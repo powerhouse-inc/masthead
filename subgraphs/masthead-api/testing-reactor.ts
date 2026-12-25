@@ -42,6 +42,7 @@ import { MastheadApiSubgraph } from "./index.js";
 import { createDocument } from "./permissions/create.js";
 import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
 import { postPolicy, SERVER_ONLY, type Groups } from "./permissions/policy.js";
+import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { callerOf, PEOPLE, SET_UP } from "./testing.js";
 import { authorization, doorsOf, Permissions } from "./testing-permissions.js";
@@ -150,6 +151,7 @@ export async function createTestReactor({
   admins = [],
   permissions = new Permissions(),
   database,
+  isTested = true,
 }: {
   flags?: typeof ALL_FLAGS;
   /** The Switchboard's signer. Pass the same one to start again. */
@@ -159,6 +161,8 @@ export async function createTestReactor({
   /** Its permission tables, and where it stores documents: also to go on. */
   permissions?: Permissions;
   database?: PGlite;
+  /** Whether the API has tested the reactor's permissions, as at its start. */
+  isTested?: boolean;
 } = {}) {
   const signer = server ?? (await newSigner(SWITCHBOARD_WALLET, "switchboard"));
   // As Renown does: a key may sign for the one address it was issued to.
@@ -215,6 +219,7 @@ export async function createTestReactor({
       permissions,
     });
   activate();
+  if (isTested) await testPermissions();
   const api = callerOf(new MastheadApiSubgraph(args), client);
 
   // ── people ──────────────────────────────────────────────────────────────

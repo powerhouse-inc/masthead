@@ -2,7 +2,7 @@
 import { publicationLock } from "./access.js";
 import { logFailure } from "./errors.js";
 import { withLock } from "./locks.js";
-import { enforcement } from "./permissions/enforcement.js";
+import { enforcement, testPermissions } from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
 import {
   driveOf,
@@ -11,22 +11,33 @@ import {
   type PublicationDocument,
 } from "./permissions/find.js";
 import { reconcileMembers } from "./permissions/groups.js";
-import { isIntroduced } from "./permissions/switchboard.js";
+import {
+  introduced,
+  isIntroduced,
+  isSignedIn,
+  PATIENCE_MS,
+  whatIsAbsent,
+} from "./permissions/switchboard.js";
 
 /**
  * Says what the Switchboard lacks to run Masthead, or finishes the changes of
  * members that a crash has interrupted.
  */
 export async function start(): Promise<void> {
+  const late = setTimeout(
+    () => logFailure("Masthead hasn't started", whatIsAbsent()),
+    PATIENCE_MS,
+  );
+  late.unref();
   await isIntroduced();
-  const state = await enforcement();
-  if (!state.ok) {
-    logFailure(
-      "Masthead can't run on this Switchboard yet",
-      state.missing.join(" "),
-    );
-    return;
+  clearTimeout(late);
+  if (!introduced().host?.address) {
+    await isReady();
+    // The one thing that can change while it runs.
+    await isSignedIn();
   }
+  await testPermissions();
+  if (!(await isReady())) return;
   for (const publication of await findPublications()) {
     try {
       await check(publication);
@@ -37,6 +48,17 @@ export async function start(): Promise<void> {
       );
     }
   }
+}
+
+/** Whether Masthead can run here. Logs what is missing if it can't. */
+async function isReady(): Promise<boolean> {
+  const state = await enforcement();
+  if (state.ok) return true;
+  logFailure(
+    "Masthead can't run on this Switchboard yet",
+    state.missing.join(" "),
+  );
+  return false;
 }
 
 async function check(publication: PublicationDocument): Promise<void> {

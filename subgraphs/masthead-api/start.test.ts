@@ -79,6 +79,31 @@ describe("at the start", () => {
     );
   });
 
+  it("somebody may still have to sign the Switchboard in", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const api = createTestApi({ signedIn: false });
+    const started = start();
+    await vi.waitFor(() =>
+      expect(log).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/can't run.*ph login/),
+      ),
+    );
+    const features = () => api.run("mastheadFeatures");
+    // However often somebody asks, nothing is created for that.
+    for (let n = 0; n < 3; n++) {
+      await expect(features()).resolves.toMatchObject({ ready: false });
+    }
+    api.signIn();
+    await expect(features()).resolves.toMatchObject({
+      missing: [expect.stringMatching(/Try again in a moment/) as string],
+    });
+    expect(api.permissions.protected.size).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await started;
+    await expect(features()).resolves.toMatchObject({ ready: true });
+    vi.useRealTimers();
+  });
+
   it("one publication that can't be checked doesn't stop the others", async () => {
     const first = await createNewsroom();
     const { permissions } = first.api;
@@ -87,5 +112,46 @@ describe("at the start", () => {
     );
     await expect(start()).resolves.toBeUndefined();
     expect(log).toHaveBeenCalledOnce();
+  });
+});
+
+describe("a Switchboard that doesn't say who it is", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.resetModules();
+  });
+
+  /** The API as it is in a process that has just started. */
+  async function fresh(parts: object) {
+    vi.useFakeTimers();
+    const key = Symbol.for("masthead.switchboard");
+    const kept = (globalThis as Record<symbol, unknown>)[key];
+    (globalThis as Record<symbol, unknown>)[key] = undefined;
+    vi.resetModules();
+    const { introduce } = await import("./permissions/switchboard.js");
+    const { enforcement } = await import("./permissions/enforcement.js");
+    const { start: begin } = await import("./start.js");
+    (globalThis as Record<symbol, unknown>)[key] = kept;
+    introduce(parts);
+    void begin();
+    return enforcement;
+  }
+  const missing = (what: RegExp) => ({
+    ok: false,
+    missing: [expect.stringMatching(what) as string],
+  });
+
+  it.each([
+    [{}, /masthead-api in the Switchboard's log/],
+    [{ authorization: {} }, /post-index in the Switchboard's log/],
+    [{ authorization: {}, client: {} }, /no key of its own.*`ph login`/],
+  ])("is said after 30 seconds, once, with %o", async (parts, what) => {
+    const enforcement = await fresh(parts);
+    await expect(enforcement()).resolves.toEqual(missing(/is starting/));
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(log).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(what));
+    await expect(enforcement()).resolves.toEqual(missing(what));
   });
 });

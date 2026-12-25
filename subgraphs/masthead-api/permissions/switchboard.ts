@@ -47,11 +47,42 @@ export function introduce(parts: Partial<Switchboard>): void {
 /** What is known so far. */
 export const introduced = (): Partial<Switchboard> => holder.parts;
 
+/** How long the Switchboard gets to load its processors and subgraphs. */
+export const PATIENCE_MS = 30_000;
+const since = Date.now();
+
+/** Says who hasn't introduced the Switchboard yet, and what to do about it. */
+export function whatIsAbsent(): string | undefined {
+  const { parts } = holder;
+  if (complete(parts)) return undefined;
+  if (Date.now() - since < PATIENCE_MS) {
+    return "Masthead is starting. Try again in a moment.";
+  }
+  if (!parts.authorization) {
+    return "Masthead's API didn't load. Look for masthead-api in the Switchboard's log, and restart it.";
+  }
+  if (!parts.client) {
+    return "Masthead's processor didn't load, and the API needs it. Look for post-index in the Switchboard's log, and restart it.";
+  }
+  return "The Switchboard has no key of its own. Run `ph login` in its folder, and restart it.";
+}
+
 /** Resolves once both sides have handed over what they know. */
 export const isIntroduced = (): Promise<void> =>
   complete(holder.parts)
     ? Promise.resolve()
     : new Promise((go) => holder.waiting.push(go));
+
+const LOOK_AGAIN_MS = 5_000;
+
+/** Resolves once somebody has signed the Switchboard in, also while it runs. */
+export async function isSignedIn(): Promise<void> {
+  while (!holder.parts.host?.address) {
+    await new Promise<void>((go) => {
+      setTimeout(go, LOOK_AGAIN_MS).unref();
+    });
+  }
+}
 
 /**
  * The Switchboard, with its permission tables. `enforcement` has found both

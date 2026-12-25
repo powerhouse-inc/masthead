@@ -10,11 +10,9 @@ import {
 import { groupDocumentType } from "@powerhousedao/shared/document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
-import { withLock } from "../locks.js";
-import { createDocument, isOurs } from "./create.js";
-import { findAll } from "./find.js";
-import { groupPolicy, groupsOf, postPolicy } from "./policy.js";
-import { introduced, switchboard } from "./switchboard.js";
+import { createDocument } from "./create.js";
+import { groupPolicy, postPolicy } from "./policy.js";
+import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
 
 export type Enforcement = { ok: true } | { ok: false; missing: string[] };
@@ -25,14 +23,21 @@ const PERMISSIONS =
   "Turn on access per document: set DOCUMENT_PERMISSIONS_ENABLED=true on the Switchboard, and restart it.";
 const IDENTITY =
   "Sign the Switchboard in: run `ph login` in its folder, and restart it.";
+const UNVERIFIED =
+  "Let the Switchboard check who signs in: take away SKIP_CREDENTIAL_VERIFICATION, and restart it. Until then anybody can sign in as anybody.";
 const FLAGS =
   "Turn on the reactor's permissions: set documentDecisions, authEnforcement, authGroups and authConditions to true in connect.reactor.featureFlags of powerhouse.config.json. Without that file, set REACTOR_DOCUMENT_DECISIONS, REACTOR_AUTH_ENFORCEMENT, REACTOR_AUTH_GROUPS and REACTOR_AUTH_CONDITIONS to true on the Switchboard. Then restart it.";
 const NO_ANSWER =
   "The Switchboard couldn't test its permissions. Look at its log for the reason, and restart it.";
+const NOT_TESTED =
+  "Masthead hasn't tested the Switchboard's permissions yet. Try again in a moment. If that doesn't help, restart it.";
 
-/** Tells whether the reactor does what the policies say, or what is missing. */
-export async function enforcement(): Promise<Enforcement> {
-  const { host, client, authorization } = introduced();
+/** Set by this project's own tests, which sign nobody in with Renown. */
+const TESTS_WITHOUT_RENOWN = "MASTHEAD_TESTS_TRUST_ANY_SIGN_IN";
+
+/** What the settings lack, as they are now. */
+function missingSettings(): string[] {
+  const { host, authorization } = introduced();
   const policy = authorization?.config.policy;
   const missing: string[] = [];
   if (policy === AuthorizationPolicy.OPEN) missing.push(SIGN_IN);
@@ -40,11 +45,42 @@ export async function enforcement(): Promise<Enforcement> {
     missing.push(PERMISSIONS);
   }
   if (!host?.address) missing.push(IDENTITY);
-  // The probe can only be created where it can be protected.
-  if (missing.length === 0 && !(client && passed.has(client))) {
-    const failure = await withLock("masthead-probe", probe);
+  // Powerhouse goes by exactly this value, too.
+  if (
+    process.env.SKIP_CREDENTIAL_VERIFICATION === "true" &&
+    process.env[TESTS_WITHOUT_RENOWN] !== "true"
+  ) {
+    missing.push(UNVERIFIED);
+  }
+  return missing;
+}
+
+/** What the test of each reactor found missing, for as long as it runs. */
+const tested = new WeakMap<object, Promise<string | undefined>>();
+
+/**
+ * Tests the reactor, once in the life of the Switchboard's process. Only this
+ * creates anything for it, and it is for the start: nobody can cause it from
+ * outside. The flags behind the answer can't change until the next start.
+ */
+export async function testPermissions(): Promise<void> {
+  const { client } = introduced();
+  if (!client || tested.has(client) || missingSettings().length > 0) return;
+  const test = probe();
+  tested.set(client, test);
+  await test;
+}
+
+/** Tells whether the reactor does what the policies say, or what is missing. */
+export async function enforcement(): Promise<Enforcement> {
+  const absent = whatIsAbsent();
+  if (absent) return { ok: false, missing: [absent] };
+  const missing = missingSettings();
+  if (missing.length === 0) {
+    const { client } = introduced();
+    const test = client && tested.get(client);
+    const failure = test ? await test : NOT_TESTED;
     if (failure !== undefined) missing.push(failure);
-    else if (client) passed.add(client);
   }
   return missing.length === 0 ? { ok: true } : { ok: false, missing };
 }
@@ -83,9 +119,6 @@ export const withEnforcement = <TSubgraph extends BaseSubgraph>(
 const MEMBER = `0x${"1".padStart(40, "0")}`;
 const SOMEBODY_ELSE = `0x${"2".padStart(40, "0")}`;
 
-/** Who passed. The settings behind it can't change while the process runs. */
-const passed = new WeakSet<object>();
-
 /**
  * Asks the reactor about a post that nobody ever sees: a member may comment in
  * their own name, and not in somebody else's. Without the groups or the
@@ -98,6 +131,7 @@ async function probe(): Promise<string | undefined> {
     input: { by: { id } },
   });
   try {
+    if (!(await isEnforcing())) return FLAGS;
     const { evaluations } = await switchboard().client.write.evaluateActions(
       (await findProbe()) ?? (await createProbe()),
       "main",
@@ -107,33 +141,42 @@ async function probe(): Promise<string | undefined> {
     const [own, forged] = evaluations.map(({ decision }) => decision);
     return own === "allow" && forged === "deny" ? undefined : FLAGS;
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.name === "AuthEnforcementDisabledError"
-    ) {
-      return FLAGS;
-    }
     logFailure("The permissions couldn't be tested", error);
     return NO_ANSWER;
   }
 }
 
-const POST = Post.documentModel.global.id;
-
-async function findProbe(): Promise<string | undefined> {
-  const { key } = switchboard().host;
-  const parentId = await systemDrive();
-  for (const post of await findAll({ type: POST, parentId })) {
-    const groups = groupsOf(post.state.auth.grants);
-    if (groups && (await isOurs(post, postPolicy(key, groups), parentId))) {
-      return post.header.id;
-    }
+/**
+ * Whether the reactor goes by policies at all, without creating anything. One
+ * that doesn't says so before it looks for the document.
+ */
+async function isEnforcing(): Promise<boolean> {
+  try {
+    await switchboard().client.write.evaluateActions("masthead", "main", []);
+  } catch (error) {
+    return !(
+      error instanceof Error && error.name === "AuthEnforcementDisabledError"
+    );
   }
-  return undefined;
+  return true;
+}
+
+/**
+ * The one that an earlier start has made, whatever its policy says today. Not by
+ * a search: with some of the flags off, the reactor hides it from everyone.
+ */
+async function findProbe(): Promise<string | undefined> {
+  const { host, permissions } = switchboard();
+  const documents = await permissions.getUserDocuments(MEMBER);
+  const isNoted = (by: string) => by === host.key.toLowerCase();
+  return documents.find(({ grantedBy }) => isNoted(grantedBy))?.documentId;
 }
 
 async function createProbe(): Promise<string> {
-  const { key } = switchboard().host;
+  const {
+    host: { key },
+    permissions,
+  } = switchboard();
   const driveId = await systemDrive();
   const about = { listed: false, driveId };
   // The member is there from the start: without the reactor's permissions, the
@@ -150,10 +193,13 @@ async function createProbe(): Promise<string> {
   });
   const groups = { admins: group, editors: group, authors: group };
   const { global } = Post.utils.createDocument().state;
-  return createDocument({
+  const probeId = await createDocument({
     ...about,
-    type: POST,
+    type: Post.documentModel.global.id,
     policy: postPolicy(key, groups),
     global: { ...global, driveId },
   });
+  // For `findProbe`. The member doesn't exist, so this lets nobody in.
+  await permissions.grantPermission(probeId, MEMBER, "READ", key);
+  return probeId;
 }
