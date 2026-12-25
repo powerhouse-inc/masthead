@@ -2,11 +2,33 @@
 
 Every publication's blog can be read by another site, such as one built with Next.js. It is public, needs no sign-in and only reads.
 
-The address is `<switchboard>/graphql/masthead-blog`. The same queries work at `<switchboard>/graphql`.
+The address is `<switchboard>/graphql/masthead-blog`. The same queries work at `<switchboard>/graphql`, unless the Switchboard [refuses strangers](#a-switchboard-that-refuses-strangers).
 
 **The promise:** fields are added, and not changed or removed. A query that works today keeps working.
 
 A query about a blog that doesn't exist, or whose Blog module is off, answers `null`.
+
+## What one request can ask for
+
+Anyone can call this API, so one request is limited. Past a limit, the field answers with the error code `BAD_USER_INPUT` and says why.
+
+- At most 10 fields of this API, such as `mastheadArticle` under 10 aliases.
+- At most 50 articles over all of them. A list counts its `first`, or 20 if left out, also when the blog has fewer; `mastheadArticle` counts as one.
+- At most 5 MB of article text: what you select, as often as you select it. Lists with `html`, `markdown` and `text` of long articles may need a smaller `first`.
+- The same field at most twice in one answer, under aliases.
+- A blog or article slug of at most 80 characters, a tag of 200, a cursor of 1,000.
+
+Requests can't be batched.
+
+## A Switchboard that refuses strangers
+
+With `REQUIRE_AUTHENTICATED_CALLER=true`, this address has to be exempt:
+
+```sh
+REQUIRE_AUTHENTICATED_CALLER_EXEMPT_PATHS=/graphql/masthead-blog
+```
+
+The whole path is compared, so include the `BASE_PATH` if one is set. `/graphql` stays closed for strangers: use `/graphql/masthead-blog`.
 
 ## The publication
 
@@ -171,11 +193,13 @@ MASTHEAD_BLOG=the-daily
 MASTHEAD_SECRET=a-long-random-secret
 ```
 
-The index is built with the site, so the Switchboard has to answer during `next build`. Keep a root `app/layout.tsx`, as every Next.js app has. To show pictures with `next/image` instead of `img`, allow the Switchboard in `images.remotePatterns`.
+The pages are built when they are asked for, so the Switchboard doesn't have to answer during `next build`. An error is never kept: fetch without Next's cache inside `unstable_cache`, and throw on `errors`, which come with status 200. Keep a root `app/layout.tsx`, as every Next.js app has. To show pictures with `next/image` instead of `img`, allow the Switchboard in `images.remotePatterns`.
 
 `lib/masthead.ts`
 
 ```ts
+import { unstable_cache } from "next/cache";
+
 const URL = process.env.MASTHEAD_URL!; // https://<switchboard>/graphql/masthead-blog
 export const BLOG = process.env.MASTHEAD_BLOG!; // the publication's slug
 
@@ -190,20 +214,42 @@ export interface Article {
   canonicalUrl: string;
 }
 
-export async function masthead<T>(
-  query: string,
-  variables: Record<string, unknown> = {},
-): Promise<T> {
+export class MastheadError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+// Throws on any error, so that none is kept: GraphQL errors come with status
+// 200, and Next would keep such an answer like any other.
+async function ask(query: string, variables: Record<string, unknown>) {
   const response = await fetch(URL, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ query, variables: { blog: BLOG, ...variables } }),
-    // Kept until Masthead calls, and for an hour at most.
-    next: { revalidate: 3600 },
+    body: JSON.stringify({ query, variables }),
+    cache: "no-store",
   });
   const { data, errors } = await response.json();
-  if (errors) throw new Error(errors[0].message);
-  return data as T;
+  if (errors) {
+    throw new MastheadError(errors[0].message, errors[0].extensions?.code);
+  }
+  return data;
+}
+
+// Good answers are kept until Masthead calls, and for an hour at most.
+const kept = unstable_cache(ask, ["masthead"], {
+  revalidate: 3600,
+  tags: ["masthead"],
+});
+
+export function masthead<T>(
+  query: string,
+  variables: Record<string, unknown> = {},
+): Promise<T> {
+  return kept(query, { blog: BLOG, ...variables });
 }
 ```
 
@@ -212,15 +258,10 @@ export async function masthead<T>(
 ```tsx
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { masthead, type Article } from "../lib/masthead";
+import { masthead, MastheadError, type Article } from "../lib/masthead";
 
-export default async function Index({
-  searchParams,
-}: {
-  searchParams: Promise<{ after?: string }>;
-}) {
-  const { after } = await searchParams;
-  const { mastheadArticles: page } = await masthead<{
+function list(after?: string) {
+  return masthead<{
     mastheadArticles: {
       items: Pick<Article, "slug" | "title" | "excerpt">[];
       next: string | null;
@@ -234,6 +275,23 @@ export default async function Index({
     }`,
     { after },
   );
+}
+
+export default async function Index({
+  searchParams,
+}: {
+  searchParams: Promise<{ after?: string | string[] }>;
+}) {
+  const { after } = await searchParams;
+  const { mastheadArticles: page } = await list(
+    typeof after === "string" ? after : undefined,
+  ).catch((error) => {
+    // Not a cursor, as in a mistyped link: show the first page.
+    if (error instanceof MastheadError && error.code === "BAD_USER_INPUT") {
+      return list();
+    }
+    throw error;
+  });
   if (!page) notFound();
 
   return (
@@ -327,7 +385,7 @@ export default async function Page({ params }: Props) {
 
 ```ts
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 /** Masthead calls this when an article goes out or is taken down. */
 export async function POST(request: Request) {
@@ -344,7 +402,8 @@ export async function POST(request: Request) {
     return new Response("Wrong signature", { status: 401 });
   }
 
-  // Every page: the article, the index and any list the article is in.
+  // Every answer and every page: the article, the index and any list it is in.
+  revalidateTag("masthead", { expire: 0 });
   revalidatePath("/", "layout");
   return Response.json({ revalidated: true });
 }
