@@ -102,7 +102,7 @@ export const Review = ph.object("Review", {
     contentHash: ph.String({
       required: true,
       description:
-        "What it is about: the hash that `fingerprint` gives for the text.",
+        "What it is about: the hash that `fingerprint` gives for the text. If a place goes afterwards, this becomes the hash without it.",
     }),
     contentRevision: ph.Int({ required: true }),
     at: ph.DateTime({ required: true }),

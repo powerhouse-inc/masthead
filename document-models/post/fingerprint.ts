@@ -1,5 +1,5 @@
 /**
- * A hash of exactly what would be published, so that an approval can name the
+ * A hash of all that would be published, so that an approval can name the exact
  * text it is about. The reducers, the API and the browser app all use this
  * file, so it imports nothing that needs a server or React.
  *
