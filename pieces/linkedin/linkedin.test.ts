@@ -513,4 +513,18 @@ describe("what the module says of it", () => {
     expect(article.title.length).toBeLessThanOrEqual(title!.max);
     expect(article.description).not.toBe(long.excerpt);
   });
+
+  it("shortens a title and summary whose link alone is too long", async () => {
+    const link = (length: number) =>
+      `https://example.com/${"x".repeat(length)}`;
+    const { error, post } = await send({
+      role: "TEASER",
+      title: `Read more: ${link(400)}`,
+      excerpt: `Read more: ${link(4086)}`,
+    });
+    expect(error).toBeUndefined();
+    expect(post!.content).toMatchObject({
+      article: { title: "Read more…", description: "Read more…" },
+    });
+  });
 });

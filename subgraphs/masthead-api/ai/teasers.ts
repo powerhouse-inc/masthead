@@ -1,7 +1,7 @@
 /** One teaser for each channel, within its limit, with its own hook. */
 import { z } from "zod";
 import type { IntegrationModule } from "../../../integrations/types.js";
-import { fit } from "../../../lib/text.js";
+import { shorten } from "../../../lib/text.js";
 import { gapsIn } from "./answers.js";
 import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
@@ -49,10 +49,11 @@ function pointed(text: string, { links }: Content): string {
 function fitted(text: string, content: Content): string {
   const { maxLength, count, links } = content;
   if (maxLength === undefined) return text;
-  const cut = fit(text, maxLength, count);
+  // Not `fit`: an address that AI wrote may be longer than the limit.
+  const cut = shorten(text, maxLength, count);
   if (links === "clickable" || IN_BIO.test(cut)) return cut;
   const end = "\n\nLink in bio.";
-  return `${fit(text, maxLength - count(end), count)}${end}`;
+  return `${shorten(text, maxLength - count(end), count)}${end}`;
 }
 
 function describe({ name, content }: IntegrationModule, number: number) {

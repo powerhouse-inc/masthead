@@ -172,6 +172,27 @@ export function fit(
   max: number,
   count: (t: string) => number,
 ): string {
+  return cutTo(text, max, count, false);
+}
+
+/**
+ * As `fit`, for a platform that gets the shortened text in any case: a link
+ * that doesn't fit is cut away with what follows it. It never throws.
+ */
+export function shorten(
+  text: string,
+  max: number,
+  count: (t: string) => number,
+): string {
+  return cutTo(text, max, count, true);
+}
+
+function cutTo(
+  text: string,
+  max: number,
+  count: (t: string) => number,
+  mayDropLink: boolean,
+): string {
   if (count(text) <= max) return text;
   const whole = text.trimEnd();
   if (count(whole) <= max) return whole;
@@ -229,7 +250,8 @@ export function fit(
     );
   };
 
-  const kept = keptLink(whole, links);
+  let kept = keptLink(whole, links);
+  if (kept && mayDropLink && !fits(whole.slice(...kept))) kept = undefined;
   if (!kept) {
     const cut = longest(0, whole.length, (end) => cutOff(0, end));
     return cut ?? (fits("…") ? "…" : "");

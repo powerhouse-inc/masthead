@@ -1059,4 +1059,16 @@ describe("what the module says of it", () => {
     expect(settings.preview_text).toMatch(/…$/);
     expect(settings.preview_text.length).toBeLessThanOrEqual(150);
   });
+
+  it("shortens a summary whose link alone is too long", async () => {
+    const long = `Read more: https://example.com/${"x".repeat(150)}`;
+    const { error, requests } = await send(undefined, { excerpt: long });
+    expect(error).toBeUndefined();
+    const made = requests.find(
+      ({ method, path }) => method === "POST" && path === "/3.0/campaigns",
+    );
+    expect(sentJson(made!)).toMatchObject({
+      settings: { preview_text: "Read more…" },
+    });
+  });
 });

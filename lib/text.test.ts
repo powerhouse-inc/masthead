@@ -4,6 +4,7 @@ import {
   countX,
   fillLink,
   fit,
+  shorten,
 } from "./text.js";
 
 const FAMILY = "👨‍👩‍👧";
@@ -359,4 +360,40 @@ it("counts plain Latin text without cutting it, with the same result", () => {
   // Each beside each, as a grapheme is made of neighbours.
   const text = all.flatMap((one) => all.map((two) => one + two)).join("\n");
   expect(countGraphemes(text)).toBe([...segmenter.segment(text)].length);
+});
+
+describe("shorten", () => {
+  const link = `https://example.com/harbour?utm_source=${"x".repeat(140)}`;
+  const count = (text: string) => text.length;
+
+  it.each([
+    [`Read more: ${link}`, "Read more…"],
+    [`Read more: ${link} and then some`, "Read more…"],
+    [link, "…"],
+    [`${link} after it`, "…"],
+  ])("cuts before a link that doesn't fit: %s", (text, shortened) => {
+    expect(shorten(text, 150, count)).toBe(shortened);
+  });
+
+  it("is `fit` where the link fits", () => {
+    const text = `${"word ".repeat(40)}{link}`;
+    expect(shorten(text, 50, count)).toBe(fit(text, 50, count));
+  });
+
+  it("never throws and never gives more than the limit", () => {
+    const parts = ["a", " ", "word ", "{link}", link, "👋", ". ", "漢字"];
+    let seed = 5;
+    const below = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    for (let run = 0; run < 2000; run++) {
+      const text = Array.from(
+        { length: below(8) },
+        () => parts[below(parts.length)],
+      ).join("");
+      const max = below(200);
+      expect(count(shorten(text, max, count))).toBeLessThanOrEqual(max);
+    }
+  });
 });
