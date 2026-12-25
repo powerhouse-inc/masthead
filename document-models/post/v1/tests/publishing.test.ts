@@ -126,6 +126,12 @@ describe("Post v1 start publishing", () => {
       schedule(),
     );
     expectRejected(asked, start(), NotApproved);
+    const messageOf = (document: typeof asked) =>
+      reducer(document, start()).operations.global.at(-1)?.error;
+    expect(messageOf(asked)).toBe("A reviewer still asks for changes.");
+    expect(messageOf(inReview(schedule()))).toBe(
+      "The post isn't approved as it is now.",
+    );
     expect(stateOf(applyTo(asked, start({ rules: withoutBo }))).status).toBe(
       "PUBLISHING",
     );

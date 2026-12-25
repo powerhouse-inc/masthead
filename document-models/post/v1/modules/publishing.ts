@@ -8,6 +8,7 @@ import {
   pointsToMain,
 } from "../../../shared/checks.js";
 import {
+  approvalState,
   approvedAt,
   currentReviews,
   destinationApprovalState,
@@ -196,7 +197,12 @@ export const postPublishing = postModel.module("publishing", {
           state.approvedAt == null ||
           completedAt === null
         ) {
-          throw new errors.NotApproved("The post isn't approved as it is now.");
+          const { changesRequestedBy } = approvalState(state, input.rules);
+          throw new errors.NotApproved(
+            changesRequestedBy.length > 0
+              ? "A reviewer still asks for changes."
+              : "The post isn't approved as it is now.",
+          );
         }
         const { slotAt } = scheduleOf(state);
         if (isAfter(slotAt, input.at)) {
