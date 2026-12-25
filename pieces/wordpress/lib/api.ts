@@ -46,7 +46,7 @@ const API_LINK = /<([^<>]*)>\s*;\s*rel="https:\/\/api\.w\.org\/"/;
 async function restOf(signIn: WordPressSignIn): Promise<URL> {
   const site = siteOf(signIn);
   const answer = await request({
-    method: "HEAD" as "GET",
+    method: "HEAD",
     url: site,
     headers: { accept: "text/html" },
     timeoutMs: 10_000,
