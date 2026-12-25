@@ -63,6 +63,7 @@ export async function createIndex({
   sweepEvery = 60 * 60_000,
   waits = [1, 2, 3],
   soon = 20,
+  limit = 5_000,
   late = false,
 } = {}) {
   const permissions = new Permissions();
@@ -81,12 +82,16 @@ export async function createIndex({
   const db: IRelationalDb = createDatabase();
   const namespace = PostIndex.getNamespace(driveId);
   const store = await db.createNamespace<DB>(namespace);
+  /** Drives that are deleted. */
+  const gone = new Set<string>();
   const reactor = {
     documents: {
       getMany: <TDocument extends PHDocument>(ids: string[]) =>
         Promise.resolve(
           ids.flatMap((id) => documents.get(id) ?? []) as TDocument[],
         ),
+      exists: (ids: string[]) =>
+        Promise.resolve(ids.map((id) => !gone.has(id))),
     },
     relations: {
       hasRelationship: (source: string, target: string) =>
@@ -100,6 +105,7 @@ export async function createIndex({
     sweepEvery,
     waits,
     soon,
+    limit,
   });
   await processor.initAndUpgrade();
 
@@ -179,6 +185,7 @@ export async function createIndex({
     permissions,
     documents,
     links,
+    gone,
     introduceAll,
     close,
     operation,

@@ -5,10 +5,12 @@ import {
   publicKeyOf,
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { postIndexFactoryBuilder } from "./factory.js";
+import { Post } from "../../document-models/post/index.js";
 import type { PostIndex } from "./processor.js";
-import { lastSweep } from "./queries.js";
+import { lastSweep, lookAgain } from "./queries.js";
 import { createDatabase } from "./testing-database.js";
 import {
+  apply,
   createIndex,
   KEY,
   newPost,
@@ -434,5 +436,121 @@ describe("another drive than the noted one", () => {
     expect(again).toHaveLength(1);
     await stop(again);
     await database.destroy();
+  });
+});
+
+describe("how often a sweep comes", () => {
+  it("waits longer each time for a document that always fails", async () => {
+    const index = await start({ soon: 20 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await index.add(newPost("post-1"));
+    await index.processor.sweep();
+    vi.spyOn(index.reactor.relations, "hasRelationship").mockRejectedValue(
+      new Error("Broken for good"),
+    );
+    const sweeps = vi.spyOn(index.permissions, "getUserDocuments");
+
+    await index.processor.sweep();
+    await sleep(1_000);
+
+    // Those that made a list: 20, 40, 80, 160, 320 ms apart.
+    const lists = sweeps.mock.calls.filter(([address]) => address === KEY);
+    expect(lists.length).toBeLessThanOrEqual(7);
+  });
+
+  it("comes soon after a delivery that failed during one", async () => {
+    const index = await start({ soon: 20 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Enough for two portions, between which the delivery has its turn.
+    for (let n = 0; n < 60; n++) await index.add(newPost(`early-${n}`));
+    await index.processor.sweep();
+    const read = index.reactor.documents.getMany;
+    index.reactor.documents.getMany = async <T>(wanted: string[]) => {
+      await sleep(3);
+      return (await read(wanted)) as T[] as never;
+    };
+    let failures = 4;
+    const link = index.reactor.relations.hasRelationship;
+    index.reactor.relations.hasRelationship = async (source, target) => {
+      if (target === "late" && failures-- > 0) throw new Error("Gone");
+      return link(source, target);
+    };
+
+    const sweeping = index.processor.sweep();
+    await sleep(20);
+    await prepare(index, "late");
+    await index.processor.onOperations([index.created("late")]);
+    await sweeping;
+
+    await vi.waitFor(async () => expect(await ids(index)).toContain("late"), {
+      timeout: 2_000,
+    });
+  });
+});
+
+describe("a drive that is gone", () => {
+  it("keeps no rows of what was in it", async () => {
+    const index = await start();
+    await index.add(newPublication("pub-1", "drive-1"));
+    await index.add(newPost("post-1"));
+    index.gone.add("drive-1");
+
+    await sweepAfresh(index);
+
+    expect(await ids(index)).toEqual([]);
+    expect(
+      await index.store.selectFrom("publications").select("id").execute(),
+    ).toEqual([]);
+  });
+});
+
+describe("a query that never returns", () => {
+  it("is a failure like any other after a while", async () => {
+    const index = await start({ limit: 50 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(index.reactor.relations, "hasRelationship").mockReturnValueOnce(
+      new Promise(() => {}),
+    );
+
+    await index.add(newPost("post-1"));
+
+    expect(await ids(index)).toEqual(["post-1"]);
+  });
+});
+
+describe("lookAgain", () => {
+  it("does nothing without a processor", () => {
+    expect(() => lookAgain("post-1")).not.toThrow();
+  });
+
+  it("updates a row without any operation", async () => {
+    const index = await start();
+    await index.add(newPost("post-1"));
+    // As after the host has given up on the processor: no more deliveries.
+    index.documents.set(
+      "post-1",
+      apply(Post.reducer, index.documents.get("post-1")!, scheduled(SLOT)),
+    );
+
+    expect(lookAgain("post-1")).toBeUndefined();
+
+    await vi.waitFor(async () =>
+      expect((await index.posts())[0].schedule_at).toBe(SLOT),
+    );
+  });
+
+  it("never throws", async () => {
+    const index = await start();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(index.reactor.documents, "getMany").mockRejectedValue(
+      new Error("Gone"),
+    );
+    await index.close("post-1");
+
+    expect(() => lookAgain("post-1")).not.toThrow();
+    expect(() => lookAgain(undefined as never)).not.toThrow();
+    await vi.waitFor(async () =>
+      expect(await waiting(index, "again")).toHaveLength(1),
+    );
   });
 });

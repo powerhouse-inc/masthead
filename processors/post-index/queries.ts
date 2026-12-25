@@ -132,13 +132,23 @@ export async function publicationOfDrive(
  * `SWEEP_EVERY`: after much longer, it can't be relied on.
  */
 export async function lastSweep(db: Index): Promise<Date | undefined> {
-  const found = await db
-    .selectFrom("notes")
-    .select("value")
-    .where("name", "=", "last-sweep")
-    .executeTakeFirst();
-  return found && new Date(found.value);
+  try {
+    const found = await db
+      .selectFrom("notes")
+      .select("value")
+      .where("name", "=", "last-sweep")
+      .executeTakeFirst();
+    return found && new Date(found.value);
+  } catch (error) {
+    // An index that never started has no tables, and so no sweep.
+    if (isMissingTable(error)) return undefined;
+    throw error;
+  }
 }
+
+/** Whether Postgres says that there is no such table, or schema. */
+export const isMissingTable = (error: unknown) =>
+  (error as { code?: string }).code === "42P01";
 
 // ── for those who have no database at hand ────────────────────────────────
 
@@ -153,3 +163,25 @@ export function shareIndex(db: Index): void {
 
 /** The tables of this process's index, if it has one. */
 export const sharedIndex = (): Index | undefined => global[KEY];
+
+type Look = (id: string) => void;
+
+const LOOKERS = Symbol.for("masthead.post-index.look-again");
+const lookers = ((globalThis as { [LOOKERS]?: Set<Look> })[LOOKERS] ??=
+  new Set<Look>());
+
+/** A running processor offers to look at documents, until it takes that back. */
+export function shareLookAgain(look: Look): () => void {
+  lookers.add(look);
+  return () => void lookers.delete(look);
+}
+
+/**
+ * For the API, after each write of its own: the index looks at the document
+ * again, as after an operation. The host stops delivering to a processor that
+ * it gave up on, and this still arrives. Not waited for, never fails, and does
+ * nothing without a running index.
+ */
+export function lookAgain(id: string): void {
+  for (const look of lookers) look(id);
+}

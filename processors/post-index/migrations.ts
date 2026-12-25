@@ -48,7 +48,7 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
   await db.schema
     .createTable("notes")
     .addColumn("name", "varchar(32)", (col) => col.primaryKey())
-    .addColumn("value", "varchar(255)", (col) => col.notNull())
+    .addColumn("value", "text", (col) => col.notNull())
     .ifNotExists()
     .execute();
 

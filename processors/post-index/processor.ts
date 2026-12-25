@@ -1,4 +1,8 @@
-import type { IDocumentIndexer, IDocumentView } from "@powerhousedao/reactor";
+import type {
+  DocumentExistence,
+  IDocumentIndexer,
+  IDocumentView,
+} from "@powerhousedao/reactor";
 import {
   RelationalDbProcessor,
   type IRelationalDb,
@@ -21,14 +25,16 @@ import {
   isIntroduced,
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { up } from "./migrations.js";
-import { patiently, sayOnce, WAITS } from "./patience.js";
+import { logFailure } from "../../subgraphs/masthead-api/errors.js";
+import { patiently, sayOnce, sleep, WAITS, within } from "./patience.js";
+import { shareLookAgain } from "./queries.js";
 import { postRow, publicationRow } from "./rows.js";
 import type { DB, PostsTable, PublicationsTable } from "./schema.js";
 import { notedDrive } from "./system-drive.js";
 
 /** What the processor looks up in the reactor, past anybody's permissions. */
 export interface Reactor {
-  documents: Pick<IDocumentView, "getMany">;
+  documents: Pick<IDocumentView, "getMany" | "exists">;
   relations: Pick<IDocumentIndexer, "hasRelationship">;
 }
 
@@ -41,7 +47,25 @@ export interface Patience {
   waits: readonly number[];
   /** Until a sweep that failed is tried again, and twice as long each time. */
   soon: number;
+  /** After which a query counts as failed. */
+  limit: number;
+  /** Until a start that failed is tried again: twice as long each time, */
+  first: number;
+  /** but never longer than this. */
+  longest: number;
+  /** How long a start may fail before that is said. */
+  tellAfter: number;
 }
+
+export const PATIENCE: Patience = {
+  sweepEvery: SWEEP_EVERY,
+  waits: WAITS,
+  soon: 5_000,
+  limit: 30_000,
+  first: 100,
+  longest: 60_000,
+  tellAfter: 60_000,
+};
 
 /** How many documents a sweep looks at before deliveries get their turn. */
 const PORTION = 25;
@@ -74,6 +98,11 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   /** One thing at a time: deliveries, and portions of a sweep. */
   private work: Promise<unknown> = Promise.resolve();
   private closed = false;
+  /** Whether the tables are there. */
+  private ready = false;
+  private takeBack?: () => void;
+  /** Whether a sweep was asked for while one ran. */
+  private asked = false;
   private timer?: { at: number; handle: NodeJS.Timeout };
   private sweeping?: Promise<void>;
   private failedSweeps = 0;
@@ -90,15 +119,46 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     patience: Partial<Patience> = {},
   ) {
     super(namespace, filter, relationalDb, drive);
-    this.patience = {
-      sweepEvery: SWEEP_EVERY,
-      waits: WAITS,
-      soon: 5_000,
-      ...patience,
-    };
+    this.patience = { ...PATIENCE, ...patience };
+  }
+
+  /**
+   * Calls `open` until it works: it says whether the drive is the API's own,
+   * after it has handed the tables to `use` and run `initAndUpgrade`. What
+   * arrives before is left to the first sweep, which finds it by the marks.
+   */
+  async start(open: () => Promise<boolean>): Promise<void> {
+    const { first, longest, tellAfter } = this.patience;
+    const began = Date.now();
+    let told = false;
+    for (let wait = first; !this.isClosed();) {
+      try {
+        if (!(await open())) this.letGo();
+        return;
+      } catch (error) {
+        sayOnce("The index couldn't start", error);
+        if (!told && Date.now() - began >= tellAfter) {
+          told = true;
+          logFailure("The index hasn't started, and goes on trying", error);
+        }
+        await sleep(wait);
+        wait = Math.min(wait * 2, longest);
+      }
+    }
+  }
+
+  /** The tables to work on, once they can be opened. */
+  use(store: IRelationalDb<DB>): void {
+    this.relationalDb = store;
+  }
+
+  /** Whether it has stopped, or never was to work. */
+  isDormant(): boolean {
+    return this.closed;
   }
 
   onOperations(operations: OperationWithContext[]): Promise<void> {
+    if (!this.ready) return Promise.resolve();
     return this.inTurn(async () => {
       if (!(await this.isChosen())) return;
       const changed = new Set<string>();
@@ -145,9 +205,19 @@ export class PostIndex extends RelationalDbProcessor<DB> {
 
   override async initAndUpgrade(): Promise<void> {
     await up(this.relationalDb);
+    this.ready = true;
+    this.takeBack ??= shareLookAgain((id) => this.lookAgain(id));
     // Until the API has handed over the permission tables, nothing can be told
     // to be ours. Not waited for: the Switchboard loads processors first.
     void isIntroduced().then(() => this.sweep());
+  }
+
+  /** As after an operation, for the API: see `lookAgain` in the queries. */
+  private lookAgain(id: string): void {
+    void this.inTurn(async () => {
+      if (this.isClosed() || !(await this.isChosen())) return;
+      await this.lookAt(id, this.patience.waits);
+    }).catch((error: unknown) => sayOnce("The index couldn't look", error));
   }
 
   /**
@@ -156,6 +226,8 @@ export class PostIndex extends RelationalDbProcessor<DB> {
    * a second call gets the same one.
    */
   sweep(): Promise<void> {
+    if (!this.ready) return Promise.resolve();
+    if (!this.sweeping) this.clearTimer();
     this.sweeping ??= this.sweepNow()
       .then((isDone) => {
         this.failedSweeps = isDone ? 0 : this.failedSweeps + 1;
@@ -167,9 +239,11 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       .finally(() => {
         this.sweeping = undefined;
         const { soon, sweepEvery } = this.patience;
+        const next = this.asked ? soon : sweepEvery;
+        this.asked = false;
         this.sweepIn(
           this.failedSweeps === 0
-            ? sweepEvery
+            ? next
             : Math.min(soon * 2 ** (this.failedSweeps - 1), sweepEvery),
         );
       });
@@ -182,14 +256,16 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     const { permissions } = introduced();
     if (!permissions) return true;
     // In turn, so that whatever a delivery has noted is in the list.
-    const ids = await this.inTurn(() => this.everything());
+    const { limit } = this.patience;
+    const ids = await this.inTurn(() => within(this.everything(), limit));
     let failed = 0;
     let inARow = 0;
     for (let from = 0; from < ids.length; from += PORTION) {
       await this.inTurn(async () => {
         for (const id of ids.slice(from, from + PORTION)) {
           if (this.closed || inARow >= GONE) return;
-          if (await this.lookAt(id, [])) {
+          // Its own failures make the next one wait longer: nothing sooner.
+          if (await this.lookAt(id, [], { isSwept: true })) {
             inARow = 0;
             await this.doneWith(id);
           } else {
@@ -202,11 +278,14 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     }
     if (failed > 0) return false;
     const ended = new Date().toISOString();
-    await this.relationalDb
-      .insertInto("notes")
-      .values({ name: "last-sweep", value: ended })
-      .onConflict((oc) => oc.column("name").doUpdateSet({ value: ended }))
-      .execute();
+    await within(
+      this.relationalDb
+        .insertInto("notes")
+        .values({ name: "last-sweep", value: ended })
+        .onConflict((oc) => oc.column("name").doUpdateSet({ value: ended }))
+        .execute(),
+      limit,
+    );
     return true;
   }
 
@@ -237,10 +316,10 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   private async doneWith(id: string): Promise<void> {
     try {
       for (const table of ["unplaced", "again"] as const) {
-        await this.relationalDb
-          .deleteFrom(table)
-          .where("id", "=", id)
-          .execute();
+        await within(
+          this.relationalDb.deleteFrom(table).where("id", "=", id).execute(),
+          this.patience.limit,
+        );
       }
     } catch (error) {
       // It is looked at once more, which changes nothing.
@@ -253,10 +332,20 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     return this.closed;
   }
 
+  private clearTimer(): void {
+    clearTimeout(this.timer?.handle);
+    this.timer = undefined;
+  }
+
   private sweepIn(ms: number): void {
+    // The one that runs has made its list: another one follows it.
+    if (this.sweeping) {
+      this.asked = true;
+      return;
+    }
     const at = Date.now() + ms;
     if (this.closed || (this.timer && this.timer.at <= at)) return;
-    clearTimeout(this.timer?.handle);
+    this.clearTimer();
     const handle = setTimeout(() => {
       this.timer = undefined;
       void this.sweep();
@@ -267,8 +356,8 @@ export class PostIndex extends RelationalDbProcessor<DB> {
 
   private letGo(): void {
     this.closed = true;
-    clearTimeout(this.timer?.handle);
-    this.timer = undefined;
+    this.takeBack?.();
+    this.clearTimer();
   }
 
   /**
@@ -278,7 +367,10 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   private async isChosen(): Promise<boolean> {
     if (this.chosen === undefined && introduced().permissions) {
       try {
-        const noted = await notedDrive(this.relationalDb);
+        const noted = await within(
+          notedDrive(this.relationalDb),
+          this.patience.limit,
+        );
         if (noted !== undefined) this.chosen = noted === this.drive;
       } catch (error) {
         sayOnce("The index couldn't tell its drive", error);
@@ -300,24 +392,32 @@ export class PostIndex extends RelationalDbProcessor<DB> {
    * id is noted and a sweep is due: that one is in memory, should even the note
    * be impossible to write.
    */
-  private async lookAt(id: string, waits: readonly number[]): Promise<boolean> {
+  private async lookAt(
+    id: string,
+    waits: readonly number[],
+    { isSwept = false } = {},
+  ): Promise<boolean> {
     // Ids come from whatever a sender wrote, and go into the database.
     if (typeof id !== "string" || !ID.test(id)) return true;
     try {
-      await patiently(() => this.refresh(id), waits);
+      const { limit } = this.patience;
+      await patiently(() => within(this.refresh(id), limit), waits);
       return true;
     } catch (error) {
       sayOnce("The index couldn't look at a document", error);
       try {
-        await this.relationalDb
-          .insertInto("again")
-          .values({ id })
-          .onConflict((oc) => oc.doNothing())
-          .execute();
+        await within(
+          this.relationalDb
+            .insertInto("again")
+            .values({ id })
+            .onConflict((oc) => oc.doNothing())
+            .execute(),
+          this.patience.limit,
+        );
       } catch (noting) {
         sayOnce("The index couldn't note a document", noting);
       }
-      this.sweepIn(this.patience.soon);
+      if (!isSwept) this.sweepIn(this.patience.soon);
       return false;
     }
   }
@@ -349,6 +449,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     if (
       typeof driveId !== "string" ||
       !ID.test(driveId) ||
+      !(await this.isThere(driveId)) ||
       !(await this.reactor.relations.hasRelationship(driveId, id, ["child"]))
     ) {
       return this.removeRow(id);
@@ -361,6 +462,15 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       const row = publicationRow(document as DocumentOf<typeof Publication>);
       if (row) await this.write("publications", row);
     }
+  }
+
+  /** Whether the document is there, and not deleted. */
+  private async isThere(id: string): Promise<boolean> {
+    const [there] = await this.reactor.documents.exists(
+      [id],
+      "LiveOnly" as DocumentExistence,
+    );
+    return there;
   }
 
   private async write(
