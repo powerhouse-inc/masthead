@@ -30,24 +30,24 @@ Analytics, reply inboxes, threads and carousels, video editing, comments on a te
 
 ## Approaches considered
 
-| Approach | Trade-off |
-| --- | --- |
-| **A. Masthead's API writes and publishes (chosen)** | Roles and approval are enforced on the server, as in Power Chat. The API is the largest part. |
-| B. The browser writes post documents directly | Less code and works offline, but anyone who can edit a post could mark it approved. |
-| C. Powerhouse workflows publish | Reuses schedules and connections, but every publication would have to build workflows before its first post. |
+| Approach                                            | Trade-off                                                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **A. Masthead's API writes and publishes (chosen)** | Roles and approval are enforced on the server, as in Power Chat. The API is the largest part.                |
+| B. The browser writes post documents directly       | Less code and works offline, but anyone who can edit a post could mark it approved.                          |
+| C. Powerhouse workflows publish                     | Reuses schedules and connections, but every publication would have to build workflows before its first post. |
 
 ## Shape
 
 A drive is a publication. The drive app **Masthead** opens it.
 
-| Part | Name | Job |
-| --- | --- | --- |
-| Document | `masthead/publication` | One per drive: settings, members, slots, channels |
-| Document | `masthead/post` | One per post: text, media, reviews, schedule, deliveries |
-| Subgraph | `masthead-api` | All writes, permissions, AI, connections, scheduler, public blog |
-| Processor | `post-index` | Tables for the scheduler and the blog; hands its write client to the API |
-| Drive app | `masthead` | The UI |
-| Library | `integrations/` | One folder per module, used by the API and the app |
+| Part      | Name                   | Job                                                                      |
+| --------- | ---------------------- | ------------------------------------------------------------------------ |
+| Document  | `masthead/publication` | One per drive: settings, members, slots, channels                        |
+| Document  | `masthead/post`        | One per post: text, media, reviews, schedule, deliveries                 |
+| Subgraph  | `masthead-api`         | All writes, permissions, AI, connections, scheduler, public blog         |
+| Processor | `post-index`           | Tables for the scheduler and the blog; hands its write client to the API |
+| Drive app | `masthead`             | The UI                                                                   |
+| Library   | `integrations/`        | One folder per module, used by the API and the app                       |
 
 The package is `@froid1911/masthead` from the start **(call)**: its name is part of every public URL. The API creates a server-only drive, `masthead-system`, on first use, and `post-index` runs only there, because a processor otherwise runs once per drive over everyone's posts.
 
@@ -108,13 +108,13 @@ A teaser contains `{link}`. The composer shows where it lands and counts it at t
 
 The API writes as Switchboard, so it checks every call.
 
-| Who | May |
-| --- | --- |
-| Drive write, no publication yet | Set it up, and become its admin |
-| Drive read | Join as author |
-| Author | Create ideas and posts, edit, submit and withdraw their own, comment, use AI for text and images |
-| Editor | Edit any post, generate video, review, schedule, publish now, retry, take off the blog, archive |
-| Admin | All of that, plus settings, slots, integrations and members |
+| Who                             | May                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Drive write, no publication yet | Set it up, and become its admin                                                                  |
+| Drive read                      | Join as author                                                                                   |
+| Author                          | Create ideas and posts, edit, submit and withdraw their own, comment, use AI for text and images |
+| Editor                          | Edit any post, generate video, review, schedule, publish now, retry, take off the blog, archive  |
+| Admin                           | All of that, plus settings, slots, integrations and members                                      |
 
 Members need only read on the drive. Whoever has write on it can change documents directly and is trusted like an admin; the docs say so. With an open policy (local development) people pick a display name, as in Power Chat.
 
@@ -130,13 +130,13 @@ Members need only read on the drive. Whoever has write on it can change document
 
 Before a send, the API inserts a row in its own `deliveries` table, unique on post and channel. No row, no send. Then:
 
-| Outcome | What happens |
-| --- | --- |
-| Accepted | `SENT`, with the link |
-| Refused before anything was posted (4xx, rate limit) | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person |
+| Outcome                                                    | What happens                                                                               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Accepted                                                   | `SENT`, with the link                                                                      |
+| Refused before anything was posted (4xx, rate limit)       | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person            |
 | Unclear (timeout, dropped connection, crash while sending) | `UNCLEAR`; never retried by itself. "Check the channel, then mark as posted or send again" |
-| Needs a person | `NEEDS_ACTION` |
-| Teaser without its link yet | `WAITING` |
+| Needs a person                                             | `NEEDS_ACTION`                                                                             |
+| Teaser without its link yet                                | `WAITING`                                                                                  |
 
 The table is the API's own, not a processor's, so a replay can't clear it. One channel failing never stops the others.
 
@@ -150,17 +150,20 @@ interface IntegrationModule {
   name: string;
   category: "social" | "publishing" | "newsletter" | "community" | "automation";
   summary: string;
-  connect: { kind: "none" } | { kind: "fields"; fields: ConnectField[] } | { kind: "oauth"; provider: OAuthProvider };
+  connect:
+    | { kind: "none" }
+    | { kind: "fields"; fields: ConnectField[] }
+    | { kind: "oauth"; provider: OAuthProvider };
   content: {
     roles: ("MAIN" | "TEASER" | "COPY")[];
     maxLength?: number;
     count(text: string): number;
     links: "clickable" | "plain";
-    image: MediaRule;        // none, optional or required; types, sizes, aspect ratios
-    video: MediaRule;        // the same, with durations
+    image: MediaRule; // none, optional or required; types, sizes, aspect ratios
+    video: MediaRule; // the same, with durations
   };
   mode: "automatic" | "handoff";
-  notes: string[];           // cost, limits and requirements, shown before connecting
+  notes: string[]; // cost, limits and requirements, shown before connecting
   setupUrl?: string;
 }
 interface IntegrationServer {
@@ -172,28 +175,28 @@ interface IntegrationServer {
 
 The description loads in the browser; the server half never does.
 
-| Module | Connects with | Notes |
-| --- | --- | --- |
-| Blog | nothing | Built in, on by default |
-| X | OAuth | X bills each post, and posts with a link cost far more |
-| LinkedIn | OAuth | Personal profile. Company pages need LinkedIn's approval |
-| Bluesky | app password | |
-| Mastodon | access token | Length limit read from the instance |
-| Threads | OAuth (Meta) | Needs a public Switchboard for images |
-| Instagram | OAuth (Meta) | Professional account, image required, public Switchboard |
-| Facebook Pages | OAuth (Meta) | |
-| WordPress | application password | |
-| Ghost | Admin API key | |
-| Medium | existing token, or hand-off | Medium issues no new tokens |
-| Substack | hand-off | No official API for posting |
-| DEV | API key | |
-| Hashnode | access token | |
-| Mailchimp | API key | Sends to an audience; shows its size before approval |
-| Buttondown | API key | Same |
-| Telegram | bot token and chat | |
-| Discord | webhook URL | |
-| Slack | webhook URL | |
-| Webhook | URL | Signed with HMAC; reaches Zapier, Make and n8n |
+| Module         | Connects with               | Notes                                                    |
+| -------------- | --------------------------- | -------------------------------------------------------- |
+| Blog           | nothing                     | Built in, on by default                                  |
+| X              | OAuth                       | X bills each post, and posts with a link cost far more   |
+| LinkedIn       | OAuth                       | Personal profile. Company pages need LinkedIn's approval |
+| Bluesky        | app password                |                                                          |
+| Mastodon       | access token                | Length limit read from the instance                      |
+| Threads        | OAuth (Meta)                | Needs a public Switchboard for images                    |
+| Instagram      | OAuth (Meta)                | Professional account, image required, public Switchboard |
+| Facebook Pages | OAuth (Meta)                |                                                          |
+| WordPress      | application password        |                                                          |
+| Ghost          | Admin API key               |                                                          |
+| Medium         | existing token, or hand-off | Medium issues no new tokens                              |
+| Substack       | hand-off                    | No official API for posting                              |
+| DEV            | API key                     |                                                          |
+| Hashnode       | access token                |                                                          |
+| Mailchimp      | API key                     | Sends to an audience; shows its size before approval     |
+| Buttondown     | API key                     | Same                                                     |
+| Telegram       | bot token and chat          |                                                          |
+| Discord        | webhook URL                 |                                                          |
+| Slack          | webhook URL                 |                                                          |
+| Webhook        | URL                         | Signed with HMAC; reaches Zapier, Make and n8n           |
 
 Each adapter is written against the platform's current official docs, linked in its folder. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
 
@@ -219,15 +222,15 @@ Public routes under `/api/@froid1911/masthead/blog/<slug>`: the index, a post pa
 
 Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_KEY`. Admins pick the model for text, images and video in settings from OpenRouter's current lists, with defaults from `MASTHEAD_AI_MODEL`, `MASTHEAD_IMAGE_MODEL` and `MASTHEAD_VIDEO_MODEL`.
 
-| Action | Gives |
-| --- | --- |
-| Ideas | Ideas from a theme, the style guide and recent titles; can fill the next free slots |
-| Draft | Title, text, excerpt and tags from the brief |
-| Rewrite | A selection or the text, by instruction |
-| Teasers | One text per chosen channel, within its limit |
-| Check | Remarks for author and reviewer, against the style guide |
-| Image | 1 to 4 images from a prompt drafted from the post, in the shape a channel needs; can start from an existing image |
-| Video | One clip from a prompt, or from the post's image as first frame |
+| Action  | Gives                                                                                                             |
+| ------- | ----------------------------------------------------------------------------------------------------------------- |
+| Ideas   | Ideas from a theme, the style guide and recent titles; can fill the next free slots                               |
+| Draft   | Title, text, excerpt and tags from the brief                                                                      |
+| Rewrite | A selection or the text, by instruction                                                                           |
+| Teasers | One text per chosen channel, within its limit                                                                     |
+| Check   | Remarks for author and reviewer, against the style guide                                                          |
+| Image   | 1 to 4 images from a prompt drafted from the post, in the shape a channel needs; can start from an existing image |
+| Video   | One clip from a prompt, or from the post's image as first frame                                                   |
 
 - **Suggestions only.** Results come with Apply and Discard. Applying one is an ordinary edit, so it also needs approval. Post text is passed as data and not as instructions.
 - **Images** use `POST /api/v1/images`. **Videos** use `POST /api/v1/videos`, a background job that is polled; it survives a restart, and the person can leave and come back. Finished files are fetched at once, because OpenRouter promises no fixed retention.

@@ -1,15 +1,51 @@
 {
-  "name": "masthead",
+  "name": "@froid1911/masthead",
   "description": "",
   "category": "",
   "publisher": {
     "name": "",
     "url": ""
   },
-  "documentModels": [],
-  "apps": [],
-  "editors": [],
-  "processors": [],
-  "subgraphs": [],
+  "documentModels": [
+    {
+      "id": "masthead/publication",
+      "name": "Publication"
+    },
+    {
+      "id": "masthead/post",
+      "name": "Post"
+    }
+  ],
+  "apps": [
+    {
+      "id": "masthead",
+      "name": "Masthead",
+      "documentTypes": ["powerhouse/document-drive"]
+    }
+  ],
+  "editors": [
+    {
+      "id": "publication-editor",
+      "name": "Publication Editor",
+      "documentTypes": ["masthead/publication"]
+    },
+    {
+      "id": "post-editor",
+      "name": "Post Editor",
+      "documentTypes": ["masthead/post"]
+    }
+  ],
+  "processors": [
+    {
+      "id": "post-index",
+      "name": "post-index"
+    }
+  ],
+  "subgraphs": [
+    {
+      "id": "masthead-api",
+      "name": "masthead-api"
+    }
+  ],
   "config": []
 }
