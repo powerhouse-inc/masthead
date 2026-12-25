@@ -9,11 +9,16 @@ import {
   testsOfPublishing,
   WHOLE_INPUT,
 } from "../shared/testing.js";
+import { markOf } from "../shared/mark.js";
 import { wordpressPublishAction } from "./lib/actions/publish.js";
 import { wordpressAuth } from "./lib/auth.js";
 
 const PASSWORD = "abcd EFGH 4711 ijkl mnop QRST";
 const LIVE = "https://blog.example.com/a-title/";
+
+const SEARCH = `GET /wp-json/wp/v2/posts?search=${encodeURIComponent(
+  markOf("delivery-1").slice(5, -4),
+)}&status=publish%2Cfuture%2Cdraft%2Cpending%2Cprivate&context=edit`;
 
 const signIn = (address: string, more = {}) => ({
   address,
@@ -49,6 +54,9 @@ function site(root = "/wp-json/") {
       return { headers: { link } };
     }
     if (request.method === "GET" && request.path === root) return { json: {} };
+    if (route === "/wp/v2/posts" && request.method === "GET") {
+      return { json: [] };
+    }
     if (isPost(request)) {
       return {
         status: 201,
@@ -108,6 +116,8 @@ describe("the WordPress piece", () => {
     refusal,
     secrets: [PASSWORD],
     loadsMedia: true,
+    // The front page, its REST address and the search.
+    lookUps: 3,
     sendsAlt: true,
     sendsCanonical: true,
   });
@@ -127,6 +137,7 @@ describe("the WordPress piece", () => {
     expect(paths).toEqual([
       "HEAD /",
       "GET /wp-json/",
+      SEARCH,
       "POST /wp-json/wp/v2/media",
       "GET /wp-json/wp/v2/tags?search=harbour&per_page=100",
       "GET /wp-json/wp/v2/tags?search=sunrise&per_page=100",
@@ -138,14 +149,14 @@ describe("the WordPress piece", () => {
       // Nothing to hide for finding the REST address.
       expect(headers.authorization).toBe(at < 2 ? undefined : basic);
     }
-    const upload = requests[2].body.toString();
+    const upload = requests[3].body.toString();
     expect(upload).toContain('name="file"; filename="image.png"');
     expect(upload).toContain(
       `name="alt_text"\r\n\r\n${WHOLE_INPUT.media[0].alt}`,
     );
     expect(post).toEqual({
       title: WHOLE_INPUT.title,
-      content: `<!-- wp:html -->\n${WHOLE_INPUT.html}\n<p>First published at <a href="https://example.com/original">https://example.com/original</a></p>\n<!-- /wp:html -->`,
+      content: `<!-- wp:html -->\n${markOf("delivery-1")}\n${WHOLE_INPUT.html}\n<p>First published at <a href="https://example.com/original">https://example.com/original</a></p>\n<!-- /wp:html -->`,
       excerpt: WHOLE_INPUT.excerpt,
       status: "publish",
       tags: [33, 44],
@@ -382,5 +393,57 @@ describe("the WordPress piece", () => {
       method === "HEAD" ? { headers: { link } } : undefined;
     const { error } = await send({ answer });
     expect(error?.message).toContain("Enter https://elsewhere.example/blog as");
+  });
+
+  /** A site that has a post with this mark already. */
+  const holding =
+    (more: object = {}) =>
+    (request: Received): Reply | undefined =>
+      routeOf(request) === "/wp/v2/posts" && request.method === "GET"
+        ? {
+            json: [
+              { id: 7, status: "publish", link: LIVE, content: { raw: "x" } },
+              {
+                id: 11,
+                status: "publish",
+                link: LIVE,
+                content: { raw: `<p>a</p>${markOf("delivery-1")}` },
+                ...more,
+              },
+            ],
+          }
+        : undefined;
+
+  it.each([false, true])(
+    "sends nothing when the post is there already, repeat %s",
+    async (repeat) => {
+      const input = { repeat };
+      const { result, paths } = await send({ input, answer: holding() });
+      expect(result).toEqual({ id: "11", url: LIVE });
+      expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+    },
+  );
+
+  it("makes no second one of a post that isn't public", async () => {
+    const answer = holding({ status: "pending" });
+    const { error, paths } = await send({ answer });
+    expect(error?.name).toBe("Unclear");
+    expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+  });
+
+  it.each<[string, Reply]>([
+    ["is refused", { status: 403, json: refusal("No") }],
+    ["has too many requests", { status: 429 }],
+    ["can't be read", { body: "<p>Hello</p>" }],
+  ])("never says refused on a second try whose search %s", async (_, reply) => {
+    const { error, paths } = await send({
+      input: { repeat: true },
+      answer: (request) =>
+        request.method === "GET" && routeOf(request) === "/wp/v2/posts"
+          ? reply
+          : undefined,
+    });
+    expect(error?.name).toBe("Unclear");
+    expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
   });
 });

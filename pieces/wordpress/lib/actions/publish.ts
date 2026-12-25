@@ -3,8 +3,9 @@ import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, isCertain, Unclear } from "../../../shared/errors.js";
 import { escapeHtml } from "../../../shared/html.js";
 import { checkAnswer, httpsUrl } from "../../../shared/http.js";
+import { markOf } from "../../../shared/mark.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
-import { publishAction } from "../../../shared/publish.js";
+import { type Found, publishAction } from "../../../shared/publish.js";
 import { connect, type Connection, WORDPRESS } from "../api.js";
 import { wordpressAuth } from "../auth.js";
 import { tagIds } from "../tags.js";
@@ -21,7 +22,7 @@ function contentOf(input: PublishInput, line: boolean) {
     const address = escapeHtml(canonicalUrl);
     content += `\n<p>First published at <a href="${address}">${address}</a></p>`;
   }
-  return `<!-- wp:html -->\n${content.replaceAll("[", "&#91;")}\n<!-- /wp:html -->`;
+  return `<!-- wp:html -->\n${markOf(input.deliveryId)}\n${content.replaceAll("[", "&#91;")}\n<!-- /wp:html -->`;
 }
 
 async function upload(api: Connection, file: File, alt: string) {
@@ -56,14 +57,56 @@ async function remove(api: Connection, media: number): Promise<void> {
   }
 }
 
+/**
+ * The post of an earlier try, which its mark finds. A post that isn't public is
+ * there all the same, so no second one is made.
+ */
+async function postedAlready(api: Connection, mark: string) {
+  const answer = await api("GET", {
+    route: "wp/v2/posts",
+    query: {
+      search: mark.slice("<!-- ".length, -" -->".length),
+      status: "publish,future,draft,pending,private",
+      context: "edit",
+    },
+  });
+  checkAnswer(answer, WORDPRESS);
+  if (!Array.isArray(answer.json)) {
+    throw new Unclear("WordPress can't say whether this was posted already.");
+  }
+  const post = (
+    answer.json as {
+      id?: unknown;
+      status?: unknown;
+      link?: unknown;
+      content?: { raw?: unknown };
+    }[]
+  ).find(
+    ({ content }) =>
+      typeof content?.raw === "string" && content.raw.includes(mark),
+  );
+  if (!post) return undefined;
+  if (post.status !== "publish") {
+    throw new Unclear(
+      "WordPress has this post already, but hasn't published it. Look at your site's list of posts.",
+    );
+  }
+  return { id: String(post.id), url: httpsUrl(post.link) };
+}
+
 export const wordpressPublishAction = publishAction({
   auth: wordpressAuth,
   // Loading 60, uploading 90, posting 45 and each tag up to 20 seconds.
   timeoutSeconds: 600,
-  async publish({ auth, input }) {
+  async lookUp({ auth, input }): Promise<Found<never, Connection>> {
+    const api = await connect(auth.props);
+    const there = await postedAlready(api, markOf(input.deliveryId));
+    return there ? { published: there } : { session: api };
+  },
+  async publish({ auth, input, session }) {
     const cover = coverOf(input.media);
     const file = cover && (await fetchMedia(cover, IMAGE));
-    const api = await connect(auth.props);
+    const api = session ?? (await connect(auth.props));
     const featured = file && (await upload(api, file, cover.alt));
     const send = async () => {
       const tags = await tagIds(api, input.tags);
