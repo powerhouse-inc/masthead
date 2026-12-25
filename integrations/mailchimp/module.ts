@@ -1,7 +1,7 @@
-import { countGraphemes } from "../../lib/text.js";
+import { countGraphemes, oneLine } from "../../lib/text.js";
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
-import { IMAGE, SUBJECT_LENGTH } from "./limits.js";
+import { IMAGE, PREVIEW_LENGTH, SUBJECT_LENGTH } from "./limits.js";
 
 /**
  * Prices and limits read on 2026-12-25:
@@ -23,6 +23,16 @@ export const mailchimp: IntegrationModule = {
     // The email links to it, so a copy waits until the main post is online.
     canonical: true,
     audience: true,
+    title: {
+      max: SUBJECT_LENGTH,
+      count: (title) => oneLine(title).length,
+      beyond: "refused",
+    },
+    excerpt: {
+      max: PREVIEW_LENGTH,
+      count: (excerpt) => oneLine(excerpt).length,
+      beyond: "shortened",
+    },
     image: { use: "optional", ...IMAGE },
     video: { use: "none" },
   },

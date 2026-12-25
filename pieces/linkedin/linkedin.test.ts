@@ -1,4 +1,5 @@
 import type { PublishInput } from "../../integrations/types.js";
+import { linkedin as linkedinModule } from "../../integrations/linkedin/module.js";
 import {
   MP4,
   oauthSignIn,
@@ -493,5 +494,23 @@ describe("the LinkedIn connection", () => {
     const result = await linkedinAuth.validate?.({ auth } as never);
     expect(result).toMatchObject({ valid: false });
     expect((result as { error: string }).error).toMatch(/Share on LinkedIn/);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { title, excerpt } = linkedinModule.content;
+
+  it("is what the piece shortens on a link's card", async () => {
+    const long = { title: "a".repeat(400), excerpt: "b".repeat(4086) };
+    expect(title!.count(long.title)).toBeGreaterThan(title!.max);
+    expect(excerpt!.count(long.excerpt)).toBeGreaterThan(excerpt!.max);
+    const { post } = await send({ ...long, role: "TEASER" });
+    const { article } = post!.content as {
+      article: { title: string; description: string };
+    };
+    expect(article.title).not.toBe(long.title);
+    expect(article.title.length).toBeLessThanOrEqual(title!.max);
+    expect(article.description).not.toBe(long.excerpt);
   });
 });

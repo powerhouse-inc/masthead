@@ -1,4 +1,5 @@
 import type { PublishInput } from "../../integrations/types.js";
+import { bluesky as blueskyModule } from "../../integrations/bluesky/module.js";
 import {
   errorOf,
   MP4,
@@ -720,5 +721,19 @@ describe("the Bluesky connection", () => {
     refusal: (reason) => ({ error: "InvalidRequest", message: reason }),
     secrets: [PASSWORD],
     account: () => `@${HANDLE}`,
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  it("names the tags that the piece leaves out", async () => {
+    const given = ["news", "a".repeat(65), ..."bcdefghij"];
+    const input = { tags: given, text: "Some #News.", media: [] };
+    const { record } = await send(input);
+    const { leftOut } = blueskyModule.content.tags!.lost(given, input.text);
+    expect(leftOut).toStrictEqual(["a".repeat(65), "j"]);
+    expect(record?.tags).toStrictEqual(
+      given.filter((tag) => tag !== "news" && !leftOut.includes(tag)),
+    );
   });
 });

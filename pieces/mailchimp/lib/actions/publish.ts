@@ -4,7 +4,7 @@ import {
   SUBJECT_LENGTH,
 } from "../../../../integrations/mailchimp/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { fit } from "../../../../lib/text.js";
+import { fit, oneLine } from "../../../../lib/text.js";
 import {
   afterPosting,
   isCertain,
@@ -27,7 +27,7 @@ import { mailchimpAuth } from "../auth.js";
 import { emailOf, withoutMergeTags } from "../email.js";
 
 const shorten = (text: string, max: number) =>
-  fit(text.replace(/\s+/g, " ").trim(), max, ({ length }) => length);
+  fit(oneLine(text), max, ({ length }) => length);
 
 /** How Mailchimp calls a campaign that nobody has sent yet. */
 const DRAFT = "save";
@@ -224,7 +224,7 @@ function checkList({ json }: Answer) {
 }
 
 function subjectOf({ title }: PublishInput): string {
-  const subject = title.replace(/\s+/g, " ").trim();
+  const subject = oneLine(title);
   if (subject.length > SUBJECT_LENGTH) {
     throw new PostRefused(
       `The title has ${subject.length} characters, and a subject may have ${SUBJECT_LENGTH}. Nothing was sent. Shorten the title.`,

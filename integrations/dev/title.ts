@@ -22,3 +22,9 @@ export const savedTitle = (title: string) =>
     .replace(REMOVED, " ")
     .replace(/[ \t\n\v\f\r]+/g, " ")
     .replace(/^ | $/g, "");
+
+/** A sign as a person can read it: an invisible one by its number. */
+export const named = (sign: string) =>
+  /[\p{C}\p{Z}]/u.test(sign)
+    ? `U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`
+    : sign;

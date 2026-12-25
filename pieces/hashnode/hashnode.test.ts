@@ -1,4 +1,5 @@
 import type { PublishInput } from "../../integrations/types.js";
+import { hashnode } from "../../integrations/hashnode/module.js";
 import {
   errorOf,
   PNG,
@@ -285,5 +286,26 @@ describe("the Hashnode piece", () => {
     const error = await errorOf(publish(server.address, input));
     expect(error.name).toBe("Unclear");
     expect(error.message).toMatch(/earlier try/);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { tags, count, maxLength } = hashnode.content;
+
+  it("names the tags that the piece leaves out", async () => {
+    const given = ["!!", ...Array.from({ length: 16 }, (_, at) => `t${at}`)];
+    const { input } = await send({ tags: given });
+    const sent = (input?.tags as { name: string }[]).map(({ name }) => name);
+    const { leftOut } = tags!.lost(given, "");
+    expect(leftOut).toStrictEqual(["!!", "t15"]);
+    expect(sent).toStrictEqual(given.filter((tag) => !leftOut.includes(tag)));
+  });
+
+  it("counts the Markdown as the piece does", async () => {
+    const markdown = `**${"ü".repeat(44_999)}**`;
+    expect(count(markdown)).toBeGreaterThan(maxLength!);
+    const { error } = await send({ markdown });
+    expect(error?.message).toMatch(/too long/);
   });
 });

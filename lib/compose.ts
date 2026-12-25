@@ -36,6 +36,13 @@ export type ProblemCode =
   | "main-without-link"
   | "no-text"
   | "title-missing"
+  | "title-too-long"
+  | "title-cut"
+  | "title-signs"
+  | "summary-too-long"
+  | "summary-cut"
+  | "tags-left-out"
+  | "tags-shortened"
   | "too-long"
   | "link-missing"
   | "link-not-filled"
@@ -312,11 +319,15 @@ function mediaProblems(
   const rule =
     sent && module.content[sent.kind === "IMAGE" ? "image" : "video"];
   const maxAlt = rule && rule.use !== "none" ? rule.maxAlt : undefined;
-  if (sent && maxAlt !== undefined && sent.alt.length > maxAlt) {
+  const altLength =
+    sent && rule && rule.use !== "none" && rule.countAlt
+      ? rule.countAlt(sent.alt)
+      : (sent?.alt.length ?? 0);
+  if (maxAlt !== undefined && altLength > maxAlt) {
     found.push(
       stop(
         "alt-too-long",
-        `${module.name} takes alt text of up to ${inDigits(maxAlt)} characters, and this has ${inDigits(sent.alt.length)}. Shorten the alt text.`,
+        `${module.name} takes alt text of up to ${inDigits(maxAlt)} characters, and this has ${inDigits(altLength)}. Shorten the alt text.`,
       ),
     );
   }
@@ -353,6 +364,92 @@ function mediaProblems(
   return found;
 }
 
+const CUT = {
+  title: {
+    tooLong: "title-too-long",
+    cut: "title-cut",
+    many: "titles",
+    one: "title",
+  },
+  excerpt: {
+    tooLong: "summary-too-long",
+    cut: "summary-cut",
+    many: "summaries",
+    one: "summary",
+  },
+} as const;
+
+/** What a title or summary over a place's limit comes to. */
+function overLimit(
+  field: keyof typeof CUT,
+  value: string,
+  destination: Destination,
+  { content, name }: IntegrationModule,
+  media: Media | null,
+): Finding[] {
+  const limit = content[field];
+  if (!limit || limit.applies?.(destination.role, media?.kind) === false) {
+    return [];
+  }
+  const length = limit.count(value);
+  if (length <= limit.max) return [];
+  const { tooLong, cut, many, one } = CUT[field];
+  const max = `${inDigits(limit.max)} characters`;
+  const has = `and this one has ${inDigits(length)}`;
+  if (limit.beyond === "refused") {
+    const message = `${name} takes ${many} of up to ${max}, ${has}. Shorten the ${one}.`;
+    return [stop(tooLong, message)];
+  }
+  const message =
+    limit.beyond === "shortened"
+      ? `${name} shortens the ${one} to ${max}, ${has}. Shorten it, if it should arrive whole.`
+      : `${name} shows a ${one} of its own in lists for one over ${max}, ${has}. Shorten it, if yours should show.`;
+  return [{ level: "note", code: cut, message }];
+}
+
+function titleSigns(
+  title: string,
+  { content, name }: IntegrationModule,
+): Finding[] {
+  const signs = content.title?.signs?.(title) ?? [];
+  if (signs.length === 0) return [];
+  const them = signs.length > 1 ? "them" : "it";
+  const message = `${name} can't take ${signs.join(" ")} in a title. Take ${them} out of the title.`;
+  return [stop("title-signs", message)];
+}
+
+/** The tags that won't arrive, by name. */
+function tagProblems(
+  tags: string[],
+  text: string,
+  { content, name }: IntegrationModule,
+): Finding[] {
+  const rule = content.tags;
+  if (!rule || tags.length === 0) return [];
+  const { leftOut, shortened } = rule.lost(tags, text);
+  const found: Finding[] = [];
+  const note = (code: ProblemCode, message: string) =>
+    found.push({ level: "note", code, message });
+  if (leftOut.length > 0) {
+    const these = leftOut.length > 1 ? "these tags" : "this tag";
+    const long =
+      rule.maxLength !== undefined && rule.longer !== "shortened"
+        ? `, none over ${rule.maxLength} characters`
+        : "";
+    note(
+      "tags-left-out",
+      `${name} won't get ${these}: ${leftOut.join(", ")}. It takes up to ${rule.max} tags${long}. Put the ones that matter first.`,
+    );
+  }
+  if (shortened.length > 0) {
+    note(
+      "tags-shortened",
+      `${name} shortens tags to ${rule.maxLength} characters: ${shortened.join(", ")}. Choose shorter ones, or leave it.`,
+    );
+  }
+  return found;
+}
+
 function contentProblems(
   post: State,
   destination: Destination,
@@ -363,7 +460,8 @@ function contentProblems(
     found.push(stop(code, message));
   const { role } = destination;
   const { content, name } = module;
-  const { text, markdown, media } = composeFor(post, destination, module);
+  const composed = composeFor(post, destination, module);
+  const { text, markdown, media, title, excerpt, tags } = composed;
   const isTeaser = role === "TEASER";
 
   if (!content.roles.includes(role)) {
@@ -390,7 +488,7 @@ function contentProblems(
     add("title-missing", "Add a title.");
   }
   const { maxLength, maxLengthWithMedia } = content;
-  const length = content.count(text);
+  const length = content.count(content.counts === "markdown" ? markdown : text);
   if (
     media &&
     maxLengthWithMedia !== undefined &&
@@ -435,7 +533,14 @@ function contentProblems(
       "There is no link to put in place of {link}. Take {link} out of the text.",
     );
   }
-  return [...found, ...mediaProblems(post, destination, module, media)];
+  return [
+    ...found,
+    ...overLimit("title", title, destination, module, media),
+    ...titleSigns(title, module),
+    ...overLimit("excerpt", excerpt, destination, module, media),
+    ...tagProblems(tags, text, module),
+    ...mediaProblems(post, destination, module, media),
+  ];
 }
 
 /**

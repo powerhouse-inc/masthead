@@ -1,6 +1,7 @@
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
 import { bytesOf, IMAGE, MAX_TAGS, MAX_TEXT_BYTES } from "./limits.js";
+import { lostTags } from "./tags.js";
 
 /** As long as a link may well be. */
 const LINK = "x".repeat(200);
@@ -18,6 +19,8 @@ export const hashnode: IntegrationModule = {
     // `&lt;`, so that it isn't read as HTML.
     count: (text) =>
       bytesOf(text.replaceAll("{link}", LINK).replaceAll("<", "&lt;")),
+    counts: "markdown",
+    tags: { max: MAX_TAGS, lost: lostTags },
     links: "clickable",
     returnsLink: "always",
     canonical: true,

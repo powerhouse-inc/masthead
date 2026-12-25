@@ -9,6 +9,42 @@ import type {
   MediaKind,
 } from "../document-models/post/v1/definition.js";
 
+/** How long a title or a summary may be, and what happens beyond that. */
+export interface TextLimit {
+  max: number;
+  /** As the piece or the platform counts. */
+  count: (text: string) => number;
+  /**
+   * "refused" stops the post. "shortened" and "replaced", where the platform
+   * shows words of its own instead, are only noted.
+   */
+  beyond: "refused" | "shortened" | "replaced";
+  /** Whether the text is shown at all. Without it, always. */
+  applies?: (
+    role: SourceOf<typeof DestinationRole>,
+    media: SourceOf<typeof MediaKind> | undefined,
+  ) => boolean;
+}
+
+export interface TitleLimit extends TextLimit {
+  /** The signs of a title that stop the post, each once, to name them. */
+  signs?: (title: string) => string[];
+}
+
+/** How a platform takes tags. */
+export interface TagRule {
+  /** How many it uses. */
+  max: number;
+  /** How long a tag may be. A longer one is left out, unless `longer` says so. */
+  maxLength?: number;
+  longer?: "shortened";
+  /** The tags that won't arrive as written. `text` is what goes out. */
+  lost: (
+    tags: readonly string[],
+    text: string,
+  ) => { leftOut: string[]; shortened: string[] };
+}
+
 /** What a module takes of images or of videos. */
 export type MediaRule =
   | { use: "none" }
@@ -19,6 +55,8 @@ export type MediaRule =
       maxBytes: number;
       /** How long the alt text may be. */
       maxAlt?: number;
+      /** How it is counted, if not as `length` does. */
+      countAlt?: (alt: string) => number;
       /** Width divided by height. */
       aspectRatio?: { min: number; max: number };
       /** For videos. */
@@ -44,6 +82,12 @@ export interface IntegrationModule {
      * `countWithLink` of `lib/text` makes such a counter.
      */
     count: (text: string) => number;
+    /** What `count` is given: the text made plain, unless this says otherwise. */
+    counts?: "markdown";
+    /** Left out where the platform takes them as they are. */
+    title?: TitleLimit;
+    excerpt?: TextLimit;
+    tags?: TagRule;
     links: "clickable" | "plain";
     returnsLink: "always" | "sometimes" | "never";
     canonical: boolean;

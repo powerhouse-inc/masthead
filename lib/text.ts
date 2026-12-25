@@ -13,6 +13,18 @@ export function countGraphemes(text: string): number {
   return [...GRAPHEMES.segment(text)].length;
 }
 
+export const countCodePoints = (text: string) => Array.from(text).length;
+
+/** A line as an email's subject has it: single spaces, none around it. */
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * For platforms whose tags take no signs: C#, F# and C++ would all lose what
+ * sets them apart.
+ */
+export const spellSigns = (tag: string) =>
+  tag.replace(/(?<![\p{L}\p{N}])([cf])#/giu, "$1sharp").replaceAll("++", "pp");
+
 /**
  * A module's `count` for a platform that counts graphemes and gives every link
  * the same length: `{link}` counts as that.
@@ -79,6 +91,18 @@ export const addressesIn = (text: string): Range[] =>
     index,
     index + trimAddress(match).length,
   ]);
+
+const HAS_HOST = /^https?:\/\/[^/?#]/i;
+
+/**
+ * Where the addresses with a host stand, for platforms that take marks.
+ * `https://` alone leads nowhere.
+ */
+export const linksIn = (text: string) =>
+  addressesIn(text).filter(([from, to]) => {
+    const address = text.slice(from, to);
+    return HAS_HOST.test(address) && URL.canParse(address);
+  });
 
 /** Where a text may not be cut: its links and `{link}`, in order. */
 function unbreakable(text: string): Range[] {
