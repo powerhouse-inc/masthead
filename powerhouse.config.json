@@ -63,10 +63,10 @@
     },
     "reactor": {
       "featureFlags": {
-        "documentDecisions": false,
-        "authEnforcement": false,
-        "authGroups": false,
-        "authConditions": false
+        "documentDecisions": true,
+        "authEnforcement": true,
+        "authGroups": true,
+        "authConditions": true
       },
       "createSignaturePolicy": "v2-required",
       "unsupportedStoredDocuments": "refuse"

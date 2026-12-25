@@ -18,7 +18,16 @@ export default {
     ],
   },
 
-  // `auth` is read from powerhouse.config.json by the server itself.
+  // Masthead refuses to run without both. The reactor enforces the policies in
+  // its documents, by the four flags in connect.reactor.featureFlags, and this
+  // keeps everyone out who has no grant on a drive. `vetra`, `desktop` and
+  // `cli` include it. Whoever administers the Switchboard is in ADMINS.
+  config: {
+    switchboard: {
+      auth: { enabled: true, documentPermissions: { enabled: true } },
+    },
+  },
+
   // `protocol` is SINGLE-SOURCED: this references the same connect.reactor
   // block of powerhouse.config.json that the connect host receives via its
   // config — one store for the replay/admission consensus, projected here
