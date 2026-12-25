@@ -41,9 +41,11 @@ export async function call(
     path: string;
     json?: unknown;
     timeoutMs?: number;
+    /** A status that doesn't throw, although it is a refusal. */
+    alsoTake?: number;
   },
 ): Promise<Answer> {
-  const { method, path, json, timeoutMs = 20_000 } = options;
+  const { method, path, json, timeoutMs = 20_000, alsoTake } = options;
   const key = apiKey.trim();
   // The server of the account stands at the end of its keys, such as `-us21`.
   const server = /-([a-z]{2}\d{1,3})$/.exec(key)?.[1];
@@ -54,7 +56,7 @@ export async function call(
     json,
     timeoutMs,
   });
-  checkAnswer(answer, MAILCHIMP);
+  if (answer.status !== alsoTake) checkAnswer(answer, MAILCHIMP);
   return answer;
 }
 
@@ -103,7 +105,8 @@ type Audience = Named & { stats?: { member_count?: number } };
 type Segment = Named & { member_count?: number };
 
 /**
- * Who gets the email. If the audience, tag or segment isn't there, it refuses:
+ * Who gets the email. `name` has the ids in it, so that the app can tell another
+ * audience of the same name. If the audience, tag or segment isn't there, it refuses:
  * nobody else may get the email instead.
  */
 export async function readersOf(signIn: MailchimpSignIn, timeoutMs?: number) {
@@ -118,7 +121,7 @@ export async function readersOf(signIn: MailchimpSignIn, timeoutMs?: number) {
   });
   if (!signIn.segment?.trim()) {
     return {
-      name: audience.name,
+      name: `${audience.name} (${audience.id})`,
       count: audience.stats?.member_count,
       audienceId: audience.id,
     };
@@ -134,7 +137,7 @@ export async function readersOf(signIn: MailchimpSignIn, timeoutMs?: number) {
     { what: "tag or segment", idName: "number of the segment" },
   );
   return {
-    name: `${audience.name}, ${segment.name}`,
+    name: `${audience.name}, ${segment.name} (${audience.id}/${segment.id})`,
     count: segment.member_count,
     audienceId: audience.id,
     segmentId: segment.id,

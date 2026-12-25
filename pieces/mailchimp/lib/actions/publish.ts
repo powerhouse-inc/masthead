@@ -33,11 +33,25 @@ interface Campaign {
   archive_url?: string;
   long_archive_url?: string;
   settings?: { title?: string };
-  recipients?: {
-    list_id?: string;
-    segment_opts?: { saved_segment_id?: number | string };
-  };
+  recipients?: Recipients;
 }
+
+/** https://mailchimp.com/developer/marketing/api/campaigns/get */
+interface Recipients {
+  list_id?: string;
+  segment_opts?: {
+    saved_segment_id?: number | string;
+    prebuilt_segment_id?: string;
+    conditions?: unknown[];
+  };
+  segments?: { targets?: { id?: string }[]; excluded?: unknown[] };
+}
+
+/** Whom the email is for: an audience, or one tag or segment of it. */
+type Wanted = Pick<
+  Awaited<ReturnType<typeof readersOf>>,
+  "audienceId" | "segmentId"
+>;
 
 /** The campaign's page in the archive. The short address may not be https. */
 const pageOf = (campaign: Campaign): string | null =>
@@ -51,14 +65,17 @@ const LOOK = "Look in Mailchimp under Campaigns whether readers got it.";
  */
 const markOf = ({ deliveryId }: PublishInput) => ` (${deliveryId})`;
 
-/** The campaigns for this delivery, the oldest first. */
+/**
+ * The campaigns whose title has the mark in it, the oldest first. It stands
+ * elsewhere than at the end if somebody renamed or duplicated a campaign.
+ */
 async function campaignsFor(
   signIn: MailchimpSignIn,
   input: PublishInput,
 ): Promise<Campaign[]> {
   const fields = [
     ...["id", "status", "create_time", "send_time", "settings.title"],
-    ...["archive_url", "long_archive_url"],
+    ...["recipients", "archive_url", "long_archive_url"],
   ].map((name) => `campaigns.${name}`);
   const answer = await call(signIn, {
     method: "GET",
@@ -66,7 +83,7 @@ async function campaignsFor(
     timeoutMs: 30_000,
   });
   return entriesOf<Campaign>(answer, "campaigns")
-    .filter(({ settings }) => settings?.title?.endsWith(markOf(input)))
+    .filter(({ settings }) => settings?.title?.includes(markOf(input).trim()))
     .sort(byAge);
 }
 
@@ -97,30 +114,36 @@ function ifNotSent(error: unknown, draft: boolean): unknown {
   return new Unclear(`This email may have been sent. ${LOOK} ${message}`, said);
 }
 
-/** Whether the new campaign is what was asked for, and may go out. */
-function checkCampaign(
-  { settings, recipients }: Campaign,
-  wanted: {
-    mark: string;
-    audienceId: string | number;
-    segmentId?: string | number;
-  },
-) {
-  const segment = recipients?.segment_opts?.saved_segment_id;
-  if (
-    recipients?.list_id !== wanted.audienceId ||
-    String(segment || "") !== String(wanted.segmentId ?? "")
-  ) {
-    throw new PostRefused(
-      "Mailchimp didn't take over the audience or segment, so other people would have got the email. Nothing was sent. Check the audience and the segment in the connection.",
-    );
-  }
-  if (!settings?.title?.endsWith(wanted.mark)) {
-    throw new PostRefused(
-      "Mailchimp changed the end of the campaign's name, by which Masthead recognizes an email that was sent already. Nothing was sent.",
-    );
-  }
+/**
+ * Whether the campaign goes to exactly these people: no exclusion, no second
+ * target, and no conditions but those of the wanted segment.
+ */
+function goesTo(
+  recipients: Recipients | undefined,
+  { audienceId, segmentId }: Wanted,
+  isNew: boolean,
+): boolean {
+  const { list_id, segment_opts, segments } = recipients ?? {};
+  const targets = segments?.targets?.map(({ id }) => String(id));
+  const wanted = segmentId === undefined ? [] : [String(segmentId)];
+  // Mailchimp may describe a segment by its conditions. Only `targets` tells
+  // them from others, which nobody can have added to a new campaign.
+  const mayHaveConditions =
+    wanted.length > 0 && (isNew || targets !== undefined);
+  return (
+    list_id === audienceId &&
+    String(segment_opts?.saved_segment_id || "") === wanted.join() &&
+    !segment_opts?.prebuilt_segment_id &&
+    (targets === undefined || targets.join() === wanted.join()) &&
+    !segments?.excluded?.length &&
+    (mayHaveConditions || !segment_opts?.conditions?.length)
+  );
 }
+
+const changedByHand = () =>
+  new Unclear(
+    `The draft of this email goes to other people than this connection does: somebody changed one of them since the last try. This try sent nothing. ${LOOK} If they didn't, delete the draft there and try again.`,
+  );
 
 /** https://mailchimp.com/developer/marketing/api/campaigns/list-send-checklist */
 function checkList({ json }: Answer) {
@@ -156,9 +179,20 @@ export const mailchimpPublishAction = publishAction({
   // failure or for the page 30.
   timeoutSeconds: 360,
   async lookUp({ auth, input }): Promise<Found<Campaign>> {
-    const ours = await campaignsFor(auth.props, input);
+    const all = await campaignsFor(auth.props, input);
+    const ours = all.filter(({ settings }) =>
+      settings?.title?.endsWith(markOf(input)),
+    );
     const started = ours.find(({ status }) => status !== DRAFT);
-    if (!started) return ours[0] && { unfinished: ours[0] };
+    if (!started) {
+      if (all.length === 0) return undefined;
+      if (all.length === 1 && ours.length === 1) {
+        return { unfinished: ours[0] };
+      }
+      throw new Unclear(
+        `Mailchimp has more than one campaign for this email, or one that somebody renamed. This try sent nothing. ${LOOK} If they didn't, delete these campaigns there and try again.`,
+      );
+    }
     const { status = "", send_time } = started;
     const isSent =
       ["sent", "sending"].includes(status) ||
@@ -175,25 +209,19 @@ export const mailchimpPublishAction = publishAction({
     const signIn = auth.props;
     const subject = subjectOf(input);
     const cover = await coverForEmail(input.media, IMAGE);
-    const { audienceId, segmentId } = await readersOf(signIn);
-    const mark = markOf(input);
+    const wanted = await readersOf(signIn);
+    if (unfinished && !goesTo(unfinished.recipients, wanted, false)) {
+      throw changedByHand();
+    }
 
     const settings = {
-      recipients: {
-        list_id: audienceId,
-        ...(segmentId !== undefined && {
-          segment_opts: { saved_segment_id: segmentId },
-        }),
-      },
-      settings: {
-        title: `${shorten(subject, 60)}${mark}`,
-        subject_line: withoutMergeTags(subject),
-        preview_text: withoutMergeTags(shorten(input.excerpt, PREVIEW_LENGTH)),
-        from_name: signIn.fromName.trim(),
-        reply_to: signIn.fromEmail.trim(),
-        auto_footer: true,
-        inline_css: true,
-      },
+      title: `${shorten(subject, 60)}${markOf(input)}`,
+      subject_line: withoutMergeTags(subject),
+      preview_text: withoutMergeTags(shorten(input.excerpt, PREVIEW_LENGTH)),
+      from_name: signIn.fromName.trim(),
+      reply_to: signIn.fromEmail.trim(),
+      auto_footer: true,
+      inline_css: true,
     };
     // Mailchimp may still be working on a request of the earlier run. It sends
     // each campaign once, so that one is used again and none is made beside it.
@@ -203,12 +231,21 @@ export const mailchimpPublishAction = publishAction({
         ? {
             method: "PATCH",
             path: `/campaigns/${encodeURIComponent(String(unfinished.id))}`,
-            json: settings,
+            json: { settings },
           }
         : {
             method: "POST",
             path: "/campaigns",
-            json: { type: "regular", ...settings },
+            json: {
+              type: "regular",
+              recipients: {
+                list_id: wanted.audienceId,
+                ...(wanted.segmentId !== undefined && {
+                  segment_opts: { saved_segment_id: wanted.segmentId },
+                }),
+              },
+              settings,
+            },
           },
     );
     const campaign = (saved.json ?? {}) as Campaign;
@@ -218,7 +255,17 @@ export const mailchimpPublishAction = publishAction({
     }
     const path = `/campaigns/${encodeURIComponent(id)}`;
     try {
-      checkCampaign(campaign, { mark, audienceId, segmentId });
+      if (!goesTo(campaign.recipients, wanted, !unfinished)) {
+        if (unfinished) throw changedByHand();
+        throw new PostRefused(
+          "Mailchimp didn't take over the audience or segment, so other people would have got the email. Nothing was sent. Check the audience and the segment in the connection.",
+        );
+      }
+      if (!campaign.settings?.title?.endsWith(markOf(input))) {
+        throw new PostRefused(
+          "Mailchimp changed the end of the campaign's name, by which Masthead recognizes an email that was sent already. Nothing was sent.",
+        );
+      }
       if (!unfinished) {
         // Two runs at the same time both found nothing. The older one goes on.
         const others = await afterPosting(() => campaignsFor(signIn, input));

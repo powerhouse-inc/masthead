@@ -19,5 +19,6 @@ describe("the Mailchimp module", () => {
     expect(notes).toMatch(/can't be taken back/);
     expect(notes).toMatch(/after a year/);
     expect(notes).toMatch(/150 characters/);
+    expect(notes).toMatch(/don't edit, rename or duplicate/);
   });
 });

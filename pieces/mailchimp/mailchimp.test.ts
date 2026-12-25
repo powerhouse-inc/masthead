@@ -43,8 +43,8 @@ function reply(request: Received): Reply {
   switch (`${method} ${path.split("?")[0]}`) {
     case "GET /3.0/":
       return { json: { role: "owner" } };
-    case "GET /3.0/verified-domains":
-      return { json: { domains: [{ domain: "example.com", verified: true }] } };
+    case "GET /3.0/verified-domains/example.com":
+      return { json: { domain: "example.com", verified: true } };
     case "GET /3.0/lists":
       return {
         json: {
@@ -590,11 +590,12 @@ describe("the Mailchimp piece", () => {
       const patched = {
         id: "c0",
         long_archive_url: DRAFT,
+        recipients: { list_id: "list1" },
         ...(request.method === "PATCH" ? sentJson(request) : {}),
       };
       return (
         answers({ ...request, path }) ??
-        earlier("save")(request) ??
+        earlier("save", TITLE, { recipients: { list_id: "list1" } })(request) ??
         at("PATCH /3.0/campaigns/c0", { json: patched })(request) ??
         reply({ ...request, path })
       );
@@ -613,7 +614,6 @@ describe("the Mailchimp piece", () => {
       "GET /3.0/campaigns/c0",
     ]);
     expect(sentJson(requests[2])).toMatchObject({
-      recipients: { list_id: "list1" },
       settings: { title: TITLE, subject_line: WHOLE_INPUT.title },
     });
   });
@@ -633,25 +633,127 @@ describe("the Mailchimp piece", () => {
     expect(done.some((each) => each.startsWith("DELETE"))).toBe(false);
   });
 
-  it("doesn't keep a draft's segment that the connection no longer has", async () => {
-    const { error, posts } = await send(
-      leftOver((request) =>
-        request.method === "PATCH"
-          ? {
-              json: {
-                id: "c0",
-                ...sentJson(request),
-                recipients: {
-                  list_id: "list1",
-                  segment_opts: { saved_segment_id: 77 },
-                },
-              },
-            }
-          : undefined,
-      ),
+  const SAILORS = { list_id: "list1", segment_opts: { saved_segment_id: 77 } };
+  const ALL = { list_id: "list1" };
+  const conditions = [{ field: "EMAIL", op: "is", value: "a@b.c" }];
+
+  /** Uses a draft whose audience is this one when it is found and changed. */
+  const useDraft = (found: object, changed: object, segment?: string) =>
+    send(
+      (request) =>
+        earlier("save", TITLE, { recipients: found })(request) ??
+        (request.method === "PATCH"
+          ? { json: { id: "c0", ...sentJson(request), recipients: changed } }
+          : reply({ ...request, path: request.path.replace("/c0", "/c1") })),
+      {},
+      { segment },
     );
+
+  // People can change a draft in Mailchimp before the next try.
+  it.each<[string, object, string?]>([
+    ["another audience", { list_id: "list2" }],
+    ["fewer people", { ...ALL, segments: { excluded: [{ id: "9" }] } }],
+    ["a segment", SAILORS],
+    ["a target", { ...ALL, segments: { targets: [{ id: "9" }] } }],
+    ["a target without an id", { ...ALL, segments: { targets: [{}] } }],
+    ["conditions", { ...ALL, segment_opts: { match: "any", conditions } }],
+    [
+      "a ready-made segment",
+      { ...ALL, segment_opts: { prebuilt_segment_id: "x" } },
+    ],
+    ["everybody", ALL, "Sailors"],
+    [
+      "another segment",
+      { ...ALL, segment_opts: { saved_segment_id: 78 } },
+      "Sailors",
+    ],
+    [
+      "two segments",
+      { ...SAILORS, segments: { targets: [{ id: "77" }, { id: "78" }] } },
+      "Sailors",
+    ],
+    ["no known target", { ...SAILORS, segments: { targets: [] } }, "Sailors"],
+    [
+      "an exclusion",
+      { ...SAILORS, segments: { excluded: [{ id: "9" }] } },
+      "Sailors",
+    ],
+    [
+      "conditions of unknown origin",
+      { ...ALL, segment_opts: { saved_segment_id: 77, conditions } },
+      "Sailors",
+    ],
+    ["nobody knows whom", {}],
+  ])("sends no draft that goes to %s", async (_, recipients, segment) => {
+    const right = segment ? SAILORS : ALL;
+    const found = await useDraft(recipients, right, segment);
+    // Not even a change, as a person made it what it is.
+    expect(found.done.every((step) => step.startsWith("GET"))).toBe(true);
+    const changed = await useDraft(right, recipients, segment);
+    for (const { error, posts, done } of [found, changed]) {
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/other people.*Look in Mailchimp/);
+      expect(posts).toBe(0);
+      expect(done.some((step) => step.startsWith("DELETE"))).toBe(false);
+    }
+  });
+
+  it.each<[string, object, string?]>([
+    [
+      "empty lists",
+      {
+        ...ALL,
+        segment_opts: { match: "any", conditions: [], saved_segment_id: 0 },
+        segments: { targets: [], excluded: [] },
+      },
+    ],
+    [
+      "the conditions of the segment itself",
+      {
+        list_id: "list1",
+        segment_opts: { saved_segment_id: "77", conditions },
+        segments: { targets: [{ id: "77", type: "saved" }], excluded: [] },
+      },
+      "Sailors",
+    ],
+  ])("sends a draft described with %s", async (_, recipients, segment) => {
+    const { result, posts } = await useDraft(recipients, recipients, segment);
+    expect(result?.id).toBe("c0");
+    expect(posts).toBe(1);
+  });
+
+  const several = (...campaigns: [status: string, title: string][]) =>
+    at("GET /3.0/campaigns", {
+      json: {
+        campaigns: campaigns.map(([status, title], index) => ({
+          id: `c${index}`,
+          status,
+          settings: { title },
+          recipients: ALL,
+          long_archive_url: LIVE,
+        })),
+      },
+    });
+
+  it.each<[string, ...Parameters<typeof several>]>([
+    ["two drafts", ["save", TITLE], ["save", TITLE]],
+    ["a copy", ["save", `${TITLE} (copy 01)`]],
+    ["a copy that was sent", ["sent", `${TITLE} (copy 01)`]],
+    ["a draft and a copy", ["save", TITLE], ["save", `${TITLE} (copy 01)`]],
+    ["a renamed one", ["sending", "Final (delivery-1), really"]],
+  ])("leaves it to a person when there is %s", async (_, ...campaigns) => {
+    const { error, done } = await send(several(...campaigns));
     expect(error?.name).toBe("Unclear");
-    expect(posts).toBe(0);
+    expect(error?.message).toMatch(/more than one|renamed/);
+    expect(error?.message).toMatch(/Look in Mailchimp/);
+    expect(done).toEqual(["GET /3.0/campaigns"]);
+  });
+
+  it("returns the one that was sent, whatever else there is", async () => {
+    const { result } = await send(
+      several(["save", `${TITLE} (copy 01)`], ["save", TITLE], ["sent", TITLE]),
+    );
+    expect(result).toEqual({ id: "c2", url: LIVE });
   });
 
   it("sends nothing when it can't tell whether it sent already", async () => {
@@ -720,7 +822,7 @@ describe("the Mailchimp connection", () => {
     reply,
     refusal,
     secrets: [KEY],
-    account: () => "Tide letter · 1,284 readers",
+    account: () => "Tide letter (list1) · 1,284 readers",
   });
 
   async function check(
@@ -741,7 +843,7 @@ describe("the Mailchimp connection", () => {
   it("counts only the readers of the tag or segment", async () => {
     const { result, name } = await check(undefined, { segment: "Sailors" });
     expect(result).toEqual({ valid: true });
-    expect(name).toBe("Tide letter, Sailors · 312 readers");
+    expect(name).toBe("Tide letter, Sailors (list1/77) · 312 readers");
   });
 
   // The app asks people to approve by this number.
@@ -752,12 +854,27 @@ describe("the Mailchimp connection", () => {
     }
     const lists = [{ id: "list1", name: "Tide letter" }];
     const { name } = await check(at("GET /3.0/lists", { json: { lists } }));
-    expect(name).toBe("Tide letter · number of readers unknown");
+    expect(name).toBe("Tide letter (list1) · number of readers unknown");
   });
 
-  it("allows an address at a public mail service, which can't be verified", async () => {
-    const more = { fromEmail: "anna@gmail.com" };
-    expect((await check(undefined, more)).result).toEqual({ valid: true });
+  it.each([
+    ...["gmail.com", "yahoo.com.br", "yahoo.co.jp", "ymail.com", "hotmail.be"],
+    ...["live.ca", "live.com.au", "outlook.es", "outlook.com.br", "msn.com"],
+    ...["gmx.co.uk", "GMX.net", "web.de", "icloud.com", "proton.me"],
+  ])("allows an address at %s, which nobody can verify", async (domain) => {
+    const more = { fromEmail: `anna@${domain}` };
+    const { result } = await check(undefined, more);
+    expect(result).toEqual({ valid: true });
+  });
+
+  it("asks Mailchimp whether another domain is a public one", async () => {
+    const { result } = await check(
+      at("GET /3.0/verified-domains/post.example", {
+        json: { verified: false, is_free_email_provider: true },
+      }),
+      { fromEmail: "anna@post.example" },
+    );
+    expect(result).toEqual({ valid: true });
   });
 
   it.each([
@@ -766,6 +883,8 @@ describe("the Mailchimp connection", () => {
     "gmail.example",
     "me.uk",
     "gmail.com.example.org",
+    "yahoo.example",
+    "example.yahoo.com",
   ])("takes only whole domains for a public service: %s", async (domain) => {
     const { result } = await check(undefined, { fromEmail: `anna@${domain}` });
     expect(result).toMatchObject({ valid: false });
@@ -780,8 +899,8 @@ describe("the Mailchimp connection", () => {
     [
       "a domain that isn't verified",
       [
-        at("GET /3.0/verified-domains", {
-          json: { domains: [{ domain: "example.com", verified: false }] },
+        at("GET /3.0/verified-domains/example.com", {
+          json: { domain: "example.com", verified: false },
         }),
       ],
       /verify example\.com/i,

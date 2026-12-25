@@ -2,7 +2,7 @@ import { PieceAuth, Property } from "@powerhousedao/pieces-framework";
 import { connectionChecks } from "../../shared/connection.js";
 import { PostRefused } from "../../shared/errors.js";
 import { READERS_UNKNOWN, withReaders } from "../../shared/readers.js";
-import { call, entriesOf, type MailchimpSignIn, readersOf } from "./api.js";
+import { call, type MailchimpSignIn, readersOf } from "./api.js";
 
 /** All checks together stay under the engine's 30 seconds. */
 const TIMEOUT = 7000;
@@ -22,38 +22,61 @@ async function checkRole(signIn: MailchimpSignIn) {
   }
 }
 
-/** Their addresses may send, but Mailchimp can't verify them. */
-const PUBLIC_MAIL = new Set([
-  ...["gmail.com", "googlemail.com", "icloud.com", "me.com", "mac.com"],
-  ...["outlook.com", "outlook.de", "outlook.fr", "live.com", "live.co.uk"],
-  ...["live.de", "live.fr", "live.nl", "msn.com", "hotmail.com", "hotmail.de"],
-  ...["hotmail.co.uk", "hotmail.fr", "hotmail.it", "hotmail.es"],
-  ...["yahoo.com", "yahoo.co.uk", "yahoo.de", "yahoo.fr", "yahoo.it"],
-  ...["yahoo.es", "yahoo.ca", "yahoo.co.in", "ymail.com", "rocketmail.com"],
-  ...["aol.com", "aol.de", "gmx.de", "gmx.net", "gmx.at", "gmx.ch", "gmx.com"],
-  ...["web.de", "t-online.de", "freenet.de", "posteo.de", "mailbox.org"],
-  ...["proton.me", "protonmail.com", "pm.me", "mail.com", "zoho.com"],
-  ...["fastmail.com", "orange.fr", "free.fr", "laposte.net", "libero.it"],
-]);
+/**
+ * Public mail services, by the ends their domains have. Their addresses may
+ * send, but nobody can verify them. Mailchimp is asked about all others.
+ */
+const PUBLIC_MAIL: Record<string, string> = {
+  yahoo:
+    "com ca de fr it es ie in at be nl pl pt gr ro se no dk fi cz hu co.uk co.in co.jp co.kr co.id co.th co.nz co.za com.ar com.au com.br com.cn com.co com.hk com.mx com.my com.pe com.ph com.sg com.tr com.tw com.ve com.vn cl",
+  hotmail:
+    "com ca de fr it es be nl at ch se no dk fi gr cz hu cl rs lt lv ph sg my co.uk co.il co.in co.jp co.kr co.th co.nz co.za com.ar com.au com.br com.hk com.tr com.tw com.vn",
+  live: "com ca de fr it be nl at ch se no dk fi ie cl cn in jp ru co.uk co.kr co.za com.ar com.au com.mx com.my com.ph com.pt com.sg",
+  outlook:
+    "com de fr it es at be dk ie pt cz hu cl in jp kr lv my ph sa sg sk co.id co.il co.th com.ar com.au com.br com.gr com.hr com.tr com.vn",
+  gmx: "com de net at ch li org info biz eu us fr es ie tm co.uk co.in",
+  yandex: "com ru ua by kz com.tr",
+  mail: "com ru ee",
+  ...{ gmail: "com", googlemail: "com", ymail: "com", rocketmail: "com" },
+  ...{ msn: "com", aol: "com de fr it co.uk", icloud: "com", me: "com" },
+  ...{ mac: "com", web: "de", freenet: "de", "t-online": "de", posteo: "de" },
+  ...{ mailbox: "org", proton: "me", protonmail: "com ch", pm: "me" },
+  ...{ zoho: "com eu", fastmail: "com fm", tutanota: "com de", tuta: "io com" },
+  ...{ orange: "fr", free: "fr", laposte: "net", sfr: "fr", wanadoo: "fr" },
+  ...{ libero: "it", virgilio: "it", tiscali: "it", qq: "com", "163": "com" },
+  ...{ btinternet: "com", comcast: "net", verizon: "net", bluewin: "ch" },
+};
+
+function isPublicMail(domain: string): boolean {
+  const dot = domain.indexOf(".");
+  const [service, end] = [domain.slice(0, dot), domain.slice(dot + 1)];
+  return (
+    Object.hasOwn(PUBLIC_MAIL, service) &&
+    PUBLIC_MAIL[service].split(" ").includes(end)
+  );
+}
 
 /** https://mailchimp.com/help/verify-a-domain/ */
 async function checkSender(signIn: MailchimpSignIn) {
   const [, domain = ""] = signIn.fromEmail.trim().toLowerCase().split("@");
-  if (!domain.includes(".")) {
+  if (!/^[^\s./]+(?:\.[^\s./]+)+$/.test(domain)) {
     throw new PostRefused(
       "Enter the sender's whole email address, such as anna@example.com.",
     );
   }
-  const answer = await call(signIn, {
+  if (isPublicMail(domain)) return;
+  const { json, status } = await call(signIn, {
     method: "GET",
-    path: "/verified-domains",
+    path: `/verified-domains/${encodeURIComponent(domain)}`,
     timeoutMs: TIMEOUT,
+    // Mailchimp doesn't know the domain.
+    alsoTake: 404,
   });
-  const isVerified = entriesOf<{ domain?: string; verified?: boolean }>(
-    answer,
-    "domains",
-  ).some((entry) => entry.domain?.toLowerCase() === domain && entry.verified);
-  if (!isVerified && !PUBLIC_MAIL.has(domain)) {
+  const { verified, is_free_email_provider } = (json ?? {}) as {
+    verified?: boolean;
+    is_free_email_provider?: boolean;
+  };
+  if (status === 404 || !(verified || is_free_email_provider)) {
     throw new PostRefused(
       `Mailchimp doesn't send from this address yet. Verify ${domain} in Mailchimp first: click your profile icon, then Account, Domains, and press Add & Verify Domain.`,
     );
