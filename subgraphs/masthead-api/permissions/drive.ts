@@ -56,22 +56,23 @@ export const linkedProblem = () =>
 
 /**
  * Closes a drive of ours that an admin of the Switchboard has opened. Nobody
- * keeps more than a right to read it, and that only if `keeps` says so.
+ * keeps more than a right to read it, and that only if `keeps` says so. If it
+ * hangs under another one, that is for them to undo.
  */
 export async function closeAgain(
   driveId: DriveId,
   keeps: (address: string) => boolean,
 ): Promise<void> {
   const { permissions, host } = switchboard();
-  let state: DriveState;
   try {
     await permissions.setDocumentProtection(driveId, true);
     await permissions.setDocumentOwner(driveId, host.key);
     // Giving the drive away has taken this, too.
     await mark(driveId);
     await limitToReading(driveId, keeps);
-    state = await stateOf(driveId);
-    if (state === "open") throw new Error("it is still open");
+    if ((await stateOf(driveId)) === "open") {
+      throw new Error("it is still open");
+    }
   } catch (error) {
     logFailure(`Drive ${driveId} couldn't be closed`, error);
     throw problem(
@@ -79,7 +80,6 @@ export async function closeAgain(
       "The drive couldn't be protected. Try again in a moment.",
     );
   }
-  if (state === "linked") throw linkedProblem();
 }
 
 /** Gives the drive its publication's new name, which Connect shows. */

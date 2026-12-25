@@ -1,4 +1,5 @@
 import { Publication } from "../../document-models/publication/index.js";
+import { addressOf } from "./publications.js";
 import {
   createNewsroom,
   createTestApi,
@@ -75,6 +76,21 @@ describe("a new publication", () => {
         nodes: [{ id: publicationId, name: "Publication" }],
       },
     });
+  });
+
+  it.each([
+    [{ host: "a.example:8080" }, "http://a.example:8080/d/x"],
+    [
+      {
+        host: "inside:4001",
+        "x-forwarded-host": "b.example, inside",
+        "x-forwarded-proto": "https,http",
+        "x-forwarded-prefix": "/switchboard/",
+      },
+      "https://b.example/switchboard/d/x",
+    ],
+  ])("has an address that works from outside, with %o", (headers, address) => {
+    expect(addressOf("x", { headers })).toBe(address);
   });
 
   it("can be opened by its admin only, and changed by nobody", async () => {
@@ -304,13 +320,40 @@ describe("the same call again", () => {
     error.mockRestore();
   }, 60_000);
 
+  it("never throws away what somebody may be using", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const api = createTestApi();
+    const { driveId, publicationId } = await api.create(admin, { origin });
+    // An admin of the Switchboard has given a group away, and shut all out.
+    await api.permissions.revokePermission(driveId, admin);
+    const own = api.permissions.owners.get(driveId) ?? "";
+    const parts = [
+      ...api.documents(GROUP, driveId),
+      ...api.documents(PUBLICATION, driveId),
+      ...api.documents(DRIVE),
+    ];
+    expect(parts).toHaveLength(5);
+    for (const { header } of parts) {
+      await api.permissions.setDocumentOwner(header.id, stranger);
+      const check = isUntouched(api);
+      await expect(api.create(admin, { origin })).rejects.toThrow(/Try again/);
+      check();
+      await api.permissions.setDocumentOwner(header.id, own);
+    }
+    expect(api.documents(PUBLICATION, driveId)[0].header.id).toBe(
+      publicationId,
+    );
+    error.mockRestore();
+  });
+
   it("starts anew if the name of a half-made one is taken by now", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    // At the step that gives the publication its place.
+    // Everything is made, and only places in the drive are missing.
     let half: TestApi | undefined;
     for (let step = 1; !half; step++) {
       const { api } = await stoppedAt(step, true);
-      if (api.documents(DRIVE).length > 0) half = api;
+      const [drive] = api.documents(DRIVE);
+      if (drive && api.documents(GROUP, drive.header.id).length > 0) half = api;
     }
     const other = await half.create(stranger);
     expect(half.publication(other.driveId).slug).toBe("the-daily");

@@ -21,9 +21,10 @@ import {
   type Origin,
 } from "./create.js";
 import { readersOf } from "./drive.js";
-import { firstIn, type DriveId, type PublicationDocument } from "./find.js";
+import type { DriveId, PublicationDocument } from "./find.js";
 import { makeGroup } from "./groups.js";
 import { ICON } from "./icon.js";
+import { parentsOf } from "./parents.js";
 import { drivePolicy, publicationPolicy } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
@@ -74,12 +75,13 @@ export async function makePublication(
   const note = `publication:${hash(`${input.founder} ${input.origin}`)}`;
   const begun = await planOf(note);
   if (begun) {
-    // Whoever has left it since doesn't get in again by this.
+    // It is finished. Whoever has left it since doesn't get in again by this.
     if ((await readersOf(begun.driveId)).size > 0) return begun;
     try {
       return await make(begun, input);
     } catch (error) {
-      if (!(error instanceof NotOurs) || (await isPlaced(begun))) throw error;
+      if (!(error instanceof NotOurs) || (await isPlaced(begun.publicationId)))
+        throw error;
       await discard(begun, note);
     }
   }
@@ -95,6 +97,7 @@ async function planOf(note: string): Promise<Plan | undefined> {
     const { createdAtUtcIso, sig } = header;
     return planFrom({ nonce: sig.nonce, createdAtUtcIso });
   }
+  if (await isPlaced(id)) throw new NotOurs(`${id} isn't Masthead's any more`);
   await discardFirst(id, note);
   return undefined;
 }
@@ -142,20 +145,24 @@ async function make(
     preferredEditor: "masthead",
     driveId,
   });
-  // The groups first: `findPublication` counts on it.
+  // Before anything else, ever: `findPublication` counts on it.
   for (const id of Object.values(groups)) {
     await place(id, groupDocumentType, driveId, false);
   }
   await place(publicationId, PUBLICATION, driveId, true);
-  if ((await readersOf(driveId)).size === 0) {
-    await permissions.grantPermission(driveId, founder, "READ", host.key);
-  }
+  await permissions.grantPermission(driveId, founder, "READ", host.key);
   return plan;
 }
 
-/** Whether somebody may be using it already. Then nothing may be deleted. */
-const isPlaced = async ({ driveId }: Plan): Promise<boolean> =>
-  (await firstIn(driveId)).length > 0;
+/**
+ * Whether the document has a place in a drive. Then somebody may be using it, and
+ * nothing may be deleted, whatever else looks wrong.
+ */
+async function isPlaced(id: string): Promise<boolean> {
+  // Nothing comes back for one that was never made, or is deleted.
+  const [document] = await switchboard().client.read.getMany([id]);
+  return (document as unknown) !== undefined && (await parentsOf(id)).count > 0;
+}
 
 // ── what can't be finished ────────────────────────────────────────────────
 

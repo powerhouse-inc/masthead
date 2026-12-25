@@ -477,6 +477,10 @@ describe("a publication's drive", () => {
         evaluations.map(({ decision }, n) => [candidates[n].type, decision]),
       ).toEqual(candidates.map(({ type }) => [type, "deny"]));
     }
+    // It has no name of its own, and even the Switchboard can't give it one.
+    await expect(
+      attempt(reactor.client, id, [actions.setName("x")]),
+    ).resolves.toBe("denied");
     // And one of them for real, signed by the person.
     const { state } = await reactor.client.read.get(id);
     for (const address of Object.values(PEOPLE)) {

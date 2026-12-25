@@ -316,6 +316,13 @@ describe("a document that only looks like ours", () => {
     await expect(isMarked(planted)).resolves.toBe(false);
   });
 
+  it("is one of ours that an admin of the Switchboard has given away", async () => {
+    const postId = await room.post(ada.id);
+    await expect(isMarked(postId)).resolves.toBe(true);
+    await reactor.permissions.setDocumentOwner(postId, PEOPLE.stranger);
+    await expect(isMarked(postId)).resolves.toBe(false);
+  });
+
   it("is one of ours whose policy has been changed", async () => {
     const postId = await room.post(ada.id);
     const policy = postPolicy(reactor.key, room.groups);

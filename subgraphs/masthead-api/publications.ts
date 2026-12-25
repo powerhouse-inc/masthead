@@ -47,7 +47,10 @@ export async function writersWarning(driveId: DriveId): Promise<string | null> {
  * The drive's address, for Connect. Made as Powerhouse makes its own for sync,
  * from where the caller has reached the Switchboard.
  */
-function addressOf(driveId: string, { headers }: Context): string {
+export function addressOf(
+  driveId: string,
+  { headers }: Pick<Context, "headers">,
+): string {
   const forwarded = (what: string) => {
     const value = headers[`x-forwarded-${what}`];
     return (Array.isArray(value) ? value[0] : value)?.split(",")[0].trim();

@@ -57,18 +57,14 @@ export async function findPublications(): Promise<PublicationDocument[]> {
  */
 const FIRST = { cursor: "0", limit: 4 };
 
-/** Whatever is a publication, or looks like one, among those. */
-export async function firstIn(driveId: DriveId): Promise<PHDocument[]> {
-  const { read } = switchboard().client;
-  const search = { type: TYPE, parentId: driveId };
-  return (await read.find(search, undefined, FIRST)).results;
-}
-
 /** The publication that a drive was made for, once it is finished. */
 export async function findPublication(
   driveId: DriveId,
 ): Promise<PublicationDocument | undefined> {
-  for (const document of await firstIn(driveId)) {
+  const { read } = switchboard().client;
+  const search = { type: TYPE, parentId: driveId };
+  const { results } = await read.find(search, undefined, FIRST);
+  for (const document of results) {
     if (
       Publication.utils.isDocumentOfType(document) &&
       madeFor(document) === driveId &&

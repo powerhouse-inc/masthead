@@ -153,6 +153,10 @@ class Store {
       const { auth, document: about } = document.state;
       return { ...document, state: { auth, document: about } };
     },
+    getMany: async (ids: string[]) => {
+      await moment();
+      return ids.flatMap((id) => this.documents.get(id) ?? []);
+    },
     resolveIdOrSlug: async (id: string) => {
       await moment();
       return this.known(id).header.id;
