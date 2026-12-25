@@ -44,7 +44,10 @@ export const MastheadMe = ph.object("MastheadMe", {
       description:
         "The drive's publication, for its members. Any other in the drive isn't Masthead's.",
     }),
-    maySetUp: ph.Boolean({ required: true }),
+    mayCreate: ph.Boolean({
+      required: true,
+      description: "Whether the caller may create a publication of their own.",
+    }),
     mayProtect: ph.Boolean({
       required: true,
       description:
@@ -52,7 +55,7 @@ export const MastheadMe = ph.object("MastheadMe", {
     }),
     reason: ph.String({
       description:
-        "Why someone who isn't a member can't work here, and whom to ask.",
+        "Why the caller can't work here, and whom to ask. Without a drive: why they can't create a publication.",
     }),
     warning: ph.String({
       description:
@@ -61,8 +64,24 @@ export const MastheadMe = ph.object("MastheadMe", {
   },
 });
 
-export const MastheadSetUpResult = ph.object("MastheadSetUpResult", {
-  fields: { publicationId: ph.OID({ required: true }) },
+export const MastheadFounderInput = ph.input("MastheadFounderInput", {
+  fields: {
+    name: ph.String({
+      required: true,
+      description: "The name that the other members will see.",
+    }),
+  },
+});
+
+export const MastheadNewPublication = ph.object("MastheadNewPublication", {
+  fields: {
+    driveId: ph.OID({ required: true }),
+    address: ph.String({
+      required: true,
+      description: "For adding the drive in Connect, for all its members.",
+    }),
+    publicationId: ph.OID({ required: true }),
+  },
 });
 
 export const MastheadDestinationInput = ph.input("MastheadDestinationInput", {

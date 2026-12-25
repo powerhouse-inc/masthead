@@ -10,7 +10,7 @@ import {
 import { groupDocumentType } from "@powerhousedao/shared/document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
-import { createDocument } from "./create.js";
+import { makeDocument, remember, remembered } from "./create.js";
 import { groupPolicy, postPolicy } from "./policy.js";
 import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
@@ -133,7 +133,7 @@ async function probe(): Promise<string | undefined> {
   try {
     if (!(await isEnforcing())) return FLAGS;
     const { evaluations } = await switchboard().client.write.evaluateActions(
-      (await findProbe()) ?? (await createProbe()),
+      (await remembered(PROBE)) ?? (await createProbe()),
       "main",
       [comment(MEMBER), comment(SOMEBODY_ELSE)],
       { address: MEMBER, key: "did:key:probe" },
@@ -161,28 +161,16 @@ async function isEnforcing(): Promise<boolean> {
   return true;
 }
 
-/**
- * The one that an earlier start has made, whatever its policy says today. Not by
- * a search: with some of the flags off, the reactor hides it from everyone.
- */
-async function findProbe(): Promise<string | undefined> {
-  const { host, permissions } = switchboard();
-  const documents = await permissions.getUserDocuments(MEMBER);
-  const isNoted = (by: string) => by === host.key.toLowerCase();
-  return documents.find(({ grantedBy }) => isNoted(grantedBy))?.documentId;
-}
+/** Made once for all starts, whatever its policy says today. */
+const PROBE = "probe";
 
 async function createProbe(): Promise<string> {
-  const {
-    host: { key },
-    permissions,
-  } = switchboard();
+  const { key } = switchboard().host;
   const driveId = await systemDrive();
-  const about = { listed: false, driveId };
   // The member is there from the start: without the reactor's permissions, the
-  // Switchboard couldn't add anyone.
-  const group = await createDocument({
-    ...about,
+  // Switchboard couldn't add anyone. Nor could it give them a place in the
+  // drive, and nobody looks for them there.
+  const group = await makeDocument({
     type: groupDocumentType,
     policy: groupPolicy(key),
     global: {
@@ -190,16 +178,16 @@ async function createProbe(): Promise<string> {
       description: driveId,
       members: [MEMBER],
     },
+    driveId,
   });
   const groups = { admins: group, editors: group, authors: group };
   const { global } = Post.utils.createDocument().state;
-  const probeId = await createDocument({
-    ...about,
+  const probeId = await makeDocument({
     type: Post.documentModel.global.id,
     policy: postPolicy(key, groups),
     global: { ...global, driveId },
+    driveId,
   });
-  // For `findProbe`. The member doesn't exist, so this lets nobody in.
-  await permissions.grantPermission(probeId, MEMBER, "READ", key);
+  await remember(probeId, PROBE);
   return probeId;
 }

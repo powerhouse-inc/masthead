@@ -86,11 +86,15 @@ const SLUG_LENGTH = 60;
 /** Held while a slug is compared with all others and then stored. */
 export const SLUGS = "publication-slugs";
 
-export async function takenSlugs(exceptId?: string) {
-  const others = (await findPublications()).filter(
-    ({ header }) => header.id !== exceptId,
+/** The slug of each publication on this Switchboard, by its id. */
+export async function slugsById(): Promise<Map<string, string>> {
+  const publications = await findPublications();
+  return new Map(
+    publications.map(({ header, state }) => [
+      header.id,
+      state.global.slug ?? "",
+    ]),
   );
-  return new Set(others.map(({ state }) => state.global.slug));
 }
 
 function slugFrom(name: string): string {

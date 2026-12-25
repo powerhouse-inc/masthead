@@ -33,34 +33,3 @@ export async function hangsOnlyUnder(
   const { ids, count } = await parentsOf(documentId);
   return count === 1 && ids[0] === driveId;
 }
-
-/**
- * Who put the child under the parent, if they signed it. Whatever comes
- * unsigned is signed by the Switchboard, and then nobody can tell.
- */
-export async function whoLinked(
-  parentId: string,
-  childId: string,
-): Promise<string | undefined> {
-  const { client, host } = switchboard();
-  let cursor: string | undefined = "";
-  while (cursor !== undefined) {
-    const page = await client.read.getOperations(
-      parentId,
-      { scopes: ["document"] },
-      { actionTypes: ["ADD_RELATIONSHIP"] },
-      { cursor, limit: 200 },
-    );
-    for (const { action } of page.results) {
-      const signer = action.context?.signer;
-      const { targetId } = action.input as { targetId?: string };
-      if (targetId === childId && signer && signer.app.key !== host.key) {
-        // Anybody may have written this log.
-        const { user } = signer as Partial<typeof signer>;
-        return user?.address.toLowerCase();
-      }
-    }
-    cursor = page.nextCursor;
-  }
-  return undefined;
-}

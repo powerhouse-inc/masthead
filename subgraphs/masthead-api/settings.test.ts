@@ -1,10 +1,4 @@
-import {
-  createNewsroom,
-  createTestApi,
-  PEOPLE,
-  refusal,
-  SET_UP,
-} from "./testing.js";
+import { createNewsroom, createTestApi, PEOPLE, refusal } from "./testing.js";
 
 const { admin, stranger } = PEOPLE;
 
@@ -61,14 +55,25 @@ describe("settings", () => {
     });
   });
 
+  it("give the drive the publication's new name, too", async () => {
+    const { api, driveId } = await createNewsroom();
+    const update = (args: object) =>
+      api.run("mastheadUpdateSettings", { driveId, ...args }, admin);
+    const nameInConnect = () =>
+      (
+        api.documents("powerhouse/document-drive")[0].state as {
+          global?: { name?: string };
+        }
+      ).global?.name;
+    await update({ tagline: "New" });
+    expect(nameInConnect()).toBe("The Daily");
+    await update({ name: " The Weekly " });
+    expect(nameInConnect()).toBe("The Weekly");
+  });
+
   it("refuse a slug that another publication has", async () => {
     const { api, driveId } = await createNewsroom();
-    const other = api.addDrive({ owner: stranger });
-    await api.run(
-      "mastheadSetUp",
-      { ...SET_UP, driveId: other, name: "Other" },
-      stranger,
-    );
+    await api.create(stranger, { name: "Other" });
     const update = (slug: string) =>
       api.run("mastheadUpdateSettings", { driveId, slug }, admin);
     const before = api.snapshot();
@@ -84,8 +89,7 @@ describe("settings", () => {
     const api = createTestApi();
     const drives = await Promise.all(
       ["One", "Two"].map(async (name) => {
-        const driveId = api.addDrive({ owner: admin });
-        await api.run("mastheadSetUp", { ...SET_UP, driveId, name }, admin);
+        const { driveId } = await api.create(admin, { name });
         return driveId;
       }),
     );

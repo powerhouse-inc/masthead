@@ -3,7 +3,6 @@
  * for checks and never for showing something to a caller: see `access.ts`.
  */
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
-import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import type { DocumentOf, PHDocument } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
@@ -24,21 +23,10 @@ export type DriveId = Awaited<
   ReturnType<BaseSubgraph["resolveCanonicalDocumentId"]>
 >;
 
-/** Below a parent, a search stops after a hundred and doesn't say so. */
-const ALL = { cursor: "0", limit: 1_000_000 };
-
-/** Every document that the search finds. */
-export async function findAll(search: {
-  type: string;
-  parentId?: string;
-}): Promise<PHDocument[]> {
+/** Every document of a type on this Switchboard. */
+export async function findAll(type: string): Promise<PHDocument[]> {
   const found: PHDocument[] = [];
-  const { read } = switchboard().client;
-  let page = await read.find(
-    search,
-    undefined,
-    search.parentId === undefined ? undefined : ALL,
-  );
+  let page = await switchboard().client.read.find({ type });
   for (;;) {
     found.push(...page.results);
     if (!page.next) return found;
@@ -46,27 +34,46 @@ export async function findAll(search: {
   }
 }
 
+const TYPE = Publication.documentModel.global.id;
+
 /**
- * The publications on this Switchboard, or those of one drive. Only those that
- * this API has created for the drive they are in: a drive is open at first, and
- * anyone can put a document in it, also a real publication from elsewhere.
+ * All publications on this Switchboard. Only those that this API has made and
+ * finished: anybody can create a document that looks like one.
  */
-export async function findPublications(
-  driveId?: DriveId,
-): Promise<PublicationDocument[]> {
+export async function findPublications(): Promise<PublicationDocument[]> {
   const found: PublicationDocument[] = [];
-  const type = Publication.documentModel.global.id;
-  // Not by its place: whoever fills a drive would make this slow.
-  for (const document of await findAll({ type })) {
-    if (
-      Publication.utils.isDocumentOfType(document) &&
-      (driveId === undefined || madeFor(document) === driveId) &&
-      (await isInPlace(document))
-    ) {
-      found.push(document);
+  for (const document of await findAll(TYPE)) {
+    if (Publication.utils.isDocumentOfType(document)) {
+      if (await isInPlace(document)) found.push(document);
     }
   }
   return found;
+}
+
+/**
+ * What comes first in every drive of a publication: its three groups, and then
+ * the publication. Nobody else could ever put anything in it, so there is no
+ * need to look at its posts.
+ */
+const FIRST = { cursor: "0", limit: 4 };
+
+/** The publication that a drive was made for, once it is finished. */
+export async function findPublication(
+  driveId: DriveId,
+): Promise<PublicationDocument | undefined> {
+  const { read } = switchboard().client;
+  const search = { type: TYPE, parentId: driveId };
+  const { results } = await read.find(search, undefined, FIRST);
+  for (const document of results) {
+    if (
+      Publication.utils.isDocumentOfType(document) &&
+      madeFor(document) === driveId &&
+      (await isInPlace(document))
+    ) {
+      return document;
+    }
+  }
+  return undefined;
 }
 
 async function isInPlace(publication: PublicationDocument): Promise<boolean> {
@@ -77,16 +84,6 @@ async function isInPlace(publication: PublicationDocument): Promise<boolean> {
   if (!(await isOurs(publication, policy, driveId))) return false;
   return (await parentsOf(publication.header.id)).ids.includes(driveId);
 }
-
-const madeAt = ({ header }: PHDocument) => Date.parse(header.createdAtUtcIso);
-
-/** The drive's publication, once it is set up. If there are two, the oldest. */
-export const findPublication = async (
-  driveId: DriveId,
-): Promise<PublicationDocument | undefined> =>
-  (await findPublications(driveId)).toSorted(
-    (one, other) => madeAt(one) - madeAt(other),
-  )[0];
 
 /** The drive of a publication that `findPublication` has found. */
 export function driveOf(publication: PublicationDocument): DriveId {
@@ -139,16 +136,4 @@ export function groupsIn(publication: PublicationDocument): Groups {
   const groups = groupsOf(publication.state.auth.grants);
   if (!groups) throw new Error("A publication's policy names no groups");
   return groups;
-}
-
-/** What kind of document the id is, and whether it has a policy. */
-export async function kindOf(
-  driveId: DriveId,
-): Promise<{ isDrive: boolean; hasPolicy: boolean }> {
-  const { header, state } = await switchboard().client.read.get(driveId);
-  return {
-    isDrive: header.documentType === driveDocumentType,
-    // Zero until somebody gives it one.
-    hasPolicy: state.auth.version !== 0,
-  };
 }

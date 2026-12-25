@@ -113,5 +113,12 @@
       "name": "X"
     }
   ],
-  "config": []
+  "config": [
+    {
+      "name": "MASTHEAD_FOUNDERS",
+      "type": "var",
+      "description": "Who may create a publication, besides the Switchboard's ADMINS: wallet addresses with commas between them, or * for everyone who is signed in. A publication spends the AI budget of the Switchboard's key.",
+      "required": false
+    }
+  ]
 }

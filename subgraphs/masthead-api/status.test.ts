@@ -1,4 +1,4 @@
-import { createNewsroom, createTestApi, PEOPLE, SET_UP } from "./testing.js";
+import { createNewsroom, createTestApi, PEOPLE } from "./testing.js";
 
 const { admin, editor, reader, stranger } = PEOPLE;
 
@@ -11,7 +11,7 @@ describe("mastheadMe", () => {
   const NOTHING = {
     member: null,
     publicationId: null,
-    maySetUp: false,
+    mayCreate: true,
     mayProtect: false,
     warning: null,
   };
@@ -39,27 +39,35 @@ describe("mastheadMe", () => {
     });
     await expect(me(api, driveId)).resolves.toEqual({
       ...NOTHING,
-      reason: "Sign in to work on this publication.",
+      mayCreate: false,
+      reason: "Sign in to use Masthead.",
     });
   });
 
-  it("tells who may set up", async () => {
-    const api = createTestApi();
-    const driveId = api.addDrive({ owner: admin });
-    await expect(me(api, driveId, admin)).resolves.toMatchObject({
-      maySetUp: true,
+  it("tells who may create a publication, and the others whom to ask", async () => {
+    const api = createTestApi({ founders: admin });
+    const ask = (person?: string) => api.run("mastheadMe", {}, person);
+    await expect(ask(admin)).resolves.toEqual({
+      ...NOTHING,
+      mayCreate: true,
       reason: null,
     });
-    await expect(me(api, driveId, stranger)).resolves.toMatchObject({
-      maySetUp: false,
-      reason: expect.stringMatching(/Ask its owner/) as string,
+    await expect(ask(stranger)).resolves.toEqual({
+      ...NOTHING,
+      mayCreate: false,
+      reason: `Only people chosen by whoever runs this Switchboard can create a publication. Ask them to add your address to MASTHEAD_FOUNDERS: ${stranger}.`,
+    });
+    // In a drive that isn't one, too.
+    const driveId = api.addDrive({ owner: admin });
+    await expect(me(api, driveId, admin)).resolves.toEqual({
+      ...NOTHING,
+      reason: expect.stringMatching(/isn't a publication.*create/) as string,
     });
   });
 
   it("tells that the drive is open, and who can close it", async () => {
     const api = createTestApi({ admins: [stranger] });
-    const driveId = api.addDrive({ owner: admin });
-    await api.run("mastheadSetUp", { driveId, ...SET_UP }, admin);
+    const { driveId } = await api.create(admin);
     await api.doors.protect(stranger, driveId, false);
     await expect(me(api, driveId, stranger)).resolves.toMatchObject({
       ...NOTHING,
