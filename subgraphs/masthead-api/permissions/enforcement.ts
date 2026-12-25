@@ -125,7 +125,7 @@ async function findProbe(): Promise<string | undefined> {
   const parentId = await systemDrive();
   for (const post of await findAll({ type: POST, parentId })) {
     const groups = groupsOf(post.state.auth.grants);
-    if (groups && (await isOurs(post, postPolicy(key, groups)))) {
+    if (groups && (await isOurs(post, postPolicy(key, groups), parentId))) {
       return post.header.id;
     }
   }
@@ -135,19 +135,25 @@ async function findProbe(): Promise<string | undefined> {
 async function createProbe(): Promise<string> {
   const { key } = switchboard().host;
   const driveId = await systemDrive();
-  const about = { name: "Permission test", listed: false, driveId };
+  const about = { listed: false, driveId };
   // The member is there from the start: without the reactor's permissions, the
   // Switchboard couldn't add anyone.
   const group = await createDocument({
     ...about,
     type: groupDocumentType,
     policy: groupPolicy(key),
-    global: { name: about.name, description: "", members: [MEMBER] },
+    global: {
+      name: "Permission test",
+      description: driveId,
+      members: [MEMBER],
+    },
   });
   const groups = { admins: group, editors: group, authors: group };
+  const { global } = Post.utils.createDocument().state;
   return createDocument({
     ...about,
     type: POST,
     policy: postPolicy(key, groups),
+    global: { ...global, driveId },
   });
 }

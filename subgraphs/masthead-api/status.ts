@@ -12,8 +12,9 @@ import {
   requireMember,
 } from "./access.js";
 import { isAnswer } from "./errors.js";
+import { stateOf } from "./permissions/drive.js";
 import { enforcement, requireEnforcement } from "./permissions/enforcement.js";
-import { driveIsClosed, findPublication } from "./permissions/find.js";
+import { findPublication } from "./permissions/find.js";
 import { MastheadFeatures, MastheadMe } from "./schema.js";
 import { whyNotSetUp, writersWarning } from "./setup.js";
 import { CALL, type Call } from "./shared.js";
@@ -34,9 +35,12 @@ async function whoAmI({ args, request, subgraph }: Call) {
     await requireEnforcement();
     const person = requireCaller(request, "work on this publication");
     const driveId = await requireDrive(subgraph, request, args.driveId);
+    const isPublication = Boolean(await findPublication(driveId));
     answer.mayProtect =
-      !(await driveIsClosed(driveId)) && (await mayProtect(driveId, person));
-    if (!(await findPublication(driveId))) {
+      isPublication &&
+      mayProtect(person) &&
+      (await stateOf(driveId)) === "open";
+    if (!isPublication) {
       const reason = await whyNotSetUp(driveId, person);
       return {
         ...answer,

@@ -8,15 +8,21 @@
  * who is named.
  */
 import type { Action, Operation } from "document-model";
-import { Post } from "../../../document-models/post/index.js";
 import { logFailure } from "../errors.js";
-import { isMarked } from "./create.js";
-import { driveOf, findPublication, groupsIn } from "./find.js";
+import { isOurs, madeFor } from "./create.js";
+import { driveIsClosed } from "./drive.js";
+import {
+  driveOf,
+  findPublication,
+  groupsIn,
+  isIntact,
+  isPostOf,
+  type DriveId,
+} from "./find.js";
 import {
   DISCUSS,
   EDIT_POSTS,
   postPolicy,
-  sameGrants,
   SERVER_ONLY,
   WRITE_POST,
 } from "./policy.js";
@@ -25,16 +31,24 @@ import { switchboard } from "./switchboard.js";
 export type HistoryCheck = { ok: true } | { ok: false; reason: string };
 
 const BY_PEOPLE = new Set([...WRITE_POST, ...DISCUSS, ...EDIT_POSTS]);
-const BY_THE_SWITCHBOARD = new Set([...SERVER_ONLY, "SET_NAME"]);
+const BY_THE_SWITCHBOARD = new Set(SERVER_ONLY);
 
 const FOREIGN =
-  "This post wasn't created with Masthead, so it can't be published. Copy its text into a new post.";
+  "This post wasn't created with Masthead for this publication, or doesn't belong here alone, so it can't be published. Copy its text into a new post.";
+const OPEN =
+  "Others than Masthead can change this publication at the moment, so nothing is published. Open its drive in Masthead: it says why, and what to do.";
 const CHANGED =
   "This post's history was changed afterwards, so nobody can tell which text was approved. Copy the text into a new post and have it reviewed.";
 
-/** Whether everything in the post's history is what it says it is. */
-export async function checkHistory(postId: string): Promise<HistoryCheck> {
-  const problem = await problemOf(postId);
+/**
+ * Whether the post was made for this publication, and everything in its history
+ * is what it says it is.
+ */
+export async function checkHistory(
+  postId: string,
+  publicationId: string,
+): Promise<HistoryCheck> {
+  const problem = await problemOf(postId, publicationId);
   if (!problem) return { ok: true };
   logFailure(`Post ${postId} can't be published`, problem.detail);
   return { ok: false, reason: problem.reason };
@@ -46,24 +60,36 @@ interface Problem {
   detail: string;
 }
 
-async function problemOf(postId: string): Promise<Problem | undefined> {
+/** The publication, if it is the one that counts in its drive. */
+async function findIfInUse(publicationId: string) {
+  const document = await switchboard().client.read.get(publicationId);
+  const driveId = madeFor(document) as DriveId | undefined;
+  const publication = driveId && (await findPublication(driveId));
+  return publication?.header.id === publicationId ? publication : undefined;
+}
+
+async function problemOf(
+  postId: string,
+  publicationId: string,
+): Promise<Problem | undefined> {
   const {
     client: { read },
     host: { key },
   } = switchboard();
   const post = await read.get(postId);
-  const driveId = await driveOf(postId);
-  const publication = driveId && (await findPublication(driveId));
-  if (
-    !publication ||
-    !Post.utils.isDocumentOfType(post) ||
-    !(await isMarked(postId))
-  ) {
-    return { reason: FOREIGN, detail: "it isn't one of the API's posts" };
+  const publication = await findIfInUse(publicationId);
+  if (!publication || !(await isPostOf(post, publication))) {
+    return {
+      reason: FOREIGN,
+      detail: "it isn't one of the publication's posts, or is in other places",
+    };
   }
-  const { creator, grants } = post.state.auth;
-  const expected = postPolicy(key, groupsIn(publication));
-  if (creator !== key || !sameGrants(grants, expected.grants)) {
+  const driveId = driveOf(publication);
+  if (!(await driveIsClosed(driveId)) || !(await isIntact(publication))) {
+    return { reason: OPEN, detail: "its publication's drive isn't closed" };
+  }
+  const policy = postPolicy(key, groupsIn(publication));
+  if (!(await isOurs(post, policy, driveId))) {
     return { reason: CHANGED, detail: "its policy isn't ours" };
   }
 

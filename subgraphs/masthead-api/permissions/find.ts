@@ -5,9 +5,16 @@
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import type { DocumentOf, PHDocument } from "document-model";
+import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { isOurs } from "./create.js";
-import { groupsOf, publicationPolicy, type Groups } from "./policy.js";
+import { isMarked, isOurs, madeFor } from "./create.js";
+import { hangsOnlyUnder, parentsOf } from "./parents.js";
+import {
+  groupPolicy,
+  groupsOf,
+  publicationPolicy,
+  type Groups,
+} from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 export type PublicationDocument = DocumentOf<typeof Publication>;
@@ -17,13 +24,21 @@ export type DriveId = Awaited<
   ReturnType<BaseSubgraph["resolveCanonicalDocumentId"]>
 >;
 
+/** Below a parent, a search stops after a hundred and doesn't say so. */
+const ALL = { cursor: "0", limit: 1_000_000 };
+
 /** Every document that the search finds. */
 export async function findAll(search: {
   type: string;
   parentId?: string;
 }): Promise<PHDocument[]> {
   const found: PHDocument[] = [];
-  let page = await switchboard().client.read.find(search);
+  const { read } = switchboard().client;
+  let page = await read.find(
+    search,
+    undefined,
+    search.parentId === undefined ? undefined : ALL,
+  );
   for (;;) {
     found.push(...page.results);
     if (!page.next) return found;
@@ -32,21 +47,21 @@ export async function findAll(search: {
 }
 
 /**
- * The publications in a drive, or on this Switchboard. Only those that this API
- * has created: while a drive is open, anyone can put one of their own in it.
+ * The publications on this Switchboard, or those of one drive. Only those that
+ * this API has created for the drive they are in: a drive is open at first, and
+ * anyone can put a document in it, also a real publication from elsewhere.
  */
 export async function findPublications(
   driveId?: DriveId,
 ): Promise<PublicationDocument[]> {
   const found: PublicationDocument[] = [];
-  const { key } = switchboard().host;
   const type = Publication.documentModel.global.id;
-  for (const document of await findAll({ type, parentId: driveId })) {
-    const groups = groupsOf(document.state.auth.grants);
+  // Not by its place: whoever fills a drive would make this slow.
+  for (const document of await findAll({ type })) {
     if (
-      groups &&
       Publication.utils.isDocumentOfType(document) &&
-      (await isOurs(document, publicationPolicy(key, groups)))
+      (driveId === undefined || madeFor(document) === driveId) &&
+      (await isInPlace(document))
     ) {
       found.push(document);
     }
@@ -54,11 +69,70 @@ export async function findPublications(
   return found;
 }
 
-/** The drive's publication, once it is set up. */
+async function isInPlace(publication: PublicationDocument): Promise<boolean> {
+  const groups = groupsOf(publication.state.auth.grants);
+  const driveId = madeFor(publication);
+  if (!groups || !driveId) return false;
+  const policy = publicationPolicy(switchboard().host.key, groups);
+  if (!(await isOurs(publication, policy, driveId))) return false;
+  return (await parentsOf(publication.header.id)).ids.includes(driveId);
+}
+
+const madeAt = ({ header }: PHDocument) => Date.parse(header.createdAtUtcIso);
+
+/** The drive's publication, once it is set up. If there are two, the oldest. */
 export const findPublication = async (
   driveId: DriveId,
 ): Promise<PublicationDocument | undefined> =>
-  (await findPublications(driveId))[0];
+  (await findPublications(driveId)).toSorted(
+    (one, other) => madeAt(one) - madeAt(other),
+  )[0];
+
+/** The drive of a publication that `findPublication` has found. */
+export function driveOf(publication: PublicationDocument): DriveId {
+  const driveId = madeFor(publication);
+  if (!driveId) throw new Error("A publication names no drive");
+  return driveId as DriveId;
+}
+
+/**
+ * Whether the publication and its groups are still as they were made, and hang
+ * under their drive only. Under another one, they would be open to its owner.
+ */
+export async function isIntact(
+  publication: PublicationDocument,
+): Promise<boolean> {
+  const { client, host } = switchboard();
+  const driveId = driveOf(publication);
+  const policy = groupPolicy(host.key);
+  const checks = await Promise.all([
+    hangsOnlyUnder(publication.header.id, driveId),
+    ...Object.values(groupsIn(publication)).flatMap((id) => [
+      hangsOnlyUnder(id, driveId),
+      client.read.get(id).then((group) => isOurs(group, policy, driveId)),
+    ]),
+  ]);
+  return checks.every(Boolean);
+}
+
+/**
+ * Whether the API has made the post for this publication, and it hangs in its
+ * drive only. Its place alone says nothing: a real post can be put anywhere.
+ */
+export async function isPostOf(
+  post: PHDocument,
+  publication: PublicationDocument,
+): Promise<boolean> {
+  const { id } = post.header;
+  const driveId = driveOf(publication);
+  return (
+    Post.utils.isDocumentOfType(post) &&
+    post.state.global.publicationId === publication.header.id &&
+    madeFor(post) === driveId &&
+    (await isMarked(id)) &&
+    (await hangsOnlyUnder(id, driveId))
+  );
+}
 
 /** The groups of a publication. */
 export function groupsIn(publication: PublicationDocument): Groups {
@@ -67,43 +141,14 @@ export function groupsIn(publication: PublicationDocument): Groups {
   return groups;
 }
 
-/** Whether the id is that of a drive which can be a publication. */
-export async function isDrive(driveId: DriveId): Promise<boolean> {
-  const { header } = await switchboard().client.read.get(driveId);
-  return header.documentType === driveDocumentType;
-}
-
-/** The drive that a document is in. */
-export async function driveOf(
-  documentId: string,
-): Promise<DriveId | undefined> {
-  const { read } = switchboard().client;
-  const parents = await read.getIncomingRelationships(documentId, "child");
-  return parents.results.find(
-    ({ header }) => header.documentType === driveDocumentType,
-  )?.header.id as DriveId | undefined;
-}
-
-/**
- * Whether the drive is protected. While it isn't, everyone who reaches the
- * Switchboard can put documents in it, and nothing in it may be used.
- */
-export const driveIsClosed = async (driveId: DriveId): Promise<boolean> =>
-  !(await switchboard().authorization.canRead(driveId, undefined));
-
-/** Everyone who may change the drive itself, past this API. */
-export async function writersOf(driveId: DriveId): Promise<string[]> {
-  const snapshots = await switchboard().permissions.loadPermissionSnapshots([
-    driveId,
-  ]);
-  const access = snapshots.get(driveId);
-  if (!access) return [];
-  const byGrant = [...access.grants].flatMap(([address, level]) =>
-    level === "READ" ? [] : [address],
-  );
-  // A right to one operation counts even on a protected document.
-  const byOperation = [...access.operationGrants.values()].flatMap(
-    (addresses) => [...addresses],
-  );
-  return [...new Set([...byGrant, ...byOperation])];
+/** What kind of document the id is, and whether it has a policy. */
+export async function kindOf(
+  driveId: DriveId,
+): Promise<{ isDrive: boolean; hasPolicy: boolean }> {
+  const { header, state } = await switchboard().client.read.get(driveId);
+  return {
+    isDrive: header.documentType === driveDocumentType,
+    // Zero until somebody gives it one.
+    hasPolicy: state.auth.version !== 0,
+  };
 }

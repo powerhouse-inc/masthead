@@ -86,6 +86,14 @@ export class Permissions extends DocumentPermissionService {
     );
   }
 
+  override async getUserDocuments(address: string) {
+    const all = await Promise.all(
+      [...this.grants.keys()].map((id) => this.getDocumentPermissions(id)),
+    );
+    const theirs = address.toLowerCase();
+    return all.flat().filter(({ userAddress }) => userAddress === theirs);
+  }
+
   override async grantPermission(
     documentId: string,
     address: string,

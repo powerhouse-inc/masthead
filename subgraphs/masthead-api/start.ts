@@ -3,7 +3,13 @@ import { publicationLock } from "./access.js";
 import { logFailure } from "./errors.js";
 import { withLock } from "./locks.js";
 import { enforcement } from "./permissions/enforcement.js";
-import { driveOf, findPublications, writersOf } from "./permissions/find.js";
+import { stateOf, writersOf } from "./permissions/drive.js";
+import {
+  driveOf,
+  findPublications,
+  isIntact,
+  type PublicationDocument,
+} from "./permissions/find.js";
 import { reconcileMembers } from "./permissions/groups.js";
 import { isIntroduced } from "./permissions/switchboard.js";
 
@@ -21,21 +27,33 @@ export async function start(): Promise<void> {
     );
     return;
   }
-  for (const { header } of await findPublications()) {
-    const driveId = await driveOf(header.id);
-    if (!driveId) continue;
+  for (const publication of await findPublications()) {
     try {
-      await withLock(publicationLock(driveId), () =>
-        reconcileMembers(header.id),
-      );
+      await check(publication);
     } catch (error) {
-      logFailure(`Publication ${header.id} couldn't be checked`, error);
-    }
-    if ((await writersOf(driveId)).length > 0) {
       logFailure(
-        `Drive ${driveId}`,
-        "somebody other than the Switchboard may write to it",
+        `Publication ${publication.header.id} couldn't be checked`,
+        error,
       );
     }
   }
+}
+
+async function check(publication: PublicationDocument): Promise<void> {
+  const driveId = driveOf(publication);
+  const drive = `Drive ${driveId}`;
+  const state = await stateOf(driveId);
+  if (state === "open") {
+    logFailure(drive, "it isn't protected, so its publication can't be used");
+  } else if (state === "linked") {
+    logFailure(drive, "it hangs under another one, so it can't be used");
+  } else if (!(await isIntact(publication))) {
+    logFailure(drive, "parts of its publication were changed past Masthead");
+  }
+  if ((await writersOf(driveId)).length > 0) {
+    logFailure(drive, "somebody other than the Switchboard may write to it");
+  }
+  await withLock(publicationLock(driveId), () =>
+    reconcileMembers(publication.header.id),
+  );
 }

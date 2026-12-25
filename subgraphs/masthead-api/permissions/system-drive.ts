@@ -1,7 +1,7 @@
 /** The API's own drive, for what belongs to no publication. */
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import { withLock } from "../locks.js";
-import { closeBeforehand, isMarked } from "./create.js";
+import { closeBeforehand, isMarked, mark } from "./create.js";
 import { findAll } from "./find.js";
 import { switchboard } from "./switchboard.js";
 
@@ -23,5 +23,6 @@ export const systemDrive = (): Promise<string> =>
     await (
       await write.create(drive)
     ).readable;
+    await mark(drive.header.id);
     return drive.header.id;
   });

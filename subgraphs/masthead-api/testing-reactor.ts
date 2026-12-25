@@ -297,7 +297,6 @@ export async function createTestReactor({
     );
     return createDocument({
       type: Post.documentModel.global.id,
-      name: "Post",
       listed: true,
       policy: postPolicy(signer.app.key, groupsIn(publication)),
       global: state.global,
@@ -386,6 +385,8 @@ export async function createTestReactor({
     newPerson,
     addDrive,
     newsroom,
+    /** A new post by this author, for whichever publication the drive has. */
+    newPost,
     readPost,
     play,
     sync,

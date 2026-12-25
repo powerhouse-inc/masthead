@@ -25,8 +25,10 @@ import {
 } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
 import {
+  deleteNode,
   driveDocumentModelModule,
   driveDocumentType,
+  type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
 import {
   decide,
@@ -76,6 +78,7 @@ export const SET_UP = {
   timezone: "Europe/Berlin",
   language: "en",
   yourName: "Ada",
+  handOverDrive: true,
 };
 
 /** Pages are short, so code that reads only the first one fails its test. */
@@ -116,7 +119,7 @@ class Store {
     if (parentId !== undefined) this.link(parentId, id);
   }
 
-  private link(parentId: string, id: string) {
+  link(parentId: string, id: string) {
     this.parents.set(id, (this.parents.get(id) ?? new Set()).add(parentId));
   }
 
@@ -167,6 +170,11 @@ class Store {
           .map((parent) => this.known(parent)),
         options: { cursor: "0", limit: parents.length },
       };
+    },
+    /** Nobody signs anything here, so there is nothing to tell from a log. */
+    getOperations: async () => {
+      await moment();
+      return { results: [] };
     },
     newDocument: async (type: string, options?: { name?: string }) => {
       await moment();
@@ -419,6 +427,9 @@ export function createTestApi({
       (one) => store.documents.get(one)?.header.name === "masthead-system",
     );
 
+  const filesOf = (driveId: string) =>
+    (store.documents.get(driveId) as DocumentDriveDocument).state.global.nodes;
+
   return {
     permissions,
     /** What people do past the API, as the Switchboard lets them. */
@@ -444,6 +455,21 @@ export function createTestApi({
     /** Puts a document in a drive, past the API. */
     addDocument: (driveId: string, document: PHDocument) =>
       store.add(document, driveId),
+
+    /** Links two documents as a job does that waited since both were open. */
+    linkLate: (parentId: string, id: string) => store.link(parentId, id),
+    unlink: (parentId: string, id: string) =>
+      store.parents.get(id)?.delete(parentId),
+
+    /** The files that a drive lists. */
+    listed: (driveId: string) =>
+      filesOf(driveId).map(({ id, name }) => ({ id, name })),
+    unlist: async (driveId: string, id: string) => {
+      const undo = await store.write.execute(driveId, "main", [
+        deleteNode({ id }),
+      ]);
+      await undo.readable;
+    },
 
     /** Changes a document past the API, as someone with write on it could. */
     write: async (documentId: string, ...actions: Action[]) => {
