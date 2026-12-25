@@ -5,6 +5,7 @@ import {
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
+import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import type { ApprovedVersion, PostDoc, PostState } from "./newsroom.js";
 
 /** What an approval covers, and who wrote and approved it. */
@@ -15,34 +16,40 @@ export function versionOf(state: PostState): ApprovedVersion {
   return { ...text, destinations, contentRevision, contributors, reviews };
 }
 
-/**
- * Who asked for changes since the version was approved, and so took back what
- * they had approved before. Not whoever has approved the text of this moment
- * after that: it includes the approved words that are still there.
- */
-function whoTookItBack(state: PostState, approved: ApprovedVersion): string[] {
-  const then = new Set(approved.reviews.map(({ id }) => id));
-  const now = standingApprovals(reviewsOfText(state)).map(
-    ({ reviewer }) => reviewer.id,
-  );
-  return state.reviews
-    .filter(({ id, verdict }) => !then.has(id) && verdict === "REQUEST_CHANGES")
-    .map(({ reviewer }) => reviewer.id)
-    .filter((id) => !now.includes(id));
-}
+const reviewersOf = (reviews: readonly { reviewer: { id: string } }[]) =>
+  reviews.map(({ reviewer }) => reviewer.id);
 
-/** The version as if these people had never approved it. */
-const without = (
-  version: ApprovedVersion,
-  ids: readonly string[],
-): ApprovedVersion => ({
-  ...version,
-  reviews: version.reviews.filter(({ reviewer }) => !ids.includes(reviewer.id)),
-  contributors: version.contributors.map(({ id, approvedBy }) => ({
-    id,
-    approvedBy: approvedBy.filter((approver) => !ids.includes(approver)),
-  })),
-});
+/**
+ * The version with the approvals that its words have now. Whoever has asked for
+ * changes since then took theirs back. Whoever has approved the text of this
+ * moment approved with it all that is still there of the version.
+ */
+function asOfNow(state: PostState, version: ApprovedVersion): ApprovedVersion {
+  const then = new Set(version.reviews.map(({ id }) => id));
+  const later = state.reviews.filter(({ id }) => !then.has(id));
+  const tookBack = reviewersOf(
+    later.filter(({ verdict }) => verdict === "REQUEST_CHANGES"),
+  );
+  const contentHash = fingerprint(version);
+  const { contentRevision } = version;
+  return {
+    ...version,
+    reviews: [
+      ...version.reviews.filter(
+        ({ reviewer }) => !tookBack.includes(reviewer.id),
+      ),
+      ...standingApprovals(reviewsOfText(state)).map((review) => ({
+        ...review,
+        contentHash,
+        contentRevision,
+      })),
+    ],
+    contributors: version.contributors.map(({ id, approvedBy }) => ({
+      id,
+      approvedBy: approvedBy.filter((other) => !tookBack.includes(other)),
+    })),
+  };
+}
 
 /**
  * The version that was approved last, or null if there is none that counts.
@@ -60,6 +67,7 @@ export function blackVersion(
 ): ApprovedVersion | null {
   if (approved === null) return null;
   if (state.publishingStartedAt != null) return approved;
-  const left = without(approved, whoTookItBack(state, approved));
-  return approvalState(left, rules).approved ? approved : null;
+  return approvalState(asOfNow(state, approved), rules).missing === 0
+    ? approved
+    : null;
 }

@@ -133,6 +133,19 @@ describe("the version whose words are black", () => {
       expect(body(dario, ...other)).toBe("Some words.");
     });
 
+    it("stays, if somebody else has approved the same text since", () => {
+      const other = [
+        approvedBy("dario"),
+        ...again,
+        ...sentBack("dario", "10:40"),
+        approvedBy("noor"),
+      ];
+      const doc = post(...other);
+      // Dario still asks for changes, but the words have what they need.
+      expect(doc.state.status).toBe("IN_REVIEW");
+      expect(blackVersion(doc, dario)?.body).toBe("Some words.");
+    });
+
     it("counts again once they have approved what is there now", () => {
       const two = rules({ ...dario, requiredApprovals: 2 });
       const back = [
