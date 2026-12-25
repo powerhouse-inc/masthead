@@ -10,6 +10,8 @@ describe("modules", () => {
       "wordpress",
       "ghost",
       "hashnode",
+      "medium",
+      "medium-import",
       "webhook",
     ]);
   });

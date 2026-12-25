@@ -2,6 +2,8 @@
  * Every integration module. Adding one changes no other file of the app. Only
  * descriptions are listed here, so the browser can load it.
  */
+import { mediumImport } from "./medium-import/module.js";
+import { medium } from "./medium/module.js";
 import { hashnode } from "./hashnode/module.js";
 import { ghost } from "./ghost/module.js";
 import { wordpress } from "./wordpress/module.js";
@@ -20,6 +22,8 @@ export const modules: readonly IntegrationModule[] = [
   wordpress,
   ghost,
   hashnode,
+  medium,
+  mediumImport,
   webhook,
 ];
 

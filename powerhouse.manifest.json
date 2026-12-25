@@ -71,6 +71,10 @@
     {
       "id": "@froid1911/piece-masthead-hashnode",
       "name": "Hashnode"
+    },
+    {
+      "id": "@froid1911/piece-masthead-medium",
+      "name": "Medium"
     }
   ],
   "config": []

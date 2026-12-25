@@ -27,6 +27,10 @@ export const pieces: PackagePiece[] = [
     name: "@froid1911/piece-masthead-hashnode",
     entry: "dist/node/pieces/hashnode/index.mjs",
   },
+  {
+    name: "@froid1911/piece-masthead-medium",
+    entry: "dist/node/pieces/medium/index.mjs",
+  },
 ];
 
 export default pieces;
