@@ -1,5 +1,11 @@
 import { PostRefused, RateLimited, SignInExpired } from "./errors.js";
-import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
+import {
+  hasSecret,
+  labelOf,
+  nameOfHost,
+  safeMessage,
+  secretsOf,
+} from "./hide.js";
 
 const TOKEN = "tok_4711-geheim-abcdef";
 const HOOK = "https://hooks.example.com/catch/12345/abcdef?key=qwertz";
@@ -75,6 +81,51 @@ describe("a platform that quotes the post", () => {
     expect(told(`Bad: ${quote}`, { content: [text] })).toBe("No.");
   });
 
+  // One word of these says as much as several English ones.
+  it.each([
+    ["우리는 회사를 매각했습니다", "회사를 매각했습니다"],
+    ["நிறுவனத்தை விற்றுவிட்டோம் இன்று", "நிறுவனத்தை விற்றுவிட்டோம்"],
+    [
+      "Unternehmensverkauf abgeschlossen am Freitag",
+      "UNTERNEHMENSVERKAUF abgeschlossen",
+    ],
+  ])("needs only two words of %j", (text, quote) => {
+    expect(told(`Bad: ${quote}`, { content: [text] })).toBe("No.");
+  });
+
+  it("still needs three characters of a script without spaces", () => {
+    expect(told("内容不能为空", { content: ["我们不能说"] })).toBe(
+      "No. It said: 内容不能为空.",
+    );
+  });
+
+  it.each(["Sold!", "Sold today", "매각", "🎉🎉", "x".repeat(300_000)])(
+    "says nothing of the platform's when the text is as short as %j",
+    (text) => {
+      for (const error of [
+        new PostRefused("No.", "Too long"),
+        new PostRefused("No.", `Bad: ${text.slice(0, 40)}`),
+      ]) {
+        const hidden = { secrets: [], content: [text], text };
+        expect(safeMessage(error, hidden)).toBe("No.");
+      }
+    },
+  );
+
+  it("gives the reason when there is no text at all", () => {
+    const hidden = { secrets: [], content: [""], text: " " };
+    expect(safeMessage(new PostRefused("No.", "Add a text"), hidden)).toBe(
+      "No. It said: Add a text.",
+    );
+  });
+
+  it("survives a title that is one huge word", () => {
+    const content = ["x".repeat(300_000)];
+    expect(told("Title is too long", { content })).toBe(
+      "No. It said: Title is too long.",
+    );
+  });
+
   it("still gives a reason that only shares a word or two", () => {
     const content = ["The text is about rain"];
     expect(told("Validation failed: Text is too long", { content })).toBe(
@@ -126,6 +177,45 @@ describe("credentials", () => {
     );
   });
 
+  it.each([
+    ["a user name", "anna"],
+    ["a user name with its colon", "anna:"],
+    ["a password with ~ and ?", "pw~~~???>>>"],
+  ])("are hidden as Base64 of either kind: %s", (_, part) => {
+    const secrets = ["https://anna:pw~~~%3F%3F%3F>>>@example.com/hook/77"];
+    for (const kind of ["base64", "base64url"] as const) {
+      const code = Buffer.from(part).toString(kind);
+      expect(told(`Not ${code} here`, { secrets })).toBe(
+        "No. It said: Not … here.",
+      );
+      expect(told(`Not ${code.replace(/=+$/, "")} here`, { secrets })).toBe(
+        "No. It said: Not … here.",
+      );
+    }
+  });
+
+  it("are hidden in a host name that somebody got for themselves", () => {
+    const secrets = ["https://eo1abc23def45.m.example.net/"];
+    const said = "Nothing at eo1abc23def45.m.example.net today";
+    expect(told(said, { secrets })).toBe(
+      "No. It said: Nothing at ….m.example.net today.",
+    );
+  });
+
+  it("are hidden right after the host, however short the path is", () => {
+    const secrets = ["https://s.example.com/x7Kq9"];
+    expect(told("No https://s.example.com/x7Kq9 here", { secrets })).toBe(
+      "No. It said: No https://s.example.com… here.",
+    );
+  });
+
+  it("aren't found in harmless parts of an address", () => {
+    const secrets = ["https://hooks.example.com/articles?lang=de&n=1"];
+    expect(told("Text in de has 1 mistake", { secrets })).toBe(
+      "No. It said: Text in de has 1 mistake.",
+    );
+  });
+
   it("are hidden in our own words and in other errors", () => {
     const hidden = { secrets: [TOKEN], content: [] };
     for (const error of [
@@ -174,6 +264,8 @@ describe("hasSecret", () => {
     HOOK,
     "https://hooks.example.com/catch/12345/abcdef/",
     "https://hooks.example.com/catch/12345/abcdef/result",
+    "https://hooks.example.com//catch/12345//abcdef",
+    "https://hooks.example.com/Catch/12345/ABCDEF",
     `https://example.com/?from=${encodeURIComponent(HOOK)}`,
     "https://example.com/?key=qwertz",
     `https://example.com/${TOKEN}`,
@@ -183,11 +275,91 @@ describe("hasSecret", () => {
     expect(hasSecret(address, [HOOK, TOKEN, WITH_LOGIN])).toBe(true);
   });
 
-  it("lets an address on the same server through", () => {
-    const secrets = ["https://blog.example/api/v1/hooks", TOKEN];
-    for (const path of ["", "posts/1", "api/v1/posts/1", "api/v1/hookshot"]) {
+  // As Zapier, Make, n8n, Apps Script and Pipedream give them out.
+  it.each([
+    "https://hooks.zapier.com/hooks/catch/1234567/bqwerty/",
+    "https://hook.eu1.make.com/abcdefghijklmnopqrstuvwxyzabcdef",
+    "https://hook.eu1.make.com/k3j5h2g4k3j5h2g4k3j5h2g4",
+    "https://n8n.example.com/webhook/3f2b8c1e-aaaa-bbbb-cccc-0123456789ab",
+    "https://script.google.com/macros/s/AKfycbxAbCdEfGh/exec",
+    "https://eo1abc23def45.m.pipedream.net/",
+  ])("hides %s, and all below it", (address) => {
+    const { host, pathname } = new URL(address);
+    const bare = pathname.replace(/\/$/, "");
+    for (const link of [
+      address,
+      `https://${host}${bare}`,
+      `https://${host.toUpperCase()}${bare}/`,
+      `https://${host}${bare}/42`,
+      `https://${host}${bare}?ok=1#top`,
+      `https://other.example/?u=${encodeURIComponent(address)}`,
+      `https://other.example/?u=${encodeURIComponent(`${address}/42`)}`,
+    ]) {
+      expect([link, hasSecret(link, [address])]).toEqual([link, true]);
+    }
+  });
+
+  it.each([
+    "https://blog.example/articles",
+    "https://blog.example/api/v1/blog-posts",
+    "https://blog.example/api/v12/new_items/",
+  ])("hides %s itself, but not what is below it", (address) => {
+    const bare = address.replace(/\/$/, "");
+    for (const link of [
+      bare,
+      `${bare}/`,
+      `${bare}?ok=1`,
+      `${bare}#top`,
+      `https://other.example/?u=${encodeURIComponent(bare)}`,
+      `https://other.example/?u=${bare}&x=1`,
+    ]) {
+      expect([link, hasSecret(link, [address])]).toEqual([link, true]);
+    }
+    for (const link of [`${bare}/42`, `${bare}/a-title`]) {
+      expect([link, hasSecret(link, [address])]).toEqual([link, false]);
+    }
+  });
+
+  it("lets other addresses on the same server through", () => {
+    const secrets = ["https://blog.example/api/v1/hooks?lang=de", TOKEN];
+    for (const path of ["", "posts/1", "api/v1/posts/1", "de/1", "?l=de"]) {
       expect(hasSecret(`https://blog.example/${path}`, secrets)).toBe(false);
     }
+  });
+
+  it.each([
+    ["?apiKey=ab1", true],
+    ["?access_token=ab1", true],
+    ["?sig=ab1", true],
+    ["?x=abcdefgh", true],
+    ["?x=ab1", false],
+    ["?author=ab1", false],
+    ["?design=ab1", false],
+  ])("goes by the name and length of a value: %s", (query, secret) => {
+    const value = query.slice(query.indexOf("=") + 1);
+    const link = `https://example.com/p/${value}`;
+    expect(hasSecret(link, [`https://a.example/hook/7${query}`])).toBe(secret);
+  });
+
+  it("copes with a huge secret", () => {
+    const secret = `https://a.example/${"x/".repeat(200_000)}`;
+    expect(hasSecret("https://a.example/1", [secret])).toBe(false);
+  });
+});
+
+describe("nameOfHost", () => {
+  it.each([
+    ["https://hooks.zapier.com/hooks/catch/1/a", "hooks.zapier.com"],
+    ["https://hook.eu1.make.com/abc", "hook.eu1.make.com"],
+    ["https://my-app.example.com:8443/", "my-app.example.com:8443"],
+    ["https://eo1abc23def45.m.pipedream.net", "m.pipedream.net"],
+    ["https://abcdefghijklmnopq.example.net:8443", "example.net:8443"],
+    ["https://n8n.io/x", "n8n.io"],
+    ["http://localhost:4001/x", "localhost:4001"],
+    ["http://127.0.0.1:4001/x", "127.0.0.1:4001"],
+    ["http://[::1]:4001/x", "[::1]:4001"],
+  ])("calls %s %s", (address, name) => {
+    expect(nameOfHost(new URL(address))).toBe(name);
   });
 });
 

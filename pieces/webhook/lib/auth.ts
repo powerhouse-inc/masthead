@@ -1,5 +1,6 @@
 import { PieceAuth } from "@powerhousedao/pieces-framework";
 import { connectionChecks } from "../../shared/connection.js";
+import { nameOfHost } from "../../shared/hide.js";
 import { checkAnswer, typedAddress } from "../../shared/http.js";
 import { deliver, RECEIVER, type WebhookSignIn } from "./deliver.js";
 
@@ -8,7 +9,7 @@ const props = {
   address: PieceAuth.SecretText({
     displayName: "Address",
     description:
-      "Where posts go. It starts with https://. In Zapier, Make or n8n, copy the address of the webhook that starts your workflow.",
+      "Where posts go. It starts with https://. In Zapier, Make or n8n, copy the address of the webhook that starts your workflow. A path you chose yourself, such as /articles, is no secret; the signing secret is.",
     required: true,
   }),
   secret: PieceAuth.SecretText({
@@ -31,6 +32,7 @@ export const webhookAuth = PieceAuth.CustomAuth({
       const answer = await deliver(auth, event, { timeoutMs: 20_000 });
       checkAnswer(answer, RECEIVER);
     },
-    account: ({ address }) => Promise.resolve(typedAddress(address).host),
+    account: ({ address }) =>
+      Promise.resolve(nameOfHost(typedAddress(address))),
   }),
 });

@@ -210,6 +210,13 @@ describe("publishAction", () => {
     expect(error.message).toBe("No. It said: Not with … or ….");
   });
 
+  it("quotes no platform when the text has less than three words", async () => {
+    const input = { ...WHOLE_INPUT, text: "Sold today" };
+    const thrown = new PostRefused("No.", "Not that");
+    const error = await errorOf(run(() => Promise.reject(thrown), input));
+    expect(error.message).toBe("No.");
+  });
+
   it("keeps the time to wait", async () => {
     const error = await errorOf(
       run(() => Promise.reject(new RateLimited("Slow down.", 30))),

@@ -111,6 +111,43 @@ describe("the webhook piece", () => {
   });
 
   it.each([
+    ["with a slash more", `${PATH}/`],
+    ["in capitals", PATH.toUpperCase()],
+    ["with something below it", `${PATH}/42`],
+  ])("doesn't take its own address for a link: %s", async (_, path) => {
+    const { result } = await send({
+      json: { url: `https://a.example${path}` },
+    });
+    expect(result.url).toBeNull();
+  });
+
+  it("sends nothing to an address without https://", async () => {
+    await using receiver = await startPlatform(() => ({}));
+    const address = `${receiver.address.replace("http://", "")}${PATH}`;
+    await expect(
+      runPublish(
+        webhookPublishAction,
+        { address, secret: SECRET },
+        WHOLE_INPUT,
+      ),
+    ).rejects.toMatchObject({
+      name: "PostRefused",
+      message: "Enter an address that starts with https://.",
+    });
+    expect(receiver.requests).toHaveLength(0);
+  });
+
+  it("takes a link below a path that somebody chose", async () => {
+    await using receiver = await startPlatform(() => ({
+      json: { url: "https://blog.example/articles/42" },
+    }));
+    const fields = { address: `${receiver.address}/articles`, secret: SECRET };
+    await expect(
+      runPublish(webhookPublishAction, fields, WHOLE_INPUT),
+    ).resolves.toMatchObject({ url: "https://blog.example/articles/42" });
+  });
+
+  it.each([
     ["the post", WHOLE_INPUT.text],
     ["the secret", SECRET],
     ["nothing", ""],
@@ -168,21 +205,35 @@ describe("the webhook connection", () => {
     });
   });
 
-  it("explains the signature and the ping", () => {
+  it("isn't called by a host name that is a secret", async () => {
+    const address = "https://eo1abc23def45.m.example.net/";
+    await expect(
+      webhookAuth.getConnectionIdentifier?.({
+        auth: { address, secret: SECRET },
+      } as never),
+    ).resolves.toBe("m.example.net");
+  });
+
+  it("explains the signature, the path and the ping", () => {
     const { description, props } = webhookAuth;
     expect(props.secret.description).toMatch(/hexadecimal/);
+    expect(props.address.description).toMatch(
+      /path you chose yourself.*no secret.*signing secret/,
+    );
     expect(description).toMatch(/only if `?event`? is `?post\.published/);
   });
 
-  it.each(["http://example.com/hook", "nonsense here", ""])(
-    "refuses the address %j",
-    async (address) => {
-      await expect(check({ address, secret: SECRET })).resolves.toEqual({
-        valid: false,
-        error: "Enter an address that starts with https://.",
-      });
-    },
-  );
+  it.each([
+    "http://example.com/hook",
+    "two.example:19555/hooks/catch/1234567/bqwerty/",
+    "nonsense here",
+    "",
+  ])("refuses the address %j", async (address) => {
+    await expect(check({ address, secret: SECRET })).resolves.toEqual({
+      valid: false,
+      error: "Enter an address that starts with https://.",
+    });
+  });
 
   it("is called by its host", async () => {
     await expect(

@@ -8,6 +8,8 @@ export interface Hidden {
   secrets: readonly string[];
   /** The post's title, text, tags and so on. */
   content: readonly string[];
+  /** The post's text. If it is very short, nothing is quoted at all. */
+  text?: string;
 }
 
 /** Longer than any useful reason. It keeps the search quick. */
@@ -91,12 +93,14 @@ const RUN = 3;
  */
 const RUN_IN_OUR_WORDS = 5;
 
-/**
- * The words, however they are written. A character of a script that puts no
- * spaces between words counts as a word.
- */
-const WORD =
-  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]|[[\p{L}\p{N}]--[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]]+/gv;
+/** Scripts that put no spaces between words. Each character counts as one. */
+const UNSPACED =
+  /[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/v;
+
+const WORD = new RegExp(
+  `${UNSPACED.source}|[[\\p{L}\\p{N}]--${UNSPACED.source}]+`,
+  "gv",
+);
 
 const wordsOf = (text: string): string[] =>
   text
@@ -106,14 +110,28 @@ const wordsOf = (text: string): string[] =>
     .replaceAll("ß", "ss")
     .match(WORD) ?? [];
 
+/** Scripts whose words are mostly short: one alone doesn't say much. */
+const LIGHT = /^[\p{sc=Latin}\p{sc=Greek}\p{sc=Cyrillic}\p{N}]+$/u;
+const LONG_PAIR = 20;
+
+/** Whether two words say as much as three others, as they do in Korean. */
+const isHeavy = (one: string, two: string) =>
+  !UNSPACED.test(one + two) &&
+  (!LIGHT.test(one + two) || one.length + two.length >= LONG_PAIR);
+
 /** Each run of so many words, with what looks like a tag read both ways. */
 function runsOf(text: string, length: number): string[] {
   const decoded = decode(text);
   return [decoded, withoutTags(decoded)].flatMap((form) => {
     const words = wordsOf(form);
-    return words
-      .slice(0, Math.max(0, words.length - length + 1))
-      .map((_, at) => words.slice(at, at + length).join(" "));
+    return words.flatMap((word, at) => {
+      const next = words.slice(at, at + length);
+      const runs = next.length === length ? [next.join(" ")] : [];
+      if (length === RUN && next.length > 1 && isHeavy(word, next[1])) {
+        runs.push(`${word} ${next[1]}`);
+      }
+      return runs;
+    });
   });
 }
 
@@ -133,12 +151,14 @@ function quotesPost(
 /** Finds a field that is too short to have a run, such as a tag. */
 function shortFields(content: readonly string[]): RegExp[] {
   return content.flatMap((field) => {
+    // Longer than any reason, so none can have it in full.
+    if (field.length > LONGEST_REASON) return [];
     const words: string[] = field.normalize("NFC").match(WORD) ?? [];
     const letters = words.join("").length;
     if (words.length === 0 || words.length >= RUN || letters < 2) return [];
     const pattern = words.map((word) => RegExp.escape(word));
     // Only whole words, unless the script has no spaces to go by.
-    const spaced = !words.every((word) => /^\P{ASCII}$/u.test(word));
+    const spaced = !words.every((word) => UNSPACED.test(word));
     const [before, after] = spaced
       ? ["(?<![\\p{L}\\p{N}])", "(?![\\p{L}\\p{N}])"]
       : ["", ""];
@@ -179,34 +199,69 @@ export function secretsOf(
   return found;
 }
 
-/** A secret address: what of it lets others in. The host doesn't. */
+/** A word that people choose, unlike `B4xT9kQ2` or `qwertzuiopasdfgh`. */
+const PLAIN = "[a-z]{2,12}(?:[-_][a-z]{2,12})*";
+const PLAIN_WORD = new RegExp(`^${PLAIN}$`);
+/** Such as `/api/v1/articles`. Links below it are no secret. */
+const PLAIN_PATH = new RegExp(`^(?:/(?:v\\d{1,2}|${PLAIN}))+$`);
+
+/** A query value with a name like this is a secret, however short it is. */
+const NAMED_LIKE_A_KEY =
+  /(?:key|token|secret|sig|signature|auth|password)(?:[^a-z]|$)/i;
+
+/**
+ * The host of a secret address, to call a connection by. Some services give
+ * everybody a host name of their own; then its first part is left out.
+ */
+export function nameOfHost({ host }: URL): string {
+  const [first, ...rest] = host.split(".");
+  const isAddress = host.startsWith("[") || /^[\d.:]+$/.test(host);
+  return isAddress || rest.length < 2 || PLAIN_WORD.test(first)
+    ? host
+    : rest.join(".");
+}
+
+/** So many characters of a secret in a row are no coincidence. */
+const PART = 8;
+
+/** A secret address: what of it lets others in. */
 function secretsInAddress(secret: string): string[] | undefined {
   const url = URL.parse(secret);
   if (url?.protocol !== "https:" && url?.protocol !== "http:") return undefined;
-  const { username, password, pathname, search, searchParams } = url;
+  const { username, password, host, search, searchParams } = url;
+  const path = url.pathname.replace(/\/+$/, "");
+  const ownName = nameOfHost(url) === host ? "" : host.split(".")[0];
   return [
     username,
+    username && `${username}:`,
     password,
-    username && password ? `${username}:${password}` : "",
-    pathname.replace(/\/+$/, "") + search,
-    pathname.replace(/\/+$/, ""),
-    ...searchParams.values(),
+    username && password && `${username}:${password}`,
+    ownName.length >= PART ? ownName : "",
+    path + search,
+    path,
+    ...[...searchParams].flatMap(([name, value]) =>
+      value.length >= PART || NAMED_LIKE_A_KEY.test(name) ? [value] : [],
+    ),
     // A part such as `B4xT9kQ2`, unlike `webhooks`.
-    ...pathname.split("/").filter((part) => /^(?=.*\d).{8,}$/.test(part)),
+    ...path.split("/").filter((part) => part.length >= PART && /\d/.test(part)),
   ];
 }
 
-/** The Base64 of a text, also from the middle of a longer one. */
-const base64Of = (text: string) =>
-  [0, 1, 2].map((before) => {
+/** The Base64 of a text, whole or from the middle of a longer one. */
+function base64Of(text: string): string[] {
+  const middles = [0, 1, 2].map((before) => {
     const bytes = Buffer.concat([Buffer.alloc(before), Buffer.from(text)]);
     return bytes
       .toString("base64")
       .slice(Math.ceil((before * 8) / 6), Math.floor((bytes.length * 8) / 6));
   });
-
-/** So many characters of a secret in a row are no coincidence. */
-const PART = 8;
+  const whole = Buffer.from(text).toString("base64");
+  return [
+    ...middles.filter((middle) => middle.length >= PART),
+    whole,
+    whole.replace(/=+$/, ""),
+  ].flatMap((code) => [code, code.replaceAll("+", "-").replaceAll("/", "_")]);
+}
 
 /** A secret in every way in which it may be written. */
 function formsOf(secret: string): string[] {
@@ -215,24 +270,27 @@ function formsOf(secret: string): string[] {
     ...plain,
     ...plain.map((form) => encodeURIComponent(form.toWellFormed())),
     ...plain.map((form) => JSON.stringify(form).slice(1, -1)),
-    ...plain.flatMap(base64Of).filter((form) => form.length >= PART),
+    ...plain.flatMap(base64Of),
   ].filter((form) => form.length >= 2);
 }
 
-const allForms = (secrets: readonly string[]) => [
-  ...new Set(
-    secrets
-      .map((secret) => secret.trim())
-      .flatMap((secret) => secretsInAddress(secret) ?? [secret])
-      .flatMap(formsOf),
-  ),
-];
+/** The longest first, so that nothing of it is left beside a shorter one. */
+const allForms = (secrets: readonly string[]) =>
+  [
+    ...new Set(
+      secrets
+        .map((secret) => secret.trim())
+        .flatMap((secret) => secretsInAddress(secret) ?? [secret])
+        .flatMap(formsOf),
+    ),
+  ].sort((a, b) => b.length - a.length);
 
-const wholeWord = (form: string) =>
-  new RegExp(
-    `(?<![\\p{L}\\p{N}])${RegExp.escape(form)}(?![\\p{L}\\p{N}])`,
-    "gu",
-  );
+/** Finds a form that isn't just a piece of a longer word. */
+function wholeWord(form: string): RegExp {
+  const before = /^[\p{L}\p{N}]/u.test(form) ? "(?<![\\p{L}\\p{N}])" : "";
+  const after = /[\p{L}\p{N}]$/u.test(form) ? "(?![\\p{L}\\p{N}])" : "";
+  return new RegExp(before + RegExp.escape(form) + after, "gu");
+}
 
 /** Hides each secret, and each part of one with at least 8 characters. */
 function hideSecrets(text: string, secrets: readonly string[]): string {
@@ -259,24 +317,46 @@ function hideSecrets(text: string, secrets: readonly string[]): string {
   return left;
 }
 
+/** In lower case and with single slashes, as servers often read a path. */
+const loose = (text: string) => text.toLowerCase().replace(/\/{2,}/g, "/");
+
+/** Whether a form is in a text, and not only the start of a longer word. */
+function contains(text: string, form: string): boolean {
+  const goesOn = PLAIN_PATH.test(form) ? /^\/?[\p{L}\p{N}]/u : /^[\p{L}\p{N}]/u;
+  const isPart = form.length < PART || form.startsWith("/");
+  const wanted = loose(form);
+  let at = text.indexOf(wanted);
+  while (at !== -1) {
+    const end = at + wanted.length;
+    if (!isPart || !goesOn.test(text.slice(end, end + 3))) return true;
+    at = text.indexOf(wanted, at + 1);
+  }
+  return false;
+}
+
 /** Whether an address has a credential in it, whatever way it is written. */
 export function hasSecret(address: string, secrets: readonly string[]) {
-  const forms = allForms(secrets);
-  return [address, decode(address)].some((text) =>
-    forms.some((form) =>
-      form.length < PART || form.startsWith("/")
-        ? new RegExp(`${RegExp.escape(form)}(?![\\p{L}\\p{N}])`, "u").test(text)
-        : text.includes(form),
-    ),
+  const written = loose(address);
+  const decoded = loose(decode(address));
+  return allForms(secrets).some(
+    (form) =>
+      contains(decoded, form) ||
+      // `%C3%A4` after a path is a letter, which only `decoded` shows.
+      (!form.startsWith("/") && contains(written, form)),
   );
 }
 
 // --- What people get to read -----------------------------------------------
 
-/** Someone else's words, or an empty text if they quote the post. */
-function harmless(said: string, { secrets, content }: Hidden): string {
+/** With so few words, any of them may say it all. */
+const isVeryShort = (text: string) =>
+  text.trim() !== "" && wordsOf(decode(text)).length < RUN;
+
+/** Someone else's words, or an empty text if they may quote the post. */
+function harmless(said: string, hidden: Hidden): string {
+  const { secrets, content, text: posted = "" } = hidden;
   const start = said.slice(0, LONGEST_REASON);
-  if (quotesPost(start, content)) return "";
+  if (isVeryShort(posted) || quotesPost(start, content)) return "";
   const text = collapse(withoutTags(decode(start)));
   if (text === "") return "";
   let left = hideSecrets(/[.!?…]$/.test(text) ? text : `${text}.`, secrets);

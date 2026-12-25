@@ -198,6 +198,7 @@ export function publishAction<Auth extends PieceAuthProperty>({
       const hidden = {
         secrets: secretsOf(propsOf(auth), context.auth),
         content: contentOf(fields),
+        text: textOf(fields.text),
       };
       try {
         const input = readInput(fields);
