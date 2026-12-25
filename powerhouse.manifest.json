@@ -67,6 +67,10 @@
     {
       "id": "@froid1911/piece-masthead-discord",
       "name": "Discord"
+    },
+    {
+      "id": "@froid1911/piece-masthead-slack",
+      "name": "Slack"
     }
   ],
   "config": []

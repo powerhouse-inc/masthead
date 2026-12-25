@@ -23,6 +23,10 @@ export const pieces: PackagePiece[] = [
     name: "@froid1911/piece-masthead-discord",
     entry: "dist/node/pieces/discord/index.mjs",
   },
+  {
+    name: "@froid1911/piece-masthead-slack",
+    entry: "dist/node/pieces/slack/index.mjs",
+  },
 ];
 
 export default pieces;

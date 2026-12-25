@@ -10,6 +10,7 @@ describe("modules", () => {
       "bluesky",
       "telegram",
       "discord",
+      "slack",
     ]);
   });
 
