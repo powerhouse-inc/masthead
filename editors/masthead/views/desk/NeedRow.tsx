@@ -14,6 +14,7 @@ import {
   useRoom,
 } from "../../lib/use-newsroom.js";
 import { noWay, waitsFor } from "../../lib/waiting.js";
+import { restWords } from "../../shell/live.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { Failed, HandOff, NoLink, Unclear } from "./DeliveryRows.js";
 import { Changes, Missed, Reapprove, Review } from "./PostRows.js";
@@ -181,12 +182,13 @@ function Unfit({
 }) {
   const room = useRoom();
   const isLocked = post.state.status === "PUBLISHING";
+  const rest = isLocked
+    ? channelId !== null && restWords(post.state, channelId, room)
+    : "It is approved, and it stays here.";
   return (
     <>
       <Why>
-        {isLocked
-          ? "The rest of it is on its way. "
-          : "It is approved, and it stays here. "}
+        {rest && `${rest} `}
         {channelId === null
           ? whyRefused(post.state, room)
           : whyUnfit(post.state, channelId, room)}

@@ -11,6 +11,7 @@ import {
 } from "../lib/runsheet.js";
 import {
   heldPlaces,
+  inSentence,
   placeTrouble,
   placesOf,
   refusalTrouble,
@@ -126,6 +127,50 @@ export function liveWords(live: Live, room: Room, now: number): string {
   return byHand.length > 0
     ? `${come} In a moment somebody can publish it on ${names}.`
     : `${come} It goes out any moment.`;
+}
+
+/**
+ * How the other places of a post on its way are doing, for a sentence beside
+ * one that can't get it: what failed, and whether the rest gets it. Null if
+ * nothing failed and nothing is on its way.
+ */
+export function restWords(
+  state: PostState,
+  channelId: string,
+  room: Room,
+): string | null {
+  const held = heldPlaces(state, room);
+  const coming = upcoming({ state }, room);
+  const statusOf = (id?: string) =>
+    state.deliveries.find((one) => one.channelId === id)?.status;
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const linkComes = ["QUEUED", "WAITING", "SENDING"].includes(
+    statusOf(main?.channelId) ?? "",
+  );
+  const isOnItsWay = (id: string) => {
+    const status = statusOf(id);
+    if (status === "SENDING") return true;
+    if (status === "SENT") return id !== "blog" || state.offBlogAt === null;
+    const next = coming.find((one) => one.channelId === id);
+    if (!next || held.includes(id)) return false;
+    // Without a time it waits for the link.
+    return next.at !== null || linkComes;
+  };
+  const others = placesOf(state)
+    .map((place) => place.channelId)
+    .filter((id) => id !== channelId && statusOf(id) !== "SKIPPED");
+  const failed = others.filter((id) => statusOf(id) === "FAILED");
+  const going = others.filter(isOnItsWay);
+  const isAll = going.length + failed.length === others.length;
+  const words = [
+    ...(failed.length > 0
+      ? [`It failed on ${joined(failed.map((id) => inSentence(id, room)))}.`]
+      : []),
+    ...(going.length > 0
+      ? [`${isAll ? "The rest" : "Some"} of it is on its way.`]
+      : []),
+  ];
+  return words.length > 0 ? words.join(" ") : null;
 }
 
 /** What leaves at a time of its own, after the rest of its post. */

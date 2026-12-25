@@ -5,7 +5,13 @@ import { asDoc } from "../lib/memory-posts.js";
 import type { Room } from "../lib/room.js";
 import { liveNow, runSheet } from "../lib/runsheet.js";
 import { HOUR, MINUTE } from "../lib/time.js";
-import { liveLine, liveWords, progressOf, teaserWords } from "./live.js";
+import {
+  liveLine,
+  liveWords,
+  progressOf,
+  restWords,
+  teaserWords,
+} from "./live.js";
 
 const { room, post } = roomFor("noor");
 const at = (time: string) => `2027-01-12T${time}:00.000Z`;
@@ -188,5 +194,97 @@ describe("a post that is being sent", () => {
       "Going out now. The text is locked.",
     );
     expect(liveLine(live, room, TEN)).toContain("Substack: paste it now");
+  });
+});
+
+describe("what is said of the rest of a post, beside a place that can't get it", () => {
+  const long = `${"Words. ".repeat(60)}{link}`;
+  const url = "https://putright.example/a-post";
+  /** X can't take its teaser. Discord gets a post of its own. */
+  const rest = (from: Room, places: string[], ...more: Steps) => {
+    const all = [
+      goesTo.main("blog"),
+      goesTo.teaser("bluesky", 25),
+      goesTo.alone("discord"),
+      places.includes("blog")
+        ? goesTo.teaser("x", 25, long)
+        : goesTo.alone("x", long.replace("{link}", "")),
+    ];
+    const { state } = asDoc(
+      buildPost(
+        {
+          id: "p",
+          title: "A post",
+          author: "mika",
+          at: at("06:00"),
+          body: "Words.",
+          destinations: all.filter(({ channelId }) =>
+            ["x", ...places].includes(channelId),
+          ),
+        },
+        steps.slot(at("10:00"), "noor", at("06:00")),
+        steps.submitted("mika", at("06:01")),
+        steps.approved("noor", at("06:02"), room.rules),
+        steps.started(at("10:00"), room.rules, room.moduleOf),
+        ...more,
+      ),
+    );
+    return restWords(state, "x", from);
+  };
+  const gets = (
+    channelId: string,
+    status: Parameters<typeof steps.delivered>[1],
+  ) =>
+    steps.delivered(channelId, status, at("10:00"), {
+      ...(status === "SENT" ? { url } : {}),
+      ...(status === "FAILED" ? { error: "No." } : {}),
+    });
+  const without = (id: string) => withChannel(room, id, { enabled: false });
+  const ALL = "The rest of it is on its way.";
+
+  it("is that it is on its way, if another place has it or gets it", () => {
+    expect(rest(room, ["blog"])).toBe(ALL);
+    expect(rest(room, ["blog"], gets("blog", "SENDING"))).toBe(ALL);
+    expect(rest(room, ["blog", "bluesky"], gets("blog", "SENT"))).toBe(ALL);
+  });
+
+  it("is what failed", () => {
+    const failed = gets("blog", "FAILED");
+    expect(rest(room, ["blog"], failed)).toBe("It failed on the blog.");
+    // Without the blog there is no link for Bluesky either.
+    expect(rest(room, ["blog", "bluesky"], failed)).toBe(
+      "It failed on the blog.",
+    );
+    expect(
+      rest(room, ["blog", "discord"], failed, gets("discord", "FAILED")),
+    ).toBe("It failed on the blog and Discord.");
+    expect(rest(room, ["blog", "discord"], failed)).toBe(
+      `It failed on the blog. ${ALL}`,
+    );
+  });
+
+  it("is nothing, if there is no rest or it is held up", () => {
+    expect(rest(room, [])).toBeNull();
+    expect(rest(without("blog"), ["blog", "bluesky"])).toBeNull();
+    expect(rest(room, ["blog"], gets("blog", "UNCLEAR"))).toBeNull();
+    expect(rest(room, ["blog"], gets("blog", "SKIPPED"))).toBeNull();
+  });
+
+  it("doesn't count a blog that it was taken off", () => {
+    const off = [
+      gets("blog", "SENT"),
+      gets("bluesky", "UNCLEAR"),
+      gets("x", "UNCLEAR"),
+      steps.offBlog("noor", at("10:05")),
+      gets("bluesky", "QUEUED"),
+      gets("x", "QUEUED"),
+    ];
+    expect(rest(room, ["blog", "bluesky"], ...off)).toBeNull();
+  });
+
+  it("is only some of it, if another place is held up as well", () => {
+    expect(
+      rest(without("discord"), ["blog", "discord"], gets("blog", "SENT")),
+    ).toBe("Some of it is on its way.");
   });
 });
