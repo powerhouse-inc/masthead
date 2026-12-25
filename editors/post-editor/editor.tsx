@@ -1,96 +1,42 @@
-import {
-  DocumentStateViewer,
-  DocumentToolbar,
-} from "@powerhousedao/design-system/connect";
+import { DocumentToolbar } from "@powerhousedao/design-system/connect";
 import type { ActionOf, DocumentOf, EditorProps } from "document-model";
-import { useState } from "react";
-import { Post as documentModel } from "../../document-models/post/index.js";
+import type { Post as documentModel } from "../../document-models/post/index.js";
 
+type Status = DocumentOf<typeof documentModel>["state"]["global"]["status"];
+
+const STATUS_LABELS: Record<Status, string> = {
+  IDEA: "Idea",
+  DRAFT: "Draft",
+  IN_REVIEW: "In review",
+  CHANGES_REQUESTED: "Changes requested",
+  APPROVED: "Approved",
+  PUBLISHING: "Publishing",
+  PUBLISHED: "Published",
+  ARCHIVED: "Archived",
+};
+
+/** Read only: a post is changed in Masthead, which checks who may. */
 export default function Editor({
   document,
-  dispatch,
 }: EditorProps<
   DocumentOf<typeof documentModel>,
   ActionOf<typeof documentModel>
 >) {
-  const [rejection, setRejection] = useState<string>();
-
-  const handleSetName = (name: string) => {
-    setRejection(undefined);
-    dispatch(documentModel.actions.setName(name), (errors) =>
-      setRejection(errors[0]?.message),
-    );
-  };
-
+  const { status, title } = document.state.global;
   return (
     <div className="mx-auto max-w-4xl bg-background p-6">
-      <DocumentToolbar document={document} />
-
-      {/* "ph-default-styles" sets default styles for basic UI elements */}
-      <div className="ph-default-styles">
-        <label className="my-6">
-          <h3>Document Name</h3>
-          <input
-            type="text"
-            defaultValue={document.header.name}
-            placeholder="Enter document name..."
-            title="Edit document name and click outside to save."
-            autoFocus
-            onBlur={(e) => handleSetName(e.target.value.trim())}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.currentTarget.blur();
-              }
-            }}
-            className="font-semibold"
-          />
-        </label>
-        {rejection && (
-          <p role="alert" className="text-red-700">
-            {rejection}
-          </p>
-        )}
-        <hr />
-
-        {/* Document header info */}
-        <div className="mb-6 grid grid-cols-2 gap-x-8">
-          <label>
-            <h3 className="text-base">ID</h3>
-            <input
-              type="text"
-              value={document.header.id}
-              readOnly
-              className="font-mono"
-            />
-          </label>
-          <label>
-            <h3 className="text-base">Created</h3>
-            <input
-              type="text"
-              value={new Date(document.header.createdAtUtcIso).toLocaleString()}
-              readOnly
-            />
-          </label>
-          <label>
-            <h3 className="text-base">Type</h3>
-            <input type="text" value={document.header.documentType} readOnly />
-          </label>
-          <label>
-            <h3 className="text-base">Last Modified</h3>
-            <input
-              type="text"
-              value={new Date(
-                document.header.lastModifiedAtUtcIso,
-              ).toLocaleString()}
-              readOnly
-            />
-          </label>
-        </div>
-
-        <div className="mt-6">
-          <h3 className="text-base">Document State</h3>
-          <DocumentStateViewer state={document.state} />
-        </div>
+      {/* No undo, redo, rename or update, and no Switchboard: its explorer
+          opens signed in and can send mutations. */}
+      <DocumentToolbar
+        document={document}
+        enabledControls={["download", "history", "close"]}
+      />
+      <div className="mt-6 rounded-lg border p-6">
+        <h1 className="text-xl font-semibold">
+          {title.trim() || document.header.name}
+        </h1>
+        <p className="mt-2">{STATUS_LABELS[status]}</p>
+        <p className="mt-2">Open its drive to work in Masthead</p>
       </div>
     </div>
   );
