@@ -12,6 +12,8 @@ import { moduleById } from "../../integrations/registry.js";
 import type { IntegrationModule } from "../../integrations/types.js";
 import { requireMember, requireRole } from "./access.js";
 import { problem, refusal } from "./errors.js";
+import type { PublicationDocument } from "./permissions/find.js";
+import { postsOf } from "./post-access.js";
 import { MastheadChannelUse } from "./schema.js";
 import {
   actions,
@@ -68,6 +70,22 @@ export function checkedSettings(
     seen.add(key);
     return { key, value };
   });
+}
+
+/** The posts of the publication that are to go to the channel. */
+async function unfinishedPostsOn(
+  channelId: string,
+  publication: PublicationDocument,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const post of await postsOf(publication)) {
+    const { destinations, status } = post.state.global;
+    if (status === "PUBLISHED" || status === "ARCHIVED") continue;
+    if (destinations.some((place) => place.channelId === channelId)) {
+      found.push(post.header.id);
+    }
+  }
+  return found;
 }
 
 export const channelEntries = <TSubgraph extends BaseSubgraph>(
@@ -177,6 +195,7 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
           if (after?.destinations.length === destinations.length) return [];
           return [{ id, name, disappears: after === undefined }];
         }),
+        postIds: await unfinishedPostsOn(args.channelId, member.publication),
       };
     },
   }),

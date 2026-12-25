@@ -109,6 +109,11 @@ export const MastheadChannelUse = ph.object("MastheadChannelUse", {
     presets: ph.list(ph.ref(MastheadPresetUse, { required: true }), {
       required: true,
     }),
+    postIds: ph.list(ph.OID({ required: true }), {
+      required: true,
+      description:
+        "The posts that go there and are neither published nor in the archive. They keep the channel, and can't go out with it.",
+    }),
   },
 });
 

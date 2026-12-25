@@ -16,7 +16,12 @@ import {
 import { isAnswer, problem } from "./errors.js";
 import { withLock } from "./locks.js";
 import { madeFor } from "./permissions/create.js";
-import { isPostOf, type DriveId } from "./permissions/find.js";
+import {
+  driveOf,
+  isPostOf,
+  type DriveId,
+  type PublicationDocument,
+} from "./permissions/find.js";
 import { switchboard } from "./permissions/switchboard.js";
 
 export type PostDocument = DocumentOf<typeof Post>;
@@ -106,6 +111,41 @@ export async function withPosts<T>(
   return alone === "publication"
     ? withLock(publicationLock(driveId), run)
     : run();
+}
+
+/** So many documents are read at once. */
+const PAGE = 100;
+
+/**
+ * All posts of a publication, in the order in which they were made. It reads
+ * every one of them, so it isn't for what people wait for often.
+ */
+export async function postsOf(
+  publication: PublicationDocument,
+): Promise<PostDocument[]> {
+  const { read } = switchboard().client;
+  const found: PostDocument[] = [];
+  let cursor: string | undefined = "0";
+  while (cursor !== undefined) {
+    // `find` with a parent only looks at the first hundred, and doesn't say so.
+    const page = await read.getOutgoingRelationshipEdges(
+      driveOf(publication),
+      "child",
+      undefined,
+      { cursor, limit: PAGE },
+    );
+    const ids = page.results.map(({ targetId }) => targetId);
+    for (const document of await read.getMany(ids)) {
+      if (
+        Post.utils.isDocumentOfType(document) &&
+        (await isPostOf(document, publication))
+      ) {
+        found.push(document);
+      }
+    }
+    cursor = page.nextCursor;
+  }
+  return found;
 }
 
 /** What a post is like after a change. */
