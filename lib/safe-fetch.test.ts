@@ -89,7 +89,9 @@ beforeEach(() => {
 
 /** The bare connections, by the port of the other side. */
 const connections = new Map<number | undefined, Socket>();
-server.on("connection", (socket) => connections.set(socket.remotePort, socket));
+server.on("connection", (socket: Socket) =>
+  connections.set(socket.remotePort, socket),
+);
 /** Ends a connection as a machine does that goes down. */
 const reset = ({ remotePort }: Socket) =>
   connections.get(remotePort)?.resetAndDestroy();
@@ -224,6 +226,21 @@ describe("an address that somebody pasted", () => {
     const signal = AbortSignal.timeout(300);
     const answer = await safeFetch(here(), { signal }, allowPrivate);
     await expect(answer.text()).rejects.toThrow();
+  });
+
+  it("is no page if it broke off, also one that doesn't say its length", async () => {
+    // Without a length, only the end of the connection ends the text.
+    answerWith = raw("HTTP/1.1 200 OK\r\n\r\nonly the beginning", "stays");
+    const signal = AbortSignal.timeout(300);
+    const answer = await safeFetch(here(), { signal }, allowPrivate);
+    await expect(answer.text()).rejects.toThrow(/broke off/);
+    answerWith = raw("HTTP/1.1 200 OK\r\n\r\nonly the beginning", "resets");
+    const lost = await safeFetch(here(), {}, allowPrivate);
+    await expect(lost.text()).rejects.toThrow(/broke off/);
+    // While this one is whole.
+    answerWith = raw("HTTP/1.1 200 OK\r\n\r\nall of it", "ends");
+    const whole = await safeFetch(here(), {}, allowPrivate);
+    expect(await whole.text()).toBe("all of it");
   });
 
   it("can't fill the memory", async () => {
@@ -364,6 +381,14 @@ describe("a server that answers oddly", () => {
     expect((await fetched(true)).text).toBe(expected);
     await settled();
     expect(fails).toEqual([]);
+  });
+
+  it("with a deadline that passes while nobody reads", async () => {
+    answerWith = raw(`${HEAD}\r\nhello`, "stays");
+    const { answer } = await fetched(false);
+    await new Promise((go) => setTimeout(go, 700));
+    expect(fails).toEqual([]);
+    await expect(answer.text()).rejects.toThrow();
   });
 });
 

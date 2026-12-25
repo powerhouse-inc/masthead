@@ -138,6 +138,7 @@ const MAX_BYTES = 5 * MEGABYTE;
 const WITHOUT_TEXT = new Set([204, 205, 304]);
 
 async function* limited(incoming: IncomingMessage) {
+  const { socket } = incoming;
   let size = 0;
   for await (const chunk of incoming as AsyncIterable<Buffer>) {
     size += chunk.length;
@@ -147,6 +148,12 @@ async function* limited(incoming: IncomingMessage) {
       );
     }
     yield chunk;
+  }
+  // Without a length, a deadline or a lost connection looks like the end.
+  if (!incoming.complete || socket.errored) {
+    throw new OddAnswer("The page broke off before its end. Try again.", {
+      cause: socket.errored,
+    });
   }
 }
 
@@ -180,7 +187,8 @@ const PATIENCE_MS = 15_000;
  * Fetches an https address on a public server, once. A redirect comes back as
  * it is: whoever follows it calls this again. Throws `UnsafeAddress`, with a
  * reason for people, if the address can't be used, `OddAnswer` if what the
- * server sends isn't a page, and another error if it doesn't answer.
+ * server sends isn't a page, and another error if it doesn't answer. Reading the
+ * text throws as well if it breaks off.
  *
  * `allowPrivate` is for development, where Masthead's own address is private.
  */
