@@ -29,6 +29,7 @@ import {
   type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
 import {
+  createAction,
   decide,
   documentFromCreation,
   headNewDocument,
@@ -110,6 +111,7 @@ class Store {
   private readonly written = new Map<string, PHDocument>();
   /** What reads see, a moment after the write. */
   readonly documents = new Map<string, PHDocument>();
+  private readonly deleted = new Map<string, PHDocument>();
   /** Under how many documents each one hangs, and which. */
   readonly parents = new Map<string, Set<string>>();
   /** What hangs under each document, the oldest first. */
@@ -148,7 +150,7 @@ class Store {
   readonly read = {
     get: async (id: string, view?: { subject?: AuthSubject }) => {
       await moment();
-      return this.seenBy(this.known(id), view?.subject);
+      return this.seenBy(this.deleted.get(id) ?? this.known(id), view?.subject);
     },
     getMany: async (ids: string[], view?: { subject?: AuthSubject }) => {
       await moment();
@@ -238,10 +240,16 @@ class Store {
       await moment();
       return this.written.has(id);
     },
-    deleteDocument: (id: string) => {
-      this.documents.delete(id);
-      return Promise.resolve({ documentId: id, readable: Promise.resolve() });
-    },
+    deleteDocument: (id: string) =>
+      this.write.execute(id, "main", [
+        createAction(
+          "DELETE_DOCUMENT",
+          { documentId: id },
+          undefined,
+          undefined,
+          "document",
+        ),
+      ]),
     create: (document: PHDocument) => {
       this.written.set(document.header.id, document);
       return Promise.resolve(this.handle(document, []));
@@ -291,6 +299,13 @@ class Store {
           state: initialState,
           initialState,
         });
+        outcomes.push({ kind: "applied" });
+        continue;
+      }
+      if (action.type === "DELETE_DOCUMENT") {
+        const about = { ...document.state.document, isDeleted: true };
+        const state = { ...document.state, document: about };
+        this.written.set(id, { ...document, state });
         outcomes.push({ kind: "applied" });
         continue;
       }
@@ -350,13 +365,23 @@ class Store {
     return document;
   }
 
+  /** Puts it where reads see it. Only `get` still finds a deleted one. */
+  private publish(document: PHDocument) {
+    const { id } = document.header;
+    const [to, from] = document.state.document.isDeleted
+      ? [this.deleted, this.documents]
+      : [this.documents, this.deleted];
+    from.delete(id);
+    to.set(id, document);
+  }
+
   private handle(document: PHDocument, actions: object[]) {
     const { id } = document.header;
     const allApplied = actions.every(
       (outcome) => (outcome as { kind: string }).kind === "applied",
     );
     const readable = moment().then(() => {
-      this.documents.set(id, document);
+      this.publish(document);
       return { job: { result: { actions, allApplied } } };
     });
     return { documentId: id, readable };

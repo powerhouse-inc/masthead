@@ -41,6 +41,23 @@ export async function existing<TDocument extends PHDocument = PHDocument>(
   throw new Error(`Document ${id} is gone`);
 }
 
+/**
+ * Whether the document was deleted, for certain. It can also be missing for a
+ * moment, while the reactor reads its documents in again, and what this says
+ * decides whether others go, too.
+ */
+export async function isDeleted(id: string): Promise<boolean> {
+  if (await byId(id, { scopes: ["document"] })) return false;
+  try {
+    // With the decisions on, this finds deleted ones, too.
+    const { header, state } = await switchboard().client.read.get(id);
+    // Somebody else's can have the id as its slug by now.
+    return header.id === id && state.document.isDeleted === true;
+  } catch {
+    return false;
+  }
+}
+
 /** How many documents are in memory at once, at most. */
 const PAGE = 20;
 

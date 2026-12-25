@@ -5,7 +5,9 @@ import { Publication } from "../../document-models/publication/index.js";
 import type { Action } from "../../lib/roles.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { problem } from "./errors.js";
+import { isDeleted } from "./permissions/by-id.js";
 import {
+  driveOf,
   findPublications,
   type PublicationDocument,
 } from "./permissions/find.js";
@@ -86,11 +88,15 @@ const SLUG_LENGTH = 60;
 /** Held while a slug is compared with all others and then stored. */
 export const SLUGS = "publication-slugs";
 
-/** The slug of each publication on this Switchboard, by its id. */
+/**
+ * The slug of each publication on this Switchboard, by its id. One whose drive
+ * was deleted is over, and has none.
+ */
 export async function slugsById(): Promise<Map<string, string>> {
   const slugs = new Map<string, string>();
-  for await (const { header, state } of findPublications()) {
-    slugs.set(header.id, state.global.slug ?? "");
+  for await (const publication of findPublications()) {
+    if (await isDeleted(driveOf(publication))) continue;
+    slugs.set(publication.header.id, publication.state.global.slug ?? "");
   }
   return slugs;
 }

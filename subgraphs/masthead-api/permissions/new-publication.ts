@@ -4,12 +4,12 @@
  * new as well. One that somebody else has made was open to everyone at first.
  */
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
-import { groupDocumentType } from "document-model";
+import { createAction, groupDocumentType } from "document-model";
 import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
-import { logFailure } from "../errors.js";
+import { logFailure, problem } from "../errors.js";
 import { write } from "../writes.js";
-import { byId, existing } from "./by-id.js";
+import { byId, existing, isDeleted } from "./by-id.js";
 import {
   forget,
   idOf,
@@ -24,6 +24,7 @@ import {
 } from "./create.js";
 import {
   finish,
+  groupsIn,
   isFinished,
   type DriveId,
   type PublicationDocument,
@@ -81,20 +82,38 @@ export async function makePublication(
   const note = `publication:${hash(`${input.founder} ${input.origin}`)}`;
   const begun = await planOf(note);
   if (begun) {
-    if (await isFinished(begun.publicationId)) {
-      // Whoever has left it since doesn't get in again by this.
-      if (await isWhole(begun)) return begun;
-      throw new NotOurs("Parts of it aren't Masthead's any more");
+    const isOver =
+      (await isFinished(begun.publicationId)) &&
+      (await isDeleted(begun.driveId));
+    if (!isOver) {
+      try {
+        return await makeOrCheck(begun, input);
+      } catch (error) {
+        if (
+          !(error instanceof NotOurs) ||
+          (await isPlaced(begun.publicationId))
+        ) {
+          throw error;
+        }
+      }
     }
-    try {
-      return await make(begun, input);
-    } catch (error) {
-      if (!(error instanceof NotOurs) || (await isPlaced(begun.publicationId)))
-        throw error;
-      await discard(begun, note);
-    }
+    await discard(begun, note);
   }
   return make(await begin(note), input);
+}
+
+/** Finishes the publication, or makes sure that a finished one can be used. */
+async function makeOrCheck(plan: Plan, input: NewPublication): Promise<Plan> {
+  if (!(await isFinished(plan.publicationId))) return make(plan, input);
+  if (await isDeleted(plan.publicationId)) {
+    throw problem(
+      "DELETED",
+      "This publication was deleted on the Switchboard. Reload the page to create a new one.",
+    );
+  }
+  // Whoever has left it since doesn't get in again by this.
+  if (await isWhole(plan)) return plan;
+  throw new NotOurs("Parts of it aren't Masthead's any more");
 }
 
 /** The ids of the three groups, the one with the notes last. */
@@ -115,9 +134,9 @@ async function isWhole({ seed, driveId, publicationId }: Plan) {
 async function planOf(note: string): Promise<Plan | undefined> {
   const id = await remembered(note);
   if (!id) return undefined;
-  if (await isMarked(id)) {
-    const { header } = await existing(id);
-    const { createdAtUtcIso, sig } = header;
+  const first = (await isMarked(id)) ? await byId(id) : undefined;
+  if (first) {
+    const { createdAtUtcIso, sig } = first.header;
     return planFrom({ nonce: sig.nonce, createdAtUtcIso });
   }
   if (await isPlaced(id)) throw new NotOurs(`${id} isn't Masthead's any more`);
@@ -218,12 +237,42 @@ async function discardDocument(id: string): Promise<void> {
   // Before it is gone, so that nobody looks for it in vain after a crash here.
   await unmark(id);
   try {
-    if (!(await write.isDocumentIdTaken(id))) return;
-    await (
-      await write.deleteDocument(id)
-    ).readable;
+    if (await write.isDocumentIdTaken(id)) await erase(id);
   } catch (error) {
     // Nobody can use it or see it, so it does no harm.
     logFailure(`Half-made document ${id} couldn't be deleted`, error);
   }
+}
+
+/**
+ * Deletes the publication and the groups that a deleted drive has left behind.
+ * The publication leads to the groups, so it goes last. Whatever fails is done
+ * again at the next start.
+ */
+export async function discardWithDrive(
+  publication: PublicationDocument,
+): Promise<void> {
+  const groups = Object.values(groupsIn(publication));
+  for (const id of [...groups, publication.header.id]) await erase(id);
+}
+
+/**
+ * Deletes a document, unless it is deleted already. The links to it stay, and
+ * lead nowhere: `deleteDocument` takes them back as well, and fails with that
+ * when the drive went first.
+ */
+async function erase(documentId: string): Promise<void> {
+  if (await isDeleted(documentId)) return;
+  const { write } = switchboard().client;
+  const type = "DELETE_DOCUMENT";
+  const action = createAction(
+    type,
+    { documentId },
+    undefined,
+    undefined,
+    "document",
+  );
+  await (
+    await write.execute(documentId, "main", [action])
+  ).readable;
 }

@@ -233,7 +233,10 @@ export function doorsOf(
   rules: IAuthorizationService,
   permissions: Permissions,
   client: {
-    write: Pick<IReactorClient["write"], "execute" | "addRelationship">;
+    write: Pick<
+      IReactorClient["write"],
+      "execute" | "addRelationship" | "deleteDocument"
+    >;
   },
 ) {
   const check = async (allowed: Promise<boolean>) => {
@@ -261,6 +264,13 @@ export function doorsOf(
       }
       const sent = await client.write.execute(documentId, "main", actions);
       await sent.readable;
+    },
+
+    /** Deletes a document. For that, it asks for no single operation. */
+    async remove(person: string, documentId: string) {
+      await check(rules.canWrite(documentId as DocumentId, person));
+      const removed = await client.write.deleteDocument(documentId);
+      await removed.readable;
     },
 
     async grant(

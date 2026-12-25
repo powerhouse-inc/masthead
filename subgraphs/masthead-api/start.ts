@@ -3,7 +3,7 @@ import { publicationLock } from "./access.js";
 import { logFailure } from "./errors.js";
 import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
-import { isBlocked } from "./permissions/by-id.js";
+import { isBlocked, isDeleted } from "./permissions/by-id.js";
 import { enforcement, testPermissions } from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
 import {
@@ -13,6 +13,7 @@ import {
   type PublicationDocument,
 } from "./permissions/find.js";
 import { reconcileMembers } from "./permissions/groups.js";
+import { discardWithDrive } from "./permissions/new-publication.js";
 import {
   introduced,
   isIntroduced,
@@ -21,6 +22,7 @@ import {
   whatIsAbsent,
 } from "./permissions/switchboard.js";
 import { updatePolicies } from "./permissions/update.js";
+import { SLUGS } from "./shared.js";
 
 /**
  * Says what the Switchboard lacks to run Masthead, or finishes the changes of
@@ -75,6 +77,15 @@ async function isReady(): Promise<boolean> {
 async function check(publication: PublicationDocument): Promise<void> {
   const driveId = driveOf(publication);
   const drive = `Drive ${driveId}`;
+  if (await isDeleted(driveId)) {
+    // Not while the same publication is being made again.
+    await withLock(SLUGS, () => discardWithDrive(publication));
+    logFailure(
+      drive,
+      "it was deleted, so its publication and groups are deleted now as well. Its posts are still in the database",
+    );
+    return;
+  }
   const state = await stateOf(driveId);
   if (state === "open") {
     logFailure(drive, "it isn't protected, so its publication can't be used");
