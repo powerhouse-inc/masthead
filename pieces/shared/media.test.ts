@@ -1,4 +1,4 @@
-import { fetchMedia } from "./media.js";
+import { coverOf, fetchMedia } from "./media.js";
 import {
   errorOf,
   JPEG,
@@ -116,5 +116,24 @@ describe("fetchMedia", () => {
       expect(error.message).toMatch(/couldn't be loaded/);
       expect(error.message.match(/othing was posted/g)).toHaveLength(1);
     }
+  });
+});
+
+describe("coverOf", () => {
+  const cover = image("https://masthead.example/m/1");
+
+  it("gives the one image, or nothing", () => {
+    expect(coverOf([cover])).toBe(cover);
+    expect(coverOf([])).toBeUndefined();
+  });
+
+  it.each([
+    ["a video", [{ ...cover, kind: "VIDEO" as const }]],
+    ["a second file", [cover, cover]],
+  ])("refuses %s", (_, media) => {
+    expect(() => coverOf(media)).toThrow(/one image.*Nothing was posted\.$/);
+    expect(() => coverOf(media)).toThrow(
+      expect.objectContaining({ name: "PostRefused" }),
+    );
   });
 });

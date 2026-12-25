@@ -204,6 +204,11 @@ export function testsOfPublishing(piece: {
   secrets: string[];
   /** Whether the piece loads the files, or only passes their addresses on. */
   loadsMedia: boolean;
+  /**
+   * For a piece that only passes addresses on, and takes public ones only: the
+   * address of the image, in place of the test platform's.
+   */
+  mediaAddress?: string;
   /** Whether the alt text of an image reaches the platform. */
   sendsAlt: Sends;
   /** Whether the address of the original reaches the platform. */
@@ -233,7 +238,7 @@ export function testsOfPublishing(piece: {
       }
       return reply;
     });
-    const url = `${platform.address}${MEDIA_PATH}`;
+    const url = piece.mediaAddress ?? `${platform.address}${MEDIA_PATH}`;
     const input = {
       ...WHOLE_INPUT,
       media: [{ ...WHOLE_INPUT.media[0], url, ...media }],
