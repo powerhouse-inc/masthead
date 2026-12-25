@@ -9,6 +9,7 @@ describe("modules", () => {
       "dev",
       "wordpress",
       "ghost",
+      "hashnode",
       "webhook",
     ]);
   });

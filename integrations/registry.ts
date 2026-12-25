@@ -2,6 +2,7 @@
  * Every integration module. Adding one changes no other file of the app. Only
  * descriptions are listed here, so the browser can load it.
  */
+import { hashnode } from "./hashnode/module.js";
 import { ghost } from "./ghost/module.js";
 import { wordpress } from "./wordpress/module.js";
 import { dev } from "./dev/module.js";
@@ -18,6 +19,7 @@ export const modules: readonly IntegrationModule[] = [
   dev,
   wordpress,
   ghost,
+  hashnode,
   webhook,
 ];
 
