@@ -256,6 +256,15 @@ describe("a history that somebody wrote into", () => {
     await check(postId).toEqual(REFUSED);
   }, 30_000);
 
+  it("isn't changed by what the reactor refused", async () => {
+    const { postId, comment } = await approved();
+    const stranger = await reactor.person(PEOPLE.stranger);
+    await reactor.sync(postId, stranger, comment("9:02:30"));
+    const rows = await reactor.operations(postId);
+    expect(rows.some(({ deniedReason }) => deniedReason)).toBe(true);
+    await check(postId).toEqual({ ok: true });
+  });
+
   it("is found when a review claims another date than it has", async () => {
     const { postId, on, play } = await newPost();
     await play(
@@ -375,6 +384,11 @@ describe("a post that isn't what it seems", () => {
     await (
       await write.addRelationship(room.driveId, copy.header.id, "child")
     ).readable;
+    // And its creator can have the Switchboard sign operations on its policy.
+    const [grant] = original.state.auth.grants;
+    await expect(
+      attempt(reactor.client, copy.header.id, [setGrant({ grant })]),
+    ).resolves.toBe("applied");
     await expect(checkHistory(copy.header.id)).resolves.toMatchObject({
       ok: false,
       reason: expect.stringMatching(/wasn't created with Masthead/) as string,

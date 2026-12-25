@@ -2,6 +2,7 @@ import {
   createAction,
   groupDocumentType,
   initializeAuth,
+  isDocumentCreator,
   setGrant,
   type Action,
 } from "document-model";
@@ -51,6 +52,8 @@ describe("a new document", () => {
     const postId = await room.post(ada.id);
     const post = await reactor.readPost(postId);
     expect(post.state.auth.creator).toBe(reactor.key);
+    const { publicKey } = post.header.sig;
+    expect(isDocumentCreator(publicKey, reactor.key)).toBe(true);
     expect(post.state.global).toMatchObject({ title: "Hello", author: ada });
     await expect(reactor.operations(postId)).resolves.toEqual([]);
     const policy = postPolicy(reactor.key, room.groups);
