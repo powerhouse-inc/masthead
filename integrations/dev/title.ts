@@ -13,6 +13,12 @@ export const lostInTitle = (title: string): string[] => [
   ...new Set(title.match(REMOVED) ?? []),
 ];
 
-/** A title as DEV saves it: a space for each such sign, and spaces tidied. */
+/**
+ * A title as DEV saves it: a space for each such sign, and spaces tidied. Ruby's
+ * `\s` and `strip` know only these six, so a no-break space stays.
+ */
 export const savedTitle = (title: string) =>
-  title.replace(REMOVED, " ").replace(/\s+/g, " ").trim();
+  title
+    .replace(REMOVED, " ")
+    .replace(/[ \t\n\v\f\r]+/g, " ")
+    .replace(/^ | $/g, "");
