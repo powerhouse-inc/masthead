@@ -28,6 +28,7 @@ import {
   inReview,
   publishing,
   record,
+  reopenX,
   review,
   rules,
   schedule,
@@ -245,12 +246,43 @@ describe("Post v1 take off the blog", () => {
     ]);
   });
 
-  it("leaves other deliveries alone", () => {
-    const state = stateOf(
-      publishing(blogSent, record("x", "FAILED"), takeOffBlog),
-    );
-    expect(state.status).toBe("PUBLISHING");
-    expect(state.deliveries[1]?.status).toBe("FAILED");
+  it("cancels every teaser and copy that hasn't gone out", () => {
+    for (const cancelled of [
+      publishing(blogSent, record("x", "QUEUED")),
+      publishing(blogSent, record("x", "FAILED", { error: "Too long" })),
+      publishing(blogSent, record("x", "NEEDS_ACTION")),
+      publishing(
+        blogSent,
+        record("x", "FAILED"),
+        reopenX(bo, { text: "Short: {link}" }),
+      ),
+      inReview(
+        goTo(blog, { ...teaser, role: "COPY" }),
+        review(cy),
+        schedule(),
+        start(),
+        blogSent,
+      ),
+    ]) {
+      const state = stateOf(applyTo(cancelled, takeOffBlog));
+      expect(state.status).toBe("PUBLISHED");
+      expect(state.deliveries[1]).toMatchObject({
+        status: "SKIPPED",
+        error: null,
+      });
+    }
+  });
+
+  it("keeps a teaser that may be out there", () => {
+    for (const status of ["SENDING", "UNCLEAR"] as const) {
+      const state = stateOf(
+        publishing(blogSent, record("x", status), takeOffBlog),
+      );
+      expect(state.status).toBe("PUBLISHING");
+      expect(state.deliveries[1]?.status).toBe(status);
+    }
+    const sent = publishing(blogSent, record("x", "SENT"), takeOffBlog);
+    expect(stateOf(sent).deliveries[1]?.status).toBe("SENT");
   });
 
   it("leaves teasers and posts alone that don't wait for the blog", () => {
@@ -273,22 +305,25 @@ describe("Post v1 take off the blog", () => {
       takeOffBlog,
     );
     expect(deliveryOf(elsewhere, "bluesky")?.status).toBe("WAITING");
-    const beside = inReview(
-      goTo(blog, post, onX),
-      review(cy),
-      schedule(),
-      start({
-        deliveries: [
-          { channelId: "blog", status: "QUEUED" },
-          { channelId: "x", status: "QUEUED" },
-          { channelId: "bluesky", status: "WAITING" },
-        ],
-      }),
-      blogSent,
-      takeOffBlog,
-    );
-    expect(deliveryOf(beside, "x")?.status).toBe("QUEUED");
-    expect(deliveryOf(beside, "bluesky")?.status).toBe("SKIPPED");
+    for (const status of ["QUEUED", "FAILED", "NEEDS_ACTION"] as const) {
+      const beside = inReview(
+        goTo(blog, post, onX),
+        review(cy),
+        schedule(),
+        start({
+          deliveries: [
+            { channelId: "blog", status: "QUEUED" },
+            { channelId: "x", status: "QUEUED" },
+            { channelId: "bluesky", status: "WAITING" },
+          ],
+        }),
+        blogSent,
+        record("x", status),
+        takeOffBlog,
+      );
+      expect(deliveryOf(beside, "x")?.status).toBe(status);
+      expect(deliveryOf(beside, "bluesky")?.status).toBe("SKIPPED");
+    }
   });
 
   it("keeps when the post was published", () => {

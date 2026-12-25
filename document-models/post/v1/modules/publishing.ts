@@ -3,7 +3,10 @@
  * the lock: it works once, and only for a text that is approved.
  */
 import { ph } from "document-model";
-import { assertRequiredApprovals } from "../../../shared/checks.js";
+import {
+  assertRequiredApprovals,
+  pointsToMain,
+} from "../../../shared/checks.js";
 import {
   approvedAt,
   currentReviews,
@@ -70,6 +73,15 @@ export const FirstDeliveryInput = ph.input("FirstDeliveryInput", {
   },
 });
 
+/** Nothing has gone out, and nothing is on its way. */
+const NOT_SENT: Delivery["status"][] = [
+  "WAITING",
+  "QUEUED",
+  "FAILED",
+  "NEEDS_ACTION",
+  "NEEDS_APPROVAL",
+];
+
 const isFinal = ({ status }: Delivery) =>
   status === "SENT" || status === "SKIPPED";
 
@@ -86,7 +98,7 @@ function findDelivery(state: State, channelId: string): Delivery {
 /** Only teasers and copies have a main post to wait for. */
 function assertMayWait(state: State, channelId: string) {
   const { role } = findDestination(state, channelId);
-  if (role !== "TEASER" && role !== "COPY") {
+  if (!pointsToMain(role)) {
     throw new InvalidDelivery(`${channelId} has nothing to wait for.`);
   }
 }
@@ -366,8 +378,13 @@ export const postPublishing = postModel.module("publishing", {
         state.offBlogAt = input.at;
         if (findDestination(state, "blog").role === "MAIN") {
           for (const delivery of state.deliveries) {
-            if (delivery.status !== "WAITING") continue;
+            const { role } = findDestination(state, delivery.channelId);
+            // They would point to a page that is gone.
+            if (!pointsToMain(role) || !NOT_SENT.includes(delivery.status)) {
+              continue;
+            }
             delivery.status = "SKIPPED";
+            delivery.error = null;
             delivery.at = input.at;
           }
         }
