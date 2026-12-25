@@ -151,6 +151,7 @@ export const WHOLE_INPUT: Required<PublishInput> = {
     },
   ],
   deliveryId: "delivery-1",
+  repeat: false,
 };
 
 /**
@@ -246,6 +247,8 @@ export function testsOfPublishing(piece: {
    * address of the image, in place of the test platform's.
    */
   mediaAddress?: string;
+  /** For a piece with a `lookUp`: with how many requests it looks. */
+  lookUps?: number;
   /** Whether the alt text of an image reaches the platform. */
   sendsAlt: Sends;
   /** Whether the address of the original reaches the platform. */
@@ -450,7 +453,7 @@ export function testsOfPublishing(piece: {
   ])("sends nothing at all when a file %s", async (_, answers) => {
     const { error, requests } = await attempt(answers);
     expect(error?.name).toBe("PostRefused");
-    expect(requests).toBe(0);
+    expect(requests).toBe(piece.lookUps ?? 0);
   });
 }
 

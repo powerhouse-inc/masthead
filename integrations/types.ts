@@ -97,4 +97,9 @@ export interface PublishInput {
     height?: number;
   }[];
   deliveryId: string;
+  /**
+   * Set for every try after the first with the same delivery id. If the piece
+   * can't look up what an earlier try did, it then never says "refused".
+   */
+  repeat?: boolean;
 }

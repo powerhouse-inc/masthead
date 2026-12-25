@@ -10,7 +10,7 @@ import {
   PropertyType,
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
-import { PostRefused } from "./errors.js";
+import { afterPosting, PostRefused } from "./errors.js";
 import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
 import { httpsUrl } from "./http.js";
 import type { MediaItem } from "./media.js";
@@ -78,8 +78,25 @@ const FIELDS = {
       "Any text that is different for each post. Some platforms use it to ignore a request that arrives twice.",
     required: true,
   }),
+  repeat: Property.Checkbox({
+    displayName: "This is another try",
+    description:
+      "Turn it on if a step with the same delivery id ran before. If nobody can tell what that one did, the step then says so.",
+    required: false,
+  }),
 } satisfies Record<keyof PublishInput, unknown>;
 
+/** What a look for an earlier try found, or undefined if there is nothing. */
+export type Found<Unfinished> =
+  | { published: Published; unfinished?: never }
+  /** Such as a draft, which the platform may still be sending. */
+  | { unfinished: Unfinished; published?: never }
+  | undefined;
+
+const EARLIER_TRY =
+  "An earlier try may have sent this already. Look at the channel before you send it again. This try failed:";
+
+const isTrue = (value: unknown) => value === true || value === "true";
 const isText = (value: unknown): value is string => typeof value === "string";
 const textOf = (value: unknown) => (isText(value) ? value : "");
 
@@ -139,6 +156,7 @@ function readInput(fields: Record<string, unknown>): PublishInput {
       ...(height ? { height } : {}),
     })),
     deliveryId: textOf(deliveryId),
+    repeat: isTrue(fields.repeat),
   };
 }
 
@@ -160,27 +178,44 @@ const contentOf = (fields: Record<string, unknown>): string[] => {
   );
 };
 
+interface Given<Auth extends PieceAuthProperty> {
+  auth: ActionContext<Auth>["auth"];
+  input: PublishInput;
+}
+
 /**
  * Builds a piece's `publish` action. The engine runs it once and never repeats
  * it. `publish` gets the connection as `context.auth` has it, sends the post
  * and returns its id and address, as the platform gave them.
  *
+ * If the platform can tell what became of an earlier try with the same delivery
+ * id, `lookUp` asks it, before anything can be refused: what is there is never
+ * sent again, and as long as nobody knows, no failure says "refused".
+ *
  * Nothing of that is trusted: an address people shouldn't be sent to becomes
  * null, an id that isn't harmless becomes the delivery id, and an error keeps
  * its name but not the credentials and the post in its message.
  */
-export function publishAction<Auth extends PieceAuthProperty>({
+export function publishAction<
+  Auth extends PieceAuthProperty,
+  Unfinished = never,
+>({
   auth,
   timeoutSeconds = 60,
+  lookUp,
   publish,
 }: {
   auth: Auth;
   /** Longer than all requests of the piece may take together. */
   timeoutSeconds?: number;
-  publish: (given: {
-    auth: ActionContext<Auth>["auth"];
-    input: PublishInput;
-  }) => Promise<Published>;
+  /** Only reads. */
+  lookUp?: (given: Given<Auth>) => Promise<Found<Unfinished>>;
+  publish: (
+    given: Given<Auth> & {
+      /** What `lookUp` found. Go on with it, and make nothing beside it. */
+      unfinished?: Unfinished;
+    },
+  ) => Promise<Published>;
 }) {
   return createAction({
     auth,
@@ -209,11 +244,20 @@ export function publishAction<Auth extends PieceAuthProperty>({
         text: textOf(fields.text),
       };
       try {
-        const input = readInput(fields);
-        const published = await publish({
-          auth: context.auth as ActionContext<Auth>["auth"],
-          input,
-        });
+        const look = async () => {
+          const input = readInput(fields);
+          const auth = context.auth as ActionContext<Auth>["auth"];
+          const given = { auth, input };
+          return { given, found: await lookUp?.(given) };
+        };
+        const { given, found } = await (lookUp && isTrue(fields.repeat)
+          ? afterPosting(look, EARLIER_TRY)
+          : look());
+        const { input } = given;
+        const send = () => publish({ ...given, unfinished: found?.unfinished });
+        const published =
+          found?.published ??
+          (await (found ? afterPosting(send, EARLIER_TRY) : send()));
         const url = httpsUrl(published.url);
         return {
           id: labelOf(published.id, hidden) || input.deliveryId,
