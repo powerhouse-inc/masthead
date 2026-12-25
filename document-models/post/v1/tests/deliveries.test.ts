@@ -298,7 +298,12 @@ describe("Post v1 reopen a destination", () => {
       CommentRequired,
     );
     const refused = applyTo(reopened, requestX());
-    expect(x(refused)).toMatchObject({ status: "FAILED", approved: false });
+    expect(x(refused)).toMatchObject({
+      status: "FAILED",
+      approved: false,
+      // Why it failed now, instead of what the channel said before.
+      error: "Not this",
+    });
     expect(x(refused).reviews).toStrictEqual([
       {
         reviewer: cy,

@@ -381,6 +381,7 @@ export const postPublishing = postModel.module("publishing", {
         if (input.verdict === "REQUEST_CHANGES") {
           takeBackApprovals(delivery.contributors, input.by.id);
           delivery.status = "FAILED";
+          delivery.error = verdict.comment;
           delivery.at = input.at;
         } else if (destinationApprovalState(delivery, input.rules).approved) {
           delivery.approved = true;
