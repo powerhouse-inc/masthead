@@ -11,14 +11,15 @@ describe("the Bluesky module", () => {
       links: "clickable",
       returnsLink: "always",
       canonical: false,
-      image: { use: "optional", maxBytes: 2_000_000 },
+      // What a link card's thumbnail takes, so that it is said before the review.
+      image: { use: "optional", maxBytes: 1_000_000 },
       video: { use: "optional", maxBytes: 100_000_000, maxSeconds: 180 },
     });
   });
 
   it("says that a link card's thumbnail has no alt text", () => {
     expect(bluesky.notes).toContain(
-      "On a teaser or copy, an image of up to 1 MB becomes the thumbnail of the link's card, which has no alt text.",
+      "Images have up to 1 MB. On a teaser or copy the image becomes the thumbnail of the link's card, which has no alt text.",
     );
   });
 

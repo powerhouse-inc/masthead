@@ -31,16 +31,22 @@ function checkMedia(media: PublishInput["media"]): void {
 }
 
 /**
- * A teaser or copy shows a card of the main post, unless that card would leave
- * out a video or images. A post of its own shows its images, with alt text.
+ * A teaser or copy shows a card of the main post, with its image as the
+ * thumbnail if that is small enough. A video or several images can't go into a
+ * card, so those are shown and the link stays in the text. A post of its own
+ * shows its image, with alt text.
  */
 const getsCard = ({ role, link, media }: PublishInput) =>
   (role === "TEASER" || role === "COPY") &&
   link !== undefined &&
   media.length <= 1 &&
-  media.every(
-    ({ kind, bytes }) => kind === "IMAGE" && bytes <= THUMBNAIL_BYTES,
-  );
+  media.every(({ kind }) => kind === "IMAGE");
+
+/** The shape, so that a client doesn't have to guess it. */
+const shapeOf = ({ width, height }: PublishInput["media"][number]) =>
+  [width, height].every((size) => Number.isInteger(size) && Number(size) > 0)
+    ? { aspectRatio: { width, height } }
+    : {};
 
 async function embedOf(
   session: Session,
@@ -50,7 +56,9 @@ async function embedOf(
   const { media, link, deliveryId } = input;
   if (link !== undefined && getsCard(input)) {
     const thumb =
-      files.length > 0 ? await uploadBlob(session, files[0]) : undefined;
+      files.length > 0 && files[0].size <= THUMBNAIL_BYTES
+        ? await uploadBlob(session, files[0])
+        : undefined;
     return {
       $type: "app.bsky.embed.external",
       external: {
@@ -68,12 +76,13 @@ async function embedOf(
       $type: "app.bsky.embed.video",
       video: await uploadVideo(session, files[0], name),
       alt: media[0].alt,
+      ...shapeOf(media[0]),
     };
   }
   const images = [];
   for (const [index, file] of files.entries()) {
     const image = await uploadBlob(session, file);
-    images.push({ alt: media[index].alt, image });
+    images.push({ alt: media[index].alt, image, ...shapeOf(media[index]) });
   }
   return { $type: "app.bsky.embed.images", images };
 }

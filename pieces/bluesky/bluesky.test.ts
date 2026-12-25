@@ -316,6 +316,55 @@ describe("the Bluesky piece", () => {
     });
   });
 
+  it("makes the card without a thumbnail if the image is too large for it", async () => {
+    const bytes = Buffer.concat([PNG, Buffer.alloc(1_000_000)]);
+    await using server = await startPlatform((request) =>
+      request.path === "/m/1" ? { body: bytes } : reply(request),
+    );
+    const url = `${server.address}/m/1`;
+    const media = [{ ...image, url, bytes: bytes.length }];
+    await publish(server.address, { ...WHOLE_INPUT, media });
+    const requests = server.requests.map(route);
+    expect(requests).not.toContain("com.atproto.repo.uploadBlob");
+    const post = server.requests.find(isPost) as Received;
+    expect(JSON.parse(post.body.toString())).toMatchObject({
+      record: { embed: { $type: "app.bsky.embed.external" } },
+    });
+    expect(post.body.toString()).not.toContain("thumb");
+  });
+
+  it("says the shape of an image", async () => {
+    const sized = { ...image, width: 800, height: 1000 };
+    const { record } = await send({ role: "POST", media: [sized] });
+    expect(record?.["embed"]).toMatchObject({
+      images: [{ aspectRatio: { width: 800, height: 1000 } }],
+    });
+  });
+
+  it("says the shape of a video, and keeps the video of a teaser", async () => {
+    const sized = { ...VIDEO, width: 1080, height: 1920 };
+    await using server = await startPlatform((request) =>
+      request.path === "/m/1" ? { body: MP4 } : reply(request),
+    );
+    redirectHttps(server.address);
+    const media = [{ ...sized, url: `${server.address}/m/1` }];
+    await publish(server.address, {
+      ...WHOLE_INPUT,
+      role: "TEASER",
+      media,
+    });
+    const post = server.requests.find(isPost) as Received;
+    expect(JSON.parse(post.body.toString())).toMatchObject({
+      record: {
+        embed: {
+          $type: "app.bsky.embed.video",
+          aspectRatio: { width: 1080, height: 1920 },
+        },
+        facets: [{ features: [{ uri: WHOLE_INPUT.link }] }],
+      },
+    });
+  });
+
   it("makes a card without a picture", async () => {
     const { record } = await send({ media: [], title: "", excerpt: "" });
     expect(record?.embed).toEqual({
