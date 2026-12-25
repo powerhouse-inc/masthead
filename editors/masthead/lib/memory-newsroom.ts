@@ -9,7 +9,13 @@ import { Publication } from "../../../document-models/publication/index.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
 import type { ChannelOf } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
-import { reviewActions, writingActions } from "./memory-actions.js";
+import { slotTimes } from "../../../lib/slots.js";
+import {
+  answer,
+  fail,
+  reviewActions,
+  writingActions,
+} from "./memory-actions.js";
 import { deliveryActions, planActions } from "./memory-plan.js";
 import {
   applied,
@@ -19,7 +25,7 @@ import {
   type PublicationDocument,
   type StoredPost,
 } from "./memory-posts.js";
-import { sendDue } from "./memory-scheduler.js";
+import { finishSends, lookForDue } from "./memory-scheduler.js";
 import { aiActions, publicationActions } from "./memory-settings.js";
 import type {
   Channel,
@@ -43,6 +49,8 @@ export interface MemoryOptions {
   delay?: number;
   /** Titles that the pretended AI finds, a few at a time. */
   ideas?: readonly (readonly string[])[];
+  /** Addresses of the images that the posts come with, by their `ref`. */
+  images?: ReadonlyMap<string, string>;
 }
 
 /** What the files beside this one work with. */
@@ -57,21 +65,22 @@ export interface Memory {
   moduleOf: ModuleOf;
   channelState: ChannelOf;
   channel(channelId: string): Channel | undefined;
+  /** Whether the weekly slot really falls on this time. */
+  hasSlotAt(slotId: string, at: Date): boolean;
   posts(): readonly PostDoc[];
   post(postId: string): PostDoc;
   create(...steps: Action[]): string;
   save(postId: string, update: (stored: StoredPost) => StoredPost): PostDoc;
   changePublication(...steps: Action[]): void;
+  keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
-  /** Sends what is due. */
-  tick: () => void;
 }
 
 export interface MemoryNewsroom extends Newsroom {
   snapshot(): Ready;
   /** Lets time pass by itself. Ends with the returned function. */
   start(): () => void;
-  /** Does what is due by now, such as sending a post. */
+  /** Does all that the server does in its next few seconds. */
   tick(): void;
   /** Sets the clock ahead. */
   skip(milliseconds: number): void;
@@ -80,11 +89,17 @@ export interface MemoryNewsroom extends Newsroom {
   setAi(hasAi: boolean): void;
 }
 
+/** So often the real server looks for what is due. */
+const LOOK = 15_000;
+/** So often the pretended channels answer. */
 const BEAT = 250;
 
 export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   let { publication, me: myId, offset = 0 } = options;
   const { modules, delay = 0, ideas = [] } = options;
+  const files = new Map(options.images);
+  // The server's clock doesn't care what somebody does to this device's.
+  let start = Date.now() + offset - performance.now();
   const stored = new Map(
     options.posts.map((post) => [post.document.header.id, post]),
   );
@@ -113,7 +128,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       if (!member) throw new Error(`${myId} isn't a member.`);
       return { id: member.id, name: member.name, role: member.role };
     },
-    now: () => Date.now() + offset,
+    now: () => Math.round(start + performance.now()),
     iso: () => new Date(memory.now()).toISOString(),
     wait: () => new Promise((resolve) => setTimeout(resolve, delay)),
     isOnline: () => online,
@@ -132,6 +147,13 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       return { enabled: found.enabled, connected };
     },
     channel,
+    hasSlotAt(slotId, at) {
+      const { slots, timezone } = state();
+      const end = new Date(at.getTime() + 1);
+      return slotTimes(slots, timezone ?? "UTC", at, end).some(
+        (time) => time.slotId === slotId,
+      );
+    },
     posts: () => [...stored.values()].map(asDoc),
     post: (postId) => asDoc(find(postId)),
     create(...steps) {
@@ -153,8 +175,12 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       );
       changed();
     },
+    keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
-    tick: () => sendDue(memory),
+  };
+  const tick = () => {
+    finishSends(memory);
+    lookForDue(memory);
   };
 
   const actions = {
@@ -179,6 +205,20 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         modules,
         hasAi,
         warning: null,
+        loadMedia: (ref) =>
+          answer(memory, () => {
+            const address = files.get(ref);
+            if (address === undefined) {
+              throw fail("FAILED", "This file couldn’t be loaded.");
+            }
+            return address;
+          }),
+        syncTime() {
+          const next = memory.now() - Date.now();
+          if (Math.abs(next - offset) < 1000) return;
+          offset = next;
+          changed();
+        },
         actions,
       }),
     subscribe(onChange) {
@@ -186,11 +226,15 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       return () => listeners.delete(onChange);
     },
     start() {
-      const timer = setInterval(memory.tick, BEAT);
-      return () => clearInterval(timer);
+      const timers = [
+        setInterval(() => lookForDue(memory), LOOK),
+        setInterval(() => finishSends(memory), BEAT),
+      ];
+      return () => timers.forEach(clearInterval);
     },
-    tick: memory.tick,
+    tick,
     skip(milliseconds) {
+      start += milliseconds;
       offset += milliseconds;
       changed();
     },

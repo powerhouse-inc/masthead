@@ -1,10 +1,11 @@
 /** Slots and deliveries in memory, under the rules the API will have. */
 import { Post } from "../../../document-models/post/index.js";
+import { blocking, problems } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
 import { answer, change, fail } from "./memory-actions.js";
 import type { Memory } from "./memory-newsroom.js";
 import type { DeliveryActions, PlanActions, SlotChoice } from "./newsroom.js";
-import { titleOf } from "./standing.js";
+import { isApproved, titleOf } from "./standing.js";
 
 const { actions } = Post;
 
@@ -36,6 +37,9 @@ export function assertFree(
         state.status !== "ARCHIVED" &&
         state.schedule?.slotAt === at.toISOString(),
     );
+  if (slotId !== undefined && !memory.hasSlotAt(slotId, at)) {
+    throw fail("INVALID", "The slot has moved. Reload the page.");
+  }
   if (slotId !== undefined && other) {
     const message = `“${titleOf(other)}” has this slot now.`;
     throw fail("SLOT_TAKEN", message);
@@ -64,8 +68,10 @@ export function planActions(memory: Memory): PlanActions {
     unschedule: (postId) => answer(memory, () => void unschedule(postId)),
     swapSlots: (postId, otherId) =>
       answer(memory, () => {
+        // Both times are checked before anything is changed.
         const [mine, theirs] = [slotOf(postId), slotOf(otherId)];
         if (!theirs) throw fail("INVALID", "The other post has no slot.");
+        if (mine) assertFree(memory, mine, postId, otherId);
         schedule(postId, theirs, otherId);
         if (mine) schedule(otherId, mine, postId);
         else unschedule(otherId);
@@ -73,13 +79,18 @@ export function planActions(memory: Memory): PlanActions {
     publishNow: (postId) =>
       answer(memory, () => {
         const { state } = memory.post(postId);
-        if (state.status !== "APPROVED") {
+        if (!isApproved(state, memory.rules())) {
           throw fail("REFUSED", "Only an approved post can go out.");
+        }
+        const [problem] = blocking(
+          problems(state, memory.moduleOf, memory.channelState),
+        );
+        if (problem as typeof problem | undefined) {
+          throw fail("REFUSED", problem.message);
         }
         change(memory, postId, "publishNow", ({ by, at }) => [
           actions.schedule({ slotAt: at, by, at }),
         ]);
-        memory.tick();
       }),
   };
 }
@@ -100,7 +111,6 @@ export function deliveryActions(memory: Memory): DeliveryActions {
           actions.recordDelivery({ channelId, status, url, attempts, by, at }),
         ];
       });
-      memory.tick();
     });
   return {
     confirmSent: (postId, channelId, url) =>

@@ -2,7 +2,7 @@
 @layer external-packages {
   .mh-strip {
     position: relative;
-    height: 54px;
+    height: 3.375rem;
     padding: 0 var(--mh-gutter);
     overflow: hidden;
 
@@ -18,7 +18,7 @@
       position: absolute;
       left: 0;
       bottom: 11px;
-      font-size: 34px;
+      font-size: 2.125rem;
       view-transition-name: mh-clock;
     }
     & .mh-node {
@@ -58,10 +58,10 @@
       white-space: nowrap;
     }
     & b {
-      font: 400 16.5px/1.1 var(--mh-f-head);
+      font: 400 1.03125rem/1.1 var(--mh-f-head);
     }
     & span {
-      font-size: 12.5px;
+      font-size: 0.78125rem;
       line-height: 1.25;
     }
     &[data-plain] {
@@ -72,10 +72,10 @@
 
   @container mh (width <= 760px) {
     .mh-strip {
-      height: 48px;
+      height: 3rem;
     }
     .mh-strip .mh-clock {
-      font-size: 28px;
+      font-size: 1.75rem;
     }
     .mh-strip .mh-node {
       display: none;

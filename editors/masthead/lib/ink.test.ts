@@ -5,45 +5,45 @@ const fresh = (parts: Ink[]) =>
   parts.filter((part) => part.fresh).map((part) => part.text);
 const text = (parts: Ink[]) => parts.map((part) => part.text).join("");
 
+const part = (text: string, fresh = false, gone = ""): Ink => ({
+  text,
+  fresh,
+  gone,
+});
+
 describe("which words are new", () => {
   it("is none when nothing changed", () => {
-    expect(ink("Two screws.", "Two screws.")).toEqual([
-      { text: "Two screws.", fresh: false, cut: false },
-    ]);
+    expect(ink("Two screws.", "Two screws.")).toEqual([part("Two screws.")]);
   });
 
   it("is all of them without an approval", () => {
-    expect(ink("Two screws.", null)).toEqual([
-      { text: "Two screws.", fresh: true, cut: false },
-    ]);
+    expect(ink("Two screws.", null)).toEqual([part("Two screws.", true)]);
   });
 
-  it("is only what was put in or exchanged", () => {
+  it("is only what was put in, and it knows what stood there before", () => {
     const before = "We asked four makers why. Two answered.";
     const now = "We asked six makers why. Three answered, one by phone.";
-    expect(fresh(ink(now, before))).toEqual([
-      "six ",
-      "Three answered, one by phone.",
-    ]);
-    expect(text(ink(now, before))).toBe(now);
-  });
-
-  it("marks where approved words are gone", () => {
-    const parts = ink("Nobody is paid.", "Nobody here is ever paid.");
-    expect(parts).toEqual([
-      { text: "Nobody ", fresh: false, cut: false },
-      { text: "is ", fresh: false, cut: true },
-      { text: "paid.", fresh: false, cut: true },
+    expect(ink(now, before)).toEqual([
+      part("We asked "),
+      part("six ", true, "four "),
+      part("makers why. "),
+      part("Three answered, one by phone.", true, "Two answered."),
     ]);
   });
 
-  it("marks words cut from the end", () => {
-    expect(ink("Stay.", "Stay. Or go.").at(-1)).toMatchObject({ cut: true });
+  it("names the approved words that are gone, where they stood", () => {
+    expect(ink("Nobody is paid.", "Nobody here is ever paid.")).toEqual([
+      part("Nobody "),
+      part("is ", false, "here "),
+      part("paid.", false, "ever "),
+    ]);
   });
 
-  it("needs no mark for a cut where new words stand", () => {
-    const parts = ink("one 2 three", "one two three");
-    expect(parts.every((part) => !part.cut)).toBe(true);
+  it("names words that are gone from the end", () => {
+    expect(ink("Stay. ", "Stay. Or go.")).toEqual([
+      part("Stay. "),
+      part("", false, "Or go."),
+    ]);
   });
 
   it("treats {link} as one word", () => {
@@ -51,16 +51,26 @@ describe("which words are new", () => {
   });
 
   it("doesn't mark what only got more space around it", () => {
-    const parts = ink("One.\n\nTwo.", "One. Two.");
-    expect(fresh(parts).join("").trim()).toBe("");
+    expect(fresh(ink("One.  Two.", "One. Two."))).toEqual([]);
+  });
+
+  it("marks a line break that is new, and one that is gone", () => {
+    expect(ink("One.\n\nTwo.", "One. Two.")).toEqual([
+      part("One."),
+      part("\n\n", true),
+      part("Two."),
+    ]);
+    expect(ink("One. Two.", "One.\n\nTwo.")).toEqual([
+      part("One. "),
+      part("Two.", false, "\n\n"),
+    ]);
+    expect(fresh(ink("One.\nTwo.", "One.\n\nTwo."))).toEqual(["\n"]);
   });
 
   it("has nothing for an empty text, and says if all was cut", () => {
     expect(ink("", null)).toEqual([]);
     expect(ink("", "")).toEqual([]);
-    expect(ink("", "All gone")).toEqual([
-      { text: "", fresh: false, cut: true },
-    ]);
+    expect(ink("", "All gone")).toEqual([part("", false, "All gone")]);
   });
 });
 
@@ -100,15 +110,22 @@ describe("the promise that black words were approved", () => {
       const parts = ink(after, before);
       expect(text(parts)).toBe(after);
 
+      const wordsIn = (text: string): string[] => text.match(/\S+|\n+/g) ?? [];
       const old = parts
         .filter((part) => !part.fresh)
-        .flatMap((part) => part.text.match(/\S+/g) ?? []);
-      const approved: string[] = before.match(/\S+/g) ?? [];
+        .flatMap((part) => wordsIn(part.text));
+      const approved = wordsIn(before);
       let from = 0;
       for (const word of old) {
         from = approved.indexOf(word, from) + 1;
         expect(from).toBeGreaterThan(0);
       }
+      // Black and gone together are the approved text again, word for word.
+      const rebuilt = parts.flatMap((part) => [
+        ...wordsIn(part.gone),
+        ...(part.fresh ? [] : wordsIn(part.text)),
+      ]);
+      expect(rebuilt).toEqual(approved);
     }
   });
 });

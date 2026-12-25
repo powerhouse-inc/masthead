@@ -1,16 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
-import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
+import { SAMPLE_NOW } from "../dev/sample.js";
+import { roomFor, withChannel } from "../dev/testing.js";
 import { layLine, rulerOf } from "./line.js";
 import { asDoc } from "./memory-posts.js";
-import { roomOf } from "./room.js";
-import { runSheet, sendingNow } from "./runsheet.js";
+import { comingUp, liveNow, runSheet, upcoming } from "./runsheet.js";
 import { HOUR, MINUTE, timesIn } from "./time.js";
 
-const ready = sampleNewsroom().snapshot();
-const room = roomOf(ready);
-const sheet = (posts = ready.posts, now = SAMPLE_NOW) =>
-  runSheet(posts, room, now);
+const { room, posts: samples, post: sample } = roomFor("noor");
+const sheet = (posts = samples, now = SAMPLE_NOW, from = room) =>
+  comingUp(runSheet(posts, from), now);
 const clock = (at: number) => room.times.clock(at);
 const at = (time: string) => `2027-01-12T${time}:00.000Z`;
 
@@ -32,7 +31,15 @@ describe("the run sheet", () => {
 
   it("is sure only of what is approved", () => {
     const sure = sheet().filter((item) => item.isSure);
-    expect(sure.map(({ post }) => post.id)).toEqual(["sewing", "tram"]);
+    // The tram is approved, but LinkedIn needs a sign-in for its teaser.
+    expect(sure.map(({ post }) => post.id)).toEqual(["sewing"]);
+    const tram = sheet().find(({ post }) => post.id === "tram");
+    expect(tram).toMatchObject({ isApproved: true, stuck: ["linkedin"] });
+    const signedIn = withChannel(room, "linkedin", {
+      connectionState: "CONNECTED",
+    });
+    const again = sheet(samples, SAMPLE_NOW, signedIn);
+    expect(again.find(({ post }) => post.id === "tram")?.isSure).toBe(true);
   });
 
   it("holds the teasers that follow, at their times", () => {
@@ -103,13 +110,68 @@ describe("the run sheet", () => {
     ]);
   });
 
-  it("knows what is being sent at this moment", () => {
-    const start = Date.parse(at("07:00"));
-    const post = teased(steps.delivered("substack", "SENDING", at("07:00")));
-    expect(sendingNow([post], start + 2000)?.id).toBe("teased");
-    // Lost, not sending: a server that died left it like that.
-    expect(sendingNow([post], start + 10 * MINUTE)).toBeUndefined();
-    expect(sendingNow(ready.posts, SAMPLE_NOW)).toBeUndefined();
+  it("isn't sure of a teaser whose channel can't get it", () => {
+    const now = Date.parse(at("09:12"));
+    const off = withChannel(room, "bluesky", { enabled: false });
+    const [first, second] = sheet([teased(linked)], now, off);
+    expect(first).toMatchObject({ isSure: false, stuck: ["bluesky"] });
+    expect(second).toMatchObject({ isSure: true, stuck: [] });
+  });
+
+  it("knows when each place gets its text, as far as anybody can", () => {
+    expect(upcoming(teased(linked), room)).toEqual([
+      { channelId: "x", at: Date.parse(at("09:25")) },
+      { channelId: "bluesky", at: Date.parse(at("09:25")) },
+      { channelId: "discord", at: Date.parse(at("11:10")) },
+    ]);
+    expect(upcoming(teased(), room)).toEqual([
+      { channelId: "substack", at: Date.parse(at("07:00")) },
+      { channelId: "x", at: null },
+      { channelId: "bluesky", at: null },
+      { channelId: "discord", at: null },
+    ]);
+    expect(upcoming(sample("tram"), room)).toEqual([
+      { channelId: "blog", at: Date.parse("2027-01-14T10:00:00Z") },
+      { channelId: "x", at: Date.parse("2027-01-14T10:30:00Z") },
+      { channelId: "linkedin", at: Date.parse("2027-01-14T11:00:00Z") },
+    ]);
+    expect(upcoming(sample("bulb"), room)).toEqual([]);
+    expect(upcoming(sample("hinge"), room)).toEqual([]);
+  });
+
+  describe("at the moment itself", () => {
+    const live = (posts: typeof samples, now: number) => {
+      const found = liveNow(runSheet(posts, room), posts, now);
+      return found && `${found.post.id} ${found.state}`;
+    };
+    const SLOT = Date.parse(at("10:00"));
+
+    it("keeps an approved post until the server has looked at it", () => {
+      expect(live(samples, SLOT - 1000)).toBeNull();
+      expect(live(samples, SLOT)).toBe("sewing due");
+      expect(live(samples, SLOT + 119_000)).toBe("sewing due");
+      expect(live(samples, SLOT + 2 * MINUTE)).toBe("sewing late");
+    });
+
+    it("doesn't keep one that nobody approved: it stays here", () => {
+      const four = Date.parse(at("16:00"));
+      const others = samples.filter(({ id }) => id !== "sewing");
+      expect(live(others, four + 1000)).toBeNull();
+    });
+
+    it("keeps teasers that are due, too", () => {
+      const now = Date.parse(at("09:25"));
+      expect(live([teased(linked)], now)).toBe("teased due");
+    });
+
+    it("shows what is being sent before what is only due", () => {
+      const sending = teased(
+        steps.delivered("substack", "SENDING", at("10:00")),
+      );
+      expect(live([...samples, sending], SLOT + 2000)).toBe("teased sending");
+      // Lost, not sending: a server that died left it like that.
+      expect(live([sending], SLOT + 10 * MINUTE)).toBeNull();
+    });
   });
 });
 

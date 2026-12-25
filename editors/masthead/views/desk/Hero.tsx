@@ -1,27 +1,34 @@
 /** The run sheet at its largest: what goes out next, and all that follows. */
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { layLine } from "../../lib/line.js";
-import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import type { RunItem } from "../../lib/runsheet.js";
+import { routeOf } from "../../lib/route.js";
+import type { Room } from "../../lib/room.js";
+import type { Live, RunItem } from "../../lib/runsheet.js";
 import {
   approversOf,
   awaitsReviewBy,
   placesOf,
-  routeOf,
   standing,
   titleOf,
+  whyStuck,
 } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useRun } from "../../lib/use-run.js";
-import { useIsPhone, useIsStill, useWidth } from "../../lib/use-width.js";
+import {
+  glideTo,
+  useIsPhone,
+  useIsStill,
+  useWidth,
+} from "../../lib/use-width.js";
 import { Countdown } from "../../shell/Countdown.js";
 import { progressOf } from "../../shell/live.js";
 import { useHeroShown } from "../../shell/hero-shown.js";
-import { ChannelMark, LinkButton } from "../../ui/index.js";
+import { Button, ChannelMark, LinkButton } from "../../ui/index.js";
 import { Hanging, HangingDown } from "./Hanging.js";
 import { MoveMenu } from "./MoveMenu.js";
+import { useReading } from "./open-rows.js";
 
 /** The least space between two posts on the line. */
 const BETWEEN = 206;
@@ -54,14 +61,13 @@ export function Hero() {
       : null;
   const next = items.at(0);
   const shown = line ? items.slice(0, line.places.length) : [];
-  const glide = (x: number) => ({ transform: `translateX(${x}px)` });
 
   return (
     <section aria-label="Run sheet" data-still={isStill || undefined}>
       <div ref={band} className="mh-hero mh-slab">
         <div className="mh-hero-top">
           {live ? (
-            <Live post={live} />
+            <LivePost live={live} />
           ) : next ? (
             <Next item={next} left={next.at - now} />
           ) : (
@@ -81,7 +87,7 @@ export function Hero() {
                   key={key}
                   className="mh-node mh-moves"
                   data-sure={isSure || undefined}
-                  style={glide(line.places[index])}
+                  style={glideTo(line.places[index])}
                 />
               ))}
               {shown.flatMap(({ key, later, isSure }) =>
@@ -90,7 +96,7 @@ export function Hero() {
                     key={`${key} ${at}`}
                     className="mh-bead mh-moves"
                     data-sure={isSure || undefined}
-                    style={glide(line.at(at))}
+                    style={glideTo(line.at(at))}
                   />
                 )),
               )}
@@ -111,8 +117,8 @@ export function Hero() {
 
 function Next({ item, left }: { item: RunItem; left: number }) {
   const room = useRoom();
-  const now = useMinute();
-  const { post, isSure, kind } = item;
+  const { want } = useReading();
+  const { post, kind } = item;
   const needsMe = awaitsReviewBy(post.state, room.me.id, room.rules);
   return (
     <>
@@ -125,23 +131,21 @@ function Next({ item, left }: { item: RunItem; left: number }) {
           {kind === "teaser" ? (
             <TeaserLine item={item} />
           ) : (
-            <>
-              {room.times.day(item.at) !== room.times.day(now) &&
-                `${capital(room.times.dayName(item.at, now))}. `}
-              {routeOf(post.state, item.at, room)}{" "}
-              {isSure
-                ? `Approved by ${joined(approversOf(post.state).map(room.shortName))}.`
-                : needsMe
-                  ? "It needs your approval, or it stays here."
-                  : `Not approved yet. ${standing(post.state, room).text}.`}
-            </>
-          )}
-          {room.times.isElsewhere(now) && ` Times are in ${room.times.city}.`}
+            <PostLine item={item} needsMe={needsMe} />
+          )}{" "}
+          {item.isApproved &&
+            item.stuck.map((channelId) => whyStuck(channelId, room)).join(" ")}
         </p>
         <div className="mt-3.5 flex flex-wrap gap-2">
-          <LinkButton look="solid" href={hrefOf("post", post.id)}>
-            {needsMe ? "Read and approve" : "Open the post"}
-          </LinkButton>
+          {needsMe ? (
+            <Button look="solid" onClick={() => want(post.id)}>
+              Read and approve
+            </Button>
+          ) : (
+            <LinkButton look="solid" href={hrefOf("post", post.id)}>
+              Open the post
+            </LinkButton>
+          )}
           {kind === "post" && <MoveMenu post={post} />}
         </div>
       </div>
@@ -149,31 +153,65 @@ function Next({ item, left }: { item: RunItem; left: number }) {
   );
 }
 
-function TeaserLine({ item: { channels, at, post } }: { item: RunItem }) {
+/** Where the next post goes, and whether it does. */
+function PostLine({
+  item: { post, at, isApproved },
+  needsMe,
+}: {
+  item: RunItem;
+  needsMe: boolean;
+}) {
   const room = useRoom();
-  const names = joined(channels.map(room.channelName));
-  const isOne = channels.length === 1;
+  const now = useMinute();
+  const { times, shortName } = room;
+  const isToday = times.day(at) === times.day(now);
+  const standsAt = isApproved
+    ? `Approved by ${joined(approversOf(post.state).map(shortName))}.`
+    : needsMe
+      ? "It needs your approval, or it stays here."
+      : `Not approved yet. ${standing(post.state, room).text}.`;
+  return (
+    <>
+      {!isToday && `${capital(times.dayName(at, now))}. `}
+      {routeOf(post.state, at, room)} {standsAt}
+    </>
+  );
+}
+
+function TeaserLine({
+  item: { channels, at, post, stuck },
+}: {
+  item: RunItem;
+}) {
+  const room = useRoom();
+  const going = channels.filter((channelId) => !stuck.includes(channelId));
+  if (going.length === 0) return null;
+  const names = joined(going.map(room.channelName));
   const main = post.state.destinations.find(({ role }) => role === "MAIN");
   const url = post.state.deliveries.find(
     ({ channelId }) => channelId === main?.channelId,
   )?.url;
   return (
     <>
-      {isOne ? `The teaser on ${names} goes` : `The teasers on ${names} go`} out
-      at {room.times.clock(at)}
-      {url && (
-        <>
-          , with a link to{" "}
-          <span className="break-words">{url.replace("https://", "")}</span>
-        </>
-      )}
-      .
+      {going.length === 1
+        ? `The teaser on ${names} goes`
+        : `The teasers on ${names} go`}{" "}
+      out at {room.times.clock(at)}
+      {url && `, with a link to ${url.replace("https://", "")}`}.
     </>
   );
 }
 
-function Live({ post }: { post: PostDoc }) {
+/** What to say while the time of a post has come. */
+function liveWords({ state, at }: Live, { times }: Room): string {
+  if (state === "sending") return "Going out now. The text is locked.";
+  if (state === "due") return "Its time has come. It goes out any moment.";
+  return `It was due at ${times.clock(at)}, but the server hasn’t sent it yet. If the server is back within two hours of that time, it still goes out.`;
+}
+
+function LivePost({ live }: { live: Live }) {
   const room = useRoom();
+  const { post } = live;
   const { state } = post;
   return (
     <>
@@ -182,7 +220,7 @@ function Live({ post }: { post: PostDoc }) {
         <a className="mh-hero-title" href={hrefOf("post", post.id)}>
           {titleOf(post)}
         </a>
-        <p>Going out now. The text is locked.</p>
+        <p>{liveWords(live, room)}</p>
         <ul
           className="mt-3.5 flex flex-wrap gap-x-4.5 gap-y-2 font-semibold"
           aria-live="polite"

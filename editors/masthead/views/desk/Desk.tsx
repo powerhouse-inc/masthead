@@ -1,6 +1,7 @@
 /** The first screen: what goes out next, what needs this person, and the gaps. */
-import { useMemo, useRef } from "react";
-import { needsOf, othersWait } from "../../lib/needs.js";
+import { useMemo, useRef, useState } from "react";
+import { holding, letGo, rowsOf, type Held } from "../../lib/held.js";
+import { needsOf, othersWait, type Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { slotOf, standing, titleOf } from "../../lib/standing.js";
@@ -9,27 +10,34 @@ import { EmptyState, LinkButton } from "../../ui/index.js";
 import { Gaps } from "./Gaps.js";
 import { Hero } from "./Hero.js";
 import { NeedRow } from "./NeedRow.js";
+import { OpenRowContext, ReadingContext } from "./open-rows.js";
 
-export const Desk = () => (
-  <>
-    <Hero />
-    <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-12 px-(--mh-gutter) pt-8 pb-20 mh-narrow:gap-8! mh-phone:grid-cols-1!">
-      <Needs />
-      <Gaps />
-    </div>
-  </>
-);
+export function Desk() {
+  const [wanted, want] = useState<string | null>(null);
+  const reading = useMemo(() => ({ wanted, want }), [wanted]);
+  return (
+    <ReadingContext value={reading}>
+      <Hero />
+      <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-12 px-(--mh-gutter) pt-8 pb-20 mh-narrow:gap-8! mh-phone:grid-cols-1!">
+        <Needs />
+        <Gaps />
+      </div>
+    </ReadingContext>
+  );
+}
 
 function Needs() {
   const { posts } = useReady();
   const room = useRoom();
   const now = useMinute();
   const needs = useMemo(() => needsOf(posts, room, now), [posts, room, now]);
+  const [held, setHeld] = useState<Held<Need>>(new Map());
+  const rows = rowsOf(needs, held);
   const count = needs.length;
   const headline = useRef<HTMLHeadingElement>(null);
-  const watch = useFocusKeeper(headline);
+  const part = useFocusKeeper(headline);
   return (
-    <section aria-labelledby="mh-needs" {...watch}>
+    <section ref={part} aria-labelledby="mh-needs">
       <h1
         ref={headline}
         id="mh-needs"
@@ -40,7 +48,7 @@ function Needs() {
           ? "Nothing needs you"
           : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
       </h1>
-      {count === 0 ? (
+      {rows.length === 0 ? (
         <div className="mt-3">
           <EmptyState
             action={
@@ -55,13 +63,44 @@ function Needs() {
         </div>
       ) : (
         <ul className="mt-3">
-          {needs.map((need) => (
-            <NeedRow key={need.key} need={need} />
+          {rows.map(({ row, isGone }) => (
+            <KeptRow
+              key={row.key}
+              need={row}
+              isGone={isGone}
+              onHold={(isOpen) =>
+                setHeld((before) =>
+                  isOpen
+                    ? holding(before, needs, row.key)
+                    : letGo(before, row.key),
+                )
+              }
+            />
           ))}
         </ul>
       )}
       <Waiting />
     </section>
+  );
+}
+
+function KeptRow({
+  need,
+  isGone,
+  onHold,
+}: {
+  need: Need;
+  isGone: boolean;
+  onHold: (isOpen: boolean) => void;
+}) {
+  const { posts } = useReady();
+  // The row is only kept, and the post in it is the one of this moment.
+  const post = posts.find(({ id }) => id === need.post?.id);
+  const current = isGone && post ? ({ ...need, post } as Need) : need;
+  return (
+    <OpenRowContext value={{ isGone, hold: onHold }}>
+      <NeedRow need={current} />
+    </OpenRowContext>
   );
 }
 
@@ -83,7 +122,7 @@ function Waiting() {
             <a className="mh-link" href={hrefOf("post", post.id)}>
               {titleOf(post)}
             </a>
-            ” {text.replace(/^[NW]/, (letter) => letter.toLowerCase())}
+            ”{text.startsWith("Waits") ? ` w${text.slice(1)}` : `: ${text}`}
             {at !== null && `, slot ${room.times.when(at, now)}`}.
           </li>
         );

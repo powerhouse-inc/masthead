@@ -1,11 +1,11 @@
-/** Everything that would be published, place by place, as a reviewer reads it. */
+/** Everything that an approval covers, place by place, as a reviewer reads it. */
 import { useMemo } from "react";
-import type { PostDoc } from "../lib/newsroom.js";
-import { titleOf } from "../lib/standing.js";
-import { textsOf } from "../lib/texts.js";
-import { useRoom } from "../lib/use-newsroom.js";
+import { coverageOf, type Detail, type PlaceText } from "../lib/coverage.js";
 import { isMarked } from "../lib/ink.js";
-import { ChannelMark, InkText } from "../ui/index.js";
+import type { PostDoc } from "../lib/newsroom.js";
+import { capital, joined } from "../lib/time.js";
+import { useRoom } from "../lib/use-newsroom.js";
+import { ChannelMark, InkText, MediaView } from "../ui/index.js";
 
 export function PostTexts({
   post,
@@ -16,87 +16,145 @@ export function PostTexts({
   only?: string;
 }) {
   const room = useRoom();
-  const texts = useMemo(
-    () =>
-      textsOf(post, room).filter(
-        ({ channelId }) => only === undefined || channelId === only,
-      ),
-    [post, room, only],
+  const coverage = useMemo(() => coverageOf(post, room), [post, room]);
+  const { version, title, details, gone } = coverage;
+  const places = coverage.places.filter(
+    ({ channelId }) => only === undefined || channelId === only,
   );
-  const { state, approved } = post;
-  const cover = state.media.find(({ id }) => id === state.coverId);
-  const hasTitle = texts.some(({ isLong }) => isLong);
-  const extras = [
-    { name: "Summary", text: state.excerpt, before: approved?.excerpt },
-    {
-      name: "Tags",
-      text: state.tags.join(", "),
-      before: approved?.tags.join(", "),
-    },
-  ].filter(({ text }) => text !== "");
+  const isWhole = only === undefined;
+  // Shown with the first long text, or else on its own: it is approved, too.
+  const firstLong = places.find(({ isLong }) => isLong);
+  /** All files, or the one that this place gets. */
+  const own = post.state.destinations.find(
+    ({ channelId }) => channelId === only,
+  );
+  const wanted = own?.mediaId ?? post.state.coverId;
+  const isShown = (id: string) => isWhole || id === wanted;
+  const media = post.state.media.filter(({ id }) => isShown(id));
 
   return (
     <div className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-2.5">
-      {isMarked(state) && (
-        <p className="col-span-full text-mh-xs text-mh-ink-soft">
-          <span className="font-semibold text-mh-ink">Black</span> was approved
-          before. <span className="font-semibold text-mh-pencil">Blue</span> is
-          new.
+      {isMarked(post.state) && <Key hasApproved={version !== null} />}
+      {!firstLong && isWhole && (title.text || title.approved) && (
+        <p className="col-span-full">
+          <span className="text-mh-sm text-mh-ink-soft">
+            Title, which none of these places shows
+          </span>
+          <br />
+          <InkText {...title} post={post} />
         </p>
       )}
-      {texts.map(({ channelId, moduleId, name, text, approved, isLong }) => (
-        <section
-          key={channelId}
-          className={`rounded-mh-page border-[1.5px] border-mh-pencil-line bg-mh-paper px-3 py-2.5 ${isLong ? "col-span-full" : ""}`}
-        >
-          <h4 className="mb-1.5 flex items-center gap-1.5 text-mh-sm font-semibold">
-            <ChannelMark moduleId={moduleId} size="s" />
-            {name}
-          </h4>
-          {isLong && hasTitle && (
-            <p className="mh-hl mb-2 text-mh-h-md">
-              {state.title.trim() ? (
-                <InkText
-                  text={state.title}
-                  approved={post.approved?.title ?? null}
-                  post={post}
-                />
-              ) : (
-                titleOf(post)
-              )}
-            </p>
-          )}
-          <p
-            className={`max-w-[68ch] break-words whitespace-pre-line ${isLong ? "" : "text-mh-sm"}`}
-          >
-            {text.trim() ? (
-              <InkText text={text} approved={approved} post={post} />
-            ) : (
-              <span className="text-mh-ink-soft">Nothing written yet</span>
-            )}
-          </p>
-        </section>
+      {places.map((place) => (
+        <Place
+          key={place.channelId}
+          place={place}
+          title={place === firstLong ? title : null}
+          post={post}
+          hasApproved={version !== null}
+        />
       ))}
-      {(cover || extras.length > 0) && only === undefined && (
-        <dl className="col-span-full grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-mh-sm">
-          {cover && (
-            <>
-              <dt className="text-mh-ink-soft">
-                {cover.kind === "IMAGE" ? "Image" : "Video"}
-              </dt>
-              <dd>{cover.alt || "Without a description"}</dd>
-            </>
-          )}
-          {extras.map(({ name, text, before }) => (
-            <div key={name} className="contents">
-              <dt className="text-mh-ink-soft">{name}</dt>
-              <dd>
-                <InkText text={text} approved={before ?? null} post={post} />
-              </dd>
-            </div>
+      {isWhole && gone.length > 0 && (
+        <p className="col-span-full border-l-4 border-mh-red pl-3">
+          Taken out since it was approved: {joined(gone)}.
+        </p>
+      )}
+      {media.length > 0 && (
+        <ul className="col-span-full flex flex-wrap gap-2.5">
+          {media.map((file) => (
+            <li key={file.id} className="w-60 max-w-full">
+              <MediaView media={file} />
+            </li>
           ))}
-        </dl>
+        </ul>
+      )}
+      {isWhole && details.length > 0 && (
+        <Details details={details} post={post} />
       )}
     </div>
   );
 }
+
+const Key = ({ hasApproved }: { hasApproved: boolean }) => (
+  <p className="col-span-full text-mh-xs text-mh-ink-soft">
+    {hasApproved ? (
+      <>
+        <b className="font-semibold text-mh-ink">Black</b> is approved.{" "}
+        <b className="font-semibold text-mh-pencil underline">
+          Blue and underlined
+        </b>{" "}
+        is new. <b className="font-semibold text-mh-red line-through">Red</b>{" "}
+        was taken out.
+      </>
+    ) : (
+      <>
+        All of it is <b className="font-semibold text-mh-pencil">blue</b>:
+        nobody has approved any of it yet.
+      </>
+    )}
+  </p>
+);
+
+function Place({
+  place: { moduleId, name, role, text, approved, isLong },
+  title,
+  post,
+  hasApproved,
+}: {
+  place: PlaceText;
+  title: { text: string; approved: string | null } | null;
+  post: PostDoc;
+  hasApproved: boolean;
+}) {
+  const isNew = hasApproved && approved === null;
+  return (
+    <section
+      className={`min-w-0 rounded-mh-page border-[1.5px] border-mh-pencil-line bg-mh-paper px-3 py-2.5 ${isLong ? "col-span-full" : ""}`}
+    >
+      <h4 className="mb-1.5 flex flex-wrap items-center gap-x-1.5 text-mh-sm font-semibold">
+        <ChannelMark moduleId={moduleId ?? "gone"} size="s" />
+        {capital(name)}
+        <span className="font-normal text-mh-ink-soft">
+          <InkText {...role} post={post} />
+          {isNew && ", new place"}
+        </span>
+      </h4>
+      {title && (
+        <p className="mh-hl mb-2 text-mh-h-md">
+          {title.text.trim() || title.approved ? (
+            <InkText {...title} post={post} />
+          ) : (
+            "Untitled post"
+          )}
+        </p>
+      )}
+      <p
+        className={`max-w-[68ch] wrap-anywhere whitespace-pre-line ${isLong ? "" : "text-mh-sm"}`}
+      >
+        {text.trim() || approved ? (
+          <InkText text={text} approved={approved} post={post} />
+        ) : (
+          <span className="text-mh-ink-soft">Nothing written yet</span>
+        )}
+      </p>
+    </section>
+  );
+}
+
+const Details = ({
+  details,
+  post,
+}: {
+  details: readonly Detail[];
+  post: PostDoc;
+}) => (
+  <dl className="col-span-full grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-mh-sm wrap-anywhere">
+    {details.map(({ key, name, text, approved }) => (
+      <div key={key} className="contents">
+        <dt className="text-mh-ink-soft">{name}</dt>
+        <dd>
+          <InkText text={text} approved={approved} post={post} />
+        </dd>
+      </div>
+    ))}
+  </dl>
+);

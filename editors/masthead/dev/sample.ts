@@ -22,7 +22,28 @@ export type Person = keyof typeof PEOPLE;
 export const sampleModuleOf = (channelId: string) =>
   sampleModules.find(({ id }) => id === channelId);
 
+/** Drawn for the prototype, for the posts that have an image. */
+const PICTURED = [
+  "sewing",
+  "battery",
+  "kettle",
+  "tram",
+  "cafe",
+  "letter41",
+  "glue",
+  "solder",
+  "bulb",
+  "hinge",
+];
+const images = new Map(
+  PICTURED.map((id) => [
+    `attachment://v1:${id}-cover`,
+    new URL(`./art/${id}.svg`, import.meta.url).href,
+  ]),
+);
+
 const common = (delay: number) => ({
+  images,
   modules: sampleModules,
   offset: SAMPLE_NOW - Date.now(),
   ideas: IDEAS,

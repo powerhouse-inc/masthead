@@ -1,5 +1,7 @@
 import {
+  useEffect,
   useId,
+  useState,
   type AnchorHTMLAttributes,
   type ButtonHTMLAttributes,
 } from "react";
@@ -19,8 +21,26 @@ export interface ButtonProps
   extends Shared, ButtonHTMLAttributes<HTMLButtonElement> {
   /** It is at work. It keeps its place and its focus, and can't be pressed. */
   busy?: boolean;
+  /** What to say instead if that takes a while, such as `Approving`. */
+  busyLabel?: string;
   /** Why it can't be pressed now. Shown below it, and read out with it. */
   why?: string | null;
+}
+
+/** An answer that comes at once needs no words in between. */
+const SLOW = 400;
+
+function useIsSlow(isBusy: boolean): boolean {
+  const [isSlow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!isBusy) return;
+    const timer = setTimeout(() => setSlow(true), SLOW);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [isBusy]);
+  return isSlow;
 }
 
 export function Button({
@@ -28,6 +48,7 @@ export function Button({
   icon,
   wrap,
   busy = false,
+  busyLabel,
   why,
   children,
   onClick,
@@ -36,6 +57,7 @@ export function Button({
 }: ButtonProps) {
   const reason = useId();
   const isBlocked = busy || Boolean(why);
+  const isSlow = useIsSlow(busy);
   const button = (
     <button
       {...rest}
@@ -50,7 +72,7 @@ export function Button({
       onClick={isBlocked ? undefined : onClick}
     >
       {icon && <Icon name={icon} />}
-      {children}
+      {isSlow && busyLabel ? busyLabel : children}
     </button>
   );
   if (!why) return button;

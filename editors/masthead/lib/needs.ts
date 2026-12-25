@@ -1,14 +1,19 @@
-/** What needs this person now, and where the coming days have gaps. */
+/** What needs this person now, and what waits for others. */
 import {
   destinationApprovalState,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
 import { linkOverdue } from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
-import { nextFreeSlots, slotTimes } from "../../../lib/slots.js";
-import type { Delivery, PostDoc, PostState, Slot } from "./newsroom.js";
+import type { Delivery, PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { awaitsReviewBy, channelTrouble, slotOf } from "./standing.js";
+import { upcoming } from "./runsheet.js";
+import {
+  awaitsReviewBy,
+  channelTrouble,
+  isApproved,
+  slotOf,
+} from "./standing.js";
 import { DAY, HOUR } from "./time.js";
 
 /** Something that a person has to do about a post or one of its places. */
@@ -20,15 +25,19 @@ export type Need = { key: string } & (
       /** Since when. */
       at: number;
     }
+  /** `reapprove`: approved, but the rules have become stricter. */
   | {
-      kind: "review" | "changes" | "unfinished";
+      kind: "review" | "changes" | "unfinished" | "reapprove";
       post: PostDoc;
       at: number | null;
     }
   /** `at` is the slot that passed. */
   | { kind: "missed"; post: PostDoc; at: number }
-  /** `post` is the first that needs the channel. */
-  | { kind: "reconnect"; post: PostDoc; channelId: string; at: number }
+  /**
+   * `post` is the first that needs the channel, `at` when. Null as long as it
+   * waits for a link.
+   */
+  | { kind: "reconnect"; post: PostDoc; channelId: string; at: number | null }
   | { kind: "alone"; post?: undefined; at?: undefined }
 );
 
@@ -112,7 +121,7 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
     state.status,
   );
   const found: Ranked[] = [];
-  const add = (kind: "review" | "changes" | "unfinished") =>
+  const add = (kind: "review" | "changes" | "unfinished" | "reapprove") =>
     found.push({
       rank: byDeadline(at, now),
       need: { key: `${kind} ${id}`, kind, post, at },
@@ -128,6 +137,13 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   ) {
     add("unfinished");
   }
+  if (
+    state.status === "APPROVED" &&
+    !isApproved(state, rules) &&
+    (wroteIt || can(me.role, "editPost", false))
+  ) {
+    add("reapprove");
+  }
   if (state.missedAt && isOpen && (isMine || can(me.role, "schedule", false))) {
     const missed = Date.parse(state.missedAt);
     const need: Need = {
@@ -141,24 +157,30 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   return found;
 }
 
-/** Channels that can't get anything, if something is planned for them. */
+/**
+ * Channels that can't get anything, if something is planned for them. Only an
+ * admin can do something about it, but an editor has to know whom to ask.
+ */
 function aboutChannels(posts: readonly PostDoc[], room: Room, now: number) {
-  if (!can(room.me.role, "manageChannels", false)) return [];
-  return room.publication.channels.flatMap(({ id: channelId }): Ranked[] => {
-    if (channelTrouble(channelId, room) === null) return [];
-    const first = posts
-      .flatMap((post) => {
-        const at = slotOf(post.state);
-        const goesThere = post.state.destinations.some(
-          (place) => place.channelId === channelId,
-        );
-        return at !== null && at > now && goesThere ? [{ post, at }] : [];
-      })
-      .sort((one, other) => one.at - other.at)
-      .at(0);
+  if (!can(room.me.role, "schedule", false)) return [];
+  const places = posts.flatMap((post) =>
+    upcoming(post, room).map((place) => ({ post, ...place })),
+  );
+  const order = ({ at }: { at: number | null }) => at ?? Infinity;
+  const stuck = places
+    .filter(({ channelId }) => channelTrouble(channelId, room) !== null)
+    // What is long past isn't planned any more, and the server says so soon.
+    .filter(({ at, post }) => {
+      const isPast = at !== null && at <= now;
+      return !isPast || post.state.status === "PUBLISHING";
+    })
+    .sort((one, other) => order(one) - order(other));
+  const channels = [...new Set(stuck.map(({ channelId }) => channelId))];
+  return channels.flatMap((channelId): Ranked[] => {
+    const first = stuck.find((place) => place.channelId === channelId);
     if (first === undefined) return [];
     const key = `reconnect ${channelId}`;
-    const need: Need = { key, kind: "reconnect", channelId, ...first };
+    const need: Need = { key, kind: "reconnect", ...first };
     return [{ rank: byDeadline(first.at, now), need }];
   });
 }
@@ -199,102 +221,3 @@ export const othersWait = (posts: readonly PostDoc[], room: Room): PostDoc[] =>
       (one, other) =>
         (slotOf(one.state) ?? Infinity) - (slotOf(other.state) ?? Infinity),
     );
-
-// ── gaps ──────────────────────────────────────────────────────────────────
-
-export const GAP_DAYS = 14;
-
-export interface Cell {
-  at: number;
-  slot: Slot | null;
-  /** What goes or went out at that time. */
-  post: PostDoc | null;
-  isFree: boolean;
-}
-
-export interface Gap {
-  at: number;
-  slot: Slot;
-  /** An approved post that has no slot and could go here. */
-  fits: PostDoc | null;
-}
-
-export interface Gaps {
-  /** One for each day from today on. */
-  days: { at: number; cells: Cell[] }[];
-  free: Gap[];
-}
-
-export function gapsIn(
-  posts: readonly PostDoc[],
-  room: Room,
-  now: number,
-): Gaps {
-  const { times, publication } = room;
-  const [first] = times.midnights(now - 2 * DAY, now + 1).slice(-1);
-  const starts = times
-    .midnights(first, first + (GAP_DAYS + 2) * DAY)
-    .slice(0, GAP_DAYS + 1);
-  const end = starts[GAP_DAYS];
-
-  const planned = new Map<number, PostDoc>();
-  for (const post of posts) {
-    const at = slotOf(post.state);
-    if (at !== null && at >= first && at < end) planned.set(at, post);
-  }
-  const { slots } = publication;
-  const cells = slotTimes(
-    slots,
-    publication.timezone ?? "UTC",
-    new Date(first),
-    new Date(end),
-  ).map(({ at: date, slotId }): Cell => {
-    const at = date.getTime();
-    const post = planned.get(at) ?? null;
-    planned.delete(at);
-    const slot = slots.find(({ id }) => id === slotId) ?? null;
-    return { at, slot, post, isFree: post === null && at > now };
-  });
-  // Posts at a time of their own, as long as they are still to come.
-  for (const [at, post] of planned) {
-    if (at > now) cells.push({ at, slot: null, post, isFree: false });
-  }
-  cells.sort((one, other) => one.at - other.at);
-
-  const spare = posts
-    .filter(({ state }) => state.status === "APPROVED" && !state.schedule)
-    .sort((one, other) =>
-      (one.state.approvedAt ?? "").localeCompare(other.state.approvedAt ?? ""),
-    );
-  return {
-    days: starts.slice(0, GAP_DAYS).map((at, index) => ({
-      at,
-      cells: cells.filter(
-        (cell) => cell.at >= at && cell.at < starts[index + 1],
-      ),
-    })),
-    free: cells.flatMap(({ at, slot, isFree }) =>
-      isFree && slot ? [{ at, slot, fits: spare.shift() ?? null }] : [],
-    ),
-  };
-}
-
-/** The next slots that no post has. */
-export function freeSlots(
-  posts: readonly PostDoc[],
-  { publication }: Room,
-  now: number,
-  count: number,
-): { at: number; slot: Slot }[] {
-  const { slots, timezone } = publication;
-  const taken = posts.flatMap(({ state }) =>
-    state.schedule ? [new Date(state.schedule.slotAt)] : [],
-  );
-  const from = new Date(now + 1);
-  return nextFreeSlots(slots, timezone ?? "UTC", taken, from, count).flatMap(
-    ({ at, slotId }) => {
-      const slot = slots.find(({ id }) => id === slotId);
-      return slot ? [{ at: at.getTime(), slot }] : [];
-    },
-  );
-}

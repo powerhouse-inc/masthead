@@ -18,7 +18,7 @@ export interface AppProps {
 
 export function App({ newsroom, host }: AppProps) {
   const snapshot = useSnapshot(newsroom);
-  const [root, width] = useWidth<HTMLDivElement>();
+  const [root, width] = useWidth<HTMLDivElement>("px");
   useEffect(() => void loadFonts(), []);
   return (
     <div ref={root} className="mh">
@@ -28,7 +28,7 @@ export function App({ newsroom, host }: AppProps) {
             <ToastProvider>
               {snapshot.status === "ready" ? (
                 <PlaceProvider>
-                  <ReadyProvider ready={snapshot}>
+                  <ReadyProvider newsroom={newsroom} ready={snapshot}>
                     <RunProvider>
                       <Shell root={root} />
                     </RunProvider>

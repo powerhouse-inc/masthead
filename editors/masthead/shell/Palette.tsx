@@ -62,7 +62,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         autoComplete="off"
         spellCheck={false}
         placeholder="Find a post or do something"
-        className="w-full border-b-[1.5px] border-mh-rule bg-transparent px-5.5 py-4.5 font-mh-head text-[26px] leading-tight outline-none placeholder:text-mh-ink-soft"
+        className="w-full border-b-[1.5px] border-mh-rule bg-transparent px-5.5 py-4.5 font-mh-head text-[1.625rem] leading-tight outline-none placeholder:text-mh-ink-soft"
         value={query}
         onChange={(event) => {
           setQuery(event.target.value);

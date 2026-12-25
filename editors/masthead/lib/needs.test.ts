@@ -1,23 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
-import {
-  emptyNewsroom,
-  SAMPLE_NOW,
-  sampleNewsroom,
-  type Person,
-} from "../dev/sample.js";
+import { emptyNewsroom, SAMPLE_NOW } from "../dev/sample.js";
+import { roomFor, withChannel } from "../dev/testing.js";
 import { asDoc } from "./memory-posts.js";
-import { freeSlots, gapsIn, needsOf, othersWait } from "./needs.js";
+import { needsOf, othersWait } from "./needs.js";
 import type { PostDoc } from "./newsroom.js";
 import { roomOf, type Room } from "./room.js";
 import { DAY, HOUR } from "./time.js";
 
 const at = (day: number, clock: string) =>
   `2027-01-${String(day).padStart(2, "0")}T${clock}:00.000Z`;
-const roomFor = (me: Person) => {
-  const ready = sampleNewsroom({ me }).snapshot();
-  return { room: roomOf(ready), posts: ready.posts };
-};
 const kinds = (
   posts: readonly PostDoc[],
   room: Room,
@@ -69,6 +61,7 @@ describe("what needs me", () => {
       "handoff letter41",
       "review battery",
       "review kettle",
+      "reconnect tram",
       "missed solder",
     ]);
   });
@@ -127,6 +120,35 @@ describe("what needs me", () => {
     expect(need).toMatchObject({ channelId: "linkedin", post: { id: "tram" } });
   });
 
+  it("asks for a sign-in at the time of the place that needs it", () => {
+    const { room, posts } = roomFor("noor");
+    const reconnect = (from: Room, now = SAMPLE_NOW) =>
+      needsOf(posts, from, now).filter(({ kind }) => kind === "reconnect");
+    expect(reconnect(room)).toMatchObject([
+      { channelId: "linkedin", at: Date.parse(at(14, "11:00")) },
+    ]);
+    // A teaser of a post that is out waits for X, and nobody knows the time.
+    const off = withChannel(room, "x", { enabled: false });
+    const letter = posts.filter(({ id }) => id === "letter41");
+    expect(needsOf(letter, off, SAMPLE_NOW)).toContainEqual(
+      expect.objectContaining({ kind: "reconnect", channelId: "x", at: null }),
+    );
+  });
+
+  it("has a post that stricter rules have stopped", () => {
+    const strict = (me: Parameters<typeof roomFor>[0]) => {
+      const { room, posts } = roomFor(me);
+      const rules = { ...room.rules, requiredApprovals: 2 };
+      return kinds(posts, { ...room, rules });
+    };
+    expect(strict("noor")).toContain("reapprove sewing");
+    expect(strict("dario")).toContain("reapprove sewing");
+    expect(strict("mika")).toContain("reapprove sewing");
+    expect(strict("wren")).not.toContain("reapprove sewing");
+    // Without a slot nothing is stopped, but it still can't be planned.
+    expect(strict("wren")).toContain("reapprove bulb");
+  });
+
   it("tells who is alone that nobody can approve their posts", () => {
     const alone = roomOf(emptyNewsroom().snapshot());
     expect(kinds([], alone)).toEqual(["alone"]);
@@ -155,79 +177,6 @@ describe("what waits for others", () => {
     expect(othersWait(mika.posts, mika.room).map(({ id }) => id)).toEqual([
       "battery",
       "kettle",
-    ]);
-  });
-});
-
-describe("gaps", () => {
-  const { room, posts } = roomFor("noor");
-  const gaps = gapsIn(posts, room, SAMPLE_NOW);
-  const { when } = room.times;
-
-  it("shows 14 days from today, with every slot in them", () => {
-    expect(gaps.days).toHaveLength(14);
-    expect(gaps.days.map(({ cells }) => cells.length)).toEqual([
-      2, 1, 1, 1, 0, 1, 1, 2, 1, 1, 1, 0, 1, 1,
-    ]);
-    const [tuesday] = gaps.days;
-    expect(tuesday.cells.map((cell) => cell.post?.id)).toEqual([
-      "sewing",
-      "battery",
-    ]);
-  });
-
-  it("finds the slots that are free", () => {
-    expect(gaps.free.map((gap) => when(gap.at, SAMPLE_NOW))).toEqual([
-      "Sun 17 Jan, 10:00",
-      "Tue 19 Jan, 16:00",
-      "Fri 22 Jan, 16:00",
-      "Sun 24 Jan, 10:00",
-    ]);
-    expect(gaps.free[0].slot.label).toBe("Ask the workshop");
-  });
-
-  it("offers each approved post without a slot once, the oldest first", () => {
-    expect(gaps.free.map((gap) => gap.fits?.id)).toEqual([
-      "solder",
-      "bulb",
-      undefined,
-      undefined,
-    ]);
-  });
-
-  it("shows a slot that passed without a post as nothing, not as free", () => {
-    const evening = gapsIn([], room, Date.parse(at(12, "13:00")));
-    const [today] = evening.days;
-    expect(today.cells.map((cell) => cell.isFree)).toEqual([false, true]);
-  });
-
-  it("shows a planned post outside the slots, too", () => {
-    const extra = asDoc(
-      buildPost(
-        { id: "extra", title: "E", author: "mika", at: at(11, "09:00") },
-        steps.slot(at(16, "11:11"), "noor", at(11, "12:00")),
-      ),
-    );
-    const saturday = gapsIn([...posts, extra], room, SAMPLE_NOW).days[4];
-    expect(saturday.cells.map((cell) => cell.post?.id)).toEqual(["extra"]);
-  });
-
-  it("finds nothing without slots", () => {
-    const empty = roomOf(emptyNewsroom().snapshot());
-    const none = gapsIn([], empty, SAMPLE_NOW);
-    expect(none.free).toEqual([]);
-    expect(none.days).toHaveLength(14);
-  });
-
-  it("knows the next free slots beyond these days", () => {
-    const next = freeSlots(posts, room, SAMPLE_NOW, 6);
-    expect(next.map(({ at }) => when(at, SAMPLE_NOW))).toEqual([
-      "Sun 17 Jan, 10:00",
-      "Tue 19 Jan, 16:00",
-      "Fri 22 Jan, 16:00",
-      "Sun 24 Jan, 10:00",
-      "Tue 26 Jan, 10:00",
-      "Tue 26 Jan, 16:00",
     ]);
   });
 });

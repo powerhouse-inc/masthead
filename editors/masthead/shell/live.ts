@@ -1,7 +1,9 @@
-/** How far a place has got while its post is going out. */
+/** How far a post and its places have got while it is going out. */
 import { waitsForLink } from "../../../lib/deliveries.js";
 import type { Destination, PostState } from "../lib/newsroom.js";
 import type { Room } from "../lib/room.js";
+import type { Live } from "../lib/runsheet.js";
+import { placesOf } from "../lib/standing.js";
 import { MINUTE } from "../lib/time.js";
 
 export function progressOf(
@@ -39,4 +41,15 @@ export function progressOf(
     default:
       return name;
   }
+}
+
+/** What is going on, in one line. */
+export function liveLine({ post, state, at }: Live, room: Room): string {
+  if (state === "due") return "Going out any moment";
+  if (state === "late") {
+    return `Due at ${room.times.clock(at)}, and the server is late`;
+  }
+  return placesOf(post.state)
+    .map((place) => progressOf(place, post.state, room))
+    .join(", ");
 }

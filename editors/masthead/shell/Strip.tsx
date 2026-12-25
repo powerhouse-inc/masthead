@@ -3,13 +3,19 @@ import { useMemo } from "react";
 import { layLine } from "../lib/line.js";
 import { hrefOf } from "../lib/place.js";
 import type { RunItem } from "../lib/runsheet.js";
-import { placesOf, titleOf } from "../lib/standing.js";
+import { channelTrouble, titleOf } from "../lib/standing.js";
 import { capital, DAY, HOUR, joined } from "../lib/time.js";
 import { useRoom } from "../lib/use-newsroom.js";
 import { useRun } from "../lib/use-run.js";
-import { useIsPhone, useIsStill, useWidth } from "../lib/use-width.js";
+import {
+  glideTo,
+  rem,
+  useIsPhone,
+  useIsStill,
+  useWidth,
+} from "../lib/use-width.js";
 import { Countdown } from "./Countdown.js";
-import { progressOf } from "./live.js";
+import { liveLine } from "./live.js";
 
 const BETWEEN = 208;
 const WIDEST = 300;
@@ -18,7 +24,7 @@ const MORE = 70;
 
 /** Where the first post may stand, so that the clock has room. */
 function clockWidth(isLong: boolean, isPhone: boolean) {
-  if (isPhone) return isLong ? 160 : 104;
+  if (isPhone) return isLong ? 160 : 110;
   return isLong ? 200 : 138;
 }
 
@@ -44,7 +50,6 @@ export function Strip() {
       : null;
   const shown = line ? items.slice(0, line.places.length) : [];
   const more = items.length - shown.length;
-  const glide = (x: number) => ({ transform: `translateX(${x}px)` });
   /** On a phone there is one post, so the piece says how much of a day is left. */
   const fuse =
     line &&
@@ -66,15 +71,11 @@ export function Strip() {
             <Countdown left={0} />
             <a
               className="mh-strip-item"
-              href={hrefOf("post", live.id)}
-              style={{ ...glide(first), maxWidth: width - first }}
+              href={hrefOf("post", live.post.id)}
+              style={{ ...glideTo(first), maxWidth: rem(width - first) }}
             >
-              <b>{titleOf(live)}</b>
-              <span>
-                {placesOf(live.state)
-                  .map((place) => progressOf(place, live.state, room))
-                  .join(", ")}
-              </span>
+              <b>{titleOf(live.post)}</b>
+              <span>{liveLine(live, room)}</span>
             </a>
           </>
         ) : next ? (
@@ -109,7 +110,7 @@ export function Strip() {
               key={key}
               className="mh-node mh-moves"
               data-sure={isSure || undefined}
-              style={glide(line.places[index])}
+              style={glideTo(line.places[index])}
             />
           ))}
         {!isPhone && !live && more > 0 && (
@@ -137,7 +138,7 @@ export function Strip() {
 }
 
 function StripItem({
-  item: { post, at, kind, channels, isSure },
+  item: { post, at, kind, channels, isApproved, stuck },
   now,
   isFirst,
   x,
@@ -149,21 +150,20 @@ function StripItem({
   x: number;
   width: number;
 }) {
-  const { times, channelName } = useRoom();
+  const room = useRoom();
+  const { times, channelName } = room;
   const title = titleOf(post);
   const isToday = times.day(at) === times.day(now);
   const day = isFirst || isToday ? "" : `${capital(times.dayName(at, now))}, `;
-  const state =
-    kind === "teaser"
-      ? "Teaser, approved"
-      : isSure
-        ? "Approved"
-        : "Not approved";
+  const trouble = stuck.length > 0 ? channelTrouble(stuck[0], room) : null;
+  const state = !isApproved
+    ? "Not approved"
+    : (trouble ?? (kind === "teaser" ? "Teaser, approved" : "Approved"));
   return (
     <a
       className="mh-strip-item mh-moves"
       href={hrefOf("post", post.id)}
-      style={{ transform: `translateX(${x}px)`, width }}
+      style={{ ...glideTo(x), width: rem(width) }}
     >
       <b>
         {kind === "teaser"

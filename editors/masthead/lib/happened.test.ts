@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { buildPost, goesTo, steps } from "../dev/build-post.js";
+import { roomFor } from "../dev/testing.js";
+import { happenedTo, missedBecause } from "./happened.js";
+
+const { room } = roomFor("dario");
+const at = (clock: string) => `2027-01-11T${clock}:00.000Z`;
+type Steps = Parameters<typeof buildPost>[1][];
+const post = (...more: Steps) =>
+  buildPost(
+    {
+      id: "p",
+      title: "A post",
+      slug: "a-post",
+      author: "mika",
+      at: at("08:00"),
+      body: "Some words.",
+      destinations: [goesTo.main("blog")],
+    },
+    steps.slot(at("12:00"), "noor", at("08:01")),
+    ...more,
+  ).document.state.global;
+const submitted = steps.submitted("mika", at("09:00"));
+const approved = (clock: string) =>
+  steps.approved("noor", at(clock), room.rules);
+const sentBack = steps.sentBack("noor", at("10:00"), room.rules, "Shorter.");
+
+describe("why a post missed its slot", () => {
+  const missed = steps.missed(at("12:00"));
+
+  it("tells what it lacked at that time", () => {
+    expect(missedBecause(post(missed))).toBe(
+      "It wasn’t finished in time, so it did not go out.",
+    );
+    expect(missedBecause(post(submitted, missed))).toBe(
+      "Nobody approved it in time, so it did not go out.",
+    );
+    expect(missedBecause(post(submitted, sentBack, missed))).toBe(
+      "The change that was asked for didn’t come in time, so it did not go out.",
+    );
+  });
+
+  it("tells a late approval from one that didn't count", () => {
+    expect(missedBecause(post(submitted, missed, approved("12:30")))).toBe(
+      "It was approved after its slot, so it did not go out.",
+    );
+    expect(missedBecause(post(submitted, approved("10:00"), missed))).toBe(
+      "Its approval didn’t satisfy the review rules at its slot, so it did not go out.",
+    );
+  });
+
+  it("tells when it was the server", () => {
+    const state = post(submitted, approved("10:00"), missed);
+    expect(missedBecause({ ...state, missedReason: "TOO_LATE" })).toBe(
+      "The server didn’t get to it within two hours of its slot, so it did not go out.",
+    );
+  });
+});
+
+describe("what somebody else did meanwhile", () => {
+  it("says who did what", () => {
+    expect(happenedTo(post(submitted, approved("10:00")), room)).toBe(
+      "Noor has approved it meanwhile.",
+    );
+    expect(happenedTo(post(submitted, sentBack), room)).toBe(
+      "Noor has sent it back meanwhile.",
+    );
+    expect(
+      happenedTo(post(submitted, steps.withdrawn("mika", at("10:00"))), room),
+    ).toBe("It was taken back meanwhile, to go on writing.");
+    expect(
+      happenedTo(post(submitted, steps.archived("noor", at("10:00"))), room),
+    ).toBe("It was put away meanwhile.");
+    expect(happenedTo(post(submitted), room)).toBe(
+      "It doesn’t need your answer any more.",
+    );
+  });
+});

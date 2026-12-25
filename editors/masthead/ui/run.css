@@ -14,7 +14,7 @@
     position: absolute;
     left: 0;
     bottom: 0;
-    width: 1px;
+    width: 0.0625rem;
     height: 8px;
     background: var(--mh-on-slab);
     transform-origin: left;
@@ -90,7 +90,7 @@
   .mh-app:not(:has(.mh-strip)) .mh-hero .mh-clock {
     view-transition-name: mh-clock;
   }
-  /* The headline beside the clock stands still while the seconds change. */
+  /* The hidden one keeps the room, see Countdown.tsx. */
   .mh-steady {
     display: grid;
 
@@ -109,7 +109,8 @@
   }
   .mh-hero-title {
     display: inline-block;
-    font: 400 46px/1 var(--mh-f-head);
+    font: 400 2.875rem/1 var(--mh-f-head);
+    overflow-wrap: anywhere;
     text-decoration: none;
     text-wrap: balance;
   }
@@ -121,7 +122,7 @@
   .mh-hero-text p {
     max-width: 58ch;
     margin-top: 9px;
-    font-size: 17px;
+    font-size: 1.0625rem;
     line-height: 1.4;
     text-wrap: pretty;
   }
@@ -145,7 +146,7 @@
 
   .mh-ruler {
     position: relative;
-    height: 30px;
+    height: 1.875rem;
   }
   .mh-tick {
     position: absolute;
@@ -155,7 +156,7 @@
     padding: 7px 0 0 6px;
     border-left: 1.5px solid var(--mh-pencil-line);
     color: var(--mh-ink-soft);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     line-height: 1;
     white-space: nowrap;
 
@@ -174,7 +175,7 @@
   }
   .mh-hanging {
     position: relative;
-    height: 138px;
+    height: 8.625rem;
 
     & > li {
       position: absolute;
@@ -185,21 +186,25 @@
       content: "";
       position: absolute;
       left: 0;
-      top: -30px;
+      top: -1.875rem;
       width: 2px;
-      height: 30px;
+      height: 1.875rem;
       background: var(--mh-pencil-line);
     }
     & > li[data-sure]::before {
       background: var(--mh-ink);
     }
     & .mh-post {
-      height: 124px;
+      height: 7.75rem;
     }
     & .mh-post-foot {
       align-items: flex-end;
     }
     & .mh-post-foot > :last-child {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       text-align: right;
     }
   }
@@ -255,10 +260,10 @@
 
   @container mh (width <= 1280px) {
     .mh-hero-title {
-      font-size: 38px;
+      font-size: 2.375rem;
     }
     .mh-hero-text p {
-      font-size: 15px;
+      font-size: 0.9375rem;
     }
   }
   @container mh (width <= 760px) {
@@ -268,18 +273,18 @@
     .mh-hero .mh-clock {
       font-size: 33.5cqw;
     }
+    .mh-hero .mh-clock[data-long] {
+      font-size: 23.4cqw;
+    }
     /* Nothing stands beside it here. */
     .mh-steady > :first-child {
       display: none;
-    }
-    .mh-hero .mh-clock[data-long] {
-      font-size: 23.4cqw;
     }
     .mh-hero-text {
       padding: 20px 0 22px;
     }
     .mh-hero-title {
-      font-size: 32px;
+      font-size: 2rem;
     }
   }
 }

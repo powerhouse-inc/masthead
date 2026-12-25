@@ -1,5 +1,6 @@
 /** The newsrooms that the dev page can show, by their names in its address. */
-import type { Newsroom, Snapshot } from "../lib/newsroom.js";
+import type { NewPublication, Newsroom, Snapshot } from "../lib/newsroom.js";
+import { withOneOrigin } from "../lib/once.js";
 import { emptyNewsroom, sampleNewsroom, type Person } from "./sample.js";
 
 /** So long the pretended server takes, to see what the app does meanwhile. */
@@ -31,11 +32,15 @@ const states = {
     always({
       status: "no-publication",
       reason: null,
-      createPublication: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 900));
-        const address = "https://switchboard.example/d/new-publication";
-        return { ok: true, value: { driveId: "new-publication", address } };
-      },
+      createPublication: withOneOrigin(
+        "masthead:new-publication",
+        async (_: NewPublication, { nonce }) => {
+          await new Promise((resolve) => setTimeout(resolve, 900));
+          const driveId = `publication-${nonce.slice(0, 8)}`;
+          const address = `https://switchboard.example/d/${driveId}`;
+          return { ok: true, value: { driveId, address } };
+        },
+      ),
     }),
   "may-not-create": () =>
     always({
@@ -50,13 +55,6 @@ const states = {
       reason:
         "This drive holds the publication Put Right. Ask one of its admins to add you.",
       address: ADDRESS,
-    }),
-  "drive-open": () =>
-    always({
-      status: "drive-open",
-      reason:
-        "Somebody has opened this publication’s drive to everybody, so Masthead has stopped. An admin of this server can close it.",
-      protect: null,
     }),
   failed: () =>
     always({

@@ -3,6 +3,7 @@ import { rulerOf, type Line } from "../../lib/line.js";
 import { hrefOf } from "../../lib/place.js";
 import type { RunItem } from "../../lib/runsheet.js";
 import { useRoom } from "../../lib/use-newsroom.js";
+import { glideTo, rem } from "../../lib/use-width.js";
 import { PostCard, TeaserCard } from "../../ui/index.js";
 
 const WIDEST = 292;
@@ -27,7 +28,6 @@ export function Hanging({
   now: number;
 }) {
   const { times } = useRoom();
-  const glide = (x: number) => ({ transform: `translateX(${x}px)` });
   const widthOf = (index: number) => {
     const next = line.places.at(index + 1);
     const room =
@@ -50,7 +50,7 @@ export function Hanging({
             className="mh-tick mh-moves"
             data-day={isDay || undefined}
             data-bare={label === null || undefined}
-            style={glide(x)}
+            style={glideTo(x)}
           >
             {label}
           </span>
@@ -62,7 +62,10 @@ export function Hanging({
             key={item.key}
             className="mh-moves"
             data-sure={item.isSure || undefined}
-            style={{ ...glide(line.places[index]), width: widthOf(index) }}
+            style={{
+              ...glideTo(line.places[index]),
+              width: rem(widthOf(index)),
+            }}
           >
             <Card item={item} />
           </li>

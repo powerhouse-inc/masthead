@@ -1,14 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blocking, problems } from "../../../lib/compose.js";
 import { goesTo } from "../dev/build-post.js";
-import {
-  emptyNewsroom,
-  SAMPLE_NOW,
-  sampleNewsroom,
-  type Person,
-} from "../dev/sample.js";
-import type { MemoryNewsroom } from "./memory-newsroom.js";
-import type { Answer } from "./newsroom.js";
+import { emptyNewsroom, SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
+import { atDesk, refusal, value } from "../dev/testing.js";
 import { titleOf } from "./standing.js";
 import { MINUTE } from "./time.js";
 
@@ -17,28 +11,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-/** The answer, after the time that the pretended server takes. */
-async function done<T>(answering: Promise<Answer<T>>): Promise<Answer<T>> {
-  await vi.runAllTimersAsync();
-  return answering;
-}
-async function value<T>(answering: Promise<Answer<T>>): Promise<T> {
-  const answer = await done(answering);
-  if (!answer.ok) throw new Error(answer.error.message);
-  return answer.value;
-}
-async function refusal(answering: Promise<Answer<unknown>>) {
-  const answer = await done(answering);
-  if (answer.ok) throw new Error("It was allowed.");
-  return answer.error;
-}
-const at = (room: MemoryNewsroom, me: Person = "noor") => {
-  room.become(me);
-  const { actions } = room.snapshot();
-  const post = (id: string) =>
-    room.snapshot().posts.find((candidate) => candidate.id === id)!;
-  return { actions, post };
-};
 const sunday = { at: new Date("2027-01-17T10:00:00Z"), slotId: "7-10:00" };
 
 describe("the sample", () => {
@@ -53,7 +25,7 @@ describe("the sample", () => {
     expect(room.snapshot()).toBe(before);
     const heard = vi.fn();
     const stop = room.subscribe(heard);
-    await value(at(room).actions.schedule("bulb", sunday));
+    await value(atDesk(room).actions.schedule("bulb", sunday));
     expect(room.snapshot()).not.toBe(before);
     const times = heard.mock.calls.length;
     expect(times).toBeGreaterThan(0);
@@ -66,32 +38,34 @@ describe("the sample", () => {
 describe("reviews", () => {
   it("approves for the text that was read", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room);
+    const { actions, post } = atDesk(room);
     expect(post("battery").approved).toBeNull();
     expect(await value(actions.approve(post("battery")))).toBe("approved");
     expect(post("battery").state.status).toBe("APPROVED");
-    expect(post("battery").approved?.texts.x).toContain("Phone won’t charge?");
+    expect(post("battery").approved?.destinations[0].text).toContain(
+      "Phone won’t charge?",
+    );
   });
 
   it("refuses to approve a text that has changed since", async () => {
     const room = sampleNewsroom();
-    const read = at(room).post("battery");
+    const read = atDesk(room).post("battery");
     await value(
-      at(room, "wren").actions.editPost(
+      atDesk(room, "wren").actions.editPost(
         "battery",
         { title: "New" },
-        read.revision,
+        read.state.contentRevision,
       ),
     );
-    const error = await refusal(at(room).actions.approve(read));
+    const error = await refusal(atDesk(room).actions.approve(read));
     expect(error).toMatchObject({ code: "REFUSED" });
-    expect(error.message).toContain("changed since you read it");
+    expect(error.message).toContain("Read it again.");
   });
 
   it("lets nobody approve their own words, and authors nothing", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room);
-    const id = await value(
+    const { actions, post } = atDesk(room);
+    const { postId: id } = await value(
       actions.createPost({
         title: "Mine",
         status: "DRAFT",
@@ -105,7 +79,7 @@ describe("reviews", () => {
     // Noor's own change is what is still open here.
     expect(await value(actions.approve(post("kettle")))).toBe("waiting");
     expect(post("kettle").state.status).toBe("IN_REVIEW");
-    const mika = at(room, "mika");
+    const mika = atDesk(room, "mika");
     expect(
       await refusal(mika.actions.approve(mika.post("battery"))),
     ).toMatchObject({ code: "FORBIDDEN" });
@@ -113,10 +87,10 @@ describe("reviews", () => {
 
   it("keeps the approved text while somebody changes it", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room);
-    const { revision, state } = post("sewing");
+    const { actions, post } = atDesk(room);
+    const { state } = post("sewing");
     const body = state.body.replace("eleven", "twelve");
-    await value(actions.editPost("sewing", { body }, revision));
+    await value(actions.editPost("sewing", { body }, state.contentRevision));
     expect(post("sewing").state.status).toBe("IN_REVIEW");
     expect(post("sewing").approved?.body).toBe(state.body);
     await value(actions.withdraw("sewing"));
@@ -125,10 +99,10 @@ describe("reviews", () => {
 
   it("says what is missing before a review", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room, "mika");
-    const { revision } = post("zip");
+    const { actions, post } = atDesk(room, "mika");
+    const { contentRevision } = post("zip").state;
     await value(
-      actions.editDestination("zip", "x", { text: "No link" }, revision),
+      actions.editDestination("zip", "x", { text: "No link" }, contentRevision),
     );
     const error = await refusal(actions.submit("zip"));
     expect(error).toMatchObject({ code: "PROBLEMS" });
@@ -140,11 +114,11 @@ describe("reviews", () => {
 describe("two people at once", () => {
   it("gives the later one the newer version, and changes nothing", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room);
-    const { revision } = post("zip");
-    await value(actions.editPost("zip", { title: "First" }, revision));
+    const { actions, post } = atDesk(room);
+    const { contentRevision } = post("zip").state;
+    await value(actions.editPost("zip", { title: "First" }, contentRevision));
     const error = await refusal(
-      actions.editPost("zip", { title: "Second" }, revision),
+      actions.editPost("zip", { title: "Second" }, contentRevision),
     );
     expect(error.code).toBe("CONFLICT");
     if (!("newer" in error)) throw new Error("unreachable");
@@ -155,7 +129,7 @@ describe("two people at once", () => {
 
 describe("slots", () => {
   it("holds one post each, and the past none", async () => {
-    const { actions } = at(sampleNewsroom());
+    const { actions } = atDesk(sampleNewsroom());
     const taken = { at: new Date("2027-01-12T16:00:00Z"), slotId: "2-16:00" };
     expect(await refusal(actions.schedule("bulb", taken))).toEqual({
       code: "SLOT_TAKEN",
@@ -169,7 +143,7 @@ describe("slots", () => {
   });
 
   it("is for editors to choose", async () => {
-    const { actions } = at(sampleNewsroom(), "wren");
+    const { actions } = atDesk(sampleNewsroom(), "wren");
     expect((await refusal(actions.schedule("bulb", sunday))).code).toBe(
       "FORBIDDEN",
     );
@@ -182,7 +156,7 @@ describe("slots", () => {
 
   it("can be swapped", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room);
+    const { actions, post } = atDesk(room);
     const slotOf = (id: string) => post(id).state.schedule?.slotAt;
     const [battery, tram] = [slotOf("battery"), slotOf("tram")];
     await value(actions.swapSlots("battery", "tram"));
@@ -193,7 +167,7 @@ describe("slots", () => {
 });
 
 /** Lets a second and a half pass, twice for what follows a send. */
-async function playOn(room: MemoryNewsroom) {
+async function playOn(room: ReturnType<typeof sampleNewsroom>) {
   for (let beat = 0; beat < 12; beat++) {
     room.tick();
     await vi.advanceTimersByTimeAsync(250);
@@ -203,11 +177,10 @@ async function playOn(room: MemoryNewsroom) {
 describe("going out", () => {
   it("sends an approved post at its slot, and its teasers after it", async () => {
     const room = sampleNewsroom();
-    const { post } = at(room);
+    const { post } = atDesk(room);
     room.skip(42 * MINUTE);
     room.tick();
     expect(post("sewing").state.status).toBe("PUBLISHING");
-    room.tick();
     expect(post("sewing").state.deliveries[0].status).toBe("SENDING");
     await playOn(room);
     const { deliveries } = post("sewing").state;
@@ -225,7 +198,7 @@ describe("going out", () => {
 
   it("holds what isn't approved, and says that it missed its slot", async () => {
     const room = sampleNewsroom();
-    const { post } = at(room);
+    const { post } = atDesk(room);
     room.skip(7 * 60 * MINUTE);
     await playOn(room);
     const { state } = post("battery");
@@ -239,7 +212,7 @@ describe("going out", () => {
 
   it("fails where a sign-in is missing, without stopping the rest", async () => {
     const room = sampleNewsroom();
-    const { post } = at(room);
+    const { post } = atDesk(room);
     room.skip(2 * 24 * 60 * MINUTE + 42 * MINUTE);
     await playOn(room);
     room.skip(61 * MINUTE);
@@ -255,7 +228,7 @@ describe("going out", () => {
 
   it("starts the teasers with the link that a person brings", async () => {
     const room = sampleNewsroom();
-    const { actions, post } = at(room);
+    const { actions, post } = atDesk(room);
     const save = (url: string) => actions.saveLink("letter41", "substack", url);
     expect((await refusal(save("letters.putright.example/p/1"))).message).toBe(
       "The link has to start with https://",
@@ -279,7 +252,7 @@ describe("going out", () => {
 describe("the rest", () => {
   it("does nothing while offline, and says so", async () => {
     const room = sampleNewsroom();
-    const { actions } = at(room);
+    const { actions } = atDesk(room);
     room.setOnline(false);
     expect(await refusal(actions.schedule("bulb", sunday))).toEqual({
       code: "OFFLINE",
@@ -291,14 +264,14 @@ describe("the rest", () => {
     const room = sampleNewsroom();
     const rules = { requiredApprovals: 2, allowSelfApproval: false };
     expect(
-      (await refusal(at(room, "dario").actions.setReviewRules(rules))).code,
+      (await refusal(atDesk(room, "dario").actions.setReviewRules(rules))).code,
     ).toBe("FORBIDDEN");
-    await value(at(room).actions.setReviewRules(rules));
+    await value(atDesk(room).actions.setReviewRules(rules));
     expect(room.snapshot().rules.requiredApprovals).toBe(2);
   });
 
   it("finds ideas that the publication hasn't had", async () => {
-    const { actions } = at(sampleNewsroom());
+    const { actions } = atDesk(sampleNewsroom());
     const first = await value(actions.findIdeas(sunday));
     expect(first).toHaveLength(3);
     const post = { title: first[0], status: "IDEA", destinations: [] } as const;

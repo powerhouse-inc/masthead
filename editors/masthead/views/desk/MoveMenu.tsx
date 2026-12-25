@@ -1,4 +1,4 @@
-import { freeSlots } from "../../lib/needs.js";
+import { freeSlots } from "../../lib/gaps.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";

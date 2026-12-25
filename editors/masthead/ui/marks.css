@@ -60,7 +60,7 @@
     align-items: center;
     gap: 6px;
     font-weight: 600;
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     white-space: nowrap;
   }
 
@@ -74,7 +74,7 @@
     background: var(--mh-wash-strong);
     color: var(--mh-ink);
     font-weight: 600;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     letter-spacing: 0.01em;
 
     &[data-look="solid"] {

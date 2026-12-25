@@ -29,7 +29,7 @@ export const Frame = ({
       </small>
     </p>
     <div className="min-w-0">
-      <h3 className="mh-hl text-mh-h-md">
+      <h3 className="mh-hl text-mh-h-md wrap-anywhere">
         <a className="underline-offset-3 hover:underline" href={href}>
           {title}
         </a>
@@ -44,4 +44,11 @@ export const Why = ({ children }: { children: ReactNode }) => (
 );
 export const Do = ({ children }: { children: ReactNode }) => (
   <div className="mt-2.5 flex flex-wrap items-start gap-2">{children}</div>
+);
+
+/** What a reviewer has written. */
+export const Quote = ({ children }: { children: string }) => (
+  <blockquote className="mt-2 max-w-[62ch] border-l-4 border-mh-red py-0.5 pl-3 wrap-anywhere whitespace-pre-line">
+    {children}
+  </blockquote>
 );

@@ -7,55 +7,48 @@ import {
 } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
-import type { ApprovedText, PostDoc, PostState } from "./newsroom.js";
+import { versionOf } from "./approved.js";
+import type { ApprovedVersion, PostDoc, PostState } from "./newsroom.js";
 
 export type PostDocument = DocumentOf<typeof Post>;
 export type PublicationDocument = DocumentOf<typeof Publication>;
 
 export interface StoredPost {
   document: PostDocument;
-  approved: ApprovedText | null;
+  approved: ApprovedVersion | null;
 }
 
-/** A rule of the document's says no. The message is for people. */
+/** A rule of the document's says no. `message` is the declared error's name. */
 export class Refused extends Error {}
 
 type Reducer<D> = (document: D, action: Action) => D;
 interface Logged {
-  operations: { global: { error?: string }[] };
+  operations: { global: { error?: string; errorName?: string }[] };
 }
 
 /** Applies an action, or throws what the reducer has against it. */
 export function applied<D>(reducer: Reducer<D>, document: D, action: Action) {
   const next = reducer(document, action);
-  const error = (next as Logged).operations.global.at(-1)?.error;
-  if (error) throw new Refused(error);
+  const { error, errorName } = (next as Logged).operations.global.at(-1) ?? {};
+  if (error) throw new Refused(errorName ?? error);
   return next;
 }
 
-const textOf = (state: PostState): ApprovedText => ({
-  title: state.title,
-  excerpt: state.excerpt,
-  body: state.body,
-  tags: [...state.tags],
-  texts: Object.fromEntries(
-    state.destinations.map(({ channelId, text }) => [channelId, text ?? null]),
-  ),
-});
-
-/** The text that is approved after the change, for the colors of the words. */
+/** The version that is approved after the change, for the colors of the words. */
 function approvedAfter({ approved }: StoredPost, state: PostState) {
-  if (state.status === "APPROVED") return textOf(state);
+  if (state.status === "APPROVED") return versionOf(state);
   if (approved === null || state.status !== "PUBLISHING") return approved;
   // A place that was changed after publishing started is approved by itself.
-  const texts = { ...approved.texts };
-  for (const { channelId, text } of state.destinations) {
-    const delivery = state.deliveries.find(
-      (candidate) => candidate.channelId === channelId,
+  const destinations = approved.destinations.map((place) => {
+    const now = state.destinations.find(
+      ({ channelId }) => channelId === place.channelId,
     );
-    if (delivery?.approved) texts[channelId] = text ?? null;
-  }
-  return { ...approved, texts };
+    const delivery = state.deliveries.find(
+      ({ channelId }) => channelId === place.channelId,
+    );
+    return now && delivery?.approved ? now : place;
+  });
+  return { ...approved, destinations };
 }
 
 export type PostStep = Action | ((state: PostState) => Action);

@@ -8,6 +8,7 @@ export { EmptyState } from "./EmptyState.js";
 export { Field } from "./Field.js";
 export { Icon } from "./icons.js";
 export { InkText } from "./InkText.js";
+export { MediaView } from "./MediaView.js";
 export { Menu, type MenuItem } from "./Menu.js";
 export { PostCard, PostMarks, TeaserCard } from "./PostCard.js";
 export { StatusMark } from "./StatusMark.js";

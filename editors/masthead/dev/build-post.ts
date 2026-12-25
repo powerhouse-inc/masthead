@@ -57,6 +57,8 @@ export const steps = {
     actions.editContent({ ...change, by: { id }, at }),
   submitted: (id: string, at: string): PostStep =>
     actions.submit({ by: { id }, at }),
+  withdrawn: (id: string, at: string): PostStep =>
+    actions.withdraw({ by: { id }, at }),
   approved: (id: string, at: string, rules: ReviewRules): PostStep =>
     verdict({ by: { id }, at, rules }),
   sentBack: (

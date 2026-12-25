@@ -1,7 +1,7 @@
 /** A free slot with a one-click fix: an approved post, an idea, or a new post. */
 import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
-import type { Gap } from "../../lib/needs.js";
+import type { Gap } from "../../lib/gaps.js";
 import type { DestinationChoice, SlotChoice } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { capital } from "../../lib/time.js";
@@ -91,11 +91,14 @@ function Invent({
           slot: mayPlan ? choice : undefined,
         }),
       {
-        done: mayPlan
-          ? `“${title}” is an idea for ${times.when(at, now)}.`
-          : `“${title}” is an idea now. An editor gives it a slot.`,
+        done: ({ withoutSlot }) =>
+          withoutSlot
+            ? `“${title}” is an idea now, but without a slot: somebody took this one meanwhile.`
+            : mayPlan
+              ? `“${title}” is an idea for ${times.when(at, now)}.`
+              : `“${title}” is an idea now. An editor gives it a slot.`,
         // Only editors may put a post away again.
-        undo: mayPlan ? (id) => actions.archive(id) : undefined,
+        undo: mayPlan ? ({ postId }) => actions.archive(postId) : undefined,
       },
     );
     setIdeas((left) => left?.filter((idea) => idea !== title) ?? null);

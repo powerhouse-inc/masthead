@@ -1,6 +1,6 @@
 /** What people see instead of the app: why, and what they can do about it. */
-import { useState, type ReactNode } from "react";
-import type { Answering, Snapshot } from "../lib/newsroom.js";
+import type { ReactNode } from "react";
+import type { Snapshot } from "../lib/newsroom.js";
 import { Button, useToaster } from "../ui/index.js";
 import { CreatePublication } from "./CreatePublication.js";
 
@@ -88,18 +88,11 @@ export function Gate({ snapshot }: { snapshot: Closed }) {
       return (
         <GatePage title="You aren’t a member here">
           <p>{snapshot.reason}</p>
-          <Address address={snapshot.address} />
+          <Address address={snapshot.address} label="Copy your address" />
           <p className="text-mh-md text-mh-ink-soft">
             Admins add people in Masthead’s settings, by this address. A share
             in Connect isn’t enough.
           </p>
-        </GatePage>
-      );
-    case "drive-open":
-      return (
-        <GatePage title="This drive is open">
-          <p>{snapshot.reason}</p>
-          {snapshot.protect && <Protect protect={snapshot.protect} />}
         </GatePage>
       );
     case "failed":
@@ -114,36 +107,26 @@ export function Gate({ snapshot }: { snapshot: Closed }) {
   }
 }
 
-/** One's own address, to give to an admin. */
-function Address({ address }: { address: string }) {
+/** An address with a button to copy it. */
+export function Address({
+  address,
+  label,
+}: {
+  address: string;
+  label: string;
+}) {
   const { say } = useToaster();
   const copy = () =>
     navigator.clipboard.writeText(address).then(
-      () => say({ text: "Your address is copied." }),
+      () => say({ text: "The address is copied." }),
       () => say({ text: "Select the address and copy it.", isRefusal: true }),
     );
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-mh-page bg-mh-wash px-3 py-2.5">
       <span className="min-w-0 text-mh-md break-all">{address}</span>
       <Button icon="copy" onClick={() => void copy()}>
-        Copy your address
+        {label}
       </Button>
     </div>
-  );
-}
-
-function Protect({ protect }: { protect: () => Answering }) {
-  const { say } = useToaster();
-  const [isBusy, setBusy] = useState(false);
-  async function close() {
-    setBusy(true);
-    const answer = await protect();
-    setBusy(false);
-    if (!answer.ok) say({ text: answer.error.message, isRefusal: true });
-  }
-  return (
-    <Button look="solid" busy={isBusy} onClick={() => void close()}>
-      Close the drive
-    </Button>
   );
 }

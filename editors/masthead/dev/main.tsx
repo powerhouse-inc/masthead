@@ -9,7 +9,7 @@ import { App } from "../App.js";
 import type { Command } from "../lib/commands.js";
 import type { MemoryNewsroom } from "../lib/memory-newsroom.js";
 import type { Newsroom } from "../lib/newsroom.js";
-import { runSheet } from "../lib/runsheet.js";
+import { comingUp, runSheet } from "../lib/runsheet.js";
 import { roomOf } from "../lib/room.js";
 import type { Host } from "../shell/host.js";
 import { Primitives } from "./Primitives.js";
@@ -50,7 +50,8 @@ function toolsFor(newsroom: Newsroom, show: (state: State) => void): Command[] {
       run() {
         const ready = newsroom.snapshot();
         const now = Date.now() + ready.offset;
-        const next = runSheet(ready.posts, roomOf(ready), now).at(0);
+        const all = runSheet(ready.posts, roomOf(ready));
+        const next = comingUp(all, now).at(0);
         if (next) newsroom.skip(next.at - now - 10_500);
       },
     },
@@ -89,6 +90,7 @@ function DevPage() {
       isDark: theme === "dark",
       setDark: (isDark) => setTheme(isDark ? "dark" : "light"),
       openDrive: () => {
+        if (asked.has("no-drive")) return Promise.reject(new Error("No drive"));
         show("empty");
         return Promise.resolve();
       },

@@ -4,14 +4,18 @@ import { Post } from "../../../document-models/post/index.js";
 import { blocking, problems } from "../../../lib/compose.js";
 import { can, type Action as Doing } from "../../../lib/roles.js";
 import type { Memory } from "./memory-newsroom.js";
-import { played, Refused, verdict, type PostStep } from "./memory-posts.js";
+import { Refused, played, verdict, type PostStep } from "./memory-posts.js";
 import type {
   Answer,
   PostDoc,
   Refusal,
+  RefusalCode,
   ReviewActions,
   WritingActions,
 } from "./newsroom.js";
+import { refusalOf } from "./refusals.js";
+import { titleOf } from "./standing.js";
+import { factsOf, upload } from "./memory-media.js";
 import { assertFree, scheduled } from "./memory-plan.js";
 
 const { actions } = Post;
@@ -25,10 +29,9 @@ export class Failed extends Error {
   }
 }
 
-export const fail = (
-  code: Exclude<Refusal["code"], "CONFLICT" | "PROBLEMS">,
-  message: string,
-) => new Failed({ code, message });
+/** Without a message, the sentence for the code. */
+export const fail = (code: RefusalCode, message?: string) =>
+  new Failed(refusalOf({ code, message }));
 
 /** Turns what a task throws into an answer, after the time a server takes. */
 export async function answer<T>(
@@ -38,26 +41,28 @@ export async function answer<T>(
   await memory.wait();
   try {
     if (!memory.isOnline()) {
-      throw fail("OFFLINE", "You are offline, so nothing was changed.");
+      throw fail("OFFLINE");
     }
     return { ok: true, value: await task() };
   } catch (error) {
     if (error instanceof Failed) return { ok: false, error: error.refusal };
     if (error instanceof Refused) {
-      const refusal = { code: "REFUSED" as const, message: error.message };
-      return { ok: false, error: refusal };
+      return { ok: false, error: refusalOf({ name: error.message }) };
     }
     throw error;
   }
 }
 
-/** Finds the post, checks who is asking, and applies the steps. */
+/**
+ * Finds the post, checks who is asking, and applies the steps. An edit names
+ * the `contentRevision` it was made on.
+ */
 export function change(
   memory: Memory,
   postId: string,
   doing: Doing,
   steps: (who: { by: { id: string }; at: string; post: PostDoc }) => PostStep[],
-  revision?: number,
+  contentRevision?: number,
 ): PostDoc {
   const post = memory.post(postId);
   const me = memory.me();
@@ -68,8 +73,11 @@ export function change(
         : "Only editors and admins can do that.";
     throw fail("FORBIDDEN", message);
   }
-  if (revision !== undefined && revision !== post.revision) {
-    const message = "Somebody changed this post at the same time.";
+  if (
+    contentRevision !== undefined &&
+    contentRevision !== post.state.contentRevision
+  ) {
+    const message = "Somebody has changed this text at the same time.";
     throw new Failed({ code: "CONFLICT", message, newer: post });
   }
   const who = { by: { id: me.id }, at: memory.iso(), post };
@@ -81,6 +89,30 @@ export function writingActions(memory: Memory): WritingActions {
   const edit = (postId: string, step: (who: Who) => PostStep) =>
     run(() => void change(memory, postId, "editPost", (who) => [step(who)]));
   type Who = Parameters<Parameters<typeof change>[3]>[0];
+  const edited = (
+    postId: string,
+    steps: (who: Who) => PostStep[],
+    contentRevision: number,
+  ) =>
+    change(memory, postId, "editPost", steps, contentRevision).state
+      .contentRevision;
+  /** What stands in the way of a review. */
+  const assertReady = (post: PostDoc) => {
+    const found = blocking(
+      problems(post.state, memory.moduleOf, memory.channelState),
+    );
+    const hasMain = post.state.destinations.some(({ role }) => role === "MAIN");
+    if (hasMain && !post.state.slug) {
+      throw fail(
+        "REFUSED",
+        "Give the post an address first, such as the-daily.",
+      );
+    }
+    if (found.length > 0) {
+      const message = "This post isn’t ready for a review yet.";
+      throw new Failed({ code: "PROBLEMS", message, problems: found });
+    }
+  };
 
   return {
     createPost: ({ title, brief, status, destinations, slot }) =>
@@ -88,9 +120,17 @@ export function writingActions(memory: Memory): WritingActions {
         const me = memory.me();
         const by = { id: me.id };
         const at = memory.iso();
-        if (slot) assertFree(memory, slot);
+        // Only somebody faster is no reason to lose the post.
+        let withoutSlot: Refusal | null = null;
+        try {
+          if (slot) assertFree(memory, slot);
+        } catch (error) {
+          if (!(error instanceof Failed)) throw error;
+          if (error.refusal.code !== "SLOT_TAKEN") throw error;
+          withoutSlot = error.refusal;
+        }
         const { id: publicationId, driveId } = memory.publication();
-        const id = memory.create(
+        const postId = memory.create(
           actions.setUp({
             publicationId,
             driveId,
@@ -101,56 +141,48 @@ export function writingActions(memory: Memory): WritingActions {
             at,
           }),
           actions.setDestinations({ destinations: [...destinations], by, at }),
-          ...(slot ? [scheduled(slot, by, at)] : []),
+          ...(slot && !withoutSlot ? [scheduled(slot, by, at)] : []),
         );
-        return id;
+        return { postId, withoutSlot };
       }),
-    editPost: (postId, input, revision) =>
+    editPost: (postId, input, contentRevision) =>
       run(() => {
+        assertSlugIsFree(memory, input.slug, postId);
         const step = ({ by, at }: Who) => [
           actions.editContent({ ...input, by, at }),
         ];
-        return change(memory, postId, "editPost", step, revision).revision;
+        return edited(postId, step, contentRevision);
       }),
     editBrief: (postId, brief) =>
       edit(postId, ({ by, at }) => actions.editBrief({ brief, by, at })),
-    setDestinations: (postId, destinations, revision) =>
+    setDestinations: (postId, destinations, contentRevision) =>
       run(() => {
         const step = ({ by, at }: Who) => [
           actions.setDestinations({ destinations: [...destinations], by, at }),
         ];
-        return change(memory, postId, "editPost", step, revision).revision;
+        return edited(postId, step, contentRevision);
       }),
-    editDestination: (postId, channelId, input, revision) =>
+    editDestination: (postId, channelId, input, contentRevision) =>
       run(() => {
         const step = ({ by, at }: Who) => [
           actions.editDestination({ channelId, ...input, by, at }),
         ];
-        return change(memory, postId, "editPost", step, revision).revision;
+        return edited(postId, step, contentRevision);
       }),
     removeDestination: (postId, channelId) =>
       edit(postId, ({ by, at }) =>
         actions.removeDestination({ channelId, by, at }),
       ),
-    addMedia: (postId, file, { alt, aiGenerated }) =>
+    addMedia: (postId, file, about, options) =>
       run(async () => {
+        await upload(memory, options);
         const id = generateId();
-        const kind = file.type.startsWith("video/") ? "VIDEO" : "IMAGE";
-        const image = kind === "IMAGE" ? await createImageBitmap(file) : null;
-        const media = {
-          id,
-          ref: `attachment://v1:${id}` as const,
-          kind,
-          alt,
-          mimeType: file.type,
-          bytes: file.size,
-          width: image?.width,
-          height: image?.height,
-          aiGenerated,
-        } as const;
+        const ref = `attachment://v1:${id}` as const;
+        const media = { id, ref, ...(await factsOf(file)), ...about };
         change(memory, postId, "editPost", ({ by, at }) => [
           actions.addMedia({ ...media, by, at }),
         ]);
+        memory.keepFile(ref, file);
         return id;
       }),
     describeMedia: (postId, id, alt) =>
@@ -162,14 +194,15 @@ export function writingActions(memory: Memory): WritingActions {
     submit: (postId) =>
       run(() => {
         change(memory, postId, "submitPost", ({ by, at, post }) => {
-          const found = blocking(
-            problems(post.state, memory.moduleOf, memory.channelState),
-          );
-          if (found.length > 0) {
-            const message = "This post isn't ready for a review yet.";
-            throw new Failed({ code: "PROBLEMS", message, problems: found });
-          }
+          assertReady(post);
           return [actions.submit({ by, at })];
+        });
+      }),
+    resubmit: (postId) =>
+      run(() => {
+        change(memory, postId, "submitPost", ({ by, at, post }) => {
+          assertReady(post);
+          return [actions.withdraw({ by, at }), actions.submit({ by, at })];
         });
       }),
     withdraw: (postId) =>
@@ -228,4 +261,21 @@ export function reviewActions(memory: Memory): ReviewActions {
     requestDestinationChanges: (read, channelId, comment) =>
       answer(memory, () => void judge(read, comment, channelId)),
   };
+}
+
+/** An address on the blog belongs to one post. */
+function assertSlugIsFree(
+  memory: Memory,
+  slug: string | null | undefined,
+  postId: string,
+) {
+  const other = memory
+    .posts()
+    .find(({ id, state }) => id !== postId && slug && state.slug === slug);
+  if (other) {
+    throw fail(
+      "REFUSED",
+      `“${titleOf(other)}” has this address already. Choose another one.`,
+    );
+  }
 }

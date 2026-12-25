@@ -15,11 +15,22 @@ const SENDING = 1300;
 /** After a pause of the server a post still goes out, up to this late. */
 const GRACE = 2 * HOUR;
 
-export function sendDue(memory: Memory) {
+/** Starts what is due, and sends to every place whose time has come. */
+export function lookForDue(memory: Memory) {
   if (!memory.isOnline()) return;
   for (const post of memory.posts()) {
     if (isDue(post, memory.now())) start(memory, post);
-    else if (post.state.status === "PUBLISHING") deliver(memory, post);
+  }
+  for (const post of memory.posts()) {
+    if (post.state.status === "PUBLISHING") send(memory, post);
+  }
+}
+
+/** Answers for the channels that are being sent to. */
+export function finishSends(memory: Memory) {
+  if (!memory.isOnline()) return;
+  for (const post of memory.posts()) {
+    if (post.state.status === "PUBLISHING") finish(memory, post);
   }
 }
 
@@ -58,40 +69,47 @@ function start(memory: Memory, { id, state }: PostDoc) {
   }
 }
 
-function deliver(memory: Memory, { id, state }: PostDoc) {
-  const at = memory.iso();
-  const record = (
-    channelId: string,
-    result: Omit<
-      Parameters<typeof actions.recordDelivery>[0],
-      "at" | "channelId" | "attempts"
-    >,
-    attempts: number,
-  ) =>
-    memory.save(id, (stored) =>
-      played(
-        stored,
-        actions.recordDelivery({ channelId, attempts, at, ...result }),
-      ),
-    );
+type Result = Omit<
+  Parameters<typeof actions.recordDelivery>[0],
+  "at" | "channelId"
+>;
 
+const record = (
+  memory: Memory,
+  postId: string,
+  channelId: string,
+  result: Result,
+) =>
+  memory.save(postId, (stored) =>
+    played(
+      stored,
+      actions.recordDelivery({ channelId, at: memory.iso(), ...result }),
+    ),
+  );
+
+function send(memory: Memory, { id, state }: PostDoc) {
   const now = new Date(memory.now());
   for (const channelId of releasable(state, memory.moduleOf, now)) {
     const isByHand = memory.moduleOf(channelId)?.delivery.kind === "handoff";
     const status = isByHand ? "NEEDS_ACTION" : "SENDING";
-    record(channelId, { status }, isByHand ? 0 : 1);
+    record(memory, id, channelId, { status, attempts: isByHand ? 0 : 1 });
   }
+}
+
+function finish(memory: Memory, { id, state }: PostDoc) {
   for (const { channelId, status, at: since, attempts } of state.deliveries) {
     if (status !== "SENDING") continue;
     if (memory.now() - Date.parse(since) < SENDING) continue;
     const channel = memory.channel(channelId);
-    if (channel?.connectionState === "CONNECTED") {
+    if (channel?.enabled && channel.connectionState === "CONNECTED") {
       const url = linkOf(channel, state.slug ?? id, memory);
-      record(channelId, { status: "SENT", url }, attempts);
+      record(memory, id, channelId, { status: "SENT", url, attempts });
     } else {
       const name = channel?.name ?? "This channel";
-      const error = `${name} needs a new sign-in. Nothing was posted.`;
-      record(channelId, { status: "FAILED", error }, attempts);
+      const error = channel?.enabled
+        ? `${name} needs a new sign-in. Nothing was posted.`
+        : `${name} is switched off. Nothing was posted.`;
+      record(memory, id, channelId, { status: "FAILED", error, attempts });
     }
   }
 }

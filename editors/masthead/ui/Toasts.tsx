@@ -13,7 +13,7 @@ export interface Toast {
   text: string;
   /** Takes it back. Leave it out where that isn't possible. */
   undo?: () => void;
-  /** Something wasn't done, and the text says why. */
+  /** Something wasn't done, and the text says why. It stays until closed. */
   isRefusal?: boolean;
 }
 
@@ -57,7 +57,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   // Nobody has to hurry: it stays while the pointer or the focus is on it.
   useEffect(() => {
-    if (toast === null || isHeld) return;
+    if (toast === null || toast.isRefusal || isHeld) return;
     const timer = setTimeout(() => show(null), SHOWN_FOR);
     return () => clearTimeout(timer);
   }, [toast, isHeld, show]);
@@ -81,6 +81,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {toast.undo && (
               <button type="button" onClick={undoLast}>
                 Undo
+              </button>
+            )}
+            {toast.isRefusal && (
+              <button type="button" onClick={() => show(null)}>
+                Close
               </button>
             )}
           </div>

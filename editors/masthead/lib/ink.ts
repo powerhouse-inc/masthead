@@ -9,18 +9,25 @@ export interface Ink {
   text: string;
   /** Not in the approved text. */
   fresh: boolean;
-  /** Right before this, approved words are gone and nothing took their place. */
-  cut: boolean;
+  /**
+   * The approved words that stood right before this and are gone, or that the
+   * fresh ones took the place of. Empty if there are none.
+   */
+  gone: string;
 }
 
 /**
- * Words with the space after them. `{link}` stands alone, and so does each
- * character of scripts that write no spaces.
+ * Line breaks, `{link}`, and words with the space after them. In scripts that
+ * write no spaces each character is a word.
  */
 const TOKENS =
-  /^\s+|\{link\}\s*|[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}]\s*|(?:(?!\{link\})[^\s\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}])+\s*/gu;
+  /[^\S\n]*\n\s*|\{link\}[^\S\n]*|[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}][^\S\n]*|(?:(?!\{link\})[^\s\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}])+[^\S\n]*|[^\S\n]+/gu;
 
 const tokensOf = (text: string): string[] => text.match(TOKENS) ?? [];
+
+/** What makes two of them the same: more space around a word doesn't matter. */
+const meaningOf = (token: string): string =>
+  token.includes("\n") ? token.replace(/[^\n]/g, "") : token.trim();
 
 /** More cells than this take too long at every keystroke. */
 const MAX_CELLS = 1_000_000;
@@ -129,17 +136,16 @@ function longestRise(pairs: [a: number, b: number][]): [number, number][] {
  */
 export function ink(text: string, approved: string | null): Ink[] {
   if (text === approved || approved === null) {
-    return text ? [{ text, fresh: approved === null, cut: false }] : [];
+    return text ? [{ text, fresh: approved === null, gone: "" }] : [];
   }
   const after = tokensOf(text);
   const before = tokensOf(approved);
   const numbers = new Map<string, number>();
   const numbered = (tokens: string[]) =>
     Int32Array.from(tokens, (token) => {
-      // More space around a word doesn't make it a new one.
-      const word = token.trim();
-      const number = numbers.get(word) ?? numbers.size;
-      numbers.set(word, number);
+      const meaning = meaningOf(token);
+      const number = numbers.get(meaning) ?? numbers.size;
+      numbers.set(meaning, number);
       return number;
     });
   const place = pairUp(numbered(before), numbered(after));
@@ -147,19 +153,27 @@ export function ink(text: string, approved: string | null): Ink[] {
   const parts: Ink[] = [];
   /** The approved word after the last one that is still here. */
   let next = 0;
-  let afterFresh = false;
   for (const [index, token] of after.entries()) {
     const fresh = place[index] < 0;
-    const cut = !fresh && !afterFresh && place[index] > next;
-    const last = parts.at(-1);
-    if (last && last.fresh === fresh && !cut) last.text += token;
-    else parts.push({ text: token, fresh, cut });
-    if (!fresh) next = place[index] + 1;
-    afterFresh = fresh;
+    let last = parts.at(-1);
+    let gone = "";
+    if (!fresh) {
+      gone = before.slice(next, place[index]).join("");
+      next = place[index] + 1;
+      if (last?.fresh) {
+        // The new words took their place.
+        last.gone = gone;
+        gone = "";
+        last = undefined;
+      }
+    }
+    if (last && last.fresh === fresh && gone === "") last.text += token;
+    else parts.push({ text: token, fresh, gone });
   }
-  if (next < before.length && !afterFresh) {
-    parts.push({ text: "", fresh: false, cut: true });
-  }
+  const rest = before.slice(next).join("");
+  const last = parts.at(-1);
+  if (last?.fresh) last.gone = rest;
+  else if (rest !== "") parts.push({ text: "", fresh: false, gone: rest });
   return parts;
 }
 

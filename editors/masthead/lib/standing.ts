@@ -6,7 +6,6 @@ import {
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
-import { waitsForLink } from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
 import type {
   Destination,
@@ -15,7 +14,7 @@ import type {
   PublicationState,
 } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { capital, DAY, joined, MINUTE } from "./time.js";
+import { DAY, joined } from "./time.js";
 
 export const titleOf = ({ state }: Pick<PostDoc, "state">): string =>
   state.title.trim() || "Untitled post";
@@ -42,11 +41,11 @@ export const placesOf = ({ destinations }: PostState): Destination[] =>
 
 // ── approval ──────────────────────────────────────────────────────────────
 
-/** Whether it goes out by itself, under the rules as they are today. */
+/** Whether it is approved under the rules as they are today. */
 export const isApproved = (state: PostState, rules: ReviewRules): boolean =>
   state.status === "APPROVED" && approvalState(state, rules).approved;
 
-/** Whether this person's approval is one of those that the post still needs. */
+/** Whether the post waits for this person's approval, or for theirs among others. */
 export function awaitsReviewBy(
   state: PostState,
   id: string,
@@ -59,6 +58,9 @@ export function awaitsReviewBy(
   if (now.blocked.includes(id)) return false;
   // Once their request was answered, only they can take it back.
   if (now.changesRequestedBy.includes(id)) return true;
+  // All words are covered, so either such a request is all that is missing, or
+  // anybody who reviews can confirm it.
+  if (now.missing === 0) return now.changesRequestedBy.length === 0;
   const approval = {
     id: "",
     reviewer: { id },
@@ -89,6 +91,53 @@ export function approversOf(state: PostState): string[] {
   return [...new Set([...direct, ...earlier])];
 }
 
+// ── whether its places can get it ─────────────────────────────────────────
+
+/** The places that are still to come and can't get anything as things are. */
+export function stuckPlaces(state: PostState, room: Room): string[] {
+  const { status, deliveries } = state;
+  if (status === "PUBLISHED" || status === "ARCHIVED") return [];
+  return placesOf(state)
+    .map(({ channelId }) => channelId)
+    .filter((channelId) => {
+      if (channelTrouble(channelId, room) === null) return false;
+      if (status !== "PUBLISHING") return true;
+      const delivery = deliveries.find((one) => one.channelId === channelId);
+      return delivery?.status === "WAITING" || delivery?.status === "QUEUED";
+    });
+}
+
+/** Whether all of it goes out by itself. Only then is it black. */
+export const goesOut = (state: PostState, room: Room): boolean =>
+  isApproved(state, room.rules) && stuckPlaces(state, room).length === 0;
+
+/** What to do so that the channel can get something, or null if it can. */
+export function channelTrouble(channelId: string, room: Room): string | null {
+  const channel = room.channel(channelId);
+  if (!channel) return "A place is gone";
+  if (!channel.enabled) return `${channel.name} is switched off`;
+  if (channel.connectionState === "NEEDS_RECONNECT") {
+    return `Sign in to ${channel.name}`;
+  }
+  if (channel.connectionState === "DISCONNECTED") {
+    return `Connect ${channel.name}`;
+  }
+  return null;
+}
+
+/** The same as a whole sentence. */
+export function whyStuck(channelId: string, room: Room): string | null {
+  if (channelTrouble(channelId, room) === null) return null;
+  const channel = room.channel(channelId);
+  if (!channel) return "One of its places is gone.";
+  const until = !channel.enabled
+    ? "it is switched on"
+    : channel.connectionState === "NEEDS_RECONNECT"
+      ? "somebody signs in there again"
+      : "it is connected";
+  return `${channel.name} gets nothing until ${until}.`;
+}
+
 // ── in a few words ────────────────────────────────────────────────────────
 
 export const STATUS_NAMES: Record<PostState["status"], string> = {
@@ -108,20 +157,6 @@ export interface Standing {
   urgent: boolean;
 }
 
-/** What keeps this channel from getting anything, or null. */
-export function channelTrouble(channelId: string, room: Room): string | null {
-  const channel = room.channel(channelId);
-  if (!channel) return "A place is gone";
-  if (!channel.enabled) return `${channel.name} is switched off`;
-  if (channel.connectionState === "NEEDS_RECONNECT") {
-    return `Sign in to ${channel.name}`;
-  }
-  if (channel.connectionState === "DISCONNECTED") {
-    return `Connect ${channel.name}`;
-  }
-  return null;
-}
-
 const DELIVERY_TROUBLE = [
   ["NEEDS_ACTION", "Waits for a link"],
   ["UNCLEAR", "Check a channel"],
@@ -133,11 +168,14 @@ const DELIVERY_TROUBLE = [
 export function standing(state: PostState, room: Room): Standing {
   const urgent = (text: string): Standing => ({ text, urgent: true });
   const calm = (text: string): Standing => ({ text, urgent: false });
+  const first = stuckPlaces(state, room).at(0);
+  const stuck = first === undefined ? null : channelTrouble(first, room);
   if (state.status === "PUBLISHING") {
     const trouble = DELIVERY_TROUBLE.find(([status]) =>
       state.deliveries.some((delivery) => delivery.status === status),
     );
-    return trouble ? urgent(trouble[1]) : calm(STATUS_NAMES.PUBLISHING);
+    if (trouble) return urgent(trouble[1]);
+    return stuck ? urgent(stuck) : calm(STATUS_NAMES.PUBLISHING);
   }
   if (state.status === "PUBLISHED" || state.status === "ARCHIVED") {
     return calm(STATUS_NAMES[state.status]);
@@ -150,31 +188,48 @@ export function standing(state: PostState, room: Room): Standing {
     if (awaitsReviewBy(state, room.me.id, room.rules)) {
       return urgent("Needs your approval");
     }
-    const names = reviewersLeft(state, room.rules).map(room.shortName);
-    if (names.length === 0) return urgent("Nobody can approve it");
-    return calm(`Waits for ${oneOf(names, room.rules.requiredApprovals)}`);
+    return waitsFor(state, room);
   }
   if (state.status === "APPROVED") {
-    if (!isApproved(state, room.rules)) return urgent("Needs approval again");
-    for (const { channelId } of state.destinations) {
-      const trouble = channelTrouble(channelId, room);
-      if (trouble) return urgent(trouble);
-    }
+    if (!isApproved(state, room.rules)) return urgent("Review it again");
+    if (stuck) return urgent(stuck);
   }
   return calm(STATUS_NAMES[state.status]);
 }
 
 const OR = new Intl.ListFormat("en-GB", { type: "disjunction" });
+const COUNTS = ["", "one", "two", "three", "four", "five"];
 
-/** `Noor or Dario` when one of them is enough. */
-const oneOf = (names: string[], needed: number) =>
-  names.length > needed ? OR.format(names) : joined(names);
+/** Whose approval a post in review waits for. */
+function waitsFor(state: PostState, { rules, shortName }: Room): Standing {
+  const { changesRequestedBy, missing } = approvalState(state, rules);
+  if (changesRequestedBy.length > 0) {
+    const names = joined(changesRequestedBy.map(shortName));
+    return { text: `Waits for ${names}`, urgent: false };
+  }
+  const names = reviewersLeft(state, rules).map(shortName);
+  const needed = Math.max(1, missing);
+  if (names.length < needed) {
+    const text = names.length === 0 ? "No reviewer" : "Too few reviewers";
+    return { text, urgent: true };
+  }
+  const who =
+    names.length === needed
+      ? joined(names)
+      : needed === 1
+        ? OR.format(names)
+        : `${COUNTS[needed] ?? needed} of ${joined(names)}`;
+  return { text: `Waits for ${who}`, urgent: false };
+}
 
 // ── its look ──────────────────────────────────────────────────────────────
 
 export interface Look {
-  /** Black goes out by itself, blue doesn't, and what is out is calm. */
-  tone: "ink" | "pencil" | "missed" | "out";
+  /**
+   * Black goes out by itself, and blue isn't approved. `held` is approved and
+   * stays here all the same. What is out is calm.
+   */
+  tone: "ink" | "pencil" | "held" | "out";
   /** Its outline is red: a person is needed. */
   red: boolean;
   /** Not approved, and less than a day left. */
@@ -182,23 +237,25 @@ export interface Look {
   idea: boolean;
 }
 
-export function look(state: PostState, rules: ReviewRules, now: number): Look {
+export function look(state: PostState, room: Room, now: number): Look {
   const { status } = state;
+  const isStuck = stuckPlaces(state, room).length > 0;
   const plain = { red: false, soon: false, idea: false };
   if (status === "PUBLISHED" || status === "ARCHIVED") {
     return { ...plain, tone: "out" };
   }
   if (status === "PUBLISHING") {
-    const red = DELIVERY_TROUBLE.some(([trouble]) =>
+    const needsSomebody = DELIVERY_TROUBLE.some(([trouble]) =>
       state.deliveries.some((delivery) => delivery.status === trouble),
     );
-    return { ...plain, tone: "out", red };
+    return { ...plain, tone: "out", red: needsSomebody || isStuck };
   }
+  const approved = isApproved(state, room.rules);
   if (state.missedAt) {
-    const tone = isApproved(state, rules) ? "missed" : "pencil";
-    return { ...plain, tone, red: true };
+    return { ...plain, tone: approved ? "held" : "pencil", red: true };
   }
-  if (isApproved(state, rules)) return { ...plain, tone: "ink" };
+  if (approved)
+    return { ...plain, tone: isStuck ? "held" : "ink", red: isStuck };
   const at = slotOf(state);
   return {
     tone: "pencil",
@@ -206,54 +263,4 @@ export function look(state: PostState, rules: ReviewRules, now: number): Look {
     soon: at !== null && at > now && at - now < DAY,
     idea: status === "IDEA",
   };
-}
-
-// ── where it goes ─────────────────────────────────────────────────────────
-
-/** Where the post goes and when, for the moment it is planned for. */
-export function routeOf(state: PostState, at: number, room: Room): string {
-  const { clock } = room.times;
-  const names = (places: Destination[]) =>
-    joined(places.map(({ channelId }) => room.channelName(channelId)));
-  if (state.destinations.length === 0) {
-    return "Nobody has chosen where it goes yet.";
-  }
-  const main = state.destinations.find(({ role }) => role === "MAIN");
-  const byHand =
-    main && room.moduleOf(main.channelId)?.delivery.kind === "handoff";
-  const others = state.destinations.filter((place) => place !== main);
-  const later = (place: Destination) =>
-    byHand && waitsForLink(place, room.moduleOf) ? null : place.delayMinutes;
-
-  /** Those that go at the same time, the earliest first and the unknown last. */
-  const groups = [...new Set(others.map(later))]
-    .sort((one, other) => (one ?? Infinity) - (other ?? Infinity))
-    .map((delay) => ({
-      delay,
-      places: others.filter((place) => later(place) === delay),
-    }));
-  if (!main) {
-    const [first, ...rest] = groups;
-    const start = clock(at + (first.delay ?? 0) * MINUTE);
-    const more = rest.map(
-      ({ delay, places }) =>
-        `to ${names(places)} at ${clock(at + (delay ?? 0) * MINUTE)}`,
-    );
-    return `Goes out at ${start} to ${joined([names(first.places), ...more])}.`;
-  }
-  const follow = groups.map(({ delay, places }, index) => {
-    const verb = places.length > 1 ? "follow " : "follows ";
-    const when =
-      delay === null
-        ? "once the link is here"
-        : delay === 0
-          ? "at once"
-          : `at ${clock(at + delay * MINUTE)}`;
-    return `${names(places)} ${index === 0 ? verb : ""}${when}`;
-  });
-  const rest = follow.length > 0 ? ` ${capital(joined(follow))}.` : "";
-  const name = room.channelName(main.channelId);
-  if (byHand) return `At ${clock(at)} someone publishes it on ${name}.${rest}`;
-  const place = name === "Blog" ? "the blog" : name;
-  return `Goes out at ${clock(at)} on ${place}.${rest}`;
 }

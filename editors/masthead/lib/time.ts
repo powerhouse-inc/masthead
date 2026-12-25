@@ -65,9 +65,6 @@ export function timesIn(timezone: string | null | undefined) {
   return {
     /** The city of the zone, such as `Lisbon`. */
     city: zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " "),
-    /** Whether this device's clock shows another time. */
-    isElsewhere: (at: number) =>
-      offset(at) !== -new Date(at).getTimezoneOffset() * MINUTE,
     day,
     clock,
     weekday,

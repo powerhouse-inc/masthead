@@ -5,6 +5,7 @@ import {
   channelTrouble,
   isApproved,
   look,
+  stuckPlaces,
   placesOf,
   standing,
   titleOf,
@@ -23,14 +24,14 @@ export function PostMarks({
   only?: readonly string[];
 }) {
   const room = useRoom();
-  const isOut = state.status === "PUBLISHING" || state.status === "PUBLISHED";
   const isBlack = isApproved(state, room.rules);
+  const stuck = new Set(stuckPlaces(state, room));
   return (
     <span className="mh-marks">
       {placesOf(state)
         .filter(({ channelId }) => only?.includes(channelId) ?? true)
         .map(({ channelId }) => {
-          const isStuck = !isOut && channelTrouble(channelId, room) !== null;
+          const isStuck = stuck.has(channelId);
           return (
             <ChannelMark
               key={channelId}
@@ -49,7 +50,7 @@ export function PostMarks({
 export function PostCard({ post, at }: { post: PostDoc; at: number | null }) {
   const room = useRoom();
   const now = useMinute();
-  const { tone, red, soon, idea } = look(post.state, room.rules, now);
+  const { tone, red, soon, idea } = look(post.state, room, now);
   const { text, urgent } = standing(post.state, room);
   return (
     <a
@@ -74,19 +75,24 @@ export function PostCard({ post, at }: { post: PostDoc; at: number | null }) {
 
 /** Teasers that follow a post that is out already. */
 export function TeaserCard({ item }: { item: RunItem }) {
-  const { times } = useRoom();
+  const room = useRoom();
   const now = useMinute();
+  const [stuck] = item.stuck;
+  const trouble = item.isSure ? null : channelTrouble(stuck, room);
   return (
     <a
       className="mh-post"
       href={hrefOf("post", item.post.id, item.channels[0])}
-      data-tone="ink"
+      data-tone={trouble ? "held" : "ink"}
+      data-red={trouble ? true : undefined}
     >
-      <small>{capital(times.when(item.at, now))}</small>
+      <small>{capital(room.times.when(item.at, now))}</small>
       <span className="mh-hl">{titleOf(item.post)}</span>
       <span className="mh-post-foot">
         <PostMarks post={item.post} only={item.channels} />
-        <small>{item.channels.length > 1 ? "Teasers" : "Teaser"}</small>
+        <small data-urgent={trouble ? true : undefined}>
+          {trouble ?? (item.channels.length > 1 ? "Teasers" : "Teaser")}
+        </small>
       </span>
     </a>
   );

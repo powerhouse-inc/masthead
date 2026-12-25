@@ -5,10 +5,10 @@ import { waitsForLink } from "../../../../lib/deliveries.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { channelTrouble } from "../../lib/standing.js";
-import { delayText, joined } from "../../lib/time.js";
+import { capital, delayText, joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Field, LinkButton } from "../../ui/index.js";
-import { Do, Why } from "./Row.js";
+import { Do, Quote, Why } from "./Row.js";
 
 interface Row {
   post: PostDoc;
@@ -85,13 +85,29 @@ export function Failed({ post, channelId }: Row) {
   const { act, isBusy } = useAct();
   const name = room.channelName(channelId);
   const trouble = channelTrouble(channelId, room);
-  const { error } =
-    post.state.deliveries.find(
-      (delivery) => delivery.channelId === channelId,
-    ) ?? {};
+  const delivery = post.state.deliveries.find(
+    (candidate) => candidate.channelId === channelId,
+  );
+  if (delivery && !delivery.approved) {
+    const last = delivery.reviews.at(-1);
+    return (
+      <>
+        <Why>
+          {last ? capital(room.shortName(last.reviewer.id)) : "Somebody"}{" "}
+          doesn’t want the new text for {name} to go out like that:
+        </Why>
+        {last?.comment && <Quote>{last.comment}</Quote>}
+        <Do>
+          <LinkButton look="solid" href={hrefOf("post", post.id, channelId)}>
+            Change the text
+          </LinkButton>
+        </Do>
+      </>
+    );
+  }
   return (
     <>
-      <Why>{error ?? `${name} didn’t take it.`}</Why>
+      <Why>{delivery?.error ?? `${name} didn’t take it.`}</Why>
       <Do>
         {trouble && (
           <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
@@ -235,7 +251,7 @@ function LinkForm({ post, channelId, label }: Row & { label: string }) {
         error={error}
         onChange={(event) => setUrl(event.target.value)}
       />
-      <Button look="solid" type="submit" busy={isBusy}>
+      <Button look="solid" type="submit" busy={isBusy} busyLabel="Saving">
         {label}
       </Button>
     </form>

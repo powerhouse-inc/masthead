@@ -1,8 +1,9 @@
 /** One thing that needs a person, and what they can do about it right here. */
+import { can } from "../../../../lib/roles.js";
 import type { Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
 import { channelTrouble, titleOf } from "../../lib/standing.js";
-import { capital, span } from "../../lib/time.js";
+import { capital, joined, span } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
@@ -11,7 +12,7 @@ import {
 } from "../../lib/use-newsroom.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { Failed, HandOff, NoLink, Unclear } from "./DeliveryRows.js";
-import { Changes, Missed, Review } from "./PostRows.js";
+import { Changes, Missed, Reapprove, Review } from "./PostRows.js";
 import { ReviewHere } from "./ReviewHere.js";
 import { Do, Frame, Why } from "./Row.js";
 
@@ -50,7 +51,9 @@ export function NeedRow({ need }: { need: Need }) {
   const until =
     at === null
       ? { when: "No slot", about: "yet" }
-      : { when: span(at - now), about: "until its slot" };
+      : at <= now
+        ? { when: span(now - at), about: "after its slot", isLate: true }
+        : { when: span(at - now), about: "until its slot" };
 
   switch (kind) {
     case "unclear":
@@ -112,6 +115,12 @@ export function NeedRow({ need }: { need: Need }) {
           </Do>
         </Frame>
       );
+    case "reapprove":
+      return (
+        <Frame {...until} {...about}>
+          <Reapprove post={post} />
+        </Frame>
+      );
     case "missed":
       return (
         <Frame {...onDay} {...about}>
@@ -133,32 +142,51 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
     (candidate) => candidate.channelId === channelId,
   );
   const what = place?.role === "TEASER" ? "teaser" : "text";
-  const title = !channel?.enabled
-    ? `${name} is switched off`
-    : channel.connectionState === "NEEDS_RECONNECT"
-      ? `${name} needs a new sign-in`
-      : `${name} isn’t connected`;
+  const mayFix = can(room.me.role, "manageChannels", false);
+  const admins = room.publication.members
+    .filter(({ role }) => can(role, "manageChannels", false))
+    .map(({ id }) => room.shortName(id));
+  const title = !channel
+    ? "A place is gone"
+    : !channel.enabled
+      ? `${name} is switched off`
+      : channel.connectionState === "NEEDS_RECONNECT"
+        ? `${name} needs a new sign-in`
+        : `${name} isn’t connected`;
   return (
     <Frame
-      when={span(at - now)}
-      about="until it is needed"
+      when={at === null ? "Soon" : span(at - now)}
+      about={
+        at === null
+          ? "once the link is here"
+          : at <= now
+            ? "too late already"
+            : "until it is needed"
+      }
+      isLate={at !== null && at <= now}
       title={title}
       href={hrefOf("integrations", channelId)}
     >
       <Why>
-        “{titleOf(post)}” has a {what} for it {room.times.whenAt(at, now)}.{" "}
+        “{titleOf(post)}” has a {what} for it
+        {at !== null && ` ${room.times.whenAt(at, now)}`}.{" "}
         {channel?.connectionState === "NEEDS_RECONNECT"
           ? "Without the sign-in"
           : "Until then"}
         , that {what} stays here.
+        {!mayFix && ` Ask an admin to see to it: ${joined(admins)}.`}
       </Why>
-      <Do>
-        <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
-          {channel?.enabled
-            ? channelTrouble(channelId, room)
-            : `Switch ${name} on`}
-        </LinkButton>
-      </Do>
+      {mayFix && (
+        <Do>
+          <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
+            {channel?.enabled
+              ? channelTrouble(channelId, room)
+              : channel
+                ? `Switch ${name} on`
+                : "Open integrations"}
+          </LinkButton>
+        </Do>
+      )}
     </Frame>
   );
 }

@@ -1,18 +1,22 @@
 /** Reading a post on the Desk, and saying yes or no to exactly that text. */
-import { useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
+import { happenedTo } from "../../lib/happened.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
+import { slotOf } from "../../lib/standing.js";
 import {
   useAct,
   useMinute,
   useReady,
   useRoom,
 } from "../../lib/use-newsroom.js";
-import { slotOf } from "../../lib/standing.js";
-import { Button, Field, LinkButton } from "../../ui/index.js";
+import { isCalm } from "../../lib/use-place.js";
+import { Button, LinkButton } from "../../ui/index.js";
 import { PostTexts } from "../PostTexts.js";
+import { AskForm } from "./AskForm.js";
+import { useOpenRow, useReading } from "./open-rows.js";
 import { Do } from "./Row.js";
 
 export function ReviewHere({
@@ -26,12 +30,37 @@ export function ReviewHere({
   /** The post as it was opened. A verdict is about this text and no other. */
   const [read, setRead] = useState<PostDoc | null>(null);
   const [isAsking, setAsking] = useState(false);
+  const { isGone, hold } = useOpenRow();
+  const { wanted, want } = useReading();
   const text = useRef<HTMLDivElement>(null);
+  const ask = useRef<HTMLDivElement>(null);
+  const room = useRoom();
+
   /** Shows the text as it is now, and takes the keyboard there. */
-  const show = () => {
+  const show = useCallback(() => {
     flushSync(() => setRead(post));
+    hold(true);
     text.current?.focus({ preventScroll: true });
-  };
+  }, [post, hold]);
+  function close() {
+    setRead(null);
+    setAsking(false);
+    hold(false);
+  }
+
+  // From "Read and approve" in the band.
+  useEffect(() => {
+    if (wanted !== post.id || channelId !== undefined) return;
+    const frame = requestAnimationFrame(() => {
+      want(null);
+      show();
+      text.current?.closest("li")?.scrollIntoView({
+        behavior: isCalm() ? "auto" : "smooth",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [wanted, want, post.id, channelId, show]);
+
   const open = (
     <LinkButton href={hrefOf("post", post.id, channelId)}>
       Open the post
@@ -48,7 +77,9 @@ export function ReviewHere({
     );
   }
   const hasChanged =
-    read !== post && fingerprint(read.state) !== fingerprint(post.state);
+    !isGone &&
+    read !== post &&
+    fingerprint(read.state) !== fingerprint(post.state);
   return (
     <>
       <div
@@ -59,16 +90,6 @@ export function ReviewHere({
         className="outline-none"
       >
         <PostTexts post={read} only={channelId} />
-        {read.state.media.length > 0 && (
-          <p className="mt-2 text-mh-sm">
-            Your approval covers{" "}
-            {read.state.media.length > 1
-              ? "the images and videos"
-              : "the image"}
-            , too. Open the post to look at{" "}
-            {read.state.media.length > 1 ? "them" : "it"}.
-          </p>
-        )}
       </div>
       {hasChanged && (
         <p
@@ -79,20 +100,42 @@ export function ReviewHere({
           <Button onClick={show}>Show the new text</Button>
         </p>
       )}
+      {isGone && (
+        <p role="alert" className="mt-3 border-l-4 border-mh-red pl-3">
+          {channelId === undefined
+            ? happenedTo(post.state, room)
+            : "Somebody else has answered this meanwhile."}
+        </p>
+      )}
       {isAsking ? (
         <AskForm
           read={read}
           channelId={channelId}
-          onEnd={() => setAsking(false)}
+          isGone={isGone}
+          onCancel={() => {
+            flushSync(() => setAsking(false));
+            ask.current?.querySelector("button")?.focus();
+          }}
+          onEnd={close}
         />
+      ) : isGone ? (
+        <Do>
+          <Button look="solid" onClick={close}>
+            Close
+          </Button>
+          {open}
+        </Do>
       ) : (
         <Do>
           <Approve
             read={read}
             channelId={channelId}
             why={hasChanged ? "Read the new text first." : null}
+            onEnd={close}
           />
-          <Button onClick={() => setAsking(true)}>Ask for changes</Button>
+          <div ref={ask} className="contents">
+            <Button onClick={() => setAsking(true)}>Ask for changes</Button>
+          </div>
           {open}
         </Do>
       )}
@@ -104,90 +147,51 @@ function Approve({
   read,
   channelId,
   why,
+  onEnd,
 }: {
   read: PostDoc;
   channelId?: string;
   why: string | null;
+  onEnd: () => void;
 }) {
   const { actions } = useReady();
   const { times, channelName } = useRoom();
   const now = useMinute();
   const { act, isBusy } = useAct();
-  const at = slotOf(read.state);
 
-  function approve() {
-    if (channelId !== undefined) {
-      return act(() => actions.approveDestination(read, channelId), {
-        done: `Approved. It goes to ${channelName(channelId)} now.`,
-      });
-    }
-    return act(() => actions.approve(read), {
-      done: (result) =>
-        result === "waiting"
-          ? "Approved. It still needs somebody else’s approval."
-          : at === null
-            ? read.state.missedAt
-              ? "Approved, but its slot has passed. Choose a new one."
-              : "Approved. It still needs a slot."
-            : `Approved. It goes out ${times.whenAt(at, now)}.`,
-    });
+  async function approve() {
+    const answer =
+      channelId !== undefined
+        ? await act(() => actions.approveDestination(read, channelId), {
+            done: `Approved. It goes to ${channelName(channelId)} now.`,
+          })
+        : await act(() => actions.approve(read), {
+            done(result, { posts }) {
+              if (result === "waiting") {
+                return "Approved. It still needs somebody else’s approval.";
+              }
+              // Its slot may have changed while it was being read.
+              const state = posts.find(({ id }) => id === read.id)?.state;
+              const at = state ? slotOf(state) : null;
+              if (at !== null) {
+                return `Approved. It goes out ${times.whenAt(at, now)}.`;
+              }
+              return state?.missedAt
+                ? "Approved, but its slot has passed. Choose a new one."
+                : "Approved. It still needs a slot.";
+            },
+          });
+    if (answer.ok) onEnd();
   }
   return (
-    <Button look="solid" busy={isBusy} why={why} onClick={() => void approve()}>
+    <Button
+      look="solid"
+      busy={isBusy}
+      busyLabel="Approving"
+      why={why}
+      onClick={() => void approve()}
+    >
       Approve
     </Button>
-  );
-}
-
-function AskForm({
-  read,
-  channelId,
-  onEnd,
-}: {
-  read: PostDoc;
-  channelId?: string;
-  onEnd: () => void;
-}) {
-  const { actions } = useReady();
-  const { shortName, me } = useRoom();
-  const { act, isBusy } = useAct();
-  const [comment, setComment] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const author = read.state.author?.id ?? "";
-  const name = author === me.id ? "the others" : shortName(author);
-
-  function send(event: FormEvent) {
-    event.preventDefault();
-    if (comment.trim() === "") {
-      setError("Say what should change.");
-      return;
-    }
-    const task = () =>
-      channelId === undefined
-        ? actions.requestChanges(read, comment.trim())
-        : actions.requestDestinationChanges(read, channelId, comment.trim());
-    void act(task, {
-      done: `Sent back to ${name}.`,
-      refused: ({ message }) => setError(message),
-    });
-  }
-  return (
-    <form className="mt-2.5" onSubmit={send} noValidate>
-      <Field
-        as="textarea"
-        label="What should change?"
-        placeholder="Say what and why. Everybody who wrote it sees it on their desk."
-        value={comment}
-        error={error}
-        autoFocus
-        onChange={(event) => setComment(event.target.value)}
-      />
-      <Do>
-        <Button look="solid" type="submit" busy={isBusy}>
-          Send it back
-        </Button>
-        <Button onClick={onEnd}>Cancel</Button>
-      </Do>
-    </form>
   );
 }

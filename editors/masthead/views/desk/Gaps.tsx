@@ -5,7 +5,7 @@ import {
   gapsIn,
   type Cell,
   type Gaps as FoundGaps,
-} from "../../lib/needs.js";
+} from "../../lib/gaps.js";
 import { hrefOf } from "../../lib/place.js";
 import { isApproved, titleOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
@@ -33,7 +33,7 @@ export function Gaps() {
   const gaps = useMemo(() => gapsIn(posts, room, now), [posts, room, now]);
   const { free } = gaps;
   const title = useRef<HTMLHeadingElement>(null);
-  const watch = useFocusKeeper(title);
+  const part = useFocusKeeper(title);
   const listed = showsAll ? free : free.slice(0, FEW);
   const hasSlots = room.publication.slots.length > 0;
 
@@ -54,7 +54,7 @@ export function Gaps() {
   }
 
   return (
-    <section aria-labelledby="mh-gaps" {...watch}>
+    <section ref={part} aria-labelledby="mh-gaps">
       <h2
         ref={title}
         id="mh-gaps"
