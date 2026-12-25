@@ -324,9 +324,18 @@ export class PostIndex extends RelationalDbProcessor<DB> {
 
   /** Writes what there is now to say of a document. */
   private async refresh(id: string): Promise<void> {
-    const { permissions } = introduced();
+    // Nothing can be told yet, so nothing is loaded or taken away: whoever it
+    // was may have sent a big document. The sweep looks, and at the mark first.
+    if (!introduced().permissions) {
+      await this.relationalDb
+        .insertInto("unplaced")
+        .values({ id })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      return;
+    }
     // The mark first: a stranger's document isn't even read.
-    if (permissions && !(await isMarked(id))) return this.removeRow(id);
+    if (!(await isMarked(id))) return this.removeRow(id);
     // Nothing comes back for a document that is deleted or was never there.
     const found = await this.reactor.documents.getMany<PHDocument>([id], {
       scopes: ["global"],
@@ -335,15 +344,6 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     if (!document) return this.removeGone(id);
     const type = document.header.documentType;
     if (type !== POST && type !== PUBLICATION) return;
-    if (!permissions) {
-      // Nothing can be told yet, and nothing is taken away.
-      await this.relationalDb
-        .insertInto("unplaced")
-        .values({ id })
-        .onConflict((oc) => oc.doNothing())
-        .execute();
-      return;
-    }
     // Anybody can name our drive. Only the API can put a marked document in it.
     const driveId = madeFor(document);
     if (

@@ -2,6 +2,7 @@
 import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
 import type { OperationWithContext } from "document-model";
 import { ReactorClientBuilder } from "@powerhousedao/reactor";
+import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Post } from "../../document-models/post/index.js";
 import { fingerprint } from "../../document-models/post/fingerprint.js";
@@ -338,6 +339,23 @@ describe("PostIndex on a Switchboard that starts for the first time", () => {
       "active",
     );
     vi.restoreAllMocks();
+  });
+
+  it("makes nothing and runs nothing for other people's drives", async () => {
+    const manager = built.reactorModule!.processorManager;
+    const schemas = async () => {
+      const { rows: found } = await sql<{ n: string }>`
+        select count(*) as n from information_schema.schemata`.execute(
+        database,
+      );
+      return Number(found[0].n);
+    };
+    const before = await schemas();
+
+    for (let n = 0; n < 5; n++) await reactor.addDrive(PEOPLE.stranger);
+
+    expect(await schemas()).toBe(before);
+    expect(manager.getAll()).toHaveLength(1);
   });
 
   it("has one processor, whatever drives look like the API's", async () => {

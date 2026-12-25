@@ -45,7 +45,8 @@ export function apply<TDocument extends PHDocument>(
   }, document);
 }
 
-export const KEY = "did:key:switchboard";
+/** A real P-256 key: the factory reads it. Nobody signs with it. */
+export const KEY = "did:key:zDnaej5Nuck99wEyTeGWpjz56MtYj4XLQW3X3DSDyPQUcjRXB";
 
 /** A database that answers each query a little late. */
 const answersLate: KyselyPlugin = {

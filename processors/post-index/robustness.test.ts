@@ -1,6 +1,9 @@
 /** What goes wrong around the index, and that it comes right again. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
+import {
+  introduce,
+  publicKeyOf,
+} from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { postIndexFactoryBuilder } from "./factory.js";
 import type { PostIndex } from "./processor.js";
 import { lastSweep } from "./queries.js";
@@ -238,6 +241,24 @@ describe("a sweep", () => {
   });
 });
 
+describe("before the permissions are known", () => {
+  it("loads nothing, and nothing of a stranger's afterwards", async () => {
+    const index = await start({ isSignedIn: false });
+    const read = vi.spyOn(index.reactor.documents, "getMany");
+    for (let n = 0; n < 20; n++) {
+      await index.add(newPost(`planted-${n}`), { marked: false });
+    }
+
+    index.introduceAll();
+    await vi.waitFor(async () =>
+      expect(await lastSweep(index.store)).toBeDefined(),
+    );
+
+    expect(read).not.toHaveBeenCalled();
+    expect(await ids(index)).toEqual([]);
+  });
+});
+
 describe("unplaced", () => {
   it("stays empty once the permissions are known", async () => {
     const index = await start();
@@ -317,20 +338,29 @@ describe("another drive than the noted one", () => {
       global: { name: "masthead-system" },
       auth: { creator: KEY, grants: drivePolicy(KEY).grants },
     };
+    const loaded: string[] = [];
     const factory = await postIndexFactoryBuilder({
       relationalDb: database,
       host: { key: KEY, address: null },
       client: {},
       getReadModel: () => ({
-        getMany: () => Promise.resolve([{ state }]),
+        getMany: ([id]: string[]) => {
+          loaded.push(id);
+          return Promise.resolve([{ state }]);
+        },
         hasRelationship: () => Promise.resolve(false),
       }),
     } as never);
-    return (id: string) =>
+    const drive = (id: string, publicKey: object = publicKeyOf(KEY)) =>
       factory(
-        { id, documentType: "powerhouse/document-drive" } as never,
+        {
+          id,
+          documentType: "powerhouse/document-drive",
+          sig: { publicKey, nonce: "" },
+        } as never,
         "switchboard",
       );
+    return Object.assign(drive, { loaded });
   }
 
   const stop = async (records: { processor: unknown }[]) => {
@@ -353,6 +383,37 @@ describe("another drive than the noted one", () => {
       await stop(records.flat());
       await database.destroy();
     }
+  });
+
+  it("is neither loaded nor given tables if somebody else made it", async () => {
+    introduce({ authorization: undefined, permissions: undefined });
+    const database = createDatabase();
+    const namespaces = vi.spyOn(database, "createNamespace");
+    const drive = await host(database);
+
+    // As Connect makes drives, and as anybody else's Switchboard does.
+    for (let n = 0; n < 20; n++) {
+      expect(await drive(`theirs-${n}`, {})).toEqual([]);
+    }
+
+    expect(drive.loaded).toEqual([]);
+    expect(namespaces).not.toHaveBeenCalled();
+    await database.destroy();
+  });
+
+  it("isn't loaded once the API's own is known", async () => {
+    const index = await start();
+    await note(index, "system-drive");
+    const database = createDatabase();
+    const drive = await host(database);
+
+    const own = await drive("system-drive");
+    expect(await drive("copy-drive")).toEqual([]);
+
+    expect(own).toHaveLength(1);
+    expect(drive.loaded).toEqual([]);
+    await stop(own);
+    await database.destroy();
   });
 
   it("gets no processor after a restart", async () => {

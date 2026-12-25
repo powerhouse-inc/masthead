@@ -11,7 +11,10 @@ import {
   drivePolicy,
   sameGrants,
 } from "../../subgraphs/masthead-api/permissions/policy.js";
-import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
+import {
+  introduce,
+  publicKeyOf,
+} from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { up } from "./migrations.js";
 import { patiently } from "./patience.js";
 import { PostIndex } from "./processor.js";
@@ -28,8 +31,9 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
 
   return async (driveHeader: PHDocumentHeader) => {
     // The host calls this for every drive, and every drive's processor would
-    // receive the same operations. One is enough.
-    if (!(await patiently(() => looksLikeOurs(module, driveHeader)))) return [];
+    // receive the same operations. One is enough, and for any other drive
+    // nothing is made or loaded.
+    if (!mayBeOurs(module, driveHeader)) return [];
 
     const namespace = PostIndex.getNamespace(driveHeader.id);
     // One at a time: two that migrate an empty database at once fail on each
@@ -41,9 +45,14 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
         return opened;
       }),
     );
-    // Another drive can look exactly like the API's own.
+    // Another drive can look exactly like the API's own. Once it is noted which
+    // one that is, no other is even read; before, the drive's state says.
     const noted = await patiently(() => notedDrive(store));
-    if (noted !== undefined && noted !== driveHeader.id) return [];
+    const isOurs =
+      noted === undefined
+        ? await patiently(() => looksLikeOurs(module, driveHeader.id))
+        : noted === driveHeader.id;
+    if (!isOurs) return [];
 
     // An omitted field matches every value. Only `documentId` honours "*".
     // Scope "document" carries the first state, deletions and, on drives, what
@@ -83,23 +92,37 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
 };
 
 /**
+ * Whether the drive can be the API's own, told by its header alone: a drive
+ * that the API makes carries the Switchboard's key there. A drive of Connect
+ * carries none.
+ */
+function mayBeOurs(
+  { host }: IProcessorHostModule,
+  { documentType, sig }: PHDocumentHeader,
+): boolean {
+  if (!host || documentType !== driveDocumentType) return false;
+  const own = publicKeyOf(host.key);
+  const { x, y } = sig.publicKey;
+  return x === own.x && y === own.y;
+}
+
+/**
  * Whether the drive has the name, creator and grants that `systemDrive` gives
  * its own. Anybody can copy those: `notedDrive` says which one it is.
  */
 async function looksLikeOurs(
   module: IProcessorHostModule,
-  { id, documentType }: PHDocumentHeader,
+  id: string,
 ): Promise<boolean> {
-  const { host } = module;
-  if (!host || documentType !== driveDocumentType) return false;
   const view = module.getReadModel<IDocumentView>("document-view");
   const drive = (await view.getMany([id])).at(0);
   const state = drive?.state as unknown as
     | { global: { name?: string }; auth?: { creator?: string; grants?: [] } }
     | undefined;
+  const { key } = module.host!;
   return (
     state?.global.name === SYSTEM_DRIVE &&
-    state.auth?.creator === host.key &&
-    sameGrants(state.auth.grants ?? [], drivePolicy(host.key).grants)
+    state.auth?.creator === key &&
+    sameGrants(state.auth.grants ?? [], drivePolicy(key).grants)
   );
 }

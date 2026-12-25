@@ -11,6 +11,7 @@ import {
   approval,
   AUTHOR,
   contentHashOf,
+  KEY,
   createIndex,
   newPost,
   newPublication,
@@ -335,13 +336,8 @@ describe("PostIndex", () => {
     await processor.onOperations([created("post-1")]);
     // Marked long ago, though the processor couldn't look yet.
     await permissions.setDocumentProtection("post-1", true);
-    await permissions.setDocumentOwner("post-1", "did:key:switchboard");
-    await permissions.grantPermission(
-      "post-1",
-      "did:key:switchboard",
-      "READ",
-      "did:key:switchboard",
-    );
+    await permissions.setDocumentOwner("post-1", KEY);
+    await permissions.grantPermission("post-1", KEY, "READ", KEY);
     introduceAll();
 
     await vi.waitFor(async () =>
