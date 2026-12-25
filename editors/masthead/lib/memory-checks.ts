@@ -42,6 +42,7 @@ export function assertPlaces(
     ...choice,
     text: choice.text ?? null,
     mediaId: choice.mediaId ?? null,
+    withoutMedia: false,
   }));
   for (const { channelId } of destinations) {
     assertPlace(memory, { ...state, destinations }, channelId);
