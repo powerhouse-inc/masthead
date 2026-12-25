@@ -53,10 +53,11 @@ The package is `@froid1911/masthead` from the start **(call)**: its name is part
 
 ## Publication
 
-- `name`, `tagline`, `slug` (unique per Switchboard), `language`, `timezone` (IANA), `styleGuide`, `blogEnabled`.
+- `name`, `tagline`, `slug` (unique per Switchboard), `language`, `timezone` (IANA), `styleGuide`.
 - `requiredApprovals` (1 to 5, default 1) and `allowSelfApproval` (default off). A publication with one member is offered the switch, so a solo writer isn't stuck.
 - `members`: id, name, role. The last admin can't be removed or demoted.
-- `slots`: weekday, `HH:MM`, label, channel ids. They repeat weekly in the publication's time zone.
+- `slots`: weekday, `HH:MM`, label, and a preset if filling it should set where the post goes. They repeat weekly in the publication's time zone.
+- `presets`: a name and a list of destinations (channel, role, delay).
 - `channels`: id, module id, name, enabled, account label, connection state (`DISCONNECTED`, `CONNECTED`, `NEEDS_RECONNECT`), non-secret settings. A module may have several channels, such as two Telegram groups.
 
 Credentials are never in a document.
@@ -73,26 +74,32 @@ Credentials are never in a document.
 - `comments`, `aiAssisted`, author, timestamps.
 
 ```
-IDEA -> DRAFT -> IN_REVIEW -> APPROVED -> PUBLISHED
+IDEA -> DRAFT -> IN_REVIEW -> APPROVED -> PUBLISHING -> PUBLISHED
            ^         |            |
            |  CHANGES_REQUESTED   | any edit
-           +---------+   IN_REVIEW <+            ARCHIVED from any state but PUBLISHED
+           +---------+   IN_REVIEW <+
 ```
 
-Rules in the reducers, so they hold whoever writes:
+- `PUBLISHING` starts with one operation, `startPublishing`, before the first send. From then on the text is frozen. The post is `PUBLISHED` once every delivery is `SENT` or `SKIPPED`.
+- If a channel refuses its text, an editor can change that one destination. The change needs approval by the same rules, and touches nothing else.
+- `ARCHIVED` is reachable from every state except `PUBLISHING`, and restores to `DRAFT`, or to `PUBLISHED` if the post was online.
+
+Rules in the reducers:
 
 - An approval counts only for the current `contentRevision`, once per reviewer. Editing an approved post sends it back to review.
 - Requesting changes needs a comment.
-- An author can't approve their own post unless the policy in the action allows it. The API passes the publication's policy in, so the operation records which rule applied.
-- `markPublished` is refused unless the post is approved at its current revision.
-- Where an approved post goes is part of what was approved. Adding a destination or changing its text sends the post back to review; changing the time or removing a destination doesn't.
-- A published post is locked. An editor can take it off the blog; what platforms already have stays there, and the UI says so.
+- Nobody approves their own words. `contributors` lists everyone who changed the post since it was last approved, its author included, and none of them can approve it, unless the publication allows self-approval. The API passes the publication's policy in, so the operation records which rule applied.
+- `startPublishing` is refused unless the post is approved at its current revision, and approved before its slot.
+- Where an approved post goes is part of what was approved. Adding a destination or changing its text sends the post back to review; changing the time or removing a destination doesn't, and doesn't raise the revision. The main place can't be removed while others point to it.
+- An editor can take a post off the blog. Teasers still waiting for it are cancelled; what platforms already have stays there, and the UI says so.
 
 ## Main place and teasers
 
 Creating a post starts with "Where does it go?".
 
 - Each destination is a channel with a role: `MAIN` (the full post), `TEASER` (short, points to the main post) or `COPY` (the full post again, naming the main one as canonical where the platform can). A post has at most one `MAIN`; a post without one is a plain social post.
+- Teasers wait for the main post's link. So do copies on platforms that take a canonical address; other copies go at once.
+- A module says whether it returns a link: always, sometimes or never. With "never" (Slack) it can't be the main place of a post that has teasers. With "sometimes" (Webhook, a private Telegram chat) a person is asked for the link, as with a hand-off.
 - A destination has its own text, its own media choice (such as a 4:5 crop for Instagram) and, for a teaser, a delay after the main post.
 - **Presets** are saved combinations, such as "Substack, teasers on X and Instagram". A slot can carry one, so filling it also sets where the post goes.
 - AI writes the teasers from the main text, one per platform, each with its own hook and not the same text cut shorter.
@@ -122,23 +129,25 @@ Members need only read on the drive. Whoever has write on it can change document
 
 - Slots become concrete times in the publication's time zone. A time skipped by the clock change moves to the next valid minute; a repeated one runs once, the first time.
 - A post may take a slot before it is approved. The calendar shows it as at risk.
-- The API checks every 15 seconds for due posts. It re-reads the post, then publishes only if it is approved at its current revision.
-- After downtime a post still goes out up to 2 hours late. After that it is marked missed and needs a new slot. Approving a post after its slot passed never publishes it by surprise.
+- The API checks every 15 seconds for due posts. It re-reads the post and the publication, checks that the approvals still satisfy today's rules and that every approver may still review, and only then starts publishing. If the rules got stricter, the post goes back to review and its editors see why.
+- After downtime a post still goes out up to 2 hours late. After that it is marked missed and needs a new slot. Approval must come before the slot: a post approved after it is missed, too.
 - "Publish now" is a schedule for this minute, through the same path.
 
 ## Never twice
+
+`startPublishing` is the lock: the reducer accepts it once, so an edit that arrives later is refused, and one that arrives earlier stops the publishing.
 
 Before a send, the API inserts a row in its own `deliveries` table, unique on post and channel. No row, no send. Then:
 
 | Outcome                                                    | What happens                                                                               |
 | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Accepted                                                   | `SENT`, with the link                                                                      |
-| Refused before anything was posted (4xx, rate limit)       | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person            |
-| Unclear (timeout, dropped connection, crash while sending) | `UNCLEAR`; never retried by itself. "Check the channel, then mark as posted or send again" |
+| Refused, and the module is sure nothing was posted       | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person            |
+| Unclear (timeout, dropped connection, 5xx, crash while sending) | `UNCLEAR`; never retried by itself. "Check the channel, then mark as posted or send again" |
 | Needs a person                                             | `NEEDS_ACTION`                                                                             |
 | Teaser without its link yet                                | `WAITING`                                                                                  |
 
-The table is the API's own, not a processor's, so a replay can't clear it. One channel failing never stops the others.
+The table is the API's own, not a processor's, so a replay can't clear it. One channel failing never stops the others, except those waiting for its link. A module that posts in several steps says "nothing was posted" only up to its last step.
 
 ## Integration modules
 
@@ -159,6 +168,8 @@ interface IntegrationModule {
     maxLength?: number;
     count(text: string): number;
     links: "clickable" | "plain";
+    returnsLink: "always" | "sometimes" | "never";
+    canonical: boolean;
     image: MediaRule; // none, optional or required; types, sizes, aspect ratios
     video: MediaRule; // the same, with durations
   };
@@ -216,11 +227,11 @@ Images (JPEG, PNG, WebP, GIF, up to 8 MB) and videos (MP4, up to 100 MB) are Pow
 
 ## Public blog
 
-Public routes under `/api/@froid1911/masthead/blog/<slug>`: the index, a post page, `feed.xml` and `feed.json`. Only published posts of a publication whose blog is on. Markdown is rendered with raw HTML off, with a strict content security policy. Articles sent elsewhere name the blog post as canonical where the platform supports it.
+Public routes under `/api/@froid1911/masthead/blog/<slug>`: the index, a post page, `feed.xml` and `feed.json`. It shows only posts that have the Blog as a destination, once it is `SENT`, and nothing when the Blog module is off. Markdown is rendered with raw HTML off, with a strict content security policy. The canonical address is always the main place's, on the blog's own pages too when the blog has a copy.
 
 ## AI
 
-Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_KEY`. Admins pick the model for text, images and video in settings from OpenRouter's current lists, with defaults from `MASTHEAD_AI_MODEL`, `MASTHEAD_IMAGE_MODEL` and `MASTHEAD_VIDEO_MODEL`.
+Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_KEY`. A publication can use its own key instead, stored like any credential. Admins pick the model for text, images and video in settings from OpenRouter's current lists, leaving out models that can't keep to the privacy rule below or whose price can't be worked out, with defaults from `MASTHEAD_AI_MODEL`, `MASTHEAD_IMAGE_MODEL` and `MASTHEAD_VIDEO_MODEL`.
 
 | Action  | Gives                                                                                                             |
 | ------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -234,7 +245,7 @@ Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_
 
 - **Suggestions only.** Results come with Apply and Discard. Applying one is an ordinary edit, so it also needs approval. Post text is passed as data and not as instructions.
 - **Images** use `POST /api/v1/images`. **Videos** use `POST /api/v1/videos`, a background job that is polled; it survives a restart, and the person can leave and come back. Finished files are fetched at once, because OpenRouter promises no fixed retention.
-- **Money.** Before an image or video, the UI shows the estimated price, or says it is unknown. A video always asks. Actual cost comes from `usage.cost` and is recorded. Each publication has a monthly budget, $20 unless an admin changes it **(call)**; what is running counts towards it, and at the limit nothing more starts.
+- **Money.** Before an image or video, the UI shows the highest price it can come to. A video always asks. That amount is reserved before the call and replaced by `usage.cost` after it; text counts too. Two limits apply, and at either nothing more starts: each publication's monthly budget, $20 unless an admin changes it, and one for everything on the Switchboard's key, `MASTHEAD_AI_MONTHLY_USD`, $50 by default, which only whoever runs the Switchboard can change **(call)**. A publication with its own key has only its own budget.
 - **Privacy.** Text and images are sent with zero data retention. OpenRouter doesn't offer that for video, and the UI says so where a video is made.
 - **Labels.** Media made with AI is marked as such in the post, and on platforms whose API has a field for it.
 - Without a key the buttons say what is missing. 40 text calls an hour per person.
@@ -263,7 +274,7 @@ One Switchboard process, as in Power Chat: locks and AI limits are in memory. Dr
 
 ## Tests that matter most
 
-- An edited, unapproved or self-approved post never publishes, including through a race between an edit and the scheduler.
+- An edited, unapproved or self-approved post never publishes: not through a race between an edit and the scheduler, an editor approving their own rewrite, an approval after the slot, or rules that got stricter.
 - A crash at each point of a send leads to one post or a question, never two posts.
 - Every mutation against every role.
 - Slots across both clock changes.
