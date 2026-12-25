@@ -21,8 +21,6 @@ interface Found {
   addresses: Range[];
   labels: Range[];
   alts: Range[];
-  /** The backticks around code in an image's alt text. */
-  ticks: Range[];
 }
 
 const parser = markdownit({ html: false, linkify: true });
@@ -54,29 +52,6 @@ watch("backticks", (into, { tokens }, range) => {
   if (tokens.at(-1)?.type === "code_inline") into.code.push(range);
 });
 watch("autolink", (into, _, range) => into.addresses.push(range));
-/** The marks around each code span of an alt text that starts at `from`. */
-function ticksIn(label: string, from: number): Range[] {
-  const outer = found;
-  const inner: Found = {
-    src: label,
-    code: [],
-    addresses: [],
-    labels: [],
-    alts: [],
-    ticks: [],
-  };
-  found = inner;
-  parser.inline.parse(label, parser, {}, []);
-  found = outer;
-  return inner.code.flatMap(([start, end]): Range[] => {
-    const marker = /^`+/.exec(label.slice(start, end))![0].length;
-    return [
-      [from + start, from + start + marker],
-      [from + end - marker, from + end],
-    ];
-  });
-}
-
 for (const name of ["link", "image"]) {
   watch(name, (into, state, [start, end]) => {
     const label = start + (name === "image" ? 1 : 0);
@@ -86,10 +61,6 @@ for (const name of ["link", "image"]) {
       into.addresses.push([closing + 2, end - 1]);
     }
     (name === "image" ? into.alts : into.labels).push([label + 1, closing]);
-    if (name === "image") {
-      const alt = state.src.slice(label + 1, closing);
-      into.ticks.push(...ticksIn(alt, label + 1));
-    }
   });
 }
 
@@ -204,7 +175,7 @@ const IN_ADDRESS: Partial<Record<string, string>> = {
 
 /** The changes to one block's text, in its own positions. */
 function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
-  const { src, addresses, alts, ticks } = into;
+  const { src, addresses, alts } = into;
   // An alt text is plain to the platform, so its code is read as prose.
   const code = liquid
     ? into.code.filter(([start]) => !within(alts, start))
@@ -214,12 +185,6 @@ function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
   const change = ({ from }: Unit, { to }: Unit, text: string) =>
     edits.push({ from, to, text });
   for (let at = 0; at < src.length;) {
-    const tick = liquid ? within(ticks, at) : undefined;
-    if (tick) {
-      edits.push({ from: at, to: tick[1], text: "" });
-      at = tick[1];
-      continue;
-    }
     const done = within(rewritten, at);
     if (done) {
       at = done[1];
@@ -261,7 +226,15 @@ function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
       }
       continue;
     }
-    if (char === "<" && src[unit.from] !== "&") change(unit, unit, "&lt;");
+    // DEV escapes an alt text itself, and would show the marks of code.
+    const isAlt = liquid && within(alts, unit.from) !== undefined;
+    if (isAlt && char === "`") {
+      change(unit, unit, "");
+      continue;
+    }
+    if (char === "<" && src[unit.from] !== "&" && !isAlt) {
+      change(unit, unit, "&lt;");
+    }
     if (!liquid) continue;
     const next = at < src.length ? unitAt(src, at) : undefined;
     if (char === "{" && (next?.char === "{" || next?.char === "%")) {
@@ -421,7 +394,6 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
       addresses: [],
       labels: [],
       alts: [],
-      ticks: [],
     };
     found = into;
     parser.inline.parse(token.content, parser, env, []);

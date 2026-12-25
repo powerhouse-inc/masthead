@@ -57,6 +57,7 @@ describe("asText", () => {
         "![{\u200b{ a }}](https://a.example/i.png)",
       ],
       ["[a](https://a.example/{{id}})", "[a](https://a.example/%7B%7Bid}})"],
+      ["![<i>](https://a.example/i.png)", "![<i>](https://a.example/i.png)"],
       ["Vec<{{T}}>", `Vec&lt;${raw("{{")}T}}>`],
       // Raw tags would break a plain address apart.
       [
@@ -78,10 +79,10 @@ describe("asText", () => {
         "[t](https://a.example/users/<id>) [w](C:\\Users\\x_\\))",
         "[t](https://a.example/users/%3Cid%3E) [w](C:%5CUsers%5Cx_\\))",
       ],
-      // An alt text is plain, so its code has no backticks.
+      // DEV escapes an alt text itself, and shows its backticks.
       [
         "![run `npm <i>` now, ``a ` b``](https://a.example/i.png)",
-        "![run npm &lt;i> now, a &#96; b](https://a.example/i.png)",
+        "![run npm <i> now, a  b](https://a.example/i.png)",
       ],
       // A shorter marker must be longer than every run inside.
       ["```a `` b```", "```a `` b```"],
