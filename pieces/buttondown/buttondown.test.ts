@@ -371,6 +371,19 @@ describe("the Buttondown connection", () => {
     ]);
   });
 
+  // The app asks people to approve by this number.
+  it("never leaves an old number of readers standing", async () => {
+    for (const answer of ["drop", { status: 500 }, { json: {} }] as const) {
+      await using server = await startPlatform(
+        (request) =>
+          at("GET /v1/subscribers", answer)(request) ?? reply(request),
+      );
+      const given = { auth: fields(server.address) } as never;
+      const name = await buttondownAuth.getConnectionIdentifier?.(given);
+      expect(name).toBe("Number of readers unknown");
+    }
+  });
+
   const other = { ...NEWSLETTER, id: "news_2", name: "Other", api_key: null };
 
   it("finds the newsletter of the key among several", async () => {

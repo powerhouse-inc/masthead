@@ -1,7 +1,7 @@
 import { PieceAuth, Property } from "@powerhousedao/pieces-framework";
 import { connectionChecks } from "../../shared/connection.js";
 import { PostRefused } from "../../shared/errors.js";
-import { withReaders } from "../../shared/readers.js";
+import { READERS_UNKNOWN, withReaders } from "../../shared/readers.js";
 import { call, entriesOf, type MailchimpSignIn, readersOf } from "./api.js";
 
 /** All checks together stay under the engine's 30 seconds. */
@@ -23,8 +23,18 @@ async function checkRole(signIn: MailchimpSignIn) {
 }
 
 /** Their addresses may send, but Mailchimp can't verify them. */
-const PUBLIC_MAIL =
-  /^(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|aol|icloud|me|mac|gmx|web|proton|protonmail|pm|mail)\.[a-z.]+$/;
+const PUBLIC_MAIL = new Set([
+  ...["gmail.com", "googlemail.com", "icloud.com", "me.com", "mac.com"],
+  ...["outlook.com", "outlook.de", "outlook.fr", "live.com", "live.co.uk"],
+  ...["live.de", "live.fr", "live.nl", "msn.com", "hotmail.com", "hotmail.de"],
+  ...["hotmail.co.uk", "hotmail.fr", "hotmail.it", "hotmail.es"],
+  ...["yahoo.com", "yahoo.co.uk", "yahoo.de", "yahoo.fr", "yahoo.it"],
+  ...["yahoo.es", "yahoo.ca", "yahoo.co.in", "ymail.com", "rocketmail.com"],
+  ...["aol.com", "aol.de", "gmx.de", "gmx.net", "gmx.at", "gmx.ch", "gmx.com"],
+  ...["web.de", "t-online.de", "freenet.de", "posteo.de", "mailbox.org"],
+  ...["proton.me", "protonmail.com", "pm.me", "mail.com", "zoho.com"],
+  ...["fastmail.com", "orange.fr", "free.fr", "laposte.net", "libero.it"],
+]);
 
 /** https://mailchimp.com/help/verify-a-domain/ */
 async function checkSender(signIn: MailchimpSignIn) {
@@ -43,7 +53,7 @@ async function checkSender(signIn: MailchimpSignIn) {
     answer,
     "domains",
   ).some((entry) => entry.domain?.toLowerCase() === domain && entry.verified);
-  if (!isVerified && !PUBLIC_MAIL.test(domain)) {
+  if (!isVerified && !PUBLIC_MAIL.has(domain)) {
     throw new PostRefused(
       `Mailchimp doesn't send from this address yet. Verify ${domain} in Mailchimp first: click your profile icon, then Account, Domains, and press Add & Verify Domain.`,
     );
@@ -96,6 +106,7 @@ export const mailchimpAuth = PieceAuth.CustomAuth({
         readersOf(signIn, TIMEOUT),
       ]);
     },
+    unknown: READERS_UNKNOWN,
     account: async (signIn) => {
       const { name, count } = await readersOf(signIn, TIMEOUT);
       return withReaders(name, count);

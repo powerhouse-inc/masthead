@@ -519,9 +519,31 @@ describe("the Mailchimp connection", () => {
     expect(name).toBe("Tide letter, Sailors · 312 readers");
   });
 
+  // The app asks people to approve by this number.
+  it("never leaves an old number of readers standing", async () => {
+    for (const answer of ["drop", { status: 500 }, { json: {} }] as const) {
+      const { name } = await check(at("GET /3.0/lists", answer));
+      expect(name).toBe("Number of readers unknown");
+    }
+    const lists = [{ id: "list1", name: "Tide letter" }];
+    const { name } = await check(at("GET /3.0/lists", { json: { lists } }));
+    expect(name).toBe("Tide letter · number of readers unknown");
+  });
+
   it("allows an address at a public mail service, which can't be verified", async () => {
     const more = { fromEmail: "anna@gmail.com" };
     expect((await check(undefined, more)).result).toEqual({ valid: true });
+  });
+
+  it.each([
+    "web.example.com",
+    "mail.example.com",
+    "gmail.example",
+    "me.uk",
+    "gmail.com.example.org",
+  ])("takes only whole domains for a public service: %s", async (domain) => {
+    const { result } = await check(undefined, { fromEmail: `anna@${domain}` });
+    expect(result).toMatchObject({ valid: false });
   });
 
   it.each<[string, Parameters<typeof check>, RegExp]>([

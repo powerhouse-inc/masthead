@@ -117,7 +117,7 @@ export async function readersOf(signIn: MailchimpSignIn, timeoutMs?: number) {
   if (!signIn.segment?.trim()) {
     return {
       name: audience.name,
-      count: audience.stats?.member_count ?? 0,
+      count: audience.stats?.member_count,
       audienceId: audience.id,
     };
   }
@@ -133,7 +133,7 @@ export async function readersOf(signIn: MailchimpSignIn, timeoutMs?: number) {
   );
   return {
     name: `${audience.name}, ${segment.name}`,
-    count: segment.member_count ?? 0,
+    count: segment.member_count,
     audienceId: audience.id,
     segmentId: segment.id,
   };

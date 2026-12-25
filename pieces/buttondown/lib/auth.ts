@@ -1,6 +1,6 @@
 import { PieceAuth } from "@powerhousedao/pieces-framework";
 import { connectionChecks } from "../../shared/connection.js";
-import { withReaders } from "../../shared/readers.js";
+import { READERS_UNKNOWN, withReaders } from "../../shared/readers.js";
 import {
   type ButtondownSignIn,
   call,
@@ -41,6 +41,7 @@ export const buttondownAuth = PieceAuth.CustomAuth({
       ]);
       resultsOf(emails);
     },
+    unknown: READERS_UNKNOWN,
     account: async (signIn) => {
       const [{ name }, count] = await Promise.all([
         newsletterOf(signIn, TIMEOUT),
