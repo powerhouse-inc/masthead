@@ -269,6 +269,39 @@ describe("the Bluesky piece", () => {
     expect(record).not.toHaveProperty("tags");
   });
 
+  it.each([
+    ["an address without a host", "See https://?q=1 and https://#top"],
+    ["a hashtag of the keycap emoji", "Press #️⃣ now"],
+  ])("marks nothing in %s", async (_, text) => {
+    const { record } = await send({
+      text,
+      media: [],
+      link: undefined,
+      tags: [],
+    });
+    expect(record).not.toHaveProperty("facets");
+  });
+
+  it("marks a link after a # only as a link", async () => {
+    const { record } = await send({
+      text: "#https://example.com/a",
+      media: [],
+      link: undefined,
+      tags: [],
+    });
+    expect(record?.["facets"]).toEqual([
+      {
+        index: { byteStart: 1, byteEnd: 22 },
+        features: [
+          {
+            $type: "app.bsky.richtext.facet#link",
+            uri: "https://example.com/a",
+          },
+        ],
+      },
+    ]);
+  });
+
   it("makes a card of the link, with the cover as thumbnail", async () => {
     const { record, routes } = await send({ media: [image] });
     expect(routes).toContain("com.atproto.repo.uploadBlob");

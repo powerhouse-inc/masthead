@@ -26,8 +26,11 @@ export function recordKey(deliveryId: string): string {
   ).join("");
 }
 
-/** `#word` after a space or at the start. Digits alone are no hashtag. */
-const HASHTAG = /(?<=^|\s)[#＃]([^\s\p{Cf}]+)/gu;
+/**
+ * `#word` after a space or at the start. Digits alone are no hashtag, and `#️⃣`
+ * is an emoji.
+ */
+const HASHTAG = /(?<=^|\s)[#＃](?![\uFE0F\u20E3])([^\s\p{Cf}]+)/gu;
 
 const byte = (text: string, at: number) => Buffer.byteLength(text.slice(0, at));
 
@@ -41,13 +44,19 @@ const facet = (
   features: [feature],
 });
 
+const hasHost = (address: string) =>
+  /^https?:\/\/[^/?#]/i.test(address) && URL.canParse(address);
+
 /**
  * What makes links and hashtags clickable. Their places are counted in bytes.
  * A mention gets none, so that nobody is notified by a post.
  * https://bsky.network/docs/advanced-guides/post-richtext
  */
 export function facetsOf(text: string) {
-  const links = addressesIn(text).map(([from, to]) =>
+  const addresses = addressesIn(text).filter(([from, to]) =>
+    hasHost(text.slice(from, to)),
+  );
+  const links = addresses.map(([from, to]) =>
     facet(text, from, to, {
       $type: "app.bsky.richtext.facet#link",
       uri: text.slice(from, to),
@@ -58,6 +67,10 @@ export function facetsOf(text: string) {
       const tag = word.replace(/\p{P}+$/u, "");
       if (/^\d*$/.test(tag) || countGraphemes(tag) > TAG_LENGTH) return [];
       const to = index + all.length - word.length + tag.length;
+      // Two marks on one place would contradict each other.
+      if (addresses.some(([start, end]) => start < to && index < end)) {
+        return [];
+      }
       return [
         facet(text, index, to, { $type: "app.bsky.richtext.facet#tag", tag }),
       ];
