@@ -77,11 +77,12 @@ export function newsBetween(
 
   const [old, now] = [before.state, after.state];
   for (const place of now.destinations) {
-    const { channelId, role, mediaId, delayMinutes } = place;
+    const { channelId, role, mediaId, withoutMedia, delayMinutes } = place;
     const was = old.destinations.find((one) => one.channelId === channelId);
     const isSame =
       was?.role === role &&
       was.mediaId === mediaId &&
+      was.withoutMedia === withoutMedia &&
       was.delayMinutes === delayMinutes;
     if (isSame) continue;
     const change = was ? "changed" : "new";

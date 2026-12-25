@@ -77,7 +77,6 @@ export function whyRefused(
 
 // ── the text for one place ────────────────────────────────────────────────
 
-const FINE = { enabled: true, connected: true };
 type Troubles = ReadonlyMap<string, Problem>;
 const known = new WeakMap<Room, WeakMap<PostState, Troubles>>();
 
@@ -100,7 +99,13 @@ function textTroubles(state: PostState, room: Room): Troubles {
   const before = ofRoom.get(state);
   if (before) return before;
   const troubles = new Map<string, Problem>();
-  for (const problem of blocking(problems(state, room.moduleOf, () => FINE))) {
+  // Only the texts count here, by the limits of each connection.
+  const fine = (channelId: string) => ({
+    enabled: true,
+    connected: true,
+    settings: room.channel(channelId)?.settings,
+  });
+  for (const problem of blocking(problems(state, room.moduleOf, fine))) {
     const { channelId, code } = problem;
     // A channel that is gone has sentences of its own.
     if (channelId === null || code === "channel-gone") continue;

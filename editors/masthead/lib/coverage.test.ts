@@ -79,6 +79,9 @@ const CHANGES: Record<string, Partial<PostState>> = {
   "a teaser's text": { destinations: withPlace(1, { text: "Look {link}" }) },
   "a text of its own": { destinations: withPlace(2, { text: "Hey {link}" }) },
   "an image of its own": { destinations: withPlace(1, { mediaId: cover.id }) },
+  "a place without an image": {
+    destinations: withPlace(1, { withoutMedia: true }),
+  },
   "no cover": { coverId: null },
   "another cover": {
     media: [cover, media("new", "A mill")],

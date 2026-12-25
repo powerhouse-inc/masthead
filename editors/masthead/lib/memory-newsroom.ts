@@ -173,7 +173,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       const found = channel(channelId);
       if (!found) return undefined;
       const connected = found.connectionState === "CONNECTED";
-      return { enabled: found.enabled, connected };
+      const { enabled, settings } = found;
+      return { enabled, connected, settings };
     },
     channel,
     hasSlotAt(slotId, at) {
