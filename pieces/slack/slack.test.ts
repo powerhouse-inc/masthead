@@ -125,19 +125,78 @@ describe("the Slack piece", () => {
     sendsCanonical: "Slack has no field for the original of a message.",
   });
 
-  it("posts the text so that Slack shows it as it is", async () => {
-    const { requests, methods, result } = await send({
-      text: "a <!channel> & @channel @here > <@U1>",
-      media: [],
-    });
+  /** A message's one block, of one section with these elements. */
+  const rich = (...elements: object[]) => [
+    {
+      type: "rich_text",
+      elements: [{ type: "rich_text_section", elements }],
+    },
+  ];
+  const plain = (text: string) => ({ type: "text", text });
+
+  /** The blocks of the one request that posts, with or without a file. */
+  async function blocksOf(text: string, withFile: boolean, more = {}) {
+    const media = withFile ? [image] : [];
+    const { requests } = await send({ text, media }, undefined, more);
+    const post = requests.find(isPost) as Received;
+    if (!withFile) return sentJson(post)["blocks"];
+    const form = new URLSearchParams(post.body.toString());
+    expect(form.has("initial_comment")).toBe(false);
+    return JSON.parse(form.get("blocks") as string) as unknown;
+  }
+
+  const MARKUP = "*a* _b_ ~c~ `d` & <e> > f <!channel> <@U1>\n- g @channel";
+
+  it.each([false, true])(
+    "shows the text as it is, with a file: %s",
+    async (withFile) => {
+      expect(await blocksOf(MARKUP, withFile)).toEqual(rich(plain(MARKUP)));
+    },
+  );
+
+  it.each([false, true])(
+    "keeps links clickable, with a file: %s",
+    async (withFile) => {
+      const text = "See https://example.com/a_b_?x=1&y=2, then *go*";
+      expect(await blocksOf(text, withFile)).toEqual(
+        rich(
+          plain("See "),
+          { type: "link", url: "https://example.com/a_b_?x=1&y=2" },
+          plain(", then *go*"),
+        ),
+      );
+    },
+  );
+
+  it.each([false, true])(
+    "notifies the channel only if the connection allows it, with a file: %s",
+    async (withFile) => {
+      const text = "@channel and @here, not a@here.com <!everyone>";
+      expect(await blocksOf(text, withFile, { allowEveryone: true })).toEqual(
+        rich(
+          { type: "broadcast", range: "channel" },
+          plain(" and "),
+          { type: "broadcast", range: "here" },
+          plain(", not a@here.com <!everyone>"),
+        ),
+      );
+    },
+  );
+
+  it("sends a text for notifications that mentions nobody", async () => {
+    const { requests, methods, result } = await send(
+      { text: "a <!channel> & @channel", media: [] },
+      undefined,
+      { allowEveryone: true },
+    );
     expect(methods).toEqual(["chat.postMessage", "chat.getPermalink"]);
     expect(requests[0].headers).toMatchObject({
       authorization: `Bearer ${TOKEN}`,
       "x-original-host": "slack.com",
     });
-    expect(sentJson(requests[0])).toEqual({
+    expect(sentJson(requests[0])).toMatchObject({
       channel: CHANNEL,
-      text: "a &lt;!channel&gt; &amp; @channel @here &gt; &lt;@U1&gt;",
+      text: "a &lt;!channel&gt; &amp; @channel",
       mrkdwn: false,
     });
     expect(requests[1].path).toBe(
@@ -146,15 +205,11 @@ describe("the Slack piece", () => {
     expect(result).toEqual({ id: TS, url: LIVE });
   });
 
-  it("notifies the channel only if the connection allows it", async () => {
-    const { requests } = await send(
-      { text: "@channel and @here, not a@here.com <!everyone>", media: [] },
-      undefined,
-      { allowEveryone: true },
-    );
-    expect(sentJson(requests[0])).toMatchObject({
-      text: "<!channel> and <!here>, not a@here.com &lt;!everyone&gt;",
-    });
+  it("counts the text as Slack gets it", async () => {
+    const at = async (text: string) =>
+      (await send({ text, media: [] })).error?.name;
+    expect(await at("&".repeat(800))).toBeUndefined();
+    expect(await at("&".repeat(801))).toBe("PostRefused");
   });
 
   it("uploads a file with its alt text, and shares it with the text", async () => {
@@ -176,11 +231,14 @@ describe("the Slack piece", () => {
     expect(upload.headers.authorization).toBeUndefined();
     expect(upload.headers["x-original-host"]).toBe("files.slack.com");
     expect(upload.body).toEqual(PNG);
-    expect(sentJson(complete)).toEqual({
-      files: [{ id: "F1", title: "image.png" }],
-      channel_id: CHANNEL,
-      initial_comment: WHOLE_INPUT.text,
-    });
+    const shared = Object.fromEntries(
+      new URLSearchParams(complete.body.toString()),
+    );
+    expect(Object.keys(shared)).toEqual(["files", "channel_id", "blocks"]);
+    expect(JSON.parse(shared["files"])).toEqual([
+      { id: "F1", title: "image.png" },
+    ]);
+    expect(shared["channel_id"]).toBe(CHANNEL);
     expect(result).toEqual({ id: TS, url: LIVE });
   });
 
@@ -213,6 +271,7 @@ describe("the Slack piece", () => {
     ["not_in_channel", "PostRefused"],
     ["is_archived", "PostRefused"],
     ["msg_too_long", "PostRefused"],
+    ["invalid_blocks", "PostRefused"],
     ["invalid_auth", "SignInExpired"],
     ["token_revoked", "SignInExpired"],
     ["ratelimited", "RateLimited"],

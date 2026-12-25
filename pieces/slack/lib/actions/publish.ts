@@ -4,6 +4,7 @@ import {
   MAX_LENGTH,
   VIDEO,
 } from "../../../../integrations/slack/limits.js";
+import { escaped } from "../../../../integrations/slack/text.js";
 import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { httpsUrl } from "../../../shared/http.js";
@@ -11,13 +12,14 @@ import { fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
 import { call, channelOf, jsonOf, type SlackSignIn } from "../api.js";
 import { slackAuth } from "../auth.js";
+import { blocksOf } from "../blocks.js";
 import { upload } from "../upload.js";
 
 function checkMessage({ text, media }: PublishInput): void {
   if (text.trim() === "" && media.length === 0) {
     throw new PostRefused("There is nothing to post. Write a text.");
   }
-  if (text.length > MAX_LENGTH) {
+  if (escaped(text).length > MAX_LENGTH) {
     throw new PostRefused(
       "Slack takes up to 4,000 characters in one message. Nothing was posted. Shorten the text.",
     );
@@ -27,21 +29,6 @@ function checkMessage({ text, media }: PublishInput): void {
       "Slack takes alt text of up to 1,000 characters. Nothing was posted. Shorten it.",
     );
   }
-}
-
-/**
- * The text as Slack needs it so that it shows it as it is: `<…>` would be a
- * mention or a link of its own.
- * https://docs.slack.dev/messaging/formatting-message-text
- */
-function messageText(text: string, allowEveryone: boolean): string {
-  const escaped = text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-  return allowEveryone
-    ? escaped.replace(/(?<![\w@])@(channel|here|everyone)\b/g, "<!$1>")
-    : escaped;
 }
 
 /**
@@ -77,7 +64,11 @@ export const slackPublishAction = publishAction({
   async publish({ auth, input }) {
     checkMessage(input);
     const channel = channelOf(auth.props);
-    const text = messageText(input.text, auth.props.allowEveryone === true);
+    // A file may come without a text, and then there is no block.
+    const blocks =
+      input.text.trim() === ""
+        ? undefined
+        : blocksOf(input.text, auth.props.allowEveryone === true);
     const files = await Promise.all(
       input.media.map((item) =>
         fetchMedia(item, item.kind === "IMAGE" ? IMAGE : VIDEO),
@@ -94,15 +85,25 @@ export const slackPublishAction = publishAction({
     const answer =
       ids.length > 0
         ? await call(auth.props, "files.completeUploadExternal", {
-            json: {
-              // The file's name, as the post's title isn't part of a message.
-              files: ids.map((id, index) => ({ id, title: files[index].name })),
+            // As a form, which is how Slack documents `blocks` here. With an
+            // `initial_comment`, which is markup, they would be ignored.
+            form: new URLSearchParams({
+              // The file's name: the post's title isn't part of the message.
+              files: JSON.stringify(
+                ids.map((id, index) => ({ id, title: files[index].name })),
+              ),
               channel_id: channel,
-              initial_comment: text,
-            },
+              ...(blocks ? { blocks: JSON.stringify(blocks) } : {}),
+            }),
           })
         : await call(auth.props, "chat.postMessage", {
-            json: { channel, text, mrkdwn: false },
+            json: {
+              channel,
+              // For notifications; the message shows the blocks.
+              text: escaped(input.text),
+              blocks,
+              mrkdwn: false,
+            },
           });
 
     const posted = await afterPosting(() => {

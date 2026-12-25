@@ -67,6 +67,8 @@ const ALSO_REFUSED = new Set([
   "file_uploads_disabled",
   "file_uploads_except_images_disabled",
   "invalid_arguments",
+  "invalid_blocks",
+  "invalid_blocks_format",
   "messages_tab_disabled",
   "msg_too_long",
   "no_text",

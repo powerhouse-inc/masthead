@@ -20,6 +20,8 @@ describe("the Slack module", () => {
     ["", 0],
     ["Grüße 👋🏽", 10],
     ["See {link}", 84],
+    // As Slack gets them.
+    ["a & <b>", 17],
   ])("counts %j", (text, length) => {
     expect(count(text)).toBe(length);
   });
