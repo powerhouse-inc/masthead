@@ -6,8 +6,10 @@ import {
 } from "../../../../integrations/hashnode/limits.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { httpsUrl } from "../../../shared/http.js";
+import { asText } from "../../../shared/markdown.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
+import { spellSigns } from "../../../shared/tags.js";
 import { graphql } from "../api.js";
 import { hashnodeAuth } from "../auth.js";
 import { blogOf } from "../blog.js";
@@ -17,8 +19,7 @@ import { uploadCover } from "../cover.js";
 function tagsOf(tags: string[]) {
   const bySlug = new Map<string, string>();
   for (const tag of tags) {
-    const slug = tag
-      .normalize("NFC")
+    const slug = spellSigns(tag.normalize("NFC"))
       .toLowerCase()
       .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
       .replace(/^-+|-+$/g, "");
@@ -33,7 +34,9 @@ export const hashnodePublishAction = publishAction({
   timeoutSeconds: 300,
   async publish({ auth, input }) {
     const cover = coverOf(input.media);
-    if (bytesOf(input.markdown) > MAX_TEXT_BYTES) {
+    // Hashnode takes HTML, which the approved page shows as text.
+    const text = asText(input.markdown);
+    if (bytesOf(text) > MAX_TEXT_BYTES) {
       throw new PostRefused(
         "The text is too long for Hashnode, which takes about 90,000 characters. Shorten it. Nothing was posted.",
       );
@@ -52,7 +55,7 @@ export const hashnodePublishAction = publishAction({
         input: {
           publicationId: blog.id,
           title: input.title,
-          contentMarkdown: input.markdown,
+          contentMarkdown: text,
           ...(input.excerpt && { subtitle: input.excerpt }),
           ...(tags.length > 0 && { tags }),
           ...(input.canonicalUrl && {

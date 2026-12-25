@@ -17,6 +17,7 @@ describe("the Hashnode module", () => {
   it.each([
     ["abc", 3],
     ["ü", 2],
+    ["<", 4],
     ['say "hi"\n', 12],
     ["{link}", 200],
   ])("counts %j in bytes", (text, bytes) => {

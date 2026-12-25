@@ -262,4 +262,19 @@ describe("the Hashnode piece", () => {
       error: expect.stringMatching(message) as string,
     });
   });
+
+  it("keeps HTML in the text from being read as HTML", async () => {
+    const markdown = "Vec<String> {{ x }} `<b>`";
+    const { input } = await send({ markdown });
+    expect(input?.contentMarkdown).toBe("Vec&lt;String> {{ x }} `<b>`");
+  });
+
+  it("names C# and C++ apart from C", async () => {
+    const { input } = await send({ tags: ["C#", "C++", "C"] });
+    expect(input?.tags).toEqual([
+      { slug: "csharp", name: "C#" },
+      { slug: "cpp", name: "C++" },
+      { slug: "c", name: "C" },
+    ]);
+  });
 });

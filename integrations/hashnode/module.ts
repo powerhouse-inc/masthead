@@ -14,8 +14,10 @@ export const hashnode: IntegrationModule = {
     shape: "article",
     roles: ["MAIN", "COPY"],
     maxLength: MAX_TEXT_BYTES,
-    // Hashnode counts bytes: a letter such as ü takes two.
-    count: (text) => bytesOf(text.replaceAll("{link}", LINK)),
+    // Hashnode counts bytes: a letter such as ü takes two. A `<` is sent as
+    // `&lt;`, so that it isn't read as HTML.
+    count: (text) =>
+      bytesOf(text.replaceAll("{link}", LINK).replaceAll("<", "&lt;")),
     links: "clickable",
     returnsLink: "always",
     canonical: true,
