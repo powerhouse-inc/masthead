@@ -246,6 +246,105 @@ describe("nobody else", () => {
     expect(receiver.received).toHaveLength(before);
   });
   const NOTHING = { connections: [], secrets: [], runs: [] };
+
+  it("can't post through our channel with a workflow of their own", async () => {
+    const { connectionId } = await switchboard.order<{ connectionId: string }>(
+      "ids",
+      { channelId },
+    );
+    const before = receiver.received.length;
+    const make = async (type: string) => {
+      const { data } = await switchboard.gql<{
+        createEmptyDocument: { id: string };
+      }>(
+        "r",
+        `mutation ($t: String!) { createEmptyDocument(documentType: $t) { id } }`,
+        { t: type },
+        people.sam,
+      );
+      return data!.createEmptyDocument.id;
+    };
+    const exec = (id: string, actions: object[]) =>
+      switchboard.gql(
+        "r",
+        `mutation ($id: String!, $a: [ActionInput!]!) { execute(documentIdOrSlug: $id, actions: $a) { id } }`,
+        {
+          id,
+          a: actions.map((input) => ({
+            id: crypto.randomUUID(),
+            scope: "global",
+            timestampUtcMs: new Date().toISOString(),
+            ...input,
+          })),
+        },
+        people.sam,
+      );
+    const workflow = await make("powerhouse/workflow");
+    await exec(workflow, [
+      { type: "SET_WORKFLOW_NAME", input: { name: "Theirs" } },
+      {
+        type: "SET_TRIGGER",
+        input: {
+          id: "t",
+          config: {},
+          pieceName: "@powerhousedao/piece-core",
+          pieceVersion: "0.0.0",
+          triggerName: "manual",
+        },
+      },
+      {
+        type: "ADD_STEP",
+        input: {
+          id: "s",
+          key: "s",
+          name: "S",
+          pieceName: "@froid1911/piece-masthead-webhook",
+          pieceVersion: "1.0.1",
+          actionName: "publish",
+          connectionId,
+          config: {
+            role: "POST",
+            text: "Never approved",
+            deliveryId: "theirs-1",
+            tags: [],
+            media: [],
+          },
+        },
+      },
+      {
+        type: "ADD_EDGE",
+        input: { id: "e", from: "t", to: "s", port: "next" },
+      },
+    ]);
+    await exec(workflow, [
+      {
+        type: "PUBLISH_WORKFLOW",
+        input: { publishedAt: new Date().toISOString() },
+      },
+    ]);
+    await exec(workflow, [
+      { type: "SET_WORKFLOW_STATUS", input: { status: "ENABLED" } },
+    ]);
+    const { data } = await switchboard.gql<{
+      workflowRuntime: {
+        fire: { steps: { status: string; errorName: string | null }[] };
+      };
+    }>(
+      "workflow-runtime",
+      `mutation ($w: String!) { workflowRuntime { fire(workflowId: $w, payload: {}) { steps { status errorName } } } }`,
+      { w: workflow },
+      people.sam,
+    );
+    // Their own piece runs (the connection is bound by its name), but the seal
+    // they can't make refuses the post: the step never succeeds, and nothing
+    // reaches the receiver.
+    const [step] = data?.workflowRuntime.fire.steps ?? [];
+    console.log(
+      `A stranger's own workflow: step ${step?.status}, ${step?.errorName ?? "no error"}`,
+    );
+    expect(step?.status).not.toBe("SUCCEEDED");
+    expect(receiver.received).toHaveLength(before);
+  });
 });
 
 describe("when the Switchboard stops in the middle of a post", () => {
