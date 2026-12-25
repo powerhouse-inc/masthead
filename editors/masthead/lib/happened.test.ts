@@ -30,13 +30,37 @@ describe("why a post missed its slot", () => {
 
   it("tells what it lacked at that time", () => {
     expect(missedBecause(post(missed))).toBe(
-      "It wasn’t finished in time, so it did not go out.",
+      "It wasn’t ready in time, so it did not go out.",
     );
     expect(missedBecause(post(submitted, missed))).toBe(
       "Nobody approved it in time, so it did not go out.",
     );
     expect(missedBecause(post(submitted, sentBack, missed))).toBe(
       "The change that was asked for didn’t come in time, so it did not go out.",
+    );
+  });
+
+  it("doesn't blame what happened only after the slot", () => {
+    const nobody = "Nobody approved it in time, so it did not go out.";
+    const later = steps.sentBack("noor", at("13:00"), room.rules, "Shorter.");
+    expect(missedBecause(post(submitted, missed, later))).toBe(nobody);
+    const again = steps.submitted("mika", at("11:00"));
+    expect(
+      missedBecause(post(submitted, sentBack, again, missed, later)),
+    ).toBe(nobody);
+    expect(missedBecause(post(submitted, sentBack, missed, again))).toBe(
+      nobody,
+    );
+    // It was in review at its slot, and nothing says when it was taken back.
+    const taken = steps.withdrawn("mika", at("13:00"));
+    expect(missedBecause(post(submitted, missed, taken))).toBe(
+      "It wasn’t ready in time, so it did not go out.",
+    );
+  });
+
+  it("knows it before the server has said so", () => {
+    expect(missedBecause(post(submitted, approved("12:30")))).toBe(
+      "It was approved after its slot, so it did not go out.",
     );
   });
 

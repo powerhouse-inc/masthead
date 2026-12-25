@@ -4,25 +4,34 @@ import type { PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { capital } from "./time.js";
 
-/** Why it didn't go out at its slot. */
+/**
+ * Why it didn't go out at its slot. That is about the moment of the slot, so
+ * what somebody did only later is no reason.
+ */
 export function missedBecause(state: PostState): string {
-  const { status, missedReason, missedAt, approvedAt } = state;
+  const { status, missedReason, approvedAt, reviews, schedule } = state;
+  // Without it, the post was approved too late and still has its slot.
+  const slotAt = state.missedAt ?? schedule?.slotAt;
   const because = (reason: string) => `${reason}, so it did not go out.`;
+  const wasLater = (at: string) => slotAt !== undefined && isAfter(at, slotAt);
   if (missedReason === "TOO_LATE") {
     return because("The server didn’t get to it within two hours of its slot");
   }
-  if (approvedAt && missedAt) {
+  if (approvedAt) {
     return because(
-      isAfter(approvedAt, missedAt)
+      wasLater(approvedAt)
         ? "It was approved after its slot"
         : "Its approval didn’t satisfy the review rules at its slot",
     );
   }
-  if (status === "CHANGES_REQUESTED") {
-    return because("The change that was asked for didn’t come in time");
-  }
   if (status === "IDEA" || status === "DRAFT") {
-    return because("It wasn’t finished in time");
+    return because("It wasn’t ready in time");
+  }
+  const request = reviews.findLast(
+    ({ verdict }) => verdict === "REQUEST_CHANGES",
+  );
+  if (status === "CHANGES_REQUESTED" && request && !wasLater(request.at)) {
+    return because("The change that was asked for didn’t come in time");
   }
   return because("Nobody approved it in time");
 }
