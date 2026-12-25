@@ -633,6 +633,8 @@ export function problems(
   post: State,
   moduleOf: ModuleOf,
   channelOf: ChannelOf,
+  /** Only this channel, for a page that asks with every key. */
+  only?: string,
 ): Problem[] {
   if (post.destinations.length === 0) {
     const message = "Choose where the post goes.";
@@ -643,6 +645,7 @@ export function problems(
   );
   return post.destinations.flatMap((destination) => {
     const { channelId, role } = destination;
+    if (only !== undefined && channelId !== only) return [];
     const found: Problem[] = [];
     const add = (code: ProblemCode, message: string) =>
       found.push({ channelId, ...stop(code, message) });
