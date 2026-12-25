@@ -98,24 +98,25 @@ function approvalOf<R extends Review>(
   const count = approvers.length;
 
   // Nobody is a contributor before the post is set up.
-  if (rules.allowSelfApproval || contributors.length === 0) {
-    const missing = Math.max(0, rules.requiredApprovals - count);
-    return { approved: missing === 0, count, missing, blocked: [] };
-  }
-
-  const missing = Math.max(
-    ...contributors.map((contributor) =>
-      lacking(contributor, approvers, rules),
-    ),
-  );
+  const missing =
+    rules.allowSelfApproval || contributors.length === 0
+      ? Math.max(0, rules.requiredApprovals - count)
+      : Math.max(
+          ...contributors.map((contributor) =>
+            lacking(contributor, approvers, rules),
+          ),
+        );
   // Their own earlier approval is left out, so that someone whose approval
   // is needed can give it again after a post was withdrawn.
-  const helps = (id: string) =>
+  const mayApprove = (id: string) =>
     rules.reviewers.includes(id) &&
-    contributors.some(
-      (other) => other.id !== id && lacking(other, approvers, rules, id) > 0,
-    );
-  const blocked = contributors.map(({ id }) => id).filter((id) => !helps(id));
+    (rules.allowSelfApproval ||
+      contributors.some(
+        (other) => other.id !== id && lacking(other, approvers, rules, id) > 0,
+      ));
+  const blocked = contributors
+    .map(({ id }) => id)
+    .filter((id) => !mayApprove(id));
   return { approved: missing === 0, count, missing, blocked };
 }
 

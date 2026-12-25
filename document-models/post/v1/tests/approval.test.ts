@@ -148,6 +148,13 @@ describe("approvalState", () => {
     });
   });
 
+  it("blocks a contributor who may not review there, too", () => {
+    const own = rules({ allowSelfApproval: true, reviewers: ["bo"] });
+    expect(
+      approvalState(post([wrote(ada), wrote(bo)]), own).blocked,
+    ).toStrictEqual(["ada"]);
+  });
+
   it("doesn't approve a post that isn't set up", () => {
     expect(
       approvalState(stateOf(utils.createDocument()), rules()),
