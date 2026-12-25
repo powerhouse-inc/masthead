@@ -30,6 +30,7 @@ export const hashnode: IntegrationModule = {
     "You need a personal access token, which you make in your account settings under Developer.",
     `A post has up to about 90,000 characters and ${MAX_TAGS} tags.`,
     "The cover's alt text isn't sent: Hashnode has no field for it.",
+    "Masthead can't ask Hashnode what an earlier try did. If one ended without a clear answer, look at your blog before you send it again.",
   ],
   setupUrl: "https://hashnode.com/settings/developer",
 };

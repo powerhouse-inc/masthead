@@ -36,6 +36,10 @@ export const mediumPublishAction = publishAction({
   auth: mediumAuth,
   // Loading 60, the account 10, uploading 90 and posting 45 seconds.
   timeoutSeconds: 240,
+  // Medium can't be asked what an earlier try did, so after one, nothing
+  // says "refused".
+  lookUp: ({ input }) =>
+    Promise.resolve(input.repeat ? { unfinished: true } : undefined),
   async publish({ auth, input }) {
     const cover = coverOf(input.media);
     const file = cover && (await fetchMedia(cover, IMAGE));

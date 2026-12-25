@@ -1,5 +1,6 @@
 import type { PublishInput } from "../../integrations/types.js";
 import {
+  errorOf,
   PNG,
   type Received,
   type Reply,
@@ -276,5 +277,13 @@ describe("the Hashnode piece", () => {
       { slug: "cpp", name: "C++" },
       { slug: "c", name: "C" },
     ]);
+  });
+
+  it("never says refused on a second try, as it can't look", async () => {
+    await using server = await startPlatform(() => ({ status: 401 }));
+    const input = { ...WHOLE_INPUT, media: [], repeat: true };
+    const error = await errorOf(publish(server.address, input));
+    expect(error.name).toBe("Unclear");
+    expect(error.message).toMatch(/earlier try/);
   });
 });

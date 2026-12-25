@@ -25,6 +25,7 @@ export const medium: IntegrationModule = {
     "Medium uses the first three tags, and none over 25 characters. A title over 100 characters is replaced by Medium's own in lists.",
     "Images can be JPEG, PNG or GIF, not WebP.",
     "Tables may not survive: look at a story that has one.",
+    "Masthead can't ask Medium what an earlier try did. If one ended without a clear answer, look at your stories on Medium before you send it again.",
   ],
   setupUrl: "https://medium.com/me/settings",
 };

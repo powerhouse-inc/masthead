@@ -32,6 +32,10 @@ export const hashnodePublishAction = publishAction({
   auth: hashnodeAuth,
   // Loading 60, uploading 114 and posting 45 seconds.
   timeoutSeconds: 300,
+  // Hashnode can't be asked what an earlier try did, so after one, nothing
+  // says "refused".
+  lookUp: ({ input }) =>
+    Promise.resolve(input.repeat ? { unfinished: true } : undefined),
   async publish({ auth, input }) {
     const cover = coverOf(input.media);
     // Hashnode takes HTML, which the approved page shows as text.

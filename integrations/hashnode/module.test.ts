@@ -27,4 +27,8 @@ describe("the Hashnode module", () => {
   it("says that it is paid", () => {
     expect(hashnode.notes.join(" ")).toMatch(/Pro plan/);
   });
+
+  it("says to look before sending again", () => {
+    expect(hashnode.notes.join(" ")).toMatch(/before you send it again/);
+  });
 });

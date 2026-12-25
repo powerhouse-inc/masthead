@@ -16,4 +16,8 @@ describe("the Medium module", () => {
     expect(medium.notes.join(" ")).toMatch(/gives out no new ones/);
     expect(medium.notes.join(" ")).toMatch(/Tables may not/);
   });
+
+  it("says to look before sending again", () => {
+    expect(medium.notes.join(" ")).toMatch(/before you send it again/);
+  });
 });
