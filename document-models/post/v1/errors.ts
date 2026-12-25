@@ -36,6 +36,11 @@ export const DuplicateMedia = ph.error("DuplicateMedia", {
   description: "Media with the given id already exists.",
 });
 
+export const MediaIdUsed = ph.error("MediaIdUsed", {
+  description:
+    "Media with the given id was removed. Signed actions may still name it, so the id can't stand for something else.",
+});
+
 export const MediaNotFound = ph.error("MediaNotFound", {
   description: "The post has no media with the given id.",
 });

@@ -3,12 +3,14 @@ import {
   AlreadySetUp,
   DuplicateMedia,
   InvalidSlug,
+  MediaIdUsed,
   MediaNotFound,
 } from "../errors.js";
 import {
   actions,
   ada,
   addPhoto,
+  apply,
   applyTo,
   AT,
   bo,
@@ -232,6 +234,20 @@ describe("Post v1 media", () => {
     );
     expect(state.media.map((media) => media.id)).toStrictEqual(["m2"]);
     expect(state).toMatchObject({ coverId: null, contentRevision: 4 });
+  });
+
+  it("never uses the id of a removed image again", () => {
+    const removed = setUp(
+      addPhoto,
+      actions.removeMedia({ id: "m1", by: ada, at: AT }),
+    );
+    expect(stateOf(removed).removedMediaIds).toStrictEqual(["m1"]);
+    // Whoever signed something about m1 meant the first one.
+    expectRejected(removed, addPhoto, MediaIdUsed);
+    expect(apply(removed, addPhoto).operations.global.at(-1)?.error).toBe(
+      "Media m1 was removed, and its id can't be used again.",
+    );
+    applyTo(removed, actions.addMedia({ ...photo, id: "m2", by: bo, at: AT }));
   });
 
   it("keeps another image as the cover", () => {

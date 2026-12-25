@@ -185,6 +185,8 @@ export const PostState = ph.object("PostState", {
     brief: ph.String({ required: true }),
     aiAssisted: ph.Boolean({ required: true }),
     media: ph.list(ph.ref(Media, { required: true }), { required: true }),
+    /** Signed actions name media by id, so an id is never used again. */
+    removedMediaIds: ph.list(ph.OID({ required: true }), { required: true }),
     coverId: ph.OID(),
     destinations: ph.list(ph.ref(Destination, { required: true }), {
       required: true,
@@ -248,6 +250,7 @@ export const postModel = defineDocumentModel({
         brief: "",
         aiAssisted: false,
         media: [],
+        removedMediaIds: [],
         coverId: null,
         destinations: [],
         contentRevision: 0,

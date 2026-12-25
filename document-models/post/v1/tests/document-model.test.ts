@@ -20,6 +20,7 @@ describe("Post v1", () => {
       brief: "",
       aiAssisted: false,
       media: [],
+      removedMediaIds: [],
       coverId: null,
       destinations: [],
       contentRevision: 0,

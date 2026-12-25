@@ -57,7 +57,16 @@ export const textAndMedia = (
 const hashOf = (parts: unknown[]) =>
   bytesToHex(sha256(utf8ToBytes(JSON.stringify(parts))));
 
-/** All that is known of an image or video. Its id never goes out. */
+/** What the post itself says. Some places use only the first tags. */
+const ownParts = (post: Publishable) => [
+  post.title,
+  post.slug ?? null,
+  post.excerpt,
+  post.body,
+  post.tags,
+];
+
+/** All that is known of an image or video, but its id. */
 const mediaParts = (media: Media) => [
   media.ref,
   media.kind,
@@ -68,54 +77,46 @@ const mediaParts = (media: Media) => [
   media.aiGenerated,
 ];
 
-function usedMedia({ media }: Publishable, id: string | null | undefined) {
-  const used = media.find((candidate) => candidate.id === id);
-  return used === undefined ? null : mediaParts(used);
-}
-
-/** What all places share. The first tags count for more, so order matters. */
-const sharedParts = (post: Publishable) => [
-  post.title,
-  post.slug ?? null,
-  post.excerpt,
-  post.body,
-  post.tags,
-  usedMedia(post, post.coverId),
-];
-
-/**
- * What one place gets. Its delay is left out on purpose: a changed delay needs
- * no new approval, since it changes when the text goes out and not the text.
- */
-function placeParts(post: Publishable, destination: Destination) {
-  const { text, mediaId } = textAndMedia(post, destination);
-  const { channelId, role } = destination;
-  return [channelId, role, text, usedMedia(post, mediaId)];
-}
-
 /** By code unit, which is the same on every device. */
 const byChannel = (one: Destination, other: Destination) =>
   one.channelId < other.channelId ? -1 : 1;
 
 /**
- * The hash of everything that would be published. The brief, comments, the
- * schedule, people and the order of the places don't count.
+ * The hash of the whole text: all that would be published, and how the post is
+ * put together. The brief, comments, the schedule, people and the order of the
+ * places don't count.
  *
- * It covers all of the post's media, also those that nothing uses yet. An
- * approval is credited to everyone whose work was in the post, and the next
- * change may use such an image. Left out, one that was slipped in before the
- * approval would count as approved by somebody who never saw it.
+ * An approval is credited to everyone whose work was in the post, and that
+ * credit outlasts later changes by others. So the hash also names what those
+ * changes build on. Else an action with an older date could exchange it, and
+ * they would mean something that nobody saw:
+ * - all media, also those that nothing uses yet, and their ids, by which
+ *   signed actions name them;
+ * - whether a place has a text and media of its own, or follows the post's.
+ *
+ * A place's delay is left out on purpose: a changed delay needs no new
+ * approval, since it changes when the text goes out and not the text.
  */
 export const fingerprint = (post: Publishable): string =>
   hashOf([
-    ...sharedParts(post),
-    post.media.map(mediaParts),
+    ...ownParts(post),
+    post.coverId ?? null,
+    post.media.map((media) => [media.id, ...mediaParts(media)]),
     post.destinations
       .toSorted(byChannel)
-      .map((destination) => placeParts(post, destination)),
+      .map(({ channelId, role, text, mediaId }) => [
+        channelId,
+        role,
+        text ?? null,
+        mediaId ?? null,
+      ]),
   ]);
 
-/** The hash of everything that one channel gets. */
+/**
+ * The hash of everything that one place gets, wherever it comes from. The delay
+ * is left out here, too. Ids aren't needed: nothing but the text and media of
+ * refused places can change while a post is publishing.
+ */
 export function destinationFingerprint(
   post: Publishable,
   channelId: string,
@@ -126,5 +127,14 @@ export function destinationFingerprint(
   if (destination === undefined) {
     throw new Error(`The post doesn't go to ${channelId}.`);
   }
-  return hashOf([...sharedParts(post), placeParts(post, destination)]);
+  const { text, mediaId } = textAndMedia(post, destination);
+  const mediaOf = (id: string | null | undefined) => {
+    const used = post.media.find((candidate) => candidate.id === id);
+    return used === undefined ? null : mediaParts(used);
+  };
+  return hashOf([
+    ...ownParts(post),
+    mediaOf(post.coverId),
+    [channelId, destination.role, text, mediaOf(mediaId)],
+  ]);
 }

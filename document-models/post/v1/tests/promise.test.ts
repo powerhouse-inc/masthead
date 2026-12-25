@@ -10,9 +10,12 @@ import {
   actions,
   ada,
   apply,
+  applyTo,
+  blog,
   bo,
   cy,
   di,
+  edit,
   goTo,
   photo,
   type PostDocument,
@@ -21,10 +24,14 @@ import {
   review,
   reviewX,
   rules,
+  schedule,
   setUp,
+  setUpInput,
   start,
   stateOf,
   type Step,
+  teaser,
+  utils,
 } from "./helpers.js";
 
 /**
@@ -76,7 +83,7 @@ function postText(document: PostDocument): string[] {
     `title ${title}`,
     `body ${body}`,
     `cover ${coverId}`,
-    `media ${media.map(({ id }) => id).join(" ")}`,
+    `images ${media.map(({ id }) => id).join(" ")}`,
     ...media.map(({ id, alt }) => `media ${id} ${alt}`),
     ...destinations.map(
       ({ channelId, role, text, mediaId }) =>
@@ -145,7 +152,10 @@ class Run {
   changes = ["ada-1", "ada-2"];
   /**
    * Who brought each word into the post, the last time it came. With wrong
-   * dates, that can be somebody who copied it before it was written.
+   * dates, that can be somebody who only sent it along, and not whoever wrote
+   * it first. Then the writer's own approval counts for it. The document can't
+   * tell, so this is left to the check of the history before publishing: see
+   * "leaves it to the history check who wrote a text" below.
    */
   owners = new Map([
     ["ada-1", "ada"],
@@ -174,6 +184,8 @@ class Run {
     slippedIn: 0,
     /** Those of `slippedIn` that took the post's approval away. */
     undone: 0,
+    /** Images added under each other's ids, dated before they came. */
+    swapped: 0,
   };
   /** When the post became approved. */
   private approvedAt = 0;
@@ -343,15 +355,80 @@ class Run {
         ...acted,
       }),
     ]);
-    this.act(
-      time,
-      () => action,
-      (before) => {
-        if (!isChanged(postText(before), postText(this.document))) return;
-        this.changes.push(word);
-        this.requests.post.clear();
-      },
+    this.change(word, time, () => action);
+  }
+
+  /** Signs a change, and notes it under that word. */
+  private change(word: string, time: number, step: (at: string) => Step) {
+    return this.act(time, step, (before) => {
+      if (!isChanged(postText(before), postText(this.document))) return;
+      this.changes.push(word);
+      this.requests.post.clear();
+    });
+  }
+
+  /** Takes a place's own text away, also where it is the same as the body. */
+  resetText() {
+    const own = stateOf(this.document).destinations.filter(
+      ({ text }) => text !== null,
     );
+    if (own.length === 0) return;
+    const by = this.pick(this.people);
+    const { channelId } = this.pick(own);
+    this.change(`${by.id}-${++this.wordCount}`, this.claimed(), (at) =>
+      actions.editDestination({ channelId, text: null, by, at }),
+    );
+  }
+
+  /**
+   * Adds two images again, each under the other's id: dated before they came,
+   * or now, after both are removed. Whoever chose one by its id would then get
+   * the other. Where there aren't two yet, it adds them.
+   */
+  swapImages() {
+    const by = this.pick(this.people);
+    const word = () => `${by.id}-${++this.wordCount}`;
+    const added = this.log.filter(({ action }) => action.type === "ADD_MEDIA");
+    const cameAt = ({ id }: { id: string }) =>
+      added.find(({ action }) => (action.input as typeof photo).id === id);
+    // The first image was there before all dates.
+    const media = stateOf(this.document).media.filter(cameAt);
+    if (media.length < 2) {
+      for (const alt of [word(), word()]) {
+        this.change(alt, ++this.clock, (at) =>
+          actions.addMedia({ ...photo, id: alt, alt, by, at }),
+        );
+      }
+      return;
+    }
+    const one = this.pick(media);
+    const other = this.pick(media.filter(({ id }) => id !== one.id));
+    const swapped = [
+      { ...one, id: other.id },
+      { ...other, id: one.id },
+    ];
+    if (this.dishonest > 0 && this.chance(0.7)) {
+      const times = media.map((m) => cameAt(m)?.time ?? 0);
+      const time = Math.min(...times) - 0.5;
+      this.count("swapped");
+      for (const image of swapped) {
+        this.change(word(), time, (at) =>
+          actions.addMedia({ ...image, by, at }),
+        );
+      }
+      return;
+    }
+    for (const { id } of swapped) {
+      this.change(word(), ++this.clock, (at) =>
+        actions.removeMedia({ id, by, at }),
+      );
+    }
+    for (const image of swapped) {
+      const accepted = this.change(word(), ++this.clock, (at) =>
+        actions.addMedia({ ...image, by, at }),
+      );
+      expect(accepted, "an id that was used before").toBe(false);
+    }
   }
 
   /**
@@ -391,11 +468,15 @@ class Run {
   approve(by = this.pick(this.people)) {
     const { rules } = this;
     const seen = this.seen("post");
+    const whole = postText(this.document);
     const time = this.claimed();
     this.act(
       time,
       (at) => review(by, { rules, at }),
       () => {
+        // Not only what goes out: later actions name images by their ids, and
+        // a place without a text of its own follows the body.
+        expect(postText(this.document), "what was seen").toStrictEqual(whole);
         this.remember(by.id, "post", seen);
         if (this.status() === "APPROVED") {
           this.approvedAt = time;
@@ -650,6 +731,7 @@ class Run {
       () => this.edit(),
       () => this.restate(),
       () => this.restate(),
+      () => (this.chance(0.3) ? this.resetText() : this.swapImages()),
       () => this.approve(),
       () => this.requestChanges(),
       () => this.requestChanges(),
@@ -711,19 +793,20 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     expect(counts.released).toBeGreaterThan(50);
     expect(counts.slippedIn).toBeGreaterThan(500);
     expect(counts.undone).toBeGreaterThan(50);
+    expect(counts.swapped).toBeGreaterThan(50);
   });
 
   it.each([
-    ["", 0],
-    [", whatever dates they write", 0.15],
+    ["", 0, 60],
+    [", whatever dates they write", 0.15, 150],
   ])(
     "never locks out a team of two that needs one approval%s",
-    (_, dishonest) => {
+    (_, dishonest, posts) => {
       const small = rules({ reviewers: [ada.id, bo.id] });
       const act = { by: ada, at: timeAt(0) };
       let checked = 0;
       const reopened = { all: 0, asked: 0 };
-      for (let seed = 1; seed <= 60; seed++) {
+      for (let seed = 1; seed <= posts; seed++) {
         const run = new Run(randomFrom(seed), [ada, bo], dishonest);
         for (let step = 0; step < 40; step++) {
           if (run.chance(0.6)) run.proceed();
@@ -820,5 +903,174 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     expect(checked).toBeGreaterThan(300);
     expect(covered.post).toBeGreaterThan(0);
     expect(covered.x).toBeGreaterThan(0);
+  });
+});
+
+/** A time on the day, such as "09:02:30". */
+const at = (clock: string) => `2026-12-25T${clock}.000Z`;
+
+/** Signs each step for the post as it then is. */
+function signed(...steps: Step[]): Action[] {
+  let document = utils.createDocument();
+  return steps.map((step) => {
+    const action = actionOf(document, step);
+    document = applyTo(document, action);
+    return action;
+  });
+}
+
+const dateOf = ({ input }: Action) => (input as { at: string }).at;
+
+/** The post as the reactor makes it: from all actions, by the dates on them. */
+const madeFrom = (list: Action[]) =>
+  tryAll(
+    utils.createDocument(),
+    list.toSorted((one, other) => (dateOf(one) < dateOf(other) ? -1 : 1)),
+  );
+
+/** Bo approves the post as it now is, and publishing is tried at the slot. */
+const afterBo = (document: PostDocument) =>
+  stateOf(
+    tryAll(document, [review(bo, { at: at("09:08:00") }), schedule(), start()]),
+  );
+
+const errorsIn = (document: PostDocument) =>
+  document.operations.global.flatMap(({ error }) => error ?? []);
+
+describe("Post v1 actions with wrong dates", () => {
+  const begin = (xText: string) => [
+    actions.setUp({ ...setUpInput, at: at("09:00:00") }),
+    actions.setDestinations({
+      destinations: [blog, { ...teaser, text: xText }],
+      by: ada,
+      at: at("09:01:00"),
+    }),
+    edit({ body: "Text" }, ada, at("09:02:00")),
+  ];
+  const good = { ...photo, alt: "Good" };
+  const bad = { ...photo, ref: "attachment://v1:bad", alt: "Bad" } as const;
+  const add = (id: string, image: typeof good | typeof bad, clock: string) =>
+    actions.addMedia({ ...image, id, by: bo, at: at(clock) });
+  const submitted = actions.submit({ by: ada, at: at("09:05:00") });
+  const byCy = review(cy, { at: at("09:06:00") });
+  const coverM1 = actions.setCover({
+    mediaId: "m1",
+    by: ada,
+    at: at("09:07:00"),
+  });
+
+  it("can't swap an image that somebody chose by its id", () => {
+    const honest = signed(
+      ...begin("Read this: {link}"),
+      add("m1", good, "09:03:00"),
+      add("m2", bad, "09:04:00"),
+      submitted,
+      byCy,
+      coverM1,
+    );
+    expect(afterBo(madeFrom(honest)).status).toBe("PUBLISHING");
+
+    const swapped = madeFrom([
+      ...honest,
+      add("m2", good, "09:02:10"),
+      add("m1", bad, "09:02:20"),
+    ]);
+    // Ada's action now means the bad image.
+    expect(stateOf(swapped)).toMatchObject({ coverId: "m1", reviews: [] });
+    expect(stateOf(swapped).media[1]).toMatchObject({ id: "m1", alt: "Bad" });
+    expect(errorsIn(swapped)).toContain("The text changed since you read it.");
+    expect(afterBo(swapped).status).toBe("IN_REVIEW");
+  });
+
+  it("can't swap images with the right dates, while somebody reads", () => {
+    const before = signed(
+      ...begin("Read this: {link}"),
+      add("m1", good, "09:03:00"),
+      add("m2", bad, "09:04:00"),
+      submitted,
+    );
+    const cyRead = actionOf(madeFrom(before), byCy);
+    const remove = (id: string, clock: string) =>
+      actions.removeMedia({ id, by: bo, at: at(clock) });
+    const swapped = madeFrom([
+      ...before,
+      remove("m1", "09:05:10"),
+      remove("m2", "09:05:20"),
+      add("m1", bad, "09:05:30"),
+      add("m2", good, "09:05:40"),
+      cyRead,
+      coverM1,
+    ]);
+    expect(stateOf(swapped)).toMatchObject({ media: [], reviews: [] });
+    expect(errorsIn(swapped)).toStrictEqual([
+      "Media m1 was removed, and its id can't be used again.",
+      "Media m2 was removed, and its id can't be used again.",
+      "The text changed since you read it.",
+      "The post has no media with id m1.",
+    ]);
+    expect(afterBo(swapped).status).toBe("IN_REVIEW");
+  });
+
+  it("can't make a place follow the body that had the same text of its own", () => {
+    const honest = signed(
+      ...begin("Text"),
+      submitted,
+      byCy,
+      edit({ body: "Text for the blog" }, ada, at("09:07:00")),
+    );
+    expect(afterBo(madeFrom(honest)).status).toBe("PUBLISHING");
+
+    const reset = madeFrom([
+      ...honest,
+      actions.editDestination({
+        channelId: "x",
+        text: null,
+        by: bo,
+        at: at("09:04:30"),
+      }),
+    ]);
+    // X would get the blog's text, which Ada didn't mean.
+    expect(stateOf(reset).destinations[1]?.text).toBeNull();
+    expect(stateOf(reset).reviews).toStrictEqual([]);
+    expect(afterBo(reset).status).toBe("IN_REVIEW");
+  });
+
+  // Not wanted, but the document can't tell. `approval.ts` says so, too.
+  it("leaves it to the history check who wrote a text", () => {
+    const text = "Written by Bo: {link}";
+    const honest = signed(
+      ...begin("Read this: {link}"),
+      actions.editDestination({
+        channelId: "x",
+        text,
+        by: bo,
+        at: at("09:03:00"),
+      }),
+      actions.setDestinations({
+        destinations: [blog, { ...teaser, text, delayMinutes: 90 }],
+        by: ada,
+        at: at("09:04:00"),
+      }),
+      submitted,
+      review(bo, { at: at("09:06:00") }),
+    );
+    // Bo's own words need somebody else.
+    expect(stateOf(madeFrom(honest)).status).toBe("IN_REVIEW");
+
+    const removed = actions.removeDestination({
+      channelId: "x",
+      by: bo,
+      at: at("09:02:30"),
+    });
+    // Bo's edit is refused now, so Ada is the one who brought the text in.
+    const state = stateOf(madeFrom([...honest, removed]));
+    expect(state).toMatchObject({
+      status: "APPROVED",
+      contributors: [{ id: "ada" }],
+    });
+    expect(state.destinations[1]?.text).toBe(text);
+    expect(state.reviews.map(({ reviewer }) => reviewer.id)).toStrictEqual([
+      "bo",
+    ]);
   });
 });

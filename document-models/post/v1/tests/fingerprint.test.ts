@@ -58,21 +58,28 @@ const withMedia = (id: string, change: object) => {
 };
 
 describe("fingerprint", () => {
-  it("is the SHA-256 of what gets published", () => {
+  it("is the SHA-256 of the post's parts, and of what one place gets", () => {
+    const sha256 = (...parts: unknown[]) =>
+      createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+    const own = ["Hello", "hello", "Short", "Text", ["a", "b"]];
     const m1 = [photo.ref, "IMAGE", "A press", 1200, 800, null, true];
     const m2 = ["attachment://v1:def", ...m1.slice(1)];
-    const shared = ["Hello", "hello", "Short", "Text", ["a", "b"], m1];
-    const x = ["x", "TEASER", "Read this: {link}", m2];
-    const sha256 = (parts: unknown[]) =>
-      createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-    const places = [["blog", "MAIN", "Text", m1], x];
-    expect(HASH).toBe(sha256([...shared, [m1, m2], places]));
-    expect(X_HASH).toBe(sha256([...shared, x]));
+    const x = ["x", "TEASER", "Read this: {link}"];
+    const media = [
+      ["m1", ...m1],
+      ["m2", ...m2],
+    ];
+    const places = [
+      ["blog", "MAIN", null, null],
+      [...x, "m2"],
+    ];
+    expect(HASH).toBe(sha256(...own, "m1", media, places));
+    expect(X_HASH).toBe(sha256(...own, m1, [...x, m2]));
   });
 
   it("stays the same for ever, or signed approvals would stop counting", () => {
     expect(HASH).toBe(
-      "da08626033d3adee144401615ae4c3ffe1c03f766aff7345faf131c97d67efa3",
+      "f57e32c481649e73226849992dc11729a16e1fd76c81ca884f748969b3fe2bce",
     );
     expect(X_HASH).toBe(
       "f705777269514d78157d37571ec09e1fd79c19f6311a9920a4986516b850c677",
@@ -182,11 +189,31 @@ describe("fingerprint", () => {
     }
   });
 
-  it("stays the same when a place names the body or the cover as its own", () => {
+  // The next change of the body or the cover would tell them apart.
+  it("changes when a place names the body or the cover as its own", () => {
     const shared = applyTo(post, editX({ text: null, mediaId: null }));
-    const own = applyTo(shared, editX({ text: "Text", mediaId: "m1" }));
-    expect(hashOf(own)).toBe(hashOf(shared));
-    expect(xHashOf(own)).toBe(xHashOf(shared));
+    for (const own of [{ text: "Text" }, { mediaId: "m1" }]) {
+      const changed = applyTo(shared, editX(own));
+      expect(hashOf(changed)).not.toBe(hashOf(shared));
+      // X gets the same for now.
+      expect(xHashOf(changed)).toBe(xHashOf(shared));
+    }
+  });
+
+  // Signed actions name an image by its id.
+  it("changes when two images swap their ids, whoever uses them", () => {
+    const state = structuredClone(stateOf(post));
+    const [m1, m2] = state.media;
+    state.media = [
+      { ...m1, id: "m2" },
+      { ...m2, id: "m1" },
+    ];
+    expect(fingerprint(state)).not.toBe(HASH);
+    // Also if the places are changed along, so that the same goes out.
+    state.coverId = "m2";
+    state.destinations[1].mediaId = "m1";
+    expect(fingerprint(state)).not.toBe(HASH);
+    expect(destinationFingerprint(state, "x")).toBe(X_HASH);
   });
 
   it("tells texts apart that only look alike", () => {

@@ -8,6 +8,7 @@ import {
   Frozen,
   InvalidId,
   InvalidSlug,
+  MediaIdUsed,
   MediaNotFound,
   NotSetUp,
 } from "../errors.js";
@@ -134,12 +135,17 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [InvalidId, NotSetUp, Frozen, DuplicateMedia],
+      errors: [InvalidId, NotSetUp, Frozen, DuplicateMedia, MediaIdUsed],
       reduce(state, input, { errors }) {
         assertIds(input);
         assertNotFrozen(state);
         if (state.media.some((media) => media.id === input.id)) {
           throw new errors.DuplicateMedia(`Media ${input.id} exists.`);
+        }
+        if (state.removedMediaIds.includes(input.id)) {
+          throw new errors.MediaIdUsed(
+            `Media ${input.id} was removed, and its id can't be used again.`,
+          );
         }
         state.media.push({
           id: input.id,
@@ -184,6 +190,7 @@ export const postContent = postModel.module("content", {
         assertNotFrozen(state);
         findMedia(state, input.id);
         state.media = state.media.filter((media) => media.id !== input.id);
+        state.removedMediaIds.push(input.id);
         if (state.coverId === input.id) state.coverId = null;
         for (const destination of state.destinations) {
           if (destination.mediaId === input.id) destination.mediaId = null;
