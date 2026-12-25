@@ -35,6 +35,12 @@ describe("countX", () => {
     },
   );
 
+  it("counts {link} as the link that takes its place", () => {
+    expect(countX("{link}")).toBe(23);
+    expect(countX("a {link}.")).toBe(26);
+    expect(countX("see:{link}{link}")).toBe(4 + 46);
+  });
+
   it("weighs characters as X does", () => {
     expect(countX("a b")).toBe(3);
     expect(countX("日本語")).toBe(6);
@@ -88,11 +94,9 @@ describe("fit", () => {
   });
 
   it("never cuts inside a link", () => {
-    const text = "Read https://example.com/a-very-long-path and then more";
-    expect(graphemes(text, 20)).toBe("Read…");
-    expect(graphemes(text, 45)).toBe(
-      "Read https://example.com/a-very-long-path …",
-    );
+    const text =
+      "Read https://example.com/a-very-long-path then https://b.de today";
+    expect(graphemes(text, 45)).toBe("Read… https://b.de …");
   });
 
   it("keeps the ellipsis apart from a link that had punctuation", () => {
@@ -106,11 +110,61 @@ describe("fit", () => {
   });
 
   it("never cuts inside {link}", () => {
-    expect(graphemes("Read {link} and then more", 9)).toBe("Read…");
+    expect(graphemes("Read {link} and then more", 9)).toBe("… {link}");
   });
 
-  it("drops a link that leads a text too long for it", () => {
-    expect(graphemes("https://example.com/long and more", 10)).toBe("…");
+  it.each([
+    ["{link}", "words"],
+    ["{link}", "#news #today"],
+  ])("keeps %s and shortens the %s after it", (link, after) => {
+    const text = `Read this ${link} ${after} and then even more`;
+    expect(graphemes(text, 20)).toBe(`Read this ${link} …`);
+  });
+
+  it("shortens the text after {link} before the text before it", () => {
+    expect(graphemes("Read {link} one two three", 17)).toBe("Read {link} one…");
+    expect(graphemes("Read all of it {link} now", 17)).toBe("Read… {link} …");
+  });
+
+  it("keeps {link} at the start", () => {
+    expect(graphemes("{link} is where the story goes on", 16)).toBe(
+      "{link} is where…",
+    );
+  });
+
+  it("keeps {link} in the middle of a long text", () => {
+    expect(graphemes("One two three {link} four five six", 16)).toBe(
+      "One… {link} …",
+    );
+  });
+
+  it("cuts a long word after the link between graphemes", () => {
+    expect(graphemes("{link} Supercalifragilisticexpialidocious", 16)).toBe(
+      "{link} Supercal…",
+    );
+  });
+
+  it("keeps the last of two links", () => {
+    const text = "One https://a.de two https://b.de three four five";
+    expect(graphemes(text, 24)).toBe("One… https://b.de …");
+  });
+
+  it("keeps {link} rather than a real link", () => {
+    const text = "Read {link} and also https://a.de/long-address";
+    expect(graphemes(text, 20)).toBe("Read {link} and…");
+  });
+
+  it("keeps the last {link} of two", () => {
+    expect(graphemes("{link} one two three {link}", 14)).toBe("… {link}");
+  });
+
+  it.each([
+    "https://example.com and more",
+    "Some words here https://example.com",
+    "Some https://example.com words",
+  ])("refuses a limit smaller than the link in %j", (text) => {
+    expect(() => graphemes(text, 10)).toThrow(RangeError);
+    expect(() => graphemes(text, 10)).toThrow("limit of 10");
   });
 
   it.each(["{link}", "https://example.com/x", "http://localhost:3000/p/a"])(
@@ -127,7 +181,7 @@ describe("fit", () => {
     (after) => {
       const text = `A rather long sentence about things {link}${after}`;
       const result = graphemes(text, 17 + countGraphemes(after));
-      expect(result.endsWith(`{link}${after}`)).toBe(true);
+      expect(result.endsWith(`{link}${after}`.trimEnd())).toBe(true);
       expect(result.startsWith("A rather… ")).toBe(true);
     },
   );
@@ -138,17 +192,29 @@ describe("fit", () => {
     );
   });
 
-  it("keeps several final links together", () => {
-    expect(graphemes("One two three four {link} https://a.de", 30)).toBe(
-      "One two… {link} https://a.de",
-    );
+  it("gives the link alone when no text fits beside it", () => {
+    expect(graphemes("Some words here {link}", 7)).toBe("{link}");
   });
 
-  it("gives the final link alone when no text fits beside it", () => {
-    expect(graphemes("Some words here {link}", 7)).toBe("{link}");
-    expect(graphemes("Some words here https://example.com", 5)).toBe(
-      "https://example.com",
-    );
+  const URL_ = "https://example.com/a/rather/long/address";
+  it.each([
+    ["{link}", "{link} starts a text that goes on for a while #news #today"],
+    ["{link}", "Some words before {link} and then some words after it."],
+    ["{link}", "A text that ends with the place for its link: {link}"],
+    ["{link}", "👨‍👩‍👧 שלום עולם {link} 東京は日本の首都です 🇩🇪🇫🇷"],
+    ["{link}", `First ${URL_} then {link} then https://b.de too.`],
+    [URL_, `Read https://a.de first, then ${URL_} and nothing else.`],
+    [URL_, `Supercalifragilisticexpialidocious ${URL_} expialidocious`],
+  ])("always fits and keeps %s in %j", (link, text) => {
+    for (const count of [countX, countGraphemes]) {
+      const smallest = count(link);
+      expect(() => fit(text, smallest - 1, count)).toThrow(RangeError);
+      for (let max = smallest; max <= count(text) + 1; max++) {
+        const result = fit(text, max, count);
+        expect(count(result), `at ${max}`).toBeLessThanOrEqual(max);
+        expect(result, `at ${max}`).toContain(link);
+      }
+    }
   });
 
   it("counts with the function it is given", () => {
