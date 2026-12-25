@@ -125,6 +125,7 @@ function endRound(state: State, at: string) {
     state.updatedAt = at;
   }
   state.status = "DRAFT";
+  state.publishingStartedAt = null;
   state.schedule = null;
   state.deliveries = [];
 }
@@ -201,6 +202,7 @@ export const postPublishing = postModel.module("publishing", {
         }
 
         state.status = "PUBLISHING";
+        state.publishingStartedAt = input.at;
         state.publishRound += 1;
         state.deliveries = input.deliveries.map(
           ({ channelId, status, error }) => ({

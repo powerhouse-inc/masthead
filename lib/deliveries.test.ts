@@ -51,6 +51,7 @@ function post(
 ) {
   return {
     status: "PUBLISHING",
+    publishingStartedAt: START,
     offBlogAt: null,
     destinations,
     deliveries,
@@ -104,7 +105,16 @@ describe("releasable", () => {
     const state = post(
       [destination("blog", "MAIN")],
       [delivery("blog", "QUEUED")],
-      { status: "APPROVED" },
+      { status: "APPROVED", publishingStartedAt: null },
+    );
+    expect(release(state)).toEqual([]);
+  });
+
+  it("releases nothing more once the post is published", () => {
+    const state = post(
+      [destination("blog", "MAIN")],
+      [delivery("blog", "QUEUED")],
+      { status: "PUBLISHED" },
     );
     expect(release(state)).toEqual([]);
   });
@@ -141,6 +151,18 @@ describe("releasable", () => {
     );
     expect(release(state, 29)).toEqual([]);
     expect(release(state, 30)).toEqual(["x"]);
+  });
+
+  it("doesn't wait the delay again when a delivery is retried or approved anew", () => {
+    // Every record is later than the start.
+    const again = { at: after(45).toISOString() };
+    const state = post(
+      [destination("blog", "MAIN", 10), destination("x", "POST", 30)],
+      [delivery("blog", "QUEUED", again), delivery("x", "QUEUED", again)],
+    );
+    expect(release(state, 9)).toEqual([]);
+    expect(release(state, 29)).toEqual(["blog"]);
+    expect(release(state, 45)).toEqual(["blog", "x"]);
   });
 
   it.each([

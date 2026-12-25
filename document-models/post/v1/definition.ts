@@ -192,6 +192,8 @@ export const PostState = ph.object("PostState", {
     /** The slot that passed without the post going out. */
     missedAt: ph.DateTime(),
     missedReason: ph.ref(MissedReason),
+    /** When the current or last round of publishing started. */
+    publishingStartedAt: ph.DateTime(),
     /** How often publishing has started. */
     publishRound: ph.Int({ required: true }),
     deliveries: ph.list(ph.ref(Delivery, { required: true }), {
@@ -241,6 +243,7 @@ export const postModel = defineDocumentModel({
         schedule: null,
         missedAt: null,
         missedReason: null,
+        publishingStartedAt: null,
         publishRound: 0,
         deliveries: [],
         publishedAt: null,

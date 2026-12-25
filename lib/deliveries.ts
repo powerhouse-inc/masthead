@@ -76,11 +76,9 @@ export function releasable(
   moduleOf: ModuleOf,
   now: Date,
 ): string[] {
+  if (post.publishingStartedAt == null) return [];
+  const start = Date.parse(post.publishingStartedAt);
   const main = mainOf(post);
-  // The state has no field for the start of publishing. Every delivery is
-  // recorded then and only later again, so the earliest record is the start,
-  // or later than it: nothing goes out early.
-  const start = Math.min(...post.deliveries.map(({ at }) => Date.parse(at)));
 
   return pending(post).flatMap(({ destination, delivery }) => {
     const { channelId, role, delayMinutes } = destination;

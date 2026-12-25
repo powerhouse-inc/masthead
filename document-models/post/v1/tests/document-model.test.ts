@@ -29,6 +29,7 @@ describe("Post v1", () => {
       schedule: null,
       missedAt: null,
       missedReason: null,
+      publishingStartedAt: null,
       publishRound: 0,
       deliveries: [],
       publishedAt: null,

@@ -119,6 +119,7 @@ describe("Post v1 deliveries", () => {
       schedule: null,
       deliveries: [],
       publishedAt: null,
+      publishingStartedAt: null,
       publishRound: 1,
       contentRevision: 2,
     });
@@ -126,16 +127,33 @@ describe("Post v1 deliveries", () => {
     expect(approvalState(state, rules()).approved).toBe(true);
   });
 
-  it("counts a second round up", () => {
+  it("counts a second round up, which starts anew", () => {
     const again = publishing(
       record("blog", "SKIPPED"),
       record("x", "SKIPPED"),
       submit(),
       review(cy),
       schedule(),
-      start(),
+      start({ at: time("13:00") }),
     );
-    expect(stateOf(again).publishRound).toBe(2);
+    expect(stateOf(again)).toMatchObject({
+      publishRound: 2,
+      publishingStartedAt: time("13:00"),
+    });
+  });
+
+  it("keeps when publishing started, whatever happens to a delivery", () => {
+    const later = { at: time("12:40") };
+    const post = publishing(
+      record("x", "FAILED", later),
+      record("x", "QUEUED", later),
+      record("x", "SENT", later),
+      record("blog", "SENT", { url, ...later }),
+    );
+    expect(stateOf(post)).toMatchObject({
+      status: "PUBLISHED",
+      publishingStartedAt: SLOT,
+    });
   });
 
   it("keeps what was sent or skipped", () => {

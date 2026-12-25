@@ -50,8 +50,13 @@ const deliveryOf = (document: typeof ready, channelId: string) =>
 
 describe("Post v1 start publishing", () => {
   it("starts one delivery per destination and a new round", () => {
+    expect(stateOf(ready).publishingStartedAt).toBeNull();
     const state = stateOf(applyTo(ready, start()));
-    expect(state).toMatchObject({ status: "PUBLISHING", publishRound: 1 });
+    expect(state).toMatchObject({
+      status: "PUBLISHING",
+      publishRound: 1,
+      publishingStartedAt: SLOT,
+    });
     expect(state.deliveries).toStrictEqual(
       [
         { channelId: "blog", status: "QUEUED" },
