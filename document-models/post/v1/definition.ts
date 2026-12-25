@@ -186,6 +186,11 @@ export const PostState = ph.object("PostState", {
       required: true,
     }),
     reviews: ph.list(ph.ref(Review, { required: true }), { required: true }),
+    /**
+     * When a review made the post approved. Null once more if it leaves that
+     * status before publishing starts.
+     */
+    approvedAt: ph.DateTime(),
     /** Why an approved post went back to review. */
     returnReason: ph.String(),
     schedule: ph.ref(Schedule),
@@ -239,6 +244,7 @@ export const postModel = defineDocumentModel({
         contentRevision: 0,
         contributors: [],
         reviews: [],
+        approvedAt: null,
         returnReason: null,
         schedule: null,
         missedAt: null,

@@ -79,6 +79,7 @@ export function recordChange(state: State, by: { id: string }, at: string) {
   );
   state.contentRevision += 1;
   state.updatedAt = at;
+  state.approvedAt = null;
   if (state.status === "APPROVED") state.status = "IN_REVIEW";
   if (state.status === "IDEA" && hasText(state)) state.status = "DRAFT";
 }

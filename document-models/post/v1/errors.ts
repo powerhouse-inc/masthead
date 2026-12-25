@@ -94,7 +94,7 @@ export const NotDue = ph.error("NotDue", {
 });
 
 export const ApprovedTooLate = ph.error("ApprovedTooLate", {
-  description: "The last approval the post needed came after its slot.",
+  description: "The post was approved after its slot.",
 });
 
 export const DeliveriesMismatch = ph.error("DeliveriesMismatch", {

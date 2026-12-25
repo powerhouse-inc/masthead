@@ -154,16 +154,53 @@ describe("Post v1 start publishing", () => {
     }
   });
 
-  it("takes the approval that completed the count, not an extra one", () => {
+  it("refuses a post that became approved after its slot, whatever the count", () => {
+    const at = time("12:10");
+    const late = { at: time("12:05") };
+    for (const post of [
+      // Under one approval, Bo's would have been in time.
+      inReview(
+        schedule(),
+        review(bo, { rules: two, at: time("11:00") }),
+        review(cy, { rules: two, ...late }),
+      ),
+      // Cy's approval was in time, but Bo still wanted changes.
+      inReview(
+        schedule(),
+        review(cy, { rules: two, at: time("11:00") }),
+        requestChanges(bo, { at: time("11:30") }),
+        submit(),
+        review(bo, late),
+      ),
+      approved(
+        schedule(),
+        actions.returnToReview({ reason: "New rules", at: time("11:00") }),
+        review(bo, late),
+      ),
+    ]) {
+      expectRejected(post, start({ at }), ApprovedTooLate);
+      const moved = applyTo(post, schedule(time("12:05")), start({ at }));
+      expect(stateOf(moved).status).toBe("PUBLISHING");
+    }
+  });
+
+  it("refuses an approval after the slot that the count needed, too", () => {
+    // The clocks of two people may differ.
     const post = inReview(
       schedule(),
-      review(bo, { rules: two, at: time("11:00") }),
-      review(cy, { rules: two, at: time("12:05") }),
+      review(bo, { rules: two, at: time("12:05") }),
+      review(cy, { rules: two, at: time("11:59") }),
     );
-    const at = time("12:10");
-    expectRejected(post, start({ rules: two, at }), ApprovedTooLate);
-    // Under one approval, Bo's was in time.
-    expect(stateOf(applyTo(post, start({ at }))).status).toBe("PUBLISHING");
+    expect(stateOf(post).approvedAt).toBe(time("11:59"));
+    expectRejected(post, start({ at: time("12:10") }), ApprovedTooLate);
+  });
+
+  it("keeps when the post was approved, also once it is archived", () => {
+    const published = publishing(blogSent, record("x", "SENT"));
+    const archived = applyTo(published, actions.archive({ by: bo, at: SLOT }));
+    for (const document of [publishing(), published, archived]) {
+      expect(stateOf(document).approvedAt).toBe(AT);
+    }
   });
 
   it("needs exactly one delivery for each destination", () => {

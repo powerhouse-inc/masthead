@@ -73,6 +73,7 @@ export const postReview = postModel.module("review", {
       reduce(state) {
         assertStatus(state, "IN_REVIEW", "APPROVED");
         state.status = "DRAFT";
+        state.approvedAt = null;
       },
     }),
 
@@ -115,6 +116,7 @@ export const postReview = postModel.module("review", {
           state.status = "CHANGES_REQUESTED";
         } else if (approvalState(state, input.rules).approved) {
           state.status = "APPROVED";
+          state.approvedAt = input.at;
           state.returnReason = null;
         }
       },
@@ -133,6 +135,7 @@ export const postReview = postModel.module("review", {
       reduce(state, input) {
         assertStatus(state, "APPROVED");
         state.status = "IN_REVIEW";
+        state.approvedAt = null;
         state.returnReason = input.reason;
       },
     }),

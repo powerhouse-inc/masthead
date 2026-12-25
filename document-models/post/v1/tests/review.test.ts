@@ -128,7 +128,11 @@ describe("Post v1 review", () => {
         at: time("10:00"),
       }),
     );
-    expect(stateOf(both)).toMatchObject({ status: "APPROVED" });
+    expect(stateOf(one).approvedAt).toBeNull();
+    expect(stateOf(both)).toMatchObject({
+      status: "APPROVED",
+      approvedAt: time("10:00"),
+    });
     expect(stateOf(both).reviews).toStrictEqual([
       {
         id: "r1",
@@ -275,6 +279,25 @@ describe("Post v1 review", () => {
       expectRejected(document, review(di), WrongStatus);
       expectRejected(document, requestChanges(di), WrongStatus);
     }
+  });
+});
+
+describe("Post v1 approved at", () => {
+  it("is cleared when the post is no longer approved", () => {
+    expect(stateOf(approved()).approvedAt).toBe(AT);
+    for (const step of [
+      withdraw(),
+      returnToReview,
+      edit({ title: "New" }, bo),
+      actions.archive({ by: bo, at: AT }),
+    ]) {
+      expect(stateOf(approved(step)).approvedAt).toBeNull();
+    }
+  });
+
+  it("is set anew by the review that approves the post again", () => {
+    const again = approved(returnToReview, review(bo, { at: time("11:00") }));
+    expect(stateOf(again).approvedAt).toBe(time("11:00"));
   });
 });
 

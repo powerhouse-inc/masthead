@@ -71,6 +71,7 @@ export const postDiscussion = postModel.module("discussion", {
         );
         state.status = "ARCHIVED";
         state.schedule = null;
+        if (state.publishedAt === null) state.approvedAt = null;
       },
     }),
 

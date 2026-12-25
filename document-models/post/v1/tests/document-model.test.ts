@@ -25,6 +25,7 @@ describe("Post v1", () => {
       contentRevision: 0,
       contributors: [],
       reviews: [],
+      approvedAt: null,
       returnReason: null,
       schedule: null,
       missedAt: null,

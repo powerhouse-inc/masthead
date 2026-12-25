@@ -98,9 +98,13 @@ class Run {
   /** X has a change that isn't approved. */
   pending = false;
   started = 0;
+  /** Those of `started` that began after their slot. */
+  startedLater = 0;
   released = 0;
   /** How often nothing but a request held back the post, or X. */
   held = { post: 0, x: 0 };
+  /** When the post became approved. */
+  private approvedAt = 0;
   private clock = 0;
   private wordCount = 2;
 
@@ -185,8 +189,10 @@ class Run {
     if (!accepted) return;
     const text = postText(this.document);
     this.remember(by.id, "post", text);
-    if (this.status() === "APPROVED") this.assertApproved("post", text);
-    else if (approvalState(stateOf(this.document), rules).missing === 0) {
+    if (this.status() === "APPROVED") {
+      this.approvedAt = this.clock;
+      this.assertApproved("post", text);
+    } else if (approvalState(stateOf(this.document), rules).missing === 0) {
       this.held.post += 1;
     }
   }
@@ -203,13 +209,18 @@ class Run {
   startPublishing() {
     const at = this.now();
     const { rules } = this;
-    const schedule = actions.schedule({ slotAt: at, by: ada, at });
+    // Sometimes the slot was a moment ago.
+    const slot = Math.max(0, this.clock - this.pick([0, 0, 0, 1, 3]));
+    const slotAt = timeAt(slot);
+    const schedule = actions.schedule({ slotAt, by: ada, at });
     if (!this.accepts(schedule)) return;
     const deliveries = stateOf(this.document).destinations.map(
       ({ channelId }) => ({ channelId, status: "QUEUED" as const }),
     );
     if (!this.accepts(start({ deliveries, rules, at }))) return;
     this.started += 1;
+    if (slot < this.clock) this.startedLater += 1;
+    expect(this.approvedAt).toBeLessThanOrEqual(slot);
     this.assertApproved("post", postText(this.document));
   }
 
@@ -382,6 +393,7 @@ const tryAll = (document: PostDocument, list: Action[]) =>
 describe("Post v1 the promise", { timeout: 30_000 }, () => {
   it("publishes only words that the required others approved, in any order of actions", () => {
     let started = 0;
+    let startedLater = 0;
     let released = 0;
     const held = { post: 0, x: 0 };
     for (let seed = 1; seed <= 600; seed++) {
@@ -392,12 +404,14 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
         else run.disturb();
       }
       started += run.started;
+      startedLater += run.startedLater;
       released += run.released;
       held.post += run.held.post;
       held.x += run.held.x;
     }
     // The runs do get to the interesting part.
     expect(started).toBeGreaterThan(200);
+    expect(startedLater).toBeGreaterThan(20);
     expect(released).toBeGreaterThan(50);
     expect(held.post).toBeGreaterThan(50);
     expect(held.x).toBeGreaterThan(0);

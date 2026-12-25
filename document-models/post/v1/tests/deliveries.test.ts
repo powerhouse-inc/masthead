@@ -122,6 +122,7 @@ describe("Post v1 deliveries", () => {
       deliveries: [],
       publishedAt: null,
       publishingStartedAt: null,
+      approvedAt: null,
       publishRound: 1,
       contentRevision: 2,
     });

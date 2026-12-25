@@ -126,6 +126,7 @@ function endRound(state: State, at: string) {
     state.updatedAt = at;
   }
   state.status = "DRAFT";
+  state.approvedAt = null;
   state.publishingStartedAt = null;
   state.schedule = null;
   state.deliveries = [];
@@ -166,16 +167,25 @@ export const postPublishing = postModel.module("publishing", {
         }
         assertRequiredApprovals(input.rules.requiredApprovals);
         const completedAt = approvedAt(state, input.rules);
-        if (state.status !== "APPROVED" || completedAt === null) {
+        if (
+          state.status !== "APPROVED" ||
+          state.approvedAt == null ||
+          completedAt === null
+        ) {
           throw new errors.NotApproved("The post isn't approved as it is now.");
         }
         const { slotAt } = scheduleOf(state);
         if (isAfter(slotAt, input.at)) {
           throw new errors.NotDue(`The post goes out at ${slotAt}.`);
         }
-        if (isAfter(completedAt, slotAt)) {
+        // A post can become approved later than its count was completed, for
+        // example once somebody takes back a request for changes.
+        const late = [state.approvedAt, completedAt].find((time) =>
+          isAfter(time, slotAt),
+        );
+        if (late !== undefined) {
           throw new errors.ApprovedTooLate(
-            `The post was approved at ${completedAt}, after its slot at ${slotAt}.`,
+            `The post was approved at ${late}, after its slot at ${slotAt}.`,
           );
         }
         // Changes made after `submit` may have taken something away.
