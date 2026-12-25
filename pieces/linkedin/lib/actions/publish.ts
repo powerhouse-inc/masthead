@@ -32,10 +32,12 @@ function contentOf(
   const file = files.at(0);
   if (!link || media[0]?.kind === "VIDEO") return file && { media: file };
   const description = shortened(excerpt, DESCRIPTION_LENGTH);
+  const heading = shortened(title, TITLE_LENGTH);
   return {
     article: {
       source: link,
-      title: shortened(title, TITLE_LENGTH) || new URL(link).hostname,
+      // "…" alone is what is left of a title that is one long link.
+      title: heading && heading !== "…" ? heading : new URL(link).hostname,
       ...(description && { description }),
       ...(file && { thumbnail: file.id, thumbnailAltText: file.altText }),
     },

@@ -239,6 +239,14 @@ describe("the LinkedIn piece", () => {
     expect(article.description.length).toBeLessThan(4086);
   });
 
+  it("names a link by its host where the title is only a longer link", async () => {
+    const title = `https://example.com/${"x".repeat(400)}`;
+    const { post } = await send({ title });
+    expect(post?.content).toMatchObject({
+      article: { title: "example.com" },
+    });
+  });
+
   it("names a link without a title by its host", async () => {
     const { post } = await send({ title: "", excerpt: "" });
     expect(post.content).toEqual({
