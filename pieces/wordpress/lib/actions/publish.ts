@@ -1,6 +1,7 @@
 import { IMAGE } from "../../../../integrations/wordpress/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { afterPosting, Unclear } from "../../../shared/errors.js";
+import { afterPosting, isCertain, Unclear } from "../../../shared/errors.js";
+import { escapeHtml } from "../../../shared/html.js";
 import { checkAnswer, httpsUrl } from "../../../shared/http.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
@@ -8,20 +9,15 @@ import { connect, type Connection, WORDPRESS } from "../api.js";
 import { wordpressAuth } from "../auth.js";
 import { tagIds } from "../tags.js";
 
-const escapeHtml = (text: string) =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
-
 /**
  * The text as one HTML block, so WordPress adds no line breaks of its own, and
  * with `[` written so that no word in it runs a shortcode.
  */
-function contentOf({ html, canonicalUrl }: PublishInput, line: boolean) {
+function contentOf(input: PublishInput, line: boolean) {
+  const { role, html, canonicalUrl } = input;
   let content = html;
-  if (line && canonicalUrl) {
+  // A main post is the original itself.
+  if (line && role !== "MAIN" && canonicalUrl) {
     const address = escapeHtml(canonicalUrl);
     content += `\n<p>First published at <a href="${address}">${address}</a></p>`;
   }
@@ -45,6 +41,21 @@ async function upload(api: Connection, file: File, alt: string) {
   return id;
 }
 
+/**
+ * Takes the picture of a refused post off the site again. Whether that works
+ * changes nothing about the refusal.
+ */
+async function remove(api: Connection, media: number): Promise<void> {
+  try {
+    await api("DELETE", {
+      route: `wp/v2/media/${media}`,
+      query: { force: "true" },
+    });
+  } catch {
+    // It stays in the media library.
+  }
+}
+
 export const wordpressPublishAction = publishAction({
   auth: wordpressAuth,
   // Loading 60, uploading 90, posting 45 and each tag up to 20 seconds.
@@ -54,23 +65,32 @@ export const wordpressPublishAction = publishAction({
     const file = cover && (await fetchMedia(cover, IMAGE));
     const api = await connect(auth.props);
     const featured = file && (await upload(api, file, cover.alt));
-    const tags = await tagIds(api, input.tags);
+    const send = async () => {
+      const tags = await tagIds(api, input.tags);
 
-    // The one request that puts the post online. WordPress knows no
-    // idempotency key, and gives a repeated slug a number.
-    const answer = await api("POST", {
-      route: "wp/v2/posts",
-      json: {
-        title: input.title,
-        content: contentOf(input, auth.props.firstPublishedLine !== false),
-        ...(input.excerpt && { excerpt: input.excerpt }),
-        status: "publish",
-        ...(tags.length > 0 && { tags }),
-        ...(featured && { featured_media: featured }),
-      },
-      timeoutMs: 45_000,
+      // The one request that puts the post online. WordPress knows no
+      // idempotency key, and gives a repeated slug a number.
+      const answer = await api("POST", {
+        route: "wp/v2/posts",
+        json: {
+          // WordPress reads both as HTML.
+          title: escapeHtml(input.title),
+          content: contentOf(input, auth.props.firstPublishedLine !== false),
+          ...(input.excerpt && { excerpt: escapeHtml(input.excerpt) }),
+          status: "publish",
+          ...(tags.length > 0 && { tags }),
+          ...(featured && { featured_media: featured }),
+        },
+        timeoutMs: 45_000,
+      });
+      checkAnswer(answer, WORDPRESS);
+      return answer;
+    };
+    const answer = await send().catch(async (error: unknown) => {
+      // Only when it is certain that no post uses the picture.
+      if (featured && isCertain(error)) await remove(api, featured);
+      throw error;
     });
-    checkAnswer(answer, WORDPRESS);
 
     return afterPosting(() => {
       const post = answer.json as {

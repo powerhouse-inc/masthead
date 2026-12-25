@@ -14,5 +14,8 @@ describe("the WordPress module", () => {
 
   it("says how a copy names its original", () => {
     expect(wordpress.notes.join(" ")).toMatch(/First published at/);
+    expect(wordpress.notes.join(" ")).toMatch(
+      /your name.*default category.*as soon as it is uploaded/,
+    );
   });
 });

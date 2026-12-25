@@ -62,13 +62,18 @@ async function restOf(signIn: WordPressSignIn): Promise<URL> {
   const root = link === undefined ? null : URL.parse(link, site);
   if (!root) return new URL("?rest_route=/", site);
   if (root.host !== site.host) {
+    // The same site in the other place, with its folder.
+    const folder = root.pathname.replace(/\/(?:wp-json\/?)?$/, "");
     throw new PostRefused(
-      `This site has its REST address at ${root.origin}. Enter that address as the site's address.`,
+      `This site has its REST address elsewhere. Enter ${root.origin}${folder} as the site's address.`,
     );
   }
   // The password goes where the person typed, as safely as they typed it.
   root.protocol = site.protocol;
-  return root;
+  if (root.searchParams.has("rest_route")) return root;
+  // Some servers name `/wp-json/` and then don't serve it.
+  const probe = await request({ method: "GET", url: root, timeoutMs: 8000 });
+  return probe.status === 404 ? new URL("?rest_route=/", site) : root;
 }
 
 type Call = { route: string; query?: Record<string, string> } & Pick<
@@ -84,7 +89,7 @@ export async function connect(signIn: WordPressSignIn) {
   const password = signIn.applicationPassword.trim();
   const basic = Buffer.from(`${user}:${password}`).toString("base64");
   return (
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     { route, query = {}, json, form, timeoutMs = 10_000 }: Call,
   ) => {
     const url = new URL(rest);

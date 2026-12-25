@@ -48,6 +48,7 @@ function site(root = "/wp-json/") {
       const link = `<http://${request.headers.host}${root}>; rel="https://api.w.org/"`;
       return { headers: { link } };
     }
+    if (request.method === "GET" && request.path === root) return { json: {} };
     if (isPost(request)) {
       return {
         status: 201,
@@ -125,6 +126,7 @@ describe("the WordPress piece", () => {
     const { paths, post, requests } = await send();
     expect(paths).toEqual([
       "HEAD /",
+      "GET /wp-json/",
       "POST /wp-json/wp/v2/media",
       "GET /wp-json/wp/v2/tags?search=harbour&per_page=100",
       "GET /wp-json/wp/v2/tags?search=sunrise&per_page=100",
@@ -132,11 +134,11 @@ describe("the WordPress piece", () => {
       "POST /wp-json/wp/v2/posts",
     ]);
     const basic = `Basic ${Buffer.from(`anna:${PASSWORD}`).toString("base64")}`;
-    for (const { method, headers } of requests) {
+    for (const [at, { headers }] of requests.entries()) {
       // Nothing to hide for finding the REST address.
-      expect(headers.authorization).toBe(method === "HEAD" ? undefined : basic);
+      expect(headers.authorization).toBe(at < 2 ? undefined : basic);
     }
-    const upload = requests[1].body.toString();
+    const upload = requests[2].body.toString();
     expect(upload).toContain('name="file"; filename="image.png"');
     expect(upload).toContain(
       `name="alt_text"\r\n\r\n${WHOLE_INPUT.media[0].alt}`,
@@ -275,5 +277,87 @@ describe("the WordPress piece", () => {
       valid: false,
       error: expect.stringMatching(/Author/) as string,
     });
+  });
+
+  it("writes the title and the summary so that they stay text", async () => {
+    const title = "<script>alert(1)</script> & co";
+    const excerpt = 'A <b> "word"';
+    const { post } = await send({ input: { title, excerpt } });
+    expect(post?.title).toBe("&lt;script&gt;alert(1)&lt;/script&gt; &amp; co");
+    expect(post?.excerpt).toBe("A &lt;b&gt; &quot;word&quot;");
+  });
+
+  it.each([undefined, "https://blog.example.com/a-title/"])(
+    "names no original for a main post, given %s",
+    async (canonicalUrl) => {
+      const input = { role: "MAIN" as const, canonicalUrl };
+      const { post } = await send({ input });
+      expect(post?.content).not.toContain("First published");
+    },
+  );
+
+  it("tries the other REST address when /wp-json/ isn't there", async () => {
+    const answer = (request: Received) =>
+      request.path === "/wp-json/" ? { status: 404 } : undefined;
+    const { result, paths } = await send({ answer });
+    expect(result).toBeDefined();
+    expect(paths.at(-1)).toBe("POST /?rest_route=%2Fwp%2Fv2%2Fposts");
+  });
+
+  it("keeps the folder in the address it advises", async () => {
+    const link =
+      '<https://elsewhere.example/blog/wp-json/>; rel="https://api.w.org/"';
+    const answer = ({ method }: Received) =>
+      method === "HEAD" ? { headers: { link } } : undefined;
+    const { error } = await send({ answer });
+    expect(error?.message).toContain("Enter https://elsewhere.example/blog as");
+  });
+
+  const isDeletion = ({ method }: Received) => method === "DELETE";
+
+  it.each<[string, (request: Received) => boolean]>([
+    ["the post", isPost],
+    [
+      "a tag",
+      (request) =>
+        request.method === "POST" && routeOf(request) === "/wp/v2/tags",
+    ],
+  ])("deletes the picture when %s is refused", async (_, isRefused) => {
+    const answer = (request: Received) => {
+      if (isDeletion(request)) return { json: { deleted: true } };
+      return isRefused(request)
+        ? { status: 403, json: refusal("Not allowed") }
+        : undefined;
+    };
+    const { error, paths } = await send({ answer });
+    expect(error?.name).toBe("PostRefused");
+    expect(paths.at(-1)).toBe("DELETE /wp-json/wp/v2/media/22?force=true");
+  });
+
+  it.each<[string, Reply]>([
+    ["500", { status: 500 }],
+    ["a dropped connection", "drop"],
+    ["an unreadable answer", { status: 201, json: {} }],
+  ])("keeps the picture after %s", async (_, reply) => {
+    const { paths } = await send({
+      answer: (request) => (isPost(request) ? reply : undefined),
+    });
+    expect(paths.filter((path) => path.startsWith("DELETE"))).toEqual([]);
+  });
+
+  it.each<[string, Reply]>([
+    ["is refused", { status: 403, json: refusal("Keep it") }],
+    ["gets no answer", "drop"],
+  ])("still says refused when the deletion %s", async (_, deletion) => {
+    const { error } = await send({
+      answer: (request) => {
+        if (isDeletion(request)) return deletion;
+        return isPost(request)
+          ? { status: 400, json: refusal("Bad title") }
+          : undefined;
+      },
+    });
+    expect(error?.name).toBe("PostRefused");
+    expect(error?.message).toMatch(/It said: Bad title\.$/);
   });
 });
