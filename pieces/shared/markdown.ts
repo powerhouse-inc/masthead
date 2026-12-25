@@ -5,6 +5,7 @@
  * and addresses are; those are left as they are.
  */
 import markdownit, { type Token } from "markdown-it";
+import { cleanText } from "../../lib/blog/escape.js";
 import { PostRefused } from "./errors.js";
 
 interface Options {
@@ -336,7 +337,8 @@ function fenced(lines: string[], { type, markup, content }: Token): string[] {
  * can't be done.
  */
 export function asText(markdown: string, { liquid = false }: Options = {}) {
-  const source = markdown.replace(/\r\n?/g, "\n");
+  // Cleaned as `renderMarkdown` does, so that both read the same lines.
+  const source = cleanText(markdown).replace(/\r\n?/g, "\n");
   const lines = source.split("\n");
   const starts = lines.reduce<number[]>(
     (all, line) => [...all, all.at(-1)! + line.length + 1],
@@ -375,16 +377,25 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
     let from = 0;
     while (view.at(from) < cursor) from++;
     for (const line of token.content.split("\n")) {
-      const found = view.text.indexOf(line, from);
+      // Of a tab, the parser can leave spaces at the start of a line, which
+      // the source doesn't have. A later line may have them.
+      const rest = line.trimStart();
+      let found = view.text.indexOf(rest, from);
+      const exact = view.text.indexOf(line, from);
+      let added = line.length - rest.length;
+      if (exact >= 0 && !view.text.slice(found, exact).includes("\n")) {
+        found = exact;
+        added = 0;
+      }
       if (found < 0) {
         throw new PostRefused(
           "Part of this text can't be sent to this platform as it is. Nothing was posted. Simplify the formatting and try again.",
         );
       }
       for (let at = 0; at <= line.length; at++) {
-        positions.push(view.at(found + at));
+        positions.push(view.at(found + Math.max(0, at - added)));
       }
-      from = found + line.length;
+      from = found + line.length - added;
       cursor = from < view.text.length ? view.at(from) : source.length;
     }
 
