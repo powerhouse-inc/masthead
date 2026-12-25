@@ -1,0 +1,86 @@
+/** Comments on the post, and putting it away. */
+import { ph } from "document-model";
+import { postModel } from "../definition.js";
+import {
+  CommentNotFound,
+  CommentRequired,
+  DuplicateComment,
+  NotSetUp,
+  WrongStatus,
+} from "../errors.js";
+import { assertSetUp, assertStatus, isBlank } from "./checks.js";
+import { byAndAt } from "./inputs.js";
+
+export const postDiscussion = postModel.module("discussion", {
+  operations: ({ global }) => ({
+    addComment: global({
+      input: ph.input({
+        fields: {
+          id: ph.OID({ required: true }),
+          text: ph.String({ required: true }),
+          ...byAndAt,
+        },
+      }),
+      errors: [NotSetUp, DuplicateComment, CommentRequired],
+      reduce(state, input, { errors }) {
+        assertSetUp(state);
+        if (state.comments.some((comment) => comment.id === input.id)) {
+          throw new errors.DuplicateComment(`Comment ${input.id} exists.`);
+        }
+        if (isBlank(input.text)) {
+          throw new errors.CommentRequired("A comment can't be blank.");
+        }
+        state.comments.push({
+          id: input.id,
+          author: { id: input.by.id, name: input.by.name },
+          text: input.text,
+          at: input.at,
+        });
+      },
+    }),
+
+    removeComment: global({
+      input: ph.input({
+        fields: { id: ph.OID({ required: true }), ...byAndAt },
+      }),
+      errors: [NotSetUp, CommentNotFound],
+      reduce(state, input, { errors }) {
+        assertSetUp(state);
+        const index = state.comments.findIndex(
+          (comment) => comment.id === input.id,
+        );
+        if (index === -1) {
+          throw new errors.CommentNotFound(`No comment has id ${input.id}.`);
+        }
+        state.comments.splice(index, 1);
+      },
+    }),
+
+    archive: global({
+      input: ph.input({ fields: byAndAt }),
+      errors: [NotSetUp, WrongStatus],
+      reduce(state) {
+        assertStatus(
+          state,
+          "IDEA",
+          "DRAFT",
+          "IN_REVIEW",
+          "CHANGES_REQUESTED",
+          "APPROVED",
+          "PUBLISHED",
+        );
+        state.status = "ARCHIVED";
+        state.schedule = null;
+      },
+    }),
+
+    restore: global({
+      input: ph.input({ fields: byAndAt }),
+      errors: [NotSetUp, WrongStatus],
+      reduce(state) {
+        assertStatus(state, "ARCHIVED");
+        state.status = state.publishedAt === null ? "DRAFT" : "PUBLISHED";
+      },
+    }),
+  }),
+});
