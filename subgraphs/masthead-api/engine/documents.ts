@@ -1,0 +1,162 @@
+/**
+ * The two documents of a channel, in the locked drive: finding, making,
+ * changing and deleting them. Their ids are nobody's business. They aren't in
+ * the publication, no answer has them, and a guess finds nothing.
+ */
+import type { Action, PHDocument } from "document-model";
+import { datedAfter } from "../writes.js";
+import {
+  createDocument,
+  forget,
+  idOf,
+  isOurs,
+  remember,
+  remembered,
+  unmark,
+} from "../permissions/create.js";
+import { findAll } from "../permissions/find.js";
+import { hangsOnlyUnder } from "../permissions/parents.js";
+import { groupPolicy, type Policy } from "../permissions/policy.js";
+import { switchboard } from "../permissions/switchboard.js";
+import { knownDrive, lockedDrive } from "./drive.js";
+import { OPERATIONS, type Connection, type Workflow } from "./workflows.js";
+
+interface Kinds {
+  connection: Connection;
+  workflow: Workflow;
+}
+export type Kind = keyof Kinds;
+
+const TYPES = {
+  connection: "powerhouse/connection",
+  workflow: "powerhouse/workflow",
+} as const satisfies Record<Kind, string>;
+
+/** Only the Switchboard, as for a group, with the operations of this kind. */
+function policyOf(kind: Kind): Policy {
+  const { version, grants } = groupPolicy(switchboard().host.key);
+  const operation = [...OPERATIONS[kind]];
+  return {
+    version,
+    grants: grants.map((grant) =>
+      grant.id === "server"
+        ? {
+            ...grant,
+            capability: { can: "execute", scope: "global", operation },
+          }
+        : grant,
+    ),
+  };
+}
+
+const noteFor = (kind: Kind, channelId: string) => `${kind}:${channelId}`;
+
+/** Whether the document is as we made it, and hangs in the locked drive only. */
+async function isSound(
+  document: PHDocument,
+  kind: Kind,
+  driveId: string,
+): Promise<boolean> {
+  return (
+    document.header.documentType === TYPES[kind] &&
+    (await isOurs(document, policyOf(kind), driveId)) &&
+    (await hangsOnlyUnder(document.header.id, driveId))
+  );
+}
+
+/** Reads a document that may be gone. */
+async function read(id: string): Promise<PHDocument | undefined> {
+  return (await switchboard().client.read.getMany([id])).at(0);
+}
+
+/** The channel's document, if it has one that nobody else can use. */
+export async function findDocument<TKind extends Kind>(
+  kind: TKind,
+  channelId: string,
+): Promise<Kinds[TKind] | undefined> {
+  const id = await remembered(noteFor(kind, channelId));
+  const document = id && (await read(id));
+  const driveId = await knownDrive();
+  if (!document || !driveId || !(await isSound(document, kind, driveId))) {
+    return undefined;
+  }
+  return document as Kinds[TKind];
+}
+
+/**
+ * The id of the channel's document, which is made if there is none. What a crash
+ * has left of an earlier one can't be finished, and is deleted.
+ */
+export async function needDocument(
+  kind: Kind,
+  channelId: string,
+  beforeDeleting?: (id: string) => Promise<void>,
+): Promise<string> {
+  const driveId = await lockedDrive();
+  const found = await findDocument(kind, channelId);
+  if (found) return found.header.id;
+  await deleteDocument(kind, channelId, beforeDeleting);
+
+  const type = TYPES[kind];
+  const origin = {
+    nonce: crypto.randomUUID(),
+    createdAtUtcIso: new Date().toISOString(),
+  };
+  const id = await idOf(type, origin);
+  // Before it exists, so that it is found again, whatever happens.
+  await remember(id, noteFor(kind, channelId));
+  const { state } = await switchboard().client.read.newDocument(type);
+  const { global } = state as unknown as { global: object };
+  await createDocument({
+    origin,
+    type,
+    policy: policyOf(kind),
+    global: { ...global, driveId, channelId },
+    driveId,
+    listed: false,
+  });
+  return id;
+}
+
+/** Applies actions to one of the documents, all or none. */
+export async function apply(id: string, actions: Action[]): Promise<void> {
+  const { client } = switchboard();
+  const document = await client.read.get(id);
+  const dated = datedAfter(document, actions);
+  const handle = await client.write.execute(id, "main", dated);
+  const { job } = await handle.readable;
+  if (job.result?.allApplied) return;
+  throw new Error(`A change of a ${document.header.documentType} was refused`);
+}
+
+/** Deletes the channel's document. Does nothing if there is none. */
+export async function deleteDocument(
+  kind: Kind,
+  channelId: string,
+  before: (id: string) => Promise<void> = () => Promise.resolve(),
+): Promise<void> {
+  const note = noteFor(kind, channelId);
+  const id = await remembered(note);
+  if (!id) return;
+  if (await read(id)) {
+    await before(id);
+    await unmark(id);
+    const deleted = await switchboard().client.write.deleteDocument(id);
+    await deleted.readable;
+  }
+  // Last, or a crash before it would leave the document behind for good.
+  await forget(id, note);
+}
+
+/** The workflows of all channels. */
+export async function allWorkflows(): Promise<Workflow[]> {
+  const driveId = await knownDrive();
+  if (!driveId) return [];
+  const found: Workflow[] = [];
+  for (const document of await findAll(TYPES.workflow)) {
+    if (await isSound(document, "workflow", driveId)) {
+      found.push(document as Workflow);
+    }
+  }
+  return found;
+}

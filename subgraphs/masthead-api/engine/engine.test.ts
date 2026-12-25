@@ -1,0 +1,923 @@
+import type { IAuthorizationService } from "@powerhousedao/reactor-api";
+import type { PHDocument } from "document-model";
+import manifest from "../../../package.json" with { type: "json" };
+import type { PublishInput } from "../../../integrations/types.js";
+import {
+  PostRefused,
+  RateLimited,
+  Unclear,
+} from "../../../pieces/shared/errors.js";
+import { switchboard } from "../permissions/switchboard.js";
+import { createNewsroom, PEOPLE } from "../testing.js";
+import { createEngine, type Engine } from "./engine.js";
+import { AskLater, SYSTEM } from "./runtime.js";
+import { EngineDouble } from "./testing.js";
+import { act, RUN_LIMIT_SECONDS, type Workflow } from "./workflows.js";
+
+const SECRETS = {
+  address: "https://hooks.example/T0K3N-of-the-address",
+  secret: "correct horse battery staple",
+};
+const FIELDS = Object.entries(SECRETS).map(([name, value]) => ({
+  name,
+  value,
+}));
+
+const POST: Omit<PublishInput, "deliveryId"> = {
+  role: "POST",
+  title: "Hello",
+  text: "Hello {{trigger.payload.title}} 👋",
+  html: "<p>Hello</p>",
+  markdown: "Hello",
+  excerpt: "",
+  tags: ["one", "two"],
+  media: [],
+};
+
+const later = new Date(Date.now() + 60_000);
+let ids = 0;
+/** Another delivery, or another channel. */
+const newId = (what: string) => `${what}-${String(++ids).padStart(8, "0")}`;
+
+/** Everything that was printed, to look for secrets in it. */
+const printed: string[] = [];
+
+type Api = Awaited<ReturnType<typeof createNewsroom>>["api"];
+let api: Api;
+let double: EngineDouble;
+let engine: Engine;
+
+beforeEach(async () => {
+  printed.length = 0;
+  for (const level of ["log", "info", "warn", "error"] as const) {
+    vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
+      printed.push(args.map(String).join(" "));
+    });
+  }
+  double = new EngineDouble();
+  ({ api } = await createNewsroom({ graphqlManager: double.graphqlManager }));
+  engine = createEngine({ graphqlManager: double.graphqlManager });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  forgetProcess();
+});
+
+/** Forgets what only the process knows, as its end does. */
+function forgetProcess() {
+  for (const name of ["masthead.sending", "masthead.locks"]) {
+    const kept = (globalThis as Record<symbol, unknown>)[Symbol.for(name)];
+    (kept as Map<string, unknown> | undefined)?.clear();
+  }
+}
+
+/** The Switchboard is killed, and starts again. */
+function crash() {
+  forgetProcess();
+  double.restart();
+}
+
+async function connected() {
+  const channelId = newId("channel");
+  const channel = { id: channelId, moduleId: "webhook" };
+  const ids = await engine.connect(channel, FIELDS);
+  return { channel, channelId, ...ids };
+}
+
+const documents = (type: string) => api.documents(type);
+const connections = () => documents("powerhouse/connection");
+const workflows = () => documents("powerhouse/workflow") as Workflow[];
+const workflow = (id: string) =>
+  workflows().find(({ header }) => header.id === id) as Workflow;
+
+const mayRead = (id: string, person?: string) =>
+  switchboard().authorization.canRead(
+    id as Parameters<IAuthorizationService["canRead"]>[0],
+    person,
+  );
+
+/** A piece that waits until the test lets it go on. */
+function hold() {
+  const waiting: (() => void)[] = [];
+  double.piece = () =>
+    new Promise((go) => {
+      waiting.push(() => go({ id: "1", url: "https://example.social/1" }));
+    });
+  return {
+    /** Resolves once so many posts are at the piece. */
+    until: (count: number) =>
+      vi.waitFor(() => expect(waiting.length).toBeGreaterThanOrEqual(count)),
+    letGo: () => waiting.splice(0).forEach((go) => go()),
+  };
+}
+
+const throws = (error: Error) => () => Promise.reject(error);
+
+describe("connecting a channel", () => {
+  it("makes a workflow that sends once, in the version that is installed", async () => {
+    const { connectionId, workflowId } = await connected();
+    const { status, published } = workflow(workflowId).state.global;
+    expect(status).toBe("ENABLED");
+    expect(published).toMatchObject({
+      trigger: { triggerName: "manual" },
+      policy: {
+        concurrency: "PARALLEL",
+        onFailure: "IGNORE",
+        runTimeoutSeconds: RUN_LIMIT_SECONDS,
+      },
+      variables: [],
+    });
+    expect(published?.steps).toHaveLength(1);
+    const step = published?.steps[0];
+    expect(step).toMatchObject({
+      pieceName: "@froid1911/piece-masthead-webhook",
+      pieceVersion: manifest.version,
+      actionName: "publish",
+      connectionId,
+      retry: { maxAttempts: 1 },
+      timeoutSeconds: null,
+    });
+    // Nothing of a post is ever evaluated, because only references are here.
+    for (const [name, value] of Object.entries(step?.config as object)) {
+      expect(value).toBe(`{{trigger.payload.${name}?}}`);
+    }
+  });
+
+  it("keeps the secrets with the engine, and out of the documents", async () => {
+    const { connectionId } = await connected();
+    const values = [...double.secrets.values()];
+    expect(values).toEqual(
+      Object.values(SECRETS).map((value) => ({ ownerId: connectionId, value })),
+    );
+    expectNoSecrets(api.snapshot());
+  });
+
+  it("lets nobody but Masthead start, read or change it", async () => {
+    const { connectionId, workflowId, channelId } = await connected();
+    await engine.send(channelId, newId("delivery"), POST);
+    const everyone = [...Object.values(PEOPLE), undefined];
+    for (const person of everyone) {
+      expect(await mayRead(workflowId, person)).toBe(false);
+      expect(await mayRead(connectionId, person)).toBe(false);
+      const payload = { deliveryId: "theirs" };
+      const calls = [
+        double.call("fire", { workflowId, payload }, person),
+        double.call("checkConnection", { connectionId }, person),
+        double.call("startOAuth", { connectionId }, person),
+        double.call(
+          "createSecret",
+          { value: "x", documentId: connectionId },
+          person,
+        ),
+      ];
+      for (const call of calls) await expect(call).rejects.toThrow(/Forbidden/);
+    }
+    expect(double.sent).toHaveLength(1);
+    expect(await mayRead(workflowId, SYSTEM)).toBe(true);
+  });
+
+  it("shuts the drive before anything is in it", async () => {
+    const wasShut: boolean[] = [];
+    api.beforeEveryWrite((id) => {
+      if (!connections().some(({ header }) => header.id === id)) return;
+      const driveId = parentOf(id);
+      wasShut.push(
+        driveId === undefined || api.permissions.protected.has(driveId),
+      );
+      wasShut.push(api.permissions.protected.has(id));
+    });
+    const { connectionId } = await connected();
+    expect(wasShut.length).toBeGreaterThan(0);
+    expect(wasShut).not.toContain(false);
+    const driveId = parentOf(connectionId) as string;
+    const rights = [...(api.permissions.grants.get(driveId) ?? [])].filter(
+      ([address]) => /^0x/.test(address),
+    );
+    expect(rights).toEqual([[SYSTEM, "WRITE"]]);
+  });
+
+  it("again replaces everything, in the same documents", async () => {
+    const first = await connected();
+    await engine.check(first.channelId);
+    expect(await engine.accountOf(first.channelId)).toBe("@ada");
+    const fields = [
+      { name: "address", value: " https://other.example/hook \n" },
+      { name: "secret", value: "another one" },
+    ];
+    const again = await engine.connect(first.channel, fields);
+    expect(again).toEqual({
+      connectionId: first.connectionId,
+      workflowId: first.workflowId,
+    });
+    expect([...double.secrets.values()].map(({ value }) => value)).toEqual([
+      "https://other.example/hook",
+      "another one",
+    ]);
+    // It may be somebody else's account now.
+    expect(await engine.accountOf(first.channelId)).toBeUndefined();
+    await engine.send(first.channelId, newId("delivery"), POST);
+    expect(double.sent[0].auth).toEqual({
+      address: "https://other.example/hook",
+      secret: "another one",
+    });
+  });
+
+  it.each([
+    [[FIELDS[0]], "FIELD_MISSING", /Signing secret/],
+    [[], "FIELD_MISSING", /Address, Signing secret/],
+    [[FIELDS[0], { name: "secret", value: "  " }], "FIELD_MISSING", /Signing/],
+    [[...FIELDS, { name: "hunter2", value: "x" }], "UNKNOWN_FIELD", /Reload/],
+    [[...FIELDS, FIELDS[0]], "UNKNOWN_FIELD", /Reload/],
+  ])("refuses a form such as %o", async (fields, code, message) => {
+    const channel = { id: newId("channel"), moduleId: "webhook" };
+    const failure = await engine
+      .connect(channel, fields)
+      .catch((e: Error) => e);
+    expect(failure).toMatchObject({ extensions: { code } });
+    expect((failure as Error).message).toMatch(message);
+    expect((failure as Error).message).not.toMatch(/hunter2|T0K3N/);
+    expect(connections()).toEqual([]);
+  });
+
+  it("isn't for channels that need no connection", async () => {
+    for (const moduleId of ["blog", "substack", "nope"]) {
+      await expect(
+        engine.connect({ id: newId("channel"), moduleId }, FIELDS),
+      ).rejects.toMatchObject({ extensions: { code: "NO_CONNECTION_NEEDED" } });
+    }
+  });
+
+  it("is refused with the reason where no workflows run", async () => {
+    double.isOn = false;
+    expect(await engine.available()).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/PH_WORKFLOWS_ENABLED=true/) as string,
+    });
+    const channel = { id: newId("channel"), moduleId: "webhook" };
+    await expect(engine.connect(channel, FIELDS)).rejects.toMatchObject({
+      extensions: { code: "WORKFLOWS_OFF" },
+      message: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
+    });
+    double.isOn = true;
+    double.isJournalOpen = false;
+    expect(await engine.available()).toMatchObject({ ok: false });
+    double.isJournalOpen = true;
+    expect(await engine.available()).toEqual({ ok: true });
+  });
+
+  it("can be repeated, wherever it broke off", async () => {
+    const channel = { id: newId("channel"), moduleId: "webhook" };
+    for (let step = 1, isOver = false; !isOver; step++) {
+      for (const isDone of [false, true]) {
+        const start = api.stopAt(step, isDone);
+        // It is over once nothing stops it any more.
+        isOver = await engine.connect(channel, FIELDS).then(
+          () => true,
+          () => false,
+        );
+        start();
+        crash();
+        await engine.connect(channel, FIELDS);
+        expect(connections()).toHaveLength(1);
+        expect(workflows()).toHaveLength(1);
+        expect(double.secrets.size).toBe(2);
+        const { kind } = await engine.send(channel.id, newId("delivery"), POST);
+        expect(kind).toBe("sent");
+        await engine.disconnect(channel.id);
+      }
+      expect(step).toBeLessThan(60);
+    }
+  });
+
+  it("never sends with half of a new connection", async () => {
+    const { channel, channelId } = await connected();
+    double.before = (mutation) => {
+      if (mutation === "createSecret") throw new Error("the process is gone");
+    };
+    await expect(engine.connect(channel, FIELDS)).rejects.toThrow();
+    crash();
+    double.before = () => undefined;
+    const result = await engine.send(channelId, newId("delivery"), POST);
+    expect(result).toMatchObject({ kind: "not-sent" });
+    expect(await engine.check(channelId)).toEqual({
+      ok: false,
+      detail: expect.stringMatching(/isn't complete/) as string,
+    });
+    expect(double.sent).toEqual([]);
+  });
+});
+
+describe("checking a connection", () => {
+  it("tells whose account it is, without what changes", async () => {
+    const { channelId } = await connected();
+    expect(await engine.accountOf(channelId)).toBeUndefined();
+    const label = "Tide letter (list1) · 1,284 readers";
+    double.account = () => Promise.resolve({ ok: true, label });
+    expect(await engine.check(channelId)).toEqual({
+      ok: true,
+      accountLabel: label,
+    });
+    expect(await engine.accountOf(channelId)).toBe("Tide letter (list1)");
+  });
+
+  it("gives no old name if it fails", async () => {
+    const { channelId } = await connected();
+    await engine.check(channelId);
+    const detail = "The receiver refused this (status 404).";
+    double.account = () => Promise.resolve({ ok: false, detail });
+    expect(await engine.check(channelId)).toEqual({ ok: false, detail });
+    expect(await engine.accountOf(channelId)).toBeUndefined();
+  });
+
+  it.each([
+    ["This OAuth2 connection is not signed in; connect it first", /^Nobody/],
+    ["Refreshing the OAuth2 token failed; reconnect: x", /has ended/],
+  ])("says what to do about %s", async (detail, words) => {
+    const { channelId } = await connected();
+    double.account = () => Promise.resolve({ ok: false, detail });
+    const check = await engine.check(channelId);
+    expect(check.detail).toMatch(words);
+    expect(check.detail).toMatch(/in the settings\.$/);
+  });
+
+  it("needs one", async () => {
+    await expect(engine.check(newId("channel"))).rejects.toMatchObject({
+      extensions: { code: "NOT_CONNECTED" },
+    });
+  });
+});
+
+describe("signing in on the channel's own page", () => {
+  const app = [
+    { name: "client_id", value: "my-app" },
+    { name: "client_secret", value: SECRETS.secret },
+  ];
+  const signingIn = async () => {
+    const channelId = newId("channel");
+    await engine.connect({ id: channelId, moduleId: "x" }, app);
+    return channelId;
+  };
+
+  it("gives its address", async () => {
+    const channelId = await signingIn();
+    const { url } = await engine.startSignIn(channelId);
+    expect(url).toMatch(/^https:\/\/sign-in\.example\//);
+    const { config, authType } = (
+      connections()[0] as PHDocument & {
+        state: { global: { config: unknown; authType: string } };
+      }
+    ).state.global;
+    expect(authType).toBe("OAUTH2");
+    // With what the form fills in by itself.
+    expect(config).toEqual({ client_id: "my-app", longPosts: "no" });
+  });
+
+  it("isn't there for other channels, nor before they are connected", async () => {
+    const { channelId } = await connected();
+    await expect(engine.startSignIn(channelId)).rejects.toMatchObject({
+      extensions: { code: "NO_SIGN_IN_PAGE" },
+    });
+    await expect(engine.startSignIn(newId("channel"))).rejects.toMatchObject({
+      extensions: { code: "NOT_CONNECTED" },
+    });
+  });
+
+  it("needs a Switchboard that knows its own address", async () => {
+    const channelId = await signingIn();
+    double.callback = "/packages/workflow/oauth/callback";
+    await expect(engine.startSignIn(channelId)).rejects.toMatchObject({
+      extensions: { code: "NO_PUBLIC_ADDRESS" },
+      message: expect.stringMatching(/PUBLIC_URL/) as string,
+    });
+  });
+});
+
+describe("sending", () => {
+  it("hands the post over as it is, once", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    expect(await engine.send(channelId, deliveryId, POST)).toEqual({
+      kind: "sent",
+      url: "https://example.social/1",
+    });
+    expect(double.sent).toEqual([
+      {
+        input: {
+          ...POST,
+          deliveryId,
+          link: null,
+          canonicalUrl: null,
+          repeat: null,
+        },
+        auth: SECRETS,
+        pieceVersion: manifest.version,
+      },
+    ]);
+  });
+
+  it("puts the delivery id first, and nothing the engine would look at", async () => {
+    const { channelId } = await connected();
+    const input = { ...POST, documentId: "one", driveId: "two" };
+    await engine.send(channelId, newId("delivery"), input);
+    const names = Object.keys(double.runs[0].triggerPayload as object);
+    expect(names[0]).toBe("deliveryId");
+    expect(names).not.toContain("documentId");
+    expect(names).not.toContain("driveId");
+  });
+
+  it("never does the same twice", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    const send = () => engine.send(channelId, deliveryId, POST);
+    const results = await Promise.all([send(), send(), send()]);
+    expect(new Set(results.map(({ kind }) => kind))).toEqual(new Set(["sent"]));
+    // Not even if somebody insists.
+    await engine.send(channelId, deliveryId, { ...POST, repeat: true });
+    expect(double.sent).toHaveLength(1);
+  });
+
+  it.each([
+    [new PostRefused("Too long."), "refused"],
+    [new Unclear("No answer."), "unclear"],
+  ])("again only if somebody asks for a repeat: %o", async (error, kind) => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    double.piece = throws(error);
+    const first = await engine.send(channelId, deliveryId, POST);
+    expect(first).toMatchObject({ kind });
+    expect(await engine.send(channelId, deliveryId, POST)).toEqual(first);
+    expect(double.sent).toHaveLength(1);
+
+    double.piece = () => Promise.resolve({ id: "1", url: null });
+    const again = { ...POST, repeat: true };
+    expect(await engine.send(channelId, deliveryId, again)).toEqual({
+      kind: "sent",
+    });
+    expect(double.sent.map(({ input }) => input.repeat)).toEqual([null, true]);
+  });
+
+  it("stays unclear after an unclear try, whatever the next one says", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    double.piece = throws(new Unclear("No answer."));
+    await engine.send(channelId, deliveryId, POST);
+    double.piece = throws(new RateLimited("Too many.", 30));
+    const again = { ...POST, repeat: true };
+    const result = await engine.send(channelId, deliveryId, again);
+    expect(result).toMatchObject({
+      kind: "unclear",
+      reason: expect.stringMatching(/Too many\./) as string,
+    });
+    expect(await engine.outcome(channelId, deliveryId, later)).toEqual(result);
+  });
+
+  it("goes one after another on a channel, and beside other channels", async () => {
+    const [one, two] = [await connected(), await connected()];
+    const held = hold();
+    const sends = [one, one, two].map(({ channelId }) =>
+      engine.send(channelId, newId("delivery"), POST),
+    );
+    await held.until(2);
+    await new Promise((go) => setTimeout(go, 50));
+    expect(double.sent).toHaveLength(2);
+    held.letGo();
+    await held.until(1);
+    expect(double.sent).toHaveLength(3);
+    held.letGo();
+    await Promise.all(sends);
+  });
+
+  it("waits for what the engine sends by itself after a restart", async () => {
+    const { channelId, workflowId } = await connected();
+    const other = double.begin(workflowId, { deliveryId: "other" }, "PENDING");
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const send = engine.send(channelId, newId("delivery"), POST);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(double.sent).toEqual([]);
+    Object.assign(other, { status: "SUCCEEDED" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await send).toMatchObject({ kind: "sent" });
+  });
+
+  it("gives up waiting after a while, and has sent nothing", async () => {
+    const { channelId, workflowId } = await connected();
+    double.begin(workflowId, { deliveryId: "other" }, "PENDING");
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    const send = engine.send(channelId, newId("delivery"), POST);
+    const over = vi.fn();
+    void send.finally(over);
+    for (let minutes = 0; over.mock.calls.length === 0; minutes++) {
+      expect(minutes).toBeLessThan(20);
+      await vi.advanceTimersByTimeAsync(60_000);
+      for (let n = 0; n < 50; n++) await new Promise((go) => setImmediate(go));
+    }
+    expect(await send).toMatchObject({
+      kind: "not-sent",
+      reason: expect.stringMatching(/still on its way/) as string,
+    });
+    expect(double.sent).toEqual([]);
+  });
+
+  it("doesn't begin while the same delivery is still going", async () => {
+    const { channelId, workflowId } = await connected();
+    const deliveryId = newId("delivery");
+    double.begin(workflowId, { deliveryId }, "PENDING");
+    for (const repeat of [false, true]) {
+      const input = { ...POST, repeat };
+      expect(await engine.send(channelId, deliveryId, input)).toEqual({
+        kind: "running",
+      });
+    }
+    expect(double.sent).toEqual([]);
+  });
+
+  it("isn't done in another version than the pinned one", async () => {
+    const { channelId } = await connected();
+    double.installed = "9.9.9";
+    const result = await engine.send(channelId, newId("delivery"), POST);
+    expect(result).toMatchObject({
+      kind: "not-sent",
+      reason: expect.stringMatching(/another version/) as string,
+    });
+    expect(double.sent).toEqual([]);
+  });
+
+  it("isn't done if the engine can't be asked, and says so", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    double.isOn = false;
+    await expect(engine.send(channelId, deliveryId, POST)).rejects.toThrow(
+      AskLater,
+    );
+    double.isOn = true;
+    double.isJournalOpen = false;
+    await expect(engine.send(channelId, deliveryId, POST)).rejects.toThrow(
+      AskLater,
+    );
+    double.isJournalOpen = true;
+    expect(double.sent).toEqual([]);
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "not-sent",
+    });
+  });
+
+  it("isn't done to a channel that isn't connected", async () => {
+    const channelId = newId("channel");
+    const result = await engine.send(channelId, newId("delivery"), POST);
+    expect(result).toMatchObject({ kind: "not-sent" });
+  });
+
+  it.each(["", "short", "with space 1234", "token:12345678", 'quote"12345678'])(
+    "needs an id that the journal keeps as it is, not %o",
+    async (deliveryId) => {
+      const { channelId } = await connected();
+      const result = await engine.send(channelId, deliveryId, POST);
+      expect(result.kind).toBe("not-sent");
+      expect(double.sent).toEqual([]);
+    },
+  );
+});
+
+describe("after the end of the process", () => {
+  it("in the middle of a post, nobody knows, and it isn't sent again", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    const since = new Date();
+    const held = hold();
+    void engine.send(channelId, deliveryId, POST);
+    await held.until(1);
+    expect(await engine.outcome(channelId, deliveryId, since)).toEqual({
+      kind: "running",
+    });
+    crash();
+    const unclear = {
+      kind: "unclear",
+      reason: expect.stringMatching(/stopped while/) as string,
+    };
+    expect(await engine.outcome(channelId, deliveryId, since)).toEqual(unclear);
+    expect(await engine.send(channelId, deliveryId, POST)).toEqual(unclear);
+    expect(double.sent).toHaveLength(1);
+  });
+
+  it("before the run began, nothing was sent", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    double.before = (mutation) => {
+      if (mutation === "fire") throw new Error("the process is gone");
+    };
+    const result = await engine.send(channelId, deliveryId, POST);
+    expect(result).toMatchObject({ kind: "not-sent" });
+    crash();
+    double.before = () => undefined;
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "not-sent",
+    });
+    expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
+      kind: "sent",
+    });
+  });
+
+  it("a run that waited still goes out by itself", async () => {
+    const { channelId, workflowId } = await connected();
+    const deliveryId = newId("delivery");
+    double.begin(workflowId, { deliveryId }, "PENDING");
+    crash();
+    expect(await engine.outcome(channelId, deliveryId, later)).toEqual({
+      kind: "running",
+    });
+  });
+
+  it("a result that nobody has seen yet is still there", async () => {
+    const { channelId } = await connected();
+    const [sent, refused] = [newId("delivery"), newId("delivery")];
+    await engine.send(channelId, sent, POST);
+    double.piece = throws(new PostRefused("Too long."));
+    await engine.send(channelId, refused, POST);
+    crash();
+    expect(await engine.outcome(channelId, sent, later)).toEqual({
+      kind: "sent",
+      url: "https://example.social/1",
+    });
+    expect(await engine.outcome(channelId, refused, later)).toEqual({
+      kind: "refused",
+      reason: "Too long.",
+    });
+  });
+
+  it("also a post of 300 KB is found by its delivery", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    double.piece = throws(new Unclear("No answer."));
+    const markdown = "x".repeat(300_000);
+    await engine.send(channelId, deliveryId, { ...POST, markdown });
+    expect(double.runs[0].triggerPayload).toHaveProperty("prefix");
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "unclear",
+    });
+    // Neither one that only mentions it, nor one that begins the same way.
+    const mentioned = newId("delivery");
+    double.runs.length = 0;
+    double.piece = () => Promise.resolve({ id: "1" });
+    await engine.send(channelId, `${mentioned}-2`, {
+      ...POST,
+      text: mentioned,
+    });
+    expect(await engine.outcome(channelId, mentioned, later)).toMatchObject({
+      kind: "not-sent",
+    });
+  });
+
+  it("nothing is certain while the engine is off or has no journal", async () => {
+    const { channelId } = await connected();
+    const ask = () => engine.outcome(channelId, newId("delivery"), later);
+    double.isOn = false;
+    await expect(ask()).rejects.toThrow(AskLater);
+    double.isOn = true;
+    double.isJournalOpen = false;
+    await expect(ask()).rejects.toThrow(AskLater);
+  });
+
+  it("no run says nothing about a time that the engine has forgotten", async () => {
+    const { channelId } = await connected();
+    const daysAgo = (days: number) =>
+      new Date(Date.now() - days * 24 * 60 * 60_000);
+    const old = workflows()[0].header;
+    old.createdAtUtcIso = daysAgo(400).toISOString();
+    const ask = (since: Date) =>
+      engine.outcome(channelId, newId("delivery"), since);
+    expect(await ask(daysAgo(29))).toMatchObject({ kind: "not-sent" });
+    expect(await ask(daysAgo(31))).toMatchObject({ kind: "unclear" });
+    vi.stubEnv("PH_WORKFLOWS_RUN_RETENTION_DAYS", "2");
+    expect(await ask(daysAgo(3))).toMatchObject({ kind: "unclear" });
+    vi.stubEnv("PH_WORKFLOWS_RUN_RETENTION_DAYS", "off");
+    expect(await ask(daysAgo(300))).toMatchObject({ kind: "not-sent" });
+    vi.unstubAllEnvs();
+  });
+
+  it("nor about an earlier connection", async () => {
+    const { channel, channelId } = await connected();
+    const since = new Date(Date.now() - 1);
+    await engine.disconnect(channelId);
+    const ask = () => engine.outcome(channelId, newId("delivery"), since);
+    expect(await ask()).toMatchObject({ kind: "unclear" });
+    await new Promise((go) => setTimeout(go, 5));
+    await engine.connect(channel, FIELDS);
+    expect(await ask()).toMatchObject({ kind: "unclear" });
+  });
+});
+
+describe("disconnecting", () => {
+  it("takes the workflow off, then the secrets, then the documents", async () => {
+    const { channelId, workflowId, connectionId } = await connected();
+    const order: string[] = [];
+    api.beforeEveryWrite((id) => {
+      if (id === workflowId) order.push("workflow off");
+    });
+    double.before = (mutation) => {
+      if (mutation === "cancelRun") return;
+      expect(workflow(workflowId).state.global.status).toBe("DISABLED");
+      expect(connections()[0].header.id).toBe(connectionId);
+      order.push(mutation);
+    };
+    await engine.disconnect(channelId);
+    expect(order).toEqual(["workflow off", "deleteSecret", "deleteSecret"]);
+    expect(double.secrets.size).toBe(0);
+    expect(connections()).toEqual([]);
+    expect(workflows()).toEqual([]);
+    // Nothing is left to do, and that is no mistake.
+    await engine.disconnect(channelId);
+  });
+
+  it("is refused while a post is on its way, and so is a new connection", async () => {
+    const { channel, channelId, workflowId } = await connected();
+    const refused = { extensions: { code: "SENDING" } };
+    const held = hold();
+    const send = engine.send(channelId, newId("delivery"), POST);
+    await held.until(1);
+    const calls = [
+      () => engine.disconnect(channelId),
+      () => engine.connect(channel, FIELDS),
+      () => engine.check(channelId),
+    ];
+    for (const call of calls)
+      await expect(call()).rejects.toMatchObject(refused);
+    held.letGo();
+    await send;
+
+    // Also one that only the engine knows of, after a restart.
+    const run = double.begin(workflowId, { deliveryId: "waits" }, "PENDING");
+    for (const call of calls.slice(0, 2)) {
+      await expect(call()).rejects.toMatchObject(refused);
+    }
+    expect(workflow(workflowId).state.global.status).toBe("ENABLED");
+    Object.assign(run, { status: "SUCCEEDED" });
+    await engine.disconnect(channelId);
+  });
+
+  it("can be repeated, wherever it broke off, and leaves no secret", async () => {
+    for (let step = 1, isOver = false; !isOver; step++) {
+      for (const isDone of [false, true]) {
+        const { channelId } = await connected();
+        const start = api.stopAt(step, isDone);
+        isOver = await engine.disconnect(channelId).then(
+          () => true,
+          () => false,
+        );
+        start();
+        crash();
+        await engine.disconnect(channelId);
+        expect(double.secrets.size).toBe(0);
+        expect(connections()).toEqual([]);
+        expect(workflows()).toEqual([]);
+      }
+      expect(step).toBeLessThan(40);
+    }
+  });
+});
+
+describe("the start", () => {
+  const pin = (version: string) => (id: string) => {
+    const { steps } = workflow(id).state.global;
+    const { retry, ...step } = steps[0];
+    return api.write(
+      id,
+      act("REMOVE_STEP", { id: step.id }),
+      act("ADD_STEP", {
+        ...step,
+        propertySettings: null,
+        pieceVersion: version,
+        retry,
+      }),
+      act("ADD_EDGE", {
+        id: "start",
+        from: "trigger",
+        to: step.id,
+        port: "next",
+      }),
+      act("PUBLISH_WORKFLOW", { publishedAt: new Date().toISOString() }),
+    );
+  };
+  const versionOf = (id: string) =>
+    workflow(id).state.global.published?.steps[0].pieceVersion;
+
+  it("moves every channel to the installed version", async () => {
+    const all = [await connected(), await connected()];
+    for (const { workflowId } of all) await pin("0.9.0")(workflowId);
+    await engine.prepare();
+    for (const { workflowId, channelId } of all) {
+      expect(versionOf(workflowId)).toBe(manifest.version);
+      const result = await engine.send(channelId, newId("delivery"), POST);
+      expect(result.kind).toBe("sent");
+    }
+  });
+
+  it("leaves what is right as it is, and what is off, off", async () => {
+    const [one, two] = [await connected(), await connected()];
+    await api.write(
+      two.workflowId,
+      act("SET_WORKFLOW_STATUS", { status: "DISABLED" }),
+    );
+    const before = workflow(one.workflowId).state.global.version;
+    await engine.prepare();
+    expect(workflow(one.workflowId).state.global.version).toBe(before);
+    expect(workflow(two.workflowId).state.global.status).toBe("DISABLED");
+  });
+
+  it("isn't needed: a send does the same by itself", async () => {
+    const { channelId, workflowId } = await connected();
+    await pin("0.9.0")(workflowId);
+    const result = await engine.send(channelId, newId("delivery"), POST);
+    expect(result.kind).toBe("sent");
+    expect(double.sent[0].pieceVersion).toBe(manifest.version);
+  });
+
+  it("shuts the drive again if somebody has opened it", async () => {
+    const { workflowId } = await connected();
+    const driveId = parentOf(workflowId) as string;
+    api.permissions.protected.delete(driveId);
+    api.permissions.owners.set(driveId, PEOPLE.stranger);
+    api.permissions.of(driveId).set(PEOPLE.stranger, "ADMIN");
+    expect(await mayRead(workflowId, PEOPLE.stranger)).toBe(true);
+    await engine.prepare();
+    expect(await mayRead(workflowId, PEOPLE.stranger)).toBe(false);
+    expect(await mayRead(workflowId, SYSTEM)).toBe(true);
+  });
+
+  it("sends nothing from a drive that hangs under another one", async () => {
+    const { workflowId, channelId } = await connected();
+    const theirs = api.addDrive({ owner: PEOPLE.stranger });
+    api.linkLate(theirs, parentOf(workflowId) as string);
+    const result = await engine.send(channelId, newId("delivery"), POST);
+    expect(result).toMatchObject({
+      kind: "not-sent",
+      reason: expect.stringMatching(/whoever runs/) as string,
+    });
+    expect(double.sent).toEqual([]);
+  });
+
+  it("touches no workflow of anybody else", async () => {
+    const { workflowId } = await connected();
+    const other = structuredClone(workflow(workflowId));
+    other.header.id = "theirs";
+    const drive = api.addDrive({ owner: PEOPLE.stranger });
+    api.addDocument(drive, other);
+    await pin("0.9.0")("theirs");
+    await engine.prepare();
+    expect(versionOf("theirs")).toBe("0.9.0");
+  });
+});
+
+describe("a secret", () => {
+  it("is in no document, answer, error or log line of all this", async () => {
+    const answers: unknown[] = [];
+    const note = async (call: Promise<unknown>) =>
+      answers.push(
+        await call.catch((error: Error) => [
+          String(error),
+          Object.entries(error),
+        ]),
+      );
+    const { channel, channelId } = await connected();
+    double.account = () =>
+      Promise.resolve({ ok: true, label: "hooks.example" });
+    await note(engine.check(channelId));
+    await note(engine.send(channelId, newId("delivery"), POST));
+    double.piece = throws(new Unclear("No answer."));
+    await note(engine.send(channelId, newId("delivery"), POST));
+    double.before = (mutation) => {
+      if (mutation === "fire" || mutation === "deleteSecret") {
+        throw new Error("the database is gone");
+      }
+    };
+    await note(engine.send(channelId, newId("delivery"), POST));
+    await note(engine.connect(channel, FIELDS));
+    await note(engine.connect(channel, [...FIELDS, ...FIELDS]));
+    await note(engine.disconnect(channelId));
+    expect(answers).toHaveLength(7);
+    expect(printed.length).toBeGreaterThan(0);
+    expectNoSecrets([answers, printed, double.runs, api.snapshot()]);
+  });
+});
+
+const parentOf = (id: string): string | undefined =>
+  [...api.permissions.protected].find(
+    (drive) =>
+      documents("powerhouse/document-drive").some(
+        ({ header }) => header.id === drive,
+      ) &&
+      api.documents(typeOf(id), drive).some(({ header }) => header.id === id),
+  );
+const typeOf = (id: string) =>
+  connections().some(({ header }) => header.id === id)
+    ? "powerhouse/connection"
+    : "powerhouse/workflow";
+
+function expectNoSecrets(written: unknown) {
+  const text = JSON.stringify(written);
+  for (const value of Object.values(SECRETS)) {
+    expect(text).not.toContain(value);
+  }
+  expect(text).not.toContain("T0K3N");
+}

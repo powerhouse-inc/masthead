@@ -110,6 +110,7 @@
     "@powerhousedao/shared": "6.3.9",
     "@powerhousedao/switchboard": "6.3.9",
     "@powerhousedao/vetra-studio": "6.3.9",
+    "@powerhousedao/workflow": "6.3.9",
     "@renown/sdk": "6.3.9",
     "@tailwindcss/cli": "^4.1.18",
     "@tailwindcss/vite": "^4.1.18",
