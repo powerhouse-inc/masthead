@@ -9,12 +9,8 @@ import { applied, emptyPost } from "./memory-posts.js";
 import { stateFor } from "./blank-post.js";
 import {
   mainOffers,
-  nameFor,
-  notReady,
   offers,
-  presetIn,
   rolesFor,
-  samePlaces,
   settled,
   withDelay,
   withMain,
@@ -23,6 +19,8 @@ import {
   withoutPlace,
   type PlaceChoice,
 } from "./picking.js";
+import { notReady } from "./not-ready.js";
+import { nameFor, presetIn, samePlaces } from "./presets.js";
 import { aboutMain, aboutPlace, goesTo } from "./picking-words.js";
 import { roomOf, type Room } from "./room.js";
 

@@ -11,13 +11,11 @@ import {
   mainIn,
   mainOffers,
   offers,
-  presetIn,
   settled,
-  whyUnusable,
   withMain,
   type PlaceChoice,
-  type Preset,
 } from "./picking.js";
+import { presetIn, whyUnusable, type Preset } from "./presets.js";
 import type { Room } from "./room.js";
 import { slotOf, titleOf } from "./standing.js";
 import { HOUR } from "./time.js";

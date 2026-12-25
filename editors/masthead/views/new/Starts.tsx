@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import type { NewDraft, Start } from "../../lib/new-draft.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useIsPhone } from "../../lib/use-width.js";
 import { Field } from "../../ui/index.js";
 import { AiAbout, whyNoDraft } from "./AiStart.js";
 
@@ -16,6 +17,7 @@ export function Starts({
 }) {
   const ready = useReady();
   const room = useRoom();
+  const isPhone = useIsPhone();
   const whyNoAi = whyNoDraft(ready, room);
   const hasBrief = brief.trim() !== "";
   const card = (id: Start, name: string, about: ReactNode, isOff = false) => (
@@ -57,6 +59,7 @@ export function Starts({
           label="Brief"
           hideLabel
           rows={5}
+          hint={isPhone ? undefined : "Ctrl Enter starts writing."}
           autoFocus={!hasBrief}
           placeholder="Zips. Why the slider fails before the teeth, how to check, how to squeeze it back with pliers."
           value={brief}

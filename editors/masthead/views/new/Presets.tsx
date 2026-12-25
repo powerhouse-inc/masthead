@@ -1,13 +1,13 @@
 /** Combinations to begin with. Choosing one is one key, and starting the next. */
 import { memo, useMemo } from "react";
+import type { PlaceChoice } from "../../lib/picking.js";
 import {
   nameFor,
   presetIn,
   samePlaces,
   whyUnusable,
-  type PlaceChoice,
   type Preset,
-} from "../../lib/picking.js";
+} from "../../lib/presets.js";
 import type { Room } from "../../lib/room.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { MiniLine } from "./MiniLine.js";

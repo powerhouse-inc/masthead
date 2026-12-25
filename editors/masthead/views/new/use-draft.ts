@@ -6,7 +6,7 @@ import { forGood, forTheTab, keep, readKept } from "../../lib/kept.js";
 import { openDraft, wantedFrom, type NewDraft } from "../../lib/new-draft.js";
 import { isLastTime, isNewDraft } from "../../lib/new-draft-kept.js";
 import type { Answer, CreatedPost, Refusal } from "../../lib/newsroom.js";
-import { presetIn } from "../../lib/picking.js";
+import { presetIn } from "../../lib/presets.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { useMounted } from "../../lib/use-mounted.js";
 import {

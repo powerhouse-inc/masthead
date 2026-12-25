@@ -19,7 +19,8 @@ import type {
   Snapshot,
 } from "./newsroom.js";
 import { newNonce } from "./once.js";
-import { samePlaces, type PlaceChoice } from "./picking.js";
+import type { PlaceChoice } from "./picking.js";
+import { samePlaces } from "./presets.js";
 import { refusalOf } from "./refusals.js";
 
 /** A new post as it was chosen. It can be kept as JSON. */

@@ -1,7 +1,8 @@
 /** Keeps a combination for everybody. For admins. */
 import { useState, type FormEvent } from "react";
 import { can } from "../../../../lib/roles.js";
-import { nameFor, presetIn, type PlaceChoice } from "../../lib/picking.js";
+import type { PlaceChoice } from "../../lib/picking.js";
+import { nameFor, presetIn } from "../../lib/presets.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { Button, Field } from "../../ui/index.js";
 

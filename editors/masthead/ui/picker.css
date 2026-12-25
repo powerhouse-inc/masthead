@@ -192,6 +192,9 @@
   }
 
   @container mh (width <= 760px) {
+    .mh-pick {
+      min-height: 2.625rem;
+    }
     .mh-main {
       grid-template-columns: auto minmax(0, 1fr);
       padding: 18px;
@@ -225,7 +228,6 @@
       & .mh-pick {
         grid-column: 2;
         justify-self: start;
-        min-height: 2.625rem;
         margin-top: 6px;
       }
       & .mh-iconbtn {
@@ -254,8 +256,8 @@
       }
     }
     .mh-place-role {
-      margin: -8px 0;
-      padding: 8px 0;
+      margin: -11px 0;
+      padding: 11px 0;
     }
   }
 

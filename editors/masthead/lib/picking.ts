@@ -6,8 +6,7 @@
  * says what is wrong with them, and none is offered.
  */
 import { waitsForLink } from "../../../lib/deliveries.js";
-import type { IntegrationModule } from "../../../integrations/types.js";
-import type { Channel, PlaceChoice, PublicationState } from "./newsroom.js";
+import type { PlaceChoice } from "./newsroom.js";
 import { channelTrouble } from "./places.js";
 import type { Room } from "./room.js";
 import { joined } from "./time.js";
@@ -15,7 +14,6 @@ import { joined } from "./time.js";
 export type { PlaceChoice };
 export type PlaceRole = PlaceChoice["role"];
 type Places = readonly PlaceChoice[];
-export type Preset = PublicationState["presets"][number];
 
 /** What somebody's change has done to other places, in sentences. */
 export interface Settled {
@@ -288,101 +286,3 @@ export const withDelay = (
   places.map((one) =>
     one.channelId === channelId ? { ...one, delayMinutes } : one,
   );
-
-// ── saved combinations ────────────────────────────────────────────────────
-
-const keyOf = ({ channelId, role, delayMinutes }: PlaceChoice) =>
-  `${channelId} ${role} ${delayMinutes}`;
-
-export function samePlaces(one: Places, other: Places): boolean {
-  const [a, b] = [one, other].map((places) => places.map(keyOf).toSorted());
-  return a.length === b.length && a.every((key, index) => key === b[index]);
-}
-
-/** The preset that this combination is, if there is one. */
-export const presetIn = (
-  places: Places,
-  { publication }: Room,
-): Preset | null =>
-  publication.presets.find(({ destinations }) =>
-    samePlaces(destinations, places),
-  ) ?? null;
-
-/** Why a combination can't be used at all now, or null if it can. */
-export function whyUnusable(places: Places, room: Room): string | null {
-  const main = mainIn(places);
-  if (main) return channelTrouble(main.channelId, room);
-  const troubles = places.map(({ channelId }) =>
-    channelTrouble(channelId, room),
-  );
-  return troubles.includes(null) ? null : (troubles.at(0) ?? "It has no place");
-}
-
-/** `Blog, teasers on X and Discord`. */
-export function nameFor(places: Places, room: Room): string {
-  const named = (role: PlaceRole) =>
-    places
-      .filter((one) => one.role === role)
-      .map(({ channelId }) => room.channelName(channelId));
-  const some = (role: PlaceRole, noun: string, nouns: string) => {
-    const names = named(role);
-    if (names.length === 0) return [];
-    return [`${names.length > 1 ? nouns : noun} on ${joined(names)}`];
-  };
-  const alone = joined(named("POST"));
-  if (!mainIn(places)) return alone;
-  return [
-    ...named("MAIN"),
-    ...some("TEASER", "teaser", "teasers"),
-    ...some("COPY", "copy", "copies"),
-    ...(alone === "" ? [] : [`a post of its own on ${alone}`]),
-  ].join(", ");
-}
-
-// ── what isn't ready ──────────────────────────────────────────────────────
-
-export interface NotReady {
-  /** Channels that get nothing at the moment. */
-  stuck: {
-    channelId: string;
-    moduleId: string;
-    name: string;
-    why: string;
-    /** What somebody who may do it can do, if there is something. */
-    toDo: string | null;
-  }[];
-  /** What this publication has no channel for. */
-  more: { id: string; name: string }[];
-}
-
-/** Why it gets nothing, beside its name. Only for one that `channelTrouble` has. */
-function stateOf({ id, enabled, connectionState }: Channel, room: Room) {
-  if (!room.moduleOf(id)) {
-    return { why: "Its integration is missing here", toDo: null };
-  }
-  if (!enabled) return { why: "Switched off", toDo: "Switch it on" };
-  return connectionState === "NEEDS_RECONNECT"
-    ? { why: "Needs a new sign-in", toDo: "Sign in" }
-    : { why: "Not connected", toDo: "Connect" };
-}
-
-/** What isn't chosen and can't be, with the reason. */
-export function notReady(
-  places: Places,
-  room: Room,
-  modules: readonly IntegrationModule[],
-): NotReady {
-  const { channels } = room.publication;
-  return {
-    stuck: channels.flatMap((channel) => {
-      const { id: channelId, moduleId, name } = channel;
-      const isChosen = places.some((one) => one.channelId === channelId);
-      return isChosen || channelTrouble(channelId, room) === null
-        ? []
-        : [{ channelId, moduleId, name, ...stateOf(channel, room) }];
-    }),
-    more: modules
-      .filter(({ id }) => channels.every(({ moduleId }) => moduleId !== id))
-      .map(({ id, name }) => ({ id, name })),
-  };
-}

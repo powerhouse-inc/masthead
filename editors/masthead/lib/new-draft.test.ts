@@ -14,7 +14,7 @@ import {
 } from "./new-draft.js";
 import { isNewDraft } from "./new-draft-kept.js";
 import { placeIn } from "./place.js";
-import { presetIn } from "./picking.js";
+import { presetIn } from "./presets.js";
 import type { Room } from "./room.js";
 
 const { room, posts } = roomFor("noor");
