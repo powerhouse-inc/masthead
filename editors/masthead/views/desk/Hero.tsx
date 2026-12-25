@@ -6,7 +6,7 @@ import { routeOf } from "../../lib/route.js";
 import type { Live, RunItem } from "../../lib/runsheet.js";
 import { placesOf, stuckPlaces } from "../../lib/places.js";
 import { titleOf, turnOf } from "../../lib/standing.js";
-import { capital, joined } from "../../lib/time.js";
+import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useRun } from "../../lib/use-run.js";
 import { awaitsReviewBy } from "../../lib/waiting.js";

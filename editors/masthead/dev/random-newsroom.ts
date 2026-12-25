@@ -61,7 +61,7 @@ export interface RandomNewsroom {
   /** The app's own reading of the publication. */
   roomOf(memberId: string): Room;
   /** The server at this moment, to compare it with. */
-  server(): RealServer;
+  server: () => RealServer;
   /** Every word that anybody has written. Each is there only once. */
   words: ReadonlyMap<string, Word>;
   dice: Dice;
@@ -429,7 +429,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
         ),
       };
     }
-    if (chance(0.12)) {
+    if (chance(0.12) && state().destinations.length > 0) {
       const { channelId } = pick(state().destinations);
       uninstall(channelId);
     }

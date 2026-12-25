@@ -394,8 +394,9 @@ describe("a text that a place can't take", () => {
     const noor = atDesk(room);
     const { contentRevision } = noor.post("battery").state;
     const text = "Far too long. ".repeat(40);
-    const long = noor.actions.editDestination;
-    await value(long("battery", "x", { text }, contentRevision));
+    await value(
+      noor.actions.editDestination("battery", "x", { text }, contentRevision),
+    );
     const dario = atDesk(room, "dario").actions;
     await value(dario.approve(noor.post("battery")));
     room.skip(Date.parse("2027-01-12T16:00:01Z") - SAMPLE_NOW);
