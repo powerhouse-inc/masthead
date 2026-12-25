@@ -30,11 +30,12 @@ Analytics, reply inboxes, threads and carousels, video editing, comments on a te
 
 ## Approaches considered
 
-| Approach                                            | Trade-off                                                                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **A. Masthead's API writes and publishes (chosen)** | Roles and approval are enforced on the server, as in Power Chat. The API is the largest part.                |
-| B. The browser writes post documents directly       | Less code and works offline, but anyone who can edit a post could mark it approved.                          |
-| C. Powerhouse workflows publish                     | Reuses schedules and connections, but every publication would have to build workflows before its first post. |
+| Approach                                                    | Trade-off                                                                                                                                                           |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Masthead decides, the workflow engine sends (chosen)** | Roles and approval are enforced in Masthead's API. Sign-in, secrets and most platforms come with the engine. Needs workflows turned on.                             |
+| B. The browser writes post documents directly               | Less code and works offline, but anyone who can edit a post could mark it approved.                                                                                 |
+| C. People build the publishing workflows                    | Flexible, but every publication would have to build one before its first post, and approval would hold only if it was built right.                                  |
+| D. Masthead sends by itself                                 | No dependency on the engine, but its own credentials, OAuth and 19 adapters to write and maintain. The fallback if the engine can't be started from the background. |
 
 ## Shape
 
@@ -159,10 +160,6 @@ interface IntegrationModule {
   name: string;
   category: "social" | "publishing" | "newsletter" | "community" | "automation";
   summary: string;
-  connect:
-    | { kind: "none" }
-    | { kind: "fields"; fields: ConnectField[] }
-    | { kind: "oauth"; provider: OAuthProvider };
   content: {
     roles: ("MAIN" | "TEASER" | "COPY")[];
     maxLength?: number;
@@ -173,23 +170,39 @@ interface IntegrationModule {
     image: MediaRule; // none, optional or required; types, sizes, aspect ratios
     video: MediaRule; // the same, with durations
   };
-  mode: "automatic" | "handoff";
+  delivery:
+    | { kind: "blog" }
+    | { kind: "handoff"; openUrl: string; steps: string[] }
+    | {
+        kind: "piece";
+        pieceName: string;
+        pieceVersion: string;
+        actionName: string;
+      };
   notes: string[]; // cost, limits and requirements, shown before connecting
   setupUrl?: string;
 }
-interface IntegrationServer {
-  verify(ctx): Promise<{ accountLabel: string; settings?: Json }>;
-  publish(ctx, post): Promise<{ url?: string }>;
-  refresh?(ctx): Promise<Credentials>;
+interface PieceMapping {
+  input(post: PublishInput, settings: Settings): Record<string, unknown>;
+  link(output: unknown): string | undefined;
+  refused(error: string): boolean; // sure that nothing was posted
 }
 ```
 
-The description loads in the browser; the server half never does.
+**Masthead decides, the engine sends.** Connecting a channel creates two documents in the server-only `masthead-system` drive: a `powerhouse/connection`, and a `powerhouse/workflow` with a manual trigger and one step, the piece's action. Once a post is frozen and its delivery claimed, Masthead starts that workflow with the post and reads the link from the run's output.
+
+- The workflows live where only Switchboard has access, so nobody can start one past the approval.
+- Each step gets exactly one attempt, whatever the piece's own default is. Masthead alone decides about sending again.
+- The piece's version is pinned and must be the one that runs. If the engine would fall back to another, the channel says so and doesn't send.
+- The run's id is kept with the delivery. After a crash Masthead asks the engine how the run ended before it calls a send unclear. A run the engine calls `INDETERMINATE` is `UNCLEAR`.
+- Platforms without a ready-made piece (Threads, DEV, Hashnode, Medium) get one in this package's `pieces/`, which other workflows can use too.
+
+The description loads in the browser; the mapping never does.
 
 | Module         | Connects with               | Notes                                                    |
 | -------------- | --------------------------- | -------------------------------------------------------- |
 | Blog           | nothing                     | Built in, on by default                                  |
-| X              | OAuth                       | X bills each post, and posts with a link cost far more   |
+| X              | keys of an X developer app  | X bills each post, and posts with a link cost far more   |
 | LinkedIn       | OAuth                       | Personal profile. Company pages need LinkedIn's approval |
 | Bluesky        | app password                |                                                          |
 | Mastodon       | access token                | Length limit read from the instance                      |
@@ -202,22 +215,22 @@ The description loads in the browser; the server half never does.
 | Substack       | hand-off                    | No official API for posting                              |
 | DEV            | API key                     |                                                          |
 | Hashnode       | access token                |                                                          |
-| Mailchimp      | API key                     | Sends to an audience; shows its size before approval     |
+| Mailchimp      | OAuth                       | Sends to an audience; shows its size before approval     |
 | Buttondown     | API key                     | Same                                                     |
 | Telegram       | bot token and chat          |                                                          |
 | Discord        | webhook URL                 |                                                          |
 | Slack          | webhook URL                 |                                                          |
 | Webhook        | URL                         | Signed with HMAC; reaches Zapier, Make and n8n           |
 
-Each adapter is written against the platform's current official docs, linked in its folder. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
+The connect form comes from the piece, so what it asks for may differ from this table. Each module is checked against the piece's code and the platform's current official docs, linked in its folder. Where a ready-made piece falls short, we write our own. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
 
 **Hand-off.** At slot time the post becomes a task: copy the formatted text, open the platform, paste the live link back.
 
-**Developer apps.** X, LinkedIn and Meta need a registered app. An admin pastes its id and secret in settings, or the Switchboard sets them for everyone (`MASTHEAD_X_CLIENT_ID` and so on). The connect screen shows the exact callback address to register. State and PKCE verifier are single use and expire after 10 minutes.
+**Developer apps.** LinkedIn, Meta and Mailchimp sign-in needs a registered app; X needs its keys. An admin pastes them in settings, or the Switchboard sets them for everyone (`MASTHEAD_LINKEDIN_CLIENT_ID` and so on). The connect screen shows the exact callback address to register, which the engine gives.
 
-**Credentials** are in an API table, AES-256-GCM, with a key from `MASTHEAD_SECRET_KEY`. Without it Masthead generates one and keeps it in the same database, and tells admins that this protects less **(call: a first connection shouldn't need server access)**. No query returns a credential, and errors are stripped of them.
+**Credentials** are the engine's secrets: encrypted, outside every document, never returned by a query. In production the engine needs `PH_WORKFLOWS_SECRETS_MASTER_KEY`. Errors are stripped of credentials before Masthead stores or shows them.
 
-**Addresses people type** (Webhook, WordPress, Ghost, Mastodon) must be https and must not resolve to a private or local address; redirects aren't followed. `MASTHEAD_ALLOW_PRIVATE_HOSTS=1` lifts this for development.
+**Addresses people type** (Webhook, WordPress, Ghost, Mastodon) are reached from the engine's worker, which refuses private and local addresses. `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES` widens that for development. Masthead checks a pasted link the same way.
 
 **Switching a module off** stops new sends and keeps the connection. Scheduled posts that use it are listed first. Disconnecting deletes the credentials.
 
@@ -231,7 +244,7 @@ Public routes under `/api/@froid1911/masthead/blog/<slug>`: the index, a post pa
 
 ## AI
 
-Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_KEY`. A publication can use its own key instead, stored like any credential. Admins pick the model for text, images and video in settings from OpenRouter's current lists, leaving out models that can't keep to the privacy rule below or whose price can't be worked out, with defaults from `MASTHEAD_AI_MODEL`, `MASTHEAD_IMAGE_MODEL` and `MASTHEAD_VIDEO_MODEL`.
+Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_KEY`. A publication can use its own key instead, stored encrypted. Admins pick the model for text, images and video in settings from OpenRouter's current lists, leaving out models that can't keep to the privacy rule below or whose price can't be worked out, with defaults from `MASTHEAD_AI_MODEL`, `MASTHEAD_IMAGE_MODEL` and `MASTHEAD_VIDEO_MODEL`.
 
 | Action  | Gives                                                                                                             |
 | ------- | ----------------------------------------------------------------------------------------------------------------- |
@@ -266,7 +279,7 @@ It should feel like a newsroom on deadline: fast, dense where it helps, one bold
 
 ## Limits
 
-One Switchboard process, as in Power Chat: locks and AI limits are in memory. Drafts are readable by everyone who can read the drive, and deleted text stays in a document's history.
+One Switchboard process, as in Power Chat: locks and AI limits are in memory. Without the engine, posts go only to the blog and to hand-offs, and the Integrations screen says why. Drafts are readable by everyone who can read the drive, and deleted text stays in a document's history.
 
 ## Order of work
 
