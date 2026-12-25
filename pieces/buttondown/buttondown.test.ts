@@ -47,6 +47,7 @@ const EMAIL = {
   absolute_url: LIVE,
   // To all subscribers.
   filters: { filters: [], groups: [], predicate: "and" },
+  email_type: "public",
   metadata: { masthead_delivery: "delivery-1" },
 };
 
@@ -520,6 +521,41 @@ describe("the Buttondown piece", () => {
       expect(error?.message).toMatch(/not go to all.*Look in Buttondown/);
       expect(posts).toBe(0);
     }
+  });
+
+  // "archival" goes to nobody, and "premium" only to those who pay.
+  it.each(["premium", "free", "churned", "archival", "private", undefined])(
+    "sends no draft of another type: %s",
+    async (email_type) => {
+      const other = { ...EMAIL, email_type };
+      const found = await send(
+        at("GET /v1/emails", { json: { results: [other] } }),
+      );
+      expect(found.done.every((step) => step.startsWith("GET"))).toBe(true);
+      const changed = await send(
+        (request) =>
+          earlier("draft")(request) ??
+          (request.method === "PATCH" ? { json: other } : undefined),
+      );
+      for (const { error, posts } of [found, changed]) {
+        expect(error?.name).toBe("Unclear");
+        expect(error?.message).toMatch(/Look in Buttondown/);
+        expect(posts).toBe(0);
+      }
+    },
+  );
+
+  // Buttondown calls every email private then, and all subscribers get it.
+  it("sends a private draft if the newsletter's archive isn't public", async () => {
+    const list = at("GET /v1/emails", {
+      json: { results: [{ ...EMAIL, email_type: "private" }] },
+    });
+    const { result } = await send(
+      (request) =>
+        list(request) ??
+        newsletter({ archive_visibility: "disabled" })(request),
+    );
+    expect(result).toEqual({ id: "em_1", url: null });
   });
 
   it("sends no new email that wouldn't go to all subscribers", async () => {

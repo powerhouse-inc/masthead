@@ -33,6 +33,8 @@ interface Email {
   metadata?: Record<string, unknown>;
   /** Which subscribers get it. */
   filters?: { filters?: unknown[]; groups?: unknown[] };
+  /** Whom it is for and whether the archive shows it, in one word. */
+  email_type?: string;
 }
 
 /** https://docs.buttondown.com/api-emails-introduction, "Statuses" */
@@ -43,6 +45,10 @@ const GOES_OUT = [
   "sent",
   "resending",
 ];
+
+/** Whether everybody can read the newsletter's archive. */
+const isPublic = ({ archive_visibility: archive = "enabled" }: Newsletter) =>
+  archive === "enabled";
 
 /**
  * An email that goes out or has gone out, with its page in the archive if that
@@ -57,20 +63,29 @@ function published(
       `Buttondown has this email, but it isn't clear what became of it. ${LOOK}`,
     );
   }
-  const { archive_visibility: archive = "enabled" } = newsletter ?? {};
-  const isPublic = newsletter !== undefined && archive === "enabled";
-  return { id: String(id), url: isPublic ? httpsUrl(absolute_url) : null };
+  const isShown = newsletter !== undefined && isPublic(newsletter);
+  return { id: String(id), url: isShown ? httpsUrl(absolute_url) : null };
 }
 
 const LOOK = "Look in Buttondown under Emails whether readers got it.";
 
-/** Refuses an email that doesn't go to all subscribers. */
-function checkFilters({ filters }: Email, isNew: boolean): void {
-  // Nobody can have changed a new one.
-  if (!filters && isNew) return;
-  if (filters && !filters.filters?.length && !filters.groups?.length) return;
+/**
+ * Stops an email that wouldn't go to all subscribers. Masthead sets no type, and
+ * then it is "public", or "private" in a newsletter without a public archive.
+ */
+function checkAudience(
+  { filters, email_type = "" }: Email,
+  newsletter: Newsletter,
+  isNew: boolean,
+): void {
+  const isUnfiltered = filters
+    ? !filters.filters?.length && !filters.groups?.length
+    : isNew;
+  const types = isPublic(newsletter) ? ["public"] : ["public", "private"];
+  // Nobody can have changed the type of a new one.
+  if (isUnfiltered && (isNew || types.includes(email_type))) return;
   throw new Unclear(
-    `The draft of this email would not go to all subscribers: somebody changed it since it was made. This try sent nothing. ${LOOK} If they didn't, delete the draft there and try again.`,
+    `The draft of this email would not go to all subscribers as Masthead made it: somebody changed it since. This try sent nothing. ${LOOK} If they didn't, delete the draft there and try again.`,
   );
 }
 
@@ -173,7 +188,7 @@ export const buttondownPublishAction = publishAction({
     const newsletter = await newsletterOf(signIn);
     checkTestMode(newsletter);
 
-    if (unfinished) checkFilters(unfinished, false);
+    if (unfinished) checkAudience(unfinished, newsletter, false);
 
     // A draft reaches nobody, and whatever is wrong with the email shows here.
     const saved = await call(signIn, {
@@ -193,7 +208,7 @@ export const buttondownPublishAction = publishAction({
     }
     // Another run was faster.
     if (draft.status !== "draft") return published(draft, newsletter);
-    checkFilters(draft, !unfinished);
+    checkAudience(draft, newsletter, !unfinished);
 
     // The one request that sends the email.
     const answer = await call(signIn, {
