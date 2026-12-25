@@ -32,7 +32,7 @@ Analytics, reply inboxes, threads and carousels, video editing, comments on a te
 
 | Approach                                                    | Trade-off                                                                                                                                                           |
 | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. Masthead decides, the workflow engine sends (chosen)** | Roles and approval are enforced in Masthead's API. Sign-in, secrets and most platforms come with the engine. Needs workflows turned on.                             |
+| **A. Masthead decides, the workflow engine sends (chosen)** | Roles and approval are enforced in Masthead's API. Sign-in, secrets, sending and its record come with the engine; the pieces are ours. Needs workflows turned on.   |
 | B. The browser writes post documents directly               | Less code and works offline, but anyone who can edit a post could mark it approved.                                                                                 |
 | C. People build the publishing workflows                    | Flexible, but every publication would have to build one before its first post, and approval would hold only if it was built right.                                  |
 | D. Masthead sends by itself                                 | No dependency on the engine, but its own credentials, OAuth and 19 adapters to write and maintain. The fallback if the engine can't be started from the background. |
@@ -198,7 +198,7 @@ interface PieceMapping {
 - **After a crash or a deploy** Masthead looks the run up by its delivery id. No run means nothing was sent. A run that waits still goes out by itself.
 - **Failures are unclear unless proven otherwise.** The engine reports a timeout, a crash and a refusal alike. Masthead calls a send refused only if the engine never reached the piece, our own piece says so by name, or the module's mapping recognizes the platform's refusal beyond doubt.
 - Post content goes into the payload, never into a step's settings, which the engine evaluates.
-- Our own pieces exist where a ready-made one is missing (Webhook, Threads, DEV, Hashnode, Medium), retries by itself, returns no link, or hides why a post was refused. Other workflows can use them too.
+- **Every piece is our own**, in this package's `pieces/`. The ready-made ones were audited: 12 of 13 switch off TLS certificate checks for every request, so whoever sits between could read the credentials, and one can post twice. Ours check certificates whatever the process is set to, send once, return the live link, carry alt text, and name the reason of a refusal. Other workflows can use them too.
 
 The description loads in the browser; the mapping never does. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
 
@@ -214,10 +214,10 @@ The description loads in the browser; the mapping never does. What a channel get
 | Facebook Pages | OAuth (Meta)                |                                                          |
 | WordPress      | application password        |                                                          |
 | Ghost          | Admin API key               |                                                          |
-| Medium         | existing token, or hand-off | Medium issues no new tokens                              |
+| Medium         | existing token, or hand-off | Medium issues no new tokens and doesn't support the API  |
 | Substack       | hand-off                    | No official API for posting                              |
 | DEV            | API key                     |                                                          |
-| Hashnode       | access token                |                                                          |
+| Hashnode       | access token                | Its API needs a paid plan on the publication             |
 | Mailchimp      | OAuth                       | Sends to an audience; shows its size before approval     |
 | Buttondown     | API key                     | Same                                                     |
 | Telegram       | bot token and chat          |                                                          |
@@ -225,7 +225,7 @@ The description loads in the browser; the mapping never does. What a channel get
 | Slack          | webhook URL                 |                                                          |
 | Webhook        | URL                         | Signed with HMAC; reaches Zapier, Make and n8n           |
 
-The connect form comes from the piece, so what it asks for may differ from this table. Each module is checked against the piece's code and the platform's current official docs, linked in its folder. Where a ready-made piece falls short, we write our own. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
+Each piece is written against the platform's current official docs, linked in its folder, and the connect form comes from the piece. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
 
 **Hand-off.** At slot time the post becomes a task: copy the formatted text, open the platform, paste the live link back.
 
