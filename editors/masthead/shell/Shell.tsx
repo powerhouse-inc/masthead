@@ -52,12 +52,12 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
       >
         Skip to the page
       </a>
+      <Offline />
       <div ref={scroller} className="mh-scroll">
         <header className="mh-top mh-slab" data-over={isDesk || undefined}>
           <Bar onFind={openPalette} onShortcuts={() => setOpen("shortcuts")} />
           {showsStrip && <Strip />}
         </header>
-        <Offline />
         <Arrival place={place} main={main} scroller={scroller} />
         <main ref={main} tabIndex={-1} className="flex-1 outline-none">
           <HeroShownContext value={setHeroShown}>
