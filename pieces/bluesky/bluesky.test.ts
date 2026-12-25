@@ -141,16 +141,43 @@ describe("the Bluesky piece", () => {
     expect(Object.keys(bluesky.triggers())).toEqual([]);
   });
 
-  testsOfPublishing({
-    publish,
+  const shared = {
     isPost,
     reply,
     published: { id: URI, url: LIVE },
-    refusal: (reason) => ({ error: "InvalidRequest", message: reason }),
+    refusal: (reason: string) => ({ error: "InvalidRequest", message: reason }),
     secrets: [PASSWORD],
     loadsMedia: true,
-    sendsAlt: "The thumbnail of a link card has no field for alt text.",
     sendsCanonical: "Bluesky has no field for the original of a post.",
+  };
+
+  // A post of its own shows its images, with their alt text.
+  testsOfPublishing({
+    ...shared,
+    publish: (address, input) =>
+      publish(address, { ...input, role: "POST", link: undefined }),
+    sendsAlt: true,
+  });
+
+  describe("as a teaser or copy, with a link card", () => {
+    testsOfPublishing({
+      ...shared,
+      publish,
+      sendsAlt: "The thumbnail of a link card has no field for alt text.",
+    });
+  });
+
+  it("shows the images of a post of its own, although it has a link", async () => {
+    const { record } = await send({ role: "POST", media: [image] });
+    expect(record?.embed).toEqual({
+      $type: "app.bsky.embed.images",
+      images: [{ alt: image.alt, image: BLOB }],
+    });
+  });
+
+  it.each(["TEASER", "COPY"] as const)("gives a %s the card", async (role) => {
+    const { record } = await send({ role, media: [image] });
+    expect(record?.embed).toMatchObject({ $type: "app.bsky.embed.external" });
   });
 
   it("makes the same record key from the same delivery id", () => {

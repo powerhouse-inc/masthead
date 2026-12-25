@@ -16,6 +16,12 @@ describe("the Bluesky module", () => {
     });
   });
 
+  it("says that a link card's thumbnail has no alt text", () => {
+    expect(bluesky.notes).toContain(
+      "On a teaser or copy, an image of up to 1 MB becomes the thumbnail of the link's card, which has no alt text.",
+    );
+  });
+
   it.each([
     ["", 0],
     ["Grüße 👋🏽", 7],

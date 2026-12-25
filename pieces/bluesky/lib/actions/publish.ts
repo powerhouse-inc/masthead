@@ -30,8 +30,12 @@ function checkMedia(media: PublishInput["media"]): void {
   }
 }
 
-/** A link gets a card, unless that card would leave out a video or images. */
-const getsCard = ({ link, media }: PublishInput) =>
+/**
+ * A teaser or copy shows a card of the main post, unless that card would leave
+ * out a video or images. A post of its own shows its images, with alt text.
+ */
+const getsCard = ({ role, link, media }: PublishInput) =>
+  (role === "TEASER" || role === "COPY") &&
   link !== undefined &&
   media.length <= 1 &&
   media.every(
