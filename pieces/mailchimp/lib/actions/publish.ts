@@ -3,11 +3,10 @@ import {
   PREVIEW_LENGTH,
   SUBJECT_LENGTH,
 } from "../../../../integrations/mailchimp/limits.js";
-import type { PublishInput } from "../../../../integrations/types.js";
 import { fit } from "../../../../lib/text.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { type Answer, httpsUrl } from "../../../shared/http.js";
-import { coverOf, fetchMedia } from "../../../shared/media.js";
+import { coverForEmail } from "../../../shared/media.js";
 import { type Published, publishAction } from "../../../shared/publish.js";
 import { call, entriesOf, type MailchimpSignIn, readersOf } from "../api.js";
 import { mailchimpAuth } from "../auth.js";
@@ -31,19 +30,6 @@ interface Campaign {
 /** The campaign's page in the archive. The short address may not be https. */
 const pageOf = (campaign: Campaign): string | null =>
   httpsUrl(campaign.long_archive_url) ?? httpsUrl(campaign.archive_url);
-
-/** The cover, once it is certain that readers can load it. */
-async function checkedCover(input: PublishInput) {
-  const cover = coverOf(input.media);
-  if (!cover) return undefined;
-  if (httpsUrl(cover.url) === null) {
-    throw new PostRefused(
-      "Readers couldn't load the cover: it needs a public https address. Nothing was sent. Give your Switchboard one, or remove the image.",
-    );
-  }
-  await fetchMedia(cover, IMAGE);
-  return cover;
-}
 
 /**
  * The email that an earlier run sent for the same delivery, if there is one.
@@ -132,7 +118,7 @@ export const mailchimpPublishAction = publishAction({
         `The title has ${subject.length} characters, and a subject may have ${SUBJECT_LENGTH}. Nothing was sent. Shorten the title.`,
       );
     }
-    const cover = await checkedCover(input);
+    const cover = await coverForEmail(input.media, IMAGE);
     const { audienceId, segmentId } = await readersOf(signIn);
 
     const mark = ` (${input.deliveryId})`;

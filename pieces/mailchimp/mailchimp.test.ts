@@ -394,7 +394,7 @@ describe("the Mailchimp piece", () => {
     const media = [{ ...cover, url: "http://127.0.0.1:1/m/1" }];
     const { error, requests } = await send(undefined, { media });
     expect(error?.name).toBe("PostRefused");
-    expect(error?.message).toMatch(/public.*Nothing was sent/);
+    expect(error?.message).toMatch(/public.*Nothing was posted/);
     expect(requests).toEqual([]);
   });
 

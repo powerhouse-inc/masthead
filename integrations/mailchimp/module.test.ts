@@ -7,6 +7,7 @@ describe("the Mailchimp module", () => {
       shape: "article",
       roles: ["MAIN", "COPY"],
       audience: true,
+      canonical: true,
       links: "clickable",
       image: { use: "optional" },
       video: { use: "none" },

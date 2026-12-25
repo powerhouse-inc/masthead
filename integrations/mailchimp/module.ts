@@ -20,8 +20,8 @@ export const mailchimp: IntegrationModule = {
     links: "clickable",
     // The campaign's page in Mailchimp's archive.
     returnsLink: "always",
-    // The email links to the original; there is no field for it.
-    canonical: false,
+    // The email links to it, so a copy waits until the main post is online.
+    canonical: true,
     audience: true,
     image: { use: "optional", ...IMAGE },
     video: { use: "none" },
