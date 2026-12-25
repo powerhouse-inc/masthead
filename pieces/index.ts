@@ -12,6 +12,26 @@ export const pieces: PackagePiece[] = [
     entry: "dist/node/pieces/mastodon/index.mjs",
   },
   {
+    name: "@froid1911/piece-masthead-dev",
+    entry: "dist/node/pieces/dev/index.mjs",
+  },
+  {
+    name: "@froid1911/piece-masthead-wordpress",
+    entry: "dist/node/pieces/wordpress/index.mjs",
+  },
+  {
+    name: "@froid1911/piece-masthead-ghost",
+    entry: "dist/node/pieces/ghost/index.mjs",
+  },
+  {
+    name: "@froid1911/piece-masthead-hashnode",
+    entry: "dist/node/pieces/hashnode/index.mjs",
+  },
+  {
+    name: "@froid1911/piece-masthead-medium",
+    entry: "dist/node/pieces/medium/index.mjs",
+  },
+  {
     name: "@froid1911/piece-masthead-bluesky",
     entry: "dist/node/pieces/bluesky/index.mjs",
   },
