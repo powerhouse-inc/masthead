@@ -27,14 +27,20 @@ export interface ShapeRange {
 /** Such as `16:9`, or what a channel takes. */
 export type Shape = string | ShapeRange;
 
-export interface ImageInput extends Asker {
-  /** If there is none, it is drafted from the post. */
-  prompt?: string;
-  post?: PostText;
+/** What the price of images depends on. */
+export interface ImageChoices {
   count: number;
   shape?: Shape;
   /** One of the model's. Without it, about a megapixel. */
   resolution?: string;
+  /** Whether there is an image to start from. */
+  withImage?: boolean;
+}
+
+export interface ImageInput extends Asker, Omit<ImageChoices, "withImage"> {
+  /** If there is none, it is drafted from the post. */
+  prompt?: string;
+  post?: PostText;
   /** An image to start from. */
   from?: Blob;
 }
@@ -94,6 +100,36 @@ function callsFor(count: number, perCall: number): number[] {
   return calls;
 }
 
+/**
+ * How images would be made, and the most that they can cost. A prompt that
+ * has to be drafted first is a text, and comes on top.
+ */
+export async function planImages(
+  { models }: Kit,
+  publicationId: string,
+  { count, shape, resolution: wish, withImage = false }: ImageChoices,
+) {
+  if (!Number.isInteger(count) || count < 1 || count > MOST_IMAGES) {
+    throw badInput(`Ask for 1 to ${MOST_IMAGES} images.`);
+  }
+  const model = await models.chosen("image", publicationId);
+  const aspectRatio = shapeFor(model.aspectRatios, shape) ?? undefined;
+  if (!aspectRatio && shape) {
+    throw badInput(
+      "The AI model doesn't make images in this shape. Choose another shape, or another model in settings.",
+    );
+  }
+  const resolution = resolutionFor(model, wish);
+  const calls = callsFor(count, model.perCall).map((number) => {
+    const options = { count: number, resolution, from: withImage };
+    const usd = maxPrice("image", model, options);
+    if (usd === null) throw notTaken();
+    return { number, usd };
+  });
+  const maxUsd = calls.reduce((sum, { usd }) => sum + usd, 0);
+  return { model, aspectRatio, resolution, calls, maxUsd };
+}
+
 /** Saves a file if it is an image that a post may have, or says why not. */
 async function save(
   { saveFile, log }: Kit,
@@ -119,37 +155,24 @@ export async function makeImages(
 ): Promise<MadeImages> {
   const { publication, actorId, count, from } = input;
   const given = input.prompt?.trim() ?? "";
-  if (!Number.isInteger(count) || count < 1 || count > MOST_IMAGES) {
-    throw badInput(`Ask for 1 to ${MOST_IMAGES} images.`);
-  }
   if (given.length > MAX_PROMPT_LENGTH) {
     throw badInput(
       `Shorten the prompt to ${MAX_PROMPT_LENGTH} characters or fewer.`,
     );
   }
   if (given === "" && !input.post) throw badInput("Describe the image.");
+  const { model, aspectRatio, resolution, calls, maxUsd } = await planImages(
+    kit,
+    publication.id,
+    { ...input, withImage: from !== undefined },
+  );
   const reference = from && (await imageAddress(from));
 
   const access = await kit.client.access(publication.id);
-  const model = await kit.models.chosen("image", publication.id);
-  const aspectRatio = shapeFor(model.aspectRatios, input.shape);
-  if (aspectRatio === null && input.shape) {
-    throw badInput(
-      "The AI model doesn't make images in this shape. Choose another shape, or another model in settings.",
-    );
-  }
-  const resolution = resolutionFor(model, input.resolution);
-  const calls = callsFor(count, model.perCall).map((number) => {
-    const options = { count: number, resolution, from: from !== undefined };
-    const usd = maxPrice("image", model, options);
-    if (usd === null) throw notTaken();
-    return { number, usd };
-  });
-
   const reservation = await kit.budget.reserve(
     publication.id,
     actorId,
-    calls.reduce((sum, { usd }) => sum + usd, 0),
+    maxUsd,
     access.own,
     "image",
   );
@@ -172,7 +195,7 @@ export async function makeImages(
             prompt,
             count: number,
             resolution,
-            aspectRatio: aspectRatio ?? undefined,
+            aspectRatio,
             from: reference,
           }),
         ),

@@ -1,4 +1,4 @@
-import { makeImages, shapeFor } from "./images.js";
+import { makeImages, planImages, shapeFor } from "./images.js";
 import {
   breaksOff,
   createTestAi,
@@ -200,6 +200,16 @@ describe("makeImages", () => {
     }
     expect(test.sent).toEqual([]);
     expect(await test.spends()).toEqual([]);
+  });
+});
+
+describe("planImages", () => {
+  it("says the highest price before anything is asked for", async () => {
+    const plan = await planImages(test.kit(), "daily", { count: 2 });
+    expect(plan.maxUsd).toBeCloseTo(2 * 1.98558, 5);
+    test.answer(image(), image());
+    await make({ count: 2 });
+    expect((await test.spends())[0].maxUsd).toBe(plan.maxUsd);
   });
 });
 

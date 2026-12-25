@@ -11,19 +11,61 @@ import { badInput, priceNotAccepted } from "./problems.js";
 
 const RESOLUTION = "720p";
 
-export interface VideoInput extends Asker {
-  postId: string;
-  prompt: string;
+/** What the price of a video depends on. */
+export interface VideoChoices {
   seconds: number;
   shape?: Shape;
   /** One of the model's. Without it, 720p. */
   resolution?: string;
   /** With sound, unless this is false. */
   audio?: boolean;
+  /** Whether there is an image to start with. */
+  withImage?: boolean;
+}
+
+export interface VideoInput extends Asker, Omit<VideoChoices, "withImage"> {
+  postId: string;
+  prompt: string;
   /** An image to start with. */
   firstFrame?: Blob;
   /** What the person agreed to pay. At least the highest price. */
   acceptedMaxUsd: number;
+}
+
+/** How a video would be made, and the most that it can cost. */
+export async function planVideo(
+  { models }: Kit,
+  publicationId: string,
+  { seconds, shape, audio = true, withImage, ...wish }: VideoChoices,
+) {
+  const model = await models.chosen("video", publicationId);
+  const resolution =
+    wish.resolution ??
+    model.resolutions.find((one) => one === RESOLUTION) ??
+    model.resolutions[0];
+  const aspectRatio = shapeFor(model.aspectRatios, shape);
+  const maxUsd =
+    aspectRatio &&
+    maxPrice("video", model, {
+      seconds,
+      resolution,
+      aspectRatio,
+      audio,
+      firstFrame: withImage,
+    });
+  if (!aspectRatio || !isAmount(maxUsd)) {
+    throw badInput(
+      "The AI model doesn't make such a video. Choose another length, shape or resolution, or another model in settings.",
+    );
+  }
+  return {
+    model,
+    seconds,
+    resolution,
+    aspectRatio,
+    audio: model.hasAudioChoice ? audio : undefined,
+    maxUsd,
+  };
 }
 
 /**
@@ -34,7 +76,7 @@ export async function startVideo(
   kit: Kit,
   input: VideoInput,
 ): Promise<VideoJob> {
-  const { publication, actorId, postId, seconds, audio = true } = input;
+  const { publication, actorId, postId, acceptedMaxUsd } = input;
   const prompt = input.prompt.trim();
   if (prompt === "") throw badInput("Describe the video.");
   if (prompt.length > MAX_PROMPT_LENGTH) {
@@ -42,39 +84,23 @@ export async function startVideo(
       `Shorten the prompt to ${MAX_PROMPT_LENGTH} characters or fewer.`,
     );
   }
+  const { model, maxUsd, ...plan } = await planVideo(kit, publication.id, {
+    ...input,
+    withImage: input.firstFrame !== undefined,
+  });
+  if (
+    !isAmount(acceptedMaxUsd) ||
+    toMicros(acceptedMaxUsd) < toMicros(maxUsd)
+  ) {
+    throw priceNotAccepted(formatUsd(maxUsd));
+  }
   const firstFrame = input.firstFrame && (await imageAddress(input.firstFrame));
-
-  const model = await kit.models.chosen("video", publication.id);
-  const resolution =
-    input.resolution ??
-    model.resolutions.find((one) => one === RESOLUTION) ??
-    model.resolutions[0];
-  const aspectRatio = shapeFor(model.aspectRatios, input.shape);
-  const most =
-    aspectRatio === null
-      ? null
-      : maxPrice("video", model, {
-          seconds,
-          resolution,
-          aspectRatio,
-          audio,
-          firstFrame: firstFrame !== undefined,
-        });
-  if (aspectRatio === null || most === null) {
-    throw badInput(
-      "The AI model doesn't make such a video. Choose another length, shape or resolution, or another model in settings.",
-    );
-  }
-  const accepted = input.acceptedMaxUsd;
-  if (!isAmount(accepted) || toMicros(accepted) < toMicros(most)) {
-    throw priceNotAccepted(formatUsd(most));
-  }
 
   const access = await kit.client.access(publication.id);
   const reservation = await kit.budget.reserve(
     publication.id,
     actorId,
-    most,
+    maxUsd,
     access.own,
     "video",
   );
@@ -84,17 +110,14 @@ export async function startVideo(
       publication_id: publication.id,
       post_id: postId,
       actor_id: actorId,
-      seconds,
+      seconds: plan.seconds,
     },
     reservation,
     () =>
       kit.client.startVideo(access.key, {
+        ...plan,
         model: model.id,
         prompt,
-        seconds,
-        resolution,
-        aspectRatio,
-        audio: model.hasAudioChoice ? audio : undefined,
         firstFrame,
       }),
   );

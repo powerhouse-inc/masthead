@@ -113,7 +113,10 @@ function priceOf(
         has(model.resolutions, options.resolution) &&
         has(model.aspectRatios, options.aspectRatio) &&
         (!options.firstFrame || model.takesFirstFrame);
-      return canMake ? videoPrice(model.skus, model.sizes, options) : null;
+      if (!canMake) return null;
+      // A model without a choice may make sound even if nobody wants it.
+      const audio = options.audio !== false || !model.hasAudioChoice;
+      return videoPrice(model.skus, model.sizes, { ...options, audio });
     }
   }
 }

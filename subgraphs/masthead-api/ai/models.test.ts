@@ -310,6 +310,14 @@ describe("maxPrice", () => {
       ).toBe(0.64);
     });
 
+    it("counts the sound of a model that always makes some", async () => {
+      const veo = await model("video", "google/veo-3.1-lite");
+      const silent = { ...clip, seconds: 8, audio: false };
+      expect(maxPrice("video", { ...veo, hasAudioChoice: false }, silent)).toBe(
+        0.4,
+      );
+    });
+
     it("adds what a first frame costs, and reads cents as cents", async () => {
       const grok = await model("video", "x-ai/grok-imagine-video");
       expect(maxPrice("video", grok, clip)).toBe(0.35);

@@ -7,7 +7,7 @@ import {
   KEY,
   type Sent,
 } from "./testing.js";
-import { startVideo, type VideoInput } from "./videos.js";
+import { planVideo, startVideo, type VideoInput } from "./videos.js";
 
 const code = (name: string) => ({ extensions: { code: name } });
 
@@ -47,6 +47,25 @@ const poll = (seconds = 15) => {
   test.later(seconds);
   return tick(test.kit());
 };
+
+describe("planVideo", () => {
+  it("says the price that a person has to accept", async () => {
+    const { maxUsd } = await planVideo(test.kit(), "daily", {
+      seconds: 5,
+      withImage: true,
+    });
+    expect(maxUsd).toBeGreaterThan(MOST);
+    const firstFrame = new Blob([
+      Buffer.from("89504e470d0a1a0a".padEnd(64, "0"), "hex"),
+    ]);
+    await expect(start({ firstFrame })).rejects.toMatchObject(
+      code("AI_PRICE_NOT_ACCEPTED"),
+    );
+    test.answer(started);
+    await start({ firstFrame, acceptedMaxUsd: maxUsd });
+    expect(await test.spends()).toMatchObject([{ maxUsd }]);
+  });
+});
 
 describe("startVideo", () => {
   it("stores the job and its reservation before the request", async () => {
