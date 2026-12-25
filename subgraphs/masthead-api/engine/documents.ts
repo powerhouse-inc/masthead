@@ -3,7 +3,7 @@
  * changing and deleting them. Their ids are nobody's business. They aren't in
  * the publication, no answer has them, and a guess finds nothing.
  */
-import type { Action, PHDocument } from "document-model";
+import type { Action, Grant, PHDocument } from "document-model";
 import { datedAfter } from "../writes.js";
 import {
   createDocument,
@@ -19,6 +19,7 @@ import { hangsOnlyUnder } from "../permissions/parents.js";
 import { groupPolicy, type Policy } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { knownDrive, lockedDrive } from "./drive.js";
+import { SYSTEM } from "./runtime.js";
 import { OPERATIONS, type Connection, type Workflow } from "./workflows.js";
 
 interface Kinds {
@@ -32,20 +33,33 @@ const TYPES = {
   workflow: "powerhouse/workflow",
 } as const satisfies Record<Kind, string>;
 
-/** Only the Switchboard, as for a group, with the operations of this kind. */
+/**
+ * The Switchboard changes it, as it does a group, by the operations of this
+ * kind. Masthead reads it: the engine asks the reactor, too, whether whoever
+ * starts a workflow may read it. So not even an admin of the Switchboard can.
+ */
 function policyOf(kind: Kind): Policy {
   const { version, grants } = groupPolicy(switchboard().host.key);
   const operation = [...OPERATIONS[kind]];
   return {
     version,
-    grants: grants.map((grant) =>
-      grant.id === "server"
-        ? {
-            ...grant,
-            capability: { can: "execute", scope: "global", operation },
-          }
-        : grant,
-    ),
+    grants: [
+      ...grants.map((grant): Grant =>
+        grant.id === "server"
+          ? {
+              ...grant,
+              capability: { can: "execute", scope: "global", operation },
+            }
+          : grant,
+      ),
+      {
+        id: "masthead-read",
+        description: "masthead-read",
+        effect: "allow",
+        principal: { address: SYSTEM },
+        capability: { can: "read" },
+      },
+    ],
   };
 }
 

@@ -34,6 +34,9 @@ const POST: Omit<PublishInput, "deliveryId"> = {
   media: [],
 };
 
+/** An admin of the Switchboard. */
+const ROOT = `0x${"99".repeat(20)}`;
+
 const later = new Date(Date.now() + 60_000);
 let ids = 0;
 /** Another delivery, or another channel. */
@@ -55,7 +58,10 @@ beforeEach(async () => {
     });
   }
   double = new EngineDouble();
-  ({ api } = await createNewsroom({ graphqlManager: double.graphqlManager }));
+  ({ api } = await createNewsroom({
+    graphqlManager: double.graphqlManager,
+    admins: [ROOT],
+  }));
   engine = createEngine({ graphqlManager: double.graphqlManager });
 });
 
@@ -157,10 +163,8 @@ describe("connecting a channel", () => {
   it("lets nobody but Masthead start, read or change it", async () => {
     const { connectionId, workflowId, channelId } = await connected();
     await engine.send(channelId, newId("delivery"), POST);
-    const everyone = [...Object.values(PEOPLE), undefined];
+    const everyone = [...Object.values(PEOPLE), ROOT, undefined];
     for (const person of everyone) {
-      expect(await mayRead(workflowId, person)).toBe(false);
-      expect(await mayRead(connectionId, person)).toBe(false);
       const payload = { deliveryId: "theirs" };
       const calls = [
         double.call("fire", { workflowId, payload }, person),

@@ -49,13 +49,21 @@ type DocumentId = Parameters<IAuthorizationService["canRead"]>[0];
 const read = <T extends Workflow | Connection>(id: string): Promise<T> =>
   switchboard().client.read.get(id) as Promise<T>;
 
+/**
+ * Whoever writes has to be able to read as well. For that the engine asks the
+ * Switchboard's tables, and then the reactor, which goes by the policy.
+ */
 async function assertCan(
   what: "canRead" | "canWrite",
   id: string,
   { user }: Caller,
 ) {
-  const { authorization } = switchboard();
-  if (!(await authorization[what](id as DocumentId, user?.address))) {
+  const { authorization, client } = switchboard();
+  const subject = { address: user?.address };
+  if (
+    !(await authorization[what](id as DocumentId, user?.address)) ||
+    !("global" in (await client.read.get(id, { subject })).state)
+  ) {
     throw new Error("Forbidden: insufficient permissions");
   }
 }
