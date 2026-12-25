@@ -10,6 +10,9 @@ export default defineConfig({
       include: [
         "document-models/**/src/reducers/**",
         "document-models/**/v*/modules/**",
+        "document-models/post/*.ts",
+        "document-models/**/shared/**",
+        "lib/**",
       ],
       thresholds: {
         lines: 95,

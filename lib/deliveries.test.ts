@@ -143,6 +143,18 @@ describe("releasable", () => {
     expect(release(state)).toEqual([]);
   });
 
+  it("never releases a changed text that isn't approved", () => {
+    // The document doesn't allow this, but nothing checks after this gate.
+    const state = post(
+      [destination("x", "POST"), destination("substack", "POST")],
+      [
+        delivery("x", "QUEUED", { approved: false }),
+        delivery("substack", "QUEUED"),
+      ],
+    );
+    expect(release(state)).toEqual(["substack"]);
+  });
+
   it("counts a post's delay from the start of publishing", () => {
     // The main place was sent later, which doesn't move the start.
     const state = post(
