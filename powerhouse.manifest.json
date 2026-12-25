@@ -59,6 +59,10 @@
     {
       "id": "@froid1911/piece-masthead-dev",
       "name": "DEV"
+    },
+    {
+      "id": "@froid1911/piece-masthead-wordpress",
+      "name": "WordPress"
     }
   ],
   "config": []

@@ -15,6 +15,10 @@ export const pieces: PackagePiece[] = [
     name: "@froid1911/piece-masthead-dev",
     entry: "dist/node/pieces/dev/index.mjs",
   },
+  {
+    name: "@froid1911/piece-masthead-wordpress",
+    entry: "dist/node/pieces/wordpress/index.mjs",
+  },
 ];
 
 export default pieces;
