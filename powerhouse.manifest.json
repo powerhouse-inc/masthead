@@ -59,6 +59,10 @@
     {
       "id": "@froid1911/piece-masthead-bluesky",
       "name": "Bluesky"
+    },
+    {
+      "id": "@froid1911/piece-masthead-telegram",
+      "name": "Telegram"
     }
   ],
   "config": []
