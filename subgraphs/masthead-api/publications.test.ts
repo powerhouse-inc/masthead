@@ -330,6 +330,34 @@ describe("the same call again", () => {
     error.mockRestore();
   }, 60_000);
 
+  it("leaves the slug to others until it is finished, wherever it broke off", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const isDone of [false, true]) {
+      for (let step = 1; ; step++) {
+        const { api, outcome } = await stoppedAt(step, isDone);
+        if (outcome === "created") break;
+        const other = await api.create(stranger);
+        const { driveId } = await api.create(admin, { origin });
+        const slugs = [other.driveId, driveId].map(
+          (id) => api.publication(id).slug,
+        );
+        // After the very last step, it is finished, though nobody heard of it.
+        expect([
+          ["the-daily", "the-daily-2"],
+          ["the-daily-2", "the-daily"],
+        ]).toContainEqual(slugs);
+        if (!isDone) expect(slugs[0]).toBe("the-daily");
+        expect(api.documents(DRIVE)).toHaveLength(2);
+        expect(api.documents(PUBLICATION)).toHaveLength(2);
+        expect(api.documents(GROUP)).toHaveLength(6);
+        await expect(
+          api.run("mastheadMe", { driveId }, admin),
+        ).resolves.toMatchObject({ member: { role: "ADMIN" } });
+      }
+    }
+    error.mockRestore();
+  }, 60_000);
+
   it("never throws away what somebody may be using", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const api = createTestApi();

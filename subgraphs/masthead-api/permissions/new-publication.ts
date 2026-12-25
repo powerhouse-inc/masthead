@@ -8,6 +8,7 @@ import { groupDocumentType } from "document-model";
 import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
 import { logFailure } from "../errors.js";
+import { write } from "../writes.js";
 import { byId, existing } from "./by-id.js";
 import {
   forget,
@@ -42,8 +43,8 @@ export interface NewPublication {
   origin: string;
   /** The publication's first state, once its drive is known. */
   setUp: (driveId: string) => PublicationDocument["state"]["global"];
-  /** Whether another publication has got its slug in the meantime. */
-  isTaken: (slug: string, publicationId: string) => boolean;
+  /** Its slug, or another one if somebody has got that in the meantime. */
+  slugFor: (name: string, slug: string) => string;
 }
 
 /** The ids of a publication, all known from the start. */
@@ -137,9 +138,9 @@ async function begin(note: string): Promise<Plan> {
 /** Each step does nothing if it is done already. */
 async function make(
   plan: Plan,
-  { founder, setUp, isTaken }: NewPublication,
+  { founder, setUp, slugFor }: NewPublication,
 ): Promise<Plan> {
-  const { host, permissions } = switchboard();
+  const { client, host, permissions } = switchboard();
   const { seed, driveId, publicationId } = plan;
   const groups = {
     admins: await makeGroup("admins", driveId, seed, [founder]),
@@ -153,17 +154,21 @@ async function make(
     global: setUp(driveId),
     driveId,
   });
-  // It may be from an earlier call, with another name.
-  const { state } = await existing<PublicationDocument>(publicationId);
-  const { name, slug } = state.global;
-  if (slug && isTaken(slug, publicationId)) {
-    throw new NotOurs("Its slug is another publication's by now");
+  // It may be from an earlier call, with another name. Until it is finished, its
+  // slug is anybody's.
+  const publication = await existing<PublicationDocument>(publicationId);
+  const { global } = publication.state;
+  const name = global.name ?? "";
+  const slug = slugFor(name, global.slug ?? "");
+  if (slug !== global.slug) {
+    const update = Publication.actions.updateSettings({ slug });
+    await write({ clients: client }, Publication, publication, [update]);
   }
   await makeDocument({
     origin: partOf(seed, "drive"),
     type: driveDocumentType,
     policy: policyOf(driveDocumentType, host.key, groups),
-    global: { name: name ?? "", icon: ICON, nodes: [] },
+    global: { name, icon: ICON, nodes: [] },
     preferredEditor: "masthead",
     driveId,
   });

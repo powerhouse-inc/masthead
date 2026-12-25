@@ -97,8 +97,8 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       };
       const origin = checkedOrigin(args.origin);
       return withLock(SLUGS, async () => {
-        const slugs = await slugsById();
-        const slug = freeSlug(input.name, new Set(slugs.values()));
+        const taken = new Set((await slugsById()).values());
+        const slug = freeSlug(input.name, taken);
         // Refused input must not leave anything behind.
         const setUp = (driveId: string) =>
           rehearse(Publication, Publication.utils.createDocument(), [
@@ -109,8 +109,8 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
           founder,
           origin,
           setUp,
-          isTaken: (one, id) =>
-            [...slugs].some(([other, its]) => other !== id && its === one),
+          slugFor: (name, its) =>
+            taken.has(its) ? freeSlug(name, taken) : its,
         });
         const address = addressOf(driveId, request);
         return { driveId, address, publicationId };
