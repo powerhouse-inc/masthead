@@ -4,6 +4,7 @@ allowBuilds:
   "@parcel/watcher": true
   "@reown/appkit": true
   bufferutil: true
+  core-js: false
   esbuild: true
   keccak: true
   protobufjs: true
