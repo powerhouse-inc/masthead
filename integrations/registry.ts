@@ -10,12 +10,14 @@ import { mastodon } from "./mastodon/module.js";
 import { substack } from "./substack/module.js";
 import type { IntegrationModule } from "./types.js";
 import { webhook } from "./webhook/module.js";
+import { x } from "./x/module.js";
 
 export const modules: readonly IntegrationModule[] = [
   blog,
   substack,
   mastodon,
   webhook,
+  x,
   linkedin,
   mailchimp,
   buttondown,
