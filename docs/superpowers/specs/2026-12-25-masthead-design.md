@@ -129,24 +129,27 @@ Frank's decision: the reactor's document permission system enforces the roles. E
 
 | Who                                 | May                                                                                                                 |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| A drive's owner, no publication yet | Set it up, and become its admin                                                                                     |
+| A drive's owner, no publication yet | Set it up: they hand the drive over to Masthead, and become the publication's admin                                 |
 | Author                              | Edit, submit and withdraw their own posts, comment, remove their own comments, use AI for text and images           |
 | Editor                              | Edit any post, review, archive, remove any comment, schedule, publish now, retry, take off the blog, generate video |
 | Admin                               | All of that, plus settings, slots, integrations and members                                                         |
 
 - **Groups.** Each publication has three reactor groups, admins, editors and authors, in its own protected drive. Policies name only groups, never people.
+- **The drive belongs to Masthead.** The reactor doesn't guard a drive, only the Switchboard's tables do. The Switchboard passes a right to a document on to whatever hangs under it, and a drive's owner can always let themselves in. So set-up hands the drive over to the Switchboard's own key, and only an admin of the Switchboard can open it again. People keep a right to read it and nothing more. The person agrees to that first, in the app: after set-up they can't share or delete the drive.
+- **One place each.** A publication's drive hangs under nothing, and the publication, its groups and its posts hang under that drive only. Each names its drive in its signed first state. Whatever doesn't match isn't used, and a drive that hangs elsewhere can't be set up.
+- **Nobody inherits a way in.** For every operation of the Switchboard's on these documents, the tables name its key. So a right to write to the drive, wherever it comes from, is no right to change who is in.
 - **People sign for themselves** what is theirs to say: editing, submitting, reviewing, commenting, archiving. A condition binds the name in the action to the signer, and authors to their own posts. So an approval carries the signature of the person who gave it.
 - **The Switchboard signs** what needs an overview: creating posts, slots, schedule, publishing, members, channels. Its grant leaves out everything people sign, because it signs whatever reaches it unsigned.
 - Anything not listed is refused for everyone, undo and redo included.
 
 **What the reactor can't judge.** It judges an action by the date its sender wrote on it, so an edit could be slipped in under an older approval. Four things close that, tested on 6.3.9:
 
-1. **One door.** The app sends signed actions through a Masthead mutation. It accepts only the caller's own signature, a current date, and the publication's real rules, and passes the action on unchanged. The Switchboard's permission table keeps every other door shut: the drive is protected, and members can only read it.
+1. **One door.** The app sends signed actions through a Masthead mutation. It accepts only the caller's own signature, a current date, and the publication's real rules, and passes the action on unchanged. The Switchboard's permission tables keep every other door shut.
 2. **An approval names its text.** It carries a hash of everything that would be published, and the reducer refuses it for any other text.
 3. **The policy is part of a document's creation.** One added afterwards could be undercut by an action dated before it.
 4. **The history is checked before publishing,** and what goes out is a sealed copy in the API's own table. The blog, retries and later teasers use that copy, so a changed history can't change what is online.
 
-**Needs:** Renown sign-in everywhere, also in development, so there are no guests. On the Switchboard `AUTH_ENABLED`, `DOCUMENT_PERMISSIONS_ENABLED` and the four `REACTOR_` flags for decisions, enforcement, groups and conditions, and a signed-in Switchboard (`ph login`). The same four flags in every Connect that syncs with it. Masthead tests this at start and refuses to run without it, saying what is missing.
+**Needs:** Renown sign-in everywhere, also in development, so there are no guests. On the Switchboard `AUTH_ENABLED`, `DOCUMENT_PERMISSIONS_ENABLED` and the four `REACTOR_` flags for decisions, enforcement, groups and conditions, and a signed-in Switchboard (`ph login`). The same four flags in every Connect that syncs with it. Credentials have to be checked, too: with `SKIP_CREDENTIAL_VERIFICATION` anybody could sign in as anybody. Masthead tests this at start, with one hidden document, and refuses to run without it, saying what is missing.
 
 ## Slots and the scheduler
 
@@ -219,34 +222,34 @@ interface IntegrationModule {
 
 The description loads in the browser; the piece never does. Every piece takes the same input and returns the post's id and live address, so adding a platform means one piece and one description. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
 
-| Module         | Connects with               | Notes                                                    |
-| -------------- | --------------------------- | -------------------------------------------------------- |
-| Blog           | nothing                     | Built in, on by default                                  |
-| X              | keys of an X developer app  | X bills each post, and posts with a link cost far more   |
-| LinkedIn       | OAuth                       | Personal profile. Company pages need LinkedIn's approval |
-| Bluesky        | app password                |                                                          |
-| Mastodon       | access token                | Length limit read from the instance                      |
-| Threads        | OAuth (Meta)                | Needs a public Switchboard for images                    |
-| Instagram      | OAuth (Meta)                | Professional account, image required, public Switchboard |
-| Facebook Pages | OAuth (Meta)                |                                                          |
-| WordPress      | application password        |                                                          |
-| Ghost          | Admin API key               |                                                          |
-| Medium         | existing token, or hand-off | Medium issues no new tokens and doesn't support the API  |
-| Substack       | hand-off                    | No official API for posting                              |
-| DEV            | API key                     |                                                          |
-| Hashnode       | access token                | Its API needs a paid plan on the publication             |
-| Mailchimp      | OAuth                       | Sends to an audience; shows its size before approval     |
-| Buttondown     | API key                     | Same                                                     |
-| Telegram       | bot token and chat          |                                                          |
-| Discord        | webhook URL                 |                                                          |
-| Slack          | webhook URL                 |                                                          |
-| Webhook        | URL                         | Signed with HMAC; reaches Zapier, Make and n8n           |
+| Module         | Connects with                       | Notes                                                    |
+| -------------- | ----------------------------------- | -------------------------------------------------------- |
+| Blog           | nothing                             | Built in, on by default                                  |
+| X              | OAuth, with one's own developer app | X bills each post, and posts with a link cost far more   |
+| LinkedIn       | OAuth                               | Personal profile. Company pages need LinkedIn's approval |
+| Bluesky        | app password                        |                                                          |
+| Mastodon       | access token                        | Length limit read from the instance                      |
+| Threads        | OAuth (Meta)                        | Needs a public Switchboard for images                    |
+| Instagram      | OAuth (Meta)                        | Professional account, image required, public Switchboard |
+| Facebook Pages | OAuth (Meta)                        |                                                          |
+| WordPress      | application password                |                                                          |
+| Ghost          | Admin API key                       |                                                          |
+| Medium         | existing token, or hand-off         | Medium issues no new tokens and doesn't support the API  |
+| Substack       | hand-off                            | No official API for posting                              |
+| DEV            | API key                             |                                                          |
+| Hashnode       | access token                        | Its API needs a paid plan on the publication             |
+| Mailchimp      | API key                             | Sends to an audience; shows its size before approval     |
+| Buttondown     | API key                             | Same                                                     |
+| Telegram       | bot token and chat                  |                                                          |
+| Discord        | webhook URL                         |                                                          |
+| Slack          | webhook URL                         |                                                          |
+| Webhook        | URL                                 | Signed with HMAC; reaches Zapier, Make and n8n           |
 
 Each piece is written against the platform's current official docs, linked in its folder, and the connect form comes from the piece. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
 
 **Hand-off.** At slot time the post becomes a task: copy the formatted text, open the platform, paste the live link back.
 
-**Developer apps.** LinkedIn, Meta and Mailchimp sign-in needs a registered app; X needs its keys. An admin pastes them in settings, or the Switchboard sets them for everyone (`MASTHEAD_LINKEDIN_CLIENT_ID` and so on). The connect screen shows the exact callback address to register, which the engine gives.
+**Developer apps.** X, LinkedIn and Meta sign-in needs a registered app. An admin pastes them in settings, or the Switchboard sets them for everyone (`MASTHEAD_LINKEDIN_CLIENT_ID` and so on). The connect screen shows the exact callback address to register, which the engine gives.
 
 **Credentials** are the engine's secrets: encrypted, outside every document, never returned by a query. In production the engine needs `PH_WORKFLOWS_SECRETS_MASTER_KEY`. Errors are stripped of credentials before Masthead stores or shows them.
 
@@ -290,8 +293,8 @@ Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_
 
 - **Suggestions only.** Results come with Apply and Discard. Applying one is an ordinary edit, so it also needs approval. Post text is passed as data and not as instructions.
 - **Images** use `POST /api/v1/images`. **Videos** use `POST /api/v1/videos`, a background job that is polled; it survives a restart, and the person can leave and come back. Finished files are fetched at once, because OpenRouter promises no fixed retention.
-- **Money.** Before an image or video, the UI shows the highest price it can come to. A video always asks. That amount is reserved before the call and replaced by `usage.cost` after it; text counts too. Two limits apply, and at either nothing more starts: each publication's monthly budget, $20 unless an admin changes it, and one for everything on the Switchboard's key, `MASTHEAD_AI_MONTHLY_USD`, $50 by default, which only whoever runs the Switchboard can change **(call)**. A publication with its own key has only its own budget.
-- **Privacy.** Text and images are sent with zero data retention. OpenRouter doesn't offer that for video, and the UI says so where a video is made.
+- **Money.** Before an image or video, the UI shows what it usually costs and the highest price it can come to. A video always asks. That amount is reserved before the call and replaced by `usage.cost` after it; text counts too. Two limits apply, and at either nothing more starts: each publication's monthly budget, $20 unless an admin changes it, and one for everything on the Switchboard's key, `MASTHEAD_AI_MONTHLY_USD`, $50 by default, which only whoever runs the Switchboard can change **(call)**. A publication with its own key has only its own budget.
+- **Privacy.** Text and images go only to providers that promise OpenRouter not to keep them; some may still keep what they flag as abuse. For video there is no such promise. The UI says both where it matters.
 - **Labels.** Media made with AI is marked as such in the post, and on platforms whose API has a field for it.
 - Without a key the buttons say what is missing. 40 text calls an hour per person.
 
@@ -311,7 +314,7 @@ It should feel like a newsroom on deadline: fast, dense where it helps, one bold
 
 ## Limits
 
-One Switchboard process, as in Power Chat: locks and AI limits are in memory. Without the engine, posts go only to the blog and to hand-offs, and the Integrations screen says why. Drafts are readable by every member, and deleted text stays in a document's history. What someone's Connect has synced stays there after they leave.
+One Switchboard process, as in Power Chat: locks and AI limits are in memory, so two processes on one database aren't supported. A step of somebody else's workflow asks only the reactor, and drives have no policy: it could rename or delete a publication's drive, though not what is in it. Names of documents and the drive's list of files say nothing for the same reason. Without the engine, posts go only to the blog and to hand-offs, and the Integrations screen says why. Drafts are readable by every member, and deleted text stays in a document's history. What someone's Connect has synced stays there after they leave.
 
 ## Order of work
 

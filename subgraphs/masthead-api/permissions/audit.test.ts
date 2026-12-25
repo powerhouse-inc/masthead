@@ -127,7 +127,9 @@ describe("an honest post", () => {
       on("9:08", review(cy)),
     );
     await expect(mayStart(postId)).resolves.toBe(true);
-    await expect(checkHistory(postId)).resolves.toEqual({ ok: true });
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
     expect(log).not.toHaveBeenCalled();
   });
 });
@@ -143,10 +145,14 @@ describe("a history that somebody wrote into", () => {
     const { postId, on, play } = await newPost();
     await play(...honest.map(([clock, step]) => on(clock, step)));
     await expect(mayStart(postId)).resolves.toBe(false);
-    await expect(checkHistory(postId)).resolves.toEqual({ ok: true });
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
     await play(...late.map(([clock, step]) => on(clock, step)));
     await expect(mayStart(postId)).resolves.toBe(true);
-    await expect(checkHistory(postId)).resolves.toEqual(REFUSED);
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      REFUSED,
+    );
   }
 
   it("is found when Bo's words then count as Ada's", () =>
@@ -217,7 +223,8 @@ describe("a history that somebody wrote into", () => {
       ) as (post: object) => Action;
     return { ...post, comment: (clock: string) => comment(clock)({}) };
   }
-  const check = (postId: string) => expect(checkHistory(postId)).resolves;
+  const check = (postId: string) =>
+    expect(checkHistory(postId, room.publicationId)).resolves;
 
   it("is found when it came in one batch with something new", async () => {
     const { postId, comment } = await approved();
@@ -263,6 +270,17 @@ describe("a history that somebody wrote into", () => {
     await reactor.sync(postId, stranger, comment("9:02:30"));
     const rows = await reactor.operations(postId);
     expect(rows.some(({ deniedReason }) => deniedReason)).toBe(true);
+    await check(postId).toEqual({ ok: true });
+  });
+
+  it("isn't changed by a refused action that names two dates either", async () => {
+    const { postId, comment } = await approved();
+    const stranger = await reactor.person(PEOPLE.stranger);
+    const claimed = comment("9:04");
+    (claimed.input as { at: string }).at = "2020-01-01T00:00:00.000Z";
+    await reactor.sync(postId, stranger, claimed);
+    const rows = await reactor.operations(postId);
+    expect(rows.at(-1)?.deniedReason).toBeTruthy();
     await check(postId).toEqual({ ok: true });
   });
 
@@ -331,7 +349,9 @@ describe("an honest post that had bad luck", () => {
       ),
     );
     expect(Math.max(...tries)).toBeGreaterThan(1);
-    await expect(checkHistory(postId)).resolves.toEqual({ ok: true });
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
   });
 
   it("passes when the Switchboard acts after somebody whose clock is fast", async () => {
@@ -344,7 +364,9 @@ describe("an honest post that had bad luck", () => {
       actions.schedule({ slotAt, by: bo, at }),
       actions.unschedule({ by: bo, at }),
     ]);
-    await expect(checkHistory(postId)).resolves.toEqual({ ok: true });
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
   });
 
   it("passes when somebody was removed just after they did something", async () => {
@@ -365,7 +387,9 @@ describe("an honest post that had bad luck", () => {
       const { comments } = (await reactor.readPost(postId)).state.global;
       expect(comments).toMatchObject([{ id: "2" }]);
     });
-    await expect(checkHistory(postId)).resolves.toEqual({ ok: true });
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
   });
 });
 
@@ -390,46 +414,83 @@ describe("a post that isn't what it seems", () => {
     await expect(
       attempt(reactor.client, copy.header.id, [setGrant({ grant })]),
     ).resolves.toBe("applied");
-    await expect(checkHistory(copy.header.id)).resolves.toMatchObject({
+    await expect(
+      checkHistory(copy.header.id, room.publicationId),
+    ).resolves.toMatchObject({
       ok: false,
       reason: expect.stringMatching(/wasn't created with Masthead/) as string,
     });
   });
 
-  it("is found when its policy was changed, and changed back", async () => {
+  /** Waits, so that the next action is dated after the one before. */
+  const later = async (postId: string, step: Step) => {
+    await new Promise((go) => setTimeout(go, 5));
+    const { global } = (await reactor.readPost(postId)).state;
+    return dated(typeof step === "function" ? step(global) : step, Date.now());
+  };
+  const hole: Grant = {
+    id: "hole",
+    description: "",
+    effect: "allow",
+    principal: { address: PEOPLE.stranger },
+    capability: { can: "execute" },
+  };
+
+  it("is found when its policy was opened and closed again, and nothing else", async () => {
     const postId = await room.post(ada.id);
-    const now = async (step: Step) => {
-      // The hole is only there between two moments.
-      await new Promise((go) => setTimeout(go, 5));
-      const { global } = (await reactor.readPost(postId)).state;
-      return dated(
-        typeof step === "function" ? step(global) : step,
-        Date.now(),
-      );
-    };
-    await reactor.play(postId, await now(goTo(ada, "One")));
-    await reactor.play(postId, await now(actions.submit({ by: ada, at })));
+    await reactor.play(postId, await later(postId, goTo(ada, "One")));
+    const { auth } = (await reactor.readPost(postId)).state;
+    const check = () => checkHistory(postId, room.publicationId);
+    await expect(check()).resolves.toEqual({ ok: true });
     // What an unsigned action does that gets through an open door.
-    const hole: Grant = {
-      id: "hole",
-      description: "",
-      effect: "allow",
-      principal: { address: PEOPLE.stranger },
-      capability: { can: "execute" },
-    };
     await attempt(reactor.client, postId, [setGrant({ grant: hole })]);
-    await expect(checkHistory(postId)).resolves.toEqual(REFUSED);
-    const stranger = await reactor.person(PEOPLE.stranger);
-    const forged = await now(review(bo));
-    await expect(stranger.attempt(postId, [forged])).resolves.toBe("applied");
-    await now(forged);
+    await expect(check()).resolves.toEqual(REFUSED);
     await attempt(reactor.client, postId, [removeGrant({ id: "hole" })]);
-    await expect(mayStart(postId)).resolves.toBe(true);
-    await expect(checkHistory(postId)).resolves.toEqual(REFUSED);
+    expect((await reactor.readPost(postId)).state.auth.grants).toEqual(
+      auth.grants,
+    );
+    await expect(check()).resolves.toEqual(REFUSED);
+  });
+
+  it("is found when a grant was only set once more", async () => {
+    const postId = await room.post(ada.id);
+    const [grant] = (await reactor.readPost(postId)).state.auth.grants;
+    await expect(
+      attempt(reactor.client, postId, [setGrant({ grant })]),
+    ).resolves.toBe("applied");
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      REFUSED,
+    );
+  });
+
+  it("is found when somebody hung something under it", async () => {
+    const postId = await room.post(ada.id);
+    const other = await room.post(ada.id);
+    const { write: send } = reactor.client;
+    await (
+      await send.addRelationship(postId, other, "other")
+    ).readable;
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      REFUSED,
+    );
+  });
+
+  it("is found when its publication's drive is open", async () => {
+    const elsewhere = await reactor.newsroom();
+    const postId = await elsewhere.post(ada.id);
+    const check = () => checkHistory(postId, elsewhere.publicationId);
+    await expect(check()).resolves.toEqual({ ok: true });
+    await reactor.permissions.setDocumentProtection(elsewhere.driveId, false);
+    await expect(check()).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/Open its drive in Masthead/) as string,
+    });
   });
 
   it("is found when it is no post at all", async () => {
-    await expect(checkHistory(room.publicationId)).resolves.toMatchObject({
+    await expect(
+      checkHistory(room.publicationId, room.publicationId),
+    ).resolves.toMatchObject({
       ok: false,
     });
   });
@@ -447,6 +508,8 @@ it("passes after a restart", async () => {
   await before.stop();
   const after = await createTestReactor({ database, permissions, server });
   await after.play(postId, dated(actions.submit({ by: ada, at }), now()));
-  await expect(checkHistory(postId)).resolves.toEqual({ ok: true });
+  await expect(checkHistory(postId, daily.publicationId)).resolves.toEqual({
+    ok: true,
+  });
   await after.stop();
 }, 60_000);

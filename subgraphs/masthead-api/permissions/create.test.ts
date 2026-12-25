@@ -1,5 +1,6 @@
 import {
   createAction,
+  deriveDocumentId,
   groupDocumentType,
   initializeAuth,
   isDocumentCreator,
@@ -8,7 +9,7 @@ import {
 } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { PEOPLE } from "../testing.js";
+import { PEOPLE, SET_UP } from "../testing.js";
 import {
   attempt,
   createTestReactor,
@@ -16,7 +17,8 @@ import {
   type Newsroom,
   type TestReactor,
 } from "../testing-reactor.js";
-import { createDocument, isMarked, isOurs } from "./create.js";
+import { checkHistory } from "./audit.js";
+import { createDocument, isMarked, isOurs, type Origin } from "./create.js";
 import { findAll, findPublication } from "./find.js";
 import { groupPolicy, postPolicy } from "./policy.js";
 
@@ -33,13 +35,13 @@ beforeAll(async () => {
 afterEach(() => vi.restoreAllMocks());
 afterAll(() => reactor.stop());
 
-const createGroup = (first: Action[] = []) =>
+const createGroup = (first: Action[] = [], origin?: Origin) =>
   createDocument({
+    origin,
     type: groupDocumentType,
-    name: "Group",
     listed: false,
     policy: groupPolicy(reactor.key),
-    global: { name: "Group", description: "", members: [] },
+    global: { name: "Group", description: room.driveId, members: [] },
     first,
     driveId: room.driveId,
   });
@@ -57,7 +59,7 @@ describe("a new document", () => {
     expect(post.state.global).toMatchObject({ title: "Hello", author: ada });
     await expect(reactor.operations(postId)).resolves.toEqual([]);
     const policy = postPolicy(reactor.key, room.groups);
-    await expect(isOurs(post, policy)).resolves.toBe(true);
+    await expect(isOurs(post, policy, room.driveId)).resolves.toBe(true);
     const [create, upgrade] = await reactor.operations(postId, "document");
     expect(create.action.type).toBe("CREATE_DOCUMENT");
     expect(upgrade.action.input).toMatchObject({
@@ -165,6 +167,90 @@ describe("a new document", () => {
     expect(before.map(({ header }) => header.id)).not.toContain(after);
   });
 
+  const newOrigin = (): Origin => ({
+    nonce: crypto.randomUUID(),
+    createdAtUtcIso: new Date().toISOString(),
+  });
+
+  it("is finished, and not made again, if only the last steps are missing", async () => {
+    const { write } = reactor.client;
+    const groups = () => findAll({ type: groupDocumentType });
+    const before = await groups();
+    const origin = newOrigin();
+    const link = vi.spyOn(write, "addRelationship");
+    link.mockRejectedValueOnce(new Error("stopped"));
+    await expect(createGroup([], origin)).rejects.toThrow("stopped");
+    const id = await createGroup([], origin);
+    await expect(groups()).resolves.toHaveLength(before.length + 1);
+    const { header } = await reactor.client.read.get(id);
+    expect(header.createdAtUtcIso).toBe(origin.createdAtUtcIso);
+    link.mockClear();
+    await expect(createGroup([], origin)).resolves.toBe(id);
+    expect(link).not.toHaveBeenCalled();
+    // A document of ours, but for something else.
+    const elsewhere = await reactor.addDrive(PEOPLE.admin);
+    await expect(
+      createDocument({
+        origin,
+        type: groupDocumentType,
+        listed: false,
+        policy: groupPolicy(reactor.key),
+        global: { name: "Group", description: elsewhere, members: [] },
+        driveId: elsewhere,
+      }),
+    ).rejects.toThrow(/Somebody else/);
+  });
+
+  it("is never taken for one that somebody else has made with its id", async () => {
+    const { read, write } = reactor.client;
+    /** Whoever chose the origin can make a document with it, too. */
+    const plant = async (origin: Origin) => {
+      const theirs = await read.newDocument(groupDocumentType);
+      const { header } = theirs;
+      header.createdAtUtcIso = origin.createdAtUtcIso;
+      header.sig.nonce = origin.nonce;
+      header.id = deriveDocumentId({
+        documentType: groupDocumentType,
+        ...origin,
+        protocolVersions: header.protocolVersions ?? {},
+      });
+      await (
+        await write.create(theirs)
+      ).readable;
+      return header.id;
+    };
+    const origin = newOrigin();
+    const planted = await plant(origin);
+    await expect(createGroup([], origin)).rejects.toThrow(/Somebody else/);
+    await expect(isMarked(planted)).resolves.toBe(false);
+    // Nor if it comes just before the creation.
+    const next = newOrigin();
+    const late = await plant(next);
+    vi.spyOn(write, "isDocumentIdTaken").mockResolvedValueOnce(false);
+    await expect(createGroup([], next)).rejects.toThrow();
+    await expect(isMarked(late)).resolves.toBe(false);
+  });
+
+  it("says which drive it is for", async () => {
+    await expect(
+      createDocument({
+        type: groupDocumentType,
+        listed: false,
+        policy: groupPolicy(reactor.key),
+        global: { name: "Group", description: "", members: [] },
+        driveId: room.driveId,
+      }),
+    ).rejects.toThrow(/which drive/);
+  });
+
+  it("has a name that tells nothing", async () => {
+    const nameOf = async (id: string) =>
+      (await reactor.client.read.get(id)).header.name;
+    await expect(nameOf(await room.post(ada.id))).resolves.toBe("Post");
+    await expect(nameOf(room.publicationId)).resolves.toBe("Publication");
+    await expect(nameOf(room.groups.admins)).resolves.toBe("Group");
+  });
+
   it("is listed in the drive only if it should be", async () => {
     const postId = await room.post(ada.id);
     const group = await createGroup();
@@ -200,6 +286,58 @@ describe("a document that only looks like ours", () => {
     return copy.header.id;
   }
 
+  it("isn't used if it is a second publication, only the older one is", async () => {
+    const driveId = await reactor.addDrive(PEOPLE.admin);
+    const { publicationId } = await reactor.run<{ publicationId: string }>(
+      "mastheadSetUp",
+      { driveId, ...SET_UP },
+      PEOPLE.admin,
+    );
+    const first = await findPublication(driveId);
+    if (!first) throw new Error("There is no publication");
+    const again = (when: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: when });
+      const { auth, global } = first.state;
+      return createDocument({
+        type: "masthead/publication",
+        listed: true,
+        policy: { version: 1, grants: auth.grants },
+        global,
+        driveId,
+      }).finally(() => vi.useRealTimers());
+    };
+    const found = async () => (await findPublication(driveId))?.header.id;
+    const younger = await again(Date.now());
+    await expect(found()).resolves.toBe(publicationId);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const post = await reactor.newPost(driveId, PEOPLE.admin);
+    await expect(checkHistory(post, younger)).resolves.toMatchObject({
+      ok: false,
+    });
+    log.mockRestore();
+    // Whatever order they come in.
+    const older = await again(Date.now() - 3_600_000);
+    await expect(found()).resolves.toBe(older);
+  });
+
+  it("isn't used if it is ours, but has no place in the drive yet", async () => {
+    const driveId = await reactor.addDrive(PEOPLE.admin);
+    const { write } = reactor.client;
+    const link = write.addRelationship.bind(write);
+    let count = 0;
+    // Three groups come first.
+    vi.spyOn(write, "addRelationship").mockImplementation((...call) =>
+      ++count === 4 ? Promise.reject(new Error("stopped")) : link(...call),
+    );
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const setUp = () =>
+      reactor.run("mastheadSetUp", { driveId, ...SET_UP }, PEOPLE.admin);
+    await expect(setUp()).rejects.toThrow(/Try again/);
+    await expect(findPublication(driveId)).resolves.toBeUndefined();
+    await expect(setUp()).resolves.toBeTruthy();
+    log.mockRestore();
+  });
+
   it("is never taken for the publication", async () => {
     const driveId = await reactor.addDrive(PEOPLE.admin);
     const { permissions } = reactor;
@@ -230,8 +368,8 @@ describe("a document that only looks like ours", () => {
     await attempt(reactor.client, postId, [
       setGrant({ grant: { ...grant, principal: { anyone: true } } }),
     ]);
-    await expect(isOurs(await reactor.readPost(postId), policy)).resolves.toBe(
-      false,
-    );
+    await expect(
+      isOurs(await reactor.readPost(postId), policy, room.driveId),
+    ).resolves.toBe(false);
   });
 });
