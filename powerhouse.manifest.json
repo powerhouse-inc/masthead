@@ -61,6 +61,26 @@
       "name": "Mastodon"
     },
     {
+      "id": "@froid1911/piece-masthead-dev",
+      "name": "DEV"
+    },
+    {
+      "id": "@froid1911/piece-masthead-wordpress",
+      "name": "WordPress"
+    },
+    {
+      "id": "@froid1911/piece-masthead-ghost",
+      "name": "Ghost"
+    },
+    {
+      "id": "@froid1911/piece-masthead-hashnode",
+      "name": "Hashnode"
+    },
+    {
+      "id": "@froid1911/piece-masthead-medium",
+      "name": "Medium"
+    },
+    {
       "id": "@froid1911/piece-masthead-bluesky",
       "name": "Bluesky"
     },
