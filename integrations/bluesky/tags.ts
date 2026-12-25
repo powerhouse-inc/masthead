@@ -1,5 +1,5 @@
 /** The hashtags and tags of a post, for the module and the piece. */
-import { addressesIn, countGraphemes, linksIn } from "../../lib/text.js";
+import { countGraphemes, linksIn } from "../../lib/text.js";
 import { MAX_TAGS, TAG_LENGTH } from "./limits.js";
 
 /**
@@ -10,8 +10,7 @@ const HASHTAG = /(?<=^|\s)[#＃](?![\uFE0F\u20E3])([^\s\p{Cf}]+)/gu;
 
 /** Where the hashtags of a text stand, and their words. */
 export function hashtagsIn(text: string) {
-  // Without an address there is nothing that a hashtag could contradict.
-  const addresses = addressesIn(text).length ? linksIn(text) : [];
+  const addresses = linksIn(text);
   return [...text.matchAll(HASHTAG)].flatMap(({ index, 0: all, 1: word }) => {
     const tag = word.replace(/\p{P}+$/u, "");
     if (/^\d*$/.test(tag) || countGraphemes(tag) > TAG_LENGTH) return [];
