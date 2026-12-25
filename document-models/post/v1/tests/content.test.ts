@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   AlreadySetUp,
   DuplicateMedia,
+  InvalidMedia,
   InvalidSlug,
   MediaIdUsed,
   MediaNotFound,
@@ -188,6 +189,8 @@ describe("Post v1 media", () => {
       ref: "attachment://v1:def",
       kind: "VIDEO",
       alt: "The press running",
+      mimeType: "video/mp4",
+      bytes: 4_000_000,
       seconds: 7.5,
       aiGenerated: false,
     } as const;
@@ -195,6 +198,23 @@ describe("Post v1 media", () => {
     expect(stateOf(setUp(add)).media).toStrictEqual([
       { ...video, width: null, height: null },
     ]);
+  });
+
+  it.each([
+    ["an empty type", { mimeType: "" }],
+    ["a type without a subtype", { mimeType: "image" }],
+    ["a type with no subtype after the slash", { mimeType: "image/" }],
+    ["a type with a space", { mimeType: "image/jp eg" }],
+    ["a type with parameters", { mimeType: "image/jpeg; q=1" }],
+    ["a type in capitals", { mimeType: "image/JPEG" }],
+    ["a video's type for an image", { mimeType: "video/mp4" }],
+    ["an image's type for a video", { kind: "VIDEO" }],
+    ["a type that is neither", { mimeType: "text/html" }],
+    ["a size of nothing", { bytes: 0 }],
+    ["a size below nothing", { bytes: -1 }],
+  ] as const)("refuses %s", (_, change) => {
+    const add = actions.addMedia({ ...photo, ...change, by: ada, at: AT });
+    expectRejected(setUp(), add, InvalidMedia);
   });
 
   it("counts a new alt text as a change", () => {

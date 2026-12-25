@@ -14,6 +14,8 @@ interface Media {
   id: string;
   ref: string;
   kind: string;
+  mimeType: string;
+  bytes: number;
   alt: string;
   width?: number | null;
   height?: number | null;
@@ -70,6 +72,8 @@ const ownParts = (post: Publishable) => [
 const mediaParts = (media: Media) => [
   media.ref,
   media.kind,
+  media.mimeType,
+  media.bytes,
   media.alt,
   media.width ?? null,
   media.height ?? null,

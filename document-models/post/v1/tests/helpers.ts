@@ -90,6 +90,8 @@ export const photo = {
   ref: "attachment://v1:abc",
   kind: "IMAGE",
   alt: "A press",
+  mimeType: "image/jpeg",
+  bytes: 250_000,
   width: 1200,
   height: 800,
   aiGenerated: true,

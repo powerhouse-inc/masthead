@@ -62,7 +62,17 @@ describe("fingerprint", () => {
     const sha256 = (...parts: unknown[]) =>
       createHash("sha256").update(JSON.stringify(parts)).digest("hex");
     const own = ["Hello", "hello", "Short", "Text", ["a", "b"]];
-    const m1 = [photo.ref, "IMAGE", "A press", 1200, 800, null, true];
+    const m1 = [
+      photo.ref,
+      "IMAGE",
+      "image/jpeg",
+      250_000,
+      "A press",
+      1200,
+      800,
+      null,
+      true,
+    ];
     const m2 = ["attachment://v1:def", ...m1.slice(1)];
     const x = ["x", "TEASER", "Read this: {link}"];
     const media = [
@@ -79,10 +89,10 @@ describe("fingerprint", () => {
 
   it("stays the same for ever, or signed approvals would stop counting", () => {
     expect(HASH).toBe(
-      "f57e32c481649e73226849992dc11729a16e1fd76c81ca884f748969b3fe2bce",
+      "59a4e10f37f5c1ed030f8138ee532e850ef1555687b61f4d1f8ebbae9a758c51",
     );
     expect(X_HASH).toBe(
-      "f705777269514d78157d37571ec09e1fd79c19f6311a9920a4986516b850c677",
+      "956f55ce170b7b60e8f20ea569a6b437e5197c99153ad05cd5a76bfb3072f769",
     );
   });
 
@@ -120,6 +130,8 @@ describe("fingerprint", () => {
     for (const change of [
       { ref: "attachment://v1:other" },
       { kind: "VIDEO" },
+      { mimeType: "image/png" },
+      { bytes: 1 },
       { alt: "Other" },
       { width: 1 },
       { height: null },

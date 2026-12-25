@@ -41,6 +41,11 @@ export const MediaIdUsed = ph.error("MediaIdUsed", {
     "Media with the given id was removed. Signed actions may still name it, so the id can't stand for something else.",
 });
 
+export const InvalidMedia = ph.error("InvalidMedia", {
+  description:
+    "The media's type isn't an image or video type that fits its kind, or its size isn't a whole number of bytes above 0.",
+});
+
 export const MediaNotFound = ph.error("MediaNotFound", {
   description: "The post has no media with the given id.",
 });

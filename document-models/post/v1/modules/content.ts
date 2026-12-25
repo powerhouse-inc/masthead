@@ -7,6 +7,7 @@ import {
   DuplicateMedia,
   Frozen,
   InvalidId,
+  InvalidMedia,
   InvalidSlug,
   MediaIdUsed,
   MediaNotFound,
@@ -18,6 +19,19 @@ import { assertIds, byAndAt } from "./inputs.js";
 
 /** The post's slug is part of its address on the blog. */
 const MAX_SLUG_LENGTH = 80;
+
+/** A type such as `image/jpeg`, in lower case and without parameters. */
+const MIME_TYPE = /^(image|video)\/[a-z0-9][a-z0-9.+-]*$/;
+
+/** Refuses a type that doesn't fit the kind, and a size that no file has. */
+function assertFile(kind: string, mimeType: string, bytes: number) {
+  if (MIME_TYPE.exec(mimeType)?.[1] !== kind.toLowerCase()) {
+    throw new InvalidMedia(`A file of kind ${kind} can't be "${mimeType}".`);
+  }
+  if (!Number.isInteger(bytes) || bytes < 1) {
+    throw new InvalidMedia(`A file can't be ${bytes} bytes.`);
+  }
+}
 
 export const FirstStatus = ph.enum("FirstStatus", {
   values: ["IDEA", "DRAFT"],
@@ -128,6 +142,8 @@ export const postContent = postModel.module("content", {
           ref: ph.AttachmentRef({ required: true }),
           kind: ph.ref(MediaKind, { required: true }),
           alt: ph.String({ required: true }),
+          mimeType: ph.String({ required: true }),
+          bytes: ph.Int({ required: true }),
           width: ph.Int(),
           height: ph.Int(),
           seconds: ph.Float(),
@@ -135,7 +151,14 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [InvalidId, NotSetUp, Frozen, DuplicateMedia, MediaIdUsed],
+      errors: [
+        InvalidId,
+        NotSetUp,
+        Frozen,
+        DuplicateMedia,
+        MediaIdUsed,
+        InvalidMedia,
+      ],
       reduce(state, input, { errors }) {
         assertIds(input);
         assertNotFrozen(state);
@@ -147,11 +170,14 @@ export const postContent = postModel.module("content", {
             `Media ${input.id} was removed, and its id can't be used again.`,
           );
         }
+        assertFile(input.kind, input.mimeType, input.bytes);
         state.media.push({
           id: input.id,
           ref: input.ref,
           kind: input.kind,
           alt: input.alt,
+          mimeType: input.mimeType,
+          bytes: input.bytes,
           width: input.width ?? null,
           height: input.height ?? null,
           seconds: input.seconds ?? null,

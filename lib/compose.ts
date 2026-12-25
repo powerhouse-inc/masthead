@@ -41,6 +41,7 @@ export type ProblemCode =
   | "link-not-filled"
   | "media-missing"
   | "media-type"
+  | "media-size"
   | "media-shape"
   | "media-length"
   | "alt-missing";
@@ -122,10 +123,35 @@ const secondsOf = ({ minSeconds, maxSeconds }: Used) => {
   return `${minSeconds} to ${maxSeconds} seconds`;
 };
 
+const TYPE_NAMES: Record<string, string> = {
+  "image/webp": "WebP",
+  "video/quicktime": "QuickTime",
+  "video/webm": "WebM",
+};
+
+/** `image/jpeg` as `JPEG`. */
+const typeName = (type: string) =>
+  TYPE_NAMES[type] ?? type.slice(type.indexOf("/") + 1).toUpperCase();
+
+const OR = new Intl.ListFormat("en-GB", { type: "disjunction" });
+
+const UNITS = [
+  ["MB", 1024 * 1024],
+  ["KB", 1024],
+] as const;
+
 /**
- * Why the module can't take this image or video, or null if it can. A post
- * doesn't hold the MIME type or size of a file, so these aren't checked here.
+ * A size such as `3.2 MB`. A file is rounded up and a limit down, so that a
+ * file over its limit never reads as equal to it.
  */
+function sizeOf(bytes: number, round: (value: number) => number) {
+  const unit = UNITS.find(([, size]) => bytes >= size);
+  if (!unit) return `${bytes} bytes`;
+  const [name, size] = unit;
+  return `${round((bytes * 10) / size) / 10} ${name}`;
+}
+
+/** Why the module can't take this image or video, or null if it can. */
 function misfit(
   media: Media,
   { name, content }: IntegrationModule,
@@ -138,6 +164,21 @@ function misfit(
     return {
       code: "media-type",
       message: `${name} takes no ${noun}s. Choose another file for this channel.`,
+    };
+  }
+  if (!rule.types.includes(media.mimeType)) {
+    const types = OR.format(rule.types.map(typeName));
+    return {
+      code: "media-type",
+      message: `${name} takes ${types} ${noun}s, and this one is ${typeName(media.mimeType)}. Convert it or choose another.`,
+    };
+  }
+  if (media.bytes > rule.maxBytes) {
+    const size = sizeOf(media.bytes, Math.ceil);
+    const limit = sizeOf(rule.maxBytes, Math.floor);
+    return {
+      code: "media-size",
+      message: `This ${noun} is ${size}. ${name} takes ${limit} at most. Make it smaller or choose another.`,
     };
   }
   if (!hasShape(media, rule)) {

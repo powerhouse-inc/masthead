@@ -101,6 +101,8 @@ const image = (id: string, rest: Partial<Media> = {}): Media => ({
   ref: `attachment://v1:${id}`,
   kind: "IMAGE",
   alt: "A press",
+  mimeType: "image/jpeg",
+  bytes: 500,
   width: 800,
   height: 1000,
   seconds: null,
@@ -108,7 +110,12 @@ const image = (id: string, rest: Partial<Media> = {}): Media => ({
   ...rest,
 });
 const video = (id: string, rest: Partial<Media> = {}) =>
-  image(id, { kind: "VIDEO", seconds: 30, ...rest });
+  image(id, {
+    kind: "VIDEO",
+    mimeType: "video/mp4",
+    seconds: 30,
+    ...rest,
+  });
 
 const post = (rest: Partial<State> = {}): State => ({
   publicationId: "publication-1",
@@ -248,6 +255,8 @@ describe("compose and media", () => {
     ["an unknown shape", "insta", image("m", { height: null })],
     ["too short", "insta", video("m", { seconds: 2 })],
     ["too long", "insta", video("m", { seconds: 91 })],
+    ["a type it doesn't take", "insta", image("m", { mimeType: "image/png" })],
+    ["too many bytes", "insta", image("m", { bytes: 1001 })],
     ["an unknown length", "insta", video("m", { seconds: null })],
   ])("leaves out media of %s", (_, channelId, file) => {
     const to = destination(channelId, "COPY");
@@ -459,7 +468,12 @@ describe("problems", () => {
       ...x,
       content: {
         ...x.content,
-        video: { use: "optional", types: ["video/mp4"], maxBytes: 1, ...limit },
+        video: {
+          use: "optional",
+          types: ["video/mp4"],
+          maxBytes: 1000,
+          ...limit,
+        },
       },
     };
     const state = post({
@@ -471,6 +485,62 @@ describe("problems", () => {
     ).toStrictEqual([
       `X takes videos of ${words}. Trim this one or choose another.`,
     ]);
+  });
+
+  /** A place with these limits for images. */
+  const limited = (types: string[], maxBytes: number): IntegrationModule => ({
+    ...x,
+    name: "Bluesky",
+    content: { ...x.content, image: { use: "optional", types, maxBytes } },
+  });
+  const fileProblems = (module: IntegrationModule, file: Media) =>
+    problems(
+      post({
+        destinations: [destination("x", "POST", { mediaId: "m" })],
+        media: [file],
+      }),
+      () => module,
+      allOn,
+    ).map(({ code, message }) => [code, message]);
+  const MB = 1024 * 1024;
+
+  it.each([
+    [["image/jpeg"], "JPEG"],
+    [["image/jpeg", "image/png"], "JPEG or PNG"],
+    [
+      ["image/jpeg", "image/png", "image/webp", "image/gif"],
+      "JPEG, PNG, WebP or GIF",
+    ],
+  ])("names the types a place takes: %s", (types, words) => {
+    const file = image("m", { mimeType: "image/heic" });
+    expect(fileProblems(limited(types, MB), file)).toStrictEqual([
+      [
+        "media-type",
+        `Bluesky takes ${words} images, and this one is HEIC. Convert it or choose another.`,
+      ],
+    ]);
+  });
+
+  it.each([
+    [3.2 * MB, MB, "3.2 MB", "1 MB"],
+    // Never shown as equal to the limit that it is over.
+    [8 * MB + 1, 8 * MB, "8.1 MB", "8 MB"],
+    [976_600, 1_000_000 - 24_000, "953.8 KB", "953.1 KB"],
+    [5_100_000, 5_000_000, "4.9 MB", "4.7 MB"],
+    [901, 900, "901 bytes", "900 bytes"],
+  ])("reports %d bytes over a limit of %d", (bytes, max, size, limit) => {
+    const file = image("m", { bytes: Math.round(bytes) });
+    expect(fileProblems(limited(["image/jpeg"], max), file)).toStrictEqual([
+      [
+        "media-size",
+        `This image is ${size}. Bluesky takes ${limit} at most. Make it smaller or choose another.`,
+      ],
+    ]);
+  });
+
+  it("takes a file of exactly the largest size", () => {
+    const file = image("m", { bytes: MB });
+    expect(fileProblems(limited(["image/jpeg"], MB), file)).toStrictEqual([]);
   });
 
   it("says why the cover won't do where media is required", () => {
@@ -619,6 +689,7 @@ describe("compose and the fingerprint", () => {
     (below(3) ? image : video)(id, {
       alt: word(),
       width: pick([800, 900, 2000]),
+      bytes: pick([500, 1000, 5000]),
       seconds: pick([2, 30, 100]),
     });
 
@@ -695,6 +766,8 @@ describe("compose and the fingerprint", () => {
       to.mediaId = "new";
       return true;
     },
+    mimeType: (state) => onFile(state, (media) => (media.mimeType += "2")),
+    bytes: (state) => onFile(state, (media) => (media.bytes += 1)),
     ref: (state) => onFile(state, (media) => (media.ref += "0")),
     alt: (state) => onFile(state, (media) => (media.alt += " again")),
     "width and height": (state) =>
