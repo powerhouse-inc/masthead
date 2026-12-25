@@ -73,5 +73,6 @@ export async function memberOf(token: string) {
   if (typeof sub !== "string" || typeof name !== "string") {
     throw new Unclear("LinkedIn's answer about your profile can't be read.");
   }
-  return { urn: `urn:li:person:${sub}`, name };
+  // Names aren't unique, and the app has to tell one account from another.
+  return { urn: `urn:li:person:${sub}`, name: `${name} (${sub})` };
 }

@@ -472,7 +472,7 @@ describe("the LinkedIn connection", () => {
     reply,
     refusal,
     secrets: [TOKEN, signIn.client_secret, signIn.refresh_token],
-    account: () => "Anna Example",
+    account: () => "Anna Example (782bbtaQ)",
   });
 
   it("asks for the smallest scopes, through the engine", () => {
