@@ -79,7 +79,7 @@ async function send(call: Sending) {
     }
     requireRules(actions, rulesOf(at.publication.state.global));
     requireRevision(at, expectedRevision);
-    requireStorable(actions);
+    requireStorable(actions.map(({ input }) => input));
     const db = await postTables(subgraph);
     const states = await play(actions, at, db);
     // Before it changes, in case that failed the last time.

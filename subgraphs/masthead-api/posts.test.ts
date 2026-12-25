@@ -93,6 +93,8 @@ describe("a new post", () => {
     [{ destinations: [{ ...BLOG, delayMinutes: -1 }] }, "INVALID_DELAY"],
     [{ slot: { slotAt: "2020-01-06T08:00:00Z" } }, "INVALID"],
     [{ slot: { slotAt, slotId: "gone" } }, "INVALID"],
+    [{ title: "A\0" }, "INVALID"],
+    [{ brief: "\ud83d" }, "INVALID"],
   ])("isn't made from %o", async (args, code) => {
     const { api, driveId } = await createNewsroom();
     const before = api.snapshot();

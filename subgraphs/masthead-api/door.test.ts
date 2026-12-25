@@ -1081,6 +1081,13 @@ describe("the order of the checks", () => {
     const { global } = (await reactor.readPost(postId)).state;
     const revision = { expectedRevision: 99 };
     const sign = (action: Action) => signed(signer, postId, [action]);
+    // Signed by Eli, but for another post.
+    const elsewhere = await signed(signer, await newPost(), [wrong]);
+    await expectRefused(
+      postId,
+      () => send(postId, eli, elsewhere, revision),
+      "SIGNATURE",
+    );
     const dateOf = (action: Action) => dated(action, Date.now());
     await expectRefused(
       postId,

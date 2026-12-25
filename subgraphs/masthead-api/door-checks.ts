@@ -38,13 +38,15 @@ const Actions = z
   .min(1)
   .max(MOST);
 
-/** The database takes any character but this one. */
-function hasNul(value: unknown): boolean {
-  if (typeof value === "string") return value.includes("\0");
+/** The database takes no zero character, and nobody can sign half of one. */
+function isStorable(value: unknown): boolean {
+  if (typeof value === "string") {
+    return !value.includes("\0") && value.isWellFormed();
+  }
   return (
-    typeof value === "object" &&
-    value !== null &&
-    Object.values(value).some(hasNul)
+    typeof value !== "object" ||
+    value === null ||
+    Object.values(value).every(isStorable)
   );
 }
 
@@ -60,8 +62,8 @@ export function requireActions(sent: readonly unknown[]): Action[] {
 }
 
 /** Refuses a text that the reactor would fail on, again and again. */
-export function requireStorable(actions: readonly Action[]): void {
-  if (!actions.some(({ input }) => hasNul(input))) return;
+export function requireStorable(texts: unknown): void {
+  if (isStorable(texts)) return;
   throw problem(
     "INVALID",
     "The text has an invisible character that can't be stored. Paste it again as plain text.",

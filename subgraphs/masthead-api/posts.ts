@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { Post } from "../../document-models/post/index.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { lastApproved } from "./approved.js";
+import { requireStorable } from "./door-checks.js";
 import { isAnswer } from "./errors.js";
 import { withLock } from "./locks.js";
 import {
@@ -122,6 +123,7 @@ async function make(
   input: NewPost,
 ): Promise<string> {
   const { drive, publication } = member;
+  requireStorable([input.title, input.brief]);
   const global = firstState(member, input);
   if (input.slot) requireTime(input.slot, publication.state.global);
   return createDocument({
