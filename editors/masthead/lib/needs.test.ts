@@ -224,6 +224,42 @@ describe("what needs me", () => {
     });
   });
 
+  it("asks nobody for what they may not do", () => {
+    // Wren was an editor when they changed Mika's post, and is an author now.
+    const post = (...more: Parameters<typeof buildPost>[1][]) =>
+      asDoc(
+        buildPost(
+          {
+            id: "both",
+            title: "B",
+            author: "mika",
+            at: at(11, "09:00"),
+            body: "Words.",
+            destinations: [goesTo.main("blog")],
+          },
+          steps.edited("wren", at(11, "09:10"), { body: "Better words." }),
+          steps.submitted("mika", at(11, "10:00")),
+          ...more,
+        ),
+      );
+    const { room } = roomFor("noor");
+    const approved = post(steps.approved("noor", at(11, "11:00"), room.rules));
+    const sentBack = post(
+      steps.sentBack("noor", at(11, "11:00"), room.rules, "Shorter."),
+    );
+    const told = (doc: PostDoc, from: Room) =>
+      (["noor", "dario", "mika", "wren"] as const).filter(
+        (me) => kinds([doc], { ...from, me: roomFor(me).room.me }).length > 0,
+      );
+    const strict = { ...room, rules: { ...room.rules, requiredApprovals: 2 } };
+    expect(told(approved, strict)).toEqual(["noor", "dario", "mika"]);
+    expect(told(sentBack, room)).toEqual(["mika"]);
+    // Once Mika has left, the editors have to go on with it.
+    const members = room.publication.members.filter(({ id }) => id !== "mika");
+    const publication = { ...room.publication, members };
+    expect(told(sentBack, { ...room, publication })).toEqual(["noor", "dario"]);
+  });
+
   it("tells who is alone that nobody can approve their posts", () => {
     const alone = roomOf(emptyNewsroom().snapshot());
     expect(kinds([], alone)).toEqual(["alone"]);

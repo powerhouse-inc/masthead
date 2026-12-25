@@ -134,8 +134,10 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   const { me, rules } = room;
   const at = slotOf(state);
   const isMine = state.author?.id === me.id;
-  const wroteIt =
-    isMine || state.contributors.some((writer) => writer.id === me.id);
+  const goesOn = writersOf(state, room).includes(me.id);
+  const hasAuthor = room.publication.members.some(
+    ({ id: member }) => member === state.author?.id,
+  );
   const isOpen = !["PUBLISHING", "PUBLISHED", "ARCHIVED"].includes(
     state.status,
   );
@@ -155,10 +157,10 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   ) {
     add("no-way");
   }
-  if (state.status === "CHANGES_REQUESTED" && wroteIt) add("changes");
+  if (state.status === "CHANGES_REQUESTED" && goesOn) add("changes");
   if (
     (state.status === "IDEA" || state.status === "DRAFT") &&
-    isMine &&
+    (hasAuthor ? isMine : goesOn) &&
     at !== null &&
     at > now &&
     at - now < CLOSE
@@ -168,7 +170,7 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   if (
     state.status === "APPROVED" &&
     !isApproved(state, rules) &&
-    (wroteIt || can(me.role, "editPost", false))
+    can(me.role, "submitPost", isMine)
   ) {
     add("reapprove");
   }

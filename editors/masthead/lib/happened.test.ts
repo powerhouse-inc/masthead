@@ -45,9 +45,9 @@ describe("why a post missed its slot", () => {
     const later = steps.sentBack("noor", at("13:00"), room.rules, "Shorter.");
     expect(missedBecause(post(submitted, missed, later))).toBe(nobody);
     const again = steps.submitted("mika", at("11:00"));
-    expect(
-      missedBecause(post(submitted, sentBack, again, missed, later)),
-    ).toBe(nobody);
+    expect(missedBecause(post(submitted, sentBack, again, missed, later))).toBe(
+      nobody,
+    );
     expect(missedBecause(post(submitted, sentBack, missed, again))).toBe(
       nobody,
     );
