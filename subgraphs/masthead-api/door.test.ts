@@ -334,6 +334,13 @@ describe("every action has to be signed by the caller, for this post", () => {
         return withSigner(honest, { signatures: [[date, "", ...rest]] });
       },
     ],
+    [
+      "brings along the signed-in person's credential",
+      (honest) => {
+        const user = { ...honest.context?.signer?.user, credential: "secret" };
+        return withSigner(honest, { user });
+      },
+    ],
     ["has no signature", (honest) => withSigner(honest, { signatures: [] })],
     [
       "has two, of which only the last one would be looked at",

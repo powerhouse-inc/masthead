@@ -300,7 +300,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       actions: ph.list(hostScalars.JSONObject({ required: true }), {
         required: true,
         description:
-          "Actions of the post document, each signed by the caller for this post and the branch main, with their address in lower case. `at` in its input is the action's own date.",
+          "Actions of the post document, each signed by the caller for this post and the branch main, with their address in lower case. `context.signer` has one signature and what `actionSignerIdentity` gives, and nothing else of the signed-in user. `at` in its input is the action's own date.",
       }),
       expectedRevision: ph.Int({
         description:

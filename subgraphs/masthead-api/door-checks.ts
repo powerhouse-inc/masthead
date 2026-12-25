@@ -38,7 +38,7 @@ const Actions = z
   .min(1)
   .max(MOST);
 
-/** The database takes no zero character, and nobody can sign half of one. */
+/** The database takes no zero character, and no half of a surrogate pair. */
 function isStorable(value: unknown): boolean {
   if (typeof value === "string") {
     return !value.includes("\0") && value.isWellFormed();
