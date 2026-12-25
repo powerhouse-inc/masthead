@@ -6,21 +6,18 @@ import type {
 } from "@powerhousedao/reactor-browser";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import type { PHDocumentHeader } from "document-model";
-import { remembered } from "../../subgraphs/masthead-api/permissions/create.js";
+import { withLock } from "../../subgraphs/masthead-api/locks.js";
 import {
   drivePolicy,
   sameGrants,
 } from "../../subgraphs/masthead-api/permissions/policy.js";
-import {
-  introduce,
-  introduced,
-} from "../../subgraphs/masthead-api/permissions/switchboard.js";
+import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
+import { up } from "./migrations.js";
+import { patiently } from "./patience.js";
 import { PostIndex } from "./processor.js";
 import { shareIndex } from "./queries.js";
 import type { DB } from "./schema.js";
-
-/** The name of the API's own drive, and what it is noted as: `systemDrive`. */
-const SYSTEM_DRIVE = "masthead-system";
+import { notedDrive, SYSTEM_DRIVE } from "./system-drive.js";
 
 export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
   module: IProcessorHostModule,
@@ -32,10 +29,21 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
   return async (driveHeader: PHDocumentHeader) => {
     // The host calls this for every drive, and every drive's processor would
     // receive the same operations. One is enough.
-    if (!(await isSystemDrive(module, driveHeader))) return [];
+    if (!(await patiently(() => looksLikeOurs(module, driveHeader)))) return [];
 
     const namespace = PostIndex.getNamespace(driveHeader.id);
-    const store = await module.relationalDb.createNamespace<DB>(namespace);
+    // One at a time: two that migrate an empty database at once fail on each
+    // other, and a drive whose factory fails has no index until a restart.
+    const store = await withLock(namespace, () =>
+      patiently(async () => {
+        const opened = await module.relationalDb.createNamespace<DB>(namespace);
+        await up(opened);
+        return opened;
+      }),
+    );
+    // Another drive can look exactly like the API's own.
+    const noted = await patiently(() => notedDrive(store));
+    if (noted !== undefined && noted !== driveHeader.id) return [];
 
     // An omitted field matches every value. Only `documentId` honours "*".
     // Scope "document" carries the first state, deletions and, on drives, what
@@ -56,9 +64,9 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
       relations: module.getReadModel<IDocumentIndexer>("document-indexer"),
     });
 
-    // Run the processor's migrations. Nothing in the runtime calls this, so
-    // without it the first write hits a database with no tables.
-    await processor.initAndUpgrade();
+    // Starts its sweeps. The tables are there: nothing in the runtime would
+    // have made them.
+    await withLock(namespace, () => processor.initAndUpgrade());
     shareIndex(store);
 
     return [
@@ -75,12 +83,10 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
 };
 
 /**
- * Whether this is the drive that `systemDrive` made. The processor must not wait
- * for the API, which the Switchboard loads later, so until the API has noted
- * which drive it is, anything that looks exactly like it counts too. That only
- * costs work: the index is the same one, and no drive's deletion drops it.
+ * Whether the drive has the name, creator and grants that `systemDrive` gives
+ * its own. Anybody can copy those: `notedDrive` says which one it is.
  */
-async function isSystemDrive(
+async function looksLikeOurs(
   module: IProcessorHostModule,
   { id, documentType }: PHDocumentHeader,
 ): Promise<boolean> {
@@ -91,14 +97,9 @@ async function isSystemDrive(
   const state = drive?.state as unknown as
     | { global: { name?: string }; auth?: { creator?: string; grants?: [] } }
     | undefined;
-  if (
-    state?.global.name !== SYSTEM_DRIVE ||
-    state.auth?.creator !== host.key ||
-    !sameGrants(state.auth.grants ?? [], drivePolicy(host.key).grants)
-  ) {
-    return false;
-  }
-  if (!introduced().permissions) return true;
-  const noted = await remembered(SYSTEM_DRIVE);
-  return noted === undefined || noted === id;
+  return (
+    state?.global.name === SYSTEM_DRIVE &&
+    state.auth?.creator === host.key &&
+    sameGrants(state.auth.grants ?? [], drivePolicy(host.key).grants)
+  );
 }

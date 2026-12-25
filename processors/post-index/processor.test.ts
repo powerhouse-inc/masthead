@@ -256,7 +256,9 @@ describe("PostIndex", () => {
   });
 
   it("drops the row of a deleted document", async () => {
-    const { add, documents, operation, processor, posts, store } = await room();
+    const { add, close, documents, operation, processor, posts, store } =
+      await room();
+    await close("drive-1");
     await add(newPost("post-1"));
     await add(newPost("post-2"));
     const deletion = (id: string) =>
@@ -519,12 +521,12 @@ describe("the queries", () => {
     console.info(`duePosts among 5,000: ${times[2].toFixed(1)} ms (median)`);
 
     expect(found).toHaveLength(3);
-    expect(
-      await store
-        .selectFrom("posts")
-        .select((eb) => eb.fn.countAll().as("rows"))
-        .executeTakeFirst(),
-    ).toMatchObject({ rows: 5000 });
+    const count = await store
+      .selectFrom("posts")
+      .select((eb) => eb.fn.countAll().as("rows"))
+      .executeTakeFirst();
+    // Postgres gives a count as text.
+    expect(Number(count?.rows)).toBe(5000);
     expect(times[2]).toBeLessThan(100);
   });
 });

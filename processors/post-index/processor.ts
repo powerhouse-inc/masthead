@@ -9,9 +9,9 @@ import type {
   OperationWithContext,
   PHDocument,
 } from "document-model";
+import type { Insertable } from "kysely";
 import { Post } from "../../document-models/post/index.js";
 import { Publication } from "../../document-models/publication/index.js";
-import { logFailure } from "../../subgraphs/masthead-api/errors.js";
 import {
   isMarked,
   madeFor,
@@ -21,8 +21,10 @@ import {
   isIntroduced,
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { up } from "./migrations.js";
+import { patiently, sayOnce, WAITS } from "./patience.js";
 import { postRow, publicationRow } from "./rows.js";
-import type { DB } from "./schema.js";
+import type { DB, PostsTable, PublicationsTable } from "./schema.js";
+import { notedDrive } from "./system-drive.js";
 
 /** What the processor looks up in the reactor, past anybody's permissions. */
 export interface Reactor {
@@ -30,34 +32,75 @@ export interface Reactor {
   relations: Pick<IDocumentIndexer, "hasRelationship">;
 }
 
+/** How often every document of ours is looked at again. */
+export const SWEEP_EVERY = 10 * 60_000;
+
+export interface Patience {
+  sweepEvery: number;
+  /** Between the tries of one lookup. */
+  waits: readonly number[];
+  /** Until a sweep that failed is tried again, and twice as long each time. */
+  soon: number;
+}
+
+/** How many documents a sweep looks at before deliveries get their turn. */
+const PORTION = 25;
+/** So many failures in a row, and a sweep gives up: the database is gone. */
+const GONE = 3;
+
 const POST = Post.documentModel.global.id;
 const PUBLICATION = Publication.documentModel.global.id;
 /** Anything else isn't the id of a document, and is kept out of the database. */
 const ID = /^[\w-]{1,100}$/;
+
+/** Whether the stored row says what the new one would. */
+const says = (stored: object | undefined, row: object) =>
+  stored !== undefined &&
+  Object.entries(row).every(
+    ([column, value]) => (stored as Record<string, unknown>)[column] === value,
+  );
 
 /**
  * Keeps one row for every post and publication that the API has made. It never
  * reads what an operation says of a document, only which document to look at
  * again, and then writes what is there now. So operations may arrive again, late
  * or in any order.
+ *
+ * It never fails a delivery: the host would stop the processor for good. What
+ * it couldn't look at, or looked at too early, a sweep makes good. A sweep goes
+ * over everything of ours, at the start and then every `SWEEP_EVERY`.
  */
 export class PostIndex extends RelationalDbProcessor<DB> {
-  /** One thing at a time: deliveries, and catching up. */
-  private work: Promise<void> = Promise.resolve();
+  /** One thing at a time: deliveries, and portions of a sweep. */
+  private work: Promise<unknown> = Promise.resolve();
   private closed = false;
+  private timer?: { at: number; handle: NodeJS.Timeout };
+  private sweeping?: Promise<void>;
+  private failedSweeps = 0;
+  /** Whether this is the noted drive's processor, once that can be told. */
+  private chosen?: boolean;
+  private readonly patience: Patience;
 
   constructor(
     namespace: string,
     filter: ProcessorFilter,
     relationalDb: IRelationalDb<DB>,
-    driveId: string,
+    private readonly drive: string,
     private readonly reactor: Reactor,
+    patience: Partial<Patience> = {},
   ) {
-    super(namespace, filter, relationalDb, driveId);
+    super(namespace, filter, relationalDb, drive);
+    this.patience = {
+      sweepEvery: SWEEP_EVERY,
+      waits: WAITS,
+      soon: 5_000,
+      ...patience,
+    };
   }
 
   onOperations(operations: OperationWithContext[]): Promise<void> {
     return this.inTurn(async () => {
+      if (!(await this.isChosen())) return;
       const changed = new Set<string>();
       for (const { operation, context } of operations) {
         const { type } = operation.action;
@@ -81,13 +124,18 @@ export class PostIndex extends RelationalDbProcessor<DB> {
           changed.add(context.documentId);
         }
       }
-      for (const id of changed) await this.refresh(id);
+      // Once one has used up its tries, the rest get one each.
+      let waits = this.patience.waits;
+      for (const id of changed) {
+        if (!(await this.lookAt(id, waits))) waits = [];
+      }
     });
   }
 
   async onDisconnect(): Promise<void> {
-    this.closed = true;
-    await this.work.catch(() => {});
+    this.letGo();
+    await this.work;
+    await this.sweeping;
   }
 
   /** One namespace, whichever drive the processor is for. */
@@ -99,55 +147,196 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     await up(this.relationalDb);
     // Until the API has handed over the permission tables, nothing can be told
     // to be ours. Not waited for: the Switchboard loads processors first.
-    void isIntroduced()
-      .then(() => this.catchUp())
-      .catch((error: unknown) => logFailure("The index is behind", error));
+    void isIntroduced().then(() => this.sweep());
   }
 
-  private inTurn(task: () => Promise<void>): Promise<void> {
-    const next = this.work.catch(() => {}).then(task);
-    this.work = next;
+  /**
+   * Looks again at every document that has the API's mark, has a row or waits,
+   * and writes what differs. Deliveries go between its portions. While one runs,
+   * a second call gets the same one.
+   */
+  sweep(): Promise<void> {
+    this.sweeping ??= this.sweepNow()
+      .then((isDone) => {
+        this.failedSweeps = isDone ? 0 : this.failedSweeps + 1;
+      })
+      .catch((error: unknown) => {
+        this.failedSweeps += 1;
+        sayOnce("The index couldn't sweep", error);
+      })
+      .finally(() => {
+        this.sweeping = undefined;
+        const { soon, sweepEvery } = this.patience;
+        this.sweepIn(
+          this.failedSweeps === 0
+            ? sweepEvery
+            : Math.min(soon * 2 ** (this.failedSweeps - 1), sweepEvery),
+        );
+      });
+    return this.sweeping;
+  }
+
+  /** Whether everything could be looked at. */
+  private async sweepNow(): Promise<boolean> {
+    if (this.closed || !(await this.isChosen())) return true;
+    const { permissions } = introduced();
+    if (!permissions) return true;
+    // In turn, so that whatever a delivery has noted is in the list.
+    const ids = await this.inTurn(() => this.everything());
+    let failed = 0;
+    let inARow = 0;
+    for (let from = 0; from < ids.length; from += PORTION) {
+      await this.inTurn(async () => {
+        for (const id of ids.slice(from, from + PORTION)) {
+          if (this.closed || inARow >= GONE) return;
+          if (await this.lookAt(id, [])) {
+            inARow = 0;
+            await this.doneWith(id);
+          } else {
+            failed += 1;
+            inARow += 1;
+          }
+        }
+      });
+      if (this.isClosed() || inARow >= GONE) return false;
+    }
+    if (failed > 0) return false;
+    const ended = new Date().toISOString();
+    await this.relationalDb
+      .insertInto("notes")
+      .values({ name: "last-sweep", value: ended })
+      .onConflict((oc) => oc.column("name").doUpdateSet({ value: ended }))
+      .execute();
+    return true;
+  }
+
+  /** The ids that a sweep goes over. */
+  private async everything(): Promise<string[]> {
+    const { permissions, host: { key } = { key: "" } } = introduced();
+    const own = key.toLowerCase();
+    const marked = await permissions!.getUserDocuments(key);
+    const db = this.relationalDb;
+    const ids = new Set(
+      marked
+        .filter(({ grantedBy }) => grantedBy === own)
+        .map(({ documentId }) => documentId),
+    );
+    for (const table of [
+      "posts",
+      "publications",
+      "unplaced",
+      "again",
+    ] as const) {
+      const rows = await db.selectFrom(table).select("id").execute();
+      for (const { id } of rows) ids.add(id);
+    }
+    return [...ids];
+  }
+
+  /** Takes an id that was looked at off the lists of those that wait. */
+  private async doneWith(id: string): Promise<void> {
+    try {
+      for (const table of ["unplaced", "again"] as const) {
+        await this.relationalDb
+          .deleteFrom(table)
+          .where("id", "=", id)
+          .execute();
+      }
+    } catch (error) {
+      // It is looked at once more, which changes nothing.
+      sayOnce("The index couldn't tidy up", error);
+    }
+  }
+
+  /** Asked anew after each wait: it can change in between. */
+  private isClosed(): boolean {
+    return this.closed;
+  }
+
+  private sweepIn(ms: number): void {
+    const at = Date.now() + ms;
+    if (this.closed || (this.timer && this.timer.at <= at)) return;
+    clearTimeout(this.timer?.handle);
+    const handle = setTimeout(() => {
+      this.timer = undefined;
+      void this.sweep();
+    }, ms);
+    handle.unref();
+    this.timer = { at, handle };
+  }
+
+  private letGo(): void {
+    this.closed = true;
+    clearTimeout(this.timer?.handle);
+    this.timer = undefined;
+  }
+
+  /**
+   * Whether this processor is to work. Another drive can look exactly like the
+   * API's own; once the API has said which one that is, only its processor does.
+   */
+  private async isChosen(): Promise<boolean> {
+    if (this.chosen === undefined && introduced().permissions) {
+      try {
+        const noted = await notedDrive(this.relationalDb);
+        if (noted !== undefined) this.chosen = noted === this.drive;
+      } catch (error) {
+        sayOnce("The index couldn't tell its drive", error);
+      }
+      if (this.chosen === false) this.letGo();
+    }
+    return this.chosen ?? true;
+  }
+
+  private inTurn<T>(task: () => Promise<T>): Promise<T> {
+    const next = this.work.then(task);
+    // The next one runs whatever came of this one.
+    this.work = next.catch(() => {});
     return next;
   }
 
   /**
-   * Looks again at what is waiting, one at a time: anybody can make this list
-   * long, and deliveries go between.
+   * Looks at one document, and again if that fails. If it goes on failing, the
+   * id is noted and a sweep is due: that one is in memory, should even the note
+   * be impossible to write.
    */
-  private async catchUp(): Promise<void> {
-    const waiting = await this.relationalDb
-      .selectFrom("unplaced")
-      .select("id")
-      .execute();
-    for (const { id } of waiting) {
-      await this.inTurn(async () => {
-        if (!this.closed) await this.refresh(id);
-      });
+  private async lookAt(id: string, waits: readonly number[]): Promise<boolean> {
+    // Ids come from whatever a sender wrote, and go into the database.
+    if (typeof id !== "string" || !ID.test(id)) return true;
+    try {
+      await patiently(() => this.refresh(id), waits);
+      return true;
+    } catch (error) {
+      sayOnce("The index couldn't look at a document", error);
+      try {
+        await this.relationalDb
+          .insertInto("again")
+          .values({ id })
+          .onConflict((oc) => oc.doNothing())
+          .execute();
+      } catch (noting) {
+        sayOnce("The index couldn't note a document", noting);
+      }
+      this.sweepIn(this.patience.soon);
+      return false;
     }
   }
 
   /** Writes what there is now to say of a document. */
   private async refresh(id: string): Promise<void> {
-    // Ids come from whatever a sender wrote, and go into the database.
-    if (typeof id !== "string" || !ID.test(id)) return;
+    const { permissions } = introduced();
+    // The mark first: a stranger's document isn't even read.
+    if (permissions && !(await isMarked(id))) return this.removeRow(id);
     // Nothing comes back for a document that is deleted or was never there.
-    const found = await this.reactor.documents.getMany<PHDocument>([id]);
+    const found = await this.reactor.documents.getMany<PHDocument>([id], {
+      scopes: ["global"],
+    });
     const document = found.at(0);
-    if (!document) return this.forget(id);
+    if (!document) return this.removeGone(id);
     const type = document.header.documentType;
     if (type !== POST && type !== PUBLICATION) return;
-    const driveId = madeFor(document);
-    if (typeof driveId !== "string" || !ID.test(driveId)) {
-      return this.forget(id);
-    }
-    // Anybody can make a document that names our drive or publication. Only the
-    // API can put one in our drive with its mark on it, and it marks first.
-    const { permissions } = introduced();
-    if (
-      !permissions ||
-      !(await this.reactor.relations.hasRelationship(driveId, id, ["child"]))
-    ) {
-      await this.forget(id);
+    if (!permissions) {
+      // Nothing can be told yet, and nothing is taken away.
       await this.relationalDb
         .insertInto("unplaced")
         .values({ id })
@@ -155,34 +344,60 @@ export class PostIndex extends RelationalDbProcessor<DB> {
         .execute();
       return;
     }
-    if (!(await isMarked(id))) return this.forget(id);
-
+    // Anybody can name our drive. Only the API can put a marked document in it.
+    const driveId = madeFor(document);
+    if (
+      typeof driveId !== "string" ||
+      !ID.test(driveId) ||
+      !(await this.reactor.relations.hasRelationship(driveId, id, ["child"]))
+    ) {
+      return this.removeRow(id);
+    }
     // Ours, so its state is what the model says.
     if (type === POST) {
       const row = postRow(document as DocumentOf<typeof Post>);
-      if (!row) return;
-      await this.relationalDb
-        .insertInto("posts")
-        .values(row)
-        .onConflict((oc) => oc.column("id").doUpdateSet(row))
-        .execute();
+      if (row) await this.write("posts", row);
     } else {
       const row = publicationRow(document as DocumentOf<typeof Publication>);
-      if (!row) return;
-      await this.relationalDb
-        .insertInto("publications")
-        .values(row)
-        .onConflict((oc) => oc.column("id").doUpdateSet(row))
-        .execute();
+      if (row) await this.write("publications", row);
     }
-    await this.relationalDb
-      .deleteFrom("unplaced")
-      .where("id", "=", id)
+  }
+
+  private async write(
+    ...[table, row]:
+      | ["posts", Insertable<PostsTable>]
+      | ["publications", Insertable<PublicationsTable>]
+  ): Promise<void> {
+    const db = this.relationalDb;
+    const stored = await db
+      .selectFrom(table)
+      .selectAll()
+      .where("id", "=", row.id)
+      .executeTakeFirst();
+    if (says(stored, row)) return;
+    await db
+      .insertInto(table)
+      .values(row)
+      .onConflict((oc) => oc.column("id").doUpdateSet(row))
       .execute();
   }
 
-  /** Erases a document's rows, and those of what was in a deleted drive. */
-  private async forget(id: string): Promise<void> {
+  /** Erases a document's row. Writes nothing if it has none. */
+  private async removeRow(id: string): Promise<void> {
+    const db = this.relationalDb;
+    const found = await db
+      .selectFrom("posts")
+      .select("id")
+      .where("id", "=", id)
+      .union(db.selectFrom("publications").select("id").where("id", "=", id))
+      .executeTakeFirst();
+    if (!found) return;
+    await db.deleteFrom("posts").where("id", "=", id).execute();
+    await db.deleteFrom("publications").where("id", "=", id).execute();
+  }
+
+  /** Erases what a document that is gone has left, as a drive's rows too. */
+  private async removeGone(id: string): Promise<void> {
     const db = this.relationalDb;
     await db
       .deleteFrom("posts")
@@ -192,6 +407,5 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       .deleteFrom("publications")
       .where((eb) => eb.or([eb("id", "=", id), eb("drive_id", "=", id)]))
       .execute();
-    await db.deleteFrom("unplaced").where("id", "=", id).execute();
   }
 }

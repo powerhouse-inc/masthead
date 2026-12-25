@@ -2,13 +2,19 @@
 import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
 import type { OperationWithContext } from "document-model";
 import { ReactorClientBuilder } from "@powerhousedao/reactor";
-import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Post } from "../../document-models/post/index.js";
 import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { testPermissions } from "../../subgraphs/masthead-api/permissions/enforcement.js";
 import { findPublication } from "../../subgraphs/masthead-api/permissions/find.js";
 import { systemDrive } from "../../subgraphs/masthead-api/permissions/system-drive.js";
+import { driveDocumentType } from "@powerhousedao/shared/document-drive";
+import {
+  idOf,
+  makeDocument,
+} from "../../subgraphs/masthead-api/permissions/create.js";
+import { drivePolicy } from "../../subgraphs/masthead-api/permissions/policy.js";
+import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { PEOPLE } from "../../subgraphs/masthead-api/testing.js";
 import {
   createTestReactor,
@@ -16,10 +22,12 @@ import {
   type Newsroom,
   type TestReactor,
 } from "../../subgraphs/masthead-api/testing-reactor.js";
+import { createDatabase } from "./testing-database.js";
 import { postIndexFactoryBuilder } from "./factory.js";
 import { PostIndex } from "./processor.js";
 import {
   duePosts,
+  lastSweep,
   publicationOfDrive,
   slotTaken,
   slugTaken,
@@ -34,7 +42,7 @@ const LATER = new Date(Date.now() + 2 * 60 * 60_000).toISOString();
 let reactor: TestReactor;
 let built: Built;
 let room: Newsroom;
-let database: ReturnType<typeof createTestRelationalDb>;
+let database: ReturnType<typeof createDatabase>;
 /** Every operation that the processor was given. */
 const delivered: OperationWithContext[] = [];
 
@@ -45,7 +53,7 @@ beforeAll(async () => {
   built = (await spy.mock.results[0].value) as Built;
   spy.mockRestore();
   room = await reactor.newsroom();
-  database = createTestRelationalDb();
+  database = createDatabase();
 });
 
 afterAll(async () => {
@@ -237,25 +245,34 @@ describe("PostIndex on a reactor", () => {
       await register(mode);
 
       const first = await room.post(PEOPLE.author);
-      await room.post(PEOPLE.author);
-      await vi.waitFor(async () => expect(await row(first)).toBeDefined());
-      const link = delivered.find(
-        ({ operation }) =>
-          operation.action.type === "ADD_RELATIONSHIP" &&
-          (operation.action.input as { targetId: string }).targetId === first,
-      )!;
-
-      // As if the processor had stopped just before the link.
-      await PostIndexStore().then((store) =>
-        store.deleteFrom("posts").where("id", "=", first).execute(),
+      const second = await room.post(PEOPLE.author);
+      const linkOf = (id: string) =>
+        delivered.find(
+          ({ operation }) =>
+            operation.action.type === "ADD_RELATIONSHIP" &&
+            (operation.action.input as { targetId: string }).targetId === id,
+        );
+      // Both posts are in the drive before anything is replayed.
+      await vi.waitFor(
+        async () => {
+          expect(linkOf(second)).toBeDefined();
+          expect(await row(first)).toBeDefined();
+        },
+        { timeout: 15_000 },
       );
+      const link = linkOf(first)!;
+
       const [processor] = manager.getAll();
       await vi.waitFor(
         () =>
           expect(
             manager.get(processor.processorId)?.lastOrdinal,
-          ).toBeGreaterThan(link.context.ordinal),
+          ).toBeGreaterThan(linkOf(second)!.context.ordinal),
         { timeout: 15_000 },
+      );
+      // As if the processor had stopped just before the link.
+      await PostIndexStore().then((store) =>
+        store.deleteFrom("posts").where("id", "=", first).execute(),
       );
       delivered.length = 0;
       await manager.rerun(processor.processorId, {
@@ -279,7 +296,7 @@ describe("PostIndex on a Switchboard that starts for the first time", () => {
   it("starts with the API's drive, once that is made", async () => {
     await reactor.stop();
     await database.destroy();
-    database = createTestRelationalDb();
+    database = createDatabase();
     const spy = vi.spyOn(ReactorClientBuilder.prototype, "buildModule");
     reactor = await createTestReactor({ isTested: false });
     built = (await spy.mock.results[0].value) as Built;
@@ -297,5 +314,56 @@ describe("PostIndex on a Switchboard that starts for the first time", () => {
     expect(manager.getAll().map(({ driveId }) => driveId)).toEqual([
       await systemDrive(),
     ]);
+  });
+
+  it("goes on after a failed lookup, and sweeps all that is marked", async () => {
+    const [{ record }] = built.reactorModule!.processorManager.getAll();
+    const processor = record.processor as PostIndex;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(
+      reactor.permissions,
+      "getDocumentProtection",
+    ).mockRejectedValueOnce(new Error("Connection terminated unexpectedly"));
+
+    const id = await room.post(PEOPLE.author);
+    await vi.waitFor(async () => expect(await row(id)).toBeDefined(), {
+      timeout: 15_000,
+    });
+    // Also groups, drives and the probes of the start have the mark.
+    await processor.sweep();
+    await processor.sweep();
+
+    expect(await lastSweep(index())).toBeDefined();
+    expect(built.reactorModule!.processorManager.getAll()[0].status).toBe(
+      "active",
+    );
+    vi.restoreAllMocks();
+  });
+
+  it("has one processor, whatever drives look like the API's", async () => {
+    const manager = built.reactorModule!.processorManager;
+    for (let n = 0; n < 3; n++) {
+      const origin = {
+        nonce: crypto.randomUUID(),
+        createdAtUtcIso: new Date().toISOString(),
+      };
+      await makeDocument({
+        origin,
+        type: driveDocumentType,
+        policy: drivePolicy(reactor.key),
+        global: { name: "masthead-system", icon: null, nodes: [] },
+        driveId: await idOf(driveDocumentType, origin),
+      });
+    }
+    const noted = [await systemDrive()];
+    expect(manager.getAll().map(({ driveId }) => driveId)).toEqual(noted);
+
+    // A restart: the processors are loaded before the API.
+    await manager.unregisterFactory("masthead");
+    introduce({ authorization: undefined, permissions: undefined });
+    await register();
+
+    expect(manager.getAll().map(({ driveId }) => driveId)).toEqual(noted);
+    reactor.activate();
   });
 });

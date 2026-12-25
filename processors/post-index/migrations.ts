@@ -34,11 +34,21 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
     .ifNotExists()
     .execute();
 
-  // Documents that may turn out to be ours: not in their drive yet, or seen
-  // before the Switchboard's permission tables were known. Ids only.
+  // Ids only. "unplaced": seen before the Switchboard's permission tables were
+  // known. "again": a query failed, so it has to be looked at once more.
+  for (const table of ["unplaced", "again"]) {
+    await db.schema
+      .createTable(table)
+      .addColumn("id", "varchar(255)", (col) => col.primaryKey())
+      .ifNotExists()
+      .execute();
+  }
+
+  // What the index knows of itself: the API's drive, and the last sweep.
   await db.schema
-    .createTable("unplaced")
-    .addColumn("id", "varchar(255)", (col) => col.primaryKey())
+    .createTable("notes")
+    .addColumn("name", "varchar(32)", (col) => col.primaryKey())
+    .addColumn("value", "varchar(255)", (col) => col.notNull())
     .ifNotExists()
     .execute();
 
@@ -59,7 +69,7 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {
-  for (const table of ["posts", "publications", "unplaced"]) {
+  for (const table of ["posts", "publications", "unplaced", "again", "notes"]) {
     await db.schema.dropTable(table).ifExists().execute();
   }
 }

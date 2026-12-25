@@ -102,6 +102,19 @@ export async function publicationOfDrive(
   return found?.id;
 }
 
+/**
+ * When the last sweep that looked at everything ended. The index sweeps every
+ * `SWEEP_EVERY`: after much longer, it can't be relied on.
+ */
+export async function lastSweep(db: Index): Promise<Date | undefined> {
+  const found = await db
+    .selectFrom("notes")
+    .select("value")
+    .where("name", "=", "last-sweep")
+    .executeTakeFirst();
+  return found && new Date(found.value);
+}
+
 // ── for those who have no database at hand ────────────────────────────────
 
 /** Kept on `globalThis`: processors and subgraphs may be separate bundles. */

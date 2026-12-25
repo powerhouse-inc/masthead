@@ -3,19 +3,17 @@
  * and a Switchboard that holds them, their places and their marks.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import {
-  createTestRelationalDb,
-  testOperation,
-} from "@powerhousedao/shared/processors/testing";
+import { testOperation } from "@powerhousedao/shared/processors/testing";
 import type { Action, PHDocument } from "document-model";
+import type { KyselyPlugin } from "kysely";
 import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
 import { Publication } from "../../document-models/publication/index.js";
-import { mark } from "../../subgraphs/masthead-api/permissions/create.js";
 import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { Permissions } from "../../subgraphs/masthead-api/testing-permissions.js";
 import { PostIndex } from "./processor.js";
 import type { DB } from "./schema.js";
+import { createDatabase } from "./testing-database.js";
 
 export const AUTHOR = `0x${"b3".repeat(20)}`;
 export const EDITOR = `0x${"e2".repeat(20)}`;
@@ -47,13 +45,31 @@ export function apply<TDocument extends PHDocument>(
   }, document);
 }
 
-export async function createIndex({ isSignedIn = true } = {}) {
+export const KEY = "did:key:switchboard";
+
+/** A database that answers each query a little late. */
+const answersLate: KyselyPlugin = {
+  transformQuery: ({ node }) => node,
+  transformResult: async ({ result }) => {
+    await new Promise((go) => setTimeout(go, Math.random() * 3));
+    return result;
+  },
+};
+
+export async function createIndex({
+  isSignedIn = true,
+  driveId = "system-drive",
+  sweepEvery = 60 * 60_000,
+  waits = [1, 2, 3],
+  soon = 20,
+  late = false,
+} = {}) {
   const permissions = new Permissions();
   const documents = new Map<string, PHDocument>();
   const links = new Set<string>();
   const introduceAll = () =>
     introduce({
-      host: { key: "did:key:switchboard", address: null },
+      host: { key: KEY, address: null },
       client: {} as never,
       authorization: {} as never,
       permissions,
@@ -61,8 +77,8 @@ export async function createIndex({ isSignedIn = true } = {}) {
   if (isSignedIn) introduceAll();
   else introduce({ authorization: undefined, permissions: undefined });
 
-  const db: IRelationalDb = createTestRelationalDb();
-  const namespace = PostIndex.getNamespace("system-drive");
+  const db: IRelationalDb = createDatabase();
+  const namespace = PostIndex.getNamespace(driveId);
   const store = await db.createNamespace<DB>(namespace);
   const reactor = {
     documents: {
@@ -76,13 +92,14 @@ export async function createIndex({ isSignedIn = true } = {}) {
         Promise.resolve(links.has(`${source}>${target}`)),
     },
   };
-  const processor = new PostIndex(
-    namespace,
-    {},
-    store,
-    "system-drive",
-    reactor,
-  );
+  const answered = late
+    ? (store.withPlugin(answersLate) as typeof store)
+    : store;
+  const processor = new PostIndex(namespace, {}, answered, driveId, reactor, {
+    sweepEvery,
+    waits,
+    soon,
+  });
   await processor.initAndUpgrade();
 
   let ordinal = 0;
@@ -115,8 +132,8 @@ export async function createIndex({ isSignedIn = true } = {}) {
   /** As the API leaves a document it has made. */
   async function close(id: string) {
     await permissions.setDocumentProtection(id, true);
-    await permissions.setDocumentOwner(id, "did:key:switchboard");
-    await mark(id);
+    await permissions.setDocumentOwner(id, KEY);
+    await permissions.grantPermission(id, KEY, "READ", KEY);
   }
 
   /** Makes a document known, as the API does: marked, then put in its drive. */
@@ -157,6 +174,7 @@ export async function createIndex({ isSignedIn = true } = {}) {
     db,
     store,
     processor,
+    reactor,
     permissions,
     documents,
     links,

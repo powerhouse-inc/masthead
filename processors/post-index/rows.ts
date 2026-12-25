@@ -26,7 +26,10 @@ export function asStored(time: string | Date | null | undefined) {
 
 /** Postgres takes no text with a zero in it, and the models allow one. */
 function text<T extends string | null | undefined>(value: T): T {
-  return value?.replaceAll("\u0000", "") as T;
+  // Null stays null, to compare with what is stored.
+  return (
+    typeof value === "string" ? value.replaceAll("\u0000", "") : value
+  ) as T;
 }
 
 /**

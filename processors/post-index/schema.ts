@@ -1,3 +1,12 @@
+export interface AgainTable {
+  id: string;
+}
+
+export interface NotesTable {
+  name: string;
+  value: string;
+}
+
 export interface PostsTable {
   author_id: string | null;
   content_revision: number;
@@ -27,6 +36,8 @@ export interface UnplacedTable {
 }
 
 export interface DB {
+  again: AgainTable;
+  notes: NotesTable;
   posts: PostsTable;
   publications: PublicationsTable;
   unplaced: UnplacedTable;
