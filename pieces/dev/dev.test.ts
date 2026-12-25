@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import type { PublishInput } from "../../integrations/types.js";
 import { renderMarkdown } from "../../lib/markdown.js";
 import {
@@ -13,6 +12,7 @@ import {
 } from "../shared/testing.js";
 import { dev } from "./index.js";
 import { isCertain } from "../shared/errors.js";
+import { markOf } from "../shared/mark.js";
 import { lostInTitle, savedTitle } from "../../integrations/dev/title.js";
 import { DEV_API } from "./lib/api.js";
 import { devPublishAction } from "./lib/actions/publish.js";
@@ -26,7 +26,7 @@ const PUBLISHED = {
   published_at: "2026-12-25T12:00:00Z",
 };
 const COVER = "https://masthead.example/m/1";
-const MARK = `<!-- masthead:${createHash("sha256").update("delivery-1").digest("hex").slice(0, 16)} -->`;
+const MARK = markOf("delivery-1");
 
 // The tests don't wait out DEV's one write a second.
 DEV_API.pauseMs = 0;
@@ -451,7 +451,7 @@ describe("the DEV piece", () => {
     published_at: null,
     title: WHOLE_INPUT.title,
     canonical_url: "https://dev.to/anna/a-title-temp-slug-1",
-    body_markdown: "<!-- masthead:0123456789abcdef -->\n\nAn older text",
+    body_markdown: `${markOf("an earlier delivery")}\n\nAn older text`,
   };
 
   it.each([
