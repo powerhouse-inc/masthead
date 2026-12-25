@@ -35,9 +35,11 @@ export async function call(
     path: string;
     json?: unknown;
     timeoutMs: number;
+    /** A status that doesn't throw, although it is a refusal. */
+    alsoTake?: number;
   },
 ): Promise<Answer> {
-  const { method, path, json, timeoutMs } = options;
+  const { method, path, json, timeoutMs, alsoTake } = options;
   const answer = await request({
     method,
     url: `https://api.linkedin.com${path}`,
@@ -56,7 +58,7 @@ export async function call(
       `LinkedIn has switched off version ${VERSION} of its interface. Nothing was posted. Update Masthead.`,
     );
   }
-  checkAnswer(answer, LINKEDIN);
+  if (answer.status !== alsoTake) checkAnswer(answer, LINKEDIN);
   return answer;
 }
 

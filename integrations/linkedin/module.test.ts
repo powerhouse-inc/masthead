@@ -11,8 +11,13 @@ describe("the LinkedIn module", () => {
       links: "clickable",
       returnsLink: "always",
       canonical: false,
-      image: { use: "optional", maxBytes: 5_000_000 },
-      video: { use: "optional", minSeconds: 3, maxSeconds: 1800 },
+      image: { use: "optional", maxBytes: 5_000_000, maxAlt: 4085 },
+      video: {
+        use: "optional",
+        minSeconds: 3,
+        maxSeconds: 1800,
+        maxAlt: 4085,
+      },
     });
     expect(linkedin.content.image).not.toMatchObject({
       types: expect.arrayContaining(["image/webp"]) as string[],
@@ -24,6 +29,7 @@ describe("the LinkedIn module", () => {
     expect(notes).toMatch(/app of your own.*LinkedIn page/s);
     expect(notes).toMatch(/60 days/);
     expect(notes).toMatch(/company page/i);
+    expect(notes).toMatch(/video.*look/i);
   });
 
   it.each([

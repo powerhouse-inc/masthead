@@ -25,6 +25,7 @@ export const linkedin: IntegrationModule = {
     "A sign-in lasts 60 days. After that, open the connection and sign in again.",
     "Masthead posts to your own profile. Posting to a company page needs LinkedIn's approval and isn't possible here.",
     "Posts have up to 3,000 characters. LinkedIn doesn't publish how it counts them, so Masthead counts with care.",
+    "After a video, you may be asked to look whether the post appeared: LinkedIn doesn't always tell Masthead what becomes of it.",
     "A teaser shows the main post as a card with its title, summary and image.",
   ],
   setupUrl: "https://www.linkedin.com/developers/apps",

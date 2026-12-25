@@ -1,4 +1,5 @@
 import {
+  ALT_LENGTH,
   DESCRIPTION_LENGTH,
   IMAGE,
   MAX_IMAGES,
@@ -56,6 +57,12 @@ export const linkedinPublishAction = publishAction({
         `LinkedIn takes one video or up to ${MAX_IMAGES} images. Nothing was posted. Remove the other files.`,
       );
     }
+    const long = media.find(({ alt }) => alt.length > ALT_LENGTH);
+    if (long) {
+      throw new PostRefused(
+        `A description has ${long.alt.length} characters, and LinkedIn takes ${ALT_LENGTH}. Nothing was posted. Shorten it.`,
+      );
+    }
     const files = await Promise.all(
       media.map((item) =>
         fetchMedia(item, item.kind === "IMAGE" ? IMAGE : VIDEO),
@@ -64,7 +71,7 @@ export const linkedinPublishAction = publishAction({
     const token = auth.access_token;
     const { urn: author } = await memberOf(token);
     const upload = hasVideo ? uploadVideo : uploadImage;
-    const urns = await Promise.all(
+    const uploaded = await Promise.all(
       files.map((file) => upload(token, author, file)),
     );
 
@@ -82,7 +89,10 @@ export const linkedinPublishAction = publishAction({
           targetEntities: [],
           thirdPartyDistributionChannels: [],
         },
-        content: contentOf(input, urns),
+        content: contentOf(
+          input,
+          uploaded.map(({ urn }) => urn),
+        ),
         lifecycleState: "PUBLISHED",
         isReshareDisabledByAuthor: false,
       },
@@ -97,7 +107,13 @@ export const linkedinPublishAction = publishAction({
         );
       }
       // This form of the address is on the page of the Posts interface.
-      return { id, url: `https://www.linkedin.com/feed/update/${id}/` };
+      const url = `https://www.linkedin.com/feed/update/${id}/`;
+      if (!uploaded.every(({ isReady }) => isReady)) {
+        throw new Unclear(
+          `LinkedIn took the post and is still processing the video. Masthead can't see whether that works. Look at ${url} in a few minutes.`,
+        );
+      }
+      return { id, url };
     });
   },
 });

@@ -29,7 +29,7 @@ async function check({ access_token, data }: LinkedInSignIn) {
  */
 export const linkedinAuth = PieceAuth.OAuth2({
   description:
-    "Masthead posts through a LinkedIn app of your own. 1. Open https://www.linkedin.com/developers/apps and press Create app. Enter any name, such as Masthead, and choose your LinkedIn page. An app needs one; if you have none, make a page first. 2. Open Products and add “Share on LinkedIn” and “Sign In with LinkedIn using OpenID Connect”. 3. Open Auth and add this connection's redirect address under the authorized redirect URLs. It is your Switchboard's own address and ends with /oauth/callback; the query oauthRedirectUri shows it. 4. Copy the Client ID and the Primary Client Secret from the same page into this form. Then connect, signed in to LinkedIn as the person who posts. The sign-in lasts 60 days.",
+    "Masthead posts through a LinkedIn app of your own. 1. Open https://www.linkedin.com/developers/apps and press Create app. Enter any name, such as Masthead, and choose your LinkedIn page. An app needs one; if you have none, make a page first. 2. Open Products and add “Share on LinkedIn” and “Sign In with LinkedIn using OpenID Connect”. 3. Open Auth. Under the redirect URLs, add the address that Masthead shows beside this form, letter by letter. LinkedIn sends you back there after you signed in. 4. Copy the Client ID and the Primary Client Secret from the same page into this form. Then connect, signed in to LinkedIn as the person who posts. The sign-in lasts 60 days.",
   required: true,
   authUrl: "https://www.linkedin.com/oauth/v2/authorization",
   tokenUrl: "https://www.linkedin.com/oauth/v2/accessToken",

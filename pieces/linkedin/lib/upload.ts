@@ -31,12 +31,17 @@ async function initialize(
 const unreadable = () =>
   new Unclear("LinkedIn's answer to the upload can't be read.");
 
-/** Uploads an image and returns its URN. */
+export interface Uploaded {
+  urn: string;
+  /** Whether it can certainly be shown. */
+  isReady: boolean;
+}
+
 export async function uploadImage(
   token: string,
   owner: string,
   file: File,
-): Promise<string> {
+): Promise<Uploaded> {
   const value = await initialize(token, "images", { owner });
   const { uploadUrl, image } = value ?? {};
   if (typeof uploadUrl !== "string" || typeof image !== "string") {
@@ -50,7 +55,7 @@ export async function uploadImage(
     timeoutMs: 60_000,
   });
   checkAnswer(sent, LINKEDIN);
-  return image;
+  return { urn: image, isReady: true };
 }
 
 interface Part {
@@ -59,12 +64,12 @@ interface Part {
   lastByte: number;
 }
 
-/** Uploads a video, waits until it can be shown, and returns its URN. */
+/** Uploads a video and waits until it can be shown, if LinkedIn tells. */
 export async function uploadVideo(
   token: string,
   owner: string,
   file: File,
-): Promise<string> {
+): Promise<Uploaded> {
   const value = await initialize(token, "videos", {
     owner,
     fileSizeBytes: file.size,
@@ -98,26 +103,25 @@ export async function uploadVideo(
     json: { finalizeUploadRequest: { video, uploadToken, uploadedPartIds } },
     timeoutMs: 30_000,
   });
-  await processed(token, video);
-  return video;
+  return { urn: video, isReady: await processed(token, video) };
 }
 
-/** Waits until LinkedIn has processed a video. */
-async function processed(token: string, video: string): Promise<void> {
+/**
+ * Waits until LinkedIn has processed a video. False if it won't tell: the
+ * permission to post may not include looking.
+ */
+async function processed(token: string, video: string): Promise<boolean> {
   const deadline = Date.now() + MINUTES_TO_WAIT * 60_000;
   while (Date.now() < deadline) {
     const answer = await call(token, {
       method: "GET",
       path: `/rest/videos/${encodeURIComponent(video)}`,
       timeoutMs: 10_000,
-    }).catch((error: unknown) => {
-      // The permission to post may not include looking. LinkedIn then shows the
-      // post as soon as the video is ready.
-      if (error instanceof PostRefused) return undefined;
-      throw error;
+      alsoTake: 403,
     });
-    const status = (answer?.json as { status?: unknown } | undefined)?.status;
-    if (!answer || status === "AVAILABLE") return;
+    if (answer.status === 403) return false;
+    const status = (answer.json as { status?: unknown } | null)?.status;
+    if (status === "AVAILABLE") return true;
     if (status === "PROCESSING_FAILED") {
       throw new PostRefused(
         "LinkedIn can't use this video. Nothing was posted. It takes MP4 of 3 seconds to 30 minutes, from 75 KB on.",

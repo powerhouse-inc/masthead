@@ -16,11 +16,11 @@ import { linkedin } from "./index.js";
 import { linkedinPublishAction } from "./lib/actions/publish.js";
 import { linkedinAuth } from "./lib/auth.js";
 
-const TOKEN = "AQXlinkedin-4711-geheim";
+const TOKEN = "AQXabc-4711-geheim";
 const SCOPE = "openid,profile,w_member_social";
 const ID = "urn:li:share:6844785523593134080";
 const LIVE = `https://www.linkedin.com/feed/update/${ID}/`;
-const signIn = oauthSignIn(TOKEN, SCOPE);
+const signIn = oauthSignIn(TOKEN, SCOPE, linkedinAuth.tokenUrl);
 
 const publish = (address: string, input: PublishInput) => {
   redirectHttps(address);
@@ -134,7 +134,7 @@ interface PostBody {
  */
 function readLittleText(written: string): string {
   const hashtags = written.replace(
-    /(?<!\\)\{hashtag\|\\#\|((?:\\_|[\p{L}\p{N}])+)\}/gu,
+    /(?<!\\)\{hashtag\|\\#\|((?:\\_|[\p{L}\p{M}\p{N}])+)\}/gu,
     "\\#$1",
   );
   return hashtags.replace(
@@ -172,7 +172,7 @@ describe("the LinkedIn piece", () => {
     reply,
     published: { id: ID, url: LIVE },
     refusal,
-    secrets: [TOKEN],
+    secrets: [TOKEN, signIn.client_secret, signIn.refresh_token],
     loadsMedia: true,
     sendsAlt: true,
     sendsCanonical: "LinkedIn has no field for the original of a post.",
@@ -302,13 +302,36 @@ describe("the LinkedIn piece", () => {
   });
 
   // LinkedIn's page for images says that this scope can only write.
-  it("posts a video although it may not ask how far it is", async () => {
-    const { result, posts } = await send({ media: [video] }, ({ path }) =>
-      path === VIDEO_PATH ? { status: 403, json: refusal("No") } : undefined,
+  it("asks for a look when it may not see what becomes of a video", async () => {
+    const { result, error, posts } = await send(
+      { media: [video] },
+      ({ path }) =>
+        path === VIDEO_PATH ? { status: 403, json: refusal("No") } : undefined,
     );
-    expect(result?.url).toBe(LIVE);
+    expect(result).toBeUndefined();
+    expect(error?.name).toBe("Unclear");
+    expect(error?.message).toBe(
+      `LinkedIn took the post and is still processing the video. Masthead can't see whether that works. Look at ${LIVE} in a few minutes.`,
+    );
     expect(posts).toBe(1);
   });
+
+  it.each<[Reply, string]>([
+    [{ status: 401 }, "SignInExpired"],
+    [{ status: 404 }, "PostRefused"],
+    [{ status: 429 }, "RateLimited"],
+    [{ status: 500 }, "Unclear"],
+    ["drop", "NoAnswer"],
+  ])(
+    "posts nothing when asking about the video ends with %o",
+    async (answer, name) => {
+      const { error, posts } = await send({ media: [video] }, ({ path }) =>
+        path === VIDEO_PATH ? answer : undefined,
+      );
+      expect(error?.name).toBe(name);
+      expect(posts).toBe(0);
+    },
+  );
 
   it("posts nothing with a video that LinkedIn can't use, or never finishes", async () => {
     const failed = await send({ media: [video] }, ({ path }) =>
@@ -378,6 +401,27 @@ describe("the LinkedIn piece", () => {
     expect(post.commentary).not.toMatch(/(?<!\\)@/);
   });
 
+  it("makes no hashtag inside an address, and keeps marks in one", async () => {
+    const text =
+      "https://example.com/?q=#tag https://example.com/a,#b_c #नमस्ते #Cafe\u0301 (#so)";
+    const { post } = await send({ text });
+    expect(readLittleText(post.commentary)).toBe(text);
+    expect(post.commentary.match(/(?<!\\)\{hashtag\|\\#\|[^}]*\}/g)).toEqual([
+      "{hashtag|\\#|नमस्ते}",
+      "{hashtag|\\#|Cafe\u0301}",
+      "{hashtag|\\#|so}",
+    ]);
+  });
+
+  it("refuses a description that is too long, before anything is sent", async () => {
+    const { error, requests } = await send({
+      media: [{ ...image, alt: "a".repeat(4086) }],
+    });
+    expect(error?.name).toBe("PostRefused");
+    expect(error?.message).toMatch(/4086 characters.*4085/);
+    expect(requests).toEqual([]);
+  });
+
   // https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/ugc-post-api
   it("doesn't call a duplicate refused, because the first one is online", async () => {
     const { error, posts } = await send({}, (request) =>
@@ -418,7 +462,7 @@ describe("the LinkedIn piece", () => {
 describe("the LinkedIn connection", () => {
   const fields = (address: string, scope = SCOPE) => {
     redirectHttps(address);
-    return oauthSignIn(TOKEN, scope);
+    return oauthSignIn(TOKEN, scope, linkedinAuth.tokenUrl);
   };
 
   testsOfConnection({
@@ -427,7 +471,7 @@ describe("the LinkedIn connection", () => {
     isPost,
     reply,
     refusal,
-    secrets: [TOKEN],
+    secrets: [TOKEN, signIn.client_secret, signIn.refresh_token],
     account: () => "Anna Example",
   });
 
@@ -438,7 +482,9 @@ describe("the LinkedIn connection", () => {
       tokenUrl: "https://www.linkedin.com/oauth/v2/accessToken",
       scope: ["openid", "profile", "w_member_social"],
     });
-    expect(linkedinAuth.description).toMatch(/\/oauth\/callback/);
+    // In words for people who have never seen a developer's page.
+    expect(linkedinAuth.description).toMatch(/address that Masthead shows/);
+    expect(linkedinAuth.description).not.toMatch(/oauthRedirectUri|query/);
   });
 
   it("refuses a sign-in that may not post", async () => {
