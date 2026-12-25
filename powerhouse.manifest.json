@@ -47,5 +47,11 @@
       "name": "masthead-api"
     }
   ],
+  "pieces": [
+    {
+      "id": "@froid1911/piece-masthead-webhook",
+      "name": "Webhook"
+    }
+  ],
   "config": []
 }

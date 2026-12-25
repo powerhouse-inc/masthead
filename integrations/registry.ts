@@ -5,8 +5,9 @@
 import { blog } from "./blog/module.js";
 import { substack } from "./substack/module.js";
 import type { IntegrationModule } from "./types.js";
+import { webhook } from "./webhook/module.js";
 
-export const modules: readonly IntegrationModule[] = [blog, substack];
+export const modules: readonly IntegrationModule[] = [blog, substack, webhook];
 
 export function moduleById(id: string): IntegrationModule | undefined {
   return modules.find((module) => module.id === id);
