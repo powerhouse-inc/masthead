@@ -2,7 +2,7 @@
  * The door on a real reactor. Everything that is refused here has a signature
  * that the reactor would take, unless the test is about the signature.
  */
-import { createAction, type Action } from "document-model";
+import { createAction, hashActionV2, type Action } from "document-model";
 import {
   destinationFingerprint,
   fingerprint,
@@ -346,10 +346,29 @@ describe("every action has to be signed by the caller, for this post", () => {
         (await signed(await signerOf(eli), postId, [step]))[0],
     ],
     [
-      "has the address with capitals",
+      "has no key anywhere, and a hash that fits",
       async (_, postId, step) => {
-        const loud = bo.id.toUpperCase().replace("0X", "0x");
-        return (await signed(await newSigner(loud), postId, [step]))[0];
+        // Nobody needs a secret for this one. To the reactor it is unsigned, so
+        // it would sign it with the Switchboard's key.
+        const { user } = await signerOf(bo);
+        if (!user) throw new Error("Bo isn't signed in");
+        const app = { name: "masthead", key: "" };
+        const target = { documentId: postId, branch: "main" };
+        const hash = await hashActionV2(step, target, { user, app });
+        const signature = ["0", "", hash, "", "0x00"];
+        const signer = { user, app, signatures: [signature] };
+        return { ...step, context: { signer } } as unknown as Action;
+      },
+    ],
+    [
+      "has the address with capitals, as Connect's own signer writes it",
+      async (_, postId, step) => {
+        const signer = await signerOf(bo);
+        const address = bo.id.toUpperCase().replace("0X", "0x");
+        const loud = Object.create(signer, {
+          user: { value: { ...signer.user, address } },
+        }) as typeof signer;
+        return (await signed(loud, postId, [step]))[0];
       },
     ],
     [

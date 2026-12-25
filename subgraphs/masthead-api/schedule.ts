@@ -19,7 +19,7 @@ import { rulesOf } from "../../lib/publication.js";
 import { slotTimes } from "../../lib/slots.js";
 import { requireRole } from "./access.js";
 import { note, takenBy } from "./claims.js";
-import { problem, refusal } from "./errors.js";
+import { logFailure, problem, refusal } from "./errors.js";
 import {
   changed,
   POST_ID,
@@ -210,8 +210,12 @@ async function swap(call: Swap) {
     try {
       await change(call, b, given(b, first));
     } catch (error) {
-      const back = await requirePost(call, postA);
-      await change(call, back, given(back, first));
+      try {
+        const back = await requirePost(call, postA);
+        await change(call, back, given(back, first));
+      } catch (again) {
+        logFailure(`Posts ${postA} and ${postB} have the same time now`, again);
+      }
       throw error;
     }
     return both();
