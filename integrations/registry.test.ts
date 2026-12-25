@@ -13,6 +13,14 @@ describe("modules", () => {
       "medium",
       "medium-import",
       "webhook",
+      "bluesky",
+      "telegram",
+      "discord",
+      "slack",
+      "x",
+      "linkedin",
+      "mailchimp",
+      "buttondown",
     ]);
   });
 

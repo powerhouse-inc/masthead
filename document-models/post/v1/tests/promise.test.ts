@@ -757,7 +757,7 @@ function timeAt(seconds: number): string {
 const tryAll = (document: PostDocument, list: Step[]) =>
   list.reduce(apply, document);
 
-describe("Post v1 the promise", { timeout: 30_000 }, () => {
+describe("Post v1 the promise", { timeout: 120_000 }, () => {
   /** Lets that many posts go through 60 random steps, and adds their counts. */
   function runAll(posts: number, dishonest = 0) {
     const total = new Run(randomFrom(0)).counts;

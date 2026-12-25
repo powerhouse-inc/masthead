@@ -46,6 +46,7 @@ export type ProblemCode =
   | "media-shape"
   | "media-length"
   | "alt-missing"
+  | "alt-too-long"
   | "cover-left-out";
 
 export interface Problem {
@@ -182,6 +183,8 @@ interface Misfit {
 
 const aNoun = (noun: string) => (noun === "video" ? `a ${noun}` : `an ${noun}`);
 
+const inDigits = (value: number) => value.toLocaleString("en-US");
+
 const takesMedia = ({ content }: IntegrationModule) =>
   content.image.use !== "none" || content.video.use !== "none";
 
@@ -306,6 +309,17 @@ function mediaProblems(
     const message = `Add alt text that describes the ${nounOf(sent)}.`;
     found.push(stop("alt-missing", message));
   }
+  const rule =
+    sent && module.content[sent.kind === "IMAGE" ? "image" : "video"];
+  const maxAlt = rule && rule.use !== "none" ? rule.maxAlt : undefined;
+  if (sent && maxAlt !== undefined && sent.alt.length > maxAlt) {
+    found.push(
+      stop(
+        "alt-too-long",
+        `${module.name} takes alt text of up to ${inDigits(maxAlt)} characters, and this has ${inDigits(sent.alt.length)}. Shorten the alt text.`,
+      ),
+    );
+  }
   const { image, video } = module.content;
   const needed = [
     ...(image.use === "required" ? ["image"] : []),
@@ -334,6 +348,25 @@ function mediaProblems(
     });
   }
   return found;
+}
+
+/**
+ * How to take the media away from this destination, whose limit with media the
+ * text is over. A destination without a file of its own gets the cover.
+ */
+function withoutMedia(
+  post: State,
+  { mediaId }: Destination,
+  module: IntegrationModule,
+  noun: string,
+): string {
+  if (mediaId === null) {
+    return "remove the cover, which takes it off every channel";
+  }
+  const cover = post.media.find(({ id }) => id === post.coverId);
+  return cover && !misfit(cover, module)
+    ? `remove both the cover and this channel's own ${noun}`
+    : `leave the ${noun} out for this channel`;
 }
 
 function contentProblems(
@@ -372,9 +405,23 @@ function contentProblems(
   if (needsTitle && post.title.trim() === "") {
     add("title-missing", "Add a title.");
   }
-  const { maxLength } = content;
-  const length = maxLength === undefined ? 0 : content.count(text);
-  if (maxLength !== undefined && length > maxLength) {
+  const { maxLength, maxLengthWithMedia } = content;
+  const length = content.count(text);
+  if (
+    media &&
+    maxLengthWithMedia !== undefined &&
+    length > maxLengthWithMedia
+  ) {
+    const noun = nounOf(media);
+    const isEnough = maxLength === undefined || length <= maxLength;
+    const other = isEnough
+      ? `, or ${withoutMedia(post, destination, module, noun)}`
+      : "";
+    add(
+      "too-long",
+      `${name} takes ${inDigits(maxLengthWithMedia)} characters with ${aNoun(noun)}, and this text has ${inDigits(length)}. Shorten the text${other}.`,
+    );
+  } else if (maxLength !== undefined && length > maxLength) {
     add(
       "too-long",
       `${name} takes up to ${maxLength} characters, and this text has ${length}. Shorten it.`,
