@@ -186,6 +186,25 @@ describe("startVideo", () => {
     }
   });
 
+  it("is UNCLEAR if it started and that can't be stored", async () => {
+    test.answer(() => {
+      vi.spyOn(test.db, "updateTable").mockImplementationOnce(() => {
+        throw new Error("gone");
+      });
+      return started();
+    });
+    expect(await start()).toMatchObject({
+      state: "UNCLEAR",
+      message: expect.stringMatching(/before you try again/) as string,
+    });
+    expect(await test.spends()).toMatchObject([{ usd: MOST }]);
+    // For whoever looks for it.
+    expect(test.lines.join()).toContain("remote-1");
+    await poll(3_600);
+    expect(await state()).toBe("UNCLEAR");
+    expect(test.sent).toHaveLength(1);
+  });
+
   it("sends nothing if the job can't be stored", async () => {
     const kit = test.kit();
     vi.spyOn(test.db, "insertInto").mockImplementationOnce(() => {
@@ -271,24 +290,39 @@ describe("tick", () => {
   });
 
   it.each(["failed", "cancelled", "expired"])(
-    "releases the reservation of a job that is %s",
+    "counts a job that is %s at its maximum, and says why",
     async (status) => {
       test.answer(started, is(status, { error: input.prompt }));
       await start();
       await poll();
       expect(await jobs()).toMatchObject([
-        { state: "FAILED", message: expect.any(String) as string },
+        {
+          state: "FAILED",
+          message: expect.stringMatching(/may have been charged/) as string,
+        },
       ]);
-      expect(await test.spends()).toMatchObject([{ usd: 0 }]);
+      expect(await test.spends()).toMatchObject([{ usd: MOST }]);
     },
   );
+
+  it("counts one that moderation blocked at its maximum, too", async () => {
+    const error = "Generated video rejected by content moderation.";
+    test.answer(started, is("failed", { error }));
+    await start();
+    await poll();
+    const [{ message }] = await jobs();
+    expect(message).toMatch(/content rules.*may have been charged/s);
+    expect(await test.spends()).toMatchObject([{ usd: MOST }]);
+  });
 
   it("counts what a failed job cost, if it says so", async () => {
     const error = "Generated video rejected by content moderation.";
     test.answer(started, is("failed", { error, usage: { cost: 0.3 } }));
     await start();
     await poll();
-    expect((await jobs())[0].message).toMatch(/content rules/);
+    const [{ message }] = await jobs();
+    expect(message).toMatch(/content rules/);
+    expect(message).not.toMatch(/may have been/);
     expect(await test.spends()).toMatchObject([{ usd: 0.3 }]);
   });
 
@@ -313,6 +347,48 @@ describe("tick", () => {
     expect(await test.spends()).toMatchObject([{ usd: 0.5076 }]);
   });
 
+  it("tells people when the file can't be saved, and stops after 5 tries", async () => {
+    test.answer(started);
+    await start();
+    const kit = {
+      ...test.kit(),
+      saveFile: vi.fn(() => Promise.reject(new Error("disk full"))),
+    };
+    for (let tries = 1; tries <= 5; tries++) {
+      test.answer(done, film);
+      test.later(3_600);
+      await tick(kit);
+      expect(kit.saveFile).toHaveBeenCalledTimes(tries);
+      const [{ state, message }] = await jobs();
+      expect(state).toBe(tries < 5 ? "RUNNING" : "FAILED");
+      expect(message).toMatch(/couldn't be saved/);
+    }
+    await poll(3_600);
+    expect(kit.saveFile).toHaveBeenCalledTimes(5);
+    expect(await test.spends()).toMatchObject([{ usd: 0.5076 }]);
+  });
+
+  it("fetches two files at once, and the others after them", async () => {
+    test.answer(started, started, started);
+    for (let n = 0; n < 3; n++) await start();
+    let fetching = 0;
+    let most = 0;
+    const slowly = async () => {
+      most = Math.max(most, ++fetching);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      fetching--;
+      return film();
+    };
+    test.route = ({ path }) => (path.includes("content") ? slowly : done);
+    test.later(15);
+    await Promise.all([tick(test.kit()), tick(test.kit())]);
+    const states = async () => (await jobs()).map(({ state }) => state).sort();
+    expect(await states()).toEqual(["READY", "READY", "RUNNING"]);
+    await poll();
+    expect(await states()).toEqual(["READY", "READY", "READY"]);
+    expect(most).toBe(2);
+  });
+
   it("asks again later when the file can't be saved", async () => {
     test.answer(started, done, film);
     await start();
@@ -325,7 +401,7 @@ describe("tick", () => {
     expect(test.lines.join()).not.toContain(KEY);
     test.answer(done, film);
     await poll(600);
-    expect(await state()).toBe("READY");
+    expect(await jobs()).toMatchObject([{ state: "READY", message: null }]);
     expect(await test.spends()).toMatchObject([{ usd: 0.5076 }]);
   });
 

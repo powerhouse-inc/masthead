@@ -77,7 +77,25 @@ describe("imageFacts", () => {
 
 describe("isMp4", () => {
   it("goes by the first bytes", () => {
-    expect(isMp4(bytes("00000020 66747970 69736f6d"))).toBe(true);
+    const film = (...brands: string[]) =>
+      new Uint8Array(
+        Buffer.from(
+          `\0\0\0${String.fromCharCode(16 + 4 * (brands.length - 1))}ftyp${brands[0]}\0\0\0\0${brands.slice(1).join("")}mdat`,
+          "latin1",
+        ),
+      );
+    for (const brand of ["isom", "iso5", "mp41", "mp42", "avc1", "M4V "]) {
+      expect(isMp4(film(brand))).toBe(true);
+    }
+    // A brand of a maker's own, for what says that it is MP4, too.
+    expect(isMp4(film("XYZ1", "isom", "mp42"))).toBe(true);
+    expect(isMp4(film("XYZ1", "XYZ2"))).toBe(false);
+    for (const brand of ["qt  ", "heic", "heix", "mif1", "avif", "avis"]) {
+      expect(isMp4(film(brand))).toBe(false);
+      expect(isMp4(film(brand, "isom", "mp42"))).toBe(false);
+    }
+    // What follows the box isn't a brand.
+    expect(isMp4(film("XYZ1").with(16, 0x69))).toBe(false);
     expect(isMp4(bytes("1a45dfa3"))).toBe(false);
     expect(isMp4(new Uint8Array())).toBe(false);
   });

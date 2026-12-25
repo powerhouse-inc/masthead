@@ -9,7 +9,7 @@ import type { Reservation } from "./budget.js";
 import { DOWNLOAD_DEADLINE, SHORT_DEADLINE } from "./client.js";
 import { isMp4 } from "./files.js";
 import type { Kit } from "./kit.js";
-import { refused, VIDEO } from "./problems.js";
+import { VIDEO } from "./problems.js";
 import type { Outcome } from "./request.js";
 import type { AiDB } from "./tables.js";
 
@@ -21,6 +21,12 @@ const START_MS = 5 * MINUTE;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const JOBS_AT_ONCE = 10;
+/** A file is in memory as a whole, and may have 100 MB. */
+const DOWNLOADS_AT_ONCE = 2;
+const MOST_TRIES = 5;
+
+/** The files that are being fetched, in this process. */
+let downloads = 0;
 
 type Job = Selectable<AiDB["jobs"]>;
 
@@ -30,7 +36,10 @@ export interface VideoJob {
   actorId: string;
   /** UNCLEAR if nobody knows whether it was made. It is never sent again. */
   state: "RUNNING" | "READY" | "FAILED" | "UNCLEAR";
-  /** What to tell people if it is FAILED or UNCLEAR. */
+  /**
+   * What to tell people if it is FAILED or UNCLEAR, or if it is RUNNING and
+   * its file couldn't be saved yet.
+   */
   message: string | null;
   /** Of a READY one. `seconds` is what was asked for. */
   file: {
@@ -111,6 +120,7 @@ export async function runJob(
     file_ref: null,
     mime_type: null,
     bytes: null,
+    tries: 0,
     poll_after: isoIn(kit, START_MS),
     created_at: isoIn(kit, 0),
   };
@@ -140,12 +150,15 @@ export async function runJob(
   try {
     // If this took so long that `tick` gave up on it, it is known after all.
     await change(kit, row, ["STARTING", "UNCLEAR"], result);
-  } catch (error) {
-    // It becomes UNCLEAR by itself. This is for whoever looks for the video.
+  } catch {
+    // In the table, it becomes UNCLEAR by itself.
     kit.log(
-      `AI video job ${row.id}: ${result.remote_id ? `started as ${result.remote_id}, but that` : "its state"} couldn't be stored`,
+      `AI video job ${row.id}: ${outcome.ok ? `started as ${outcome.value}, but that` : "its state"} couldn't be stored`,
     );
-    throw error;
+    if (outcome.ok) {
+      await reservation.settle(null);
+      return viewOf({ ...row, state: "UNCLEAR", message: VIDEO.notStored });
+    }
   }
   return viewOf({ ...row, ...result });
 }
@@ -168,6 +181,8 @@ async function finish(kit: Kit, job: Job, key: string, remoteId: string) {
   const fail = (message: string) =>
     change(kit, job, ["RUNNING"], { state: "FAILED", message });
 
+  // It can't be saved, or saving it even ends the process.
+  if (job.tries >= MOST_TRIES) return fail(VIDEO.notSaved);
   const file = await kit.client.videoFile(key, remoteId);
   if (file === "gone") return fail(VIDEO.gone);
   if (file === "too-large") return fail(VIDEO.tooLarge);
@@ -178,17 +193,22 @@ async function finish(kit: Kit, job: Job, key: string, remoteId: string) {
   }
   if (!isMp4(file)) return fail(VIDEO.unusable);
 
+  const tries = job.tries + 1;
+  await change(kit, job, ["RUNNING"], { tries });
   const mime_type = "video/mp4";
   let ref: string;
   try {
     const blob = new Blob([file], { type: mime_type });
     ({ ref } = await kit.saveFile(blob, `video-${job.id}.mp4`));
   } catch {
-    kit.log(`AI video job ${job.id}: the file couldn't be saved`);
-    return;
+    kit.log(`AI video job ${job.id}: try ${tries} to save the file failed`);
+    return tries >= MOST_TRIES
+      ? fail(VIDEO.notSaved)
+      : change(kit, job, ["RUNNING"], { message: VIDEO.notSavedYet });
   }
   return change(kit, job, ["RUNNING"], {
     state: "READY",
+    message: null,
     file_ref: ref,
     mime_type,
     bytes: file.length,
@@ -228,17 +248,26 @@ async function advance(kit: Kit, job: Job) {
   switch (video?.state) {
     case "completed":
       await spend.settle(video.costUsd);
-      await finish(kit, job, access?.key ?? "", job.remote_id);
+      if (downloads >= DOWNLOADS_AT_ONCE) return wait(kit, job, POLL_MS);
+      downloads++;
+      try {
+        await finish(kit, job, access?.key ?? "", job.remote_id);
+      } finally {
+        downloads--;
+      }
       return;
     case "failed":
     case "cancelled":
     case "expired":
-      // One that was refused only after it was made can cost something.
-      if (video.costUsd === null) await spend.release();
-      else await spend.settle(video.costUsd, false);
+      // "A `failed` job without `usage.cost` may still have been charged":
+      // https://openrouter.ai/docs/api_reference/videos#holds-and-charges
+      await spend.settle(video.costUsd, false);
       await change(kit, job, ["RUNNING"], {
         state: "FAILED",
-        message: video.refused ? refused().message : VIDEO.failed,
+        message: [
+          video.refused ? VIDEO.refused : VIDEO.failed,
+          ...(video.costUsd === null ? [VIDEO.maybeCharged] : []),
+        ].join(" "),
       });
       return;
     default:

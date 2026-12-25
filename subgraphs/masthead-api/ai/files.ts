@@ -98,7 +98,23 @@ export function imageFacts(bytes: Uint8Array): ImageFacts | null {
   return null;
 }
 
-export const isMp4 = (bytes: Uint8Array) => textAt(bytes, 4, 8) === "ftyp";
+const MP4_BRAND =
+  /^(?:isom|iso[2-9a-c]|mp4[12]|avc1|M4V |M4VH|M4VP|dash|MSNV)$/;
+/** QuickTime, HEIC, AVIF and others that start the same way. */
+const OTHER_BRAND = /^(?:qt {2}|hei[cxms]|hev[cxms]|mif[12]|msf1|avi[fso])$/;
+
+/** By the brands in its first box: its own, and those it is compatible with. */
+export function isMp4(bytes: Uint8Array): boolean {
+  if (textAt(bytes, 4, 8) !== "ftyp") return false;
+  const own = textAt(bytes, 8, 12);
+  if (OTHER_BRAND.test(own)) return false;
+  const end = Math.min(viewOf(bytes).getUint32(0), bytes.length, 256);
+  const brands = [own];
+  for (let at = 16; at + 4 <= end; at += 4) {
+    brands.push(textAt(bytes, at, at + 4));
+  }
+  return brands.some((brand) => MP4_BRAND.test(brand));
+}
 
 /** An image to send along, as a `data:` address with its real type. */
 export async function imageAddress(file: Blob): Promise<string> {

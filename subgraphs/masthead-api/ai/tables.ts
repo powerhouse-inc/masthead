@@ -40,12 +40,14 @@ export interface AiDB {
     /** The job at OpenRouter. Null until it has answered. */
     remote_id: string | null;
     state: "STARTING" | "RUNNING" | "READY" | "FAILED" | "UNCLEAR";
-    /** What to tell people when it didn't work. */
+    /** What to tell people when something didn't work. */
     message: string | null;
     file_ref: string | null;
     mime_type: string | null;
     bytes: number | null;
     seconds: number;
+    /** How often its file couldn't be saved. */
+    tries: number;
     /** Not to be asked about before this. */
     poll_after: string;
     created_at: string;
@@ -103,6 +105,7 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .addColumn("mime_type", "varchar(64)")
     .addColumn("bytes", "integer")
     .addColumn("seconds", "integer", (col) => col.notNull())
+    .addColumn("tries", "integer", (col) => col.notNull())
     .addColumn("poll_after", "varchar(32)", (col) => col.notNull())
     .addColumn("created_at", "varchar(32)", (col) => col.notNull())
     .execute();

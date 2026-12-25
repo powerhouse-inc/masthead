@@ -84,7 +84,7 @@ export async function createTestAi() {
         body: body ? (JSON.parse(body) as Record<string, unknown>) : {},
       };
       sent.push(request);
-      const answer = answers.shift();
+      const answer = ai.route?.(request) ?? answers.shift();
       if (!answer) throw new Error(`Nobody expected ${path}`);
       return answer(request);
     },
@@ -99,9 +99,11 @@ export async function createTestAi() {
     log: (line) => lines.push(line),
   };
 
-  return {
+  const ai = {
     deps,
     db,
+    /** What the service answers to a request, instead of the next in order. */
+    route: undefined as ((sent: Sent) => Answer) | undefined,
     /** What was sent to the service, apart from the lists. */
     sent,
     lines,
@@ -148,7 +150,9 @@ export async function createTestAi() {
       });
       state.now = new Date("2026-12-25T12:00:00.000Z");
       state.key = { key: KEY, own: false };
+      ai.route = undefined;
     },
     destroy: () => base.destroy(),
   };
+  return ai;
 }
