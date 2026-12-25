@@ -1,4 +1,8 @@
+import type { Action } from "document-model";
+import { fingerprint } from "../../document-models/post/fingerprint.js";
+import { Post } from "../../document-models/post/index.js";
 import { Publication } from "../../document-models/publication/index.js";
+import { rulesOf } from "../../lib/publication.js";
 import {
   createNewsroom,
   createTestApi,
@@ -7,17 +11,69 @@ import {
   PEOPLE,
   refusal,
 } from "./testing.js";
+import { dated } from "./testing-reactor.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
 
 describe("who may do what", () => {
-  type Ids = { channelId: string; presetId: string; slotId: string };
+  type Ids = Omit<Awaited<ReturnType<typeof room>>, "api" | "driveId">;
   const ALL = [admin, editor, author, reader, stranger];
+  const slotAt = "2099-01-05T08:00:00.000Z";
+  const by = { id: author };
+  const at = new Date(0).toISOString();
+
+  /** The furnished newsroom, with a draft and a post that is approved. */
+  async function room() {
+    const { api, driveId, ...ids } = await furnished();
+    const newPost = async () => {
+      const args = { driveId, title: "News", status: "DRAFT" };
+      const origin = crypto.randomUUID();
+      const { postId } = await api.run<{ postId: string }>(
+        "mastheadCreatePost",
+        { ...args, origin },
+        author,
+      );
+      return postId;
+    };
+    const [postId, approvedId] = [await newPost(), await newPost()];
+    const play = (...steps: Action[]) =>
+      api.write(approvedId, ...steps.map((step) => dated(step, Date.now())));
+    await play(
+      Post.actions.editContent({ body: "Text", slug: "news", by, at }),
+      Post.actions.setDestinations({
+        destinations: [{ channelId: "blog", role: "MAIN", delayMinutes: 0 }],
+        ...{ by, at },
+      }),
+      Post.actions.submit({ by, at }),
+    );
+    const post = api
+      .documents("masthead/post", driveId)
+      .find(({ header }) => header.id === approvedId);
+    if (!Post.utils.isDocumentOfType(post)) throw new Error("no post");
+    const rules = rulesOf(api.publication(driveId));
+    await play(
+      Post.actions.review({
+        ...{ id: "1", verdict: "APPROVE" },
+        contentHash: fingerprint(post.state.global),
+        rules: { ...rules, reviewers: [...rules.reviewers] },
+        ...{ by: { id: editor }, at },
+      }),
+    );
+    const plan = { postId: approvedId, slotAt };
+    await api.run("mastheadSchedule", plan, editor);
+    return { api, driveId, ...ids, postId, approvedId };
+  }
 
   /** For each mutation, whom it lets through, and with which arguments. */
   const TABLE: Record<
     string,
-    { may: string[]; args?: (ids: Ids) => Record<string, unknown> }
+    {
+      may: string[];
+      args?: (
+        ids: Ids,
+        person: string,
+      ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+    }
   > = {
     // Whom MASTHEAD_FOUNDERS names, and here that is everyone.
     mastheadCreatePublication: {
@@ -87,6 +143,28 @@ describe("who may do what", () => {
       may: [admin],
       args: ({ channelId }) => ({ id: channelId }),
     },
+    mastheadCreatePost: {
+      may: [admin, editor, author],
+      args: () => ({
+        ...{ origin: crypto.randomUUID(), title: "News", status: "IDEA" },
+      }),
+    },
+    mastheadSchedule: {
+      may: [admin, editor],
+      args: ({ postId }) => ({ postId, slotAt }),
+    },
+    mastheadUnschedule: {
+      may: [admin, editor],
+      args: ({ approvedId }) => ({ postId: approvedId }),
+    },
+    mastheadPublishNow: {
+      may: [admin, editor],
+      args: ({ approvedId }) => ({ postId: approvedId }),
+    },
+    mastheadSwapSlots: {
+      may: [admin, editor],
+      args: ({ postId, approvedId }) => ({ postA: postId, postB: approvedId }),
+    },
   };
 
   it("has a row for every mutation", () => {
@@ -99,22 +177,26 @@ describe("who may do what", () => {
     if (may.length > 0) {
       it("lets in who may", async () => {
         for (const person of may) {
-          const { api, driveId, ...ids } = await furnished();
+          const { api, driveId, ...ids } = await room();
+          const more = await args?.(ids, person);
           await expect(
-            api.run(name, { driveId, ...args?.(ids) }, person),
+            api.run(name, { driveId, ...more }, person),
           ).resolves.toBeTruthy();
         }
       });
     }
 
     it("refuses everyone else, and leaves everything as it was", async () => {
-      const { api, driveId, ...ids } = await furnished();
+      const { api, driveId, ...ids } = await room();
       const before = api.snapshot();
       for (const person of ALL.filter((one) => !may.includes(one))) {
-        const call = api.run(name, { driveId, ...args?.(ids) }, person);
+        const more = await args?.(ids, person);
+        const call = api.run(name, { driveId, ...more }, person);
         await expect(call).rejects.toMatchObject({
           extensions: {
-            code: expect.stringMatching(/^(FORBIDDEN|NOT_A_MEMBER)$/) as string,
+            code: expect.stringMatching(
+              /^(FORBIDDEN|NOT_A_MEMBER|POST_NOT_FOUND)$/,
+            ) as string,
           },
         });
       }
@@ -122,9 +204,10 @@ describe("who may do what", () => {
     });
 
     it("asks who isn't signed in to sign in", async () => {
-      const { api, driveId, ...ids } = await furnished();
+      const { api, driveId, ...ids } = await room();
       const before = api.snapshot();
-      const call = api.run(name, { driveId, ...args?.(ids) });
+      const more = await args?.(ids, author);
+      const call = api.run(name, { driveId, ...more });
       await expect(call).rejects.toMatchObject(
         refusal("UNAUTHENTICATED", /^Sign in to /),
       );

@@ -12,7 +12,9 @@ import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
 import { withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
+import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
 import { start } from "./start.js";
@@ -33,6 +35,8 @@ export class MastheadApiSubgraph extends Subgraph {
       ...settingsEntries(schema),
       ...slotEntries(schema),
       ...channelEntries(schema),
+      ...postEntries(schema),
+      ...scheduleEntries(schema),
     ];
   }
 

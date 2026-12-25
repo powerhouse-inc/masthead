@@ -111,3 +111,183 @@ export const MastheadChannelUse = ph.object("MastheadChannelUse", {
     }),
   },
 });
+
+export const MastheadPostStatus = ph.enum("MastheadPostStatus", {
+  values: [
+    "IDEA",
+    "DRAFT",
+    "IN_REVIEW",
+    "CHANGES_REQUESTED",
+    "APPROVED",
+    "PUBLISHING",
+    "PUBLISHED",
+    "ARCHIVED",
+  ],
+});
+
+export const MastheadPostChange = ph.object("MastheadPostChange", {
+  description: "What a post is like after a change.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    revision: ph.Int({
+      required: true,
+      description:
+        "`header.revision.global` of the document. Once a copy of it has got this far, it holds the change.",
+    }),
+    contentRevision: ph.Int({
+      required: true,
+      description: "Goes up only when something changes that gets published.",
+    }),
+    status: ph.ref(MastheadPostStatus, { required: true }),
+  },
+});
+
+export const MastheadFirstStatus = ph.enum("MastheadFirstStatus", {
+  values: ["IDEA", "DRAFT"],
+});
+
+export const MastheadSlotInput = ph.input("MastheadSlotInput", {
+  fields: {
+    slotAt: ph.DateTime({ required: true }),
+    slotId: ph.OID({ description: "The weekly slot that the time is from." }),
+  },
+});
+
+export const MastheadRefusal = ph.object("MastheadRefusal", {
+  fields: {
+    code: ph.String({ required: true }),
+    message: ph.String({ required: true }),
+  },
+});
+
+export const MastheadCreatedPost = ph.object("MastheadCreatedPost", {
+  fields: {
+    postId: ph.OID({ required: true }),
+    revision: ph.Int({ required: true }),
+    withoutSlot: ph.ref(MastheadRefusal, {
+      description:
+        "Why the post is there and didn't get its time, such as SLOT_TAKEN.",
+    }),
+  },
+});
+
+export const MastheadSeenTimesInput = ph.input("MastheadSeenTimesInput", {
+  description: "Null for a post without a time.",
+  fields: { a: ph.DateTime(), b: ph.DateTime() },
+});
+
+// ── the approved version of a post, named as in the document ──────────────
+
+export const MastheadMediaKind = ph.enum("MastheadMediaKind", {
+  values: ["IMAGE", "VIDEO"],
+});
+
+export const MastheadMedia = ph.object("MastheadMedia", {
+  fields: {
+    id: ph.OID({ required: true }),
+    ref: ph.AttachmentRef({ required: true }),
+    kind: ph.ref(MastheadMediaKind, { required: true }),
+    alt: ph.String({ required: true }),
+    mimeType: ph.String({ required: true }),
+    bytes: ph.Int({ required: true }),
+    width: ph.Int(),
+    height: ph.Int(),
+    seconds: ph.Float(),
+    aiGenerated: ph.Boolean({ required: true }),
+  },
+});
+
+export const MastheadDestination = ph.object("MastheadDestination", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    role: ph.ref(MastheadDestinationRole, { required: true }),
+    text: ph.String(),
+    mediaId: ph.OID(),
+    delayMinutes: ph.Int({ required: true }),
+  },
+});
+
+export const MastheadContributor = ph.object("MastheadContributor", {
+  fields: {
+    id: ph.OID({ required: true }),
+    approvedBy: ph.list(ph.OID({ required: true }), { required: true }),
+  },
+});
+
+export const MastheadVerdict = ph.enum("MastheadVerdict", {
+  values: ["APPROVE", "REQUEST_CHANGES"],
+});
+
+export const MastheadPerson = ph.object("MastheadPerson", {
+  fields: { id: ph.OID({ required: true }) },
+});
+
+const verdictFields = {
+  reviewer: ph.ref(MastheadPerson, { required: true }),
+  verdict: ph.ref(MastheadVerdict, { required: true }),
+  comment: ph.String(),
+  contentHash: ph.String({ required: true }),
+  at: ph.DateTime({ required: true }),
+};
+
+export const MastheadReview = ph.object("MastheadReview", {
+  fields: {
+    id: ph.OID({ required: true }),
+    contentRevision: ph.Int({ required: true }),
+    ...verdictFields,
+  },
+});
+
+export const MastheadPlaceReview = ph.object("MastheadPlaceReview", {
+  fields: verdictFields,
+});
+
+const contributors = ph.list(ph.ref(MastheadContributor, { required: true }), {
+  required: true,
+});
+
+export const MastheadApprovedPlace = ph.object("MastheadApprovedPlace", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    contentHash: ph.String({ required: true }),
+    approvedAt: ph.DateTime({ required: true }),
+    contributors,
+    reviews: ph.list(ph.ref(MastheadPlaceReview, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const MastheadApprovedVersion = ph.object("MastheadApprovedVersion", {
+  description:
+    "All that an approval covers, as it was when it was approved last, with who wrote and approved it.",
+  fields: {
+    title: ph.String({ required: true }),
+    slug: ph.String(),
+    excerpt: ph.String({ required: true }),
+    body: ph.String({ required: true }),
+    tags: ph.list(ph.String({ required: true }), { required: true }),
+    media: ph.list(ph.ref(MastheadMedia, { required: true }), {
+      required: true,
+    }),
+    coverId: ph.OID(),
+    destinations: ph.list(ph.ref(MastheadDestination, { required: true }), {
+      required: true,
+    }),
+    contentRevision: ph.Int({ required: true }),
+    contributors,
+    reviews: ph.list(ph.ref(MastheadReview, { required: true }), {
+      required: true,
+    }),
+    contentHash: ph.String({
+      required: true,
+      description: "The hash that the post's approvals name.",
+    }),
+    approvedAt: ph.DateTime({ required: true }),
+    changedPlaces: ph.list(ph.ref(MastheadApprovedPlace, { required: true }), {
+      required: true,
+      description:
+        "The places that were changed and approved after publishing had started. `destinations` has their text.",
+    }),
+  },
+});

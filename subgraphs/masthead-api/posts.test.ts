@@ -1,0 +1,235 @@
+import { Post } from "../../document-models/post/index.js";
+import { findPublication, isPostOf, type DriveId } from "./permissions/find.js";
+import {
+  createNewsroom,
+  furnished,
+  PEOPLE,
+  refusal,
+  type TestApi,
+} from "./testing.js";
+
+const { admin, editor, author, reader, stranger } = PEOPLE;
+const log = vi.spyOn(console, "error").mockImplementation(() => {});
+afterAll(() => log.mockRestore());
+
+interface CreatedPost {
+  postId: string;
+  revision: number;
+  withoutSlot: { code: string; message: string } | null;
+}
+const BLOG = { channelId: "blog", role: "MAIN", delayMinutes: 0 };
+/** A Monday at nine in Berlin, long from now. */
+const slotAt = "2099-01-05T08:00:00.000Z";
+
+const creator =
+  (api: TestApi, driveId: string) =>
+  (args: object = {}, person: string = author) =>
+    api.run<CreatedPost>(
+      "mastheadCreatePost",
+      {
+        ...{ driveId, origin: crypto.randomUUID() },
+        ...{ title: "News", status: "DRAFT" },
+        ...args,
+      },
+      person,
+    );
+const postsIn = (api: TestApi, driveId: string) =>
+  api
+    .documents("masthead/post", driveId)
+    .filter((post) => Post.utils.isDocumentOfType(post));
+
+describe("a new post", () => {
+  it("is the caller's, complete, and in its place", async () => {
+    const { api, driveId, channelId } = await furnished();
+    const create = creator(api, driveId);
+    const destinations = [BLOG, { channelId, role: "COPY", delayMinutes: 30 }];
+    const { postId, withoutSlot } = await create({
+      brief: "About the harbour",
+      status: "IDEA",
+      destinations,
+    });
+    expect(withoutSlot).toBeNull();
+    const [post] = postsIn(api, driveId);
+    expect(post.header).toMatchObject({ id: postId, name: "Post" });
+    expect(post.state.global).toMatchObject({
+      driveId,
+      status: "IDEA",
+      title: "News",
+      brief: "About the harbour",
+      author: { id: author },
+      contributors: [{ id: author, approvedBy: [] }],
+      destinations: destinations.map((one) => ({
+        ...one,
+        text: null,
+        mediaId: null,
+      })),
+      body: "",
+      schedule: null,
+    });
+    const publication = await findPublication(driveId as DriveId);
+    await expect(isPostOf(post, publication as never)).resolves.toBe(true);
+    expect(api.listed(driveId).map(({ id }) => id)).toContain(postId);
+  });
+
+  it("is for members only", async () => {
+    const { api, driveId } = await createNewsroom();
+    const create = creator(api, driveId);
+    const before = api.snapshot();
+    await expect(create({}, reader)).rejects.toMatchObject(
+      refusal("NOT_A_MEMBER", /Ask an admin/),
+    );
+    await expect(create({}, stranger)).rejects.toMatchObject(
+      refusal("FORBIDDEN", /can't open/),
+    );
+    expect(api.snapshot()).toEqual(before);
+  });
+
+  it.each([
+    [{ origin: "short" }, "INVALID_ORIGIN"],
+    [{ destinations: [{ ...BLOG, channelId: "gone" }] }, "CHANNEL_NOT_FOUND"],
+    [{ destinations: [{ ...BLOG, role: "TEASER" }] }, "MAIN_PLACE_NEEDED"],
+    [{ destinations: [BLOG, BLOG] }, "DUPLICATE_DESTINATION"],
+    [{ destinations: [{ ...BLOG, role: "POST" }] }, "INVALID"],
+    [{ destinations: [{ ...BLOG, delayMinutes: -1 }] }, "INVALID_DELAY"],
+    [{ slot: { slotAt: "2020-01-06T08:00:00Z" } }, "INVALID"],
+    [{ slot: { slotAt, slotId: "gone" } }, "INVALID"],
+  ])("isn't made from %o", async (args, code) => {
+    const { api, driveId } = await createNewsroom();
+    const before = api.snapshot();
+    await expect(creator(api, driveId)(args, editor)).rejects.toMatchObject(
+      refusal(code, /\.$/),
+    );
+    expect(api.snapshot()).toEqual(before);
+  });
+
+  it("can take a slot, if an editor makes it", async () => {
+    const { api, driveId, slotId } = await furnished();
+    const create = creator(api, driveId);
+    const slot = { slotAt, slotId };
+    const before = api.snapshot();
+    await expect(create({ slot })).rejects.toMatchObject(
+      refusal("FORBIDDEN", /Only an editor/),
+    );
+    expect(api.snapshot()).toEqual(before);
+    await expect(create({ slot }, editor)).resolves.toMatchObject({
+      withoutSlot: null,
+    });
+    expect(postsIn(api, driveId)[0].state.global.schedule).toEqual(slot);
+  });
+
+  it("is made, too, if somebody was faster with the slot", async () => {
+    const { api, driveId, slotId } = await furnished();
+    const create = creator(api, driveId);
+    const slot = { slotAt, slotId };
+    const both = await Promise.all([
+      create({ slot }, editor),
+      create({ slot, title: "Late" }, admin),
+    ]);
+    expect(both.map(({ withoutSlot }) => withoutSlot)).toEqual([
+      null,
+      {
+        code: "SLOT_TAKEN",
+        message: expect.stringMatching(/Choose another/) as string,
+      },
+    ]);
+    const posts = postsIn(api, driveId).map(({ state }) => state.global);
+    expect(posts).toMatchObject([
+      { title: "News", schedule: slot },
+      { title: "Late", schedule: null },
+    ]);
+  });
+});
+
+describe("a post that is asked for twice", () => {
+  const origin = "0123456789abcdef";
+
+  it("is made once", async () => {
+    const { api, driveId, slotId } = await furnished();
+    const create = creator(api, driveId);
+    const args = { origin, slot: { slotAt, slotId } };
+    const [once, twice] = await Promise.all([
+      create(args, editor),
+      create(args, editor),
+    ]);
+    expect(twice).toEqual(once);
+    await expect(create(args, editor)).resolves.toEqual(once);
+    expect(postsIn(api, driveId)).toHaveLength(1);
+    expect(api.listed(driveId)).toHaveLength(2);
+  });
+
+  it("stays as it is by then, and says why it has no slot", async () => {
+    const { api, driveId, slotId } = await furnished();
+    const create = creator(api, driveId);
+    const taken = { slotAt, slotId };
+    await create({ slot: taken }, editor);
+    const args = { origin, slot: taken };
+    const { postId } = await create(args, editor);
+    const by = { id: editor };
+    const at = new Date().toISOString();
+    await api.write(postId, Post.actions.editContent({ body: "Text", by, at }));
+    await expect(create(args, editor)).resolves.toMatchObject({
+      postId,
+      withoutSlot: { code: "SLOT_TAKEN" },
+    });
+    // Also when the time has passed since.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(slotAt) + 1000 });
+    try {
+      await expect(create(args, editor)).resolves.toMatchObject({
+        postId,
+        withoutSlot: { code: "INVALID" },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(postsIn(api, driveId)[1].state.global.body).toBe("Text");
+  });
+
+  it("is another one for somebody else, or elsewhere", async () => {
+    const { api, driveId } = await createNewsroom();
+    const create = creator(api, driveId);
+    const elsewhere = await api.create(author);
+    const ids = [
+      (await create({ origin })).postId,
+      (await create({ origin }, editor)).postId,
+      (await create({ origin, driveId: elsewhere.driveId })).postId,
+    ];
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("is finished, wherever it broke off", async () => {
+    for (let step = 1; ; step++) {
+      let isOver = false;
+      for (const isDone of [false, true]) {
+        const { api, driveId, slotId } = await furnished();
+        const create = creator(api, driveId);
+        const args = {
+          origin,
+          destinations: [BLOG],
+          slot: { slotAt, slotId },
+        };
+        const goOn = api.stopAt(step, isDone);
+        const first = await create(args, editor).catch(() => undefined);
+        goOn();
+        if (first) isOver = true;
+        const { postId, withoutSlot } = await create(args, editor);
+        expect(withoutSlot).toBeNull();
+        const posts = postsIn(api, driveId);
+        expect(posts.map(({ header }) => header.id)).toEqual([postId]);
+        expect(posts[0].state.global).toMatchObject({
+          title: "News",
+          destinations: [{ channelId: "blog" }],
+          schedule: { slotAt },
+        });
+        const publication = await findPublication(driveId as DriveId);
+        await expect(isPostOf(posts[0], publication as never)).resolves.toBe(
+          true,
+        );
+        expect(api.listed(driveId).filter(({ id }) => id === postId)).toEqual([
+          { id: postId, name: "Post" },
+        ]);
+      }
+      if (isOver) break;
+      expect(step).toBeLessThan(100);
+    }
+  });
+});

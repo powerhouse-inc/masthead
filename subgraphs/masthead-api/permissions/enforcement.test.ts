@@ -58,9 +58,20 @@ describe("the settings", () => {
       moduleId: "substack",
       enabled: true,
       channelId: "blog",
+      title: "News",
+      status: "DRAFT",
+      actions: [],
+      slotAt: "2099-01-05T08:00:00.000Z",
+      postId: "1",
+      postA: "1",
+      postB: "2",
     };
     expect(api.mutations.length).toBeGreaterThan(15);
-    for (const name of [...api.mutations, "mastheadChannelUse"]) {
+    for (const name of [
+      ...api.mutations,
+      "mastheadChannelUse",
+      "mastheadApproved",
+    ]) {
       const args = Object.fromEntries(
         api.argumentsOf(name).map((key) => [key, values[key]]),
       );
