@@ -40,6 +40,14 @@ const sentJson = ({ body }: Received) =>
 /** Mailchimp, when all goes well. */
 function reply(request: Received): Reply {
   const { method, path } = request;
+  const [, id, fields] =
+    /^\/3\.0\/campaigns\/(c\d+)\?fields=(.*)$/.exec(path) ?? [];
+  if (method === "GET" && fields) {
+    if (fields === "status") return { json: { status: "save" } };
+    return fields === "recipients"
+      ? { json: { recipients: { list_id: "list1" } } }
+      : { json: { id, long_archive_url: LIVE } };
+  }
   switch (`${method} ${path.split("?")[0]}`) {
     case "GET /3.0/":
       return { json: { role: "owner" } };
@@ -77,10 +85,6 @@ function reply(request: Received): Reply {
     case "POST /3.0/campaigns/c1/actions/send":
     case "DELETE /3.0/campaigns/c1":
       return { status: 204 };
-    case "GET /3.0/campaigns/c1":
-      return path.endsWith("?fields=status")
-        ? { json: { status: "save" } }
-        : { json: { id: "c1", long_archive_url: LIVE } };
     default:
       return { status: 404 };
   }
@@ -369,17 +373,7 @@ describe("the Mailchimp piece", () => {
 
   const earlier = (status: string, title = TITLE, more = {}) =>
     at("GET /3.0/campaigns", {
-      json: {
-        campaigns: [
-          {
-            id: "c0",
-            status,
-            settings: { title },
-            long_archive_url: LIVE,
-            ...more,
-          },
-        ],
-      },
+      json: { campaigns: [{ id: "c0", status, settings: { title }, ...more }] },
     });
 
   it.each([
@@ -391,9 +385,34 @@ describe("the Mailchimp piece", () => {
     async (status, more) => {
       const { result, done } = await send(earlier(status, TITLE, more));
       expect(result).toEqual({ id: "c0", url: LIVE });
-      expect(done).toEqual(["GET /3.0/campaigns"]);
+      expect(done).toEqual(["GET /3.0/campaigns", "GET /3.0/campaigns/c0"]);
     },
   );
+
+  // An answer may have 5 MB, and a list of 1,000 campaigns with everything in
+  // them is larger. Every newsletter would then stop.
+  it("asks the list only for what it needs to find the campaign", async () => {
+    const { requests } = await send();
+    const lists = requests
+      .map(({ path }) => new URL(path, "https://x"))
+      .filter(({ pathname }) => pathname === "/3.0/campaigns")
+      .map(({ searchParams }) => searchParams.get("fields"))
+      .filter((fields) => fields !== null);
+    const fields = ["id", "status", "create_time", "send_time"];
+    const wanted = [...fields, "settings.title"].map(
+      (name) => `campaigns.${name}`,
+    );
+    expect(lists).toEqual([wanted.join(), wanted.join()]);
+  });
+
+  it("says that it was sent also when its page can't be read", async () => {
+    const { result } = await send(
+      (request) =>
+        earlier("sent")(request) ??
+        at("GET /3.0/campaigns/c0", { status: 500 })(request),
+    );
+    expect(result).toEqual({ id: "c0", url: null });
+  });
 
   // Each of these would refuse a new email. This one is with its readers.
   it.each<[string, Partial<PublishInput>, object, Reply?]>([
@@ -595,7 +614,7 @@ describe("the Mailchimp piece", () => {
       };
       return (
         answers({ ...request, path }) ??
-        earlier("save", TITLE, { recipients: { list_id: "list1" } })(request) ??
+        earlier("save")(request) ??
         at("PATCH /3.0/campaigns/c0", { json: patched })(request) ??
         reply({ ...request, path })
       );
@@ -607,13 +626,15 @@ describe("the Mailchimp piece", () => {
     expect(done).toEqual([
       "GET /3.0/campaigns",
       "GET /3.0/lists",
+      // Whom the draft is for.
+      "GET /3.0/campaigns/c0",
       "PATCH /3.0/campaigns/c0",
       "PUT /3.0/campaigns/c0/content",
       "GET /3.0/campaigns/c0/send-checklist",
       "POST /3.0/campaigns/c0/actions/send",
       "GET /3.0/campaigns/c0",
     ]);
-    expect(sentJson(requests[2])).toMatchObject({
+    expect(sentJson(requests[3])).toMatchObject({
       settings: { title: TITLE, subject_line: WHOLE_INPUT.title },
     });
   });
@@ -637,11 +658,23 @@ describe("the Mailchimp piece", () => {
   const ALL = { list_id: "list1" };
   const conditions = [{ field: "EMAIL", op: "is", value: "a@b.c" }];
 
+  const isTag = { condition_type: "StaticSegment", field: "static_segment" };
+  const TAG = { id: 77, type: "static" };
+
   /** Uses a draft whose audience is this one when it is found and changed. */
-  const useDraft = (found: object, changed: object, segment?: string) =>
+  const useDraft = (
+    found: object,
+    changed: object,
+    segment?: string,
+    itself: object = TAG,
+  ) =>
     send(
       (request) =>
-        earlier("save", TITLE, { recipients: found })(request) ??
+        earlier("save")(request) ??
+        (request.path.endsWith("/c0?fields=recipients")
+          ? { json: { recipients: found } }
+          : undefined) ??
+        at("GET /3.0/lists/list1/segments/77", { json: itself })(request) ??
         (request.method === "PATCH"
           ? { json: { id: "c0", ...sentJson(request), recipients: changed } }
           : reply({ ...request, path: request.path.replace("/c0", "/c1") })),
@@ -698,28 +731,104 @@ describe("the Mailchimp piece", () => {
     }
   });
 
-  it.each<[string, object, string?]>([
-    [
-      "empty lists",
-      {
-        ...ALL,
-        segment_opts: { match: "any", conditions: [], saved_segment_id: 0 },
-        segments: { targets: [], excluded: [] },
-      },
-    ],
-    [
-      "the conditions of the segment itself",
-      {
-        list_id: "list1",
-        segment_opts: { saved_segment_id: "77", conditions },
-        segments: { targets: [{ id: "77", type: "saved" }], excluded: [] },
-      },
-      "Sailors",
-    ],
-  ])("sends a draft described with %s", async (_, recipients, segment) => {
-    const { result, posts } = await useDraft(recipients, recipients, segment);
+  const sailorsBy = (match: string, ...conditions: object[]) => ({
+    list_id: "list1",
+    segment_opts: { saved_segment_id: 77, match, conditions },
+    segments: { targets: [{ id: "77" }], excluded: [] },
+  });
+  const tag = (value: unknown, op = "static_is") => ({ ...isTag, op, value });
+  const berlin = { field: "MMERGE1", op: "is", value: "Berlin" };
+  const active = {
+    field: "aim",
+    op: "open",
+    value: "any",
+    extra: { a: 1, b: 2 },
+  };
+  const SAVED = {
+    id: 77,
+    type: "saved",
+    options: { match: "all", conditions: [berlin, active] },
+  };
+
+  it("sends a draft described with empty lists", async () => {
+    const recipients = {
+      ...ALL,
+      segment_opts: { match: "any", conditions: [], saved_segment_id: 0 },
+      segments: { targets: [], excluded: [] },
+    };
+    const { result, posts } = await useDraft(recipients, recipients);
     expect(result?.id).toBe("c0");
     expect(posts).toBe(1);
+  });
+
+  it.each<[string, object, object]>([
+    ["a tag, without a condition", TAG, sailorsBy("any")],
+    ["a tag and its one condition", TAG, sailorsBy("any", tag(77))],
+    ["a tag as text", TAG, sailorsBy("all", tag("77"))],
+    ["a segment, without conditions", SAVED, sailorsBy("all")],
+    [
+      "a segment's own conditions in another order",
+      SAVED,
+      sailorsBy("all", { ...active, extra: { b: 2, a: 1 } }, berlin),
+    ],
+  ])("sends a draft for %s", async (_, itself, recipients) => {
+    const { result, posts } = await useDraft(
+      recipients,
+      recipients,
+      "Sailors",
+      itself,
+    );
+    expect(result?.id).toBe("c0");
+    expect(posts).toBe(1);
+  });
+
+  // All of these name the right target.
+  it.each<[string, object, object]>([
+    ["a tag and more", TAG, sailorsBy("any", tag(77), berlin)],
+    ["a tag twice", TAG, sailorsBy("any", tag(77), tag(77))],
+    ["all but a tag", TAG, sailorsBy("any", tag(77, "static_not"))],
+    ["another tag", TAG, sailorsBy("any", tag(78))],
+    ["something else than a tag", TAG, sailorsBy("any", berlin)],
+    ["a segment and more", SAVED, sailorsBy("all", berlin, active, tag(77))],
+    // With "all", fewer conditions mean more people.
+    ["a part of a segment", SAVED, sailorsBy("all", berlin)],
+    ["either part of a segment", SAVED, sailorsBy("any", berlin, active)],
+    ["a segment nobody can describe", {}, sailorsBy("all", berlin)],
+  ])("sends no draft for %s", async (_, itself, recipients) => {
+    const right = sailorsBy("all");
+    for (const [found, changed] of [
+      [recipients, right],
+      [right, recipients],
+    ]) {
+      const { error, posts } = await useDraft(
+        found,
+        changed,
+        "Sailors",
+        itself,
+      );
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/other people.*Look in Mailchimp/);
+      expect(posts).toBe(0);
+    }
+  });
+
+  it("changes no draft whose audience can't be read", async () => {
+    for (const which of ["/c0?fields=recipients", "/segments/77?"]) {
+      const { error, done } = await send(
+        (request) =>
+          earlier("save")(request) ??
+          (request.path.includes(which)
+            ? { status: 403, json: refusal("No") }
+            : undefined) ??
+          (request.path.endsWith("fields=recipients")
+            ? { json: { recipients: sailorsBy("any") } }
+            : undefined),
+        {},
+        { segment: "Sailors" },
+      );
+      expect(error?.name).toBe("Unclear");
+      expect(done.every((step) => step.startsWith("GET"))).toBe(true);
+    }
   });
 
   const several = (...campaigns: [status: string, title: string][]) =>
@@ -729,8 +838,6 @@ describe("the Mailchimp piece", () => {
           id: `c${index}`,
           status,
           settings: { title },
-          recipients: ALL,
-          long_archive_url: LIVE,
         })),
       },
     });

@@ -102,7 +102,13 @@ function find<T extends Named>(
 }
 
 type Audience = Named & { stats?: { member_count?: number } };
-type Segment = Named & { member_count?: number };
+
+export type Segment = Named & {
+  member_count?: number;
+  /** A tag is "static" and has no `options`. */
+  type?: string;
+  options?: { match?: string; conditions?: Record<string, unknown>[] };
+};
 
 /**
  * Who gets the email. `name` has the ids in it, so that the app can tell another
@@ -142,4 +148,21 @@ export async function readersOf(signIn: MailchimpSignIn, timeoutMs?: number) {
     audienceId: audience.id,
     segmentId: segment.id,
   };
+}
+
+/** The wanted tag or segment with its own conditions, if there is one. */
+export async function segmentOf(
+  signIn: MailchimpSignIn,
+  {
+    audienceId,
+    segmentId,
+  }: { audienceId: Named["id"]; segmentId?: Named["id"] },
+): Promise<Segment | undefined> {
+  if (segmentId === undefined) return undefined;
+  const list = encodeURIComponent(audienceId);
+  const { json } = await call(signIn, {
+    method: "GET",
+    path: `/lists/${list}/segments/${encodeURIComponent(segmentId)}?fields=id,type,options`,
+  });
+  return (json ?? {}) as Segment;
 }

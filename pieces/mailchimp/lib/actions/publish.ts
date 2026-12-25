@@ -15,7 +15,14 @@ import {
 import { type Answer, httpsUrl } from "../../../shared/http.js";
 import { coverForEmail } from "../../../shared/media.js";
 import { type Found, publishAction } from "../../../shared/publish.js";
-import { call, entriesOf, type MailchimpSignIn, readersOf } from "../api.js";
+import {
+  call,
+  entriesOf,
+  type MailchimpSignIn,
+  readersOf,
+  type Segment,
+  segmentOf,
+} from "../api.js";
 import { mailchimpAuth } from "../auth.js";
 import { emailOf, withoutMergeTags } from "../email.js";
 
@@ -42,7 +49,8 @@ interface Recipients {
   segment_opts?: {
     saved_segment_id?: number | string;
     prebuilt_segment_id?: string;
-    conditions?: unknown[];
+    match?: string;
+    conditions?: Record<string, unknown>[];
   };
   segments?: { targets?: { id?: string }[]; excluded?: unknown[] };
 }
@@ -56,6 +64,16 @@ type Wanted = Pick<
 /** The campaign's page in the archive. The short address may not be https. */
 const pageOf = (campaign: Campaign): string | null =>
   httpsUrl(campaign.long_archive_url) ?? httpsUrl(campaign.archive_url);
+
+/** The same as Mailchimp has it now, or null if it can't be read. */
+async function pageNow(signIn: MailchimpSignIn, id: string) {
+  const answer = await call(signIn, {
+    method: "GET",
+    path: `/campaigns/${encodeURIComponent(id)}?fields=archive_url,long_archive_url`,
+    timeoutMs: 10_000,
+  }).catch(() => undefined);
+  return pageOf(answer?.json ?? {});
+}
 
 const LOOK = "Look in Mailchimp under Campaigns whether readers got it.";
 
@@ -73,10 +91,9 @@ async function campaignsFor(
   signIn: MailchimpSignIn,
   input: PublishInput,
 ): Promise<Campaign[]> {
-  const fields = [
-    ...["id", "status", "create_time", "send_time", "settings.title"],
-    ...["recipients", "archive_url", "long_archive_url"],
-  ].map((name) => `campaigns.${name}`);
+  // Nothing more, or the answer for a large account would be too long.
+  const names = ["id", "status", "create_time", "send_time", "settings.title"];
+  const fields = names.map((name) => `campaigns.${name}`);
   const answer = await call(signIn, {
     method: "GET",
     path: `/campaigns?count=1000&sort_field=create_time&sort_dir=DESC&fields=${fields.join()}`,
@@ -114,29 +131,72 @@ function ifNotSent(error: unknown, draft: boolean): unknown {
   return new Unclear(`This email may have been sent. ${LOOK} ${message}`, said);
 }
 
+/** Conditions as text, whatever order they and their fields are in. */
+const asText = (conditions: Record<string, unknown>[] = []) =>
+  conditions
+    .map((condition) =>
+      JSON.stringify(condition, (_, value: unknown) =>
+        typeof value === "object" && value !== null && !Array.isArray(value)
+          ? Object.fromEntries(
+              Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+            )
+          : value,
+      ),
+    )
+    .sort()
+    .join();
+
+/**
+ * Whether the conditions of a draft are only those by which Mailchimp describes
+ * the wanted tag or segment. For a segment they must be all of its own, since
+ * fewer can mean more people.
+ */
+function areItsOwn(
+  { match, conditions = [] }: NonNullable<Recipients["segment_opts"]>,
+  { id, type, options }: Segment,
+): boolean {
+  if (type === "static") {
+    const [{ field, op, value }] = conditions;
+    return (
+      conditions.length === 1 &&
+      field === "static_segment" &&
+      op === "static_is" &&
+      String(value) === String(id)
+    );
+  }
+  return (
+    match === options?.match &&
+    asText(conditions) === asText(options?.conditions)
+  );
+}
+
 /**
  * Whether the campaign goes to exactly these people: no exclusion, no second
- * target, and no conditions but those of the wanted segment.
+ * target, and no conditions but those of the wanted tag or segment. That one is
+ * `itself`, or "new" for a campaign that nobody can have changed yet.
  */
 function goesTo(
   recipients: Recipients | undefined,
   { audienceId, segmentId }: Wanted,
-  isNew: boolean,
+  itself: Segment | "new" | undefined,
 ): boolean {
-  const { list_id, segment_opts, segments } = recipients ?? {};
+  const { list_id, segment_opts = {}, segments } = recipients ?? {};
   const targets = segments?.targets?.map(({ id }) => String(id));
   const wanted = segmentId === undefined ? [] : [String(segmentId)];
-  // Mailchimp may describe a segment by its conditions. Only `targets` tells
-  // them from others, which nobody can have added to a new campaign.
-  const mayHaveConditions =
-    wanted.length > 0 && (isNew || targets !== undefined);
+  const hasOnlyItsOwn =
+    !segment_opts.conditions?.length ||
+    (wanted.length > 0 &&
+      (itself === "new" ||
+        (itself !== undefined &&
+          targets !== undefined &&
+          areItsOwn(segment_opts, itself))));
   return (
     list_id === audienceId &&
-    String(segment_opts?.saved_segment_id || "") === wanted.join() &&
-    !segment_opts?.prebuilt_segment_id &&
+    String(segment_opts.saved_segment_id || "") === wanted.join() &&
+    !segment_opts.prebuilt_segment_id &&
     (targets === undefined || targets.join() === wanted.join()) &&
     !segments?.excluded?.length &&
-    (mayHaveConditions || !segment_opts?.conditions?.length)
+    hasOnlyItsOwn
   );
 }
 
@@ -175,9 +235,9 @@ function subjectOf({ title }: PublishInput): string {
 
 export const mailchimpPublishAction = publishAction({
   auth: mailchimpAuth,
-  // Looking up 70, the cover 60, making the campaign 90, sending 60, after a
-  // failure or for the page 30.
-  timeoutSeconds: 360,
+  // Looking up 80, the cover 60, whom a draft is for 40, making the campaign 90,
+  // sending 60, after a failure or for the page 30.
+  timeoutSeconds: 390,
   async lookUp({ auth, input }): Promise<Found<Campaign>> {
     const all = await campaignsFor(auth.props, input);
     const ours = all.filter(({ settings }) =>
@@ -203,15 +263,23 @@ export const mailchimpPublishAction = publishAction({
         `This email was started before and then changed in Mailchimp. ${LOOK}`,
       );
     }
-    return { published: { id: String(started.id), url: pageOf(started) } };
+    const id = String(started.id);
+    return { published: { id, url: await pageNow(auth.props, id) } };
   },
   async publish({ auth, input, unfinished }) {
     const signIn = auth.props;
     const subject = subjectOf(input);
     const cover = await coverForEmail(input.media, IMAGE);
     const wanted = await readersOf(signIn);
-    if (unfinished && !goesTo(unfinished.recipients, wanted, false)) {
-      throw changedByHand();
+    let itself: Segment | "new" | undefined = "new";
+    if (unfinished) {
+      const { json } = await call(signIn, {
+        method: "GET",
+        path: `/campaigns/${encodeURIComponent(String(unfinished.id))}?fields=recipients`,
+      });
+      itself = await segmentOf(signIn, wanted);
+      const { recipients } = (json ?? {}) as Campaign;
+      if (!goesTo(recipients, wanted, itself)) throw changedByHand();
     }
 
     const settings = {
@@ -255,7 +323,7 @@ export const mailchimpPublishAction = publishAction({
     }
     const path = `/campaigns/${encodeURIComponent(id)}`;
     try {
-      if (!goesTo(campaign.recipients, wanted, !unfinished)) {
+      if (!goesTo(campaign.recipients, wanted, itself)) {
         if (unfinished) throw changedByHand();
         throw new PostRefused(
           "Mailchimp didn't take over the audience or segment, so other people would have got the email. Nothing was sent. Check the audience and the segment in the connection.",
@@ -317,12 +385,7 @@ export const mailchimpPublishAction = publishAction({
 
     return afterPosting(async () => {
       // The page's address can change with the sending.
-      const sent = await call(signIn, {
-        method: "GET",
-        path: `${path}?fields=id,archive_url,long_archive_url`,
-        timeoutMs: 10_000,
-      }).catch(() => undefined);
-      const page = pageOf(sent?.json ?? {});
+      const page = await pageNow(signIn, id);
       return { id, url: page ?? pageOf(campaign) };
     });
   },
