@@ -25,7 +25,7 @@ export function asStored(time: string | Date | null | undefined) {
 }
 
 /** Postgres takes no text with a zero in it, and the models allow one. */
-function text<T extends string | null | undefined>(value: T): T {
+export function text<T extends string | null | undefined>(value: T): T {
   // Null stays null, to compare with what is stored.
   return (
     typeof value === "string" ? value.replaceAll("\u0000", "") : value
@@ -47,6 +47,7 @@ export function nextLook(post: PostState): string | null {
     ({ channelId }) => channelId === main?.channelId,
   );
   const withdrawn = post.offBlogAt !== null && main?.channelId === "blog";
+  const start = Date.parse(post.publishingStartedAt ?? "");
 
   const times = post.deliveries.flatMap((delivery) => {
     // It may have gone out, or not: the engine has to be asked.
@@ -59,10 +60,10 @@ export function nextLook(post: PostState): string | null {
     const delay = delayMinutes * MINUTE;
     if (pointsToMain(role) && withdrawn) return [];
     // A teaser, and a copy that names the main post, go after its link.
-    if (role !== "TEASER" && status !== "WAITING") {
-      return [Date.parse(post.publishingStartedAt ?? "") + delay];
-    }
+    if (role !== "TEASER" && status !== "WAITING") return [start + delay];
     if (!sent) return [];
+    // No link will come. A copy may go without one.
+    if (role === "COPY" && sent.status === "SKIPPED") return [start + delay];
     if (sent.status === "SENT" && sent.url) {
       return [Date.parse(sent.at) + delay];
     }

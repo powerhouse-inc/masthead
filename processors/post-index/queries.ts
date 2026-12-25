@@ -5,7 +5,7 @@
  * place in a list.
  */
 import type { IRelationalQueryBuilder } from "@powerhousedao/shared/processors";
-import { asStored } from "./rows.js";
+import { asStored, text } from "./rows.js";
 import type { DB } from "./schema.js";
 
 /** `PostIndex.query(driveId, relationalDb)`, or the processor's own store. */
@@ -14,23 +14,48 @@ export type Index = Pick<IRelationalQueryBuilder<DB>, "selectFrom">;
 /** The most that one call gives. */
 export const MOST = 500;
 
+/** As stored. A wrong one would find nothing, and say that a slot is free. */
+function time(value: Date | string): string {
+  const stored = asStored(value);
+  if (stored === null) throw new RangeError(`"${String(value)}" isn't a time`);
+  return stored;
+}
+
+/** A row of `duePosts`, after which to go on. */
+export interface After {
+  nextLookAt: string;
+  id: string;
+}
+
 /**
  * The posts to look at now: approved with a slot that has come, or going out
- * with a delivery whose time has come. The longest waiting come first.
+ * with a delivery whose time has come. The longest waiting come first. Give the
+ * last row's place as `after` to get those that follow it.
  */
-export function duePosts(db: Index, now: Date | string, limit: number) {
-  return db
+export async function duePosts(
+  db: Index,
+  now: Date | string,
+  limit: number,
+  after?: After,
+) {
+  let query = db
     .selectFrom("posts")
     .selectAll()
-    .where("next_look_at", "<=", asStored(now))
-    .orderBy("next_look_at")
-    .orderBy("id")
-    .limit(limit)
-    .execute();
+    .where("next_look_at", "<=", time(now));
+  if (after) {
+    const at = time(after.nextLookAt);
+    query = query.where((eb) =>
+      eb.or([
+        eb("next_look_at", ">", at),
+        eb.and([eb("next_look_at", "=", at), eb("id", ">", text(after.id))]),
+      ]),
+    );
+  }
+  return query.orderBy("next_look_at").orderBy("id").limit(limit).execute();
 }
 
 /** A publication's posts with a slot from `from` to before `to`, in order. */
-export function scheduledPosts(
+export async function scheduledPosts(
   db: Index,
   publicationId: string,
   from: Date | string,
@@ -40,9 +65,9 @@ export function scheduledPosts(
   return db
     .selectFrom("posts")
     .selectAll()
-    .where("publication_id", "=", publicationId)
-    .where("schedule_at", ">=", asStored(from))
-    .where("schedule_at", "<", asStored(to))
+    .where("publication_id", "=", text(publicationId))
+    .where("schedule_at", ">=", time(from))
+    .where("schedule_at", "<", time(to))
     .where("status", "!=", "ARCHIVED")
     .orderBy("schedule_at")
     .orderBy("id")
@@ -60,10 +85,10 @@ export async function slotTaken(
   const found = await db
     .selectFrom("posts")
     .select("id")
-    .where("publication_id", "=", publicationId)
-    .where("schedule_at", "=", asStored(at))
+    .where("publication_id", "=", text(publicationId))
+    .where("schedule_at", "=", time(at))
     .where("status", "!=", "ARCHIVED")
-    .where("id", "!=", except ?? "")
+    .where("id", "!=", text(except ?? ""))
     .limit(1)
     .executeTakeFirst();
   return found !== undefined;
@@ -79,9 +104,9 @@ export async function slugTaken(
   const found = await db
     .selectFrom("posts")
     .select("id")
-    .where("publication_id", "=", publicationId)
-    .where("slug", "=", slug)
-    .where("id", "!=", except ?? "")
+    .where("publication_id", "=", text(publicationId))
+    .where("slug", "=", text(slug))
+    .where("id", "!=", text(except ?? ""))
     .limit(1)
     .executeTakeFirst();
   return found !== undefined;
@@ -95,7 +120,7 @@ export async function publicationOfDrive(
   const found = await db
     .selectFrom("publications")
     .select("id")
-    .where("drive_id", "=", driveId)
+    .where("drive_id", "=", text(driveId))
     .orderBy("id")
     .limit(1)
     .executeTakeFirst();
