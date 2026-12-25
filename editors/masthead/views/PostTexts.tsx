@@ -1,6 +1,12 @@
 /** Everything that an approval covers, place by place, as a reviewer reads it. */
 import { useMemo } from "react";
-import { coverageOf, type Detail, type PlaceText } from "../lib/coverage.js";
+import {
+  coverageOf,
+  hasNews,
+  seesNews,
+  type Detail,
+  type PlaceText,
+} from "../lib/coverage.js";
 import { isMarked } from "../lib/ink.js";
 import type { PostDoc } from "../lib/newsroom.js";
 import { capital, joined } from "../lib/time.js";
@@ -18,7 +24,7 @@ export function PostTexts({
 }) {
   const room = useRoom();
   const coverage = useMemo(() => coverageOf(post, room), [post, room]);
-  const { version, title, details, gone } = coverage;
+  const { version, title, body, details, gone } = coverage;
   const places = coverage.places.filter(
     ({ channelId }) => only === undefined || channelId === only,
   );
@@ -37,7 +43,7 @@ export function PostTexts({
     <div className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-2.5">
       {isMarked(post.state) && <Key hasApproved={version !== null} />}
       {!firstLong && isWhole && (title.text || title.approved) && (
-        <p className="col-span-full">
+        <p className="col-span-full wrap-anywhere">
           <span className="text-mh-sm text-mh-ink-soft">
             Title, which none of these places shows
           </span>
@@ -54,6 +60,25 @@ export function PostTexts({
           hasApproved={version !== null}
         />
       ))}
+      {isWhole && body && (
+        <section className="col-span-full min-w-0 border-[1.5px] border-dashed border-mh-pencil-line px-3 py-2.5">
+          <h4 className="mb-1.5 text-mh-sm font-semibold">
+            The post’s own text
+            <span className="font-normal text-mh-ink-soft">
+              , which no place shows like this
+            </span>
+          </h4>
+          <p className="max-w-[68ch] text-mh-sm wrap-anywhere whitespace-pre-line">
+            <InkText {...body} post={post} />
+          </p>
+        </section>
+      )}
+      {isWhole && hasNews(coverage) && !seesNews(coverage) && (
+        <p className="col-span-full border-l-4 border-mh-red pl-3">
+          Something has changed since it was approved, but only the space
+          between words.
+        </p>
+      )}
       {isWhole && gone.length > 0 && (
         <p className="col-span-full border-l-4 border-mh-red pl-3">
           Taken out since it was approved: {joined(gone)}.
@@ -126,7 +151,7 @@ function Place({
         </span>
       </h4>
       {title && (
-        <p className="mh-hl mb-2 text-mh-h-md">
+        <p className="mh-hl mb-2 text-mh-h-md wrap-anywhere">
           {title.text.trim() || title.approved ? (
             <InkText {...title} post={post} />
           ) : (

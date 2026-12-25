@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { sampleNewsroom } from "../dev/sample.js";
-import { coverageOf, hasNews } from "./coverage.js";
+import { coverageOf, hasNews, seesNews } from "./coverage.js";
 import { asDoc } from "./memory-posts.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { roomOf } from "./room.js";
@@ -129,6 +129,93 @@ describe("what an approval covers", () => {
       detailOf({ destinations: withPlace(1, { mediaId: cover.id }) })?.text,
     ).toBe("A press (cover, for X)");
     expect(detailOf({ coverId: null })?.text).toBe("A press (not used)");
+  });
+});
+
+describe("the post's own text", () => {
+  /** Every place has a text of its own. */
+  const OWN = [
+    { ...places[0], text: "For the blog" },
+    { ...places[1], text: "For X {link}" },
+    { ...places[2], text: "For Mastodon {link}" },
+  ];
+  const own = asDoc(
+    buildPost(
+      {
+        id: "own",
+        title: "A post",
+        slug: "a-post",
+        author: "mika",
+        at: AT,
+        body: "Some words.",
+        destinations: OWN,
+      },
+      steps.submitted("mika", AT),
+      steps.approved("noor", AT, room.rules),
+    ),
+  );
+  const changed = (change: Partial<PostState>): PostDoc => ({
+    ...own,
+    state: { ...own.state, status: "IN_REVIEW", ...change },
+  });
+  const bodyOf = (post: PostDoc) => coverageOf(post, room).body;
+
+  it("is shown by itself if no place gets it", () => {
+    expect(bodyOf(own)).toEqual({
+      text: "Some words.",
+      approved: "Some words.",
+    });
+    const other = changed({ body: "Some other words." });
+    expect(bodyOf(other)?.text).toBe("Some other words.");
+    expect(hasNews(coverageOf(other, room))).toBe(true);
+    expect(seesNews(coverageOf(other, room))).toBe(true);
+  });
+
+  it("isn't shown twice", () => {
+    expect(bodyOf(approved)).toBeNull();
+    expect(bodyOf(after({ body: "Some other words." }))).toBeNull();
+    expect(bodyOf(changed({ body: "" }))?.approved).toBe("Some words.");
+    const never = asDoc(
+      buildPost({ id: "p", title: "T", author: "mika", at: AT }),
+    );
+    expect(bodyOf(never)).toBeNull();
+  });
+
+  it("is shown if a place shows it without what has changed in it", () => {
+    const post = asDoc(
+      buildPost(
+        {
+          id: "social",
+          title: "",
+          author: "mika",
+          at: AT,
+          body: "Read *it* now.",
+          destinations: [goesTo.alone("x")],
+        },
+        steps.submitted("mika", AT),
+        steps.approved("noor", AT, room.rules),
+        steps.edited("mika", AT, { body: "Read **it** now." }),
+      ),
+    );
+    const { places: shown, body } = coverageOf(post, room);
+    expect(shown[0].text).toBe(shown[0].approved);
+    expect(body?.text).toContain("**it**");
+    expect(bodyOf({ ...post, approved: null })).toBeNull();
+  });
+});
+
+describe("news that nobody can see", () => {
+  const news = (body: string) => {
+    const coverage = coverageOf(after({ body }), room);
+    return [hasNews(coverage), seesNews(coverage)];
+  };
+
+  it("is told apart from none", () => {
+    expect(news("Some words.")).toEqual([false, false]);
+    expect(news("Some  words.")).toEqual([true, false]);
+    expect(news("Some words. ")).toEqual([true, false]);
+    expect(news("Some\nwords.")).toEqual([true, true]);
+    expect(news("Some.")).toEqual([true, true]);
   });
 });
 

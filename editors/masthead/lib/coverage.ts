@@ -6,6 +6,7 @@
  */
 import { compose } from "../../../lib/compose.js";
 import { blackVersion } from "./approved.js";
+import { ink } from "./ink.js";
 import type { ApprovedVersion, Destination, PostDoc } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { placesOf } from "./standing.js";
@@ -38,6 +39,8 @@ export interface Coverage {
   /** The version whose words are black, or null. */
   version: ApprovedVersion | null;
   title: Compared;
+  /** The post's own text, if none of the places shows it or its news. */
+  body: Compared | null;
   places: PlaceText[];
   details: Detail[];
   /** What was approved and isn't part of the post any more. */
@@ -136,17 +139,49 @@ export function coverageOf(post: PostDoc, room: Room): Coverage {
       }),
   ];
   const title = { text: state.title, approved: version?.title ?? null };
-  return { version, title, places, details, gone };
+  const body = { text: state.body, approved: version?.body ?? null };
+  const isShown = places.some(
+    ({ text, approved }) =>
+      text === body.text && (approved === null || approved === body.approved),
+  );
+  // Some places show the words only, so a new link or headline is missing there.
+  const isUsed = state.destinations.some(
+    ({ role, text }) => text === null && role !== "TEASER",
+  );
+  const hasWords = body.text !== "" || Boolean(body.approved);
+  const isHidden = version && isNew(body) ? !isShown : !isShown && !isUsed;
+  return {
+    version,
+    title,
+    body: hasWords && isHidden ? body : null,
+    places,
+    details,
+    gone,
+  };
 }
 
+const isNew = ({ text, approved }: Compared) => text !== approved;
+
+const comparedIn = ({ title, body, places, details }: Coverage): Compared[] => [
+  title,
+  ...(body ? [body] : []),
+  ...places.flatMap((place) => [place, place.role]),
+  ...details,
+];
+
 /** Whether anything differs from the approved version, or there is none. */
-export function hasNews({ version, title, places, details, gone }: Coverage) {
-  const isNew = ({ text, approved }: Compared) => text !== approved;
-  return (
-    version === null ||
-    isNew(title) ||
-    places.some((place) => isNew(place) || isNew(place.role)) ||
-    details.some(isNew) ||
-    gone.length > 0
+export const hasNews = (coverage: Coverage): boolean =>
+  coverage.version === null ||
+  coverage.gone.length > 0 ||
+  comparedIn(coverage).some(isNew);
+
+/**
+ * Whether the texts show it, in blue or struck through. More space between two
+ * words is news as well, but nothing that anybody could see.
+ */
+export const seesNews = (coverage: Coverage): boolean =>
+  coverage.version === null ||
+  coverage.gone.length > 0 ||
+  comparedIn(coverage).some(({ text, approved }) =>
+    ink(text, approved).some((part) => part.fresh || part.gone !== ""),
   );
-}
