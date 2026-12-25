@@ -71,6 +71,18 @@ describe("asText", () => {
         "Auto <https://a.example/{{a}}> link, [b](<https://a.example/{{b}}>)",
         "Auto `https://a.example/{{a}}` link, [b](<https://a.example/%7B%7Bb}}>)",
       ],
+      // A brace of its own runs nothing, so it stays as written.
+      ["<https://a.example/users/{id}>", "<https://a.example/users/{id}>"],
+      // DEV drops these from a link's target.
+      [
+        "[t](https://a.example/users/<id>) [w](C:\\Users\\x_\\))",
+        "[t](https://a.example/users/%3Cid%3E) [w](C:%5CUsers%5Cx_\\))",
+      ],
+      // An alt text is plain, so its code has no backticks.
+      [
+        "![run `npm <i>` now, ``a ` b``](https://a.example/i.png)",
+        "![run npm &lt;i> now, a &#96; b](https://a.example/i.png)",
+      ],
       // A shorter marker must be longer than every run inside.
       ["```a `` b```", "```a `` b```"],
       // In a table DEV reads `|` within code as the end of a cell.

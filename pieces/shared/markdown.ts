@@ -21,6 +21,8 @@ interface Found {
   addresses: Range[];
   labels: Range[];
   alts: Range[];
+  /** The backticks around code in an image's alt text. */
+  ticks: Range[];
 }
 
 const parser = markdownit({ html: false, linkify: true });
@@ -52,6 +54,29 @@ watch("backticks", (into, { tokens }, range) => {
   if (tokens.at(-1)?.type === "code_inline") into.code.push(range);
 });
 watch("autolink", (into, _, range) => into.addresses.push(range));
+/** The marks around each code span of an alt text that starts at `from`. */
+function ticksIn(label: string, from: number): Range[] {
+  const outer = found;
+  const inner: Found = {
+    src: label,
+    code: [],
+    addresses: [],
+    labels: [],
+    alts: [],
+    ticks: [],
+  };
+  found = inner;
+  parser.inline.parse(label, parser, {}, []);
+  found = outer;
+  return inner.code.flatMap(([start, end]): Range[] => {
+    const marker = /^`+/.exec(label.slice(start, end))![0].length;
+    return [
+      [from + start, from + start + marker],
+      [from + end - marker, from + end],
+    ];
+  });
+}
+
 for (const name of ["link", "image"]) {
   watch(name, (into, state, [start, end]) => {
     const label = start + (name === "image" ? 1 : 0);
@@ -61,6 +86,10 @@ for (const name of ["link", "image"]) {
       into.addresses.push([closing + 2, end - 1]);
     }
     (name === "image" ? into.alts : into.labels).push([label + 1, closing]);
+    if (name === "image") {
+      const alt = state.src.slice(label + 1, closing);
+      into.ticks.push(...ticksIn(alt, label + 1));
+    }
   });
 }
 
@@ -166,14 +195,31 @@ function addressEdits({ src, code, addresses, labels, alts }: Found) {
   return edits;
 }
 
+/** What DEV drops from a link's target, written as an address may. */
+const IN_ADDRESS: Partial<Record<string, string>> = {
+  "<": "%3C",
+  ">": "%3E",
+  "\\": "%5C",
+};
+
 /** The changes to one block's text, in its own positions. */
 function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
-  const { src, code, addresses, alts } = into;
+  const { src, addresses, alts, ticks } = into;
+  // An alt text is plain to the platform, so its code is read as prose.
+  const code = liquid
+    ? into.code.filter(([start]) => !within(alts, start))
+    : into.code;
   const edits: Edit[] = liquid ? addressEdits(into) : [];
   const rewritten = edits.map(({ from, to }): Range => [from, to]);
   const change = ({ from }: Unit, { to }: Unit, text: string) =>
     edits.push({ from, to, text });
   for (let at = 0; at < src.length;) {
+    const tick = liquid ? within(ticks, at) : undefined;
+    if (tick) {
+      edits.push({ from: at, to: tick[1], text: "" });
+      at = tick[1];
+      continue;
+    }
     const done = within(rewritten, at);
     if (done) {
       at = done[1];
@@ -194,9 +240,25 @@ function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
     const unit = unitAt(src, at);
     at = unit.to;
     const { char } = unit;
-    if (within(addresses, unit.from)) {
-      // An address may hold `<` in brackets; braces can be written encoded.
-      if (liquid && char === "{") change(unit, unit, "%7B");
+    const address = within(addresses, unit.from);
+    if (address) {
+      if (!liquid) continue;
+      // Braces that would start a template are written encoded.
+      const isTemplate = (sign = "") => sign === "{" || sign === "%";
+      if (char === "{" && [src[unit.from - 1], src[unit.to]].some(isTemplate)) {
+        change(unit, unit, "%7B");
+      }
+      // A target without `<…>` around it, up to a title after it.
+      const isTarget = src[address[0]] !== "<";
+      const written = IN_ADDRESS[char];
+      if (
+        written &&
+        unit.plain &&
+        isTarget &&
+        !/\s/.test(src.slice(address[0], unit.from))
+      ) {
+        change(unit, unit, written);
+      }
       continue;
     }
     if (char === "<" && src[unit.from] !== "&") change(unit, unit, "&lt;");
@@ -359,6 +421,7 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
       addresses: [],
       labels: [],
       alts: [],
+      ticks: [],
     };
     found = into;
     parser.inline.parse(token.content, parser, env, []);
