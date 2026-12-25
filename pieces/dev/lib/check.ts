@@ -4,6 +4,7 @@
  * signs of Markdown that it shows as written, and little else: more may be an
  * error text.
  */
+import { lostInTitle } from "../../../integrations/dev/title.js";
 import { renderMarkdown } from "../../../lib/markdown.js";
 import { PostRefused } from "../../shared/errors.js";
 
@@ -77,6 +78,16 @@ const MARKDOWN_SIGN = /[*_~`()[\]#>+\-=|.!:\\]/;
 const FEW = 3;
 /** How many ways of reading are followed at once. */
 const WAYS = 200;
+/**
+ * How many of them are followed in all, which takes about a second. Only a very
+ * long or repetitive text that differs comes near.
+ */
+const WORK = 10_000_000;
+
+const UNPUBLISHED =
+  "Nothing was published, and a draft was left in your DEV dashboard.";
+const NEXT =
+  "Change it in Masthead and try again; the draft on DEV is updated by itself.";
 
 /**
  * Whether `shown` is `wanted` with only allowed additions, and if not, how far
@@ -87,7 +98,14 @@ const WAYS = 200;
 function read(wanted: string, shown: string) {
   let ways = new Map([[0, 0]]);
   let far = 0;
+  let work = 0;
   for (const sign of shown) {
+    work += ways.size;
+    if (work > WORK) {
+      throw new PostRefused(
+        `This article is too long or too repetitive for Masthead to compare with DEV's page. ${UNPUBLISHED} ${NEXT}`,
+      );
+    }
     const next = new Map<number, number>();
     const follow = (at: number, added: number) => {
       if (added < (next.get(at) ?? Infinity)) next.set(at, added);
@@ -128,6 +146,7 @@ export function checkDraft(markdown: string, draftHtml: string): void {
   const wanted = plain(approved);
   const shown = plain(withoutButtons(draftHtml));
   const hasError = errorsIn(shown) > errorsIn(wanted);
+  if (shown === wanted) return;
   const { isAll, far } = read(wanted, shown);
   if (isAll && !hasError) return;
 
@@ -136,7 +155,24 @@ export function checkDraft(markdown: string, draftHtml: string): void {
     : isWithin(wanted, shown)
       ? `show something in ${partAt(approved, far)} that the post doesn't have`
       : `lose or move text in ${partAt(approved, far)}`;
-  throw new PostRefused(
-    `DEV would ${what}. Nothing was published, and a draft was left in your DEV dashboard. Simplify the text there and try again.`,
-  );
+  throw new PostRefused(`DEV would ${what}. ${UNPUBLISHED} ${NEXT}`);
+}
+
+const oneLine = (title: string) => title.replace(/\s+/g, " ").trim();
+
+/** Invisible signs are named by their number. */
+const named = (sign: string) =>
+  /[\p{C}\p{Z}]/u.test(sign)
+    ? `U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`
+    : sign;
+
+/** Throws unless DEV saved the title as approved, but for its spaces. */
+export function checkTitle(title: string, saved: string): void {
+  if (oneLine(saved) === oneLine(title)) return;
+  const lost = lostInTitle(title).map(named);
+  const what =
+    lost.length > 0
+      ? `DEV removes these signs from a title: ${lost.join(" ")}`
+      : "DEV saves this title differently";
+  throw new PostRefused(`${what}. ${UNPUBLISHED} ${NEXT}`);
 }

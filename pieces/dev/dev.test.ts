@@ -12,13 +12,19 @@ import {
   WHOLE_INPUT,
 } from "../shared/testing.js";
 import { dev } from "./index.js";
+import { isCertain } from "../shared/errors.js";
+import { lostInTitle, savedTitle } from "../../integrations/dev/title.js";
 import { DEV_API } from "./lib/api.js";
 import { devPublishAction } from "./lib/actions/publish.js";
 import { devAuth } from "./lib/auth.js";
 
 const KEY = "dev-4711-geheim";
 const LIVE = "https://dev.to/anna/a-title-4k2j";
-const ARTICLE = { id: 11, url: LIVE, published_at: "2026-12-25T12:00:00Z" };
+const PUBLISHED = {
+  id: 11,
+  url: LIVE,
+  published_at: "2026-12-25T12:00:00Z",
+};
 const COVER = "https://masthead.example/m/1";
 const MARK = `<!-- masthead:${createHash("sha256").update("delivery-1").digest("hex").slice(0, 16)} -->`;
 
@@ -51,6 +57,7 @@ const isPost = (request: Received) =>
 /** A draft with this text, as DEV shows it. */
 const draftOf = (html: string) => ({
   id: 11,
+  title: WHOLE_INPUT.title,
   url: `${LIVE}-temp-slug-1`,
   body_html: html,
 });
@@ -61,7 +68,10 @@ const SHOWN = renderMarkdown(WHOLE_INPUT.markdown).html;
 const devWith =
   (html: string = SHOWN) =>
   (request: Received): Reply => {
-    if (isPost(request)) return { json: ARTICLE };
+    if (isPost(request)) {
+      const { title } = articleOf(request);
+      return { json: { ...PUBLISHED, title, body_html: html } };
+    }
     if (request.method === "POST" && request.path === "/api/articles") {
       return { status: 201, json: draftOf(html) };
     }
@@ -111,8 +121,8 @@ const shown = (markdown: string, html: string) =>
   send({ input: { markdown }, platform: devWith(html) });
 
 const LOOKUP = [
-  "GET /api/articles/me/published?per_page=50",
   "GET /api/articles/me/unpublished?per_page=50",
+  "GET /api/articles/me/published?per_page=50",
 ];
 
 describe("the DEV piece", () => {
@@ -162,7 +172,8 @@ describe("the DEV piece", () => {
       canonical_url: WHOLE_INPUT.canonicalUrl,
       main_image: COVER,
     });
-    expect(articleOf(requests[3])).toEqual({ published: true });
+    // The whole article again, so that only what was checked goes online.
+    expect(articleOf(requests[3])).toEqual({ ...article, published: true });
   });
 
   it("sends the first four tags, in the form DEV takes", async () => {
@@ -485,7 +496,7 @@ describe("the DEV piece", () => {
 
   it("writes nothing when the article is online already", async () => {
     const { paths, result } = await send({ answer: listed(() => true) });
-    expect(paths).toEqual(LOOKUP.slice(0, 1));
+    expect(paths).toEqual(LOOKUP);
     expect(result).toEqual({ id: "11", url: LIVE });
   });
 
@@ -559,14 +570,14 @@ describe("the DEV piece", () => {
     const { error, requests } = await send({ input: { media } });
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/public/);
-    expect(requests).toHaveLength(0);
+    expect(requests.filter(isWrite)).toHaveLength(0);
   });
 
   it("sends nothing with a video", async () => {
     const media = [{ ...WHOLE_INPUT.media[0], kind: "VIDEO" as const }];
     const { error, requests } = await send({ input: { media } });
     expect(error?.name).toBe("PostRefused");
-    expect(requests).toHaveLength(0);
+    expect(requests.filter(isWrite)).toHaveLength(0);
   });
 
   it.each([
@@ -576,7 +587,16 @@ describe("the DEV piece", () => {
   ])("doesn't claim success or refusal for %s", async (_, more) => {
     const { error } = await send({
       answer: (request) =>
-        isPost(request) ? { json: { ...ARTICLE, ...more } } : undefined,
+        isPost(request)
+          ? {
+              json: {
+                ...PUBLISHED,
+                title: WHOLE_INPUT.title,
+                body_html: SHOWN,
+                ...more,
+              },
+            }
+          : undefined,
     });
     expect(error?.name).toBe("Unclear");
   });
@@ -595,5 +615,162 @@ describe("the DEV piece", () => {
 
   it("is called DEV", () => {
     expect(dev.displayName).toBe("Masthead: DEV");
+  });
+
+  /** A second try, with this answer to the first request of each kind. */
+  const again = (answer: (request: Received) => Reply | undefined) =>
+    send({ input: { repeat: true }, answer });
+
+  it.each<[string, Reply]>([
+    ["is refused", { status: 401 }],
+    ["has too many requests", { status: 429 }],
+    ["is forbidden", { status: 403 }],
+    ["gets no answer", "drop"],
+  ])("never says refused on a second try whose look %s", async (_, answer) => {
+    const { error, requests } = await again((request) =>
+      request.method === "GET" ? answer : undefined,
+    );
+    // A refusal is reworded; a lost connection claims nothing anyway.
+    expect(isCertain(error)).toBe(false);
+    expect(requests.filter(isWrite)).toHaveLength(0);
+  });
+
+  it.each([
+    ["isn't saved", { status: 422, json: refusal("No") }, undefined],
+    ["fails the check", undefined, "<p>Gone</p>"],
+  ])(
+    "never says refused on a second try whose own draft %s",
+    async (_, answer, html) => {
+      const { error } = await send({
+        input: { repeat: true },
+        platform: devWith(html),
+        answer: (request) =>
+          (isWrite(request) ? answer : undefined) ??
+          listed(() => false)(request),
+      });
+      expect(error?.name).toBe("Unclear");
+    },
+  );
+
+  it("may say refused on a second try that finds nothing", async () => {
+    const { error } = await send({
+      input: { repeat: true },
+      platform: devWith("<p>Gone</p>"),
+    });
+    expect(error?.name).toBe("PostRefused");
+  });
+
+  it("may say refused for the draft of an earlier delivery", async () => {
+    const { error, paths } = await send({
+      platform: devWith("<p>Gone</p>"),
+      answer: holding(EARLIER),
+    });
+    expect(paths).toContain("PUT /api/articles/11");
+    expect(error?.name).toBe("PostRefused");
+  });
+
+  it.each(["A → B × C²", "½ of it"])(
+    "doesn't publish when DEV takes signs out of %j",
+    async (title) => {
+      const saved = { ...draftOf(SHOWN), title: savedTitle(title) };
+      const { error, posts } = await send({
+        input: { title },
+        answer: (request) =>
+          request.method === "POST" ? { status: 201, json: saved } : undefined,
+      });
+      expect(error?.name).toBe("PostRefused");
+      for (const sign of lostInTitle(title)) {
+        expect(error?.message).toContain(sign);
+      }
+      expect(error?.message).toMatch(/title/);
+      expect(posts).toBe(0);
+    },
+  );
+
+  it("takes a title whose spaces DEV tidies", async () => {
+    const title = " Two  words ";
+    const saved = { ...draftOf(SHOWN), title: "Two words" };
+    const { posts } = await send({
+      input: { title },
+      answer: (request) => {
+        if (isPost(request)) {
+          return {
+            json: { ...PUBLISHED, title: "Two words", body_html: SHOWN },
+          };
+        }
+        return request.method === "POST"
+          ? { status: 201, json: saved }
+          : undefined;
+      },
+    });
+    expect(posts).toBe(1);
+  });
+
+  it("finds an earlier draft by the title as DEV saved it", async () => {
+    const draft = { ...EARLIER, title: "A B", canonical_url: null };
+    const { paths } = await send({
+      input: { title: "A → B", canonicalUrl: undefined },
+      answer: holding(draft),
+    });
+    expect(paths).toContain("PUT /api/articles/11");
+    expect(paths).not.toContain("POST /api/articles");
+  });
+
+  it.each<[string, object]>([
+    ["shows another text", { body_html: "<p>Something else</p>" }],
+    ["has another title", { title: "Another" }],
+    ["has no text to compare", { body_html: undefined }],
+  ])(
+    "is unclear when the published article %s, without another try",
+    async (_, more) => {
+      const answered = {
+        ...PUBLISHED,
+        title: WHOLE_INPUT.title,
+        body_html: SHOWN,
+        ...more,
+      };
+      const lists = listed(() => true);
+      let sent = false;
+      const { error, posts } = await send({
+        answer: (request) => {
+          if (!isPost(request)) return sent ? lists(request) : undefined;
+          sent = true;
+          return { json: answered };
+        },
+      });
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/published/);
+      expect(posts).toBe(1);
+    },
+  );
+
+  it("says so when a second attempt publishes something else", async () => {
+    let tries = 0;
+    const lists = listed(() => tries > 1);
+    const { error } = await send({
+      answer: (request) => {
+        if (!isPost(request)) return tries ? lists(request) : undefined;
+        if (++tries === 1) return { status: 500 };
+        const body_html = "<p>Something else</p>";
+        return { json: { ...PUBLISHED, title: WHOLE_INPUT.title, body_html } };
+      },
+    });
+    expect(error?.name).toBe("Unclear");
+  });
+
+  it("says what to do about a refusal", async () => {
+    const { error } = await shown("secretly words", "<p>secretly</p>");
+    expect(error?.message).toMatch(
+      /in Masthead.*draft on DEV is updated by itself/,
+    );
+  });
+
+  it("refuses what takes too much work to compare, with the reason", async () => {
+    const markdown = "a".repeat(300_000);
+    const started = performance.now();
+    const { error } = await shown(markdown, `<p>*${markdown.slice(1)}</p>`);
+    expect(error?.name).toBe("PostRefused");
+    expect(error?.message).toMatch(/too long or too repetitive/);
+    expect(performance.now() - started).toBeLessThan(3000);
   });
 });

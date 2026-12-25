@@ -23,5 +23,6 @@ describe("the DEV module", () => {
 
   it("says that a draft is checked before anybody sees it", () => {
     expect(dev.notes.join(" ")).toMatch(/draft.*checks.*only then/);
+    expect(dev.notes.join(" ")).toMatch(/Tabs in code/);
   });
 });
