@@ -537,11 +537,12 @@ describe("the date of an action", () => {
         input: { ...step.input, at: written },
       },
     ]);
-    const { time, after } = await expectRefused(
+    const { time, after, contentRevision } = await expectRefused(
       postId,
       () => send(postId, bo, list),
       "CLOCK",
     );
+    expect(contentRevision).toBe(0);
     expect(Math.abs(Date.parse(time as string) - Date.now())).toBeLessThan(500);
     expect(after).toBe(header.lastModifiedAtUtcIso);
   }
@@ -1441,6 +1442,20 @@ describe("two people at the same moment", () => {
         allowSelfApproval: false,
       });
     }
+  });
+
+  it("edit and approve, and whoever has to sign again learns that the text has changed", async () => {
+    const postId = await submittedPost();
+    const { contentRevision: read } = await stateOf(postId);
+    const list = await signedBy(eli, postId, [review(eli)]);
+    const from = Date.now() + 500;
+    await reactor.send(postId, bo.id, [edit(bo, { body: "Unread" })], { from });
+    const { contentRevision } = await expectRefused(
+      postId,
+      () => send(postId, eli, list),
+      "CLOCK",
+    );
+    expect(contentRevision).toBe(read + 1);
   });
 
   it("edit and approve, and it is never approved with words nobody read", async () => {

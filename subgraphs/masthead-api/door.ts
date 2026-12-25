@@ -68,10 +68,11 @@ async function send(call: Sending) {
       after: header.lastModifiedAtUtcIso,
       slotAt: state.global.schedule?.slotAt ?? null,
     };
+    const { contentRevision: madeOn } = state.global;
     const db = await postTables(subgraph);
     if (!isCurrent(actions, moment)) {
       const before = await sentBefore(db, postId, actions);
-      if (!before) throw clockProblem(moment);
+      if (!before) throw clockProblem(moment, madeOn);
       // All of it is in already, and only the answer got lost.
       return { ...(await changed(call, postId, before.madeOn)), ...before };
     }
@@ -79,7 +80,6 @@ async function send(call: Sending) {
     requireRevision(at, expectedRevision);
     requireStorable(actions.map(({ input }) => input));
     const states = await play(actions, at, db);
-    const { contentRevision: madeOn } = state.global;
     const { contentRevision } = states[states.length - 1];
     await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
@@ -248,7 +248,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSend", {
     description:
-      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time` and the date `after` which an action has to be: date and sign them again then.",
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
     args: {
       postId: POST_ID,
       actions: ph.list(hostScalars.JSONObject({ required: true }), {

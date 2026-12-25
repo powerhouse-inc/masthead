@@ -195,13 +195,14 @@ export function isCurrent(
 
 /**
  * With both times the app can date the actions so that they fit: by the
- * server's clock, and at least a millisecond after what is there.
+ * server's clock, and at least a millisecond after what is there. The revision
+ * tells it whether that would still be about the text that the person has seen.
  */
-export const clockProblem = ({ now, after }: Moment) =>
+export const clockProblem = ({ now, after }: Moment, contentRevision: number) =>
   problem(
     "CLOCK",
     "Somebody was faster, or this device's clock is off. Try again. If that doesn't help, set the clock.",
-    { time: new Date(now).toISOString(), after },
+    { time: new Date(now).toISOString(), after, contentRevision },
   );
 
 // ── rules ─────────────────────────────────────────────────────────────────
