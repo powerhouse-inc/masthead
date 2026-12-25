@@ -41,3 +41,10 @@ export interface Asker {
   publication: AiPublication;
   actorId: string;
 }
+
+export interface PostText {
+  title: string;
+  excerpt: string;
+  /** Markdown. */
+  text: string;
+}
