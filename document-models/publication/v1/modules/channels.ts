@@ -1,0 +1,125 @@
+/** The places a publication posts to. Credentials are never in the document. */
+import { ph } from "document-model";
+import { ConnectionState, publicationModel } from "../definition.js";
+import {
+  BuiltInChannel,
+  ChannelModuleFixed,
+  ChannelNotFound,
+  NotSetUp,
+} from "../errors.js";
+import { assertSetUp } from "./settings.js";
+
+function findChannel<T extends { id: string }>(channels: T[], id: string): T {
+  const channel = channels.find((candidate) => candidate.id === id);
+  if (channel === undefined) {
+    throw new ChannelNotFound(`No channel has id ${id}.`);
+  }
+  return channel;
+}
+
+export const ChannelSettingInput = ph.input("ChannelSettingInput", {
+  fields: {
+    key: ph.String({ required: true }),
+    value: ph.String({ required: true }),
+  },
+});
+
+export const publicationChannels = publicationModel.module("channels", {
+  operations: ({ global }) => ({
+    saveChannel: global({
+      input: ph.input({
+        fields: {
+          id: ph.OID({ required: true }),
+          moduleId: ph.String({ required: true }),
+          name: ph.String({ required: true }),
+          settings: ph.list(ph.ref(ChannelSettingInput, { required: true }), {
+            description:
+              "Non-secret values only. Never a token, key, password or webhook URL.",
+          }),
+        },
+      }),
+      errors: [NotSetUp, ChannelModuleFixed],
+      reduce(state, input, { errors }) {
+        assertSetUp(state);
+        const settings = (input.settings ?? []).map(({ key, value }) => ({
+          key,
+          value,
+        }));
+        const channel = state.channels.find((other) => other.id === input.id);
+        if (channel === undefined) {
+          state.channels.push({
+            id: input.id,
+            moduleId: input.moduleId,
+            name: input.name,
+            enabled: true,
+            connectionState: "DISCONNECTED",
+            accountLabel: null,
+            settings,
+          });
+          return;
+        }
+        if (channel.moduleId !== input.moduleId) {
+          throw new errors.ChannelModuleFixed(
+            `Channel ${input.id} is a ${channel.moduleId} channel.`,
+          );
+        }
+        channel.name = input.name;
+        channel.settings = settings;
+      },
+    }),
+
+    setChannelEnabled: global({
+      input: ph.input({
+        fields: {
+          id: ph.OID({ required: true }),
+          enabled: ph.Boolean({ required: true }),
+        },
+      }),
+      errors: [NotSetUp, ChannelNotFound],
+      reduce(state, input) {
+        assertSetUp(state);
+        findChannel(state.channels, input.id).enabled = input.enabled;
+      },
+    }),
+
+    setChannelConnection: global({
+      input: ph.input({
+        fields: {
+          id: ph.OID({ required: true }),
+          state: ph.ref(ConnectionState, { required: true }),
+          accountLabel: ph.String(),
+        },
+      }),
+      errors: [NotSetUp, ChannelNotFound],
+      reduce(state, input) {
+        assertSetUp(state);
+        const channel = findChannel(state.channels, input.id);
+        channel.connectionState = input.state;
+        if (input.state === "DISCONNECTED") channel.accountLabel = null;
+        else if (input.accountLabel != null) {
+          channel.accountLabel = input.accountLabel;
+        }
+      },
+    }),
+
+    removeChannel: global({
+      input: ph.input({ fields: { id: ph.OID({ required: true }) } }),
+      errors: [NotSetUp, ChannelNotFound, BuiltInChannel],
+      reduce(state, input, { errors }) {
+        assertSetUp(state);
+        findChannel(state.channels, input.id);
+        if (input.id === "blog") {
+          throw new errors.BuiltInChannel("The Blog channel stays.");
+        }
+        state.channels = state.channels.filter(
+          (channel) => channel.id !== input.id,
+        );
+        for (const preset of state.presets) {
+          preset.destinations = preset.destinations.filter(
+            (destination) => destination.channelId !== input.id,
+          );
+        }
+      },
+    }),
+  }),
+});
