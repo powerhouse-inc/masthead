@@ -115,6 +115,18 @@ describe("the reactor", () => {
     log.mockRestore();
   });
 
+  it("doesn't if it lets somebody act in another's name", async () => {
+    const reactor = await start(ALL_FLAGS);
+    vi.spyOn(reactor.client.write, "evaluateActions").mockResolvedValueOnce({
+      evaluations: [{ decision: "allow" }, { decision: "allow" }],
+      allAllowed: true,
+      anyAllowed: true,
+      allDenied: false,
+      anyDenied: false,
+    });
+    await expect(enforcement()).resolves.toMatchObject({ ok: false });
+  });
+
   it("says to look at the log if it can't be asked", async () => {
     const reactor = await start(ALL_FLAGS);
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -133,13 +145,18 @@ describe("the reactor", () => {
 
   it("is asked about one hidden document, in a drive that is closed", async () => {
     const reactor = await start(ALL_FLAGS);
-    // Somebody else's drive has the same name.
-    const { write } = reactor.client;
+    // Somebody else's drive has the same name, and was there first.
+    const { read, write } = reactor.client;
+    const decoy = await read.newDocument(driveDocumentType, {
+      name: "masthead-system",
+    });
     await (
-      await write.drives.create({ global: { name: "masthead-system" } })
+      await write.create(decoy)
     ).readable;
     await enforcement();
     const parentId = await systemDrive();
+    expect((await read.get(parentId)).header.name).toBe(decoy.header.name);
+    expect(parentId).not.toBe(decoy.header.id);
     expect(reactor.permissions.protected.has(parentId)).toBe(true);
     const posts = () => findAll({ type: "masthead/post", parentId });
     const [probe, ...others] = await posts();
