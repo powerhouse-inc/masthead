@@ -1,7 +1,8 @@
 /**
- * Compares DEV's page of a draft with the approved page. DEV runs more of a
- * text than the approved page does, and what it would drop or add shows here,
- * before anybody else sees it.
+ * Compares DEV's page of a draft with the approved page, before anybody else
+ * sees it. All of the approved text must be there, in its order. DEV may add
+ * signs of Markdown that it shows as written, and little else: more may be an
+ * error text.
  */
 import { renderMarkdown } from "../../../lib/markdown.js";
 import { PostRefused } from "../../shared/errors.js";
@@ -36,8 +37,6 @@ const plain = (html: string) =>
 const withoutButtons = (html: string) =>
   html.replace(/<svg\b[\s\S]*?<\/svg>/gi, "");
 
-const ERROR = /Liquid(?:syntax)?error/i;
-
 /** What a person calls the part of a page that these tags are around. */
 function partOf(open: string[]): string {
   if (open.includes("table")) return "a table";
@@ -47,10 +46,11 @@ function partOf(open: string[]): string {
   return open.some((tag) => /^h\d$/.test(tag)) ? "a heading" : "a paragraph";
 }
 
-/** The first part of the approved page whose text isn't in DEV's, if any. */
-function missing(approved: string, shown: string): string | undefined {
+/** The part of the approved page in which its text's character `index` is. */
+function partAt(approved: string, index: number): string {
   const open: string[] = [];
-  let from = 0;
+  let part = "a paragraph";
+  let length = 0;
   // Text and tags take turns.
   for (const piece of approved.split(new RegExp(`(${TAG.source})`))) {
     const [, closing, name] = /^<(\/?)([a-z][a-z\d]*)/.exec(piece) ?? [];
@@ -60,31 +60,83 @@ function missing(approved: string, shown: string): string | undefined {
       continue;
     }
     const text = plain(piece);
-    const at = shown.indexOf(text, from);
-    if (at < 0) return partOf(open);
-    from = at + text.length;
+    if (!text) continue;
+    part = partOf(open);
+    length += text.length;
+    if (length > index) break;
   }
-  return undefined;
+  return part;
 }
 
 /**
- * Throws unless DEV's page of the draft has the text of the approved page,
- * nothing less and nothing more. The message never quotes the text.
+ * What DEV may show as written where the approved page formats. Digits, as of
+ * a list's numbers, count among the few others.
+ */
+const MARKDOWN_SIGN = /[*_~`()[\]#>+\-=|.!:\\]/;
+/** So many other characters in a row may be added. */
+const FEW = 3;
+/** How many ways of reading are followed at once. */
+const WAYS = 200;
+
+/**
+ * Whether `shown` is `wanted` with only allowed additions, and if not, how far
+ * it can be read. A character may stand for itself or be an addition, so all
+ * ways of reading are followed: each is how much of `wanted` it has read, with
+ * the number of other characters added since.
+ */
+function read(wanted: string, shown: string) {
+  let ways = new Map([[0, 0]]);
+  let far = 0;
+  for (const sign of shown) {
+    const next = new Map<number, number>();
+    const follow = (at: number, added: number) => {
+      if (added < (next.get(at) ?? Infinity)) next.set(at, added);
+    };
+    for (const [at, added] of ways) {
+      if (wanted.startsWith(sign, at)) follow(at + sign.length, 0);
+      if (MARKDOWN_SIGN.test(sign)) follow(at, added);
+      else if (added < FEW) follow(at, added + 1);
+    }
+    if (next.size === 0) return { isAll: false, far };
+    ways =
+      next.size > WAYS
+        ? new Map([...next].sort(([a], [b]) => b - a).slice(0, WAYS))
+        : next;
+    far = Math.max(far, ...ways.keys());
+  }
+  return { isAll: ways.has(wanted.length), far };
+}
+
+/** Whether all of `wanted` is in `shown`, in its order. */
+function isWithin(wanted: string, shown: string): boolean {
+  let at = 0;
+  for (const sign of shown) {
+    if (wanted.startsWith(sign, at)) at += sign.length;
+  }
+  return at === wanted.length;
+}
+
+const errorsIn = (text: string) =>
+  text.match(/Liquid(?:syntax)?error/gi)?.length ?? 0;
+
+/**
+ * Throws unless DEV's page of the draft has all of the approved page's text and
+ * adds nothing that matters. The message never quotes the text.
  */
 export function checkDraft(markdown: string, draftHtml: string): void {
   const approved = renderMarkdown(markdown).html;
   const wanted = plain(approved);
   const shown = plain(withoutButtons(draftHtml));
-  const hasError = ERROR.test(shown) && !ERROR.test(wanted);
-  if (shown === wanted && !hasError) return;
+  const hasError = errorsIn(shown) > errorsIn(wanted);
+  const { isAll, far } = read(wanted, shown);
+  if (isAll && !hasError) return;
 
-  const part = hasError ? undefined : missing(approved, shown);
   const what = hasError
     ? "show an error in place of the text"
-    : part
-      ? `drop or change part of ${part}`
-      : "show something that the post doesn't have";
+    : isWithin(wanted, shown)
+      ? `show something in ${partAt(approved, far)} that the post doesn't have`
+      : `lose or move text in ${partAt(approved, far)}`;
   throw new PostRefused(
-    `DEV would ${what}. Nothing was published, and a draft was left in your DEV dashboard. Simplify the text and try again.`,
+    `DEV would ${what}. Nothing was published, and a draft was left in your DEV dashboard. Simplify the text there and try again.`,
   );
 }

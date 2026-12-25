@@ -116,7 +116,7 @@ export const devPublishAction = publishAction({
       main_image: cover ?? null,
     };
 
-    const found = await find(auth.props, mark);
+    const found = await find(auth.props, mark, input);
     if (found?.published) {
       return { id: String(found.id), url: httpsUrl(found.url) };
     }

@@ -225,30 +225,94 @@ describe("the DEV piece", () => {
     expect(posts).toBe(1);
   });
 
+  it.each<[string, string, string]>([
+    [
+      "asterisks that the approved page makes italic",
+      "a*b*c stays",
+      "<p>a*b*c stays</p>",
+    ],
+    [
+      "a list that DEV doesn't know",
+      "1) first\n2) second",
+      "<p>1) first<br>\n2) second</p>",
+    ],
+    [
+      "a fence in a quoted numbered list, with all of the code",
+      "> 1. step\n>    ```\n>    x = 1\n>    ```",
+      "<blockquote>\n<ol>\n<li>step</li>\n</ol>\n<p>```<br>\n x = 1</p>\n<pre><code>\n</code></pre>\n</blockquote>",
+    ],
+    ["a few signs of no meaning", "one two", "<p>one {} two;</p>"],
+    [
+      "many signs of Markdown",
+      "one two",
+      "<p>one **__~~``[]()##>>++--==||..!!:: two</p>",
+    ],
+  ])("publishes a draft that adds only %s", async (_, markdown, html) => {
+    const { error, posts } = await shown(markdown, html);
+    expect(error).toBeUndefined();
+    expect(posts).toBe(1);
+  });
+
   it.each<[string, string, string, RegExp]>([
     [
       "part of a table is gone",
       "| a | b |\n|---|---|\n| secretly | words |",
       "<table><tr><th>a</th><th>b</th></tr><tr><td>secretly</td></tr></table>",
-      /part of a table/,
+      /lose or move text in a table/,
     ],
     [
-      "part of the code is gone",
+      "code loses a character",
       "```\nsecretly <words>\n```",
-      "<pre><code>secretly </code></pre>",
-      /part of a code block/,
+      "<pre><code>secretly words&gt;</code></pre>",
+      /lose or move text in a code block/,
+    ],
+    [
+      "code in a quoted list loses a character",
+      "> 1. step\n>    ```\n>    secretly_x\n>    ```",
+      "<blockquote><ol><li>step</li></ol><p>```<br>secretlyx</p></blockquote>",
+      /lose or move text in a code block/,
     ],
     [
       "part of a list is gone",
       "- secretly words\n- more",
       "<ul><li>secretly</li><li>more</li></ul>",
-      /part of a list/,
+      /lose or move text in a list/,
     ],
     [
-      "part of a paragraph is gone",
-      "secretly {{ words }} here",
-      "<p>secretly  here</p>",
-      /part of a paragraph/,
+      "lines change places",
+      "> secretly one\n\nand two",
+      "<p>and two</p><blockquote><p>secretly one</p></blockquote>",
+      /lose or move text in a (quote|paragraph)/,
+    ],
+    [
+      "one of two equal parts is gone",
+      "secretly words\n\nsecretly words",
+      "<p>secretly words</p>",
+      /lose or move text in a paragraph/,
+    ],
+    [
+      "part of a heading is gone",
+      "## secretly {{ words }}",
+      "<h2>secretly</h2>",
+      /lose or move text in a heading/,
+    ],
+    [
+      "DEV adds words",
+      "secretly words",
+      "<p>secretly Unknown tag words</p>",
+      /show something in a paragraph that the post doesn't have/,
+    ],
+    [
+      "DEV shows its own signs around the text",
+      "secretly words",
+      "<p>{% raw %}secretly words{% endraw %}</p>",
+      /show something in a paragraph/,
+    ],
+    [
+      "DEV adds words at the end",
+      "secretly words",
+      "<p>secretly words</p><p>and more of them</p>",
+      /show something in a paragraph/,
     ],
     [
       "DEV shows an error",
@@ -257,12 +321,12 @@ describe("the DEV piece", () => {
       /an error in place of the text/,
     ],
     [
-      "DEV shows signs that weren't there",
+      "DEV adds an error to the whole text",
       "secretly words",
-      "<p>{% raw %}secretly words{% endraw %}</p>",
-      /something that the post doesn't have/,
+      "<p>secretly words</p><p>Liquid syntax error</p>",
+      /an error in place of the text/,
     ],
-    ["the draft is empty", "secretly words", "", /part of a paragraph/],
+    ["the draft is empty", "secretly words", "", /lose or move text/],
   ])("doesn't publish when %s", async (_, markdown, html, message) => {
     const { error, posts } = await shown(markdown, html);
     expect(error?.name).toBe("PostRefused");
@@ -270,6 +334,12 @@ describe("the DEV piece", () => {
     expect(error?.message).toMatch(/draft .* dashboard/);
     expect(error?.message).not.toContain("secretly");
     expect(posts).toBe(0);
+  });
+
+  it("checks a long and repetitive article quickly", async () => {
+    const markdown = "ha ".repeat(20_000);
+    const { posts } = await shown(markdown, renderMarkdown(markdown).html);
+    expect(posts).toBe(1);
   });
 
   it("takes an error that the post itself writes about", async () => {
@@ -352,6 +422,65 @@ describe("the DEV piece", () => {
     expect(article.published).toBe(false);
     expect(article.body_markdown).toContain(WHOLE_INPUT.markdown);
     expect(result).toEqual({ id: "11", url: LIVE });
+  });
+
+  /** DEV with these articles of the person's in its lists. */
+  const holding =
+    (...articles: Record<string, unknown>[]) =>
+    ({ path }: Received): Reply | undefined => {
+      if (!path.startsWith("/api/articles/me/")) return undefined;
+      const published = path.includes("/me/published");
+      return { json: articles.filter((one) => one.published === published) };
+    };
+
+  /** A draft that Masthead saved for an earlier try. */
+  const EARLIER = {
+    id: 11,
+    published: false,
+    published_at: null,
+    title: WHOLE_INPUT.title,
+    canonical_url: "https://dev.to/anna/a-title-temp-slug-1",
+    body_markdown: "<!-- masthead:0123456789abcdef -->\n\nAn older text",
+  };
+
+  it.each([
+    ["the title", {}],
+    [
+      "the original address",
+      { title: "Another", canonical_url: WHOLE_INPUT.canonicalUrl },
+    ],
+  ])("goes on with an earlier try's draft, found by %s", async (_, more) => {
+    const { paths, article, result } = await send({
+      answer: holding({ ...EARLIER, ...more }),
+    });
+    expect(paths).toEqual([
+      ...LOOKUP,
+      "PUT /api/articles/11",
+      "PUT /api/articles/11",
+    ]);
+    expect(article.body_markdown).toContain(MARK);
+    expect(article.body_markdown).toContain(WHOLE_INPUT.markdown);
+    expect(result).toEqual({ id: "11", url: LIVE });
+  });
+
+  it.each([
+    ["is the person's own", { body_markdown: "Mine" }],
+    ["was online before", { published_at: "2026-01-01T00:00:00Z" }],
+    ["is of another article", { title: "Another" }],
+    ["is published", { published: true }],
+  ])("leaves a draft that %s as it is", async (_, more) => {
+    const { paths } = await send({
+      answer: holding({ ...EARLIER, ...more }),
+    });
+    expect(paths).toContain("POST /api/articles");
+  });
+
+  it("takes this delivery's draft before an earlier one", async () => {
+    const mine = { ...EARLIER, id: 11, body_markdown: MARK };
+    const { paths } = await send({
+      answer: holding({ ...EARLIER, id: 7 }, mine),
+    });
+    expect(paths).not.toContain("PUT /api/articles/7");
   });
 
   it("writes nothing when the article is online already", async () => {
