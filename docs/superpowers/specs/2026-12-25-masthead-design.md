@@ -161,6 +161,7 @@ interface IntegrationModule {
   category: "social" | "publishing" | "newsletter" | "community" | "automation";
   summary: string;
   content: {
+    shape: "short" | "article"; // a social text, or the whole post
     roles: ("MAIN" | "TEASER" | "COPY" | "POST")[];
     maxLength?: number;
     count(text: string): number;
@@ -199,7 +200,7 @@ interface PieceMapping {
 - Post content goes into the payload, never into a step's settings, which the engine evaluates.
 - Our own pieces exist where a ready-made one is missing (Webhook, Threads, DEV, Hashnode, Medium), retries by itself, returns no link, or hides why a post was refused. Other workflows can use them too.
 
-The description loads in the browser; the mapping never does.
+The description loads in the browser; the mapping never does. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
 
 | Module         | Connects with               | Notes                                                    |
 | -------------- | --------------------------- | -------------------------------------------------------- |
