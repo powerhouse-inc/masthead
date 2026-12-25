@@ -38,6 +38,19 @@ const EXTENSIONS: Partial<Record<string, string>> = {
 const subtype = (type: string) => type.slice(type.indexOf("/") + 1);
 
 /**
+ * The one image of a platform that takes a cover and nothing else. Refuses
+ * anything more, because leaving it out would change what people approved.
+ */
+export function coverOf(media: PublishInput["media"]): MediaItem | undefined {
+  if (media.length > 1 || media.some(({ kind }) => kind !== "IMAGE")) {
+    throw new PostRefused(
+      "This platform takes one image as the cover, and no video. Remove the other files. Nothing was posted.",
+    );
+  }
+  return media[0];
+}
+
+/**
  * Loads one file from Masthead's address. It refuses the post if the file is
  * too big, isn't of the size and type it claims, is of a type the platform
  * doesn't take, or can't be loaded. So call it for all files before the first request to the platform:
