@@ -242,7 +242,7 @@ describe("the LinkedIn piece", () => {
   it("names a link by its host where the title is only a longer link", async () => {
     const title = `https://example.com/${"x".repeat(400)}`;
     const { post } = await send({ title });
-    expect(post?.content).toMatchObject({
+    expect(post.content).toMatchObject({
       article: { title: "example.com" },
     });
   });

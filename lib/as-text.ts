@@ -375,7 +375,7 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
   const env = {};
   // The blocks only: each one's text is read below, where it needs it.
   const blocks: Token[] = [];
-  parser.block.parse(source, parser, env, blocks as never);
+  parser.block.parse(source, parser, env, blocks);
   // As a full parse does: they stand for no part of the page.
   const tokens = blocks.filter(({ type }) => type !== "reference_definition");
 
