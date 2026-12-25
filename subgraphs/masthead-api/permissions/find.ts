@@ -15,6 +15,7 @@ import {
   madeFor,
   remember,
   remembered,
+  rememberedByOtherKeys,
 } from "./create.js";
 import { hangsOnlyUnder } from "./parents.js";
 import {
@@ -93,6 +94,16 @@ export async function findPublication(
     }
   }
   return undefined;
+}
+
+/** The other keys whose publications are still on this Switchboard. */
+export async function formerKeys(): Promise<string[]> {
+  const keys = new Set<string>();
+  const ids = await rememberedByOtherKeys(FINISHED);
+  for await (const { state } of inPages(ids, { scopes: ["auth"] })) {
+    if (state.auth.creator) keys.add(state.auth.creator);
+  }
+  return [...keys];
 }
 
 async function isInPlace(publication: PublicationDocument): Promise<boolean> {

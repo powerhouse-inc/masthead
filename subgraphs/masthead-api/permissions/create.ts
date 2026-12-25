@@ -379,6 +379,21 @@ export async function allRemembered(what: string): Promise<string[]> {
     .map(({ documentId }) => documentId);
 }
 
+/**
+ * The ids of all documents for which another key has noted this. That was this
+ * Switchboard with another key: people sign in with a wallet's address.
+ */
+export async function rememberedByOtherKeys(what: string): Promise<string[]> {
+  const { permissions, host } = switchboard();
+  const own = host.key.toLowerCase();
+  const noted = await permissions.getUserDocuments(noteFor(what));
+  return noted
+    .filter(
+      ({ grantedBy }) => grantedBy !== own && grantedBy.startsWith("did:key:"),
+    )
+    .map(({ documentId }) => documentId);
+}
+
 /** Whether `remember` has noted this for the document. */
 export async function isRemembered(
   documentId: string,

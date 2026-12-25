@@ -119,6 +119,12 @@
       "type": "var",
       "description": "Who may create a publication, besides the Switchboard's ADMINS: wallet addresses with commas between them, or * for everyone who is signed in. A publication spends the AI budget of the Switchboard's key.",
       "required": false
+    },
+    {
+      "name": "MASTHEAD_LOST_KEYS",
+      "type": "var",
+      "description": "Only after the Switchboard has lost its key: the former key, a did:key, or several with commas between them. Masthead then goes on without the publications that belong to it.",
+      "required": false
     }
   ]
 }
