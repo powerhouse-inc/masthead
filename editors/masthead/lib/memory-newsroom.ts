@@ -78,6 +78,10 @@ export interface Memory {
   create(...steps: Action[]): string;
   save(postId: string, update: (stored: StoredPost) => StoredPost): PostDoc;
   changePublication(...steps: Action[]): void;
+  /** The posts that were made with an origin, by it. */
+  origins: Map<string, string>;
+  /** Whether what was done just now is done, and nobody hears of it. */
+  losesAnswer(): boolean;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
 }
@@ -93,6 +97,8 @@ export interface MemoryNewsroom extends Newsroom {
   become(memberId: string): void;
   setOnline(online: boolean): void;
   setAi(hasAi: boolean): void;
+  /** The next action is done, but its answer gets lost on the way. */
+  loseNextAnswer(): void;
 }
 
 /** What an action broke on is for developers, and people get an answer. */
@@ -133,6 +139,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   let online = true;
   let hasAi = ideas.length > 0;
   let asked = 0;
+  let isLosing = false;
   let current: Ready | null = null;
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -204,6 +211,12 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         publication,
       );
       changed();
+    },
+    origins: new Map(),
+    losesAnswer() {
+      const loses = isLosing;
+      isLosing = false;
+      return loses;
     },
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
@@ -279,6 +292,9 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     setAi(next) {
       hasAi = next;
       changed();
+    },
+    loseNextAnswer() {
+      isLosing = true;
     },
   };
 }

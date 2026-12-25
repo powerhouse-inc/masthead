@@ -7,16 +7,12 @@
  */
 import { waitsForLink } from "../../../lib/deliveries.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
-import type { DestinationChoice, PublicationState } from "./newsroom.js";
+import type { PlaceChoice, PublicationState } from "./newsroom.js";
 import { channelTrouble } from "./places.js";
 import type { Room } from "./room.js";
 import { joined } from "./time.js";
 
-/** One place, without the text and image of its own that a post may have. */
-export type PlaceChoice = Pick<
-  DestinationChoice,
-  "channelId" | "role" | "delayMinutes"
->;
+export type { PlaceChoice };
 export type PlaceRole = PlaceChoice["role"];
 type Places = readonly PlaceChoice[];
 export type Preset = PublicationState["presets"][number];

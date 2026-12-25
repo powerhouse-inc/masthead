@@ -63,6 +63,13 @@ function toolsFor(newsroom: Newsroom, show: (state: State) => void): Command[] {
       run: () => newsroom.setOnline(!newsroom.snapshot().online),
     },
     {
+      key: "lose",
+      label: "Lose the next answer, though the action is done",
+      hint: "Dev page",
+      isExtra: true,
+      run: () => newsroom.loseNextAnswer(),
+    },
+    {
       key: "ai",
       label: "Take the AI’s key away, or give it back",
       hint: "Dev page",

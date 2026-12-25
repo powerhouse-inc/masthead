@@ -55,7 +55,9 @@ export async function answer<T>(
     if (!memory.isOnline()) {
       throw fail("OFFLINE");
     }
-    return { ok: true, value: await task() };
+    const value = await task();
+    if (memory.losesAnswer()) throw fail("FAILED");
+    return { ok: true, value };
   } catch (error) {
     if (error instanceof Failed) return { ok: false, error: error.refusal };
     if (error instanceof Refused) {
@@ -115,8 +117,10 @@ export function writingActions(memory: Memory): WritingActions {
       .contentRevision;
 
   return {
-    createPost: ({ title, brief, status, destinations, slot }) =>
+    createPost: ({ title, brief, status, destinations, slot, origin }) =>
       run(() => {
+        const made = origin && memory.origins.get(origin);
+        if (made) return { postId: made, withoutSlot: null };
         const me = memory.me();
         const by = { id: me.id };
         const at = memory.iso();
@@ -145,6 +149,7 @@ export function writingActions(memory: Memory): WritingActions {
           actions.setDestinations({ destinations: [...destinations], by, at }),
           ...(slot && !withoutSlot ? [scheduled(slot, by, at)] : []),
         );
+        if (origin) memory.origins.set(origin, postId);
         return { postId, withoutSlot };
       }),
     editPost: (postId, input, contentRevision) =>
