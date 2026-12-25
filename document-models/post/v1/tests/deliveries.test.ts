@@ -18,6 +18,7 @@ import {
 } from "../errors.js";
 import {
   ada,
+  addPhoto,
   applyTo,
   approved,
   bo,
@@ -320,14 +321,69 @@ describe("Post v1 reopen a destination", () => {
     const byAda = applyTo(again, reviewX(ada));
     expect(x(byAda).status).toBe("NEEDS_APPROVAL");
     expect(x(applyTo(byAda, reviewX(bo))).status).toBe("QUEUED");
-    // After an approval, the next change needs only a colleague's.
+  });
+
+  it("needs approval for every change of the round again after the next one", () => {
     const second = applyTo(
       reopened,
       reviewX(ada),
       record("x", "FAILED"),
       reopenX(ada, { text: "Mine: {link}" }),
+      reviewX(bo),
     );
-    expect(x(applyTo(second, reviewX(bo))).status).toBe("QUEUED");
+    expect(x(second).status).toBe("NEEDS_APPROVAL");
+    expect(x(applyTo(second, reviewX(ada))).status).toBe("QUEUED");
+  });
+
+  it("keeps a request for changes in mind for the rest of the round", () => {
+    // Bo approved Ada's alt text with the post, and refused it on X.
+    const withPhoto = inReview(
+      addPhoto,
+      review(bo),
+      schedule(),
+      start(),
+      record("x", "FAILED"),
+      reopenX(ada, { mediaId: "m1" }),
+      requestX(bo),
+    );
+    const without = applyTo(
+      withPhoto,
+      reopenX(bo, { text: "Mine: {link}", mediaId: null }),
+      reviewX(bo),
+      reviewX(ada),
+      record("x", "FAILED"),
+    );
+    // Bo approved X without the photo, which says nothing about the photo.
+    const back = applyTo(without, reopenX(bo, { mediaId: "m1" }), reviewX(ada));
+    expect(x(back).status).toBe("NEEDS_APPROVAL");
+    expect(x(applyTo(back, reviewX(bo))).status).toBe("QUEUED");
+  });
+
+  it("asks who approved the post's own words when a change brings them to X", () => {
+    // Under one approval, Cy approved the post. On X, Bo's and Di's changes
+    // were approved by Di and Bo, who never approved Ada's body.
+    const changedTwice = applyTo(
+      reopened,
+      reviewX(di),
+      record("x", "FAILED"),
+      reopenX(di, { text: "Mine: {link}" }),
+      reviewX(bo),
+      reviewX(di),
+      record("x", "FAILED"),
+    );
+    const body = applyTo(changedTwice, reopenX(di, { text: null }));
+    expect(x(body).contributors[0]).toStrictEqual({
+      id: "ada",
+      approvedBy: ["cy"],
+    });
+    const three = rules({ requiredApprovals: 3 });
+    const byOthers = applyTo(
+      body,
+      reviewX(ada, { rules: three }),
+      reviewX(cy, { rules: three }),
+      reviewX(bo, { rules: three }),
+    );
+    expect(x(byOthers).status).toBe("NEEDS_APPROVAL");
   });
 
   it("asks for approval anew when a changed text ends up in the draft", () => {

@@ -289,13 +289,15 @@ export const postPublishing = postModel.module("publishing", {
         assertLinkFilled(destination.role, choice.text ?? state.body);
         Object.assign(destination, choice);
 
-        // The first change starts from the words that the post was approved
-        // with, a later one from those of the change before.
-        const approvals =
+        // A later change starts from the same people without crediting the
+        // approvals of the change before: that text may have lacked the post's
+        // body or media, which this change can bring back.
+        delivery.contributors = withChangeBy(
           delivery.contributors.length === 0
             ? withApprovals(state.contributors, currentReviews(state))
-            : withApprovals(delivery.contributors, delivery.reviews);
-        delivery.contributors = withChangeBy(approvals, input.by.id);
+            : delivery.contributors,
+          input.by.id,
+        );
         delivery.reviews = [];
         delivery.approved = false;
         delivery.status = "NEEDS_APPROVAL";

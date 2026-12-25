@@ -1,0 +1,381 @@
+import type { Action } from "document-model";
+import { describe, expect, it } from "vitest";
+import type { ReviewRules } from "../../approval.js";
+import {
+  actions,
+  ada,
+  bo,
+  cy,
+  di,
+  goTo,
+  photo,
+  type PostDocument,
+  record,
+  reducer,
+  requestChanges,
+  review,
+  rules,
+  setUp,
+  start,
+  stateOf,
+} from "./helpers.js";
+
+/**
+ * The promise, checked against a plain history instead of `approval.ts`.
+ * Every text is made of words such as "ada-7", which say who wrote them. The
+ * history holds which words and which exact text each person approved.
+ */
+interface Approval {
+  reviewer: string;
+  /** The whole post, or the changed text of X alone. */
+  place: "post" | "x";
+  text: string[];
+  words: string[];
+}
+
+const team = [ada, bo, cy, di];
+const wordsIn = (text: string[]): string[] =>
+  text.join(" ").match(/\b(ada|bo|cy|di)-\d+\b/g) ?? [];
+
+/** Everything about the post that gets published, a line for each part. */
+function postText(document: PostDocument): string[] {
+  const { title, body, media, coverId, destinations } = stateOf(document);
+  return [
+    `title ${title}`,
+    `body ${body}`,
+    `cover ${coverId}`,
+    ...media.map(({ id, alt }) => `media ${id} ${alt}`),
+    ...destinations.map(
+      ({ channelId, role, text, mediaId }) =>
+        `${channelId} ${role} ${mediaId} ${text}`,
+    ),
+  ];
+}
+
+/** What goes to X. */
+function xText(document: PostDocument): string[] {
+  const { body, destinations, media } = stateOf(document);
+  const x = destinations.find(({ channelId }) => channelId === "x");
+  const picture = media.find(({ id }) => id === x?.mediaId);
+  return [`text ${x?.text ?? body}`, `media ${picture?.alt}`];
+}
+
+/** Random numbers that are the same in every run (mulberry32). */
+function randomFrom(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+class Run {
+  document = setUp(
+    actions.addMedia({ ...photo, alt: "ada-1", by: ada, at: timeAt(0) }),
+    goTo(
+      { channelId: "blog", role: "MAIN", delayMinutes: 0 },
+      { channelId: "x", role: "TEASER", text: "ada-2", delayMinutes: 0 },
+    ),
+  );
+  rules: ReviewRules;
+  approvals: Approval[] = [];
+  /** X has a change that isn't approved. */
+  pending = false;
+  started = 0;
+  released = 0;
+  private clock = 0;
+  private wordCount = 2;
+
+  constructor(
+    private random: () => number,
+    private people = team,
+  ) {
+    this.rules = {
+      requiredApprovals: 1,
+      allowSelfApproval: false,
+      reviewers: people.map(({ id }) => id),
+    };
+  }
+
+  pick<T>(list: readonly T[]): T {
+    return list[Math.floor(this.random() * list.length)];
+  }
+  chance = (probability: number) => this.random() < probability;
+  now = () => timeAt(++this.clock);
+  status = () => stateOf(this.document).status;
+  delivery = () =>
+    stateOf(this.document).deliveries.find(
+      ({ channelId }) => channelId === "x",
+    );
+
+  /** Tries the action and tells whether the post accepted it. */
+  accepts(action: Action): boolean {
+    const next = reducer(this.document, action);
+    if (next.operations.global.at(-1)?.error !== undefined) return false;
+    this.document = next;
+    return true;
+  }
+
+  /** Changes the rules, or who may review. */
+  changeRules() {
+    const reviewers = team.map(({ id }) => id);
+    this.rules = {
+      requiredApprovals: this.pick([1, 1, 2, 3]),
+      allowSelfApproval: this.chance(0.25),
+      reviewers: reviewers.filter(() => this.chance(0.8)),
+    };
+  }
+
+  edit() {
+    const by = this.pick(this.people);
+    const word = `${by.id}-${++this.wordCount}`;
+    const { body } = stateOf(this.document);
+    // Adds a word, or rewrites a part of what others wrote.
+    const text = this.chance(0.7) ? `${body} ${word}` : `${word}`;
+    const acted = { by, at: this.now() };
+    this.accepts(
+      this.pick([
+        actions.editContent({ body: text, ...acted }),
+        actions.editContent({ title: word, ...acted }),
+        actions.updateMedia({ id: photo.id, alt: word, ...acted }),
+        actions.setCover({ mediaId: this.pick([photo.id, null]), ...acted }),
+        actions.editDestination({
+          channelId: "x",
+          text: this.pick([word, null]),
+          mediaId: this.pick([photo.id, null]),
+          ...acted,
+        }),
+        actions.removeDestination({ channelId: "x", ...acted }),
+        actions.setDestinations({
+          destinations: [
+            { channelId: "blog", role: "MAIN", delayMinutes: 0 },
+            { channelId: "x", role: "TEASER", text: word, delayMinutes: 5 },
+          ],
+          ...acted,
+        }),
+      ]),
+    );
+  }
+
+  approve(by = this.pick(this.people)) {
+    const { rules } = this;
+    const accepted = this.accepts(review(by, { rules, at: this.now() }));
+    if (accepted) this.remember(by.id, "post", postText(this.document));
+    return accepted;
+  }
+
+  requestChanges() {
+    const by = this.pick(this.people);
+    const { rules } = this;
+    if (this.accepts(requestChanges(by, { rules, at: this.now() }))) {
+      this.approvals = this.approvals.filter((a) => a.reviewer !== by.id);
+    }
+  }
+
+  startPublishing() {
+    const at = this.now();
+    const { rules } = this;
+    const schedule = actions.schedule({ slotAt: at, by: ada, at });
+    if (!this.accepts(schedule)) return;
+    const deliveries = stateOf(this.document).destinations.map(
+      ({ channelId }) => ({ channelId, status: "QUEUED" as const }),
+    );
+    if (!this.accepts(start({ deliveries, rules, at }))) return;
+    this.started += 1;
+    this.assertApproved("post", postText(this.document));
+  }
+
+  /** Records a status for a channel. A pending change can only be skipped. */
+  record(channelId: string, status: Parameters<typeof record>[1]) {
+    const waited = channelId === "x" && this.pending;
+    if (!this.accepts(record(channelId, status, { at: this.now() }))) return;
+    if (waited) expect(status).toBe("SKIPPED");
+    if (stateOf(this.document).deliveries.length === 0) this.pending = false;
+  }
+
+  reopen() {
+    const by = this.pick(this.people);
+    const word = `${by.id}-${++this.wordCount}`;
+    const old = xText(this.document)[0]?.slice("text ".length);
+    const accepted = this.accepts(
+      actions.reopenDestination({
+        channelId: "x",
+        text: this.pick([word, `${old} ${word}`, undefined]),
+        mediaId: this.pick([photo.id, null, undefined]),
+        by,
+        at: this.now(),
+      }),
+    );
+    if (!accepted) return;
+    this.pending = true;
+    // Approvals of the text before still hold for the words it had.
+    for (const approval of this.approvals) {
+      if (approval.place === "x") approval.text = [];
+    }
+  }
+
+  reviewX(verdict: "APPROVE" | "REQUEST_CHANGES") {
+    const by = this.pick(this.people);
+    const { rules } = this;
+    const accepted = this.accepts(
+      actions.reviewDestination({
+        channelId: "x",
+        verdict,
+        comment: "Because",
+        rules,
+        by,
+        at: this.now(),
+      }),
+    );
+    if (!accepted) return;
+    const text = xText(this.document);
+    if (verdict === "REQUEST_CHANGES") {
+      const refused = wordsIn(text);
+      for (const approval of this.approvals) {
+        if (approval.reviewer !== by.id) continue;
+        approval.words = approval.words.filter((w) => !refused.includes(w));
+        if (approval.place === "x") approval.text = [];
+      }
+      return;
+    }
+    this.remember(by.id, "x", text);
+    if (this.delivery()?.status === "QUEUED") {
+      this.pending = false;
+      this.released += 1;
+      this.assertApproved("x", text);
+    }
+  }
+
+  private remember(reviewer: string, place: Approval["place"], text: string[]) {
+    this.approvals.push({ reviewer, place, text, words: wordsIn(text) });
+  }
+
+  /** How many different people of `approvals` may review right now. */
+  private count(approvals: Approval[], except?: string) {
+    const people = new Set(approvals.map(({ reviewer }) => reviewer));
+    return this.rules.reviewers.filter((id) => id !== except && people.has(id))
+      .length;
+  }
+
+  /** The promise itself. */
+  private assertApproved(place: Approval["place"], text: string[]) {
+    const { requiredApprovals, allowSelfApproval } = this.rules;
+    // Enough people approved exactly this text. A place may have gone since.
+    const exact = this.approvals.filter(
+      (approval) =>
+        approval.place === place &&
+        text.every((part) => approval.text.includes(part)),
+    );
+    expect(this.count(exact)).toBeGreaterThanOrEqual(requiredApprovals);
+    if (allowSelfApproval) return;
+    // And enough others approved each word of it.
+    for (const word of wordsIn(text)) {
+      const approvals = this.approvals.filter(({ words }) =>
+        words.includes(word),
+      );
+      expect(
+        this.count(approvals, word.split("-")[0]),
+        `approvals of ${word}`,
+      ).toBeGreaterThanOrEqual(requiredApprovals);
+    }
+  }
+
+  submit = () => this.accepts(actions.submit({ by: ada, at: this.now() }));
+  withdraw = () => this.accepts(actions.withdraw({ by: ada, at: this.now() }));
+  returnToReview = () =>
+    this.accepts(actions.returnToReview({ reason: "Rules", at: this.now() }));
+
+  /** The usual next step, so that runs get far. */
+  proceed() {
+    const status = this.status();
+    if (status === "IN_REVIEW") this.approve();
+    else if (status === "APPROVED") this.startPublishing();
+    else if (status !== "PUBLISHING") this.submit();
+    else if (this.pending) this.reviewX("APPROVE");
+    else if (this.delivery()?.status === "FAILED") this.reopen();
+    else this.record("x", "FAILED");
+  }
+
+  /** Something else, often at a bad moment. */
+  disturb() {
+    this.pick([
+      () => this.edit(),
+      () => this.edit(),
+      () => this.approve(),
+      () => this.requestChanges(),
+      () => this.requestChanges(),
+      () => this.requestChanges(),
+      () => this.withdraw(),
+      () => this.returnToReview(),
+      () => this.startPublishing(),
+      () => this.reopen(),
+      () => this.reviewX("REQUEST_CHANGES"),
+      () => this.record("x", this.pick(["QUEUED", "SENDING", "FAILED"])),
+      () => this.record("x", "SKIPPED"),
+      () => this.record("blog", "SKIPPED"),
+    ])();
+  }
+}
+
+/** A time that many seconds into the day. */
+function timeAt(seconds: number): string {
+  const clock = [seconds / 3600, (seconds / 60) % 60, seconds % 60].map(
+    (part) => String(Math.floor(part)).padStart(2, "0"),
+  );
+  return `2026-12-25T${clock.join(":")}Z`;
+}
+
+/** Applies the actions, and goes on after a rejected one. */
+const tryAll = (document: PostDocument, list: Action[]) =>
+  list.reduce((current, action) => reducer(current, action), document);
+
+describe("Post v1 the promise", { timeout: 30_000 }, () => {
+  it("publishes only words that the required others approved, in any order of actions", () => {
+    let started = 0;
+    let released = 0;
+    for (let seed = 1; seed <= 250; seed++) {
+      const run = new Run(randomFrom(seed));
+      for (let step = 0; step < 60; step++) {
+        if (run.chance(0.1)) run.changeRules();
+        if (run.chance(0.6)) run.proceed();
+        else run.disturb();
+      }
+      started += run.started;
+      released += run.released;
+    }
+    // The runs do get to the interesting part.
+    expect(started).toBeGreaterThan(200);
+    expect(released).toBeGreaterThan(50);
+  });
+
+  it("never locks out a team of two that needs one approval", () => {
+    const small = rules({ reviewers: [ada.id, bo.id] });
+    const act = { by: ada, at: timeAt(0) };
+    let checked = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const run = new Run(randomFrom(seed), [ada, bo]);
+      for (let step = 0; step < 40; step++) {
+        if (run.chance(0.6)) run.proceed();
+        else run.disturb();
+        if (["PUBLISHING", "PUBLISHED"].includes(run.status())) continue;
+        const inReview = tryAll(run.document, [
+          actions.withdraw(act),
+          actions.submit(act),
+        ]);
+        // Without a text or a destination it can't be submitted.
+        if (stateOf(inReview).status !== "IN_REVIEW") continue;
+        // Whatever happened before, both of them approving is enough.
+        const approved = tryAll(inReview, [
+          review(ada, { rules: small }),
+          review(bo, { rules: small }),
+          review(ada, { rules: small }),
+        ]);
+        expect(stateOf(approved).status, `seed ${seed}`).toBe("APPROVED");
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+  });
+});
