@@ -141,6 +141,10 @@
       border-color: var(--mh-ink);
       background: var(--mh-ink);
     }
+    /* Approved, and stays here all the same. */
+    &[data-held] {
+      border: 3px solid var(--mh-red);
+    }
     &[data-kind="free"] {
       display: grid;
       place-items: center;

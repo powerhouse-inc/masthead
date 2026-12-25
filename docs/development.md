@@ -38,10 +38,11 @@ It opens `http://localhost:5180/editors/masthead/dev/` with a sample publication
 The address says what to show, for example `?as=dario&theme=dark` or `?state=empty#/calendar`:
 
 - `as`: `noor` (admin), `dario` (editor), `mika` or `wren` (authors).
-- `state`: `sample`, `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `drive-open`, `failed`.
+- `state`: `sample`, `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `failed`.
+- `no-drive`: a new publication's drive doesn't open.
 - `primitives`: every button, field and menu on one page.
 
-Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, or type "jump" to see a post go out in ten seconds.
+Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, or type "jump" to see a post go out. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
 
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 

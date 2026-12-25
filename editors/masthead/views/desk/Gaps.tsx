@@ -7,7 +7,13 @@ import {
   type Gaps as FoundGaps,
 } from "../../lib/gaps.js";
 import { hrefOf } from "../../lib/place.js";
-import { isApproved, titleOf } from "../../lib/standing.js";
+import {
+  channelTrouble,
+  goesOut,
+  isApproved,
+  stuckPlaces,
+  titleOf,
+} from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
@@ -179,13 +185,21 @@ function Square({
       post.state.status === "PUBLISHING" ||
       post.state.status === "PUBLISHED";
     const label = `${when}: ${titleOf(post)}`;
+    const [stuck] = stuckPlaces(post.state, room);
+    const isHeld = isBlack && !goesOut(post.state, room) && Boolean(stuck);
+    const state = isHeld
+      ? `approved, but held up: ${channelTrouble(stuck, room)}`
+      : isBlack
+        ? "approved"
+        : "not approved yet";
     return (
       <a
         className="mh-square"
         data-kind={isBlack ? "ink" : "pencil"}
         href={hrefOf("post", post.id)}
-        title={label}
-        aria-label={`${label}, ${isBlack ? "approved" : "not approved yet"}`}
+        data-held={isHeld || undefined}
+        title={`${label}, ${state}`}
+        aria-label={`${label}, ${state}`}
       />
     );
   }
