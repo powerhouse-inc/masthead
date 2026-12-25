@@ -445,8 +445,8 @@ class Run {
     } else if (status === "CHANGES_REQUESTED" && this.chance(0.5)) {
       this.restate();
     } else if (status !== "PUBLISHING") this.submit();
-    else if (this.pending) this.reviewX("APPROVE");
     else if (this.delivery()?.status === "FAILED") this.reopen();
+    else if (this.pending) this.reviewX("APPROVE");
     else this.record("x", "FAILED");
   }
 
@@ -522,11 +522,29 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     const small = rules({ reviewers: [ada.id, bo.id] });
     const act = { by: ada, at: timeAt(0) };
     let checked = 0;
+    const reopened = { all: 0, asked: 0 };
     for (let seed = 1; seed <= 60; seed++) {
       const run = new Run(randomFrom(seed), [ada, bo]);
       for (let step = 0; step < 40; step++) {
         if (run.chance(0.6)) run.proceed();
         else run.disturb();
+        const x = run.delivery();
+        if (x?.status === "NEEDS_APPROVAL") {
+          // A changed destination, too, needs no more than the two of them.
+          if (destinationApprovalState(x, small).changesRequestedBy.length) {
+            reopened.asked += 1;
+          }
+          const queued = tryAll(run.document, [
+            reviewX(ada, { rules: small }),
+            reviewX(bo, { rules: small }),
+            reviewX(ada, { rules: small }),
+          ]);
+          const after = stateOf(queued).deliveries.find(
+            ({ channelId }) => channelId === "x",
+          );
+          expect(after?.status, `seed ${seed}`).toBe("QUEUED");
+          reopened.all += 1;
+        }
         if (["PUBLISHING", "PUBLISHED"].includes(run.status())) continue;
         const inReview = tryAll(run.document, [
           actions.withdraw(act),
@@ -545,6 +563,8 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
       }
     }
     expect(checked).toBeGreaterThan(300);
+    expect(reopened.all).toBeGreaterThan(100);
+    expect(reopened.asked).toBeGreaterThan(10);
   });
 
   it("never locks out a team when the rules get looser", () => {
