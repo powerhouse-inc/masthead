@@ -50,13 +50,13 @@ import {
   TitleNeeded,
   WrongStatus,
 } from "../errors.js";
+import { isBlank } from "../../complete.js";
 import {
   assertComplete,
   assertLinkFilled,
   assertSameText,
   assertSetUp,
   assertStatus,
-  isBlank,
   type State,
 } from "./checks.js";
 import {

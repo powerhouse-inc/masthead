@@ -1,5 +1,6 @@
 /** Checks that more than one module makes. */
 import type { SourceOf } from "document-model";
+import { hasOpenLink, missingIn } from "../../complete.js";
 import type { PostState } from "../definition.js";
 import {
   DestinationNeeded,
@@ -47,34 +48,24 @@ export function assertSameText(read: string, current: string) {
   }
 }
 
-export const isBlank = (text: string | null | undefined) =>
-  text == null || text.trim() === "";
-
-/** Whether the body or a destination has any text. */
-export const hasText = (state: State) =>
-  !isBlank(state.body) ||
-  state.destinations.some((destination) => !isBlank(destination.text));
-
 /** Refuses `{link}` in a text that no link is filled into. */
 export function assertLinkFilled(role: DestinationRole, text: string) {
-  if ((role === "MAIN" || role === "POST") && text.includes("{link}")) {
+  if (hasOpenLink(role, text)) {
     throw new LinkNotFilled("There is no link to put in place of {link}.");
   }
 }
 
+/** For each thing that a post can lack, the refusal. */
+const LACKS = {
+  DestinationNeeded: () => new DestinationNeeded("Choose where the post goes."),
+  TextNeeded: () => new TextNeeded("The post has no text."),
+  TitleNeeded: () => new TitleNeeded("A post with a main place needs a title."),
+  LinkNotFilled: () =>
+    new LinkNotFilled("There is no link to put in place of {link}."),
+};
+
 /** What a post needs before others review it, and before it goes out. */
 export function assertComplete(state: State) {
-  if (state.destinations.length === 0) {
-    throw new DestinationNeeded("Choose where the post goes.");
-  }
-  if (!hasText(state)) throw new TextNeeded("The post has no text.");
-  if (
-    isBlank(state.title) &&
-    state.destinations.some(({ role }) => role === "MAIN" || role === "COPY")
-  ) {
-    throw new TitleNeeded("A post with a main place needs a title.");
-  }
-  for (const { role, text } of state.destinations) {
-    assertLinkFilled(role, text ?? state.body);
-  }
+  const missing = missingIn(state);
+  if (missing) throw LACKS[missing.error]();
 }

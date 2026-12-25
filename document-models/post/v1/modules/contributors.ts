@@ -3,7 +3,8 @@
  * decides from this whether the post is approved.
  */
 import { currentReviews, standingApprovals } from "../../approval.js";
-import { hasText, type State } from "./checks.js";
+import { hasText } from "../../complete.js";
+import { type State } from "./checks.js";
 
 type Contributors = State["contributors"];
 type Reviews = Parameters<typeof standingApprovals>[0];
