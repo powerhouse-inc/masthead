@@ -1,4 +1,6 @@
+import markdownit from "markdown-it";
 import type { PublishInput } from "../../integrations/types.js";
+import { isCertain } from "../shared/errors.js";
 import {
   PNG,
   type Received,
@@ -43,6 +45,8 @@ const EMAIL = {
   id: "em_1",
   status: "draft",
   absolute_url: LIVE,
+  // To all subscribers.
+  filters: { filters: [], groups: [], predicate: "and" },
   metadata: { masthead_delivery: "delivery-1" },
 };
 
@@ -57,6 +61,8 @@ function reply({ method, path, ...request }: Received): Reply {
       return { json: { results: [], count: 0 } };
     case "POST /v1/emails":
       return { status: 201, json: EMAIL };
+    case "GET /v1/emails/em_1":
+      return { json: { ...EMAIL, status: "in_flight" } };
     case "PATCH /v1/emails/em_1": {
       const { status = "draft" } = JSON.parse(request.body.toString()) as {
         status?: string;
@@ -131,6 +137,7 @@ describe("the Buttondown piece", () => {
       "GET /v1/newsletters",
       "POST /v1/emails",
       "PATCH /v1/emails/em_1",
+      "GET /v1/emails/em_1",
     ]);
     for (const { headers } of requests) {
       expect(headers["x-original-host"]).toBe("api.buttondown.com");
@@ -298,6 +305,10 @@ describe("the Buttondown piece", () => {
       if (`${method} ${where}` === "GET /v1/emails") {
         return { json: { results: kept } };
       }
+      if (method === "GET") {
+        const found = kept.find(({ id }) => where.endsWith(`/${String(id)}`));
+        return found && { json: found };
+      }
       if (method === "POST") {
         const id = `em_${kept.length + 1}`;
         kept.push({ ...EMAIL, ...sentJson(request), id });
@@ -354,6 +365,7 @@ describe("the Buttondown piece", () => {
     expect(done.slice(2)).toEqual([
       "PATCH /v1/emails/em_1",
       "PATCH /v1/emails/em_1",
+      "GET /v1/emails/em_1",
     ]);
     expect(sentJson(requests[2])).toMatchObject({ subject: WHOLE_INPUT.title });
     // Another run may be sending it right now, and this must not stop it.
@@ -438,12 +450,95 @@ describe("the Buttondown piece", () => {
     },
   );
 
-  it("doesn't know when the email stays a draft", async () => {
-    const { error } = await send((request) =>
-      isPost(request) ? { json: EMAIL } : undefined,
+  const now = (answer: Reply) => at("GET /v1/emails/em_1", answer);
+
+  // Buttondown repeats its old answer for a key it knows.
+  it("doesn't know when the email is a draft again after sending", async () => {
+    for (const list of [undefined, earlier("draft")]) {
+      const { error, posts } = await send(
+        (request) => list?.(request) ?? now({ json: EMAIL })(request),
+      );
+      expect(posts).toBe(1);
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/Look in Buttondown/);
+    }
+  });
+
+  it("goes by the answer to a first sending if it can't look again", async () => {
+    for (const answer of ["drop", { status: 500 }, { json: {} }] as const) {
+      const { result } = await send(now(answer));
+      expect(result).toEqual({ id: "em_1", url: LIVE });
+      // An answer about an earlier draft may be an old one.
+      const { error } = await send(
+        (request) => earlier("draft")(request) ?? now(answer)(request),
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(isCertain(error)).toBe(false);
+    }
+  });
+
+  it("doesn't believe an old answer about an email that is gone", async () => {
+    const { error } = await send((request) => {
+      if (isPost(request)) {
+        return { json: { ...EMAIL, id: "em_0", status: "about_to_send" } };
+      }
+      return at("GET /v1/emails/em_0", { status: 404 })(request);
+    });
+    expect(error?.name).toBe("Unclear");
+  });
+
+  const filter = {
+    field: "subscriber.tags",
+    operator: "contains",
+    value: "tag_1",
+  };
+
+  // People can change a draft in Buttondown before the next try.
+  it.each<[string, object | undefined]>([
+    ["a filter", { filters: [filter], groups: [], predicate: "and" }],
+    [
+      "a group of filters",
+      { filters: [], groups: [{ filters: [filter] }], predicate: "or" },
+    ],
+    ["nobody knows whom", undefined],
+  ])("sends no draft that goes to %s", async (_, filters) => {
+    const inList = at("GET /v1/emails", {
+      json: { results: [{ ...EMAIL, filters }] },
+    });
+    const found = await send(inList);
+    // Not even a change, as a person made it what it is.
+    expect(found.done.every((step) => step.startsWith("GET"))).toBe(true);
+    const changed = await send(
+      (request) =>
+        earlier("draft")(request) ??
+        (request.method === "PATCH"
+          ? { json: { ...EMAIL, filters } }
+          : undefined),
+    );
+    for (const { error, posts } of [found, changed]) {
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/not go to all.*Look in Buttondown/);
+      expect(posts).toBe(0);
+    }
+  });
+
+  it("sends no new email that wouldn't go to all subscribers", async () => {
+    const filters = { filters: [filter], groups: [], predicate: "and" };
+    const { posts } = await send(
+      at("POST /v1/emails", { json: { ...EMAIL, filters } }),
+    );
+    expect(posts).toBe(0);
+  });
+
+  it("leaves it to a person when there is more than one draft", async () => {
+    const { error, done } = await send(
+      at("GET /v1/emails", {
+        json: { results: [EMAIL, { ...EMAIL, id: "em_2" }] },
+      }),
     );
     expect(error?.name).toBe("Unclear");
-    expect(error?.message).toMatch(/Look in Buttondown/);
+    expect(error?.message).toMatch(/more than one draft.*Look in Buttondown/);
+    expect(done).toEqual(["GET /v1/emails"]);
   });
 
   it.each([
@@ -491,6 +586,20 @@ describe("the Markdown of an email", () => {
     // No pictures in Masthead either.
     ["![A boat][none] and ![<b>]", "!\\[A boat][none] and !\\[&lt;b>]"],
     ["\\![a link](https://example.com)", undefined],
+    // Code ends with its paragraph, its point of a list or its heading.
+    [
+      "One ` tick\n\n![A boat](https://e.example/x.png) <b>\n\nand ` one",
+      "One ` tick\n\n*A boat* &lt;b>\n\nand ` one",
+    ],
+    [
+      "- One ` tick\n- ![A boat](https://e.example/x.png) ` <b>",
+      "- One ` tick\n- *A boat* ` &lt;b>",
+    ],
+    [
+      "# One ` tick\n![A boat](https://e.example/x.png) `",
+      "# One ` tick\n*A boat* `",
+    ],
+    ["`one\n<b> two` <b>", "`one\n<b> two` &lt;b>"],
     ["`![a](https://e.example/x.png)`", undefined],
     // Alone on a line, Buttondown would show what is behind the address.
     [
@@ -507,6 +616,62 @@ describe("the Markdown of an email", () => {
   });
 });
 
+describe("any Markdown", () => {
+  const reader = markdownit({ html: true });
+  const kinds = (markdown: string) =>
+    reader
+      .parse(markdown, {})
+      .flatMap(({ type, children }) => [
+        type,
+        ...(children ?? []).map((child) => child.type),
+      ]);
+
+  const PARTS = [
+    ...["`", "``", "```", "~~~", "\n", "\n\n", "- ", "1. ", "> ", "# ", "    "],
+    ...["![a](https://e.example/x)", "![a][r]", "![r]", "![", "](", "[", "]"],
+    ...[
+      "<b>",
+      "<img src=x>",
+      "<!-- ",
+      " -->",
+      "<https://e.example>",
+      "\\",
+      "*",
+    ],
+    ...[
+      "| a | b |\n| - | - |\n",
+      "| ",
+      " |",
+      "word",
+      " ",
+      "---",
+      "(",
+      ")",
+      '"',
+    ],
+    "\n\n[r]: https://e.example/x\n\n",
+  ];
+
+  it("has no picture and no HTML left in the email", () => {
+    // The same numbers every time.
+    let seed = 20261225;
+    const random = (below: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % below;
+    };
+    for (let round = 0; round < 5000; round++) {
+      const written = Array.from(
+        { length: 2 + random(14) },
+        () => PARTS[random(PARTS.length)],
+      ).join("");
+      const found = kinds(markdownForEmail(written)).filter((type) =>
+        ["image", "html_inline", "html_block"].includes(type),
+      );
+      expect(found, JSON.stringify(written)).toEqual([]);
+    }
+  });
+});
+
 describe("the Buttondown connection", () => {
   const fields = (address: string) => {
     redirectHttps(address);
@@ -520,7 +685,7 @@ describe("the Buttondown connection", () => {
     reply,
     refusal,
     secrets: [KEY],
-    account: () => "Tide letter · 1,284 readers",
+    account: () => "Tide letter (tide) · 1,284 readers",
   });
 
   async function check(results: unknown[]) {
@@ -568,9 +733,9 @@ describe("the Buttondown connection", () => {
 
   it("finds the newsletter of the key among several", async () => {
     const { name } = await check([other, NEWSLETTER]);
-    expect(name).toBe("Tide letter · 1,284 readers");
+    expect(name).toBe("Tide letter (tide) · 1,284 readers");
     const { name: only } = await check([other]);
-    expect(only).toBe("Other · 1,284 readers");
+    expect(only).toBe("Other (tide) · 1,284 readers");
   });
 
   it.each<[string, unknown[], RegExp]>([

@@ -20,5 +20,6 @@ describe("the Buttondown module", () => {
     expect(notes).toMatch(/can't be taken back/);
     expect(notes).toMatch(/100 subscribers/);
     expect(notes).toMatch(/test mode/i);
+    expect(notes).toMatch(/don't edit, rename or duplicate/);
   });
 });

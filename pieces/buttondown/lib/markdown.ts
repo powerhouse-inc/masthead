@@ -70,6 +70,22 @@ function textForEmail(text: string, isImage: (label: string) => boolean) {
   return clean(text.replace(LONE_ADDRESS, "$1<$2>"));
 }
 
+/** Reads HTML as such, to find what is left of it. */
+const strict = markdownit({ html: true });
+
+/** Whether an image or HTML is still in it, by the rules of Markdown. */
+const hasLeftOver = (markdown: string) =>
+  strict
+    .parse(markdown, {})
+    .flatMap((token) => [token, ...(token.children ?? [])])
+    .some(({ type }) => /^(?:image|html_inline|html_block)$/.test(type));
+
+/** Escapes every start of an image or of HTML, in code as well. */
+const escapeAll = (markdown: string) =>
+  markdown
+    .replaceAll("![", "!\\[")
+    .replace(new RegExp(`<(?!${ADDRESS})`, "g"), "&lt;");
+
 /**
  * The post's Markdown for an email. Masthead shows HTML and template tags as
  * the text they are, while Buttondown would run them, so they are escaped.
@@ -78,30 +94,35 @@ function textForEmail(text: string, isImage: (label: string) => boolean) {
  */
 export function markdownForEmail(markdown: string): string {
   const env: Parameters<typeof md.parse>[1] = {};
+  // For each line, where its block begins: code in a text ends with the block.
+  const blockOf: number[] = [];
   const isCode = new Set<number>();
   for (const { type, map } of md.parse(markdown, env)) {
-    if ((type !== "fence" && type !== "code_block") || !map) continue;
-    for (let line = map[0]; line < map[1]; line++) isCode.add(line);
+    if (!map) continue;
+    const isBlockOfCode = type === "fence" || type === "code_block";
+    if (!isBlockOfCode && type !== "inline") continue;
+    for (let line = map[0]; line < map[1]; line++) {
+      blockOf[line] = map[0];
+      if (isBlockOfCode) isCode.add(line);
+    }
   }
   const isImage = (label: string) =>
     Object.hasOwn(env.references ?? {}, md.utils.normalizeReference(label));
 
-  const parts: string[] = [];
-  let text: string[] = [];
-  const endText = () => {
-    if (text.length > 0) parts.push(textForEmail(text.join("\n"), isImage));
-    text = [];
-  };
-  markdown.split("\n").forEach((line, index) => {
-    if (!isCode.has(index)) {
-      text.push(line);
-      return;
-    }
-    endText();
-    parts.push(line);
+  const blocks: { text: string; from: number; code: boolean }[] = [];
+  markdown.split("\n").forEach((text, line) => {
+    const from = blockOf[line] ?? line;
+    const last = blocks.at(-1);
+    if (last?.from === from) last.text += `\n${text}`;
+    else blocks.push({ text, from, code: isCode.has(line) });
   });
-  endText();
-  return parts.join("\n").replace(PLACEHOLDER, (open) => TEMPLATE_TAGS[open]);
+  const written = blocks
+    .map(({ text, code }) => (code ? text : textForEmail(text, isImage)))
+    .join("\n");
+  // Such as code across the cells of a table. Rather a backslash too many than
+  // a picture that nobody approved.
+  const safe = hasLeftOver(written) ? escapeAll(written) : written;
+  return safe.replace(PLACEHOLDER, (open) => TEMPLATE_TAGS[open]);
 }
 
 /** An image in Markdown. */

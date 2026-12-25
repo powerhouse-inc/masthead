@@ -31,6 +31,8 @@ interface Email {
   status?: string;
   absolute_url?: unknown;
   metadata?: Record<string, unknown>;
+  /** Which subscribers get it. */
+  filters?: { filters?: unknown[]; groups?: unknown[] };
 }
 
 /** https://docs.buttondown.com/api-emails-introduction, "Statuses" */
@@ -52,12 +54,24 @@ function published(
 ): Published {
   if (!GOES_OUT.includes(String(status))) {
     throw new Unclear(
-      "Buttondown has this email, but it isn't clear whether readers got it. Look in Buttondown under Emails.",
+      `Buttondown has this email, but it isn't clear what became of it. ${LOOK}`,
     );
   }
   const { archive_visibility: archive = "enabled" } = newsletter ?? {};
   const isPublic = newsletter !== undefined && archive === "enabled";
   return { id: String(id), url: isPublic ? httpsUrl(absolute_url) : null };
+}
+
+const LOOK = "Look in Buttondown under Emails whether readers got it.";
+
+/** Refuses an email that doesn't go to all subscribers. */
+function checkFilters({ filters }: Email, isNew: boolean): void {
+  // Nobody can have changed a new one.
+  if (!filters && isNew) return;
+  if (filters && !filters.filters?.length && !filters.groups?.length) return;
+  throw new Unclear(
+    `The draft of this email would not go to all subscribers: somebody changed it since it was made. This try sent nothing. ${LOOK} If they didn't, delete the draft there and try again.`,
+  );
 }
 
 /** The subject, or a refusal if it can't be sent as it is. */
@@ -134,14 +148,19 @@ async function emailsFor(
 
 export const buttondownPublishAction = publishAction({
   auth: buttondownAuth,
-  // Looking up 95, the cover 60, the draft 20, sending 60.
-  timeoutSeconds: 280,
+  // Looking up 95, the cover 60, the newsletter 20, the draft 20, sending 60,
+  // looking again 15.
+  timeoutSeconds: 300,
   async lookUp({ auth, input }): Promise<Found<Email>> {
     const emails = await emailsFor(auth.props, input.deliveryId);
     const started = emails.find(({ status }) => status !== "draft");
     if (!started) {
-      const draft = emails.at(-1);
-      return draft && { unfinished: draft };
+      if (emails.length > 1) {
+        throw new Unclear(
+          `Buttondown has more than one draft of this email. This try sent nothing. ${LOOK} If they didn't, delete these drafts there and try again.`,
+        );
+      }
+      return emails[0] && { unfinished: emails[0] };
     }
     // Only for the address, which it can do without.
     const newsletter = await newsletterOf(auth.props).catch(() => undefined);
@@ -153,6 +172,8 @@ export const buttondownPublishAction = publishAction({
     const cover = await coverForEmail(input.media, IMAGE);
     const newsletter = await newsletterOf(signIn);
     checkTestMode(newsletter);
+
+    if (unfinished) checkFilters(unfinished, false);
 
     // A draft reaches nobody, and whatever is wrong with the email shows here.
     const saved = await call(signIn, {
@@ -172,6 +193,7 @@ export const buttondownPublishAction = publishAction({
     }
     // Another run was faster.
     if (draft.status !== "draft") return published(draft, newsletter);
+    checkFilters(draft, !unfinished);
 
     // The one request that sends the email.
     const answer = await call(signIn, {
@@ -191,12 +213,30 @@ export const buttondownPublishAction = publishAction({
       timeoutMs: 60_000,
     });
 
-    return afterPosting(() =>
-      // Without a status of its own the answer says nothing.
-      published(
-        { ...draft, status: undefined, ...((answer.json ?? {}) as Email) },
+    return afterPosting(async () => {
+      const said = (answer.json ?? {}) as Email;
+      const id = typeof said.id === "string" ? said.id : draft.id;
+      // For a key it knows, Buttondown repeats its old answer, whatever has
+      // become of the email since. So only a look tells, except for an email
+      // that was made just now.
+      const isFirst = !unfinished && id === draft.id;
+      const now = await call(signIn, {
+        method: "GET",
+        path: `/emails/${encodeURIComponent(id as string)}`,
+        timeoutMs: 15_000,
+      }).catch((error: unknown) => {
+        if (isFirst) return undefined;
+        throw error;
+      });
+      return published(
+        {
+          ...draft,
+          status: undefined,
+          ...(isFirst ? said : { id }),
+          ...(now?.json as Email | null | undefined),
+        },
         newsletter,
-      ),
-    );
+      );
+    });
   },
 });

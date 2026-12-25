@@ -45,11 +45,11 @@ export const buttondownAuth = PieceAuth.CustomAuth({
     },
     unknown: READERS_UNKNOWN,
     account: async (signIn) => {
-      const [{ name }, count] = await Promise.all([
+      const [{ name, username }, count] = await Promise.all([
         newsletterOf(signIn, TIMEOUT),
         readersOf(signIn, TIMEOUT),
       ]);
-      return withReaders(name, count);
+      return withReaders(`${name} (${username})`, count);
     },
   }),
 });

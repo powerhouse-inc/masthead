@@ -82,6 +82,8 @@ export function resultsOf<T>({ json }: Answer): T[] {
 
 export interface Newsletter {
   name: string;
+  /** Only one newsletter has it. It is part of the archive's address. */
+  username?: string;
   test_mode?: boolean;
   archive_visibility?: string;
   /** Only for the key that is this newsletter's primary one. */
