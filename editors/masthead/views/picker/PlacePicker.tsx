@@ -97,13 +97,14 @@ export function PlacePicker({ places, onChange }: PlacePickerProps) {
     />
   );
   const chips = (some: typeof offered) =>
-    some.map(({ channelId }) => (
+    some.map(({ channelId, role }) => (
       <span key={channelId} data-focus={`add ${channelId}`}>
         <Chip
           moduleId={room.channel(channelId)?.moduleId}
           onClick={() => add(channelId)}
         >
           <span className="sr-only">Add </span>
+          {role === "COPY" && "Copy on "}
           {name(channelId)}
         </Chip>
       </span>

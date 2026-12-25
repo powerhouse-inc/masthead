@@ -44,20 +44,20 @@
     min-width: 0;
 
     & i {
-      flex: 0 1 16px;
+      width: 16px;
       min-width: 3px;
       height: 2px;
       background: var(--mh-ink);
     }
     & i[data-wide] {
-      flex-basis: 26px;
+      width: 26px;
     }
     & i[data-gap] {
-      flex-basis: 5px;
+      width: 5px;
       background: none;
     }
     & i[data-gap="wide"] {
-      flex-basis: 12px;
+      width: 12px;
     }
   }
 
@@ -91,6 +91,11 @@
     align-items: center;
     gap: 8px;
     width: min(100%, 520px);
+
+    & .mh-field,
+    & .mh-btn {
+      min-height: 2.5rem;
+    }
   }
 
   @container mh (width <= 1280px) {

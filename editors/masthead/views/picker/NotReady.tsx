@@ -25,7 +25,7 @@ export function NotReady({ places }: { places: readonly PlaceChoice[] }) {
       </h2>
       {stuck.length > 0 && (
         <ul className="mb-3">
-          {stuck.map(({ channelId, moduleId, name, why }) => (
+          {stuck.map(({ channelId, moduleId, name, why, toDo }) => (
             <li
               key={channelId}
               className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5"
@@ -35,13 +35,17 @@ export function NotReady({ places }: { places: readonly PlaceChoice[] }) {
               <span className="text-mh-sm font-semibold text-mh-red">
                 {why}
               </span>
-              {mayConnect ? (
+              {mayConnect && toDo !== null && (
                 <span className="ml-auto">
-                  <LinkButton href={hrefOf("integrations", channelId)}>
-                    Open {name}
+                  <LinkButton
+                    href={hrefOf("integrations", channelId)}
+                    aria-label={`${toDo}: ${name}`}
+                  >
+                    {toDo}
                   </LinkButton>
                 </span>
-              ) : (
+              )}
+              {!mayConnect && (
                 <span className="ml-auto text-mh-sm text-mh-ink-soft">
                   Ask {adminsOf(room)}
                 </span>

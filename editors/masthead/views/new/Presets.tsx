@@ -73,7 +73,7 @@ export function Presets({
                 <b className="font-semibold wrap-anywhere">{card.name}</b>
                 {card.why !== null && (
                   <span className="block text-mh-sm font-semibold text-mh-red">
-                    {card.why} first
+                    {card.why}
                   </span>
                 )}
               </span>

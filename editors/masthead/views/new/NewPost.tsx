@@ -7,6 +7,7 @@ import { useLetters } from "../../lib/use-letters.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useKeys } from "../../lib/use-shortcuts.js";
 import { Button, EmptyState, LinkButton } from "../../ui/index.js";
+import { useIsPhone } from "../../lib/use-width.js";
 import { NotReady } from "../picker/NotReady.js";
 import { PlacePicker } from "../picker/PlacePicker.js";
 import { IdeaLine } from "./IdeaLine.js";
@@ -26,6 +27,7 @@ function Sheet({ place }: { place: Place }) {
   const room = useRoom();
   const now = useMinute();
   const hasKeys = useLetters();
+  const isPhone = useIsPhone();
   const form = useId();
   const part = useRef<HTMLDivElement>(null);
   const idea = useRef<HTMLFormElement>(null);
@@ -69,6 +71,25 @@ function Sheet({ place }: { place: Place }) {
       : trouble?.stops
         ? trouble.text
         : null;
+  const start = (
+    <div className="mh-go">
+      <span className="mh-start">
+        <Button
+          look="solid"
+          type="submit"
+          form={form}
+          busy={isBusy}
+          busyLabel="Starting"
+          why={why}
+        >
+          Start writing
+        </Button>
+      </span>
+      <p role="alert" className="font-semibold text-mh-red not-empty:mt-2">
+        {refused}
+      </p>
+    </div>
+  );
   return (
     <div ref={part} className="px-(--mh-gutter) pt-6 pb-10">
       <header className="mb-7 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 mh-phone:mb-6!">
@@ -130,7 +151,7 @@ function Sheet({ place }: { place: Place }) {
         <section className="min-w-0" aria-labelledby={`${form}places`}>
           <h2 id={`${form}places`} className="mh-label">
             {mainIn(places)
-              ? "The full post goes here, the teasers link to it"
+              ? `The full post goes here${places.some(({ role }) => role === "TEASER") ? ", the teasers link to it" : ""}`
               : places.length > 0
                 ? "Each post stands on its own"
                 : "Choose where it goes"}
@@ -163,28 +184,10 @@ function Sheet({ place }: { place: Place }) {
             free={free}
             onChange={(when) => change({ when })}
           />
-          <div className="mh-go">
-            <span className="mh-start">
-              <Button
-                look="solid"
-                type="submit"
-                form={form}
-                busy={isBusy}
-                busyLabel="Starting"
-                why={why}
-              >
-                Start writing
-              </Button>
-            </span>
-            <p
-              role="alert"
-              className="font-semibold text-mh-red not-empty:mt-2"
-            >
-              {refused}
-            </p>
-          </div>
+          {!isPhone && start}
         </div>
       </div>
+      {isPhone && start}
     </div>
   );
 }

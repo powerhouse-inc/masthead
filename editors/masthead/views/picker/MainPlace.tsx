@@ -2,7 +2,8 @@
 import { hrefOf } from "../../lib/place.js";
 import { mainOffers, type PlaceChoice } from "../../lib/picking.js";
 import { aboutMain, awaitsLink } from "../../lib/picking-words.js";
-import { channelTrouble } from "../../lib/places.js";
+import { stateFor } from "../../lib/blank-post.js";
+import { channelTrouble, whyStuck } from "../../lib/places.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { Button, ChannelMark, Icon, Menu } from "../../ui/index.js";
 
@@ -20,7 +21,10 @@ export function MainPlace({
 }) {
   const room = useRoom();
   const offered = mainOffers(places, room);
-  const trouble = main ? channelTrouble(main.channelId, room) : null;
+  const trouble =
+    main &&
+    channelTrouble(main.channelId, room) &&
+    whyStuck(stateFor(places), main.channelId, room);
   const items = [
     ...offered.map(({ channelId, but }) => ({
       key: channelId,
@@ -60,7 +64,7 @@ export function MainPlace({
           {main ? room.channelName(main.channelId) : "No main place"}
         </h3>
         <p className="mh-main-about">
-          {trouble !== null && main && (
+          {trouble && (
             <a
               className="mh-main-trouble underline underline-offset-3"
               href={hrefOf("integrations", main.channelId)}
@@ -68,7 +72,7 @@ export function MainPlace({
               {trouble}
             </a>
           )}
-          {trouble !== null && ". "}
+          {trouble && " "}
           {main
             ? aboutMain(main.channelId, awaitsLink(places, room), room)
             : offered.length > 0

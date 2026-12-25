@@ -32,7 +32,7 @@ export function aboutPlace(
       : []),
     ...(needed.length > 0 ? [`needs ${needed.join(" or ")}`] : []),
     ...(role === "TEASER"
-      ? [links === "clickable" ? "carries the link" : "says “link in bio”"]
+      ? [links === "clickable" ? "with the link" : "says “link in bio”"]
       : []),
     ...(role === "COPY" && canonical
       ? ["names the main one as the original"]

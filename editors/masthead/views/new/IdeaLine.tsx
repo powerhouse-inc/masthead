@@ -1,6 +1,7 @@
 /** For what isn't a post yet: a line, Enter, and the next one. */
 import type { RefObject } from "react";
 import { Button, Field } from "../../ui/index.js";
+import { useIsPhone } from "../../lib/use-width.js";
 import { useIdea } from "./use-idea.js";
 
 export function IdeaLine({
@@ -12,6 +13,7 @@ export function IdeaLine({
   hasKeys: boolean;
 }) {
   const { text, type, save, isBusy, refused } = useIdea();
+  const showsKey = !useIsPhone() && hasKeys;
   return (
     <form
       ref={input}
@@ -27,7 +29,7 @@ export function IdeaLine({
         hideLabel
         autoComplete="off"
         enterKeyHint="done"
-        placeholder={`Just an idea? One line, then Enter${hasKeys ? " (N)" : ""}`}
+        placeholder={`Just an idea? One line, then Enter${showsKey ? " (N)" : ""}`}
         value={text}
         error={refused}
         onChange={(event) => type(event.target.value)}

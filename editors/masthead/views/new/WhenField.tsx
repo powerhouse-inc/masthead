@@ -85,7 +85,10 @@ export function WhenField({
       >
         {next && (
           <option value="next">
-            Next free: {nameOf(next.at, next.slot.label)}
+            {next.slot.presetId === draft.basis && draft.basis !== null
+              ? "Next for this preset"
+              : "Next free"}
+            : {nameOf(next.at, next.slot.label)}
           </option>
         )}
         <option value="later">Later, no slot yet</option>

@@ -7,7 +7,7 @@
  */
 import { waitsForLink } from "../../../lib/deliveries.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
-import type { PlaceChoice, PublicationState } from "./newsroom.js";
+import type { Channel, PlaceChoice, PublicationState } from "./newsroom.js";
 import { channelTrouble } from "./places.js";
 import type { Room } from "./room.js";
 import { joined } from "./time.js";
@@ -342,10 +342,28 @@ export function nameFor(places: Places, room: Room): string {
 // ── what isn't ready ──────────────────────────────────────────────────────
 
 export interface NotReady {
-  /** Channels that get nothing at the moment, and what to do about it. */
-  stuck: { channelId: string; moduleId: string; name: string; why: string }[];
+  /** Channels that get nothing at the moment. */
+  stuck: {
+    channelId: string;
+    moduleId: string;
+    name: string;
+    why: string;
+    /** What somebody who may do it can do, if there is something. */
+    toDo: string | null;
+  }[];
   /** What this publication has no channel for. */
   more: { id: string; name: string }[];
+}
+
+/** Why it gets nothing, beside its name. Only for one that `channelTrouble` has. */
+function stateOf({ id, enabled, connectionState }: Channel, room: Room) {
+  if (!room.moduleOf(id)) {
+    return { why: "Its integration is missing here", toDo: null };
+  }
+  if (!enabled) return { why: "Switched off", toDo: "Switch it on" };
+  return connectionState === "NEEDS_RECONNECT"
+    ? { why: "Needs a new sign-in", toDo: "Sign in" }
+    : { why: "Not connected", toDo: "Connect" };
 }
 
 /** What isn't chosen and can't be, with the reason. */
@@ -356,12 +374,12 @@ export function notReady(
 ): NotReady {
   const { channels } = room.publication;
   return {
-    stuck: channels.flatMap(({ id: channelId, moduleId, name }) => {
-      const why = channelTrouble(channelId, room);
+    stuck: channels.flatMap((channel) => {
+      const { id: channelId, moduleId, name } = channel;
       const isChosen = places.some((one) => one.channelId === channelId);
-      return why === null || isChosen
+      return isChosen || channelTrouble(channelId, room) === null
         ? []
-        : [{ channelId, moduleId, name, why }];
+        : [{ channelId, moduleId, name, ...stateOf(channel, room) }];
     }),
     more: modules
       .filter(({ id }) => channels.every(({ moduleId }) => moduleId !== id))

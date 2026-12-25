@@ -7,7 +7,8 @@ import {
   type PlaceRole,
 } from "../../lib/picking.js";
 import { aboutPlace, delayLabel } from "../../lib/picking-words.js";
-import { channelTrouble } from "../../lib/places.js";
+import { stateFor } from "../../lib/blank-post.js";
+import { channelTrouble, whyStuck } from "../../lib/places.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { ChannelMark, Icon, IconButton, Menu } from "../../ui/index.js";
 
@@ -44,7 +45,9 @@ export function PlaceRow({
   const room = useRoom();
   const { channelId, role, delayMinutes } = place;
   const name = room.channelName(channelId);
-  const trouble = channelTrouble(channelId, room);
+  const trouble =
+    channelTrouble(channelId, room) &&
+    whyStuck(stateFor(places), channelId, room);
   const delays = [...new Set([...DELAYS, delayMinutes])].sort((a, b) => a - b);
   return (
     <li
@@ -58,25 +61,24 @@ export function PlaceRow({
       />
       <div className="min-w-0">
         <h4 className="leading-tight font-semibold wrap-anywhere">{name}</h4>
-        <p className="text-mh-sm text-mh-ink-soft">
+        <div className="text-mh-sm text-mh-ink-soft">
           <RoleMenu
             name={name}
             role={role}
             roles={rolesFor(channelId, places, room)}
             onChoose={onRole}
-          />
-          {". "}
+          />{" "}
           {trouble === null ? (
-            `${aboutPlace(place, room)}.`
+            aboutPlace(place, room)
           ) : (
             <a
               className="font-semibold text-mh-red underline underline-offset-3"
               href={hrefOf("integrations", channelId)}
             >
-              {trouble}, or it gets nothing.
+              {trouble}
             </a>
           )}
-        </p>
+        </div>
       </div>
       <select
         className="mh-pick"

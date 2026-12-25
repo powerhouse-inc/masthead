@@ -276,7 +276,7 @@ describe("a saved combination", () => {
 describe("what it says of a place", () => {
   it("is what one has to know before writing", () => {
     expect(aboutPlace(LINKED[1], room)).toBe(
-      "Up to 280 characters, carries the link",
+      "Up to 280 characters, with the link",
     );
     expect(aboutPlace(to("x", "POST"), room)).toBe("Up to 280 characters");
     expect(aboutPlace(to("ghost", "COPY"), full)).toBe(
@@ -324,9 +324,16 @@ describe("what isn't ready", () => {
         channelId: "linkedin",
         moduleId: "linkedin",
         name: "LinkedIn",
-        why: "Sign in to LinkedIn",
+        why: "Needs a new sign-in",
+        toDo: "Sign in",
       },
     ]);
+    const off = withChannel(room, "x", { enabled: false });
+    expect(notReady([], off, modules).stuck[0]).toMatchObject({
+      why: "Switched off",
+      toDo: "Switch it on",
+    });
+    expect(notReady([to("x", "POST")], off, modules).stuck).toEqual(stuck);
     expect(more.map(({ id }) => id)).toContain("telegram");
     expect(more.map(({ id }) => id)).not.toContain("x");
   });
