@@ -205,11 +205,6 @@ interface IntegrationModule {
   notes: string[]; // cost, limits and requirements, shown before connecting
   setupUrl?: string;
 }
-interface PieceMapping {
-  input(post: PublishInput, settings: Settings): Record<string, unknown>;
-  link(output: unknown): string | undefined;
-  refused(error: string): boolean; // sure that nothing was posted
-}
 ```
 
 **Masthead decides, the engine sends.** Connecting a channel creates two documents in the `masthead-system` drive: a `powerhouse/connection`, and a `powerhouse/workflow` with a manual trigger and one step, the piece's action. Once a post is frozen and its delivery claimed, Masthead starts that workflow in process and reads the link from the run. A test on 6.3.9 showed that this works from a timer with permissions enforced, and that a started step is never repeated after a crash.
@@ -222,7 +217,7 @@ interface PieceMapping {
 - Post content goes into the payload, never into a step's settings, which the engine evaluates.
 - **Every piece is our own**, in this package's `pieces/` **(call)**. An audit of 13 ready-made ones found that 7 can't do what we need: no live link, no canonical address, two steps to send, or, in Slack's case, possibly two posts. Four more lack alt text, an image in the same step, or a refusal one can tell from a network failure. With 12 to write anyway, the rest follow the same pattern: send once, return the live link, carry alt text, name the reason of a refusal, and need no download at run time. Other workflows can use them too.
 
-The description loads in the browser; the mapping never does. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
+The description loads in the browser; the piece never does. Every piece takes the same input and returns the post's id and live address, so adding a platform means one piece and one description. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
 
 | Module         | Connects with               | Notes                                                    |
 | -------------- | --------------------------- | -------------------------------------------------------- |
