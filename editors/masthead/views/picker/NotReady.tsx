@@ -1,5 +1,5 @@
 /** The places that can't be chosen now, why, and how to get them. */
-import { Fragment } from "react";
+import { Fragment, memo } from "react";
 import { can } from "../../../../lib/roles.js";
 import { NOT_YET } from "../../lib/not-yet.js";
 import { hrefOf } from "../../lib/place.js";
@@ -9,7 +9,11 @@ import { joined } from "../../lib/time.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { ChannelMark, LinkButton } from "../../ui/index.js";
 
-export function NotReady({ places }: { places: readonly PlaceChoice[] }) {
+export const NotReady = memo(function NotReady({
+  places,
+}: {
+  places: readonly PlaceChoice[];
+}) {
   const { modules } = useReady();
   const room = useRoom();
   const { stuck, more } = notReady(places, room, modules);
@@ -77,4 +81,4 @@ export function NotReady({ places }: { places: readonly PlaceChoice[] }) {
       </p>
     </section>
   );
-}
+});

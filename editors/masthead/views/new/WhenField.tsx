@@ -1,4 +1,5 @@
 /** The slot: the next free one that suits the post, another one, or none yet. */
+import { memo } from "react";
 import { can } from "../../../../lib/roles.js";
 import {
   nextSlotFor,
@@ -17,13 +18,15 @@ import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 const LISTED = 12;
 const valueOf = (at: number, slotId: string | null) => `${at} ${slotId ?? ""}`;
 
-export function WhenField({
-  draft,
+export const WhenField = memo(function WhenField({
+  when,
+  places,
   posts,
   free,
   onChange,
 }: {
-  draft: NewDraft;
+  when: When;
+  places: NewDraft["places"];
   posts: readonly PostDoc[];
   free: readonly FreeSlot[];
   onChange: (when: When) => void;
@@ -31,7 +34,6 @@ export function WhenField({
   const room = useRoom();
   const now = useMinute();
   const { times } = room;
-  const { when, places } = draft;
   if (!can(room.me.role, "schedule", false)) {
     return (
       <div>
@@ -46,7 +48,7 @@ export function WhenField({
   }
 
   const next = nextSlotFor(places, free, room, now);
-  const slot = slotFor(draft, free, room, now);
+  const slot = slotFor({ when, places }, free, room, now);
   const trouble = slotTrouble(when, posts, room, now);
   const listed = free.slice(0, LISTED);
   const nameOf = (at: number, label?: string | null) =>
@@ -115,4 +117,4 @@ export function WhenField({
       </div>
     </div>
   );
-}
+});

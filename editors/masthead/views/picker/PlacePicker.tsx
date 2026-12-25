@@ -3,7 +3,7 @@
  * what stands on its own beside. It only ever hands out a combination that
  * works, and never keeps one to itself.
  */
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import {
   mainIn,
   offers,
@@ -31,7 +31,10 @@ interface Changed {
   after: readonly PlaceChoice[];
 }
 
-export function PlacePicker({ places, onChange }: PlacePickerProps) {
+export const PlacePicker = memo(function PlacePicker({
+  places,
+  onChange,
+}: PlacePickerProps) {
   const room = useRoom();
   const part = useRef<HTMLDivElement>(null);
   const [changed, setChanged] = useState<Changed | null>(null);
@@ -180,4 +183,4 @@ export function PlacePicker({ places, onChange }: PlacePickerProps) {
       </div>
     </div>
   );
-}
+});

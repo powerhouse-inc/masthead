@@ -1,4 +1,5 @@
 /** Combinations to begin with. Choosing one is one key, and starting the next. */
+import { memo, useMemo } from "react";
 import {
   nameFor,
   presetIn,
@@ -7,6 +8,7 @@ import {
   type PlaceChoice,
   type Preset,
 } from "../../lib/picking.js";
+import type { Room } from "../../lib/room.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { MiniLine } from "./MiniLine.js";
 
@@ -23,6 +25,10 @@ export interface PresetCard {
 /** What there is to choose from, in the order of the keys. */
 export function useCards(own: readonly PlaceChoice[] | null): PresetCard[] {
   const room = useRoom();
+  return useMemo(() => cardsIn(room, own), [room, own]);
+}
+
+function cardsIn(room: Room, own: readonly PlaceChoice[] | null) {
   const cards = room.publication.presets.map((preset): PresetCard => ({
     key: preset.id,
     name: preset.name,
@@ -37,7 +43,7 @@ export function useCards(own: readonly PlaceChoice[] | null): PresetCard[] {
   return cards;
 }
 
-export function Presets({
+export const Presets = memo(function Presets({
   cards,
   places,
   form,
@@ -91,4 +97,4 @@ export function Presets({
       </div>
     </fieldset>
   );
-}
+});

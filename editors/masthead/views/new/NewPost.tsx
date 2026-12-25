@@ -1,8 +1,13 @@
 /** New post: where it goes, how it starts, when it goes out. */
-import { useEffect, useId, useRef } from "react";
-import { slotTrouble, withPlaces, withPreset } from "../../lib/new-draft.js";
+import { useCallback, useEffect, useId, useRef } from "react";
+import {
+  slotTrouble,
+  withPlaces,
+  withPreset,
+  type When,
+} from "../../lib/new-draft.js";
 import { hrefOf, type Place } from "../../lib/place.js";
-import { mainIn } from "../../lib/picking.js";
+import { mainIn, type PlaceChoice } from "../../lib/picking.js";
 import { useLetters } from "../../lib/use-letters.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useKeys } from "../../lib/use-shortcuts.js";
@@ -49,13 +54,21 @@ function Sheet({ place }: { place: Place }) {
     if (refused !== null) end.current?.scrollIntoView({ block: "nearest" });
   }, [refused]);
 
-  function choose({ preset, places: own }: PresetCard) {
-    change((before) =>
-      preset
-        ? withPreset(before, preset, room)
-        : withPlaces(before, [...own], room),
-    );
-  }
+  // The rest of the page stays as it is while somebody types.
+  const choose = useCallback(
+    ({ preset, places: own }: PresetCard) =>
+      change((before) =>
+        preset
+          ? withPreset(before, preset, room)
+          : withPlaces(before, [...own], room),
+      ),
+    [change, room],
+  );
+  const setPlaces = useCallback(
+    (next: PlaceChoice[]) => change((before) => withPlaces(before, next, room)),
+    [change, room],
+  );
+  const setWhen = useCallback((when: When) => change({ when }), [change]);
   useKeys(part, (key) => {
     if (key === "n") {
       idea.current?.querySelector("input")?.focus();
@@ -168,12 +181,7 @@ function Sheet({ place }: { place: Place }) {
                 : "Choose where it goes"}
           </h2>
           {room.publication.channels.length > 0 ? (
-            <PlacePicker
-              places={places}
-              onChange={(next) =>
-                change((before) => withPlaces(before, next, room))
-              }
-            />
+            <PlacePicker places={places} onChange={setPlaces} />
           ) : (
             <EmptyState
               action={
@@ -190,10 +198,11 @@ function Sheet({ place }: { place: Place }) {
         <div className="grid min-w-0 gap-6">
           <Starts draft={draft} form={form} onChange={change} />
           <WhenField
-            draft={draft}
+            when={draft.when}
+            places={places}
             posts={others}
             free={free}
-            onChange={(when) => change({ when })}
+            onChange={setWhen}
           />
           {!isPhone && start}
         </div>
