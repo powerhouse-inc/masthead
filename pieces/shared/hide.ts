@@ -367,13 +367,25 @@ function harmless(said: string, hidden: Hidden): string {
 }
 
 const LONGEST_LABEL = 200;
+/** An id in brackets and a number of readers, which `withReaders` writes. */
+const LABEL_END = /(?: \([^()]{1,80}\))?(?: · [^·]{1,40})?$/;
+
+/** Cut to its length, but never in what stands behind the names. */
+function shortLabel(label: string): string {
+  if (label.length <= LONGEST_LABEL) return label;
+  const [end] = LABEL_END.exec(label.slice(-LONGEST_LABEL)) ?? [""];
+  const room = LONGEST_LABEL - (end ? end.length + 1 : 0);
+  // Half an emoji is no character.
+  const names = label.slice(0, room).replace(/[\ud800-\udbff]$/, "");
+  return end ? `${names.trimEnd()}…${end}` : names;
+}
 
 /**
  * An id or a name on one short line, or an empty text if it has a credential
  * or the post in it.
  */
 export function labelOf(text: string, { secrets, content }: Hidden): string {
-  const label = collapse(text).slice(0, LONGEST_LABEL);
+  const label = shortLabel(collapse(text));
   const isHarmless =
     hideSecrets(label, secrets) === label &&
     !quotesPost(label, content) &&

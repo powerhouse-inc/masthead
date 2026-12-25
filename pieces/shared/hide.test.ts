@@ -368,9 +368,29 @@ describe("labelOf", () => {
     const hidden = { secrets: [TOKEN], content: ["We are sold", "Rain"] };
     expect(labelOf(" post\n\0 4711 ", hidden)).toBe("post 4711");
     expect(labelOf("x".repeat(300), hidden)).toHaveLength(200);
+    expect(labelOf(`${"x".repeat(198)} 👋👋`, hidden)).toBe(
+      `${"x".repeat(198)} `,
+    );
     for (const text of ["", TOKEN, "we-are-sold", "rain"]) {
       expect(labelOf(text, hidden)).toBe("");
     }
+  });
+
+  // The app tells accounts apart by the id, and shows the number.
+  it.each([
+    " (0a1b2c3d4e/4711) · 1,284 readers",
+    " (0a1b2c3d4e) · number of readers unknown",
+    " (782bbtaQ)",
+    " · 1 reader",
+  ])("shortens the names, never what stands behind them: %s", (end) => {
+    const hidden = { secrets: [TOKEN], content: [] };
+    const name = `Tide (north), ${"long ".repeat(60)}name`;
+    const label = labelOf(`${name}${end}`, hidden);
+    expect(label.length).toBeLessThanOrEqual(200);
+    expect(label.startsWith("Tide (north), long long")).toBe(true);
+    expect(label.endsWith(`…${end}`)).toBe(true);
+    // A short one stays as it is.
+    expect(labelOf(`Tide${end}`, hidden)).toBe(`Tide${end}`);
   });
 });
 
