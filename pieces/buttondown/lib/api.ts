@@ -80,7 +80,7 @@ export function resultsOf<T>({ json }: Answer): T[] {
   return results as T[];
 }
 
-interface Newsletter {
+export interface Newsletter {
   name: string;
   test_mode?: boolean;
   archive_visibility?: string;
@@ -111,12 +111,15 @@ export async function newsletterOf(
       "This API key reaches more than one newsletter. Use the primary key of the one that Masthead should write to.",
     );
   }
-  if (newsletter.test_mode) {
-    throw new PostRefused(
-      "Buttondown's test mode is on, so subscribers wouldn't get the email. Nothing was sent. Switch it off in Buttondown under Settings, Danger Zone.",
-    );
-  }
   return newsletter;
+}
+
+/** https://docs.buttondown.com/test-mode */
+export function checkTestMode({ test_mode }: Newsletter): void {
+  if (!test_mode) return;
+  throw new PostRefused(
+    "Buttondown's test mode is on, so subscribers wouldn't get the email. Nothing was sent. Switch it off in Buttondown under Settings, Danger Zone.",
+  );
 }
 
 /** Those whom Buttondown sends nothing. */

@@ -4,6 +4,7 @@ import { READERS_UNKNOWN, withReaders } from "../../shared/readers.js";
 import {
   type ButtondownSignIn,
   call,
+  checkTestMode,
   newsletterOf,
   readersOf,
   resultsOf,
@@ -29,7 +30,7 @@ export const buttondownAuth = PieceAuth.CustomAuth({
   ...connectionChecks<ButtondownSignIn>({
     props,
     check: async (signIn) => {
-      const [emails] = await Promise.all([
+      const [emails, newsletter] = await Promise.all([
         // Before it sends, the piece looks for an email it sent already.
         call(signIn, {
           method: "GET",
@@ -40,6 +41,7 @@ export const buttondownAuth = PieceAuth.CustomAuth({
         readersOf(signIn, TIMEOUT),
       ]);
       resultsOf(emails);
+      checkTestMode(newsletter);
     },
     unknown: READERS_UNKNOWN,
     account: async (signIn) => {

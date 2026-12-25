@@ -119,6 +119,7 @@ describe("the Buttondown piece", () => {
     secrets: [KEY],
     loadsMedia: true,
     mediaAddress: COVER,
+    lookUps: 1,
     sendsAlt: true,
     sendsCanonical: true,
   });
@@ -126,8 +127,8 @@ describe("the Buttondown piece", () => {
   it("makes a draft, which reaches nobody, and sends as the last step", async () => {
     const { requests, done } = await send(undefined, { media: [cover] });
     expect(done).toEqual([
-      "GET /v1/newsletters",
       "GET /v1/emails",
+      "GET /v1/newsletters",
       "POST /v1/emails",
       "PATCH /v1/emails/em_1",
     ]);
@@ -136,7 +137,19 @@ describe("the Buttondown piece", () => {
       expect(headers.authorization).toBe(`Token ${KEY}`);
       expect(headers["x-api-version"]).toBe("2026-11-10");
     }
-    const [, , draft, last] = requests;
+    const [look, , draft, last] = requests;
+    const { searchParams } = new URL(look.path, "https://x");
+    const since = searchParams.get("creation_date__start") ?? "";
+    expect(Object.fromEntries(searchParams)).toEqual({
+      source: "api",
+      creation_date__start: since,
+      ordering: "-creation_date",
+      excluded_fields: "body",
+      page: "1",
+    });
+    expect(since).toMatch(/^\d{4}-\d\d-\d\d$/);
+    const days = (Date.now() - Date.parse(since)) / (24 * 60 * 60_000);
+    expect(Math.floor(days)).toBe(60);
     expect(sentJson(draft)).toEqual({
       status: "draft",
       subject: WHOLE_INPUT.title,
@@ -175,7 +188,153 @@ describe("the Buttondown piece", () => {
     async (status) => {
       const { result, done } = await send(earlier(status));
       expect(result).toEqual({ id: "em_1", url: LIVE });
-      expect(done).toEqual(["GET /v1/newsletters", "GET /v1/emails"]);
+      expect(done).toEqual(["GET /v1/emails", "GET /v1/newsletters"]);
+    },
+  );
+
+  const newsletter = (more: object) =>
+    at("GET /v1/newsletters", {
+      json: { results: [{ ...NEWSLETTER, ...more }] },
+    });
+
+  // Each of these would refuse a new email. This one is with its readers.
+  it.each<
+    [string, Partial<PublishInput>, ReturnType<typeof at>, string | null]
+  >([
+    ["test mode is on", {}, newsletter({ test_mode: true }), LIVE],
+    [
+      "the newsletter can't be read",
+      {},
+      at("GET /v1/newsletters", { status: 403 }),
+      null,
+    ],
+    ["the archive is off", {}, newsletter({ archive_visibility: "x" }), null],
+    [
+      "the title is too long now",
+      { title: "x".repeat(2001) },
+      newsletter({}),
+      LIVE,
+    ],
+    [
+      "the cover no longer loads",
+      { media: [{ ...cover, url: "http://127.0.0.1:1/m/1" }] },
+      newsletter({}),
+      LIVE,
+    ],
+  ])("still says that it was sent when %s", async (_, input, answers, url) => {
+    const { result } = await send(
+      (request) => earlier("sent")(request) ?? answers(request),
+      input,
+    );
+    expect(result).toEqual({ id: "em_1", url });
+  });
+
+  it("looks through several pages, and goes nowhere else for them", async () => {
+    const pages: Record<string, unknown[]> = {
+      1: [{ id: "em_9", metadata: {} }],
+      2: [{ ...EMAIL, id: "em_8" }],
+      3: [{ ...EMAIL, status: "sent" }],
+    };
+    const { result, requests } = await send(({ method, path }) => {
+      const { pathname, searchParams } = new URL(path, "https://x");
+      if (`${method} ${pathname}` !== "GET /v1/emails") return undefined;
+      const page = searchParams.get("page") ?? "";
+      const next = page === "3" ? null : "https://elsewhere.example/steal";
+      return { json: { results: pages[page], next } };
+    });
+    // A sent one counts for more than a newer draft.
+    expect(result?.id).toBe("em_1");
+    expect(requests.every(isPost)).toBe(false);
+    expect(
+      new Set(requests.map(({ headers }) => headers["x-original-host"])),
+    ).toEqual(new Set(["api.buttondown.com"]));
+  });
+
+  it("stops looking after some pages", async () => {
+    const { posts, done } = await send(
+      at("GET /v1/emails", { json: { results: [], next: "https://x" } }),
+    );
+    expect(done.filter((step) => step === "GET /v1/emails")).toHaveLength(5);
+    expect(posts).toBe(1);
+  });
+
+  it("doesn't say refused when a repeat can't look", async () => {
+    for (const status of [401, 429]) {
+      const cant = at("GET /v1/emails", { status, json: refusal("No") });
+      const first = await send(cant);
+      expect(first.error?.name).toMatch(/SignInExpired|RateLimited/);
+      const { error, posts } = await send(cant, { repeat: true });
+      expect(error?.name).toBe("Unclear");
+      expect(posts).toBe(0);
+    }
+  });
+
+  it.each([
+    ["about_to_send", { id: "em_1", url: LIVE }],
+    ["sent", { id: "em_1", url: LIVE }],
+    ["paused", undefined],
+  ])(
+    "sends nothing more if the draft has become %s meanwhile",
+    async (status, expected) => {
+      const { result, error, posts } = await send((request) =>
+        request.method === "PATCH"
+          ? { json: { ...EMAIL, status } }
+          : earlier("draft")(request),
+      );
+      expect(result).toEqual(expected);
+      expect(error?.name).toBe(expected ? undefined : "Unclear");
+      expect(posts).toBe(0);
+    },
+  );
+
+  /** A Buttondown that remembers, and runs each key once, as it promises. */
+  function remembering() {
+    const kept: Record<string, unknown>[] = [];
+    const answered = new Map<string, unknown>();
+    let sent = 0;
+    const answers = (request: Received): Reply | undefined => {
+      const { method, path, headers } = request;
+      const [where] = path.split("?");
+      if (`${method} ${where}` === "GET /v1/emails") {
+        return { json: { results: kept } };
+      }
+      if (method === "POST") {
+        const id = `em_${kept.length + 1}`;
+        kept.push({ ...EMAIL, ...sentJson(request), id });
+        return { status: 201, json: kept.at(-1) };
+      }
+      if (method !== "PATCH") return undefined;
+      const key = String(headers["x-idempotency-key"]);
+      if (answered.has(key)) return { json: answered.get(key) };
+      const email = kept.find(({ id }) => where.endsWith(`/${String(id)}`));
+      Object.assign(email ?? {}, sentJson(request));
+      if (isPost(request)) {
+        sent++;
+        answered.set(key, { ...email });
+      }
+      return { json: { ...email } };
+    };
+    return { answers, sent: () => sent };
+  }
+
+  it.each([0, 1, 2, 3])(
+    "sends one when two runs overlap: %s requests apart",
+    async (after) => {
+      const { answers, sent } = remembering();
+      const input = { ...WHOLE_INPUT, media: [] };
+      let count = 0;
+      let second: Promise<unknown> = Promise.resolve();
+      await using server = await startPlatform((request) => {
+        if (count++ === after) {
+          const fields = { apiKey: KEY };
+          second = runPublish(buttondownPublishAction, fields, input);
+          second.catch(() => {});
+        }
+        return answers(request) ?? reply(request);
+      });
+      const first = await publish(server.address, input);
+      await expect(second).resolves.toEqual(first);
+      expect(sent()).toBe(1);
     },
   );
 
@@ -213,9 +372,7 @@ describe("the Buttondown piece", () => {
           : earlier("draft")(request);
       });
       expect(error?.name).toBe("Unclear");
-      expect(error?.message).toMatch(
-        /earlier try.*Look in Buttondown.*Bad state/,
-      );
+      expect(error?.message).toMatch(/earlier try.*Look at.*Bad state/);
     },
   );
 
@@ -256,7 +413,7 @@ describe("the Buttondown piece", () => {
     );
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/test mode.*Danger Zone/i);
-    expect(done).toEqual(["GET /v1/newsletters"]);
+    expect(done).toEqual(["GET /v1/emails", "GET /v1/newsletters"]);
   });
 
   it("gives no address while the archive isn't public", async () => {
@@ -294,17 +451,17 @@ describe("the Buttondown piece", () => {
     ["100 {% off %}", /placeholder/],
     ["x".repeat(2001), /2001 characters/],
   ])("refuses a title it can't send as it is: %s", async (title, message) => {
-    const { error, requests } = await send(undefined, { title });
+    const { error, done } = await send(undefined, { title });
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(message);
-    expect(requests).toEqual([]);
+    expect(done).toEqual(["GET /v1/emails"]);
   });
 
   it("refuses a cover that readers couldn't load", async () => {
     const media = [{ ...cover, url: "http://127.0.0.1:1/m/1" }];
-    const { error, requests } = await send(undefined, { media });
+    const { error, done } = await send(undefined, { media });
     expect(error?.name).toBe("PostRefused");
-    expect(requests).toEqual([]);
+    expect(done).toEqual(["GET /v1/emails"]);
   });
 });
 
@@ -317,6 +474,29 @@ describe("the Markdown of an email", () => {
     ["`List<String>` ``a ` <b>``", undefined],
     ["```\nif (a < b) {}\n```\na < b", "```\nif (a < b) {}\n```\na &lt; b"],
     ["- x\n\n      <i>\n\n<i>", "- x\n\n      <i>\n\n&lt;i>"],
+    // Pictures from elsewhere become their description.
+    ["![A boat](https://e.example/x.png)", "*A boat*"],
+    ['![A boat](<https://e.example/x y.png> "Title")!', "*A boat*!"],
+    ["![A [red]\nboat](https://e.example/x_(1).png 'T')", "*A [red] boat*"],
+    ["![](https://e.example/x.png)Text", "Text"],
+    ["\\\\![A boat](https://e.example/x.png)", "\\\\*A boat*"],
+    [
+      "[![A <b> boat](https://e.example/x.png)](https://example.com)",
+      "[*A &lt;b> boat*](https://example.com)",
+    ],
+    [
+      "![A boat][Pic] ![pic][] ![pic]\n\n[pic]: https://e.example/x.png",
+      "*A boat* *pic* *pic*\n\n[pic]: https://e.example/x.png",
+    ],
+    // No pictures in Masthead either.
+    ["![A boat][none] and ![<b>]", "!\\[A boat][none] and !\\[&lt;b>]"],
+    ["\\![a link](https://example.com)", undefined],
+    ["`![a](https://e.example/x.png)`", undefined],
+    // Alone on a line, Buttondown would show what is behind the address.
+    [
+      "See:\nhttps://youtu.be/abc\n\nhttps://example.com and",
+      "See:\n<https://youtu.be/abc>\n\nhttps://example.com and",
+    ],
     // Buttondown fills in what stands in such brackets, in code as well.
     [
       "Hi {{ name }} `{% if %}` {# no #}",
