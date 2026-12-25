@@ -4,7 +4,8 @@
  * Read on 2026-12-25:
  * - https://docs.x.com/fundamentals/counting-characters: 280 characters, by X's
  *   own count
- * - https://help.x.com/en/using-x/x-premium: 25,000 with X Premium
+ * - https://help.x.com/en/using-x/x-premium: 25,000 with X Premium. Known only
+ *   from a search result, as the page itself couldn't be opened
  * - https://docs.x.com/x-api/media/introduction: up to 20 images, or one GIF, or
  *   one video. 5 MB for an image. A video has 0.5 seconds to 20 minutes and up
  *   to 512 MB
