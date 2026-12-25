@@ -30,7 +30,7 @@ const POST = {
 
 const LOOK = `/ghost/api/admin/posts/?filter=codeinjection_head%3A~%27${encodeURIComponent(
   markOf("delivery-1").slice(5, -4),
-)}%27&limit=1&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head`;
+)}%27&limit=1&order=created_at%20asc&fields=id,status,visibility,url,codeinjection_head`;
 
 const publish = (address: string, input: PublishInput) =>
   // As people paste them.
@@ -79,6 +79,7 @@ async function send(
   const requests = server.requests.filter(({ path }) => path !== "/m/1");
   const post = requests.find(isPost);
   return {
+    result: result.status === "fulfilled" ? result.value : undefined,
     error: result.status === "rejected" ? (result.reason as Error) : undefined,
     requests,
     post:
@@ -302,6 +303,15 @@ describe("the Ghost piece", () => {
     const { error, requests } = await send({ repeat: true }, site);
     expect(error).toBeUndefined();
     expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["a draft", { status: "draft" }],
+    ["another article", { url: `${LIVE}another/` }],
+  ])("takes the first post when somebody made %s from it", async (_, more) => {
+    const copy = { ...MINE, id: "12", ...more };
+    const { result } = await send({ repeat: true }, siteWith(MINE, copy));
+    expect(result).toEqual({ id: "11", url: LIVE });
   });
 
   it("posts when no post has the mark", async () => {

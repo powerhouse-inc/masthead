@@ -53,11 +53,14 @@ async function upload(api: ReturnType<typeof connect>, file: File) {
   return url;
 }
 
-/** Asks for a post with this mark, however many there are. */
+/**
+ * Asks for the first post with this mark. Ghost's own "Duplicate" copies the
+ * mark along.
+ */
 function lookFor(mark: string) {
   const words = mark.slice("<!-- ".length, -" -->".length);
   const filter = encodeURIComponent(`codeinjection_head:~'${words}'`);
-  return `posts/?filter=${filter}&limit=1&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head`;
+  return `posts/?filter=${filter}&limit=1&order=created_at%20asc&fields=id,status,visibility,url,codeinjection_head`;
 }
 
 interface Post {

@@ -20,7 +20,7 @@ const LIVE = "https://blog.example.com/a-title/";
 
 const STATES = "status=publish%2Cfuture%2Cdraft%2Cpending%2Cprivate";
 const LOOKS = [
-  `GET /wp-json/wp/v2/posts?${STATES}&context=edit&search=${encodeURIComponent(
+  `GET /wp-json/wp/v2/posts?${STATES}&context=edit&orderby=id&order=asc&search=${encodeURIComponent(
     markOf("delivery-1").slice(5, -4),
   )}`,
   `GET /wp-json/wp/v2/posts?${STATES}&context=edit&orderby=id&per_page=50&_fields=id%2Cstatus%2Clink%2Ccontent.raw`,
@@ -471,6 +471,24 @@ describe("the WordPress piece", () => {
       const { result, paths } = await send({ input: { repeat }, answer });
       expect(result).toEqual({ id: "11", url: LIVE });
       expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+    },
+  );
+
+  it.each([
+    ["a draft", { status: "draft" }, true],
+    ["another article", { link: `${LIVE}another/` }, true],
+    ["another article", { link: `${LIVE}another/` }, false],
+  ])(
+    "takes the first post when somebody made %s from it: %o, search in texts %s",
+    async (_, more, searchesText) => {
+      const copies = Array.from({ length: 12 }, (_, at) => ({
+        ...MINE,
+        ...more,
+        id: 30 + at,
+      }));
+      const answer = siteWith([...copies, MINE], { searchesText });
+      const { result } = await send({ input: { repeat: true }, answer });
+      expect(result).toEqual({ id: "11", url: LIVE });
     },
   );
 

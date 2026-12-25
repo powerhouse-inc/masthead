@@ -112,8 +112,15 @@ async function postedAlready(
   const mark = markOf(deliveryId);
   const isMine = ({ content }: Post) =>
     typeof content?.raw === "string" && content.raw.includes(mark);
+  // Somebody may have copied the article, with its mark.
+  const oldestOf = (posts: Post[]) =>
+    posts
+      .filter(isMine)
+      .sort((a, b) => Number(a.id) - Number(b.id))
+      .at(0);
   const search = mark.slice("<!-- ".length, -" -->".length);
-  let post = (await postsOf(api, { search })).find(isMine);
+  const found = await postsOf(api, { orderby: "id", order: "asc", search });
+  let post = oldestOf(found);
   if (!post) {
     // Some sites search titles only, so the newest posts are read as well. A
     // first try can go without them: it has no earlier one to find.
@@ -125,7 +132,7 @@ async function postedAlready(
       if (repeat) throw error;
       return [];
     });
-    post = newest.find(isMine);
+    post = oldestOf(newest);
   }
   if (!post) return undefined;
   if (post.status !== "publish") {
