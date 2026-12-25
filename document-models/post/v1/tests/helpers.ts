@@ -87,3 +87,23 @@ export const photo = {
   aiGenerated: true,
 } as const;
 export const addPhoto = actions.addMedia({ ...photo, by: ada, at: AT });
+
+type DestinationInput = Parameters<
+  typeof actions.setDestinations
+>[0]["destinations"][number];
+
+export const blog = {
+  channelId: "blog",
+  role: "MAIN",
+  delayMinutes: 0,
+} as const;
+export const teaser = {
+  channelId: "x",
+  role: "TEASER",
+  text: "Read this: {link}",
+  delayMinutes: 30,
+} as const;
+
+/** Sets where the post goes, by Ada. */
+export const goTo = (...destinations: DestinationInput[]) =>
+  actions.setDestinations({ destinations, by: ada, at: AT });
