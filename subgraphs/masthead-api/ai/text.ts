@@ -8,6 +8,7 @@ import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
+import { newLinks } from "./links.js";
 import { badInput, tooLong } from "./problems.js";
 
 export { teasers } from "./teasers.js";
@@ -71,6 +72,8 @@ export interface Draft extends PostText {
   tags: string[];
   /** What the draft leaves open, such as `number of visitors`. */
   gaps: string[];
+  /** Addresses in it that the brief doesn't have, for a person to check. */
+  newLinks: string[];
 }
 
 export async function draft(
@@ -101,6 +104,7 @@ export async function draft(
     excerpt,
     tags: cleanTags(tags),
     gaps: gapsIn(title, text, excerpt),
+    newLinks: newLinks([title, text, excerpt], [input.brief]),
   };
 }
 
@@ -108,6 +112,11 @@ export interface Rewritten {
   /** Takes the place of the selection, or of the text if there is none. */
   text: string;
   gaps: string[];
+  /**
+   * Addresses that neither the text nor the instruction has, and links that
+   * lead elsewhere than before, for a person to check.
+   */
+  newLinks: string[];
 }
 
 export async function rewrite(
@@ -143,7 +152,11 @@ export async function rewrite(
   const around = selection ?? "";
   const before = around.slice(0, around.length - around.trimStart().length);
   const after = around.slice(around.trimEnd().length);
-  return { text: `${before}${text}${after}`, gaps: gapsIn(text) };
+  return {
+    text: `${before}${text}${after}`,
+    gaps: gapsIn(text),
+    newLinks: newLinks([text], [input.text, instruction]),
+  };
 }
 
 export interface Remark {

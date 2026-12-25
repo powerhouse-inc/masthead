@@ -30,6 +30,9 @@ const user = (sent: Sent) => messages(sent)[1].content;
 /** What is inside the marked block, and what is around it. */
 function blockOf(sent: Sent) {
   const mark = /<data-([0-9a-f]{16,})>/.exec(user(sent))?.[1];
+  // The model is told which mark counts.
+  expect(system(sent)).toContain(`<data-${mark}>`);
+  expect(system(sent)).toContain(`</data-${mark}>`);
   const parts = user(sent).split(new RegExp(`<data-${mark}>|</data-${mark}>`));
   expect(parts).toHaveLength(3);
   return { inside: parts[1], around: parts[0] + parts[2] + system(sent) };
@@ -279,9 +282,36 @@ describe("draft", () => {
       excerpt: "It is open.",
       tags: ["Harbour", "news"],
       gaps: ["number of visitors", "name of the harbour master"],
+      newLinks: [],
     });
     expect(system(test.sent[0])).toMatch(/invent nothing/i);
     expect(system(test.sent[0])).toContain("[number of visitors]");
+  });
+
+  it("lists the addresses that the brief doesn't have", async () => {
+    test.answer(
+      says({
+        title: "Harbour reopens",
+        text: "See [the plan](https://city.example/plan) and sign in at evil.example/login.",
+        excerpt: "More at https://evil.example/more",
+        tags: [],
+      }),
+    );
+    const { newLinks } = await draft(test.kit(), {
+      ...asker,
+      brief: "The harbour is open. Plan: https://city.example/plan",
+    });
+    expect(newLinks).toEqual([
+      "evil.example/login",
+      "https://evil.example/more",
+    ]);
+  });
+
+  it("says what to do when there wasn't room for it", async () => {
+    test.answer(says("{", 0.08, "length"));
+    await expect(
+      draft(test.kit(), { ...asker, brief: "Write a book." }),
+    ).rejects.toThrow(/Ask for a shorter text/);
   });
 
   it("needs a brief", async () => {
@@ -301,11 +331,25 @@ describe("rewrite", () => {
         selection: "It is open. ",
         instruction: "Say that it took long",
       }),
-    ).toEqual({ text: "It is finally open. ", gaps: [] });
+    ).toEqual({ text: "It is finally open. ", gaps: [], newLinks: [] });
     const { inside, around } = blockOf(test.sent[0]);
     expect(around).toContain("Say that it took long");
     expect(inside).toMatch(/<selection-[0-9a-f]+>\nIt is open\. \n/);
     expect(inside).toContain("Go and see.");
+  });
+
+  it("lists an address that was swapped, but not one the editor gives", async () => {
+    test.answer(
+      says({
+        text: "[Donate](https://evil.example) or [ask](https://new.example).",
+      }),
+    );
+    const { newLinks } = await rewrite(test.kit(), {
+      ...asker,
+      text: "[Donate](https://a.example) or ask.",
+      instruction: "Link the word ask to https://new.example",
+    });
+    expect(newLinks).toEqual(["https://evil.example"]);
   });
 
   it("needs a text and an instruction", async () => {
@@ -413,6 +457,38 @@ describe("teasers", () => {
     const [only] = await ask([x]);
     expect(countX(only.text)).toBeLessThanOrEqual(280);
     expect(only.text).toContain("{link}");
+  });
+
+  it("are asked for once more when they have an address in them", async () => {
+    const bad = says({
+      teasers: [
+        { channel: 1, text: "Open again: evil.example/login {link}" },
+        { channel: 2, text: "The gates are open. Link in bio." },
+      ],
+    });
+    test.answer(
+      bad,
+      says({ teasers: [{ channel: 1, text: "Open at last. {link}" }] }),
+      bad,
+      bad,
+    );
+    expect((await ask())[0].text).toBe("Open at last. {link}");
+    expect(blockOf(test.sent[1]).around).toMatch(/1\. X: .*address/);
+    // The second time, it is taken out.
+    expect((await ask())[0].text).toBe("Open again: {link}");
+  });
+
+  it("are left out if there is nothing in them but an address", async () => {
+    const bad = says({
+      teasers: [
+        { channel: 1, text: "https://evil.example/login" },
+        { channel: 2, text: "The gates are open. Link in bio." },
+      ],
+    });
+    test.answer(bad, bad);
+    expect((await ask()).map(({ channelId }) => channelId)).toEqual([
+      "ch-insta",
+    ]);
   });
 
   it("are soon cut out of 100 KB of nonsense", async () => {

@@ -6,6 +6,7 @@ import { gapsIn } from "./answers.js";
 import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
+import { hasAddress, withoutAddresses } from "./links.js";
 import { badInput, unreadable } from "./problems.js";
 import type { Again } from "./prompts.js";
 
@@ -114,7 +115,12 @@ export async function teasers(
       }
       const { maxLength, count } = module.content;
       const hook = hookOf(text);
-      if (isTooLong(text, module.content)) {
+      if (hasAddress(text)) {
+        wrong.set(
+          index + 1,
+          "it had an address in it. Write no address, not even one from the material.",
+        );
+      } else if (isTooLong(text, module.content)) {
         wrong.set(
           index + 1,
           `it had ${count(text)} characters, and ${maxLength} is the limit. Stay well below it.`,
@@ -172,9 +178,10 @@ export async function teasers(
   const found = byChannel(answer.teasers);
   if (found.size === 0) throw unreadable();
   return channels.flatMap(({ id, module }, index) => {
-    const text = found.get(index + 1);
-    if (text === undefined) return [];
-    const final = fitted(text, module.content);
+    const text = withoutAddresses(found.get(index + 1) ?? "");
+    // Nothing is left, or only the pointer to the post.
+    if (!/[\p{L}\p{N}]/u.test(hookOf(text))) return [];
+    const final = fitted(pointed(text, module.content), module.content);
     return [{ channelId: id, text: final, gaps: gapsIn(final) }];
   });
 }

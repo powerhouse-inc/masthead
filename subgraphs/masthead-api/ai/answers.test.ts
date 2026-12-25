@@ -67,8 +67,31 @@ describe("gapsIn", () => {
   it("leaves out links, images, footnotes and tasks", () => {
     expect(
       gapsIn(
-        "[a site](https://x.org) ![a cat](cat.png) [^1] [the paper][1] - [ ] do, - [x] done \\[no\\]\n\n[paper]: https://x.org",
+        "[a site](https://x.org) [a page](/about) [b](<https://x.org> 'c') ![a cat](cat.png) [^1] [the paper][1] [paper]\n- [ ] do\n- [x] done\n\n[1]: https://x.org\n[paper]: <https://x.org>\n[^1]: A note",
       ),
     ).toEqual([]);
+  });
+
+  it.each([
+    ["**[name of the mayor]:** We go on.", ["name of the mayor"]],
+    ["It grew by [percentage]: a record.", ["percentage"]],
+    ["[name of the mayor]: we go on.", ["name of the mayor"]],
+    ["On [day][month] it opens.", ["day", "month"]],
+    ["[number of visitors](to be confirmed)", ["number of visitors"]],
+    ["[number](tbc) and [date](note: open)", ["number", "date"]],
+    ["\\[number of visitors\\] came.", ["number of visitors"]],
+    ["[?] people came.", ["?"]],
+    ["![number of visitors] came.", ["number of visitors"]],
+    ["As they say [1].", ["1"]],
+  ])("finds what is open in %s", (text, gaps) => {
+    expect(gapsIn(text)).toEqual(gaps);
+  });
+
+  it("is done with 200 KB of brackets at once", () => {
+    const start = performance.now();
+    for (const piece of ["[", "[a]", "[a](", "[a][", "- [ ] ", "[ ]", "\\[a"]) {
+      gapsIn(piece.repeat(200_000 / piece.length));
+    }
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 });

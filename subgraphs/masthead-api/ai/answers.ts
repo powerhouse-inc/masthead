@@ -108,13 +108,45 @@ export function quoteIn(text: string, quote: string): string | null {
   return text.slice(places[found], places[found + wanted.length - 1] + 1);
 }
 
-/** Text in square brackets that isn't a link, an image, a footnote or a task. */
-const GAP = /(?<![!\]\\])\[(?!\^)([^[\]\n\\]{2,120})\](?![([:])/g;
+/** Square brackets with something in them, whether escaped or not. */
+const BRACKETS = /\\?\[(?!\^)([^[\]\n\\]{1,300})\\?\]/g;
 
-/** What the texts leave open, as in `[number of visitors]`. */
-export function gapsIn(...texts: string[]): string[] {
-  const found = texts.flatMap((text) =>
-    [...text.matchAll(GAP)].map(([, gap]) => gap.trim()),
+/** Of a link: what stands in round brackets after it, up to a title. */
+const ADDRESS_IN =
+  /^\(\s*(?:\{link\}|<?(?:[a-z][a-z0-9+.-]*:[^\s)]|[/#?]|\.{1,2}\/|[^\s()]+\.[\p{L}]{2,}(?:[/?#:][^\s)]*)?[)\s>]))/iu;
+
+/** A line that says where a link with this name leads: `[name]: address` */
+const DEFINITION =
+  /^ {0,3}\[([^\]\n]{1,300})\]:\s*<?(?:[a-z][a-z0-9+.-]*:\S|[/#?]|\.{1,2}\/|[^\s<>]+\.\p{L}{2,}(?=[\s/?#>:]|$))/gimu;
+
+const nameOf = (label: string) => label.trim().toLowerCase();
+
+/** Whether brackets with this at `start` are the box of a task in a list. */
+const isTask = (text: string, start: number, label: string) =>
+  /^[ xX]$/.test(label) &&
+  /\n[ \t]*(?:[-*+]|\d{1,3}[.)])[ \t]+$/.test(
+    // The start of the text is the start of a line, too.
+    (start < 20 ? "\n" : "") + text.slice(Math.max(0, start - 20), start),
   );
+
+/**
+ * What the texts leave open, as in `[number of visitors]`. Brackets that only
+ * look like a link are gaps, too: it is better to list one too many.
+ */
+export function gapsIn(...texts: string[]): string[] {
+  const found = texts.flatMap((text) => {
+    const links = new Set(
+      [...text.matchAll(DEFINITION)].map(([, name]) => nameOf(name)),
+    );
+    return [...text.matchAll(BRACKETS)].flatMap(({ index, 0: all, 1: gap }) => {
+      const after = text.slice(index + all.length, index + all.length + 400);
+      const reference = /^\[([^\]\n]{0,300})\]/.exec(after)?.[1];
+      const isLink =
+        links.has(nameOf(gap)) ||
+        (reference !== undefined && links.has(nameOf(reference))) ||
+        ADDRESS_IN.test(after);
+      return isLink || isTask(text, index, gap) ? [] : [gap.trim()];
+    });
+  });
   return [...new Set(found)].filter((gap) => gap !== "");
 }
