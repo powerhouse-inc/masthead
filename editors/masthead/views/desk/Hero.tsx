@@ -136,6 +136,7 @@ function Next({ item, left }: { item: RunItem; left: number }) {
                   : `Not approved yet. ${standing(post.state, room).text}.`}
             </>
           )}
+          {room.times.isElsewhere(now) && ` Times are in ${room.times.city}.`}
         </p>
         <div className="mt-3.5 flex flex-wrap gap-2">
           <LinkButton look="solid" href={hrefOf("post", post.id)}>

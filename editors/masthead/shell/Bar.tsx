@@ -59,7 +59,7 @@ export function Bar({
   return (
     <div className="mh-bar">
       <a className="mh-name" href={hrefOf("desk")}>
-        {publication.state.name}
+        {publication.state.name ?? "Masthead"}
       </a>
       <nav className="mh-nav" aria-label="Main">
         <PlaceLinks>

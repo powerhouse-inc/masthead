@@ -18,8 +18,8 @@ const MORE = 70;
 
 /** Where the first post may stand, so that the clock has room. */
 function clockWidth(isLong: boolean, isPhone: boolean) {
-  if (isPhone) return isLong ? 138 : 104;
-  return isLong ? 188 : 138;
+  if (isPhone) return isLong ? 160 : 104;
+  return isLong ? 200 : 138;
 }
 
 export function Strip() {

@@ -79,10 +79,15 @@ describe("lengths of time", () => {
   it("counts down in seconds, and shows hours only if there are any", () => {
     expect(countdown(41 * MINUTE + 13_000)).toBe("41:13");
     expect(countdown(6 * 60 * MINUTE + 5 * MINUTE + 9_000)).toBe("6:05:09");
-    expect(countdown(50 * 60 * MINUTE)).toBe("50:00:00");
+    expect(countdown(47 * 60 * MINUTE)).toBe("47:00:00");
     expect(countdown(400)).toBe("00:01");
     expect(countdown(0)).toBe("00:00");
     expect(countdown(-5000)).toBe("00:00");
+  });
+
+  it("counts in days as long as seconds don't matter", () => {
+    expect(countdown(48 * 60 * MINUTE)).toBe("2d");
+    expect(countdown(7 * 24 * 60 * MINUTE - 1000)).toBe("6d 23h");
   });
 
   it("says roughly how long something takes or took", () => {

@@ -197,6 +197,12 @@
       }
     }
   }
+  /* The longest name is cut off otherwise. */
+  @container mh (width <= 350px) {
+    .mh-tabbar a {
+      font-size: 11px;
+    }
+  }
 }
 
 /* A line of the palette. */
