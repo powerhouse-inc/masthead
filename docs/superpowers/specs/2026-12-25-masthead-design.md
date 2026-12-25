@@ -198,7 +198,7 @@ interface PieceMapping {
 - **After a crash or a deploy** Masthead looks the run up by its delivery id. No run means nothing was sent. A run that waits still goes out by itself.
 - **Failures are unclear unless proven otherwise.** The engine reports a timeout, a crash and a refusal alike. Masthead calls a send refused only if the engine never reached the piece, our own piece says so by name, or the module's mapping recognizes the platform's refusal beyond doubt.
 - Post content goes into the payload, never into a step's settings, which the engine evaluates.
-- **Every piece is our own**, in this package's `pieces/`. The ready-made ones were audited: 12 of 13 switch off TLS certificate checks for every request, so whoever sits between could read the credentials, and one can post twice. Ours check certificates whatever the process is set to, send once, return the live link, carry alt text, and name the reason of a refusal. Other workflows can use them too.
+- **Every piece is our own**, in this package's `pieces/` **(call)**. An audit of 13 ready-made ones found that 7 can't do what we need: no live link, no canonical address, two steps to send, or, in Slack's case, possibly two posts. Four more lack alt text, an image in the same step, or a refusal one can tell from a network failure. With 12 to write anyway, the rest follow the same pattern: send once, return the live link, carry alt text, name the reason of a refusal, and need no download at run time. Other workflows can use them too.
 
 The description loads in the browser; the mapping never does. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
 
