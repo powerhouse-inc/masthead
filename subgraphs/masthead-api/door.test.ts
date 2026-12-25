@@ -1371,6 +1371,30 @@ describe("somebody on a slow connection", () => {
     );
   });
 
+  it("isn't told that something is done that the reactor has refused", async () => {
+    const postId = await writtenPost();
+    // Only editors may do that, and only the reactor knows it.
+    const list = await signedBy(bo, postId, [actions.archive({ by: bo, at })]);
+    await expectRefused(postId, () => send(postId, bo, list), "FORBIDDEN");
+    await reactor.send(postId, eli.id, [comment(eli)]);
+    await expectRefused(postId, () => send(postId, bo, list), "CLOCK");
+  });
+
+  it("isn't told so either if only the same thing signed anew got in", async () => {
+    const postId = await writtenPost();
+    const step = comment(bo, "same");
+    const lost = await signedBy(bo, postId, [step]);
+    vi.spyOn(reactor.client.write, "execute").mockRejectedValueOnce(
+      new Error("the process is gone"),
+    );
+    await expect(send(postId, bo, lost)).rejects.toMatchObject(
+      refusal("INTERNAL_SERVER_ERROR", /Try again/),
+    );
+    log.mockClear();
+    await reactor.send(postId, bo.id, [step], { from: Date.now() + 50 });
+    await expectRefused(postId, () => send(postId, bo, lost), "CLOCK");
+  });
+
   it("can't bring back what was refused, or half of something", async () => {
     const postId = await writtenPost();
     const [one, two] = await signedBy(bo, postId, [comment(bo), comment(bo)]);
