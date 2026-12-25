@@ -9,7 +9,7 @@ const props = {
   handle: Property.ShortText({
     displayName: "Handle",
     description:
-      "Your name on Bluesky, such as name.bsky.social. You see it on your profile, after the @.",
+      "Your name on Bluesky, such as name.bsky.social, as your profile shows it after the @. It decides which server gets your app password, so type it exactly.",
     required: true,
   }),
   appPassword: PieceAuth.SecretText({

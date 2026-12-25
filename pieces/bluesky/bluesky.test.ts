@@ -49,6 +49,7 @@ function reply(request: Received): Reply {
       return {
         json: {
           id: DID,
+          alsoKnownAs: [`at://${HANDLE}`],
           service: [
             { id: "#atproto_pds", serviceEndpoint: "https://pds.example" },
           ],
@@ -572,6 +573,47 @@ describe("the Bluesky piece", () => {
       ["pds.example", "com.atproto.repo.getRecord"],
       ["pds.example", "com.atproto.repo.createRecord"],
     ]);
+  });
+
+  it.each([
+    ["names another handle", ["at://someone.else"]],
+    ["names none", undefined],
+  ])(
+    "gives the password to no server whose document %s",
+    async (_, alsoKnownAs) => {
+      await using server = await startPlatform((request) =>
+        route(request) === `/${DID}`
+          ? {
+              json: {
+                id: DID,
+                alsoKnownAs,
+                service: [
+                  {
+                    id: "#atproto_pds",
+                    serviceEndpoint: "https://pds.example",
+                  },
+                ],
+              },
+            }
+          : reply(request),
+      );
+      redirectHttps(server.address);
+      const error = await errorOf(
+        runPublish(blueskyPublishAction, fields(), {
+          ...WHOLE_INPUT,
+          media: [],
+        }),
+      );
+      expect(error.name).toBe("PostRefused");
+      expect(error.message).toMatch(/exactly/);
+      expect(server.requests.map(route)).not.toContain(
+        "com.atproto.server.createSession",
+      );
+    },
+  );
+
+  it("says that the handle decides where the password goes", () => {
+    expect(blueskyAuth.props.handle.description).toMatch(/password.*exactly/);
   });
 
   it("refuses the account's own password", async () => {

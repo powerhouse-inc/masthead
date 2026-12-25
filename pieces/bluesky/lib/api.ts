@@ -76,6 +76,17 @@ async function serverOf(handle: string): Promise<string> {
   const document = await lookUp(
     web ? `https://${web}/.well-known/did.json` : `${DIRECTORY}/${did}`,
   );
+  // The handle's domain says which account it is, and the account's document
+  // must say the same: https://atproto.com/specs/handle#handle-resolution
+  const names = document?.alsoKnownAs;
+  const isNamed =
+    Array.isArray(names) &&
+    names.some((name) => String(name).toLowerCase() === `at://${handle}`);
+  if (!isNamed) {
+    throw new PostRefused(
+      "The account behind this handle doesn't name it. Check that the handle is typed exactly as on your profile.",
+    );
+  }
   const services = (document?.service ?? []) as {
     id?: string;
     serviceEndpoint?: unknown;
