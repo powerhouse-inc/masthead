@@ -8,6 +8,7 @@ import { freshAttempt, type Attempt, type Wanted } from "./create-once.js";
 import type { PostDoc, Slot } from "./newsroom.js";
 import type { Place } from "./place.js";
 import {
+  mainIn,
   mainOffers,
   offers,
   presetIn,
@@ -32,8 +33,6 @@ export type Start = "blank" | "brief" | "ai";
 export interface NewDraft {
   /** The slot that came with the screen, so that a new one can be told apart. */
   opened: string | null;
-  /** The preset it began with. A slot for it suits the post. */
-  basis: string | null;
   places: PlaceChoice[];
   /** The last combination that is no preset. It can always be chosen again. */
   own: PlaceChoice[] | null;
@@ -60,10 +59,9 @@ export function slotIn({ id, detail }: Place): Wanted["slot"] {
   return Number.isNaN(at) ? null : { at, slotId: detail };
 }
 
-type Chosen = Pick<NewDraft, "basis" | "places" | "own">;
+type Chosen = Pick<NewDraft, "places" | "own">;
 
-const fromPreset = ({ id, destinations }: Preset, room: Room): Chosen => ({
-  basis: id,
+const fromPreset = ({ destinations }: Preset, room: Room): Chosen => ({
   places: settled(destinations, room).places,
   own: null,
 });
@@ -81,7 +79,7 @@ function usual(room: Room): Chosen {
     : alone
       ? [{ ...alone, delayMinutes: 0 }]
       : [];
-  return { basis: null, places, own: null };
+  return { places, own: null };
 }
 
 function likeLastTime(last: LastTime, room: Room): Chosen | null {
@@ -94,7 +92,7 @@ function likeLastTime(last: LastTime, room: Room): Chosen | null {
   }
   const { places } = settled(last.places, room);
   if (places.length === 0 || whyUnusable(places, room) !== null) return null;
-  return { basis: null, places, own: places };
+  return { places, own: places };
 }
 
 /** What the slot's preset says, or why it can't be followed. */
@@ -186,9 +184,8 @@ export function withPlaces(
   places: PlaceChoice[],
   room: Room,
 ): NewDraft {
-  const preset = presetIn(places, room);
-  return preset
-    ? { ...draft, places, basis: preset.id }
+  return presetIn(places, room)
+    ? { ...draft, places }
     : { ...draft, places, own: places };
 }
 
@@ -202,27 +199,43 @@ export interface FreeSlot {
 /** Less time than that isn't enough to write a post and have it approved. */
 const ENOUGH = HOUR;
 
-/** The next slot that is for such a post, or else the next one of all. */
+/**
+ * The next slot that is meant for such a post: its preset has the same main
+ * place, or none either. If there is none, the next one that is meant for
+ * nothing in particular, and then the next one of all.
+ */
 export function nextSlotFor(
-  basis: string | null,
+  places: readonly PlaceChoice[],
   free: readonly FreeSlot[],
+  { publication }: Room,
   now: number,
 ): FreeSlot | null {
   const inTime = free.filter(({ at }) => at >= now + ENOUGH);
-  const isFor = ({ slot }: FreeSlot) =>
-    basis !== null && slot.presetId === basis;
-  return inTime.find(isFor) ?? inTime.at(0) ?? null;
+  const main = mainIn(places)?.channelId;
+  const presetOf = ({ slot }: FreeSlot) =>
+    publication.presets.find(({ id }) => id === slot.presetId);
+  const isFor = (one: FreeSlot) => {
+    const preset = presetOf(one);
+    return preset && mainIn(preset.destinations)?.channelId === main;
+  };
+  return (
+    inTime.find(isFor) ??
+    inTime.find((one) => !presetOf(one)) ??
+    inTime.at(0) ??
+    null
+  );
 }
 
 /** The slot that the post would get now. */
 export function slotFor(
-  { when, basis }: Pick<NewDraft, "when" | "basis">,
+  { when, places }: Pick<NewDraft, "when" | "places">,
   free: readonly FreeSlot[],
+  room: Room,
   now: number,
 ): Wanted["slot"] {
   if (when.kind === "later") return null;
   if (when.kind === "at") return { at: when.at, slotId: when.slotId };
-  const next = nextSlotFor(basis, free, now);
+  const next = nextSlotFor(places, free, room, now);
   return next && { at: next.at, slotId: next.slot.id };
 }
 
@@ -268,7 +281,7 @@ export function slotTrouble(
 export function wantedFrom(
   draft: NewDraft,
   free: readonly FreeSlot[],
-  { me }: Room,
+  room: Room,
   now: number,
 ): Wanted {
   return {
@@ -276,6 +289,8 @@ export function wantedFrom(
     brief: draft.brief.trim(),
     status: "DRAFT",
     destinations: draft.places,
-    slot: can(me.role, "schedule", false) ? slotFor(draft, free, now) : null,
+    slot: can(room.me.role, "schedule", false)
+      ? slotFor(draft, free, room, now)
+      : null,
   };
 }

@@ -30,7 +30,6 @@ const isAttempt = (value: unknown) =>
 export const isNewDraft = (value: unknown): value is NewDraft =>
   isObject(value) &&
   isTextOrNull(value.opened) &&
-  isTextOrNull(value.basis) &&
   arePlaces(value.places) &&
   (value.own === null || arePlaces(value.own)) &&
   (value.start === "blank" ||

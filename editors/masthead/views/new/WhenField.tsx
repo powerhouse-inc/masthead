@@ -45,8 +45,8 @@ export function WhenField({
     );
   }
 
-  const next = nextSlotFor(draft.basis, free, now);
-  const slot = slotFor(draft, free, now);
+  const next = nextSlotFor(places, free, room, now);
+  const slot = slotFor(draft, free, room, now);
   const trouble = slotTrouble(when, posts, room, now);
   const listed = free.slice(0, LISTED);
   const nameOf = (at: number, label?: string | null) =>
@@ -85,10 +85,8 @@ export function WhenField({
       >
         {next && (
           <option value="next">
-            {next.slot.presetId === draft.basis && draft.basis !== null
-              ? "Next for this preset"
-              : "Next free"}
-            : {nameOf(next.at, next.slot.label)}
+            {next.at === free[0].at ? "Next free" : "Next that suits it"}:{" "}
+            {nameOf(next.at, next.slot.label)}
           </option>
         )}
         <option value="later">Later, no slot yet</option>
@@ -111,7 +109,7 @@ export function WhenField({
             : slot
               ? goesTo(places, slot.at, room)
               : free.length === 0
-                ? "There is no free slot. It waits until somebody gives it one."
+                ? "There is no free slot. It waits until somebody gives it one. An admin sets slots in the settings."
                 : "It waits until somebody gives it a slot."}
         </p>
       </div>

@@ -30,6 +30,7 @@ function Sheet({ place }: { place: Place }) {
   const isPhone = useIsPhone();
   const form = useId();
   const part = useRef<HTMLDivElement>(null);
+  const end = useRef<HTMLDivElement>(null);
   const idea = useRef<HTMLFormElement>(null);
   const desk = useDraft(place);
   const { draft, notes, isBack, change, isBusy, refused, others, free } = desk;
@@ -43,6 +44,10 @@ function Sheet({ place }: { place: Place }) {
       part.current?.querySelector<HTMLElement>(".mh-go button");
     chosen?.focus({ preventScroll: true });
   }, []);
+
+  useEffect(() => {
+    if (refused !== null) end.current?.scrollIntoView({ block: "nearest" });
+  }, [refused]);
 
   function choose({ preset, places: own }: PresetCard) {
     change((before) =>
@@ -71,7 +76,10 @@ function Sheet({ place }: { place: Place }) {
         ? trouble.text
         : null;
   const start = (
-    <div className="mh-go">
+    <div ref={end} className="mh-go">
+      <p role="alert" className="font-semibold text-mh-red not-empty:mb-2.5">
+        {refused}
+      </p>
       <span className="mh-start">
         <Button
           look="solid"
@@ -84,9 +92,6 @@ function Sheet({ place }: { place: Place }) {
           Start writing
         </Button>
       </span>
-      <p role="alert" className="font-semibold text-mh-red not-empty:mt-2">
-        {refused}
-      </p>
     </div>
   );
   return (
@@ -130,7 +135,7 @@ function Sheet({ place }: { place: Place }) {
       />
       <div className="mh-new">
         <div className="min-w-0">
-          {cards.length > 0 && (
+          {cards.length > 0 ? (
             <Presets
               cards={cards}
               places={places}
@@ -138,6 +143,14 @@ function Sheet({ place }: { place: Place }) {
               hasKeys={hasKeys}
               onChoose={choose}
             />
+          ) : (
+            <>
+              <h2 className="mh-label">No presets yet</h2>
+              <p className="text-mh-ink-soft">
+                A preset keeps places that you often use together. With one, a
+                new post takes two keys.
+              </p>
+            </>
           )}
           {hasKeys && cards.length > 0 && (
             <p className="mt-2.5 text-mh-sm text-mh-ink-soft mh-phone:hidden!">

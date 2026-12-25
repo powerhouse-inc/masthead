@@ -14,6 +14,7 @@ import {
 } from "./new-draft.js";
 import { isNewDraft } from "./new-draft-kept.js";
 import { placeIn } from "./place.js";
+import { presetIn } from "./picking.js";
 import type { Room } from "./room.js";
 
 const { room, posts } = roomFor("noor");
@@ -32,7 +33,7 @@ const LETTER = "#/new/2027-02-01T18%3A00%3A00.000Z/1-18%3A00";
 describe("a new post starts", () => {
   it("with the first preset, for somebody who has made none", () => {
     const { draft } = open("#/new");
-    expect(draft.basis).toBe("blog-post");
+    expect(presetIn(draft.places, room)?.id).toBe("blog-post");
     expect(draft.places).toEqual(preset("blog-post").destinations);
     expect(draft.when).toEqual({ kind: "next" });
   });
@@ -62,7 +63,8 @@ describe("a new post starts", () => {
   it("with something that works, if last time's doesn't any more", () => {
     const off = withChannel(room, "substack", { enabled: false });
     const last = { presetId: "letter", places: [], isLater: false };
-    expect(open("#/new", { last, room: off }).draft.basis).toBe("blog-post");
+    const { draft } = open("#/new", { last, room: off });
+    expect(presetIn(draft.places, room)?.id).toBe("blog-post");
   });
 
   it("with the blog alone where there are no presets", () => {
@@ -93,7 +95,8 @@ describe("a slot that came with the screen", () => {
 
   it("comes before what this person did last time", () => {
     const last = { presetId: "blog-only", places: [], isLater: true };
-    expect(open(SUNDAY, { last }).draft.basis).toBe("short");
+    const { draft } = open(SUNDAY, { last });
+    expect(presetIn(draft.places, room)?.id).toBe("short");
   });
 
   it("says so if its preset can't be used", () => {
@@ -101,7 +104,7 @@ describe("a slot that came with the screen", () => {
       connectionState: "DISCONNECTED",
     });
     const { draft, notes } = open(LETTER, { room: off });
-    expect(draft.basis).toBe("blog-post");
+    expect(presetIn(draft.places, room)?.id).toBe("blog-post");
     expect(notes).toEqual([
       "This slot is for “Substack letter”, and that can’t be used now: Connect Substack.",
     ]);
@@ -134,7 +137,7 @@ describe("what was begun", () => {
   it("keeps its words when another slot is opened", () => {
     const { draft } = open(SUNDAY, { kept: begun });
     expect(draft).toMatchObject({ title: "A toaster", brief: "Springs." });
-    expect(draft.basis).toBe("short");
+    expect(presetIn(draft.places, room)?.id).toBe("short");
     expect(draft.when.kind).toBe("at");
     // What was put together by hand can still be chosen.
     expect(draft.own).toEqual(begun.places);
@@ -179,24 +182,34 @@ describe("choosing", () => {
   it("knows a preset that somebody has put together again", () => {
     const own = withPlaces(start, start.places.slice(0, 2), room);
     const again = withPlaces(own, start.places, room);
-    expect(again.basis).toBe("blog-post");
+    expect(presetIn(again.places, room)?.id).toBe("blog-post");
     expect(again.own).toEqual(own.own);
   });
 });
 
 describe("the slot it is offered", () => {
+  const next = (id: string, some = free, now = SAMPLE_NOW) =>
+    nextSlotFor(preset(id).destinations, some, room, now);
   it("is the next one that is meant for such a post", () => {
-    expect(nextSlotFor("short", free, SAMPLE_NOW)?.slot.id).toBe("7-10:00");
-    expect(nextSlotFor("blog-post", free, SAMPLE_NOW)?.slot.id).toBe("2-10:00");
+    expect(next("short")?.slot.id).toBe("7-10:00");
+    expect(next("blog-post")?.slot.id).toBe("2-10:00");
+    // It has the same main place.
+    expect(next("blog-only")?.slot.id).toBe("2-10:00");
+    expect(next("letter")?.slot.id).toBe("1-18:00");
   });
   it("is the next one of all if none is meant for it", () => {
-    expect(nextSlotFor("blog-only", free, SAMPLE_NOW)).toBe(free[0]);
-    expect(nextSlotFor(null, [], SAMPLE_NOW)).toBeNull();
+    const short = free.filter(({ slot }) => slot.presetId === "short");
+    expect(next("letter", short)).toBe(short[0]);
+    expect(next("letter", [])).toBeNull();
+    // One that is meant for nothing in particular comes before.
+    const [first, second] = short;
+    const open = { ...second, slot: { ...second.slot, presetId: null } };
+    expect(next("letter", [first, open])).toBe(open);
   });
   it("leaves an hour to write it and to have it read", () => {
     const soon = free[0].at - 50 * 60_000;
-    expect(nextSlotFor("short", free, soon)).not.toBe(free[0]);
-    expect(nextSlotFor("short", free.slice(0, 1), soon)).toBeNull();
+    expect(next("short", free, soon)).not.toBe(free[0]);
+    expect(next("short", free.slice(0, 1), soon)).toBeNull();
   });
 });
 
