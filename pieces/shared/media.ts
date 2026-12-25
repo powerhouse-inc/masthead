@@ -39,8 +39,8 @@ const subtype = (type: string) => type.slice(type.indexOf("/") + 1);
 
 /**
  * Loads one file from Masthead's address. It refuses the post if the file is
- * too big, isn't of the type it claims or that the platform takes, or can't be
- * loaded. So call it for all files before the first request to the platform:
+ * too big, isn't of the size and type it claims, is of a type the platform
+ * doesn't take, or can't be loaded. So call it for all files before the first request to the platform:
  *
  *     const files = await Promise.all(
  *       input.media.map((item) => fetchMedia(item, LIMITS)),
@@ -79,6 +79,12 @@ export async function fetchMedia(
   if (status !== 200) {
     throw refuse(
       `The ${noun} couldn't be loaded from Masthead (status ${status}).`,
+    );
+  }
+  // Not every server says when it broke off.
+  if (content.size !== item.bytes) {
+    throw refuse(
+      `The ${noun} arrived incomplete, or isn't the one that was chosen. Try again, or upload it again.`,
     );
   }
   const type = await typeOf(content);

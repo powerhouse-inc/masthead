@@ -398,6 +398,7 @@ export function testsOfPublishing(piece: {
 
   it.each<[string, Parameters<typeof attempt>[0]]>([
     ["is too big", { media: { bytes: 10 ** 10 } }],
+    ["is of another size than it claims", { media: { bytes: 5 } }],
     [
       "is of another type than it claims",
       { toMedia: { body: JPEG }, media: { bytes: JPEG.length } },

@@ -42,7 +42,8 @@ describe("fetchMedia", () => {
     ["video/quicktime", Buffer.from("\0\0\0\x14ftypqt  \0\0\0\0")],
   ])("knows %s by its first bytes", async (mimeType, body) => {
     const limits = { types: [mimeType], maxBytes: 1000 };
-    const file = await load({ body }, { mimeType }, limits);
+    const more = { mimeType, bytes: body.length };
+    const file = await load({ body }, more, limits);
     expect(file.type).toBe(mimeType);
   });
 
@@ -63,8 +64,18 @@ describe("fetchMedia", () => {
       {},
       /larger than/,
     ],
-    ["is of another type than claimed", { body: JPEG }, {}, /isn't PNG/],
-    ["is of no known type", { body: "<html></html>" }, {}, /isn't PNG/],
+    [
+      "is of another type than claimed",
+      { body: JPEG },
+      { bytes: JPEG.length },
+      /isn't PNG/,
+    ],
+    [
+      "is of no known type",
+      { body: "<html></html>" },
+      { bytes: 13 },
+      /isn't PNG/,
+    ],
     [
       "is of a type that the platform doesn't take",
       { body: MP4 },
@@ -79,6 +90,16 @@ describe("fetchMedia", () => {
       /couldn't be loaded.*302/,
     ],
     ["breaks off", "cut", {}, /couldn't be loaded.*failed/],
+    [
+      "was cut short without a word",
+      {
+        body: PNG.subarray(0, 12),
+        headers: { "transfer-encoding": "chunked" },
+      },
+      {},
+      /arrived incomplete/,
+    ],
+    ["is another one than approved", { body: PNG }, { bytes: 1 }, /incomplete/],
   ])("refuses a file that %s", async (_, reply, more, message) => {
     const error = await errorOf(load(reply, more));
     expect(error.name).toBe("PostRefused");
