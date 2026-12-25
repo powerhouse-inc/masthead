@@ -34,6 +34,14 @@ export type DriveId = Awaited<
 
 const TYPE = Publication.documentModel.global.id;
 
+/**
+ * By the type alone. Until it is upgraded, a document from before a new version
+ * of its model hasn't everything that the newest one looks for.
+ */
+export const isPublication = (
+  document: PHDocument,
+): document is PublicationDocument => document.header.documentType === TYPE;
+
 /** What `remember` notes for every publication, once it is finished. */
 const FINISHED = "publications";
 
@@ -59,9 +67,7 @@ export const isFinished = (publicationId: string): Promise<boolean> =>
  */
 export async function* findPublications(): AsyncGenerator<PublicationDocument> {
   for await (const document of inPages(await allRemembered(FINISHED))) {
-    if (Publication.utils.isDocumentOfType(document)) {
-      if (await isInPlace(document)) yield document;
-    }
+    if (isPublication(document) && (await isInPlace(document))) yield document;
   }
 }
 
@@ -79,7 +85,7 @@ export async function findPublication(
   const { results } = await read.find({ ids: [id], type: TYPE });
   for (const document of results) {
     if (
-      Publication.utils.isDocumentOfType(document) &&
+      isPublication(document) &&
       madeFor(document) === driveId &&
       (await isInPlace(document))
     ) {
@@ -137,9 +143,10 @@ export async function isPostOf(
 ): Promise<boolean> {
   const { id } = post.header;
   const driveId = driveOf(publication);
+  if (post.header.documentType !== Post.documentModel.global.id) return false;
+  const { global } = post.state as { global?: { publicationId?: string } };
   return (
-    Post.utils.isDocumentOfType(post) &&
-    post.state.global.publicationId === publication.header.id &&
+    global?.publicationId === publication.header.id &&
     madeFor(post) === driveId &&
     (await isMarked(id)) &&
     (await hangsOnlyUnder(id, driveId))

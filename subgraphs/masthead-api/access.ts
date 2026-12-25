@@ -65,7 +65,12 @@ export async function readFor<TState extends PHBaseState>(
   const subject = { address: user?.address, key: user?.appKey };
   // As in `byId`: this knows no slugs.
   const documents = await clients.read.getMany([documentId], { subject });
-  return documents.find(model.utils.isDocumentOfType);
+  // By the type alone, as in `isPublication`.
+  return documents.find(
+    ({ header, state }) =>
+      header.documentType === model.documentModel.global.id &&
+      "global" in state,
+  ) as PHDocument<TState> | undefined;
 }
 
 // ── the drive ─────────────────────────────────────────────────────────────

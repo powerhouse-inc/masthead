@@ -31,10 +31,12 @@ import {
 } from "@renown/sdk/node";
 import type {
   Action,
+  DocumentModelModule,
   DocumentOf,
   GlobalStateOf,
   Operation,
   PHDocument,
+  UpgradeManifest,
 } from "document-model";
 import { Kysely } from "kysely";
 import { documentModels } from "../../document-models/document-models.js";
@@ -42,7 +44,7 @@ import { Post } from "../../document-models/post/index.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { createDocument } from "./permissions/create.js";
 import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
-import { postPolicy, SERVER_ONLY, type Groups } from "./permissions/policy.js";
+import { policyOf, SERVER_ONLY, type Groups } from "./permissions/policy.js";
 import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { callerOf, NEW, PEOPLE, type Created } from "./testing.js";
@@ -152,6 +154,8 @@ export async function createTestReactor({
   admins = [],
   permissions = new Permissions(),
   database,
+  models = [],
+  upgradeManifests = [],
   isTested = true,
 }: {
   flags?: typeof ALL_FLAGS;
@@ -162,6 +166,9 @@ export async function createTestReactor({
   /** Its permission tables, and where it stores documents: also to go on. */
   permissions?: Permissions;
   database?: PGlite;
+  /** Later versions of the package's models, and the ways to them. */
+  models?: DocumentModelModule[];
+  upgradeManifests?: UpgradeManifest<readonly number[]>[];
   /** Whether the API has tested the reactor's permissions, as at its start. */
   isTested?: boolean;
 } = {}) {
@@ -173,7 +180,9 @@ export async function createTestReactor({
       driveDocumentModelModule,
       ...groupModels,
       ...documentModels,
+      ...models,
     ])
+    .withUpgradeManifests(upgradeManifests)
     .withExecutorConfig({ featureFlags: flags });
   if (database) {
     builder.withKysely(
@@ -313,7 +322,11 @@ export async function createTestReactor({
     return createDocument({
       type: Post.documentModel.global.id,
       listed: true,
-      policy: postPolicy(signer.app.key, groupsIn(publication)),
+      policy: policyOf(
+        Post.documentModel.global.id,
+        signer.app.key,
+        groupsIn(publication),
+      ),
       global: state.global,
       driveId,
     });

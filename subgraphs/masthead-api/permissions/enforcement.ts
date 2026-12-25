@@ -12,7 +12,7 @@ import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
 import { isClaimed } from "./by-id.js";
 import { forget, makeDocument, remember, remembered } from "./create.js";
-import { groupPolicy, postPolicy } from "./policy.js";
+import { policyOf } from "./policy.js";
 import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
 
@@ -183,7 +183,7 @@ async function createProbe(): Promise<string> {
   // drive, and nobody looks for them there.
   const group = await makeDocument({
     type: groupDocumentType,
-    policy: groupPolicy(key),
+    policy: policyOf(groupDocumentType, key),
     global: {
       name: "Permission test",
       description: driveId,
@@ -195,7 +195,7 @@ async function createProbe(): Promise<string> {
   const { global } = Post.utils.createDocument().state;
   const probeId = await makeDocument({
     type: Post.documentModel.global.id,
-    policy: postPolicy(key, groups),
+    policy: policyOf(Post.documentModel.global.id, key, groups),
     global: { ...global, driveId },
     driveId,
   });

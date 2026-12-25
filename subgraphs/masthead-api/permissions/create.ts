@@ -21,7 +21,13 @@ import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { byId, existing } from "./by-id.js";
 import { parentsOf } from "./parents.js";
-import { sameGrants, serverOperations, type Policy } from "./policy.js";
+import {
+  groupsOf,
+  policiesOf,
+  sameGrants,
+  serverOperations,
+  type Policy,
+} from "./policy.js";
 import { publicKeyOf, switchboard } from "./switchboard.js";
 
 /**
@@ -222,6 +228,15 @@ async function closeBeforehand(
   const { permissions, host } = switchboard();
   await permissions.setDocumentProtection(documentId, true);
   await permissions.setDocumentOwner(documentId, host.key);
+  await reserve(documentId, policy);
+}
+
+/** Keeps what the policy lets the Switchboard do for its key alone. */
+export async function reserve(
+  documentId: string,
+  policy: Policy,
+): Promise<void> {
+  const { permissions, host } = switchboard();
   const operations = [
     ...serverOperations(policy),
     ...AUTH_ACTION_TYPES,
@@ -248,6 +263,16 @@ async function closeBeforehand(
 export async function mark(documentId: string): Promise<void> {
   const { permissions, host } = switchboard();
   await permissions.grantPermission(documentId, host.key, "READ", host.key);
+}
+
+/** The ids of all documents with the mark, whatever has become of them. */
+export async function allMarked(): Promise<string[]> {
+  const { permissions, host } = switchboard();
+  const own = host.key.toLowerCase();
+  const rights = await permissions.getUserDocuments(own);
+  return rights
+    .filter(({ grantedBy }) => grantedBy === own)
+    .map(({ documentId }) => documentId);
 }
 
 /** Takes the mark back, from a document that will be deleted. */
@@ -293,8 +318,9 @@ export function madeFor({ header, state }: PHDocument): string | undefined {
 }
 
 /**
- * Whether the API has made the document for this drive, and its policy still
- * holds. Whether it hangs there, and only there, is another question.
+ * Whether the API has made the document for this drive, and it still has this
+ * policy, or an earlier one for the same groups. Whether it hangs there, and only
+ * there, is another question.
  */
 export async function isOurs(
   document: PHDocument,
@@ -302,10 +328,16 @@ export async function isOurs(
   driveId: string,
 ): Promise<boolean> {
   const { creator, grants } = document.state.auth;
+  const { key } = switchboard().host;
+  const { documentType } = document.header;
+  const counting = [
+    policy,
+    ...policiesOf(documentType, key, groupsOf(policy.grants)),
+  ];
   return (
     madeFor(document) === driveId &&
-    creator === switchboard().host.key &&
-    sameGrants(grants, policy.grants) &&
+    creator === key &&
+    counting.some((one) => sameGrants(grants, one.grants)) &&
     (await isMarked(document.header.id))
   );
 }

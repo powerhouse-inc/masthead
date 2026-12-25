@@ -6,10 +6,22 @@
  * are only allows. A policy can be read by everyone who reaches the document,
  * so it names groups and never a person.
  *
- * Documents keep the policy they were made with. After a change here, the ones
- * that exist need the new grants, or `isOurs` no longer knows them.
+ * Documents keep the policy they were made with until the next start, and their
+ * history keeps it for good. So a policy never changes: see `POLICIES`.
  */
-import { canonicalJson, type Condition, type Grant } from "document-model";
+import { driveDocumentType } from "@powerhousedao/shared/document-drive";
+import {
+  canonicalJson,
+  groupDocumentType,
+  moveGrant,
+  removeGrant,
+  setGrant,
+  type Action,
+  type Condition,
+  type Grant,
+} from "document-model";
+import { Post } from "../../../document-models/post/index.js";
+import { Publication } from "../../../document-models/publication/index.js";
 import type { Role } from "../../../lib/roles.js";
 
 /** The ids of a publication's three groups. */
@@ -226,6 +238,80 @@ export const drivePolicy = (serverKey: string, groups?: Groups): Policy => ({
     ...(groups ? readers(groups, { can: "read" }) : []),
   ],
 });
+
+// ── every policy that counts ──────────────────────────────────────────────
+
+export type PolicyFor = (serverKey: string, groups: Groups) => Policy;
+
+/**
+ * The policies of each kind of document, today's first. All of them count as
+ * ours. To change one, also by adding an operation to its lists above:
+ *
+ * 1. Keep the function as it was, with its lists, under another name.
+ * 2. Put the new one first, and leave the earlier ones behind it for good:
+ *    without them, no post from before could be published any more.
+ *
+ * The next start gives the documents that exist today's policy.
+ */
+export const POLICIES: Record<string, PolicyFor[]> = {
+  [driveDocumentType]: [drivePolicy],
+  [groupDocumentType]: [groupPolicy],
+  [Publication.documentModel.global.id]: [publicationPolicy],
+  [Post.documentModel.global.id]: [postPolicy],
+};
+
+/** Whether anything may still have a policy that isn't today's. */
+export const hasEarlierPolicies = (): boolean =>
+  Object.values(POLICIES).some((policies) => policies.length > 1);
+
+/** The groups, and the API's own drive, name no groups. */
+const WITHOUT_GROUPS = new Set<string>([driveDocumentType, groupDocumentType]);
+
+/** All that count for a document of this type and these groups, today's first. */
+export function policiesOf(
+  type: string,
+  serverKey: string,
+  groups?: Groups,
+): Policy[] {
+  if (!(type in POLICIES) || !(groups ?? WITHOUT_GROUPS.has(type))) return [];
+  return POLICIES[type].map((policy) => policy(serverKey, groups as Groups));
+}
+
+/** The one that a new document of this type gets. */
+export function policyOf(
+  type: string,
+  serverKey: string,
+  groups?: Groups,
+): Policy {
+  const today = policiesOf(type, serverKey, groups).at(0);
+  if (today) return today;
+  throw new Error(`There is no policy for ${type}`);
+}
+
+/**
+ * The actions that turn one policy into another. On the way, a document never
+ * allows more than the two do. The history of posts is compared with this, so
+ * for policies that are in the list already its result must stay the same.
+ */
+export function grantsFrom(from: Policy, to: Policy): Action[] {
+  const actions: Action[] = [];
+  const stays = ({ id }: Grant) => to.grants.some((grant) => grant.id === id);
+  const now = from.grants.filter(stays);
+  for (const grant of from.grants) {
+    if (!stays(grant)) actions.push(removeGrant({ id: grant.id }));
+  }
+  for (const [index, grant] of to.grants.entries()) {
+    const at = now.findIndex(({ id }) => id === grant.id);
+    const known = at < 0 ? [] : now.splice(at, 1);
+    if (!sameGrants(known, [grant])) actions.push(setGrant({ grant }));
+    // A new one comes last.
+    if ((at < 0 ? now.length : at) !== index) {
+      actions.push(moveGrant({ id: grant.id, index }));
+    }
+    now.splice(index, 0, grant);
+  }
+  return actions;
+}
 
 // ── reading a policy back ─────────────────────────────────────────────────
 

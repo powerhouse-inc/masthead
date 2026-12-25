@@ -24,15 +24,11 @@ import {
   driveOf,
   groupsIn,
   isIntact,
+  isPublication,
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
-import {
-  GROUP_OF,
-  groupPolicy,
-  type GroupName,
-  type Groups,
-} from "./policy.js";
+import { GROUP_OF, policyOf, type GroupName, type Groups } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const { actions } = Publication;
@@ -62,7 +58,7 @@ export const makeGroup = (
   makeDocument({
     origin,
     type: groupDocumentType,
-    policy: groupPolicy(switchboard().host.key),
+    policy: policyOf(groupDocumentType, switchboard().host.key),
     // The description says which drive it is for: see `madeFor`.
     global: { name: NAMES[group], description: driveId, members: [] },
     // By an operation, so that the reactor knows since when.
@@ -159,7 +155,7 @@ export async function changeMember(
 export async function reconcileMembers(publicationId: string): Promise<void> {
   const { client } = switchboard();
   const publication = await existing(publicationId);
-  if (!Publication.utils.isDocumentOfType(publication)) return;
+  if (!isPublication(publication)) return;
   const driveId = driveOf(publication);
   // The grants on an open drive say nothing about who should have access.
   if (!(await driveIsClosed(driveId)) || !(await isIntact(publication))) return;

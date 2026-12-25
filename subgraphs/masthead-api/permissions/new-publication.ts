@@ -30,7 +30,7 @@ import {
 import { makeGroup } from "./groups.js";
 import { ICON } from "./icon.js";
 import { parentsOf } from "./parents.js";
-import { drivePolicy, publicationPolicy } from "./policy.js";
+import { policyOf } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const PUBLICATION = Publication.documentModel.global.id;
@@ -149,7 +149,7 @@ async function make(
   await makeDocument({
     origin: partOf(seed, "publication"),
     type: PUBLICATION,
-    policy: publicationPolicy(host.key, groups),
+    policy: policyOf(PUBLICATION, host.key, groups),
     global: setUp(driveId),
     driveId,
   });
@@ -162,7 +162,7 @@ async function make(
   await makeDocument({
     origin: partOf(seed, "drive"),
     type: driveDocumentType,
-    policy: drivePolicy(host.key, groups),
+    policy: policyOf(driveDocumentType, host.key, groups),
     global: { name: name ?? "", icon: ICON, nodes: [] },
     preferredEditor: "masthead",
     driveId,

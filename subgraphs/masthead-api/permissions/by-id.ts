@@ -48,17 +48,20 @@ const PAGE = 20;
  * The documents with these ids, page by page. Those that are gone are left out,
  * and so is one that can't be read: it must not stop the others.
  */
-export async function* inPages(ids: string[]): AsyncGenerator<PHDocument> {
+export async function* inPages(
+  ids: string[],
+  view?: ViewFilter,
+): AsyncGenerator<PHDocument> {
   const { read } = switchboard().client;
   for (let from = 0; from < ids.length; from += PAGE) {
     const page = ids.slice(from, from + PAGE);
     let documents: PHDocument[] = [];
     try {
-      documents = await read.getMany(page);
+      documents = await read.getMany(page, view);
     } catch {
       for (const id of page) {
         try {
-          documents.push(...(await read.getMany([id])));
+          documents.push(...(await read.getMany([id], view)));
         } catch (error) {
           logOnce(`Document ${id} can't be read`, error);
         }

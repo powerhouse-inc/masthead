@@ -7,7 +7,13 @@
  * or undo a request for changes. This finds it, and compares who signed with
  * who is named.
  */
-import { canonicalJson, type Action, type Operation } from "document-model";
+import {
+  canonicalJson,
+  creationState,
+  type Action,
+  type Operation,
+  type PHDocument,
+} from "document-model";
 import { logFailure } from "../errors.js";
 import { byId, isBlocked } from "./by-id.js";
 import { grantsAgain, isOurs, madeFor } from "./create.js";
@@ -23,7 +29,9 @@ import {
 import {
   DISCUSS,
   EDIT_POSTS,
-  postPolicy,
+  grantsFrom,
+  policiesOf,
+  sameGrants,
   SERVER_ONLY,
   WRITE_POST,
   type Policy,
@@ -97,21 +105,29 @@ async function problemOf(
   if (!(await driveIsClosed(driveId)) || !(await isIntact(publication))) {
     return { reason: OPEN, detail: "its publication's drive isn't closed" };
   }
-  const policy = postPolicy(key, groupsIn(publication));
-  if (!(await isOurs(post, policy, driveId))) {
+  const policies = policiesOf(
+    post.header.documentType,
+    key,
+    groupsIn(publication),
+  );
+  if (!(await isOurs(post, policies[0], driveId))) {
     return { reason: CHANGED, detail: "its policy isn't ours" };
   }
 
   const [document, auth, global] = await Promise.all(
     ["document", "auth", "global"].map((scope) => operationsOf(postId, scope)),
   );
-  if (!isJustCreated(countingRows(document), countingRows(auth), policy)) {
+  const itself = countingRows(document);
+  const access = countingRows(auth);
+  if (
+    !isOnlyUpgraded(post, itself) ||
+    !hadOnlyOurPolicies(post, itself, access, policies)
+  ) {
     return { reason: CHANGED, detail: "its policy or itself was replaced" };
   }
   const forged =
-    [...countingRows(document), ...countingRows(auth)].find(
-      (one) => signerOf(one)?.app.key !== key,
-    ) ?? countingRows(global).find((one) => !isGenuine(one, key));
+    [...itself, ...access].find((one) => signerOf(one)?.app.key !== key) ??
+    countingRows(global).find((one) => !isGenuine(one, key));
   if (forged) {
     return {
       reason: CHANGED,
@@ -133,23 +149,82 @@ async function problemOf(
     : undefined;
 }
 
+type Plain = Pick<Action, "type" | "input">;
+
+/** The same text for the same actions, whoever signed them and when. */
+const textOf = ({ type, input }: Plain) => canonicalJson({ type, input });
+
+const startsWith = (log: string[], first: string[]) =>
+  first.every((text, index) => log[index] === text);
+
 /**
- * Whether nothing has touched the post itself or its policy since its creation:
- * see `createDocument`. Opened for a moment and closed again, a policy looks as
- * it should, and has let somebody in.
+ * Whether nothing but the package has touched the post itself since its
+ * creation. It may have been upgraded to the next versions of its model, one
+ * after the other. The first state comes with the creation: an upgrade that
+ * brings one, too, would replace everything that people wrote and approved.
  */
-function isJustCreated(
+function isOnlyUpgraded(
+  { header, state }: PHDocument,
+  document: Operation[],
+): boolean {
+  const types = document.map(({ action }) => action.type).join();
+  if (!types.startsWith("CREATE_DOCUMENT,UPGRADE_DOCUMENT")) return false;
+  const [, first, ...upgrades] = document.map(({ action }) => action);
+  let version = versionIn(first);
+  for (const upgrade of upgrades) {
+    const toVersion = versionIn(upgrade);
+    // Where the document was at then. The reactor has compared that.
+    const { revision } = upgrade.input as { revision?: unknown };
+    const expected = {
+      type: "UPGRADE_DOCUMENT",
+      input: {
+        documentId: header.id,
+        model: header.documentType,
+        fromVersion: version,
+        toVersion,
+        ...(revision !== undefined && { revision }),
+      },
+    };
+    if (!(toVersion > version) || textOf(upgrade) !== textOf(expected)) {
+      return false;
+    }
+    version = toVersion;
+  }
+  return version === state.document.version;
+}
+
+const versionIn = ({ input }: Action): number =>
+  (input as { toVersion: number }).toVersion;
+
+/**
+ * Whether the post has only ever had policies of ours: the one of its creation,
+ * and then newer ones, as an update of the package gives them. Opened for a
+ * moment and closed again, a policy looks as it should, and has let somebody in.
+ */
+function hadOnlyOurPolicies(
+  post: PHDocument,
   document: Operation[],
   auth: Operation[],
-  policy: Policy,
+  policies: Policy[],
 ): boolean {
-  const typesOf = (rows: Operation[]) => rows.map(({ action }) => action.type);
-  const inputsOf = (actions: Pick<Action, "type" | "input">[]) =>
-    canonicalJson(actions.map(({ type, input }) => ({ type, input })));
-  return (
-    typesOf(document).join() === "CREATE_DOCUMENT,UPGRADE_DOCUMENT" &&
-    inputsOf(auth.map(({ action }) => action)) === inputsOf(grantsAgain(policy))
+  const created = creationState(document)?.auth.grants ?? [];
+  const oldest = policies.findIndex(({ grants }) =>
+    sameGrants(grants, created),
   );
+  if (oldest < 0) return false;
+  /** Whether the rest of the log leads from this policy to the present one. */
+  const leadsOn = (from: number, log: string[]): boolean =>
+    log.length === 0
+      ? sameGrants(policies[from].grants, post.state.auth.grants)
+      : policies.slice(0, from).some((newer, index) => {
+          const change = grantsFrom(policies[from], newer).map(textOf);
+          return (
+            startsWith(log, change) && leadsOn(index, log.slice(change.length))
+          );
+        });
+  const log = auth.map(({ action }) => textOf(action));
+  const first = grantsAgain(policies[oldest]).map(textOf);
+  return startsWith(log, first) && leadsOn(oldest, log.slice(first.length));
 }
 
 /**

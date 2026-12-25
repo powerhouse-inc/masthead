@@ -20,10 +20,12 @@ import {
   PATIENCE_MS,
   whatIsAbsent,
 } from "./permissions/switchboard.js";
+import { updatePolicies } from "./permissions/update.js";
 
 /**
  * Says what the Switchboard lacks to run Masthead, or finishes the changes of
- * members that a crash has interrupted.
+ * members that a crash has interrupted, and then what an update of the package
+ * needs.
  */
 export async function start(): Promise<void> {
   const late = setTimeout(
@@ -56,6 +58,7 @@ export async function start(): Promise<void> {
       );
     }
   }
+  await updatePolicies();
 }
 
 /** Whether Masthead can run here. Logs what is missing if it can't. */
