@@ -30,6 +30,14 @@ export const Member = ph.object("Member", {
   },
 });
 
+export const FormerMember = ph.object("FormerMember", {
+  fields: {
+    id: ph.OID({ required: true }),
+    /** The last one they had. */
+    name: ph.String({ required: true }),
+  },
+});
+
 export const Slot = ph.object("Slot", {
   fields: {
     id: ph.OID({ required: true }),
@@ -116,6 +124,11 @@ export const publicationModel = defineDocumentModel({
           members: ph.list(ph.ref(Member, { required: true }), {
             required: true,
           }),
+          formerMembers: ph.list(ph.ref(FormerMember, { required: true }), {
+            required: true,
+            description:
+              "Who was removed, so that old posts still show who wrote them.",
+          }),
           slots: ph.list(ph.ref(Slot, { required: true }), {
             required: true,
           }),
@@ -141,6 +154,7 @@ export const publicationModel = defineDocumentModel({
         videoModel: null,
         monthlyBudgetUsd: 20,
         members: [],
+        formerMembers: [],
         slots: [],
         presets: [],
         channels: [],

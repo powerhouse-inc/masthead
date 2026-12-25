@@ -1,11 +1,15 @@
 /** Setting a publication up, and its settings, review rules and AI choices. */
 import { ph } from "document-model";
-import { assertRequiredApprovals } from "../../../shared/checks.js";
+import {
+  assertLowerCase,
+  assertRequiredApprovals,
+} from "../../../shared/checks.js";
 import { publicationModel } from "../definition.js";
 import {
   AlreadySetUp,
   BlankName,
   InvalidBudget,
+  InvalidId,
   InvalidRules,
   InvalidSlug,
   NotSetUp,
@@ -39,11 +43,12 @@ export const publicationSettings = publicationModel.module("settings", {
           at: ph.DateTime({ required: true }),
         },
       }),
-      errors: [AlreadySetUp, BlankName, InvalidSlug],
+      errors: [AlreadySetUp, InvalidId, BlankName, InvalidSlug],
       reduce(state, input, { errors }) {
         if (state.name !== null) {
           throw new errors.AlreadySetUp("The publication has been set up.");
         }
+        assertLowerCase(input.owner.id);
         const name = checkedName(input.name);
         const slug = checkedSlug(input.slug);
         const ownerName = checkedName(input.owner.name);

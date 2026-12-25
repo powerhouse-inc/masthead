@@ -8,6 +8,7 @@ import { ph } from "document-model";
 export {
   DuplicateDestination,
   InvalidDelay,
+  InvalidId,
   InvalidRules,
   InvalidSlug,
   MainPlaceNeeded,

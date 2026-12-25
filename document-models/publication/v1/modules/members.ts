@@ -1,9 +1,11 @@
 /** Who works on the publication, and in which role. */
 import { ph } from "document-model";
+import { assertLowerCase } from "../../../shared/checks.js";
 import { publicationModel, Role } from "../definition.js";
 import {
   BlankName,
   DuplicateMember,
+  InvalidId,
   LastAdmin,
   MemberNotFound,
   NotSetUp,
@@ -40,9 +42,10 @@ export const publicationMembers = publicationModel.module("members", {
           at: ph.DateTime({ required: true }),
         },
       }),
-      errors: [NotSetUp, DuplicateMember, BlankName],
+      errors: [NotSetUp, InvalidId, DuplicateMember, BlankName],
       reduce(state, input, { errors }) {
         assertSetUp(state);
+        assertLowerCase(input.id);
         if (state.members.some((member) => member.id === input.id)) {
           throw new errors.DuplicateMember(`Member ${input.id} exists.`);
         }
@@ -52,6 +55,9 @@ export const publicationMembers = publicationModel.module("members", {
           role: input.role,
           addedAt: input.at,
         });
+        state.formerMembers = state.formerMembers.filter(
+          (former) => former.id !== input.id,
+        );
       },
     }),
 
@@ -92,11 +98,10 @@ export const publicationMembers = publicationModel.module("members", {
       errors: [NotSetUp, MemberNotFound, LastAdmin],
       reduce(state, input) {
         assertSetUp(state);
-        findMember(state.members, input.id);
-        assertAnotherAdmin(state.members, input.id);
-        state.members = state.members.filter(
-          (member) => member.id !== input.id,
-        );
+        const { id, name } = findMember(state.members, input.id);
+        assertAnotherAdmin(state.members, id);
+        state.members = state.members.filter((member) => member.id !== id);
+        state.formerMembers.push({ id, name });
       },
     }),
   }),

@@ -19,6 +19,7 @@ describe("Publication v1", () => {
       videoModel: null,
       monthlyBudgetUsd: 20,
       members: [],
+      formerMembers: [],
       slots: [],
       presets: [],
       channels: [],
