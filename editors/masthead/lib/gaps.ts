@@ -2,7 +2,7 @@
 import { nextFreeSlots, slotTimes } from "../../../lib/slots.js";
 import type { PostDoc, Slot } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { slotOf } from "./standing.js";
+import { isApproved, slotOf } from "./standing.js";
 import { DAY } from "./time.js";
 
 export const GAP_DAYS = 14;
@@ -65,7 +65,7 @@ export function gapsIn(
   cells.sort((one, other) => one.at - other.at);
 
   const spare = posts
-    .filter(({ state }) => state.status === "APPROVED" && !state.schedule)
+    .filter(({ state }) => !state.schedule && isApproved(state, room.rules))
     .sort((one, other) =>
       (one.state.approvedAt ?? "").localeCompare(other.state.approvedAt ?? ""),
     );

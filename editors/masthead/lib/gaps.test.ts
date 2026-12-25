@@ -45,6 +45,12 @@ describe("gaps", () => {
     ]);
   });
 
+  it("offers no post that the rules of today don't accept", () => {
+    const rules = { ...room.rules, requiredApprovals: 2 };
+    const { free } = gapsIn(posts, { ...room, rules }, SAMPLE_NOW);
+    expect(free.every(({ fits }) => fits === null)).toBe(true);
+  });
+
   it("shows a slot that passed without a post as nothing, not as free", () => {
     const evening = gapsIn([], room, Date.parse(at(12, "13:00")));
     const [today] = evening.days;
