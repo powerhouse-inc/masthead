@@ -11,19 +11,17 @@
  *
  * `createNewsroom` goes one step further: a publication with a member in every
  * role. To make the permission service fail, spy on `api.permissions`; to make a
- * write fail or race with another one, use `api.beforeNextWrite`.
+ * write fail or race with another one, use `api.beforeNextWrite`. What somebody
+ * does past the API is in `api.doors`.
  *
  * It lets every write through, whoever signs it. What the reactor would refuse
  * is a matter for the other base, `testing-reactor.ts`.
  */
-import type {
-  AuthorizationPolicy,
-  DocumentPermissionLevel,
-  SubgraphArgs,
-} from "@powerhousedao/reactor-api";
+import type { IReactorClient } from "@powerhousedao/reactor";
 import {
   createSchema,
-  DocumentPermissionSnapshot,
+  type AuthorizationPolicy,
+  type SubgraphArgs,
 } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
 import {
@@ -48,7 +46,13 @@ import { createRequire } from "node:module";
 import { documentModels } from "../../document-models/document-models.js";
 import type { Publication } from "../../document-models/publication/index.js";
 import { MastheadApiSubgraph } from "./index.js";
-import { introduce, type Switchboard } from "./permissions/switchboard.js";
+import { introduce } from "./permissions/switchboard.js";
+import {
+  authorization,
+  doorsOf,
+  moment,
+  Permissions,
+} from "./testing-permissions.js";
 
 /** The copy that built the schema. Vitest gives `import` another one. */
 const { getNamedType, graphql, isObjectType } = createRequire(import.meta.url)(
@@ -74,13 +78,8 @@ export const SET_UP = {
   yourName: "Ada",
 };
 
-const LEVELS: DocumentPermissionLevel[] = ["READ", "WRITE", "ADMIN"];
-
 /** Pages are short, so code that reads only the first one fails its test. */
 const PAGE = 2;
-
-/** Lets everything else that is waiting run first. */
-const moment = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 const MODELS = [
   driveDocumentModelModule,
@@ -102,7 +101,10 @@ class Store {
   private readonly written = new Map<string, PHDocument>();
   /** What reads see, a moment after the write. */
   readonly documents = new Map<string, PHDocument>();
-  readonly parents = new Map<string, string>();
+  /** Under how many documents each one hangs, and which. */
+  readonly parents = new Map<string, Set<string>>();
+  /** Documents whose own policy hides them from the Switchboard. */
+  readonly hidden = new Set<string>();
   /** Runs once, just before the next write. */
   interrupt?: (documentId: string) => unknown;
 
@@ -111,8 +113,15 @@ class Store {
     const { id } = document.header;
     this.written.set(id, document);
     this.documents.set(id, document);
-    if (parentId !== undefined) this.parents.set(id, parentId);
+    if (parentId !== undefined) this.link(parentId, id);
   }
+
+  private link(parentId: string, id: string) {
+    this.parents.set(id, (this.parents.get(id) ?? new Set()).add(parentId));
+  }
+
+  isIn = (id: string, parentId: string) =>
+    this.parents.get(id)?.has(parentId) ?? false;
 
   readonly read = {
     get: async (id: string, view?: { subject?: AuthSubject }) => {
@@ -126,14 +135,20 @@ class Store {
       await moment();
       return this.known(id).header.id;
     },
-    find: async (search: { parentId?: string; type?: string }) => {
+    find: async (
+      search: { parentId?: string; type?: string },
+      _view?: unknown,
+      paging?: { limit: number },
+    ) => {
       await moment();
+      const { parentId, type } = search;
       const all = [...this.documents.values()].filter(
         ({ header }) =>
-          (search.type === undefined || header.documentType === search.type) &&
-          (search.parentId === undefined ||
-            this.parents.get(header.id) === search.parentId),
+          (type === undefined || header.documentType === type) &&
+          (parentId === undefined || this.isIn(header.id, parentId)),
       );
+      // As the reactor does: below a parent it stops, and doesn't say so.
+      if (parentId) return { results: all.slice(0, paging?.limit ?? PAGE) };
       const page = (from: number): object => ({
         results: all.slice(from, from + PAGE),
         ...(from + PAGE < all.length && {
@@ -144,8 +159,14 @@ class Store {
     },
     getIncomingRelationships: async (id: string) => {
       await moment();
-      const parent = this.parents.get(id);
-      return { results: parent === undefined ? [] : [this.known(parent)] };
+      const parents = [...(this.parents.get(id) ?? [])];
+      return {
+        // A parent can hide, but it counts.
+        results: parents
+          .filter((parent) => !this.hidden.has(parent))
+          .map((parent) => this.known(parent)),
+        options: { cursor: "0", limit: parents.length },
+      };
     },
     newDocument: async (type: string, options?: { name?: string }) => {
       await moment();
@@ -181,7 +202,7 @@ class Store {
       return Promise.resolve(this.handle(document, []));
     },
     addRelationship: (parentId: string, id: string) => {
-      this.parents.set(id, parentId);
+      this.link(parentId, id);
       return Promise.resolve(this.handle(this.known(parentId), []));
     },
     evaluateActions: (
@@ -290,129 +311,6 @@ class Store {
   }
 }
 
-/** Protection and grants, with the methods of `DocumentPermissionService`. */
-export class Permissions {
-  readonly protected = new Set<string>();
-  readonly owners = new Map<string, string>();
-  readonly grants = new Map<string, Map<string, DocumentPermissionLevel>>();
-
-  /** Who holds what on a document. */
-  of(id: string) {
-    const grants =
-      this.grants.get(id) ?? new Map<string, DocumentPermissionLevel>();
-    this.grants.set(id, grants);
-    return grants;
-  }
-
-  /** The person's grant, for a test to look at. */
-  grant(id: string, address: string) {
-    return this.grants.get(id)?.get(address.toLowerCase());
-  }
-
-  async getDocumentPermissions(documentId: string) {
-    await moment();
-    return [...(this.grants.get(documentId) ?? [])].map(
-      ([userAddress, permission]) => ({
-        documentId,
-        userAddress,
-        permission,
-      }),
-    );
-  }
-
-  async grantPermission(
-    id: string,
-    address: string,
-    level: DocumentPermissionLevel,
-    _grantedBy: string,
-  ) {
-    await moment();
-    this.of(id).set(address.toLowerCase(), level);
-  }
-
-  async revokePermission(id: string, address: string) {
-    await moment();
-    this.of(id).delete(address.toLowerCase());
-  }
-
-  async setDocumentProtection(id: string, on: boolean) {
-    await moment();
-    if (on) this.protected.add(id);
-    else this.protected.delete(id);
-  }
-
-  getDocumentOwner(id: string) {
-    return Promise.resolve(this.owners.get(id) ?? null);
-  }
-
-  /** Operations that single people may run, by document. */
-  readonly operations = new Map<string, Map<string, Set<string>>>();
-
-  loadPermissionSnapshots(ids: string[]) {
-    return Promise.resolve(
-      new Map(
-        ids.map((id) => [
-          id,
-          new DocumentPermissionSnapshot(
-            id,
-            this.protected.has(id),
-            this.owners.get(id) ?? null,
-            this.of(id),
-            this.operations.get(id) ?? new Map<string, Set<string>>(),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
-/** The rules of the Switchboard's three policies, over the fake permissions. */
-export function authorization(
-  policy: AuthorizationPolicy,
-  admins: string[],
-  permissions: Permissions,
-  parentOf: (id: string) => Promise<string | undefined>,
-) {
-  const isSupremeAdmin = (address?: string) =>
-    policy === "OPEN" ||
-    (address !== undefined && admins.includes(address.toLowerCase()));
-  const reaches = (
-    id: string,
-    level: DocumentPermissionLevel,
-    address?: string,
-  ) => {
-    const held = address && permissions.grant(id, address);
-    return !!held && LEVELS.indexOf(held) >= LEVELS.indexOf(level);
-  };
-  const owns = (id: string, address?: string) =>
-    address !== undefined &&
-    permissions.owners.get(id) === address.toLowerCase();
-  const may =
-    (level: DocumentPermissionLevel) =>
-    async (id: string, address?: string): Promise<boolean> => {
-      if (isSupremeAdmin(address)) return true;
-      if (policy !== "DOCUMENT_PERMISSIONS") return false;
-      const chain = [id, (await parentOf(id)) ?? id];
-      return (
-        !chain.some((one) => permissions.protected.has(one)) ||
-        owns(id, address) ||
-        chain.some((one) => reaches(one, level, address))
-      );
-    };
-  return {
-    config: { policy, admins, defaultProtection: false },
-    isSupremeAdmin,
-    canRead: may("READ"),
-    canWrite: may("WRITE"),
-    canManage: (id: string, address?: string) =>
-      Promise.resolve(
-        isSupremeAdmin(address) ||
-          owns(id, address) ||
-          reaches(id, "ADMIN", address),
-      ),
-  };
-}
-
 /** Calls the API of a subgraph as GraphQL would. Both test bases use it. */
 export function callerOf(
   subgraph: MastheadApiSubgraph,
@@ -493,11 +391,11 @@ export function createTestApi({
 } = {}) {
   const store = new Store();
   const permissions = new Permissions();
+  const client = store as unknown as IReactorClient;
+  const rules = authorization(policy, admins, permissions, client.read);
   const args = {
     readClient: store.read,
-    authorizationService: authorization(policy, admins, permissions, (id) =>
-      Promise.resolve(store.parents.get(id)),
-    ),
+    authorizationService: rules,
     documentPermissionService:
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
   } as unknown as SubgraphArgs;
@@ -509,22 +407,24 @@ export function createTestApi({
         key: SWITCHBOARD,
         address: signedIn ? `0x${"0".repeat(40)}` : null,
       },
-      client: store as unknown as Switchboard["client"],
-      authorization: args.authorizationService,
+      client,
+      authorization: rules,
       permissions: args.documentPermissionService,
     });
   introduceThis();
 
   /** The API's own drive, and what is in it, belong to no test. */
   const isOwn = (id: string) =>
-    [id, store.parents.get(id)].some(
-      (one) =>
-        one !== undefined &&
-        store.documents.get(one)?.header.name === "masthead-system",
+    [id, ...(store.parents.get(id) ?? [])].some(
+      (one) => store.documents.get(one)?.header.name === "masthead-system",
     );
 
   return {
     permissions,
+    /** What people do past the API, as the Switchboard lets them. */
+    doors: doorsOf(rules, permissions, client),
+    /** Hides a document from the Switchboard, as its own policy can. */
+    hide: (id: string) => store.hidden.add(id),
     mutations: caller.mutations,
     argumentsOf: caller.argumentsOf,
 
@@ -562,7 +462,7 @@ export function createTestApi({
         ({ header }) =>
           header.documentType === type &&
           !isOwn(header.id) &&
-          (driveId === undefined || store.parents.get(header.id) === driveId),
+          (driveId === undefined || store.isIn(header.id, driveId)),
       ),
 
     /** The state of the drive's only publication. */
