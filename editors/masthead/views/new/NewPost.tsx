@@ -31,7 +31,6 @@ function Sheet({ place }: { place: Place }) {
   const form = useId();
   const part = useRef<HTMLDivElement>(null);
   const idea = useRef<HTMLFormElement>(null);
-  const go = useRef<HTMLFormElement>(null);
   const desk = useDraft(place);
   const { draft, notes, isBack, change, isBusy, refused, others, free } = desk;
   const cards = useCards(draft.own);
@@ -41,7 +40,7 @@ function Sheet({ place }: { place: Place }) {
   useEffect(() => {
     const chosen =
       part.current?.querySelector<HTMLElement>("input[data-card]:checked") ??
-      go.current?.querySelector<HTMLElement>("button");
+      part.current?.querySelector<HTMLElement>(".mh-go button");
     chosen?.focus({ preventScroll: true });
   }, []);
 
@@ -124,7 +123,6 @@ function Sheet({ place }: { place: Place }) {
       )}
       <form
         id={form}
-        ref={go}
         onSubmit={(event) => {
           event.preventDefault();
           if (why === null) void desk.make();
