@@ -123,6 +123,18 @@ describe("an article's page", () => {
     expect(footer.text).toContain("All articles");
   });
 
+  it("falls back to English and UTC for what it doesn't know", () => {
+    for (const language of ["zz", "not a language"]) {
+      const built = articlePage(
+        blog({ language, timezone: "Nowhere/City" }),
+        article(),
+        options,
+      );
+      expect(all(built, "html")[0].attrs.lang).toBe("en");
+      expect(all(built, "time")[0].text).toBe("January 12, 2027");
+    }
+  });
+
   it("reads from the right in a language that does", () => {
     const hebrew = articlePage(blog({ language: "he" }), article(), options);
     expect(all(hebrew, "html")[0].attrs.dir).toBe("rtl");

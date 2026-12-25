@@ -54,7 +54,8 @@ const classed = (name: string) => (name ? ` class="${name}"` : "");
 /** The excerpt, or else the start of the text. */
 export function summaryOf(article: Article): string {
   if (article.excerpt.trim()) return article.excerpt.trim();
-  const text = article.text.replace(/\s+/g, " ").trim();
+  // The start is enough, and a long text would take long to go through.
+  const text = article.text.slice(0, 2000).replace(/\s+/g, " ").trim();
   const chars = Array.from(GRAPHEMES.segment(text), (one) => one.segment);
   if (chars.length <= 160) return text;
   const start = chars.slice(0, 161).join("");

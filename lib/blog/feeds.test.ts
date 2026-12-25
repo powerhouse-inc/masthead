@@ -106,6 +106,19 @@ describe("feed.json", () => {
     expect(Object.keys(feed.items[1])).not.toContain("authors");
   });
 
+  it("leaves out what isn't there", () => {
+    const bare = read(
+      jsonFeed(
+        blog({ tagline: " " }),
+        [article({ excerpt: "", markdown: "", tags: [] })],
+        options,
+      ),
+    );
+    expect(bare).not.toHaveProperty("description");
+    expect(Object.keys(bare.items[0])).not.toContain("summary");
+    expect(Object.keys(bare.items[0])).not.toContain("tags");
+  });
+
   it("stays JSON with only web addresses when everything is hostile", () => {
     const built = jsonFeed(hostileBlog(), [hostileArticle()], options);
     const feed = read(built);
