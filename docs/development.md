@@ -59,6 +59,8 @@ Masthead tests at the start whether the permissions work, and refuses everything
 - **Connect stays at "Loading editor"**: it keeps its reactor in a shared worker, and Powerhouse 6.3.9 leaves the model of groups out of that worker. Without the groups Connect can't tell who may read, and shows nothing of a publication. Open Connect with `?reactorClient=in-process`, or set the backend's `kind` to `in-process` in `hosts/connect/host.js`. Vetra Studio isn't affected.
 - **Restart after changing a setting.** Masthead tests the permissions once, at the start, and remembers the answer.
 - **Don't delete `.ph/.keypair.json` alone.** Only the key that made the documents can change their members, and the drives belong to it. To start afresh, stop Vetra and delete all of `.ph/`.
+- **"The publications on this Switchboard belong to another key of it"**: the key is a new one, for example because `.ph/` wasn't kept when the Switchboard moved. Put the old one back and restart. If it is lost, set `MASTHEAD_LOST_KEYS` to it, as the message shows, and Masthead goes on without those publications.
+- **"Another document on this Switchboard has taken the id of a part of this publication"**: somebody has given a document of theirs that id as its slug, which Powerhouse 6.3.9 doesn't prevent. Nothing else is affected. The Switchboard's log names the document. An administrator of the Switchboard deletes it, and everything is as before.
 - **Coding agents** aren't signed in. Through `reactor-mcp` they can use drives that are open, and see nothing of a publication.
 
 ## Working with several people
@@ -82,6 +84,16 @@ MASTHEAD_FOUNDERS=0x…,0x…
 `MASTHEAD_FOUNDERS` says who may create a publication, besides `ADMINS`. With `*`, everybody who is signed in may, and each publication spends the AI budget of the Switchboard's key.
 
 Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory.
+
+## Deleting a publication
+
+Masthead has no button for it. An administrator of the Switchboard deletes the publication's drive. Nobody can open the publication then, and its slug is free. The next start deletes the publication and its groups, and says so in the log. The posts stay in the database.
+
+## Changing a policy, or the model of a document
+
+Each document keeps the policy that it was made with, and the history of a post is checked against it before the post is published. So a policy in `permissions/policy.ts` isn't edited once a version with it is released. `POLICIES` there has every policy of each kind, today's first, and says how to add one. At the next start, the documents that exist get the new one.
+
+For a new version of a model, follow Powerhouse's guide. A post that the Switchboard has upgraded can still be published. Masthead doesn't upgrade documents by itself yet: whoever adds the first version 2 decides when that happens.
 
 ## Tests
 
