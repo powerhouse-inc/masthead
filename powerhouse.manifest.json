@@ -59,6 +59,22 @@
     {
       "id": "@froid1911/piece-masthead-mastodon",
       "name": "Mastodon"
+    },
+    {
+      "id": "@froid1911/piece-masthead-bluesky",
+      "name": "Bluesky"
+    },
+    {
+      "id": "@froid1911/piece-masthead-telegram",
+      "name": "Telegram"
+    },
+    {
+      "id": "@froid1911/piece-masthead-discord",
+      "name": "Discord"
+    },
+    {
+      "id": "@froid1911/piece-masthead-slack",
+      "name": "Slack"
     }
   ],
   "config": []

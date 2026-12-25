@@ -118,6 +118,27 @@ describe("publishAction", () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it("passes on the size of an image or video, if it is given", async () => {
+    const item = WHOLE_INPUT.media[0];
+    const media = [
+      { ...item, width: 800, height: 1000 },
+      { ...item, width: null, height: null },
+    ];
+    const input = await inputFor({ ...WHOLE_INPUT, media });
+    expect(input.media.map(({ width, height }) => [width, height])).toEqual([
+      [800, 1000],
+      [undefined, undefined],
+    ]);
+  });
+
+  it("refuses a size that is no number", async () => {
+    const media = [{ ...WHOLE_INPUT.media[0], width: "800" }];
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    const error = await errorOf(run(publish, { ...WHOLE_INPUT, media }));
+    expect(error.name).toBe("PostRefused");
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("returns the id and the live address, and nothing else", async () => {
     const more = { id: "1", url: "https://example.com/1", token: TOKEN };
     await expect(run(() => Promise.resolve(more))).resolves.toEqual({
