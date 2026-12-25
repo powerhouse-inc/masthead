@@ -20,7 +20,8 @@ describe("who may do what", () => {
     { may: string[]; args?: (ids: Ids) => Record<string, unknown> }
   > = {
     mastheadSetUp: { may: [admin], args: () => SET_UP },
-    mastheadProtectDrive: { may: [admin] },
+    // For admins of the Switchboard, who aren't among these.
+    mastheadProtectDrive: { may: [] },
     mastheadUpdateSettings: { may: [admin], args: () => ({ tagline: "New" }) },
     mastheadSetReviewRules: {
       may: [admin],
@@ -91,14 +92,16 @@ describe("who may do what", () => {
   });
 
   describe.each(Object.entries(TABLE))("%s", (name, { may, args }) => {
-    it.each(
-      Object.entries(PEOPLE).filter(([, person]) => may.includes(person)),
-    )("lets in the %s", async (_who, person) => {
-      const { api, driveId, ...ids } = await furnished();
-      await expect(
-        api.run(name, { driveId, ...args?.(ids) }, person),
-      ).resolves.toBeTruthy();
-    });
+    if (may.length > 0) {
+      it("lets in who may", async () => {
+        for (const person of may) {
+          const { api, driveId, ...ids } = await furnished();
+          await expect(
+            api.run(name, { driveId, ...args?.(ids) }, person),
+          ).resolves.toBeTruthy();
+        }
+      });
+    }
 
     it("refuses everyone else, and leaves everything as it was", async () => {
       const { api, driveId, ...ids } = await furnished();
@@ -143,24 +146,67 @@ describe("who is calling", () => {
 });
 
 describe("a publication on a drive that is open", () => {
+  const room = async () => {
+    const api = createTestApi({ admins: [reader] });
+    const driveId = api.addDrive({ owner: admin });
+    await api.run("mastheadSetUp", { driveId, ...SET_UP }, admin);
+    const rename = (person: string) =>
+      api.run(
+        "mastheadRenameMember",
+        { driveId, name: "Mine", id: person },
+        person,
+      );
+    return { api, driveId, rename };
+  };
+
   it("lets nobody do anything until its drive is protected again", async () => {
-    const { api, driveId } = await createNewsroom();
-    await api.permissions.setDocumentProtection(driveId, false);
+    const { api, driveId, rename } = await room();
+    await api.doors.protect(reader, driveId, false);
     const before = api.snapshot();
     for (const [person, whom] of [
-      [admin, /Protect it first/],
-      [editor, /Ask the drive's owner/],
-      [stranger, /Ask the drive's owner/],
+      [reader, /Protect it first/],
+      [admin, /Ask whoever runs this Switchboard/],
+      [stranger, /Ask whoever runs this Switchboard/],
     ] as const) {
-      const change = { driveId, name: "Mine" };
-      await expect(
-        api.run("mastheadRenameMember", { ...change, id: person }, person),
-      ).rejects.toMatchObject(refusal("DRIVE_OPEN", whom));
+      await expect(rename(person)).rejects.toMatchObject(
+        refusal("DRIVE_OPEN", whom),
+      );
     }
     expect(api.snapshot()).toEqual(before);
-    await api.run("mastheadProtectDrive", { driveId }, admin);
-    await api.run("mastheadUpdateSettings", { driveId, name: "B" }, admin);
+    await api.run("mastheadProtectDrive", { driveId }, reader);
+    await rename(admin);
   });
+
+  it("is what giving the drive to somebody means, too", async () => {
+    const { api, driveId, rename } = await room();
+    await api.permissions.setDocumentOwner(driveId, admin);
+    await expect(rename(admin)).rejects.toMatchObject(
+      refusal("DRIVE_OPEN", /isn't protected/),
+    );
+  });
+});
+
+describe("a publication on a drive that hangs under another one", () => {
+  it.each([false, true])(
+    "lets nobody do anything (hidden: %s)",
+    async (hides) => {
+      const { api, driveId } = await createNewsroom();
+      const other = api.addDrive({ owner: stranger });
+      api.linkLate(other, driveId);
+      if (hides) api.hide(other);
+      const before = api.snapshot();
+      for (const [name, args] of [
+        ["mastheadUpdateSettings", { name: "Mine" }],
+        ["mastheadChannelUse", { channelId: "blog" }],
+        ["mastheadRemoveMember", { id: author }],
+      ] as const) {
+        await expect(
+          api.run(name, { driveId, ...args }, admin),
+        ).rejects.toMatchObject(refusal("DRIVE_LINKED", /new drive/));
+      }
+      expect(api.snapshot()).toEqual(before);
+    },
+  );
 });
 
 describe("what the API shows", () => {

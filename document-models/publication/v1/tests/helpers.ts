@@ -7,6 +7,7 @@ export const { actions, reducer, utils } = PublicationV1;
 export const AT = "2026-12-25T09:00:00.000Z";
 
 export const setUpInput = {
+  driveId: "drive-1",
   name: "The Daily",
   slug: "the-daily",
   timezone: "Europe/Berlin",

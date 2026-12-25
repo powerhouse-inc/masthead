@@ -6,6 +6,7 @@ describe("Publication v1", () => {
     const document = PublicationV1.utils.createDocument();
     expect(document.header.documentType).toBe("masthead/publication");
     expect(document.state.global).toStrictEqual({
+      driveId: null,
       name: null,
       tagline: null,
       slug: null,
