@@ -111,9 +111,13 @@ function wanted(piece: Piece, connectionId: string) {
       actionName: piece.actionName,
       connectionId,
       // Only references. The engine evaluates what stands here, so a post never
-      // does.
+      // does. The two seal fields go with the content, so the piece can check
+      // what Masthead signed.
       config: Object.fromEntries(
-        INPUTS.map((name) => [name, `{{trigger.payload.${name}?}}`]),
+        [...INPUTS, "seal", "sealConnectionId"].map((name) => [
+          name,
+          `{{trigger.payload.${name}?}}`,
+        ]),
       ),
       // Only the step's own number counts, not the policy's. No timeout, so
       // that the piece's own holds.

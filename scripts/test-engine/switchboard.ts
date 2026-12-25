@@ -1,0 +1,172 @@
+/** A real Switchboard with Masthead's built package, in a copy of the project. */
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import {
+  appendFileSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, join } from "node:path";
+import type { Person } from "./renown.js";
+
+const PROJECT = join(import.meta.dirname, "..", "..");
+const CLI = "node_modules/@powerhousedao/ph-cli/dist/cli.mjs";
+
+/** What a build makes, and what belongs to this checkout only. */
+const LEFT_OUT = new Set([
+  ...["node_modules", ".git", ".ph", "dist", "coverage"],
+  ...[".claude", ".superpowers", "scripts"],
+]);
+
+export const sleep = (ms: number) =>
+  new Promise<void>((go) => {
+    setTimeout(go, ms);
+  });
+
+/** Copies the project, with the subgraph of `trial.ts`, and builds it. */
+export function makeCopy(folder: string, version: string): string {
+  const copy = join(folder, "project");
+  if (!existsSync(copy)) {
+    cpSync(PROJECT, copy, {
+      recursive: true,
+      filter: (source) => source === PROJECT || !LEFT_OUT.has(basename(source)),
+    });
+    // Its own, and no link to ours: the build has pnpm look after them.
+    const install = ["install", "--prefer-offline", "--frozen-lockfile"];
+    execFileSync("pnpm", install, { cwd: copy, stdio: "pipe" });
+    mkdirSync(join(copy, "subgraphs/engine-trial"));
+    cpSync(
+      join(import.meta.dirname, "trial.ts"),
+      join(copy, "subgraphs/engine-trial/index.ts"),
+    );
+    appendFileSync(
+      join(copy, "subgraphs/index.ts"),
+      'export * as EngineTrialSubgraph from "./engine-trial/index.js";\n',
+    );
+  }
+  const file = join(copy, "package.json");
+  const manifest = JSON.parse(readFileSync(file, "utf8")) as object;
+  writeFileSync(file, JSON.stringify({ ...manifest, version }, null, 2));
+  execFileSync("node", [CLI, "build"], { cwd: copy, stdio: "pipe" });
+  return copy;
+}
+
+export type Switchboard = Awaited<ReturnType<typeof startSwitchboard>>;
+
+export async function startSwitchboard(options: {
+  copy: string;
+  /** Where its data, its log and the orders for the trial are. */
+  folder: string;
+  port: number;
+  env: Record<string, string>;
+}) {
+  const { copy, folder, port, env } = options;
+  const log = join(folder, "switchboard.log");
+  const orders = join(folder, "orders");
+  mkdirSync(orders, { recursive: true });
+  const child: ChildProcess = spawn(
+    "node",
+    [CLI, "run", "switchboard", "--port", String(port), "--strictPort"],
+    {
+      cwd: copy,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: folder,
+        PH_USER_DATA_DIR: join(folder, "data"),
+        PH_NO_DOTENV: "1",
+        MASTHEAD_TRIAL_FOLDER: orders,
+        PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES: "127.0.0.1",
+        // So that it takes its workflows back at once after a crash.
+        PH_WORKFLOWS_SINGLETON_OWNER: "masthead-test",
+        ...env,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+      // With a process group of its own, which ends as a whole.
+      detached: true,
+    },
+  );
+  for (const output of [child.stdout, child.stderr]) {
+    output?.on("data", (text: Buffer) => appendFileSync(log, text));
+  }
+
+  async function gql<T = Record<string, unknown>>(
+    subgraph: string,
+    query: string,
+    variables: object = {},
+    person?: Person,
+  ): Promise<{
+    data?: T | null;
+    errors?: { message: string; extensions?: { code?: string } }[];
+  }> {
+    const url = `http://127.0.0.1:${port}/graphql/${subgraph}`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(person && { authorization: `Bearer ${await person.token()}` }),
+      },
+      body: JSON.stringify({ query, variables }),
+    });
+    const answer = (await response.json()) as object;
+    appendFileSync(join(folder, "answers.log"), `${JSON.stringify(answer)}\n`);
+    return answer;
+  }
+
+  /** Has the trial do something, from its timer. */
+  let count = 0;
+  async function order<T>(what: string, order: object = {}): Promise<T> {
+    const name = `${Date.now()}-${count++}`;
+    const file = join(orders, `${name}.order.json`);
+    writeFileSync(`${file}.new`, JSON.stringify({ what, ...order }));
+    renameSync(`${file}.new`, file);
+    const answered = join(orders, `${name}.answer.json`);
+    while (!existsSync(answered)) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error("The Switchboard is gone");
+      }
+      await sleep(50);
+    }
+    const answer = JSON.parse(readFileSync(answered, "utf8")) as {
+      result?: T;
+      error?: string;
+    };
+    if (answer.error) throw new Error(answer.error);
+    return answer.result as T;
+  }
+
+  async function stop(signal: "SIGTERM" | "SIGKILL" = "SIGTERM") {
+    const { pid } = child;
+    if (!pid || child.exitCode !== null || child.signalCode !== null) return;
+    const over = new Promise((go) => child.once("exit", go));
+    // Only the Switchboard itself: a piece runs in a process of its own.
+    process.kill(pid, signal);
+    await over;
+  }
+
+  /** Ends whatever is left of it. */
+  function clear() {
+    try {
+      if (child.pid) process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // Nothing is left.
+    }
+  }
+
+  const isReady = async () => {
+    const { data } = await gql<{
+      mastheadFeatures: { ready: boolean; workflows: boolean };
+    }>("masthead-api", "{ mastheadFeatures { ready workflows } }");
+    return data?.mastheadFeatures.ready && data.mastheadFeatures.workflows;
+  };
+  for (let tries = 0; !(await isReady().catch(() => false)); tries++) {
+    if (child.exitCode !== null || tries > 480) {
+      clear();
+      throw new Error(`The Switchboard didn't start. Look at ${log}`);
+    }
+    await sleep(250);
+  }
+  return { gql, order, stop, clear };
+}

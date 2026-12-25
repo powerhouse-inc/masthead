@@ -14,6 +14,12 @@ import type {
   SubgraphArgs,
 } from "@powerhousedao/reactor-api";
 import { createAction } from "document-model";
+import {
+  checkSeal,
+  SEAL_KEY,
+  SEALED_CONTENT,
+  type Sealed,
+} from "../../../pieces/shared/seal.js";
 import { randomUUID } from "node:crypto";
 import manifest from "../../../package.json" with { type: "json" };
 import { switchboard } from "../permissions/switchboard.js";
@@ -100,7 +106,10 @@ export class EngineDouble {
   private readonly mutations = {
     fire: async (
       _parent: null,
-      { workflowId, payload }: { workflowId: string; payload: object },
+      {
+        workflowId,
+        payload,
+      }: { workflowId: string; payload: Record<string, unknown> },
       caller: Caller,
     ) => {
       await assertCan("canRead", workflowId, caller);
@@ -114,22 +123,25 @@ export class EngineDouble {
       const run = this.begin(workflowId, payload);
       const [step] = published?.steps ?? [];
       const auth = await this.authOf(step.connectionId ?? "");
-      const result = await this.runStep({
-        // A path into the payload is all that our settings hold.
-        input: Object.fromEntries(
-          Object.entries(step.config as Record<string, string>).map(
-            ([name, value]) => {
-              const path = /^\{\{trigger\.payload\.(\w+)\?\}\}$/.exec(value);
-              return [
-                name,
-                path ? (payload as Record<string, unknown>)[path[1]] : value,
-              ];
-            },
-          ),
-        ) as Sent["input"],
-        auth,
-        pieceVersion: step.pieceVersion,
-      });
+      const sealResult = this.sealResult(payload, auth);
+      const result =
+        sealResult ??
+        (await this.runStep({
+          // A path into the payload is all that our settings hold.
+          // The piece's `publish` gets the content; the seal is checked apart.
+          input: Object.fromEntries(
+            Object.entries(step.config as Record<string, string>)
+              .filter(
+                ([name]) => name !== "seal" && name !== "sealConnectionId",
+              )
+              .map(([name, value]) => {
+                const path = /^\{\{trigger\.payload\.(\w+)\?\}\}$/.exec(value);
+                return [name, path ? payload[path[1]] : value];
+              }),
+          ) as Sent["input"],
+          auth,
+          pieceVersion: step.pieceVersion,
+        }));
       run.steps = [result];
       run.status = result.status;
       if (result.error) {
@@ -349,6 +361,32 @@ export class EngineDouble {
         Object.assign(run, { status: "FAILED", error: STOPPED });
       }
     }
+  }
+
+  /** How the real piece would answer a seal that doesn't fit, or nothing. */
+  private sealResult(
+    payload: Record<string, unknown>,
+    auth: Sent["auth"],
+  ): Step | undefined {
+    const key = auth[SEAL_KEY];
+    if (typeof key !== "string") return undefined;
+    const seen = payload.sealConnectionId;
+    const connectionId = typeof seen === "string" ? seen : "";
+    const content = Object.fromEntries(
+      SEALED_CONTENT.map((name) => [name, payload[name] ?? null]),
+    ) as Sealed;
+    if (checkSeal(key, connectionId, content, payload.seal) === "ok") {
+      return undefined;
+    }
+    const [name, message] = payload.repeat
+      ? ["Unclear", "Masthead can't confirm this post."]
+      : ["PostRefused", "Masthead hasn't approved this post."];
+    return {
+      status: "FAILED",
+      output: null,
+      error: `${name}: ${message}`,
+      errorName: name,
+    };
   }
 
   private async runStep(sent: Sent): Promise<Step> {

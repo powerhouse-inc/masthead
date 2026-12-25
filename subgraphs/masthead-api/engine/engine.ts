@@ -5,7 +5,9 @@
  *
  * `docs/engine-notes.md` says what a maintainer has to know.
  */
+import { randomBytes } from "node:crypto";
 import { moduleById, modules } from "../../../integrations/registry.js";
+import { SEAL_KEY, sealOf, type Sealed } from "../../../pieces/shared/seal.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { logFailure, problem } from "../errors.js";
 import { withLock } from "../locks.js";
@@ -30,6 +32,7 @@ import {
 import { isDeliveryId, keepsRunsFor, lookUp } from "./runs.js";
 import { AskLater, ask, available, tell, type Host } from "./runtime.js";
 import { deleteSecrets, replaceSecrets } from "./secrets.js";
+import { sealKeys } from "./seal-store.js";
 import {
   act,
   connectionActions,
@@ -253,6 +256,32 @@ const pause = () =>
     setTimeout(go, LOOK_AGAIN_MS);
   });
 
+/**
+ * The payload of a send: the post, and on top Masthead's seal, so the piece
+ * posts only what Masthead decided. A connection that has no key (none of
+ * Masthead's own lack one) goes without a seal, as a workflow somebody built
+ * does.
+ */
+async function sealed(
+  channelId: string,
+  workflow: Workflow,
+  input: PublishInput,
+): Promise<Record<string, unknown>> {
+  const payload = payloadOf(input);
+  const key = await sealKeys().get(channelId);
+  const connectionId = workflow.state.global.steps.at(0)?.connectionId;
+  if (!key || !connectionId) return payload;
+  // Over exactly the values the piece gets, so its own reading matches.
+  return {
+    ...payload,
+    sealConnectionId: connectionId,
+    seal: sealOf(key, connectionId, payload as Sealed),
+  };
+}
+
+/** A fresh seal key, as it is written to the table and to the connection. */
+const newSealKey = () => randomBytes(32).toString("hex");
+
 /** Whether the outcome of the earlier runs is the answer to another `send`. */
 const isSettled = ({ kind }: SendResult, isRepeat: boolean) =>
   kind === "sent" || kind === "running" || (kind !== "not-sent" && !isRepeat);
@@ -300,7 +329,7 @@ async function fire(
   if (reason) return notSent(reason);
   const workflowId = workflow.header.id;
   try {
-    const payload = payloadOf(input);
+    const payload = await sealed(channelId, workflow, input);
     return resultOf(await tell<Run>(host, "fire", { workflowId, payload }));
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
@@ -407,7 +436,16 @@ export function createEngine(host: Host): Engine {
           connectionId,
           connectionActions(piece, form.authType, config),
         );
-        await replaceSecrets(host, connectionId, secrets);
+        // One key, to the table and to the connection, before the workflow is
+        // turned on: the table wins, and a crash leaves the channel off until
+        // it is connected again, so no approved post is ever refused.
+        const sealKey = newSealKey();
+        await sealKeys().set(channelId, sealKey);
+        await replaceSecrets(
+          host,
+          connectionId,
+          new Map([...secrets, [SEAL_KEY, sealKey]]),
+        );
         const workflowId = await needDocument("workflow", channelId);
         const workflow = await findDocument("workflow", channelId);
         await apply(workflowId, [
@@ -493,6 +531,7 @@ export function createEngine(host: Host): Engine {
           deleteSecrets(host, id),
         );
         await deleteDocument("workflow", channelId);
+        await sealKeys().remove(channelId);
       });
     },
   };

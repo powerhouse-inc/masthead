@@ -16,6 +16,7 @@ import {
   type TestApi,
 } from "../testing.js";
 import { needsReconnect } from "./connections.js";
+import { sealKeysInMemory, setSealKeys } from "./seal-store.js";
 import { EngineDouble } from "./testing.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
@@ -30,6 +31,7 @@ let driveId: string;
 
 beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+  setSealKeys(sealKeysInMemory());
   double = new EngineDouble();
   ({ api, driveId } = await createNewsroom({
     graphqlManager: double.graphqlManager,
@@ -249,7 +251,7 @@ describe("all of it", () => {
         run(name, { ...args, driveId: theirs.driveId }, stranger),
       ).rejects.toMatchObject(refusal("CHANNEL_NOT_FOUND", /Reload/));
     }
-    expect(double.secrets.size).toBe(2);
+    expect(double.secrets.size).toBe(3);
   });
 
   it("puts no secret into an answer, a document or the log", async () => {
@@ -318,7 +320,7 @@ describe("mastheadDisconnect", () => {
     const call = () => run("mastheadDisconnect", { channelId });
     await expect(call()).rejects.toMatchObject(refusal("SENDING", /its way/));
     expect(channel(channelId)?.connectionState).toBe("CONNECTED");
-    expect(double.secrets.size).toBe(2);
+    expect(double.secrets.size).toBe(3);
 
     sending.deliveries[0].status = "UNCLEAR";
     expect(await call()).toBe(true);

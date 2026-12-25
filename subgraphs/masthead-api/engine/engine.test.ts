@@ -11,6 +11,12 @@ import { switchboard } from "../permissions/switchboard.js";
 import { createNewsroom, PEOPLE } from "../testing.js";
 import { createEngine, type Engine } from "./engine.js";
 import { AskLater, SYSTEM } from "./runtime.js";
+import {
+  sealOf,
+  SEALED_CONTENT,
+  type Sealed,
+} from "../../../pieces/shared/seal.js";
+import { sealKeys, sealKeysInMemory, setSealKeys } from "./seal-store.js";
 import { EngineDouble } from "./testing.js";
 import { act, RUN_LIMIT_SECONDS, type Workflow } from "./workflows.js";
 
@@ -57,6 +63,8 @@ beforeEach(async () => {
       printed.push(args.map(String).join(" "));
     });
   }
+  // A fresh table of seal keys, which (like the real one) survives a restart.
+  setSealKeys(sealKeysInMemory());
   double = new EngineDouble();
   ({ api } = await createNewsroom({
     graphqlManager: double.graphqlManager,
@@ -91,6 +99,16 @@ async function connected() {
   const ids = await engine.connect(channel, FIELDS);
   return { channel, channelId, ...ids };
 }
+
+const SEAL = "mastheadSeal";
+/** The connection's secrets a person entered, without Masthead's own seal key. */
+const enteredSecrets = () =>
+  [...double.secrets.values()].filter(({ value }) => !isSealKey(value));
+const sealKeyOf = (connectionId: string) =>
+  [...double.secrets.values()].find(
+    (one) => one.ownerId === connectionId && isSealKey(one.value),
+  )?.value;
+const isSealKey = (value: string) => /^[0-9a-f]{64}$/.test(value);
 
 const documents = (type: string) => api.documents(type);
 const connections = () => documents("powerhouse/connection");
@@ -153,11 +171,12 @@ describe("connecting a channel", () => {
 
   it("keeps the secrets with the engine, and out of the documents", async () => {
     const { connectionId } = await connected();
-    const values = [...double.secrets.values()];
-    expect(values).toEqual(
+    expect(enteredSecrets()).toEqual(
       Object.values(SECRETS).map((value) => ({ ownerId: connectionId, value })),
     );
-    expectNoSecrets(api.snapshot());
+    // Masthead's own seal key, 32 random bytes, is there too and nowhere else.
+    expect(sealKeyOf(connectionId)).toMatch(/^[0-9a-f]{64}$/);
+    expectNoSecrets([api.snapshot(), sealKeyOf(connectionId)]);
   });
 
   it("lets nobody but Masthead start, read or change it", async () => {
@@ -215,14 +234,16 @@ describe("connecting a channel", () => {
       connectionId: first.connectionId,
       workflowId: first.workflowId,
     });
-    expect([...double.secrets.values()].map(({ value }) => value)).toEqual([
+    expect(enteredSecrets().map(({ value }) => value)).toEqual([
       "https://other.example/hook",
       "another one",
     ]);
+    // A new seal key on reconnecting.
+    expect(sealKeyOf(first.connectionId)).toMatch(/^[0-9a-f]{64}$/);
     // It may be somebody else's account now.
     expect(await engine.accountOf(first.channelId)).toBeUndefined();
     await engine.send(first.channelId, newId("delivery"), POST);
-    expect(double.sent[0].auth).toEqual({
+    expect(double.sent[0].auth).toMatchObject({
       address: "https://other.example/hook",
       secret: "another one",
     });
@@ -286,7 +307,7 @@ describe("connecting a channel", () => {
         await engine.connect(channel, FIELDS);
         expect(connections()).toHaveLength(1);
         expect(workflows()).toHaveLength(1);
-        expect(double.secrets.size).toBe(2);
+        expect(double.secrets.size).toBe(3);
         const { kind } = await engine.send(channel.id, newId("delivery"), POST);
         expect(kind).toBe("sent");
         await engine.disconnect(channel.id);
@@ -406,19 +427,17 @@ describe("sending", () => {
       kind: "sent",
       url: "https://example.social/1",
     });
-    expect(double.sent).toEqual([
-      {
-        input: {
-          ...POST,
-          deliveryId,
-          link: null,
-          canonicalUrl: null,
-          repeat: null,
-        },
-        auth: SECRETS,
-        pieceVersion: manifest.version,
-      },
-    ]);
+    expect(double.sent).toHaveLength(1);
+    expect(double.sent[0].input).toEqual({
+      ...POST,
+      deliveryId,
+      link: null,
+      canonicalUrl: null,
+      repeat: null,
+    });
+    // The piece gets the real secrets, and Masthead's seal key alongside.
+    expect(double.sent[0].auth).toMatchObject(SECRETS);
+    expect(double.sent[0].auth[SEAL]).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("puts the delivery id first, and nothing the engine would look at", async () => {
@@ -726,7 +745,12 @@ describe("disconnecting", () => {
       order.push(mutation);
     };
     await engine.disconnect(channelId);
-    expect(order).toEqual(["workflow off", "deleteSecret", "deleteSecret"]);
+    expect(order).toEqual([
+      "workflow off",
+      "deleteSecret",
+      "deleteSecret",
+      "deleteSecret",
+    ]);
     expect(double.secrets.size).toBe(0);
     expect(connections()).toEqual([]);
     expect(workflows()).toEqual([]);
@@ -902,6 +926,90 @@ describe("a secret", () => {
     expect(answers).toHaveLength(7);
     expect(printed.length).toBeGreaterThan(0);
     expectNoSecrets([answers, printed, double.runs, api.snapshot()]);
+  });
+});
+
+describe("Masthead's seal", () => {
+  /** A payload as a stranger with no key would hand to the engine. */
+  const unsealed = (deliveryId: string) => ({
+    deliveryId,
+    ...POST,
+    repeat: null,
+    link: null,
+    canonicalUrl: null,
+  });
+
+  it("is what makes the piece refuse a post Masthead didn't seal", async () => {
+    const { workflowId } = await connected();
+    // As if a stranger fired our workflow with a payload of their own. Only
+    // Masthead's address may read it, so this fires as that address.
+    const run = (await double.call(
+      "fire",
+      { workflowId, payload: unsealed(newId("delivery")) },
+      SYSTEM,
+    )) as { steps: { status: string; errorName: string | null }[] };
+    expect(run.steps[0]).toMatchObject({
+      status: "FAILED",
+      errorName: "PostRefused",
+    });
+    expect(double.sent).toEqual([]);
+  });
+
+  it("made for one channel doesn't fit another, even with all the meta", async () => {
+    const one = await connected();
+    const two = await connected();
+    const keyOfOne = await sealKeys().get(one.channelId);
+    const deliveryId = newId("delivery");
+    const payload = unsealed(deliveryId);
+    const content = Object.fromEntries(
+      SEALED_CONTENT.map((name) => [
+        name,
+        (payload as Record<string, unknown>)[name] ?? null,
+      ]),
+    ) as Sealed;
+    // One channel's seal, copied whole onto the other channel's workflow.
+    const forged = {
+      ...payload,
+      sealConnectionId: one.connectionId,
+      seal: sealOf(keyOfOne as string, one.connectionId, content),
+    };
+    const run = (await double.call(
+      "fire",
+      { workflowId: two.workflowId, payload: forged },
+      SYSTEM,
+    )) as { steps: { errorName: string | null }[] };
+    expect(run.steps[0].errorName).toBe("PostRefused");
+    expect(double.sent).toEqual([]);
+  });
+
+  it("is written before the workflow is on, so a crash leaves no gap", async () => {
+    const channel = { id: newId("channel"), moduleId: "webhook" };
+    // A stop after the table key, before the connection's secret of it.
+    for (const at of ["createSecret"] as const) {
+      double.before = (mutation) => {
+        if (mutation === at) throw new Error("the process is gone");
+      };
+      await expect(engine.connect(channel, FIELDS)).rejects.toThrow();
+      crash();
+      double.before = () => undefined;
+      // Until it is connected again nothing is sent, so nothing is refused.
+      const half = await engine.send(channel.id, newId("delivery"), POST);
+      expect(half.kind).toBe("not-sent");
+      expect(double.sent).toEqual([]);
+      // Connecting again sets one key in both, and a send then goes out.
+      await engine.connect(channel, FIELDS);
+      const sent = await engine.send(channel.id, newId("delivery"), POST);
+      expect(sent.kind).toBe("sent");
+    }
+  });
+
+  it("is a new key on reconnecting, and the old one no longer fits", async () => {
+    const { channel, channelId } = await connected();
+    const before = await sealKeys().get(channelId);
+    await engine.connect(channel, FIELDS);
+    const after = await sealKeys().get(channelId);
+    expect(after).not.toBe(before);
+    expect(after).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 
