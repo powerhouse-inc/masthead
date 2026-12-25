@@ -19,8 +19,8 @@ const OTHERS = [
     String.raw`(?<![\p{L}\p{N}])\p{L}[\p{L}\p{N}+.\-]{1,20}:\/\/${REST}+`,
     "giu",
   ),
-  // Without a scheme, by its path: evil.example/login or 192.0.2.1/login.
-  new RegExp(String.raw`${NAME}(?::\d{1,5})?[/?#]${REST}*`, "giu"),
+  // Without a scheme, by a path or port: evil.example/login or 192.0.2.1/login.
+  new RegExp(String.raw`${NAME}(?:(?::\d{1,5})?[/?#]${REST}*|:\d{1,5})`, "giu"),
   /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\/[^\s<>"]*/g,
   new RegExp(String.raw`(?<![\p{L}\p{N}@.\-])www\.${REST}+`, "giu"),
   // An e-mail address.
@@ -64,16 +64,36 @@ function rangesIn(text: string): Range[] {
 /** A link in Markdown, except one to `{link}`, and an image. */
 const MARKDOWN_LINK = /!?\[([^\]\n]{0,300})\]\((?!\{link\})[^()\n]{0,2000}\)/g;
 
-export const hasAddress = (text: string): boolean =>
-  text.search(MARKDOWN_LINK) !== -1 || rangesIn(text).length > 0;
+const NO_NAMES: ReadonlySet<string> = new Set();
+
+/** Where the addresses of a text stand, except for these names. */
+const rangesBut = (text: string, names: ReadonlySet<string>) =>
+  rangesIn(text).filter(([start, end]) => !names.has(text.slice(start, end)));
+
+/**
+ * The bare names in some texts that look like addresses, such as Booking.com:
+ * without a scheme, a path or anything else, and not as a part of an address.
+ */
+export const namesIn = (...texts: string[]): ReadonlySet<string> =>
+  new Set(
+    texts.flatMap((text) =>
+      rangesIn(text)
+        .map(([start, end]) => text.slice(start, end))
+        .filter((address) => /^[\p{L}\p{N}.-]+$/u.test(address)),
+    ),
+  );
+
+/** Whether there is an address in a text, other than these names. */
+export const hasAddress = (text: string, names = NO_NAMES): boolean =>
+  text.search(MARKDOWN_LINK) !== -1 || rangesBut(text, names).length > 0;
 
 /** A plain text without its addresses, and without the holes they leave. */
-export function withoutAddresses(text: string): string {
-  if (!hasAddress(text)) return text;
+export function withoutAddresses(text: string, names = NO_NAMES): string {
+  if (!hasAddress(text, names)) return text;
   const words = text.replace(MARKDOWN_LINK, "$1");
   let left = "";
   let from = 0;
-  for (const [start, end] of rangesIn(words)) {
+  for (const [start, end] of rangesBut(words, names)) {
     left += words.slice(from, start);
     from = end;
   }

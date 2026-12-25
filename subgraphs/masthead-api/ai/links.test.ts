@@ -1,4 +1,4 @@
-import { hasAddress, newLinks, withoutAddresses } from "./links.js";
+import { hasAddress, namesIn, newLinks, withoutAddresses } from "./links.js";
 
 describe("hasAddress", () => {
   it.each([
@@ -42,6 +42,38 @@ describe("withoutAddresses", () => {
     ["Nothing to do. {link}", "Nothing to do. {link}"],
   ])("makes %j of it", (text, clean) => {
     expect(withoutAddresses(text)).toBe(clean);
+  });
+});
+
+describe("namesIn", () => {
+  it("has the bare names that stand in a text by themselves", () => {
+    const names = namesIn(
+      "Booking.com raises prices",
+      "Ask [Amazon.de](https://a.example), me@mail.com or www.city.com. Not https://evil.com/login, evil.org/a, evil.net?b or shop.evil.io:80.",
+    );
+    expect([...names]).toEqual(["Booking.com", "Amazon.de", "www.city.com"]);
+  });
+
+  it("lets exactly those stay", () => {
+    const names = namesIn("Booking.com raises prices");
+    const stays = "Booking.com raises prices. {link}";
+    expect(hasAddress(stays, names)).toBe(false);
+    expect(withoutAddresses(stays, names)).toBe(stays);
+    for (const wrong of [
+      "Booking.com/login",
+      "https://Booking.com",
+      "Booking.com?a=1",
+      "evil.Booking.com",
+      "Booking.com.evil.com",
+      "Booking.de",
+      "me@Booking.com",
+      "[Booking.com](https://evil.example)",
+    ]) {
+      expect(hasAddress(`See ${wrong} now`, names)).toBe(true);
+    }
+    expect(
+      withoutAddresses("Booking.com, or evil.com, or Booking.com/a?", names),
+    ).toBe("Booking.com, or, or?");
   });
 });
 

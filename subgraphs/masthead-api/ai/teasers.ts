@@ -6,7 +6,7 @@ import { gapsIn } from "./answers.js";
 import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
-import { hasAddress, withoutAddresses } from "./links.js";
+import { hasAddress, namesIn, withoutAddresses } from "./links.js";
 import { badInput, unreadable } from "./problems.js";
 import type { Again } from "./prompts.js";
 
@@ -85,6 +85,9 @@ export async function teasers(
     }
   }
 
+  /** What a teaser may repeat, though it looks like an address. */
+  const names = namesIn(post.title, post.excerpt, post.text);
+
   /** The first text for each channel, by its number. */
   const byChannel = (list: { channel: number; text: string }[]) => {
     const found = new Map<number, string>();
@@ -115,7 +118,7 @@ export async function teasers(
       }
       const { maxLength, count } = module.content;
       const hook = hookOf(text);
-      if (hasAddress(text)) {
+      if (hasAddress(text, names)) {
         wrong.set(
           index + 1,
           "it had an address in it. Write no address, not even one from the material.",
@@ -178,7 +181,7 @@ export async function teasers(
   const found = byChannel(answer.teasers);
   if (found.size === 0) throw unreadable();
   return channels.flatMap(({ id, module }, index) => {
-    const text = withoutAddresses(found.get(index + 1) ?? "");
+    const text = withoutAddresses(found.get(index + 1) ?? "", names);
     // Nothing is left, or only the pointer to the post.
     if (!/[\p{L}\p{N}]/u.test(hookOf(text))) return [];
     const final = fitted(pointed(text, module.content), module.content);

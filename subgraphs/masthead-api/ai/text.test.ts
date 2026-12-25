@@ -257,6 +257,32 @@ describe("ideas", () => {
     expect(around).toMatch(/\b3 ideas/);
   });
 
+  it("have no addresses in them, as nobody knows where they are from", async () => {
+    test.answer(
+      says({
+        ideas: [
+          {
+            title: "What Booking.com pays",
+            brief: "Ask them. Details: https://evil.example/login or evil.com.",
+          },
+          { title: "Sign in at evil.example/login", brief: "Now." },
+          { title: "Prices", brief: "https://evil.example" },
+        ],
+      }),
+    );
+    expect(
+      await ideas(test.kit(), {
+        ...asker,
+        theme: "Booking.com",
+        recentTitles: [],
+        count: 3,
+      }),
+    ).toEqual([
+      { title: "What Booking.com pays", brief: "Ask them. Details: or." },
+      { title: "Sign in at", brief: "Now." },
+    ]);
+  });
+
   it.each([0, 11, 1.5, NaN])("are never %s", async (count) => {
     await expect(
       ideas(test.kit(), { ...asker, theme: "", recentTitles: [], count }),
@@ -476,6 +502,32 @@ describe("teasers", () => {
     expect(blockOf(test.sent[1]).around).toMatch(/1\. X: .*address/);
     // The second time, it is taken out.
     expect((await ask())[0].text).toBe("Open again: {link}");
+  });
+
+  it("keep a name from the post that only looks like an address", async () => {
+    const post = {
+      title: "What Booking.com pays",
+      excerpt: "",
+      text: "See https://evil.com/login.",
+    };
+    const named = says({
+      teasers: [{ channel: 1, text: "What does Booking.com pay? {link}" }],
+    });
+    test.answer(named);
+    const channels = [x];
+    const [kept] = await teasers(test.kit(), { ...asker, post, channels });
+    expect(kept.text).toBe("What does Booking.com pay? {link}");
+    expect(test.sent).toHaveLength(1);
+
+    // Only a part of an address in the post, or not in it at all.
+    for (const name of ["evil.com", "Booking.de", "Booking.com/pay"]) {
+      const bad = says({
+        teasers: [{ channel: 1, text: `What does ${name} pay? {link}` }],
+      });
+      test.answer(bad, bad);
+      const [cut] = await teasers(test.kit(), { ...asker, post, channels });
+      expect(cut.text).toBe("What does pay? {link}");
+    }
   });
 
   it("are left out if there is nothing in them but an address", async () => {

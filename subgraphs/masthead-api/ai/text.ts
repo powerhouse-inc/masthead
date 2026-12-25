@@ -8,7 +8,7 @@ import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
-import { newLinks } from "./links.js";
+import { namesIn, newLinks, withoutAddresses } from "./links.js";
 import { badInput, tooLong } from "./problems.js";
 
 export { teasers } from "./teasers.js";
@@ -52,8 +52,19 @@ export async function ideas(
     }),
   });
   const known = new Set(recent.map((title) => title.trim().toLowerCase()));
+  // Once somebody takes an idea over, its brief counts as their own words, and
+  // nobody looks where an address in it is from.
+  const names = namesIn(theme, ...recent);
+  const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text);
   return answer.ideas
-    .filter(({ title }) => !known.has(title.toLowerCase()))
+    .map(({ title, brief }) => ({
+      title: withoutAddresses(title, names),
+      brief: withoutAddresses(brief, names),
+    }))
+    .filter(
+      ({ title, brief }) =>
+        hasWords(title) && hasWords(brief) && !known.has(title.toLowerCase()),
+    )
     .slice(0, count);
 }
 
