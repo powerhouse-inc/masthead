@@ -74,6 +74,13 @@ export interface IntegrationModule {
     shape: "short" | "article";
     roles: SourceOf<typeof DestinationRole>[];
     maxLength?: number;
+    /**
+     * The limit of one connection, from its channel's settings, where it can
+     * differ from `maxLength`. Undefined if the settings say nothing.
+     */
+    maxLengthFor?: (
+      settings: readonly { key: string; value: string }[],
+    ) => number | undefined;
     /** A shorter limit for a post that goes out with an image or a video. */
     maxLengthWithMedia?: number;
     /**

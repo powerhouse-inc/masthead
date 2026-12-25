@@ -266,3 +266,42 @@ it("counts a Hashnode article as the Markdown that is sent", () => {
     ],
   ]);
 });
+
+describe("a limit that depends on the connection", () => {
+  const body = a(281);
+  const withSettings = (settings?: { key: string; value: string }[]) => {
+    const to: Destination = {
+      channelId: "x",
+      role: "POST",
+      text: null,
+      mediaId: null,
+      withoutMedia: false,
+      delayMinutes: 0,
+    };
+    return problems(post([to], { body }), moduleById, () => ({
+      enabled: true,
+      connected: true,
+      settings,
+    })).map(({ code, message }) => [code, message]);
+  };
+
+  it("is the short one unless the channel says longer", () => {
+    for (const settings of [
+      undefined,
+      [],
+      [{ key: "longPosts", value: "no" }],
+    ]) {
+      expect(withSettings(settings)).toStrictEqual([
+        [
+          "too-long",
+          "X takes up to 280 characters, and this text has 281. Shorten it.",
+        ],
+      ]);
+    }
+  });
+
+  it("is the long one where the channel was connected for it", () => {
+    const settings = [{ key: "longPosts", value: "yes" }];
+    expect(withSettings(settings)).toStrictEqual([]);
+  });
+});

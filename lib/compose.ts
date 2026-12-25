@@ -81,10 +81,17 @@ const stop = (code: ProblemCode, message: string): Finding => ({
 export const blocking = (found: readonly Problem[]): Problem[] =>
   found.filter(({ level }) => level === "stop");
 
-/** Whether a channel is on and connected. Undefined if it is gone. */
-export type ChannelOf = (
-  channelId: string,
-) => { enabled: boolean; connected: boolean } | undefined;
+/**
+ * Whether a channel is on and connected, and its settings. Undefined if it is
+ * gone.
+ */
+export type ChannelOf = (channelId: string) =>
+  | {
+      enabled: boolean;
+      connected: boolean;
+      settings?: readonly { key: string; value: string }[];
+    }
+  | undefined;
 
 const LINK = "{link}";
 
@@ -454,6 +461,7 @@ function contentProblems(
   post: State,
   destination: Destination,
   module: IntegrationModule,
+  settings: readonly { key: string; value: string }[],
 ): Finding[] {
   const found: Finding[] = [];
   const add = (code: ProblemCode, message: string) =>
@@ -487,7 +495,8 @@ function contentProblems(
   if (needsTitle && post.title.trim() === "") {
     add("title-missing", "Add a title.");
   }
-  const { maxLength, maxLengthWithMedia } = content;
+  const { maxLengthWithMedia } = content;
+  const maxLength = content.maxLengthFor?.(settings) ?? content.maxLength;
   const length = content.count(content.counts === "markdown" ? markdown : text);
   if (
     media &&
@@ -594,7 +603,13 @@ export function problems(
         `${module.name} gives no link back, so teasers and copies can't point to it. Choose another main place or remove them.`,
       );
     }
-    for (const problem of contentProblems(post, destination, module)) {
+    const settings = channel.settings ?? [];
+    for (const problem of contentProblems(
+      post,
+      destination,
+      module,
+      settings,
+    )) {
       found.push({ channelId, ...problem });
     }
     return found;
