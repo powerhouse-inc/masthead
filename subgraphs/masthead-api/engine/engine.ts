@@ -29,10 +29,11 @@ import {
   type Run,
   type SendResult,
 } from "./results.js";
-import { isDeliveryId, keepsRunsFor, lookUp } from "./runs.js";
+import { isDeliveryId, lookUp, type Journal } from "./runs.js";
 import { AskLater, ask, available, tell, type Host } from "./runtime.js";
 import { deleteSecrets, replaceSecrets } from "./secrets.js";
 import { sealKeys } from "./seal-store.js";
+import { tries } from "./tries.js";
 import {
   act,
   connectionActions,
@@ -72,6 +73,9 @@ export interface Engine {
    * Sends once. Without `repeat`, a delivery that has a run already isn't sent
    * again; its result comes back, unless nothing was sent.
    *
+   * With `repeat`, which says that an earlier try may have gone out, "not-sent"
+   * and "refused" come back only if every earlier try is known.
+   *
    * Throws `AskLater` if nobody can say what happened. Then ask `outcome`.
    */
   send(
@@ -82,8 +86,9 @@ export interface Engine {
 
   /**
    * What became of a delivery, also after a restart. `since` is when it was
-   * claimed. Throws `AskLater` while nobody can say, which never means that
-   * nothing was sent.
+   * claimed. "Not-sent" and "refused" come back only if every try is known, and
+   * the channel wasn't connected anew since. Throws `AskLater` while nobody can
+   * say, which never means that nothing was sent.
    */
   outcome(
     channelId: string,
@@ -281,9 +286,30 @@ function sealed(
 /** A fresh seal key, as it is written to the table and to the connection. */
 const newSealKey = () => randomBytes(32).toString("hex");
 
+/** In place of the result of an earlier try that nobody can find any more. */
+const LOST: SendResult = {
+  kind: "unclear",
+  reason:
+    "Masthead doesn't know what became of an earlier try, for example because the channel was disconnected since. Look at the channel before you send it again.",
+};
+
+/**
+ * What is known of a delivery's earlier tries, the newest first. "Not sent" and
+ * "refused" are said only by somebody who has seen every one of them. The
+ * journal can lose runs, so it is compared with what Masthead has noted itself,
+ * and with a run's own word that it wasn't the first.
+ */
+function resultsOf({ runs }: Journal, begun: number | undefined): SendResult[] {
+  const isWhole =
+    begun !== undefined && runs.length >= begun && !runs.at(-1)?.isRepeat;
+  return [...runs.map(resultOf), ...(isWhole ? [] : [LOST])];
+}
+
 /** Whether the outcome of the earlier runs is the answer to another `send`. */
 const isSettled = ({ kind }: SendResult, isRepeat: boolean) =>
   kind === "sent" || kind === "running" || (kind !== "not-sent" && !isRepeat);
+
+const NO_RUNS: Journal = { runs: [], isBusy: false };
 
 async function sendOnce(
   host: Host,
@@ -292,29 +318,40 @@ async function sendOnce(
 ): Promise<SendResult> {
   const { deliveryId, repeat = false } = input;
   const workflow = await findDocument("workflow", channelId);
-  if (!workflow) {
-    return notSent("This channel isn't connected. Connect it in the settings.");
-  }
-  const workflowId = workflow.header.id;
+  const look = async () =>
+    workflow ? lookUp(host, workflow.header.id, deliveryId) : NO_RUNS;
   const patientUntil = Date.now() + PATIENCE_MS;
-  let journal = await lookUp(host, workflowId, deliveryId);
+  let journal = await look();
+  const begun = await tries().runsOf(channelId, deliveryId);
+  const earlier = () => {
+    // Whoever asks for a repeat knows of an earlier try.
+    const isKnown = !repeat || journal.runs.length > 0;
+    return resultsOf(journal, isKnown ? begun : undefined);
+  };
   // After a restart, the engine goes on by itself with what was waiting.
   while (journal.isBusy && Date.now() < patientUntil) {
-    const known = outcomeOf(journal.runs.map(resultOf));
+    const known = outcomeOf(earlier());
     if (known && isSettled(known, repeat)) return known;
     await pause();
-    journal = await lookUp(host, workflowId, deliveryId);
+    journal = await look();
   }
-  const earlier = journal.runs.map(resultOf);
-  const known = outcomeOf(earlier);
+  const known = outcomeOf(earlier());
   if (known && isSettled(known, repeat)) return known;
 
-  const result = journal.isBusy
-    ? notSent(
-        "Another post to this channel is still on its way. Send it again when that one is out.",
-      )
-    : await fire(host, channelId, workflow, input, earlier.length);
-  return outcomeOf([result, ...earlier]) ?? result;
+  let result: SendResult;
+  if (!workflow) {
+    result = notSent(
+      "This channel isn't connected. Connect it in the settings.",
+    );
+  } else if (journal.isBusy) {
+    result = notSent(
+      "Another post to this channel is still on its way. Send it again when that one is out.",
+    );
+  } else {
+    const before = Math.max(begun ?? 0, journal.runs.length);
+    result = await fire(host, channelId, workflow, input, journal, before);
+  }
+  return outcomeOf([result, ...earlier()]) ?? result;
 }
 
 async function fire(
@@ -322,26 +359,32 @@ async function fire(
   channelId: string,
   workflow: Workflow,
   input: PublishInput,
-  runsBefore: number,
+  { runs: earlier }: Journal,
+  /** How many runs were begun for the delivery until now. */
+  begun: number,
 ): Promise<SendResult> {
   const reason = await obstacle(host, channelId, workflow);
   if (reason) return notSent(reason);
   // Without it, the piece would refuse the post.
   const key = await sealKeys().get(channelId);
   if (!key) return notSent(NO_KEY);
+  const { deliveryId, repeat: isRepeat } = input;
   const workflowId = workflow.header.id;
+  await tries().began(channelId, deliveryId, begun + 1);
   try {
     const payload = sealed(key, workflow, input);
     const run = await tell<Run>(host, "fire", { workflowId, payload });
-    return resultOf({ ...run, isRepeat: input.repeat });
+    return resultOf({ ...run, isRepeat });
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
     // It may have begun all the same, and only the journal knows. This throws
     // if that can't be read either.
-    const { runs } = await lookUp(host, workflowId, input.deliveryId);
-    return runs.length > runsBefore
-      ? resultOf(runs[0])
-      : notSent("The workflow engine didn't start. Send it again in a moment.");
+    const { runs } = await lookUp(host, workflowId, deliveryId);
+    if (runs.length > earlier.length) return resultOf(runs[0]);
+    await tries().began(channelId, deliveryId, begun);
+    return notSent(
+      "The workflow engine didn't start. Send it again in a moment.",
+    );
   }
 }
 
@@ -353,26 +396,16 @@ async function outcome(
 ): Promise<SendResult> {
   if (isSending(channelId, deliveryId)) return { kind: "running" };
   const workflow = await findDocument("workflow", channelId);
-  const unknown = (why: string): SendResult => ({
-    kind: "unclear",
-    reason: `${why} Look at the channel before you send it again.`,
-  });
-  const CONNECTED_ANEW =
-    "The channel was disconnected since, and what it was sent went with it.";
-  if (!workflow) return unknown(CONNECTED_ANEW);
-
-  const { runs } = await lookUp(host, workflow.header.id, deliveryId);
-  const known = outcomeOf(runs.map(resultOf));
-  if (known) return known;
-  // The engine writes a run down before it begins. So without one nothing was
-  // sent, unless it was somewhere else, or so long ago that it is forgotten.
-  if (Date.parse(workflow.header.createdAtUtcIso) > since.getTime()) {
-    return unknown(CONNECTED_ANEW);
-  }
-  if (Date.now() - since.getTime() >= keepsRunsFor()) {
-    return unknown("That is longer ago than the workflow engine remembers.");
-  }
+  if (!workflow) return LOST;
+  const { id, createdAtUtcIso } = workflow.header;
+  // Before the journal, which then has at least as many.
+  const begun = await tries().runsOf(channelId, deliveryId);
+  const journal = await lookUp(host, id, deliveryId);
   if (isSending(channelId, deliveryId)) return { kind: "running" };
+  // The runs from before a new connection went with the old one.
+  const isNewer = Date.parse(createdAtUtcIso) > since.getTime();
+  const known = outcomeOf(resultsOf(journal, isNewer ? undefined : begun));
+  if (known) return known;
   return notSent("The Switchboard stopped before it began. Send it again.");
 }
 
@@ -518,13 +551,18 @@ export function createEngine(host: Host): Engine {
 
     async send(channelId, deliveryId, input) {
       if (!isDeliveryId(deliveryId)) {
-        return notSent("Its delivery id has other signs than A-Z, 0-9, . _ -.");
+        const why = "Its delivery id has other signs than A-Z, 0-9, . _ -.";
+        return input.repeat ? LOST : notSent(why);
       }
-      return whileSending(channelId, deliveryId, () =>
-        withLock(lockOf(channelId), () =>
+      return whileSending(channelId, deliveryId, async () => {
+        // Before it waits, so that it is known not to have begun.
+        if (!input.repeat) {
+          await orAskLater(() => tries().expect(channelId, deliveryId));
+        }
+        return withLock(lockOf(channelId), () =>
           orAskLater(() => sendOnce(host, channelId, { ...input, deliveryId })),
-        ),
-      );
+        );
+      });
     },
 
     outcome: (channelId, deliveryId, since) =>

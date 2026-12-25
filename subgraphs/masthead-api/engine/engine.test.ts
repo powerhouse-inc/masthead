@@ -9,7 +9,7 @@ import {
 } from "../../../pieces/shared/errors.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { createNewsroom, PEOPLE } from "../testing.js";
-import { createEngine, type Engine } from "./engine.js";
+import { createEngine, pieceOf, type Engine } from "./engine.js";
 import { AskLater, SYSTEM } from "./runtime.js";
 import {
   SEAL_VALID_MS,
@@ -19,7 +19,13 @@ import {
 } from "../../../pieces/shared/seal.js";
 import { sealKeys, sealKeysInMemory, setSealKeys } from "./seal-store.js";
 import { EngineDouble } from "./testing.js";
-import { act, RUN_LIMIT_SECONDS, type Workflow } from "./workflows.js";
+import { setTries, tries, triesInMemory } from "./tries.js";
+import {
+  act,
+  definitionActions,
+  RUN_LIMIT_SECONDS,
+  type Workflow,
+} from "./workflows.js";
 
 const SECRETS = {
   address: "https://hooks.example/T0K3N-of-the-address",
@@ -64,8 +70,9 @@ beforeEach(async () => {
       printed.push(args.map(String).join(" "));
     });
   }
-  // A fresh table of seal keys, which (like the real one) survives a restart.
+  // Fresh tables, which (like the real ones) survive a restart.
   setSealKeys(sealKeysInMemory());
+  setTries(triesInMemory());
   double = new EngineDouble();
   ({ api } = await createNewsroom({
     graphqlManager: double.graphqlManager,
@@ -689,7 +696,7 @@ describe("after the end of the process", () => {
       text: mentioned,
     });
     expect(await engine.outcome(channelId, mentioned, later)).toMatchObject({
-      kind: "not-sent",
+      kind: "unclear",
     });
   });
 
@@ -703,32 +710,248 @@ describe("after the end of the process", () => {
     await expect(ask()).rejects.toThrow(AskLater);
   });
 
-  it("no run says nothing about a time that the engine has forgotten", async () => {
+  it("one that waited for its turn was certainly not sent", async () => {
     const { channelId } = await connected();
-    const daysAgo = (days: number) =>
-      new Date(Date.now() - days * 24 * 60 * 60_000);
-    const old = workflows()[0].header;
-    old.createdAtUtcIso = daysAgo(400).toISOString();
-    const ask = (since: Date) =>
-      engine.outcome(channelId, newId("delivery"), since);
-    expect(await ask(daysAgo(29))).toMatchObject({ kind: "not-sent" });
-    expect(await ask(daysAgo(31))).toMatchObject({ kind: "unclear" });
-    vi.stubEnv("PH_WORKFLOWS_RUN_RETENTION_DAYS", "2");
-    expect(await ask(daysAgo(3))).toMatchObject({ kind: "unclear" });
-    vi.stubEnv("PH_WORKFLOWS_RUN_RETENTION_DAYS", "off");
-    expect(await ask(daysAgo(300))).toMatchObject({ kind: "not-sent" });
-    vi.unstubAllEnvs();
+    const held = hold();
+    void engine.send(channelId, newId("delivery"), POST);
+    await held.until(1);
+    const waiting = newId("delivery");
+    void engine.send(channelId, waiting, POST);
+    // Its first step is a note, before it waits.
+    await vi.waitFor(async () =>
+      expect(await tries().runsOf(channelId, waiting)).toBe(0),
+    );
+    crash();
+    expect(await engine.outcome(channelId, waiting, later)).toMatchObject({
+      kind: "not-sent",
+    });
   });
 
-  it("nor about an earlier connection", async () => {
-    const { channel, channelId } = await connected();
-    const since = new Date(Date.now() - 1);
+  it("one that begins at the same moment is on its way", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    const held = hold();
+    const ask = double.graphqlManager.executeSubgraph;
+    vi.spyOn(double.graphqlManager, "executeSubgraph").mockImplementationOnce(
+      async (...args) => {
+        const answer = await ask(...args);
+        void engine.send(channelId, deliveryId, POST);
+        await held.until(1);
+        return answer;
+      },
+    );
+    expect(await engine.outcome(channelId, deliveryId, later)).toEqual({
+      kind: "running",
+    });
+    held.letGo();
+  });
+
+  it("nobody knows about one that never got here", async () => {
+    const { channelId } = await connected();
+    expect(
+      await engine.outcome(channelId, newId("delivery"), later),
+    ).toMatchObject({ kind: "unclear" });
+  });
+
+  it("nobody knows if it happened just before the engine wrote it down", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    const fired = vi.fn(() => new Promise(() => undefined));
+    double.before = (mutation) => (mutation === "fire" ? fired() : undefined);
+    void engine.send(channelId, deliveryId, POST);
+    await vi.waitFor(() => expect(fired).toHaveBeenCalled());
+    crash();
+    double.before = () => undefined;
+    const outcome = await engine.outcome(channelId, deliveryId, later);
+    expect(outcome).toMatchObject({ kind: "unclear" });
+    expect(await engine.send(channelId, deliveryId, POST)).toEqual(outcome);
+    expect(double.sent).toEqual([]);
+  });
+});
+
+describe("when the journal has lost a try", () => {
+  type Connected = Awaited<ReturnType<typeof connected>>;
+  const refuse = () => {
+    double.piece = throws(new PostRefused("Too long."));
+  };
+  const repeat = { ...POST, repeat: true };
+
+  /** Every way in which the runs of a try can be gone. */
+  const LOSSES: [string, (given: Connected) => Promise<unknown>][] = [
+    [
+      "the channel was connected again",
+      async ({ channel, channelId }) => {
+        await engine.disconnect(channelId);
+        await engine.connect(channel, FIELDS);
+      },
+    ],
+    [
+      "the engine keeps runs for a while only, or a database was restored",
+      () => Promise.resolve(double.runs.splice(0)),
+    ],
+    [
+      "somebody has deleted the workflow",
+      async ({ channel, channelId, workflowId }) => {
+        await switchboard().client.write.deleteDocument(workflowId);
+        await engine.connect(channel, FIELDS);
+        expect(await engine.accountOf(channelId)).toBeUndefined();
+      },
+    ],
+  ];
+
+  it.each(LOSSES)(
+    "no later try is ever better than unclear: %s",
+    async (_why, lose) => {
+      const given = await connected();
+      const { channelId } = given;
+      const deliveryId = newId("delivery");
+      double.piece = throws(new Unclear("No answer."));
+      await engine.send(channelId, deliveryId, POST);
+      await lose(given);
+
+      const unclear = {
+        kind: "unclear",
+        reason: expect.stringMatching(/Look at the channel/) as string,
+      };
+      const outcome = (since: Date) =>
+        engine.outcome(channelId, deliveryId, since);
+      const claimed = new Date();
+      expect(await outcome(claimed)).toEqual(unclear);
+      expect(await outcome(later)).toEqual(unclear);
+      // Without a repeat it isn't even tried.
+      expect(await engine.send(channelId, deliveryId, POST)).toEqual(unclear);
+      expect(double.sent).toHaveLength(1);
+
+      refuse();
+      const second = await engine.send(channelId, deliveryId, repeat);
+      expect(second).toMatchObject(unclear);
+      expect((second as { reason: string }).reason).toMatch(/Too long\./);
+      expect(await outcome(claimed)).toEqual(second);
+      expect(await outcome(later)).toEqual(second);
+
+      double.isOn = false;
+      await expect(outcome(later)).rejects.toThrow(AskLater);
+      double.isOn = true;
+      double.installed = "9.9.9";
+      expect(await engine.send(channelId, deliveryId, repeat)).toMatchObject(
+        unclear,
+      );
+      double.installed = manifest.version;
+
+      // What went out, went out.
+      double.piece = () => Promise.resolve({ id: "1" });
+      const third = await engine.send(channelId, deliveryId, repeat);
+      expect(third).toEqual({ kind: "sent" });
+      expect(await outcome(claimed)).toEqual(third);
+    },
+  );
+
+  it.each(LOSSES)("a sent post isn't sent again: %s", async (_why, lose) => {
+    const given = await connected();
+    const deliveryId = newId("delivery");
+    await engine.send(given.channelId, deliveryId, POST);
+    await lose(given);
+    const again = await engine.send(given.channelId, deliveryId, POST);
+    expect(again).toMatchObject({ kind: "unclear" });
+    expect(double.sent).toHaveLength(1);
+  });
+
+  it("also while the channel has no connection at all", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    double.piece = throws(new Unclear("No answer."));
+    await engine.send(channelId, deliveryId, POST);
     await engine.disconnect(channelId);
-    const ask = () => engine.outcome(channelId, newId("delivery"), since);
-    expect(await ask()).toMatchObject({ kind: "unclear" });
-    await new Promise((go) => setTimeout(go, 5));
-    await engine.connect(channel, FIELDS);
-    expect(await ask()).toMatchObject({ kind: "unclear" });
+    for (const input of [POST, repeat]) {
+      expect(await engine.send(channelId, deliveryId, input)).toMatchObject({
+        kind: "unclear",
+      });
+    }
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "unclear",
+    });
+  });
+
+  it("a repeat says so itself, whatever else is known", async () => {
+    const { channelId } = await connected();
+    const nowhere = newId("channel");
+    const unclear = { kind: "unclear" };
+    // Neither the journal nor a note knows of the earlier try.
+    expect(await engine.send(nowhere, newId("delivery"), repeat)).toMatchObject(
+      unclear,
+    );
+    expect(await engine.send(channelId, "short", repeat)).toMatchObject(
+      unclear,
+    );
+    refuse();
+    // Also when it is so long that the journal keeps only its beginning.
+    for (const markdown of ["Hello", "x".repeat(300_000)]) {
+      const deliveryId = newId("delivery");
+      const input = { ...repeat, markdown };
+      const result = await engine.send(channelId, deliveryId, input);
+      expect(result).toMatchObject(unclear);
+      expect(await engine.outcome(channelId, deliveryId, later)).toEqual(
+        result,
+      );
+    }
+  });
+
+  it("nothing is lost by a new version of Masthead", async () => {
+    const { channelId, workflowId } = await connected();
+    const [refused, sent] = [newId("delivery"), newId("delivery")];
+    await engine.send(channelId, sent, POST);
+    refuse();
+    const result = await engine.send(channelId, refused, POST);
+    expect(result).toMatchObject({ kind: "refused" });
+    const { steps } = workflow(workflowId).state.global;
+    await api.write(
+      workflowId,
+      ...definitionActions(
+        { steps },
+        { ...pieceOf("webhook"), pieceVersion: "0.9.0" },
+        steps[0].connectionId as string,
+      ),
+    );
+    await engine.prepare();
+    crash();
+    expect(await engine.outcome(channelId, refused, later)).toEqual(result);
+    expect(await engine.outcome(channelId, sent, later)).toMatchObject({
+      kind: "sent",
+    });
+  });
+
+  it("the workflow must be older than the claim, too", async () => {
+    const { channelId } = await connected();
+    const before = new Date(Date.now() - 60_000);
+    const [refused, sent] = [newId("delivery"), newId("delivery")];
+    await engine.send(channelId, sent, POST);
+    refuse();
+    await engine.send(channelId, refused, POST);
+    expect(await engine.outcome(channelId, refused, before)).toMatchObject({
+      kind: "unclear",
+    });
+    expect(await engine.outcome(channelId, sent, before)).toMatchObject({
+      kind: "sent",
+    });
+  });
+
+  it("a send that can't be noted isn't begun", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    const broken = () => Promise.reject(new Error("the database is gone"));
+    const { began } = tries();
+    tries().began = broken;
+    await expect(engine.send(channelId, deliveryId, POST)).rejects.toThrow(
+      AskLater,
+    );
+    expect(double.runs).toEqual([]);
+    tries().began = began;
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "not-sent",
+    });
+    expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
+      kind: "sent",
+    });
   });
 });
 

@@ -26,6 +26,10 @@ import {
   relationalSealKeys,
   setSealKeys,
 } from "../../subgraphs/masthead-api/engine/seal-store.js";
+import {
+  relationalTries,
+  setTries,
+} from "../../subgraphs/masthead-api/engine/tries.js";
 
 interface Order {
   what: "send" | "outcome" | "pins" | "ids";
@@ -52,6 +56,7 @@ export class EngineTrialSubgraph extends Subgraph {
 
   override onSetup(): Promise<void> {
     setSealKeys(relationalSealKeys(this.relationalDb));
+    setTries(relationalTries(this.relationalDb));
     setInterval(() => {
       for (const name of readdirSync(this.folder)) {
         if (!name.endsWith(".order.json")) continue;

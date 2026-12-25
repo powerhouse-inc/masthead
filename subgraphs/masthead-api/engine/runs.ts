@@ -104,16 +104,3 @@ export async function lookUp(
   if (journal.runs.length === 0) await requireJournal(host);
   return journal;
 }
-
-const A_DAY = 24 * 60 * 60 * 1000;
-
-/**
- * How long the engine keeps the runs that are over. It reads its setting the
- * same way.
- */
-export function keepsRunsFor(): number {
-  const setting = process.env.PH_WORKFLOWS_RUN_RETENTION_DAYS?.trim() ?? "";
-  if (/^(?:0|off|never|false|none)$/i.test(setting)) return Infinity;
-  const days = Number(setting);
-  return (days > 0 ? days : 30) * A_DAY;
-}

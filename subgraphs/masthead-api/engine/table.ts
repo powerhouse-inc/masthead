@@ -7,6 +7,8 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 interface Tables {
   /** `seal-store.ts` */
   masthead_seal_keys: { channel_id: string; seal_key: string };
+  /** `tries.ts` */
+  masthead_tries: { channel_id: string; delivery_id: string; runs: number };
 }
 
 async function make(db: IRelationalDb) {
@@ -15,6 +17,17 @@ async function make(db: IRelationalDb) {
     .createTable("masthead_seal_keys")
     .addColumn("channel_id", "varchar(255)", (column) => column.primaryKey())
     .addColumn("seal_key", "varchar(255)", (column) => column.notNull())
+    .ifNotExists()
+    .execute();
+  await tables.schema
+    .createTable("masthead_tries")
+    .addColumn("channel_id", "varchar(255)", (column) => column.notNull())
+    .addColumn("delivery_id", "varchar(255)", (column) => column.notNull())
+    .addColumn("runs", "integer", (column) => column.notNull())
+    .addPrimaryKeyConstraint("masthead_tries_key", [
+      "channel_id",
+      "delivery_id",
+    ])
     .ifNotExists()
     .execute();
   return tables;
