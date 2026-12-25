@@ -1,0 +1,90 @@
+import type { PublishInput } from "../../../integrations/types.js";
+
+const ESCAPES: Record<string, string> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+};
+const escape = (text: string) =>
+  text.replace(/[&<>"]/g, (character) => ESCAPES[character]);
+
+/**
+ * Mailchimp replaces `*|NAME|*` by something else, wherever it stands. What
+ * people wrote gets an invisible space there, so that it is sent as it is.
+ */
+export const withoutMergeTags = (text: string): string =>
+  text.replaceAll("*|", "*\u200b|");
+
+/** Pictures from elsewhere become their description. */
+const withoutImages = (html: string) =>
+  html.replace(/<img\b[^>]*>/gi, (tag) => {
+    const alt = /\balt="([^"]*)"/i.exec(tag)?.[1];
+    return alt ? `<em>${alt}</em>` : "";
+  });
+
+/**
+ * From https://mailchimp.com/help/edit-your-emails-subject-preview-text-from-name-or-from-email-address/,
+ * read on 2026-12-25. Without it, the preview text isn't in the email.
+ */
+const PREVIEW = `<!--*|IF:MC_PREVIEW_TEXT|*-->
+<!--[if !gte mso 9]><!----><span class="mcnPreviewText" style="display:none; font-size:0px; line-height:0px; max-height:0px; max-width:0px; opacity:0; overflow:hidden; visibility:hidden; mso-hide:all;">*|MC_PREVIEW_TEXT|*</span><!--<![endif]-->
+<!--*|END:IF|*-->`;
+
+/** Mailchimp writes these into the tags, as mail programs want it. */
+const STYLE = `body { margin: 0; padding: 0; background: #ffffff; }
+.text { font-family: Georgia, serif; font-size: 17px; line-height: 1.6; color: #1a1a1a; text-align: left; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 24px; }
+h2, h3 { line-height: 1.3; margin: 32px 0 12px; }
+p, ul, ol { margin: 0 0 18px; }
+a { color: #1a4fd6; }
+blockquote { margin: 0 0 18px; padding-left: 16px; border-left: 3px solid #cccccc; }
+pre { white-space: pre-wrap; font-size: 14px; }
+td, th { padding: 4px 8px; }`;
+
+/** The email, as HTML that mail programs can show and as plain text. */
+export function emailOf(
+  { title, html, text, link, canonicalUrl }: PublishInput,
+  cover: { url: string; alt: string } | undefined,
+): { html: string; plain_text: string } {
+  const online = canonicalUrl ?? link;
+  const picture =
+    cover &&
+    `<p><img src="${escape(cover.url)}" alt="${escape(cover.alt)}" width="600" style="display:block; width:100%; max-width:600px; height:auto; border:0;"></p>`;
+  const written = [
+    `<h1>${escape(title.trim())}</h1>`,
+    picture,
+    withoutImages(html),
+    online && `<p><a href="${escape(online)}">Read it online</a></p>`,
+  ];
+  return {
+    html: `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>*|MC:SUBJECT|*</title>
+<style type="text/css">
+${STYLE}
+</style>
+</head>
+<body>
+${PREVIEW}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:24px 16px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:600px;"><tr><td class="text">
+${withoutMergeTags(written.filter(Boolean).join("\n"))}
+</td></tr></table>
+</td></tr></table>
+</body>
+</html>`,
+    // Mailchimp adds its footer to the HTML, and here it wants the same said.
+    plain_text: [
+      withoutMergeTags(title.trim()),
+      withoutMergeTags(text),
+      online && `Read it online: ${withoutMergeTags(online)}`,
+      "Unsubscribe: *|UNSUB|*\n*|LIST:ADDRESSLINE|*",
+    ]
+      .filter(Boolean)
+      .join("\n\n"),
+  };
+}

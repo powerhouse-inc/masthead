@@ -8,6 +8,7 @@ describe("modules", () => {
       "mastodon",
       "webhook",
       "linkedin",
+      "mailchimp",
     ]);
   });
 

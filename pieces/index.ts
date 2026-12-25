@@ -15,6 +15,10 @@ export const pieces: PackagePiece[] = [
     name: "@froid1911/piece-masthead-linkedin",
     entry: "dist/node/pieces/linkedin/index.mjs",
   },
+  {
+    name: "@froid1911/piece-masthead-mailchimp",
+    entry: "dist/node/pieces/mailchimp/index.mjs",
+  },
 ];
 
 export default pieces;

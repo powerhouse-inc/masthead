@@ -4,6 +4,7 @@
  */
 import { blog } from "./blog/module.js";
 import { linkedin } from "./linkedin/module.js";
+import { mailchimp } from "./mailchimp/module.js";
 import { mastodon } from "./mastodon/module.js";
 import { substack } from "./substack/module.js";
 import type { IntegrationModule } from "./types.js";
@@ -15,6 +16,7 @@ export const modules: readonly IntegrationModule[] = [
   mastodon,
   webhook,
   linkedin,
+  mailchimp,
 ];
 
 export function moduleById(id: string): IntegrationModule | undefined {

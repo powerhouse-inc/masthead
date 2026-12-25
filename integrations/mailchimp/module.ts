@@ -1,0 +1,39 @@
+import { countGraphemes } from "../../lib/text.js";
+import { ourPiece } from "../piece.js";
+import type { IntegrationModule } from "../types.js";
+import { IMAGE, SUBJECT_LENGTH } from "./limits.js";
+
+/**
+ * Prices and limits read on 2026-12-25:
+ * - https://mailchimp.com/help/about-mailchimp-pricing-plans/
+ * - https://mailchimp.com/help/about-api-keys/
+ */
+export const mailchimp: IntegrationModule = {
+  id: "mailchimp",
+  name: "Mailchimp",
+  category: "newsletter",
+  summary: "Send the full post as an email to a Mailchimp audience.",
+  content: {
+    shape: "article",
+    roles: ["MAIN", "COPY"],
+    count: countGraphemes,
+    links: "clickable",
+    // The campaign's page in Mailchimp's archive.
+    returnsLink: "always",
+    // The email links to the original; there is no field for it.
+    canonical: false,
+    audience: true,
+    image: { use: "optional", ...IMAGE },
+    video: { use: "none" },
+  },
+  delivery: ourPiece("mailchimp"),
+  notes: [
+    "Sends an email to everybody in the audience, or to one tag or segment of it. An email can't be taken back.",
+    "Mailchimp's free plan has 250 contacts and 500 emails a month, 250 a day. Larger audiences need a paid plan.",
+    "You need an API key, which gives access to the whole Mailchimp account. A new key stops working after a year; then make another one and enter it here.",
+    `The post's title becomes the subject, with up to ${SUBJECT_LENGTH} characters, and the summary becomes the preview text.`,
+    "Readers' mail programs load the cover from your Switchboard, so it needs a public https address, and it must stay there. Pictures inside the text are left out; their descriptions are sent instead.",
+    "Mailchimp adds its own footer with your postal address and the link to unsubscribe.",
+  ],
+  setupUrl: "https://us1.admin.mailchimp.com/account/api/",
+};
