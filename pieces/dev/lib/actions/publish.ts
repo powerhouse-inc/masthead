@@ -2,16 +2,17 @@ import type { PublishInput } from "../../../../integrations/types.js";
 import { MAX_TAGS } from "../../../../integrations/dev/limits.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, httpsUrl, request } from "../../../shared/http.js";
+import { asText } from "../../../shared/markdown.js";
 import { coverOf } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
+import { spellSigns } from "../../../shared/tags.js";
 import { DEV, DEV_API, headersOf } from "../api.js";
 import { devAuth } from "../auth.js";
 
 /** A tag of DEV is one word of letters and digits, at most 30. */
 function tagsOf(tags: string[]): string[] {
   const words = tags.map((tag) =>
-    tag
-      .normalize("NFC")
+    spellSigns(tag.normalize("NFC"))
       .toLowerCase()
       .replace(/[^\p{L}\p{N}]/gu, "")
       .slice(0, 30),
@@ -31,15 +32,27 @@ function coverAddress(media: PublishInput["media"]): string | undefined {
   return cover.url;
 }
 
-/** What DEV's parser of front matter matches. */
-const SETTINGS = /^\s*---[\s\S]*?---[^\S\n]*(?:\n|$)/;
+/**
+ * What DEV's parser of front matter matches. Its spaces include U+0085, which
+ * `\s` doesn't.
+ */
+const SETTINGS = /^[\s\x85]*---[\s\S]*?---(?:[^\S\n]|\x85)*(?:\n|$)/;
 
 /**
  * DEV reads a block between `---` at the start as settings, which could keep
- * the article a draft. `***` draws the same line.
+ * the article a draft. `***` draws the same line. It also runs templates and
+ * HTML, which the approved page shows as text.
  */
-const bodyOf = (markdown: string) =>
-  SETTINGS.test(markdown) ? markdown.replace(/-{3,}/, "***") : markdown;
+function bodyOf(markdown: string): string {
+  const text = asText(markdown, { liquid: true });
+  return SETTINGS.test(text) ? text.replace(/-{3,}/, "***") : text;
+}
+
+/** A draft has no time of publishing, and an address that will change. */
+const isPublic = (published: unknown, url: string | null) =>
+  typeof published === "string" &&
+  published !== "" &&
+  !url?.includes("-temp-slug-");
 
 export const devPublishAction = publishAction({
   auth: devAuth,
@@ -68,13 +81,23 @@ export const devPublishAction = publishAction({
     checkAnswer(answer, DEV);
 
     return afterPosting(() => {
-      const article = answer.json as { id?: unknown; url?: unknown } | null;
+      const article = answer.json as {
+        id?: unknown;
+        url?: unknown;
+        published_at?: unknown;
+      } | null;
       if (typeof article?.id !== "number") {
         throw new Unclear(
           "DEV took the article, but its answer can't be read.",
         );
       }
-      return { id: String(article.id), url: httpsUrl(article.url) };
+      const url = httpsUrl(article.url);
+      if (!isPublic(article.published_at, url)) {
+        throw new Unclear(
+          "DEV saved the article but may not have published it. Look at your dashboard on DEV.",
+        );
+      }
+      return { id: String(article.id), url };
     });
   },
 });

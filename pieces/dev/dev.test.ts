@@ -16,6 +16,7 @@ import { devAuth } from "./lib/auth.js";
 
 const KEY = "dev-4711-geheim";
 const LIVE = "https://dev.to/anna/a-title-4k2j";
+const ARTICLE = { id: 11, url: LIVE, published_at: "2026-12-25T12:00:00Z" };
 const COVER = "https://masthead.example/m/1";
 
 const publish = (address: string, input: PublishInput) => {
@@ -27,7 +28,7 @@ const isPost = ({ method, path }: Received) =>
   method === "POST" && path === "/api/articles";
 
 function reply(request: Received): Reply {
-  if (isPost(request)) return { status: 201, json: { id: 11, url: LIVE } };
+  if (isPost(request)) return { status: 201, json: ARTICLE };
   if (request.path === "/api/users/me") {
     return { json: { id: 1, username: "anna" } };
   }
@@ -105,7 +106,7 @@ describe("the DEV piece", () => {
   it("sends the first four tags, in the form DEV takes", async () => {
     const tags = ["Web Dev", "c++", "web-dev", "#", "Über", "node.js", "five"];
     const { article } = await sent({ tags });
-    expect(article.tags).toEqual(["webdev", "c", "über", "nodejs"]);
+    expect(article.tags).toEqual(["webdev", "cpp", "über", "nodejs"]);
   });
 
   it("leaves out what the post doesn't have", async () => {
@@ -168,5 +169,39 @@ describe("the DEV piece", () => {
 
   it("is called DEV", () => {
     expect(dev.displayName).toBe("Masthead: DEV");
+  });
+
+  it("keeps templates and HTML in the text from being run", async () => {
+    const markdown = "Write {{ name }} and Vec<String>, or `{{ x }} <b>`.";
+    const { article } = await sent({ markdown });
+    expect(article.body_markdown).toBe(
+      "Write {% raw %}{{{% endraw %} name }} and Vec&lt;String>, or `{{ x }} <b>`.",
+    );
+  });
+
+  it("guards settings that start with other spaces", async () => {
+    const markdown = "\u0085---\u0085\npublished: false\n---";
+    const { article } = await sent({ markdown });
+    expect(article.body_markdown).toBe(
+      "\u0085***\u0085\npublished: false\n---",
+    );
+  });
+
+  it("names C# and C++ apart from C", async () => {
+    const { article } = await sent({ tags: ["C#", "C++", "C", "F#"] });
+    expect(article.tags).toEqual(["csharp", "cpp", "c", "fsharp"]);
+  });
+
+  it.each([
+    ["a draft", { published_at: null }],
+    ["no time of publishing", { published_at: undefined }],
+    [
+      "a temporary address",
+      { url: "https://dev.to/anna/a-title-temp-slug-4711" },
+    ],
+  ])("doesn't claim success or refusal for %s", async (_, more) => {
+    const answer = { status: 201, json: { ...ARTICLE, ...more } };
+    const { error } = await failure({}, answer);
+    expect(error.name).toBe("Unclear");
   });
 });
