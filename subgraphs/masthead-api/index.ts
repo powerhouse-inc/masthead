@@ -1,6 +1,6 @@
 /**
- * The masthead-api subgraph. Codegen writes this file once and never
- * regenerates it.
+ * The masthead-api subgraph. This file only wires things together: the queries
+ * and mutations of each area are in that area's file.
  */
 import {
   Subgraph,
@@ -8,20 +8,27 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
-import { MastheadApiExample } from "./schema.js";
+import { checksIdentity } from "./access.js";
+import { withPlainErrors } from "./errors.js";
+import { publicationEntries } from "./publications.js";
+import { MastheadFeatures } from "./schema.js";
 
 export class MastheadApiSubgraph extends Subgraph {
   static override readonly subgraphName = "masthead-api";
 
   static override getSchema(
-    schema: SchemaBuilder<MastheadApiSubgraph>,
+    builder: SchemaBuilder<MastheadApiSubgraph>,
   ): readonly SubgraphSchemaEntry<MastheadApiSubgraph>[] {
+    const schema = withPlainErrors(builder);
     return [
-      schema.query("mastheadApiExample", {
-        args: { driveId: ph.String({ required: true }) },
-        type: ph.ref(MastheadApiExample, { required: true }),
-        resolve: ({ args }) => ({ driveId: args.driveId, message: "example" }),
+      schema.query("mastheadFeatures", {
+        description: "What this Switchboard can do.",
+        type: ph.ref(MastheadFeatures, { required: true }),
+        resolve: ({ subgraph }) => ({
+          checksIdentity: checksIdentity(subgraph),
+        }),
       }),
+      ...publicationEntries(schema),
     ];
   }
 }
