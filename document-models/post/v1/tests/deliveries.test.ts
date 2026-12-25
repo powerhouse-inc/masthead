@@ -14,6 +14,7 @@ import {
   NotFailed,
   NothingToReview,
   OwnWords,
+  TextNeeded,
   WrongStatus,
 } from "../errors.js";
 import {
@@ -234,6 +235,33 @@ describe("Post v1 reopen a destination", () => {
       }),
     );
     expectRejected(beside, reopenX(bo, { text: "Read {link}" }), LinkNotFilled);
+  });
+
+  it("refuses to be left without text, also by the post's body", () => {
+    const blogFull = { ...blog, text: "Full" } as const;
+    const queued = [
+      { channelId: "blog", status: "QUEUED" },
+      { channelId: "x", status: "FAILED", error: "The channel is off" },
+    ] as const;
+    const failedWith = (body: string) =>
+      inReview(
+        goTo(blogFull, teaser),
+        edit({ body }),
+        review(cy),
+        schedule(),
+        start({ deliveries: [...queued] }),
+      );
+    for (const text of [null, "", " \n"]) {
+      for (const body of ["", "  "]) {
+        expectRejected(failedWith(body), reopenX(bo, { text }), TextNeeded);
+      }
+      // The body takes its place.
+      const reset = applyTo(failedWith("Body"), reopenX(bo, { text }));
+      expect(x(reset).status).toBe("NEEDS_APPROVAL");
+      expect(stateOf(reset).destinations[1]?.text).toBeNull();
+    }
+    const kept = applyTo(failedWith(""), reopenX(bo, { mediaId: null }));
+    expect(x(kept).status).toBe("NEEDS_APPROVAL");
   });
 
   it("goes out only after approval", () => {

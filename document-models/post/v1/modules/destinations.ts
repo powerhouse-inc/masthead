@@ -60,8 +60,8 @@ export function chosen(
   };
 }
 
-/** What the destination gets: its own text and media, or the post's. */
-export const contentFor = (state: State, { text, mediaId }: Choice) => ({
+/** The destination's own text and media, or the post's where it has none. */
+export const textAndMedia = (state: State, { text, mediaId }: Choice) => ({
   text: text ?? state.body,
   mediaId: mediaId ?? state.coverId,
 });

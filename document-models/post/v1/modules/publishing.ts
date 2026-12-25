@@ -55,7 +55,7 @@ import {
   withApprovals,
   withChangeBy,
 } from "./contributors.js";
-import { chosen, contentFor, findDestination } from "./destinations.js";
+import { chosen, findDestination, textAndMedia } from "./destinations.js";
 import { byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
 import { checkedVerdict } from "./review.js";
 import { scheduleOf } from "./schedule.js";
@@ -299,6 +299,9 @@ export const postPublishing = postModel.module("publishing", {
         DeliveryNotFound,
         NotFailed,
         MediaNotFound,
+        TextNeeded.describe(
+          "The destination's own text and the post's body would both be blank.",
+        ),
         LinkNotFilled,
       ],
       reduce(state, input, { errors }) {
@@ -311,8 +314,13 @@ export const postPublishing = postModel.module("publishing", {
         }
         const destination = findDestination(state, input.channelId);
         const choice = chosen(state, input, destination);
-        const before = contentFor(state, destination);
-        const after = contentFor(state, choice);
+        const before = textAndMedia(state, destination);
+        const after = textAndMedia(state, choice);
+        if (isBlank(after.text)) {
+          throw new errors.TextNeeded(
+            `${input.channelId} would have no text: its own and the post's body are blank.`,
+          );
+        }
         assertLinkFilled(destination.role, after.text);
         Object.assign(destination, choice);
 
