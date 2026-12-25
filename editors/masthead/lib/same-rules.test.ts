@@ -8,6 +8,7 @@
  * newsroom again.
  */
 import { describe, expect, it } from "vitest";
+import { compareChoosing } from "../dev/compare-choosing.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
 import {
   comparePlanned,
@@ -37,6 +38,7 @@ describe("what the app says of a post is what the rules make of it", () => {
           const server = newsroom.server();
           comparePlanned(stored, server, room, now);
           compareSending(stored, server, room, now);
+          compareChoosing(stored, server, room, now);
           compareWords(stored, newsroom, room);
           compareWaiting(stored, newsroom, room, now);
           compareTold(stored, newsroom, now);
