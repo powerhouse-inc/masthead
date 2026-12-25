@@ -1,16 +1,16 @@
 import {
-  createTestRelationalDb,
   runProcessorMigrations,
 } from "@powerhousedao/shared/processors/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { up } from "../../../processors/post-index/migrations.js";
 import { shareIndex } from "../../../processors/post-index/queries.js";
 import type { DB } from "../../../processors/post-index/schema.js";
+import { createDatabase } from "../../../processors/post-index/testing-database.js";
 import { createTestApi, PEOPLE } from "../testing.js";
 import { findPublication, type DriveId } from "./find.js";
 import { introduced } from "./switchboard.js";
 
-const database = createTestRelationalDb();
+const database = createDatabase();
 let store: Awaited<ReturnType<typeof database.createNamespace<DB>>>;
 
 beforeAll(async () => {
