@@ -379,8 +379,10 @@ describe("an honest post that had bad luck", () => {
     });
     const hello = actions.addComment({ id: "1", text: "Hello", by: eve, at });
     const bye = actions.addComment({ id: "2", text: "Bye", by: ada, at });
-    await reactor.play(postId, dated(hello, Date.now() + 1000));
-    await reactor.play(postId, dated(bye, Date.now() + 1010));
+    // Their clock is a minute ahead, so that the removal comes first for sure.
+    const soon = Date.now() + 60_000;
+    await reactor.play(postId, dated(hello, soon));
+    await reactor.play(postId, dated(bye, soon + 10));
     // By Eve's clock, that was before what she wrote. The reactor takes it back.
     await room.run("mastheadRemoveMember", eve);
     await vi.waitFor(async () => {
