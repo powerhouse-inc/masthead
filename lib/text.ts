@@ -42,8 +42,10 @@ export function countWithLink(linkLength: number): (text: string) => number {
   };
 }
 
+/** What every link weighs on X. */
+const LINK_WEIGHT = 23;
 /** As long as a link on X, and never part of an address beside it. */
-const X_LINK = "·".repeat(23);
+const X_LINK = "·".repeat(LINK_WEIGHT);
 
 /**
  * The length as X counts it, with `{link}` as the link that takes its place.
@@ -53,8 +55,51 @@ const X_LINK = "·".repeat(23);
 export function countX(text: string): number {
   const weighed = text
     .replaceAll(LINK, X_LINK)
-    .replace(/\p{RGI_Emoji}/gv, "字");
-  return twitterText.parseTweet(weighed).weightedLength;
+    .replace(/\p{RGI_Emoji}/gv, "字")
+    .normalize();
+  // Every second part is a long run. What stands around them is cut at spaces,
+  // which no address and no weight reaches across.
+  return weighed
+    .split(LONG_RUN)
+    .reduce(
+      (sum, part, at) => sum + (at % 2 === 1 ? weighRun(part) : weigh(part)),
+      0,
+    );
+}
+
+const weigh = (text: string) => twitterText.parseTweet(text).weightedLength;
+
+/** How long a run without spaces twitter-text is given in one piece. */
+const RUN = 500;
+const LONG_RUN = /(?<!\S)(\S{501,})/;
+/** The signs an address is written with. Other scripts end it, as on X. */
+const PLAIN_ADDRESS = /https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+/gi;
+/** X takes a longer one as text. */
+const MAX_ADDRESS = 4096;
+
+/**
+ * A long run without spaces, which twitter-text takes minutes to search for
+ * addresses: those with `http` are counted first, and the rest goes to it in
+ * pieces.
+ */
+function weighRun(run: string): number {
+  let sum = 0;
+  let from = 0;
+  const rest = (to: number) => {
+    const signs = Array.from(run.slice(from, to));
+    for (let at = 0; at < signs.length; at += RUN) {
+      sum += weigh(signs.slice(at, at + RUN).join(""));
+    }
+  };
+  for (const { index, 0: found } of run.matchAll(PLAIN_ADDRESS)) {
+    const [range] = addressesIn(found);
+    if (!range || range[1] > MAX_ADDRESS) continue;
+    rest(index);
+    sum += LINK_WEIGHT;
+    from = index + range[1];
+  }
+  rest(run.length);
+  return sum;
 }
 
 type Range = [start: number, end: number];
@@ -77,14 +122,20 @@ const OPENERS: Partial<Record<string, string>> = {
 
 /** The address without the punctuation after it. A bracket it opened stays. */
 function trimAddress(address: string): string {
+  // How often each bracket stands in what is left. Counted once, as a long run
+  // of them would else be read once for each of its signs.
+  const left: Partial<Record<string, number>> = {};
+  for (const sign of address) left[sign] = (left[sign] ?? 0) + 1;
   let end = address.length;
   while (end > 0 && NOT_AT_END.test(address[end - 1])) {
     const closer = address[end - 1];
     const opener = OPENERS[closer];
     if (opener !== undefined) {
-      const part = address.slice(0, end);
-      if (part.split(opener).length >= part.split(closer).length) break;
+      if ((left[opener] ?? 0) >= left[closer]!) break;
+      left[closer]!--;
     }
+    // An opener that goes has no more say over the brackets before it.
+    else if (closer in left) left[closer]!--;
     end--;
   }
   return address.slice(0, end);
@@ -203,7 +254,9 @@ function cutTo(
 
   /** `whole` from `from` to `to`, cut there, with its "…". */
   const cutOff = (from: number, to: number) => {
-    const part = whole.slice(from, to).replace(/[\s.,;:\-–—]+$/, "");
+    const part = whole
+      .slice(from, to)
+      .replace(/(?<![\s.,;:\-–—])[\s.,;:\-–—]+$/, "");
     // Apart from a link, so that "…" isn't read as part of its address.
     const afterLink =
       part === "" || links.some(([, end]) => end === from + part.length);

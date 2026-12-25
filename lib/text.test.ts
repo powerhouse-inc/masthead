@@ -6,6 +6,7 @@ import {
   fit,
   shorten,
 } from "./text.js";
+import twitterText from "twitter-text";
 
 const FAMILY = "👨‍👩‍👧";
 
@@ -394,6 +395,30 @@ describe("shorten", () => {
       ).join("");
       const max = below(200);
       expect(count(shorten(text, max, count))).toBeLessThanOrEqual(max);
+    }
+  });
+});
+
+describe("countX on a long run without spaces", () => {
+  const own = (text: string) => twitterText.parseTweet(text).weightedLength;
+  const path = "harbour-news/".repeat(60);
+
+  it.each([
+    `Look: https://example.com/${path}?utm_source=x, and more.`,
+    `(https://example.com/${path}) https://a.de/n`,
+    "漢字の長い文章です。".repeat(80),
+    `${"漢字。".repeat(200)}https://example.com/a${"漢字。".repeat(200)}`,
+    "ü".repeat(1300),
+    `${"a".repeat(600)} https://example.com/${path} end`,
+  ])("counts as twitter-text does: %#", (text) => {
+    expect(countX(text)).toBe(own(text));
+  });
+
+  it("is quick also where twitter-text isn't", () => {
+    for (const run of ["a.", '"', "“", "·"]) {
+      const from = performance.now();
+      countX(`https://a.de/${run.repeat(100_000 / run.length)}a`);
+      expect(performance.now() - from).toBeLessThan(2_000);
     }
   });
 });

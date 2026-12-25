@@ -8,11 +8,14 @@ import { MAX_TAGS, TAG_LENGTH } from "./limits.js";
  */
 const HASHTAG = /(?<=^|\s)[#＃](?![\uFE0F\u20E3])([^\s\p{Cf}]+)/gu;
 
+/** Punctuation at the end. It starts only where a run of it does. */
+const AT_END = /(?<!\p{P})\p{P}+$/u;
+
 /** Where the hashtags of a text stand, and their words. */
 export function hashtagsIn(text: string) {
   const addresses = linksIn(text);
   return [...text.matchAll(HASHTAG)].flatMap(({ index, 0: all, 1: word }) => {
-    const tag = word.replace(/\p{P}+$/u, "");
+    const tag = word.replace(AT_END, "");
     if (/^\d*$/.test(tag) || countGraphemes(tag) > TAG_LENGTH) return [];
     const to = index + all.length - word.length + tag.length;
     // Two marks on one place would contradict each other.
