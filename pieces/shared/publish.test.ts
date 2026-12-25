@@ -121,14 +121,19 @@ describe("publishAction", () => {
 
   describe("with a look at what an earlier try did", () => {
     type LookUp = NonNullable<
-      Parameters<typeof publishAction<typeof exampleAuth, string>>[0]["lookUp"]
+      Parameters<
+        typeof publishAction<typeof exampleAuth, string, string>
+      >[0]["lookUp"]
     >;
     const refused = () => Promise.reject(new PostRefused("No.", "Too long"));
 
     /** Runs an action whose look ends like this. */
     async function look(
       lookUp: LookUp,
-      publish: (given: { unfinished?: string }) => Promise<Published>,
+      publish: (given: {
+        unfinished?: string;
+        session?: string;
+      }) => Promise<Published>,
       fields: object = {},
     ) {
       const action = publishAction({ auth: exampleAuth, lookUp, publish });
@@ -168,6 +173,19 @@ describe("publishAction", () => {
       );
       expect(error?.name).toBe("Unclear");
       expect(error?.message).toMatch(/earlier try.*No\. It said: Too long\.$/);
+    });
+
+    it("passes on what the look needed, if nothing is there", async () => {
+      const publish = vi.fn(refused);
+      const { error } = await look(
+        () => Promise.resolve({ session: "session-1" }),
+        publish,
+        { repeat: true },
+      );
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({ session: "session-1" }),
+      );
+      expect(error?.name).toBe("PostRefused");
     });
 
     it.each([false, true])(

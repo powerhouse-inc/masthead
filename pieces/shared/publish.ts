@@ -87,10 +87,12 @@ const FIELDS = {
 } satisfies Record<keyof PublishInput, unknown>;
 
 /** What a look for an earlier try found, or undefined if there is nothing. */
-export type Found<Unfinished> =
-  | { published: Published; unfinished?: never }
+export type Found<Unfinished = never, Session = never> =
+  | { published: Published }
   /** Such as a draft, which the platform may still be sending. */
-  | { unfinished: Unfinished; published?: never }
+  | { unfinished: Unfinished }
+  /** Nothing is there. This is what the look needed, for `publish` to use. */
+  | { session: Session }
   | undefined;
 
 const EARLIER_TRY =
@@ -199,6 +201,7 @@ interface Given<Auth extends PieceAuthProperty> {
 export function publishAction<
   Auth extends PieceAuthProperty,
   Unfinished = never,
+  Session = never,
 >({
   auth,
   timeoutSeconds = 60,
@@ -209,11 +212,12 @@ export function publishAction<
   /** Longer than all requests of the piece may take together. */
   timeoutSeconds?: number;
   /** Only reads. */
-  lookUp?: (given: Given<Auth>) => Promise<Found<Unfinished>>;
+  lookUp?: (given: Given<Auth>) => Promise<Found<Unfinished, Session>>;
   publish: (
     given: Given<Auth> & {
       /** What `lookUp` found. Go on with it, and make nothing beside it. */
       unfinished?: Unfinished;
+      session?: Session;
     },
   ) => Promise<Published>;
 }) {
@@ -254,10 +258,15 @@ export function publishAction<
           ? afterPosting(look, EARLIER_TRY)
           : look());
         const { input } = given;
-        const send = () => publish({ ...given, unfinished: found?.unfinished });
-        const published =
-          found?.published ??
-          (await (found ? afterPosting(send, EARLIER_TRY) : send()));
+        let published: Published;
+        if (found && "published" in found) {
+          ({ published } = found);
+        } else {
+          const send = () => publish({ ...given, ...found });
+          published = await (found && "unfinished" in found
+            ? afterPosting(send, EARLIER_TRY)
+            : send());
+        }
         const url = httpsUrl(published.url);
         return {
           id: labelOf(published.id, hidden) || input.deliveryId,

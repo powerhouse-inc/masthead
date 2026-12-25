@@ -8,7 +8,7 @@ import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, request } from "../../../shared/http.js";
 import { fetchMedia } from "../../../shared/media.js";
-import { publishAction } from "../../../shared/publish.js";
+import { type Found, publishAction } from "../../../shared/publish.js";
 import { BLUESKY, jsonOf, type Session, signIn } from "../api.js";
 import { blueskyAuth } from "../auth.js";
 import { extraTags, facetsOf, recordKey } from "../record.js";
@@ -120,21 +120,26 @@ const published = (uri: string, { handle }: Session, rkey: string) => ({
 
 export const blueskyPublishAction = publishAction({
   auth: blueskyAuth,
-  // Loading 60, signing in 45, uploading 4 × 60 or 200, processing 190 and
+  // Signing in 45, loading 60, uploading 4 × 60 or 200, processing 190 and
   // posting 30 seconds.
   timeoutSeconds: 660,
-  async publish({ auth, input }) {
+  async lookUp({ auth, input }): Promise<Found<never, Session>> {
+    const session = await signIn(auth.props);
+    const rkey = recordKey(input.deliveryId);
+    const uri = await postedAlready(session, rkey);
+    return uri === undefined
+      ? { session }
+      : { published: published(uri, session, rkey) };
+  },
+  async publish({ auth, input, session: open }) {
     checkMedia(input.media);
     const files = await Promise.all(
       input.media.map((item) =>
         fetchMedia(item, item.kind === "IMAGE" ? IMAGE : VIDEO),
       ),
     );
-    const session = await signIn(auth.props);
+    const session = open ?? (await signIn(auth.props));
     const rkey = recordKey(input.deliveryId);
-    const earlier = await postedAlready(session, rkey);
-    if (earlier !== undefined) return published(earlier, session, rkey);
-
     const embed = await embedOf(session, input, files);
     const facets = facetsOf(input.text);
     const tags = extraTags(input.tags, input.text);
