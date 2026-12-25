@@ -85,6 +85,9 @@ export interface PublishInput {
     bytes: number;
     alt: string;
     aiGenerated: boolean;
+    /** In pixels, if known. */
+    width?: number;
+    height?: number;
   }[];
   deliveryId: string;
 }
