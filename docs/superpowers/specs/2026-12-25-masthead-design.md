@@ -87,9 +87,9 @@ IDEA -> DRAFT -> IN_REVIEW -> APPROVED -> PUBLISHING -> PUBLISHED
 
 Rules in the reducers:
 
-- An approval counts only for the current `contentRevision`, once per reviewer. Editing an approved post sends it back to review.
+- An approval is given on one `contentRevision`, once per reviewer. Editing an approved post sends it back to review, and the new words need approval.
 - Requesting changes needs a comment.
-- Nobody approves their own words. `contributors` lists everyone who changed the post since it was last approved, its author included, and none of them can approve it, unless the publication allows self-approval. The API passes the publication's policy in, so the operation records which rule applied.
+- Nobody's approval counts for their own words. The post keeps, for everyone who changed it, which other people have approved their words since. It is approved when everyone's words have `requiredApprovals` approvals from others who may still review. So two people who both changed a post can approve each other's words. Asking for changes takes back one's earlier approvals. With self-approval allowed, approvals are simply counted. The API passes the publication's rules in, so the operation records which applied.
 - `startPublishing` is refused unless the post is approved at its current revision, and approved before its slot.
 - Where an approved post goes is part of what was approved. Adding a destination or changing its text sends the post back to review; changing the time or removing a destination doesn't, and doesn't raise the revision. The main place can't be removed while others point to it.
 - An editor can take a post off the blog. Teasers still waiting for it are cancelled; what platforms already have stays there, and the UI says so.
@@ -98,7 +98,7 @@ Rules in the reducers:
 
 Creating a post starts with "Where does it go?".
 
-- Each destination is a channel with a role: `MAIN` (the full post), `TEASER` (short, points to the main post) or `COPY` (the full post again, naming the main one as canonical where the platform can). A post has at most one `MAIN`; a post without one is a plain social post.
+- Each destination is a channel with a role: `MAIN` (the full post), `TEASER` (short, points to the main post) `COPY` (the full post again, naming the main one as canonical where the platform can) or `POST` (stands on its own, such as a plain social post). There is at most one `MAIN`, and teasers and copies need one.
 - Teasers wait for the main post's link. So do copies on platforms that take a canonical address; other copies go at once.
 - A module says whether it returns a link: always, sometimes or never. With "never" (Slack) it can't be the main place of a post that has teasers. With "sometimes" (Webhook, a private Telegram chat) a person is asked for the link, as with a hand-off.
 - A destination has its own text, its own media choice (such as a 4:5 crop for Instagram) and, for a teaser, a delay after the main post.
@@ -161,7 +161,7 @@ interface IntegrationModule {
   category: "social" | "publishing" | "newsletter" | "community" | "automation";
   summary: string;
   content: {
-    roles: ("MAIN" | "TEASER" | "COPY")[];
+    roles: ("MAIN" | "TEASER" | "COPY" | "POST")[];
     maxLength?: number;
     count(text: string): number;
     links: "clickable" | "plain";
