@@ -136,3 +136,21 @@ export const tooManyCalls = (perHour: number) =>
     "AI_TOO_MANY",
     `You have asked AI for text ${perHour} times in the last hour, which is the limit. Try again later.`,
   );
+
+export const noImage = () =>
+  problem(
+    "AI_NO_IMAGE",
+    "The AI model gave no image that can be used. Change the prompt and try again, or choose another model in settings.",
+  );
+
+export const imageTooLarge = () =>
+  problem(
+    "AI_NO_IMAGE",
+    "The image is larger than 8 MB, which is the limit. Try again with a lower resolution.",
+  );
+
+export const notSaved = () =>
+  problem(
+    "AI_NOT_SAVED",
+    "The image was made, but it couldn't be saved. Ask whoever runs the Switchboard to check its storage, then try again.",
+  );

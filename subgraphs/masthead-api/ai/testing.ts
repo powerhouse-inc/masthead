@@ -122,6 +122,7 @@ export async function createTestAi() {
           .selectFrom("spends")
           .selectAll()
           .orderBy("created_at")
+          .orderBy("kind")
           .execute()
       ).map((row) => ({
         kind: row.kind,
