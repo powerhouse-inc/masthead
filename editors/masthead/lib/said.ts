@@ -5,15 +5,8 @@
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { upcoming } from "./runsheet.js";
-import {
-  heldPlaces,
-  isApproved,
-  missedSlotOf,
-  slotOf,
-  titleOf,
-  whyHeld,
-  whyStuck,
-} from "./standing.js";
+import { heldPlaces, whyHeld, whyRefused, whyStuck } from "./places.js";
+import { isApproved, missedSlotOf, slotOf, titleOf } from "./standing.js";
 import { waitsFor } from "./waiting.js";
 
 type Verdict = "approved" | "waiting";
@@ -50,7 +43,7 @@ export function approvedSays(
   }
   const at = slotOf(state);
   return at === null
-    ? "Approved. It still needs a slot."
+    ? ["Approved. It still needs a slot.", ...whyHeld(state, room)].join(" ")
     : `Approved. ${goesOutAt(state, at, "It", room, now)}`;
 }
 
@@ -59,6 +52,10 @@ export function plannedSays(post: PostDoc, room: Room, now: number): string {
   const { state } = post;
   const title = `“${titleOf(post)}”`;
   const at = slotOf(state) ?? now;
+  const refused = whyRefused(state, room);
+  if (refused !== null) {
+    return `${title} has its slot ${room.times.whenAt(at, now)}, and misses it unless it is changed. ${refused}`;
+  }
   return isApproved(state, room.rules)
     ? goesOutAt(state, at, title, room, now)
     : `${title} has its slot ${room.times.whenAt(at, now)}. It goes out if it is approved by then.`;

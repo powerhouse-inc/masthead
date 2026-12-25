@@ -3,13 +3,8 @@ import type { ReactNode } from "react";
 import { NOT_YET, NOT_YET_TEXT } from "../lib/not-yet.js";
 import { ADDRESS_STAYS, addressOf, shortAddress } from "../lib/page-address.js";
 import { hrefOf, type Place } from "../lib/place.js";
-import {
-  channelTrouble,
-  missedSlotOf,
-  slotOf,
-  standing,
-  titleOf,
-} from "../lib/standing.js";
+import { channelTrouble } from "../lib/places.js";
+import { missedSlotOf, slotOf, standing, titleOf } from "../lib/standing.js";
 import { capital } from "../lib/time.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import {

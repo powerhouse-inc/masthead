@@ -69,7 +69,7 @@ describe("the run sheet", () => {
           body: "Words.",
           destinations: [
             goesTo.main("substack"),
-            goesTo.teaser("x", 15, "{link}"),
+            goesTo.teaser("x", 15, "Read {link}"),
             goesTo.teaser("bluesky", 15, "Look: {link}"),
             goesTo.teaser("discord", 120, "And: {link}"),
           ],

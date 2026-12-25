@@ -6,13 +6,8 @@ import {
 } from "../../../lib/deliveries.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import {
-  isApproved,
-  missedSlotOf,
-  placesOf,
-  slotOf,
-  stuckPlaces,
-} from "./standing.js";
+import { placesOf, stuckPlaces } from "./places.js";
+import { isApproved, missedSlotOf, slotOf } from "./standing.js";
 import { HOUR, MINUTE } from "./time.js";
 
 export interface RunItem {

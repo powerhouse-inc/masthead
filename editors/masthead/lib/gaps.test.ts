@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPost, steps } from "../dev/build-post.js";
+import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { emptyNewsroom, SAMPLE_NOW } from "../dev/sample.js";
 import { roomFor } from "../dev/testing.js";
 import { freeSlots, gapsIn } from "./gaps.js";
@@ -48,6 +48,26 @@ describe("gaps", () => {
   it("offers no post that the rules of today don't accept", () => {
     const rules = { ...room.rules, requiredApprovals: 2 };
     const { free } = gapsIn(posts, { ...room, rules }, SAMPLE_NOW);
+    expect(free.every(({ fits }) => fits === null)).toBe(true);
+  });
+
+  it("offers no post that the document would refuse", () => {
+    const untitled = asDoc(
+      buildPost(
+        {
+          id: "untitled",
+          title: "U",
+          author: "mika",
+          at: at(11, "09:00"),
+          body: "Words.",
+          destinations: [goesTo.main("blog")],
+        },
+        steps.submitted("mika", at(11, "09:01")),
+        steps.edited("mika", at(11, "09:02"), { title: "" }),
+        steps.approved("noor", at(11, "09:03"), room.rules),
+      ),
+    );
+    const { free } = gapsIn([untitled], room, SAMPLE_NOW);
     expect(free.every(({ fits }) => fits === null)).toBe(true);
   });
 

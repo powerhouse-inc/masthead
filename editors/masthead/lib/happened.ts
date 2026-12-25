@@ -3,27 +3,40 @@ import { approvalState } from "../../../document-models/post/approval.js";
 import { isAfter } from "../../../document-models/post/times.js";
 import type { PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { slotOf } from "./standing.js";
+import { whyRefused } from "./places.js";
+import { isApproved, slotOf } from "./standing.js";
 import { capital, joined } from "./time.js";
 import { awaitsReviewBy } from "./waiting.js";
 
 /**
- * Why it didn't go out at its slot. That is about the moment of the slot, so
- * what somebody did only later is no reason.
+ * Why it didn't go out at its slot, and why it won't at the next one either, if
+ * so. The first is about the moment of the slot, so what somebody did only
+ * later is no reason.
  */
-export function missedBecause(state: PostState): string {
+export function missedBecause(state: PostState, room: Room): string {
   const { status, missedReason, approvedAt, reviews, schedule } = state;
   // Without it, the post was approved too late and still has its slot.
   const slotAt = state.missedAt ?? schedule?.slotAt;
-  const because = (reason: string) => `${reason}, so it did not go out.`;
   const wasLater = (at: string) => slotAt !== undefined && isAfter(at, slotAt);
+  const again = "Without a change it will miss its next slot, too.";
+  const refused = whyRefused(state, room);
+  const because = (reason: string) =>
+    [
+      `${reason}, so it did not go out.`,
+      ...(refused === null ? [] : [refused, again]),
+    ].join(" ");
   if (missedReason === "TOO_LATE") {
     return because("The server didn’t get to it within two hours of its slot");
   }
+  if (approvedAt && wasLater(approvedAt)) {
+    return because("It was approved after its slot");
+  }
   if (approvedAt) {
+    const why = whyRefused(state, room, "It couldn’t go out as it was");
+    if (why !== null) return `${why} ${again}`;
     return because(
-      wasLater(approvedAt)
-        ? "It was approved after its slot"
+      isApproved(state, room.rules)
+        ? "Something about it didn’t pass the checks at its slot"
         : "Its approval didn’t satisfy the review rules at its slot",
     );
   }

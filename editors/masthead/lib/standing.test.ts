@@ -4,6 +4,7 @@ import { SAMPLE_NOW, sampleModuleOf, sampleNewsroom } from "../dev/sample.js";
 import { roomFor, roomWith, withChannel } from "../dev/testing.js";
 import { asDoc } from "./memory-posts.js";
 import { roomOf } from "./room.js";
+import { heldPlaces, stuckPlaces, whyHeld, whyStuck } from "./places.js";
 import {
   approversOf,
   goesOut,
@@ -11,9 +12,7 @@ import {
   look,
   missedSlotOf,
   standing,
-  stuckPlaces,
   titleOf,
-  whyStuck,
 } from "./standing.js";
 
 const { room, post } = roomFor("noor");
@@ -175,6 +174,40 @@ describe("an approved text that a place can't take", () => {
     );
   });
 
+  it("still doesn't once the rest of the post is out", () => {
+    const out = asDoc(
+      buildPost(
+        {
+          id: "p",
+          title: "A post",
+          author: "mika",
+          at: AT,
+          body: "Some words.",
+          destinations: [goesTo.main("blog")],
+        },
+        steps.submitted("mika", AT),
+        steps.placed("mika", AT, [
+          goesTo.main("blog"),
+          goesTo.teaser("x", 30, `${"Words. ".repeat(60)}{link}`),
+        ]),
+        steps.approved("noor", AT, room.rules),
+        steps.slot(AT, "noor", AT),
+        steps.started(AT, room.rules, room.moduleOf),
+        steps.delivered("blog", "SENT", AT, { url: "https://a.example/p" }),
+      ),
+    ).state;
+    expect(stuckPlaces(out, room)).toEqual(["x"]);
+    expect(standing(out, room)).toEqual({
+      text: "X can’t take its text",
+      urgent: true,
+    });
+    expect(whyStuck(out, "x", room)).toMatch(
+      /^X can’t get it like this\. .* Shorten it\. The text is locked now, and can be changed once X has refused it\.$/,
+    );
+    // The blog has it, whatever `problems` would say now.
+    expect(whyStuck({ ...out, title: "" }, "blog", room)).toBeNull();
+  });
+
   it("is the review's business until it is approved", () => {
     const waiting = { ...long, status: "IN_REVIEW" as const };
     expect(stuckPlaces(waiting, room)).toEqual([]);
@@ -189,6 +222,87 @@ describe("an approved text that a place can't take", () => {
     expect(state.status).toBe("APPROVED");
     expect(goesOut(state, room)).toBe(false);
     expect(standing(state, room).text).toBe("Choose where it goes");
+  });
+});
+
+describe("an approved post that is refused as a whole", () => {
+  const refused = (
+    destinations: Parameters<typeof steps.placed>[2],
+    title = "A post",
+  ) =>
+    inReview(
+      "mika",
+      steps.edited("mika", AT, { title }),
+      steps.placed("mika", AT, destinations),
+      steps.approved("noor", AT, room.rules),
+    ).state;
+  const link = refused([
+    goesTo.main("blog"),
+    goesTo.alone("discord", "Look: {link}"),
+  ]);
+  const untitled = refused([goesTo.main("blog"), goesTo.alone("x")], "");
+
+  it("goes nowhere, also where nothing is wrong", () => {
+    for (const state of [link, untitled]) {
+      expect(isApproved(state, room.rules)).toBe(true);
+      expect(goesOut(state, room)).toBe(false);
+      expect(heldPlaces(state, room)).toHaveLength(2);
+    }
+  });
+
+  it("says what to change", () => {
+    expect(whyHeld(link, room)).toEqual([
+      "Nothing of it goes out like this, because of the text for Discord. There is no link to put in place of {link}. Take {link} out of the text.",
+    ]);
+    expect(standing(link, room).text).toBe("Change the text for Discord");
+    expect(whyHeld(untitled, room)).toEqual([
+      "Nothing of it goes out like this. A post with a main place needs a title.",
+    ]);
+    expect(standing(untitled, room).text).toBe("Give it a title");
+  });
+
+  it("says as well which channels don't work", () => {
+    const off = withChannel(room, "blog", { enabled: false });
+    expect(whyHeld(link, off)).toEqual([
+      expect.stringContaining("Nothing of it goes out"),
+      "Blog gets nothing until it is switched on.",
+    ]);
+  });
+});
+
+describe("a channel whose integration is missing", () => {
+  it("gets nothing", () => {
+    const moduleOf = (id: string) =>
+      id === "x" ? undefined : room.moduleOf(id);
+    const { state } = post("sewing");
+    const without = { ...room, moduleOf };
+    expect(goesOut(state, room)).toBe(true);
+    expect(goesOut(state, without)).toBe(false);
+    expect(standing(state, without).text).toBe("X isn’t available");
+    expect(whyStuck(state, "x", without)).toBe(
+      "X gets nothing, because its integration is missing here. Take it out of the post, or ask an admin.",
+    );
+  });
+});
+
+describe("what a place needs so that it can take the post", () => {
+  it("isn't always another text", () => {
+    const image = asDoc(
+      buildPost(
+        {
+          id: "p",
+          title: "A post",
+          author: "mika",
+          at: AT,
+          body: "Some words.",
+          image: " ",
+          destinations: [goesTo.main("blog")],
+        },
+        steps.submitted("mika", AT),
+        steps.approved("noor", AT, room.rules),
+      ),
+    ).state;
+    expect(standing(image, room).text).toBe("Add a description for Blog");
   });
 });
 

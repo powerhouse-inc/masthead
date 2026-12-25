@@ -1,0 +1,255 @@
+/**
+ * Whether the places of a post can get it, and what to do if not. An approval
+ * says that people want it to go out. This says what is in the way all the same:
+ * the post as a whole, the text for one place, or its channel.
+ */
+import {
+  missingIn,
+  type Missing,
+} from "../../../document-models/post/complete.js";
+import {
+  blocking,
+  problems,
+  type Problem,
+  type ProblemCode,
+} from "../../../lib/compose.js";
+import { waitsForLink } from "../../../lib/deliveries.js";
+import type { Destination, PostState } from "./newsroom.js";
+import { refusalOf } from "./refusals.js";
+import type { Room } from "./room.js";
+import { joined } from "./time.js";
+
+/** Its places as people think of them: the main one, then by when they follow. */
+export const placesOf = ({ destinations }: PostState): Destination[] =>
+  destinations.toSorted(
+    (one, other) =>
+      Number(other.role === "MAIN") - Number(one.role === "MAIN") ||
+      one.delayMinutes - other.delayMinutes,
+  );
+
+/** Its name in the middle of a sentence. */
+export const inSentence = (channelId: string, room: Room): string => {
+  const name = room.channelName(channelId);
+  return name === "Blog" ? "the blog" : name;
+};
+
+// ── the post as a whole ───────────────────────────────────────────────────
+
+/**
+ * What an approved post lacks so that the document refuses to publish it, and
+ * no place gets it. Somebody may have taken it away after it was submitted.
+ */
+const lacks = (state: PostState): Missing | null =>
+  state.status === "APPROVED" ? missingIn(state) : null;
+
+const TO_DO: Record<Missing["error"], string> = {
+  DestinationNeeded: "Choose where it goes",
+  TextNeeded: "Write its text",
+  TitleNeeded: "Give it a title",
+  LinkNotFilled: "Change the text for",
+};
+
+/** What to do about that, or null if there is nothing. */
+export function refusalTrouble(state: PostState, room: Room): string | null {
+  const missing = lacks(state);
+  if (!missing) return null;
+  const { error, channelId } = missing;
+  const name = channelId === null ? "" : ` ${room.channelName(channelId)}`;
+  return `${TO_DO[error]}${name}`;
+}
+
+/** The same in sentences. The first of them starts like `opening`. */
+export function whyRefused(
+  state: PostState,
+  room: Room,
+  opening = "Nothing of it goes out like this",
+): string | null {
+  const missing = lacks(state);
+  if (!missing) return null;
+  const { error, channelId } = missing;
+  const where =
+    channelId === null
+      ? ""
+      : `, because of the text for ${inSentence(channelId, room)}`;
+  const { message } = refusalOf({ name: error });
+  return `${opening}${where}. ${message}`;
+}
+
+// ── the text for one place ────────────────────────────────────────────────
+
+const FINE = { enabled: true, connected: true };
+type Troubles = ReadonlyMap<string, Problem>;
+const known = new WeakMap<Room, WeakMap<PostState, Troubles>>();
+
+const isPending = ({ deliveries }: PostState, channelId: string) =>
+  deliveries.some(
+    (one) =>
+      one.channelId === channelId &&
+      (one.status === "WAITING" || one.status === "QUEUED"),
+  );
+
+/**
+ * What the places that are still to come can't take, though it is approved.
+ * `problems` was asked when the post was submitted, and not after a change.
+ */
+function textTroubles(state: PostState, room: Room): Troubles {
+  const isOnItsWay = state.status === "PUBLISHING";
+  if (state.status !== "APPROVED" && !isOnItsWay) return new Map();
+  const ofRoom = known.get(room) ?? new WeakMap<PostState, Troubles>();
+  known.set(room, ofRoom);
+  const before = ofRoom.get(state);
+  if (before) return before;
+  const troubles = new Map<string, Problem>();
+  for (const problem of blocking(problems(state, room.moduleOf, () => FINE))) {
+    const { channelId, code } = problem;
+    // A channel that is gone has sentences of its own.
+    if (channelId === null || code === "channel-gone") continue;
+    if (isOnItsWay && !isPending(state, channelId)) continue;
+    if (!troubles.has(channelId)) troubles.set(channelId, problem);
+  }
+  ofRoom.set(state, troubles);
+  return troubles;
+}
+
+/** What to change, if it isn't the text. */
+const CHANGES: Partial<Record<ProblemCode, string>> = {
+  "role-not-offered": "Choose another role for",
+  "main-without-link": "Choose another role for",
+  "alt-missing": "Add a description for",
+  "alt-too-long": "Shorten the description for",
+  "media-missing": "Add an image or video for",
+  "media-type": "Change the file for",
+  "media-size": "Change the file for",
+  "media-shape": "Change the file for",
+  "media-length": "Change the file for",
+};
+
+/** Why the place can't take an approved text, or null if it can. */
+export function whyUnfit(
+  state: PostState,
+  channelId: string,
+  room: Room,
+): string | null {
+  const trouble = textTroubles(state, room).get(channelId);
+  if (trouble === undefined) return null;
+  const name = room.channelName(channelId);
+  const locked =
+    state.status === "PUBLISHING"
+      ? ` The text is locked now, and can be changed once ${name} has refused it.`
+      : "";
+  return `${name} can’t get it like this. ${trouble.message}${locked}`;
+}
+
+function unfitTrouble(state: PostState, channelId: string, room: Room) {
+  const trouble = textTroubles(state, room).get(channelId);
+  if (trouble === undefined) return null;
+  const name = room.channelName(channelId);
+  // Nobody can change it at the moment.
+  if (state.status === "PUBLISHING") return `${name} can’t take its text`;
+  if (trouble.code === "title-missing") return TO_DO.TitleNeeded;
+  return `${CHANGES[trouble.code] ?? "Change the text for"} ${name}`;
+}
+
+// ── its channel ───────────────────────────────────────────────────────────
+
+/** What to do so that the channel can get something, or null if it can. */
+export function channelTrouble(channelId: string, room: Room): string | null {
+  const channel = room.channel(channelId);
+  if (!channel) return "A place is gone";
+  if (!room.moduleOf(channelId)) return `${channel.name} isn’t available`;
+  if (!channel.enabled) return `${channel.name} is switched off`;
+  if (channel.connectionState === "NEEDS_RECONNECT") {
+    return `Sign in to ${channel.name}`;
+  }
+  if (channel.connectionState === "DISCONNECTED") {
+    return `Connect ${channel.name}`;
+  }
+  return null;
+}
+
+// ── all of it ─────────────────────────────────────────────────────────────
+
+/** What to do so that the place can get the post, or null if it can. */
+export const placeTrouble = (
+  state: PostState,
+  channelId: string,
+  room: Room,
+): string | null =>
+  channelTrouble(channelId, room) ?? unfitTrouble(state, channelId, room);
+
+/** Why the place can't get the post, as a whole sentence. */
+export function whyStuck(
+  state: PostState,
+  channelId: string,
+  room: Room,
+): string | null {
+  if (channelTrouble(channelId, room) === null) {
+    return whyUnfit(state, channelId, room);
+  }
+  const channel = room.channel(channelId);
+  if (!channel) return "One of its places is gone.";
+  const { name } = channel;
+  if (!room.moduleOf(channelId)) {
+    return `${name} gets nothing, because its integration is missing here. Take it out of the post, or ask an admin.`;
+  }
+  const until = !channel.enabled
+    ? "it is switched on"
+    : channel.connectionState === "NEEDS_RECONNECT"
+      ? "somebody signs in there again"
+      : "it is connected";
+  return `${name} gets nothing until ${until}.`;
+}
+
+/** The places that are still to come and can't get anything by themselves. */
+export function stuckPlaces(state: PostState, room: Room): string[] {
+  const { status } = state;
+  if (status === "PUBLISHED" || status === "ARCHIVED") return [];
+  return placesOf(state)
+    .map(({ channelId }) => channelId)
+    .filter(
+      (channelId) =>
+        placeTrouble(state, channelId, room) !== null &&
+        (status !== "PUBLISHING" || isPending(state, channelId)),
+    );
+}
+
+/**
+ * The places that get nothing as things are: by themselves, because they wait
+ * for the link of a main place that gets nothing, or because the document
+ * refuses the whole post.
+ */
+export function heldPlaces(state: PostState, room: Room): string[] {
+  const all = placesOf(state);
+  if (lacks(state)) return all.map(({ channelId }) => channelId);
+  const stuck = stuckPlaces(state, room);
+  const main = all.find(({ role }) => role === "MAIN");
+  if (!main || !stuck.includes(main.channelId)) return stuck;
+  const waiting = all
+    .filter((place) => waitsForLink(place, room.moduleOf))
+    .map(({ channelId }) => channelId)
+    .filter((channelId) => !stuck.includes(channelId));
+  return [...stuck, ...waiting];
+}
+
+/** Why those get nothing, in sentences. */
+export function whyHeld(state: PostState, room: Room): string[] {
+  const stuck = stuckPlaces(state, room);
+  const refused = whyRefused(state, room);
+  if (refused !== null) {
+    // With what is in the way of the channels, which is another matter.
+    const off = stuck.filter((id) => channelTrouble(id, room) !== null);
+    return [refused, ...off.flatMap((id) => whyStuck(state, id, room) ?? [])];
+  }
+  const waiting = heldPlaces(state, room)
+    .filter((channelId) => !stuck.includes(channelId))
+    .map(room.channelName);
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  return [
+    ...stuck.flatMap((channelId) => whyStuck(state, channelId, room) ?? []),
+    ...(main && waiting.length > 0
+      ? [
+          `${joined(waiting)} ${waiting.length > 1 ? "wait" : "waits"} for the link from ${inSentence(main.channelId, room)}.`,
+        ]
+      : []),
+  ];
+}

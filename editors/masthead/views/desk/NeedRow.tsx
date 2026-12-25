@@ -1,9 +1,11 @@
 /** One thing that needs a person, and what they can do about it right here. */
 import { can } from "../../../../lib/roles.js";
 import type { Need } from "../../lib/needs.js";
+import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import { adminsOf } from "../../lib/room.js";
-import { channelTrouble, titleOf, whyUnfit } from "../../lib/standing.js";
+import { adminsOf, type Room } from "../../lib/room.js";
+import { channelTrouble, whyRefused, whyUnfit } from "../../lib/places.js";
+import { titleOf } from "../../lib/standing.js";
 import { capital, span } from "../../lib/time.js";
 import {
   useAct,
@@ -11,7 +13,7 @@ import {
   useReady,
   useRoom,
 } from "../../lib/use-newsroom.js";
-import { noWay } from "../../lib/waiting.js";
+import { noWay, waitsFor } from "../../lib/waiting.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { Failed, HandOff, NoLink, Unclear } from "./DeliveryRows.js";
 import { Changes, Missed, Reapprove, Review } from "./PostRows.js";
@@ -87,7 +89,7 @@ export function NeedRow({ need }: { need: Need }) {
         <Frame {...ago} {...about}>
           <Why>
             {room.channelName(need.channelId)} had refused its text, and it was
-            changed. It goes there once you approve the new one.
+            changed. {newTextWaits(post, need.channelId, room)}
           </Why>
           <ReviewHere post={post} channelId={need.channelId} />
         </Frame>
@@ -100,19 +102,13 @@ export function NeedRow({ need }: { need: Need }) {
       );
     case "unfit":
       return (
-        <Frame {...until} {...about}>
-          <Why>
-            It is approved, and it stays here.{" "}
-            {need.channelId === null
-              ? "Nobody has chosen where it goes."
-              : whyUnfit(post.state, need.channelId, room)}{" "}
-            After the change it has to be approved again.
-          </Why>
-          <Do>
-            <LinkButton look="solid" href={about.href}>
-              Open the post
-            </LinkButton>
-          </Do>
+        <Frame
+          {...(post.state.status === "PUBLISHING"
+            ? untilNeeded(at, now)
+            : until)}
+          {...about}
+        >
+          <Unfit post={post} channelId={need.channelId} />
         </Frame>
       );
     case "no-way":
@@ -157,6 +153,54 @@ export function NeedRow({ need }: { need: Need }) {
   }
 }
 
+/** Whom the changed text for a place waits for, or why nobody is enough. */
+function newTextWaits(post: PostDoc, channelId: string, room: Room) {
+  const who = waitsFor(post.state, room, channelId);
+  return who === null
+    ? noWay(post.state, room, channelId)
+    : `The new one waits for ${who}.`;
+}
+
+/** How long until a place gets something, or since when it should have. */
+const untilNeeded = (at: number | null, now: number) =>
+  at === null
+    ? { when: "Soon", about: "once the link is here" }
+    : {
+        when: span(at - now),
+        about: at <= now ? "after its time" : "until it is needed",
+        isLate: at <= now,
+      };
+
+/** An approved text that can't go out, for whoever can go on with it. */
+function Unfit({
+  post,
+  channelId,
+}: {
+  post: PostDoc;
+  channelId: string | null;
+}) {
+  const room = useRoom();
+  const isLocked = post.state.status === "PUBLISHING";
+  return (
+    <>
+      <Why>
+        {isLocked
+          ? "The rest of it is on its way. "
+          : "It is approved, and it stays here. "}
+        {channelId === null
+          ? whyRefused(post.state, room)
+          : whyUnfit(post.state, channelId, room)}
+        {!isLocked && " After the change it has to be approved again."}
+      </Why>
+      <Do>
+        <LinkButton look="solid" href={hrefOf("post", post.id, channelId)}>
+          Open the post
+        </LinkButton>
+      </Do>
+    </>
+  );
+}
+
 function NoWay({ need: { post, channelId } }: { need: NeedOf<"no-way"> }) {
   const room = useRoom();
   const mayFix = can(room.me.role, "manageMembers", false);
@@ -188,6 +232,7 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
   const { post, channelId, at } = need;
   const name = room.channelName(channelId);
   const channel = room.channel(channelId);
+  const hasModule = room.moduleOf(channelId) !== undefined;
   const place = post.state.destinations.find(
     (candidate) => candidate.channelId === channelId,
   );
@@ -195,40 +240,36 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
   const mayFix = can(room.me.role, "manageChannels", false);
   const title = !channel
     ? "A place is gone"
-    : !channel.enabled
-      ? `${name} is switched off`
-      : channel.connectionState === "NEEDS_RECONNECT"
-        ? `${name} needs a new sign-in`
-        : `${name} isn’t connected`;
+    : !hasModule
+      ? `${name} isn’t available`
+      : !channel.enabled
+        ? `${name} is switched off`
+        : channel.connectionState === "NEEDS_RECONNECT"
+          ? `${name} needs a new sign-in`
+          : `${name} isn’t connected`;
   return (
     <Frame
-      when={at === null ? "Soon" : span(at - now)}
-      about={
-        at === null
-          ? "once the link is here"
-          : at <= now
-            ? "after its time"
-            : "until it is needed"
-      }
-      isLate={at !== null && at <= now}
+      {...untilNeeded(at, now)}
       title={title}
       href={hrefOf("integrations", channelId)}
     >
       <Why>
         “{titleOf(post)}” has a {what} for it
         {at !== null && ` ${room.times.whenAt(at, now)}`}.{" "}
-        {channel?.connectionState === "NEEDS_RECONNECT"
-          ? "Without the sign-in"
-          : "Until then"}
+        {hasModule
+          ? channel?.connectionState === "NEEDS_RECONNECT"
+            ? "Without the sign-in"
+            : "Until then"
+          : "Without its integration"}
         , that {what} stays here.
         {!mayFix && ` Ask an admin to see to it: ${adminsOf(room)}.`}
       </Why>
       {mayFix && (
         <Do>
           <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
-            {channel?.enabled
+            {channel?.enabled && hasModule
               ? channelTrouble(channelId, room)
-              : channel
+              : channel && hasModule
                 ? `Switch ${name} on`
                 : "Open integrations"}
           </LinkButton>

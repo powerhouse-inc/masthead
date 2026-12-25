@@ -2,7 +2,8 @@
 import { waitsForLink } from "../../../lib/deliveries.js";
 import type { Destination, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { heldPlaces, inSentence, isApproved, whyHeld } from "./standing.js";
+import { heldPlaces, inSentence, whyHeld } from "./places.js";
+import { isApproved } from "./standing.js";
 import { capital, joined, MINUTE } from "./time.js";
 
 /**

@@ -4,13 +4,8 @@ import { layLine } from "../../lib/line.js";
 import { hrefOf } from "../../lib/place.js";
 import { routeOf } from "../../lib/route.js";
 import type { Live, RunItem } from "../../lib/runsheet.js";
-import {
-  approversOf,
-  placesOf,
-  standing,
-  stuckPlaces,
-  titleOf,
-} from "../../lib/standing.js";
+import { placesOf, stuckPlaces } from "../../lib/places.js";
+import { approversOf, standing, titleOf } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useRun } from "../../lib/use-run.js";

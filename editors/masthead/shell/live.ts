@@ -6,11 +6,11 @@ import { routeOf } from "../lib/route.js";
 import { GRACE, isLate, type Live, type RunItem } from "../lib/runsheet.js";
 import {
   heldPlaces,
-  placesOf,
   placeTrouble,
+  placesOf,
   whyHeld,
   whyStuck,
-} from "../lib/standing.js";
+} from "../lib/places.js";
 import { joined, MINUTE } from "../lib/time.js";
 
 export function progressOf(

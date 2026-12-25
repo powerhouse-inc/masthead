@@ -11,7 +11,7 @@ import {
 } from "../../lib/page-address.js";
 import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
-import { channelTrouble } from "../../lib/standing.js";
+import { channelTrouble } from "../../lib/places.js";
 import { capital, delayText, joined } from "../../lib/time.js";
 import {
   useAct,

@@ -9,7 +9,7 @@ import { blackVersion } from "./approved.js";
 import { ink } from "./ink.js";
 import type { ApprovedVersion, Destination, PostDoc } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { placesOf } from "./standing.js";
+import { placesOf } from "./places.js";
 import { joined } from "./time.js";
 
 /** A text, and what is approved in its place. */

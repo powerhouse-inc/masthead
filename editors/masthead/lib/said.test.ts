@@ -67,6 +67,26 @@ describe("what an approval says", () => {
     expect(approvedSays("approved", missed, room, NOW)).toBe(passed);
   });
 
+  it("says that nothing goes out if the document refuses the post", () => {
+    const why =
+      "Nothing of it goes out like this, because of the text for Discord. There is no link to put in place of {link}. Take {link} out of the text.";
+    const open = [
+      steps.placed("mika", at("06:03"), [
+        goesTo.main("blog"),
+        goesTo.alone("discord", "Look: {link}"),
+      ]),
+      approved("09:00"),
+    ];
+    const set = post(slot("16:00"), ...open);
+    expect(approvedSays("approved", set, room, NOW)).toBe(`Approved. ${why}`);
+    expect(approvedSays("approved", post(...open), room, NOW)).toBe(
+      `Approved. It still needs a slot. ${why}`,
+    );
+    expect(plannedSays(set, room, NOW)).toBe(
+      `“A post” has its slot today at 16:00, and misses it unless it is changed. ${why}`,
+    );
+  });
+
   it("says who else has to approve it", () => {
     const two = roomWith({ requiredApprovals: 2 }, "noor");
     const half = post(slot("16:00"), approved("09:00", two));
@@ -110,7 +130,12 @@ describe("what is said of a place whose text was changed", () => {
           ]
         : []),
       steps.delivered(channelId, "FAILED", at("09:01"), { error: "No." }),
-      steps.changedPlace("mika", at("09:10"), channelId, "Other words."),
+      steps.changedPlace(
+        "mika",
+        at("09:10"),
+        channelId,
+        channelId === "x" ? "Other words: {link}" : "Other words.",
+      ),
       ...more,
     );
   const yes = (channelId: string, from: Room = room) =>
@@ -141,7 +166,7 @@ describe("what is said of a place whose text was changed", () => {
       approved("08:00"),
       steps.started(at("09:00"), room.rules, room.moduleOf),
       steps.delivered("x", "FAILED", at("09:01"), { error: "No." }),
-      steps.changedPlace("mika", at("09:10"), "x", "Other words."),
+      steps.changedPlace("mika", at("09:10"), "x", "Other words: {link}"),
       yes("x"),
     );
     expect(approvedPlaceSays("approved", early, "x", room, NOW)).toBe(

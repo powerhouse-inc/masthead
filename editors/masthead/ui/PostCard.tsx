@@ -1,15 +1,8 @@
 import { hrefOf } from "../lib/place.js";
 import type { PostDoc } from "../lib/newsroom.js";
 import type { RunItem } from "../lib/runsheet.js";
-import {
-  placeTrouble,
-  isApproved,
-  look,
-  stuckPlaces,
-  placesOf,
-  standing,
-  titleOf,
-} from "../lib/standing.js";
+import { placeTrouble, placesOf, stuckPlaces } from "../lib/places.js";
+import { isApproved, look, standing, titleOf } from "../lib/standing.js";
 import { capital } from "../lib/time.js";
 import { useRoom, useMinute } from "../lib/use-newsroom.js";
 import { ChannelMark } from "./ChannelMark.js";

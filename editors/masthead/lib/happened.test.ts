@@ -29,13 +29,13 @@ describe("why a post missed its slot", () => {
   const missed = steps.missed(at("12:00"));
 
   it("tells what it lacked at that time", () => {
-    expect(missedBecause(post(missed))).toBe(
+    expect(missedBecause(post(missed), room)).toBe(
       "It wasn’t ready in time, so it did not go out.",
     );
-    expect(missedBecause(post(submitted, missed))).toBe(
+    expect(missedBecause(post(submitted, missed), room)).toBe(
       "Nobody approved it in time, so it did not go out.",
     );
-    expect(missedBecause(post(submitted, sentBack, missed))).toBe(
+    expect(missedBecause(post(submitted, sentBack, missed), room)).toBe(
       "The change that was asked for didn’t come in time, so it did not go out.",
     );
   });
@@ -43,39 +43,72 @@ describe("why a post missed its slot", () => {
   it("doesn't blame what happened only after the slot", () => {
     const nobody = "Nobody approved it in time, so it did not go out.";
     const later = steps.sentBack("noor", at("13:00"), room.rules, "Shorter.");
-    expect(missedBecause(post(submitted, missed, later))).toBe(nobody);
+    expect(missedBecause(post(submitted, missed, later), room)).toBe(nobody);
     const again = steps.submitted("mika", at("11:00"));
-    expect(missedBecause(post(submitted, sentBack, again, missed, later))).toBe(
-      nobody,
-    );
-    expect(missedBecause(post(submitted, sentBack, missed, again))).toBe(
+    expect(
+      missedBecause(post(submitted, sentBack, again, missed, later), room),
+    ).toBe(nobody);
+    expect(missedBecause(post(submitted, sentBack, missed, again), room)).toBe(
       nobody,
     );
     // It was in review at its slot, and nothing says when it was taken back.
     const taken = steps.withdrawn("mika", at("13:00"));
-    expect(missedBecause(post(submitted, missed, taken))).toBe(
+    expect(missedBecause(post(submitted, missed, taken), room)).toBe(
       "It wasn’t ready in time, so it did not go out.",
     );
   });
 
   it("knows it before the server has said so", () => {
-    expect(missedBecause(post(submitted, approved("12:30")))).toBe(
+    expect(missedBecause(post(submitted, approved("12:30")), room)).toBe(
       "It was approved after its slot, so it did not go out.",
     );
   });
 
-  it("tells a late approval from one that didn't count", () => {
-    expect(missedBecause(post(submitted, missed, approved("12:30")))).toBe(
-      "It was approved after its slot, so it did not go out.",
+  it("names what the document refused, not the review rules", () => {
+    const refused = (change: Steps[number]) =>
+      missedBecause(post(submitted, change, approved("10:00"), missed), room);
+    const places = (text: string) =>
+      steps.placed("mika", at("09:30"), [
+        goesTo.main("blog"),
+        goesTo.alone("discord", text),
+      ]);
+    expect(refused(places("Look: {link}"))).toBe(
+      "It couldn’t go out as it was, because of the text for Discord. There is no link to put in place of {link}. Take {link} out of the text. Without a change it will miss its next slot, too.",
     );
-    expect(missedBecause(post(submitted, approved("10:00"), missed))).toBe(
+    expect(refused(steps.edited("mika", at("09:30"), { title: "" }))).toBe(
+      "It couldn’t go out as it was. A post with a main place needs a title. Without a change it will miss its next slot, too.",
+    );
+    // Nothing says any more what it was.
+    const fixed = post(
+      submitted,
+      places("Look: {link}"),
+      approved("10:00"),
+      missed,
+      steps.placed("mika", at("13:00"), [goesTo.main("blog")]),
+    );
+    expect(fixed.status).toBe("APPROVED");
+    expect(missedBecause(fixed, room)).toBe(
+      "Something about it didn’t pass the checks at its slot, so it did not go out.",
+    );
+  });
+
+  it("tells a late approval from one that didn't count", () => {
+    expect(
+      missedBecause(post(submitted, missed, approved("12:30")), room),
+    ).toBe("It was approved after its slot, so it did not go out.");
+    const stricter = {
+      ...room,
+      rules: { ...room.rules, requiredApprovals: 2 },
+    };
+    const inTime = post(submitted, approved("10:00"), missed);
+    expect(missedBecause(inTime, stricter)).toBe(
       "Its approval didn’t satisfy the review rules at its slot, so it did not go out.",
     );
   });
 
   it("tells when it was the server", () => {
     const state = post(submitted, approved("10:00"), missed);
-    expect(missedBecause({ ...state, missedReason: "TOO_LATE" })).toBe(
+    expect(missedBecause({ ...state, missedReason: "TOO_LATE" }, room)).toBe(
       "The server didn’t get to it within two hours of its slot, so it did not go out.",
     );
   });

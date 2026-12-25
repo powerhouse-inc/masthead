@@ -1,6 +1,7 @@
 /** The next two weeks, slot by slot, and what could fill their gaps. */
 import { nextFreeSlots, slotTimes } from "../../../lib/slots.js";
 import type { PostDoc, Slot } from "./newsroom.js";
+import { whyRefused } from "./places.js";
 import type { Room } from "./room.js";
 import { isApproved, slotOf } from "./standing.js";
 import { DAY } from "./time.js";
@@ -65,7 +66,12 @@ export function gapsIn(
   cells.sort((one, other) => one.at - other.at);
 
   const spare = posts
-    .filter(({ state }) => !state.schedule && isApproved(state, room.rules))
+    .filter(
+      ({ state }) =>
+        !state.schedule &&
+        isApproved(state, room.rules) &&
+        whyRefused(state, room) === null,
+    )
     .sort((one, other) =>
       (one.state.approvedAt ?? "").localeCompare(other.state.approvedAt ?? ""),
     );

@@ -3,12 +3,6 @@
  * says with what the real rules do. The same seed always gives the same one.
  */
 import { Post } from "../../../document-models/post/index.js";
-import { fingerprint } from "../../../document-models/post/fingerprint.js";
-import {
-  firstDeliveries,
-  releasable,
-  type ModuleOf,
-} from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
 import {
   emptyPost,
@@ -18,13 +12,10 @@ import {
   type PostStep,
   type StoredPost,
 } from "../lib/memory-posts.js";
-import type {
-  Channel,
-  DestinationChoice,
-  PublicationState,
-} from "../lib/newsroom.js";
+import type { DestinationChoice, PublicationState } from "../lib/newsroom.js";
 import { roomOf, type Room } from "../lib/room.js";
 import { rulesOf } from "../lib/standing.js";
+import { realServer, type RealServer } from "./real-server.js";
 import { sampleNewsroom } from "./sample.js";
 
 const { actions } = Post;
@@ -57,6 +48,8 @@ export type Dice = ReturnType<typeof dice>;
 export interface Word {
   by: string;
   approvedBy: Set<string>;
+  /** Approved when publishing started, or for a changed place since then. */
+  isOut: boolean;
 }
 
 export interface RandomNewsroom {
@@ -65,7 +58,10 @@ export interface RandomNewsroom {
   post(): StoredPost;
   now(): number;
   publication(): PublicationState;
+  /** The app's own reading of the publication. */
   roomOf(memberId: string): Room;
+  /** The server at this moment, to compare it with. */
+  server(): RealServer;
   /** Every word that anybody has written. Each is there only once. */
   words: ReadonlyMap<string, Word>;
   dice: Dice;
@@ -98,14 +94,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
   };
   const words = new Map<string, Word>();
   const iso = (time = now) => new Date(time).toISOString();
-  const moduleOf: ModuleOf = (channelId) => {
-    const channel = publication.channels.find(({ id }) => id === channelId);
-    return base.modules.find(({ id }) => id === channel?.moduleId);
-  };
-  const rules = () => {
-    const { reviewers, ...rest } = rulesOf(publication);
-    return { ...rest, reviewers: [...reviewers] };
-  };
+  const server = () => realServer(publication, base.modules);
 
   // ── people ──────────────────────────────────────────────────────────────
 
@@ -118,7 +107,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
   };
   function written(by: string) {
     const word = `w${words.size}`;
-    words.set(word, { by, approvedBy: new Set() });
+    words.set(word, { by, approvedBy: new Set(), isOut: false });
     return word;
   }
   /** Adds a word, takes some out, or only moves them apart. */
@@ -180,26 +169,17 @@ export function randomNewsroom(seed: number): RandomNewsroom {
   const play = (step: PostStep) => {
     stored = played(stored, step);
   };
-  const working = ({ enabled, connectionState }: Channel) =>
-    enabled && connectionState === "CONNECTED";
-
-  /** The server, which goes by the documents and `lib/deliveries.ts` alone. */
+  /** What the server does when it looks. */
   function look() {
-    const { schedule, status, destinations } = state();
+    const { schedule, status } = state();
     const planned = !["PUBLISHING", "PUBLISHED", "ARCHIVED"].includes(status);
     if (planned && schedule && Date.parse(schedule.slotAt) <= now) {
-      try {
-        play(
-          actions.startPublishing({
-            deliveries: firstDeliveries(destinations, moduleOf),
-            contentHash: fingerprint(state()),
-            rules: rules(),
-            at: iso(),
-          }),
-        );
-      } catch (error) {
-        if (!(error instanceof Refused)) throw error;
-        const isStricter = status === "APPROVED" && chance(0.5);
+      const begun = server().started(stored, now);
+      if (begun) {
+        wordsOf(state()).forEach((word) => (word.isOut = true));
+        stored = begun;
+      } else {
+        const isStricter = status === "APPROVED" && chance(0.3);
         play(
           isStricter
             ? actions.returnToReview({ reason: "Stricter rules.", at: iso() })
@@ -207,14 +187,12 @@ export function randomNewsroom(seed: number): RandomNewsroom {
         );
       }
     }
-    for (const id of releasable(state(), moduleOf, new Date(now))) {
-      const channel = publication.channels.find((one) => one.id === id);
-      const outcome = !channel || !working(channel) ? "FAILED" : sendTo(id);
-      record(id, outcome);
+    for (const id of server().due(state(), now)) {
+      record(id, server().takes(state(), id) ? sendTo(id) : "FAILED");
     }
   }
   const sendTo = (id: string) =>
-    moduleOf(id)?.delivery.kind === "handoff"
+    server().moduleOf(id)?.delivery.kind === "handoff"
       ? "NEEDS_ACTION"
       : pick(["SENT", "SENT", "SENT", "FAILED", "UNCLEAR"] as const);
   const record = (
@@ -247,12 +225,24 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     );
     const comment = chance(0.25) ? "Not like that." : undefined;
     const before = state();
-    play(
-      verdict({ by, at: iso(), rules: rules(), comment }, waiting?.channelId),
-    );
-    if (waiting) return;
+    const { rules } = server();
+    play(verdict({ by, at: iso(), rules, comment }, waiting?.channelId));
+    if (waiting) return passed(waiting.channelId);
     if (comment) words.forEach((word) => word.approvedBy.delete(by.id));
     else wordsOf(before).forEach((word) => word.approvedBy.add(by.id));
+  }
+  /** The new words of a place are out as well, once it is approved. */
+  function passed(channelId: string) {
+    const isApproved = state().deliveries.some(
+      (one) => one.channelId === channelId && one.approved,
+    );
+    if (!isApproved) return;
+    const place = state().destinations.filter(
+      (one) => one.channelId === channelId,
+    );
+    for (const word of wordsOf({ ...state(), destinations: place })) {
+      word.isOut = true;
+    }
   }
   const wordsOf = ({ title, body, destinations }: ReturnType<typeof state>) =>
     [title, body, ...destinations.map(({ text }) => text ?? "")]
@@ -281,6 +271,31 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     }
   }
 
+  /** What nobody checks once the post is submitted. */
+  function spoil() {
+    const { destinations, title, author: writer } = state();
+    // Mostly the author, whose words the others are about to approve anyway.
+    const by = {
+      id: writer && chance(0.7) ? writer.id : pick(publication.members).id,
+    };
+    const at = iso();
+    if (destinations.length === 0 || chance(0.25)) {
+      return play(
+        actions.editContent({ title: chance(0.7) ? "" : title, by, at }),
+      );
+    }
+    // Teasers most of all: they are still to come when the main post is out.
+    const teasers = destinations.filter(({ role }) => role === "TEASER");
+    const from = teasers.length > 0 && chance(0.7) ? teasers : destinations;
+    const { channelId, role } = pick(from);
+    const link = role === "TEASER" || chance(0.5) ? " {link}" : "";
+    const long = chance(0.7) ? " and so on".repeat(120) : "";
+    const text = `${written(by.id)}${long}${link}`;
+    const delayMinutes = role === "TEASER" ? pick([0, 30, 120]) : undefined;
+    const change = { channelId, text, delayMinutes };
+    play(actions.editDestination({ ...change, by, at }));
+  }
+
   function deliver() {
     const open = state().deliveries.filter(
       ({ status }) => status !== "SENT" && status !== "SKIPPED",
@@ -289,7 +304,8 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     const { channelId, status } = pick(open);
     const by = member("handleDelivery");
     if (status === "FAILED" && chance(0.5)) {
-      const text = written(by.id);
+      const link = chance(0.8) ? " {link}" : "";
+      const text = `${written(by.id)}${link}`;
       play(actions.reopenDestination({ channelId, text, by, at: iso() }));
     } else record(channelId, pick(["SENT", "QUEUED", "QUEUED", "SKIPPED"]));
   }
@@ -320,6 +336,17 @@ export function randomNewsroom(seed: number): RandomNewsroom {
           channels: chance(0.2)
             ? channels.filter(({ id }) => id === "blog" || chance(0.8))
             : channels,
+        },
+        {
+          // The blog is built in. Others can lose their integration.
+          channels: channels.map((channel) =>
+            channel.id === "blog" || chance(0.8)
+              ? channel
+              : {
+                  ...channel,
+                  moduleId: chance(0.3) ? "uninstalled" : channel.id,
+                },
+          ),
         },
         {
           channels: channels.map((channel) =>
@@ -358,6 +385,8 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       }
       return chance(0.35) ? look() : chance(0.5) ? judge() : deliver();
     }
+    if (status === "IN_REVIEW" && chance(0.08)) return spoil();
+    if (status === "IN_REVIEW" && chance(0.05)) return leave();
     if (!schedule && chance(0.3)) return plan();
     if (chance(status === "APPROVED" ? 0.5 : 0.1)) return look();
     if (status === "IN_REVIEW" && chance(0.75)) return judge();
@@ -374,9 +403,11 @@ export function randomNewsroom(seed: number): RandomNewsroom {
   function hurry() {
     const by = member("submitPost");
     play(actions.submit({ by, at: iso() }));
+    if (chance(0.4)) spoil();
     for (const { id } of publication.members) {
       if (state().status !== "IN_REVIEW") break;
-      const step = verdict({ by: { id }, at: iso(), rules: rules() });
+      const { rules } = server();
+      const step = verdict({ by: { id }, at: iso(), rules });
       const before = state();
       try {
         play(step);
@@ -386,8 +417,33 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       }
     }
     plan();
+    const main = state().destinations.find(({ role }) => role === "MAIN");
+    if (main && chance(0.35)) {
+      publication = {
+        ...publication,
+        channels: publication.channels.map((channel) =>
+          channel.id === main.channelId
+            ? { ...channel, enabled: false }
+            : channel,
+        ),
+      };
+    }
+    if (chance(0.25)) leave();
   }
-  if (chance(0.6)) {
+  /** Somebody who has approved it goes, or is an author from now on. */
+  function leave() {
+    const approvers = state().reviews.map(({ reviewer }) => reviewer.id);
+    const [admin, ...others] = publication.members;
+    const gone = others.find(({ id }) => approvers.includes(id));
+    if (!gone) return;
+    const members = chance(0.5)
+      ? others.filter((one) => one !== gone)
+      : others.map((one) =>
+          one === gone ? { ...one, role: "AUTHOR" as const } : one,
+        );
+    publication = { ...publication, members: [admin, ...members] };
+  }
+  if (chance(0.7)) {
     try {
       hurry();
     } catch (error) {
@@ -418,10 +474,11 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       return roomOf({
         ...base,
         me,
-        rules: rules(),
+        rules: rulesOf(publication),
         publication: { id: "publication", state: publication },
       });
     },
+    server,
     words,
     dice: random,
   };

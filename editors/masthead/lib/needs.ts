@@ -3,13 +3,8 @@ import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { strandedPlaces, upcoming } from "./runsheet.js";
-import {
-  channelTrouble,
-  isApproved,
-  missedSlotOf,
-  slotOf,
-  whyUnfit,
-} from "./standing.js";
+import { channelTrouble, whyRefused, whyUnfit } from "./places.js";
+import { isApproved, missedSlotOf, slotOf } from "./standing.js";
 import { DAY, HOUR } from "./time.js";
 import { awaitsPlace, awaitsReviewBy, noWay } from "./waiting.js";
 
@@ -28,7 +23,10 @@ export type Need = { key: string } & (
       post: PostDoc;
       at: number | null;
     }
-  /** Approved, but this place can't get its text as it is. */
+  /**
+   * Approved, but this place can't take its text as it is, or none can if
+   * `channelId` is null.
+   */
   | {
       kind: "unfit";
       post: PostDoc;
@@ -134,6 +132,30 @@ function aboutDeliveries(post: PostDoc, room: Room, now: number): Ranked[] {
   return found;
 }
 
+/** What an approved post lacks, or which of its places can't take it. */
+function aboutTexts(post: PostDoc, room: Room, now: number): Ranked[] {
+  const { state, id } = post;
+  const unfit = state.destinations
+    .map(({ channelId }) => channelId)
+    .filter((channelId) => whyUnfit(state, channelId, room) !== null);
+  const tell = (key: string, channelId: string | null, at: number | null) => ({
+    rank: byDeadline(at, now),
+    need: { key: `unfit ${key}`, kind: "unfit", post, channelId, at } as const,
+  });
+  if (state.status === "PUBLISHING") {
+    const times = upcoming(post, room);
+    return unfit.map((channelId) => {
+      const place = times.find((one) => one.channelId === channelId);
+      return tell(`${id} ${channelId}`, channelId, place?.at ?? null);
+    });
+  }
+  if (!isApproved(state, room.rules)) return [];
+  if (whyRefused(state, room) !== null) return [tell(id, null, slotOf(state))];
+  return unfit
+    .slice(0, 1)
+    .map((channelId) => tell(id, channelId, slotOf(state)));
+}
+
 function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   const { state, id } = post;
   const { me, rules } = room;
@@ -179,16 +201,7 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   ) {
     add("reapprove");
   }
-  if (isApproved(state, rules) && goesOn) {
-    const unfit = state.destinations.find(
-      ({ channelId }) => whyUnfit(state, channelId, room) !== null,
-    );
-    if (unfit || state.destinations.length === 0) {
-      const about = { post, channelId: unfit?.channelId ?? null, at };
-      const need: Need = { key: `unfit ${id}`, kind: "unfit", ...about };
-      found.push({ rank: byDeadline(at, now), need });
-    }
-  }
+  if (goesOn) found.push(...aboutTexts(post, room, now));
   const missed = missedSlotOf(state, rules);
   if (
     missed !== null &&

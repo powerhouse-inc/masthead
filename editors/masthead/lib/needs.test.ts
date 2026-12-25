@@ -31,7 +31,10 @@ const onItsWay = (...more: Parameters<typeof buildPost>[1][]) => {
         author: "mika",
         at: at(11, "09:00"),
         body: "Words.",
-        destinations: [goesTo.main("blog"), goesTo.teaser("x", 0, "{link}")],
+        destinations: [
+          goesTo.main("blog"),
+          goesTo.teaser("x", 0, "Read {link}"),
+        ],
       },
       steps.submitted("mika", at(11, "10:00")),
       steps.approved("dario", at(11, "11:00"), room.rules),
@@ -225,6 +228,36 @@ describe("what needs me", () => {
     expect(kinds([approved()], room)).toEqual([]);
     expect(kinds([long], room)).toEqual(["unfit long"]);
     expect(kinds([long], roomFor("wren").room)).toEqual([]);
+  });
+
+  it("keeps telling them once the rest of the post is out", () => {
+    const text = `${"Words. ".repeat(60)}{link}`;
+    const url = "https://putright.example/way";
+    const { room } = roomFor("noor");
+    const out = asDoc(
+      buildPost(
+        {
+          id: "way",
+          title: "On its way",
+          author: "mika",
+          at: at(11, "09:00"),
+          body: "Words.",
+          destinations: [goesTo.main("blog"), goesTo.teaser("x", 60, text)],
+        },
+        steps.submitted("mika", at(11, "10:00")),
+        steps.approved("dario", at(11, "11:00"), room.rules),
+        steps.slot(at(12, "09:00"), "noor", at(11, "12:00")),
+        steps.started(at(12, "09:00"), room.rules, room.moduleOf),
+        steps.delivered("blog", "SENT", at(12, "09:00"), { url }),
+      ),
+    );
+    const mika = roomFor("mika").room;
+    const [need] = needsOf([out], mika, SAMPLE_NOW);
+    expect(need).toMatchObject({
+      kind: "unfit",
+      channelId: "x",
+      at: Date.parse(at(12, "10:00")),
+    });
   });
 
   describe("a post that nobody can approve", () => {
