@@ -1,6 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
-import { createTestApi, PEOPLE, refusal, SET_UP } from "../testing.js";
+import { createTestApi, NEW, PEOPLE, refusal } from "../testing.js";
 import { Permissions } from "../testing-permissions.js";
 import {
   ALL_FLAGS,
@@ -45,7 +45,8 @@ describe("the settings", () => {
     const driveId = api.addDrive({ owner: PEOPLE.admin });
     const before = api.snapshot();
     const values: Record<string, unknown> = {
-      ...SET_UP,
+      ...NEW,
+      origin: crypto.randomUUID(),
       driveId,
       id: PEOPLE.author,
       role: "AUTHOR",
@@ -71,7 +72,7 @@ describe("the settings", () => {
     await expect(
       api.run("mastheadMe", { driveId }, PEOPLE.admin),
     ).resolves.toMatchObject({
-      maySetUp: false,
+      mayCreate: false,
       reason: expect.stringMatching(/ph login/) as string,
     });
   });
@@ -226,7 +227,8 @@ describe("the reactor", () => {
 
   it("is asked about a hidden document, in a drive that is closed", async () => {
     const reactor = await start();
-    // Somebody else's drive has the same name, and was there first.
+    // Somebody else's drive has the same name, and was there first. They give
+    // rights in it to the same names that the API uses for its notes.
     const { read, write } = reactor.client;
     const decoy = await read.newDocument(driveDocumentType, {
       name: "masthead-system",
@@ -234,18 +236,24 @@ describe("the reactor", () => {
     await (
       await write.create(decoy)
     ).readable;
-    // And they have given rights to the member whom nobody is.
     const { permissions } = reactor;
-    const nobody = `0x${"1".padStart(40, "0")}`;
-    const { id } = decoy.header;
-    await permissions.grantPermission(id, nobody, "READ", PEOPLE.stranger);
+    for (const note of ["masthead:probe", "masthead:masthead-system"]) {
+      const { id } = decoy.header;
+      await permissions.grantPermission(id, note, "READ", PEOPLE.stranger);
+    }
     await testPermissions();
     await expect(enforcement()).resolves.toEqual({ ok: true });
-    const parentId = await systemDrive();
-    expect((await read.get(parentId)).header.name).toBe(decoy.header.name);
-    expect(parentId).not.toBe(decoy.header.id);
-    expect(reactor.permissions.protected.has(parentId)).toBe(true);
-    const [probe] = await findAll({ type: "masthead/post", parentId });
-    expect(reactor.permissions.protected.has(probe.header.id)).toBe(true);
+    const driveId = await systemDrive();
+    expect(driveId).not.toBe(decoy.header.id);
+    expect(permissions.protected.has(driveId)).toBe(true);
+    const [probe, ...others] = await findAll("masthead/post");
+    expect(others).toEqual([]);
+    expect(permissions.protected.has(probe.header.id)).toBe(true);
+    // Not even its name, wherever somebody asks.
+    const subject = { address: PEOPLE.stranger };
+    const seen = await read.get(driveId, { subject });
+    expect(JSON.stringify([seen.header, seen.state])).not.toMatch(
+      /masthead-system/,
+    );
   });
 });

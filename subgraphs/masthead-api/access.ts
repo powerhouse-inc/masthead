@@ -107,13 +107,10 @@ export const mayProtect = (person: string): boolean =>
   switchboard().authorization.isSupremeAdmin(person);
 
 /** Refuses everything while others than Masthead decide who gets in. */
-export async function requireClosed(
-  driveId: DriveId,
-  person: string,
-): Promise<void> {
+async function requireClosed(driveId: DriveId, person: string): Promise<void> {
   const state = await stateOf(driveId);
   if (state === "closed") return;
-  if (state === "linked") throw await linkedProblem(driveId, person);
+  if (state === "linked") throw linkedProblem();
   throw problem(
     "DRIVE_OPEN",
     `This drive isn't protected, so everyone can change it, and Masthead doesn't work in it. ${
@@ -124,17 +121,19 @@ export async function requireClosed(
   );
 }
 
-/** The drive's publication, if nobody could have changed it past Masthead. */
+/**
+ * The drive's publication, if Masthead alone decides who gets in, and nobody
+ * could have changed it otherwise.
+ */
 export async function requirePublication(
   driveId: DriveId,
+  person: string,
 ): Promise<PublicationDocument> {
   const found = await findPublication(driveId);
   if (!found) throw refusal(new NotSetUp());
+  await requireClosed(driveId, person);
   if (await isIntact(found)) return found;
-  throw problem(
-    "DRIVE_LINKED",
-    "Parts of this publication were changed past Masthead, or hang under another drive as well, so whoever may change that one could change them. Create a new drive, and set up the publication there.",
-  );
+  throw linkedProblem();
 }
 
 // ── the member ────────────────────────────────────────────────────────────
@@ -147,8 +146,7 @@ export async function requireMember(
 ): Promise<Member> {
   const id = requireCaller(request, "work on this publication");
   const drive = { id: await requireDrive(subgraph, request, driveId) };
-  await requireClosed(drive.id, id);
-  const found = await requirePublication(drive.id);
+  const found = await requirePublication(drive.id, id);
   const publication = await readFor(request, Publication, found.header.id);
   const actor = publication?.state.global.members.find((one) => one.id === id);
   if (!publication || !actor) {

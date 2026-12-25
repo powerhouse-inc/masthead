@@ -4,6 +4,7 @@
  */
 import {
   addFile,
+  driveDocumentType,
   type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
 import {
@@ -23,8 +24,9 @@ import { sameGrants, serverOperations, type Policy } from "./policy.js";
 import { publicKeyOf, switchboard } from "./switchboard.js";
 
 /**
- * The names of our documents. Whoever can open a drive sees them, and so do
- * workflows, which ask nobody: so they never tell a title or a name.
+ * The names of our documents. Whoever reaches a document sees its name, also
+ * where they may not read it, so none tells a title. A drive has no such name:
+ * Connect then shows the one in its state, which only members can read.
  */
 const NAMES: Record<string, string> = {
   [Post.documentModel.global.id]: "Post",
@@ -46,48 +48,29 @@ export interface NewDocument {
   /** Give one, and keep it, to be able to repeat this after a crash. */
   origin?: Origin;
   type: string;
-  /** Whether the drive lists it as a file, for Connect. We never go by that. */
-  listed: boolean;
   policy: Policy;
   /** The document's first state, which names its drive: see `madeFor`. */
   global: object;
   /** Actions for right after the creation. */
   first?: Action[];
+  /** The app that opens it. */
+  preferredEditor?: string;
+  /** The drive it is for. A drive is for itself. */
   driveId: string;
 }
 
-/**
- * Creates a document in a drive and returns its id.
- *
- * The policy and the first state are part of the creation. The reactor judges
- * an action by the date its sender wrote on it, so a policy that came a moment
- * later would let in whatever is dated before it.
- *
- * The place in the drive comes last. A document that isn't there doesn't count,
- * so what a crash leaves behind does no harm. Repeated with the same origin,
- * this finishes what is there.
- */
-export async function createDocument({
-  origin,
-  type,
-  listed,
-  policy,
-  global,
-  first = [],
-  driveId,
-}: NewDocument): Promise<string> {
-  const {
-    client: { read, write },
-    host: { key },
-  } = switchboard();
+/** There is a document with the id already, and it can't be used. */
+export class NotOurs extends Error {
+  override name = "NotOurs";
+}
+
+/** A new document of the type, with the id that the origin gives. */
+async function draft(type: string, origin?: Origin) {
+  const { read } = switchboard().client;
   const document = await read.newDocument(type, { name: NAMES[type] });
-  const { header, state } = document;
+  const { header } = document;
   const { protocolVersions } = header;
   if (!protocolVersions) throw new Error(`No protocol for a new ${type}`);
-  Object.assign(state, { global });
-  if (madeFor(document) !== driveId) {
-    throw new Error(`A new ${type} doesn't say which drive it is for`);
-  }
   if (origin) {
     header.createdAtUtcIso = origin.createdAtUtcIso;
     header.sig.nonce = origin.nonce;
@@ -97,38 +80,93 @@ export async function createDocument({
       protocolVersions,
     });
   }
-  if (origin && (await write.isDocumentIdTaken(header.id))) {
-    if (!(await isOurs(await read.get(header.id), policy, driveId))) {
-      throw new Error(`Somebody else has made ${header.id}`);
-    }
-  } else {
-    // Binds the creator: nobody else can ever give the document a policy.
-    header.sig.publicKey = publicKeyOf(key);
-    state.auth = { ...policy, creator: key };
-    await closeBeforehand(header.id, policy);
-    const jobs = [
-      creationActions(document, protocolVersions),
-      grantsAgain(policy),
-      ...(first.length > 0 ? [first] : []),
-    ].map((actions, index) => ({
-      key: String(index),
-      documentId: header.id,
-      scope: actions[0].scope,
-      branch: "main",
-      actions,
-      dependsOn: index > 0 ? [String(index - 1)] : [],
-    }));
-    const batch = await write.executeBatch({ jobs });
-    for (const receipt of Object.values(await batch.readable)) applied(receipt);
-    await mark(header.id);
+  return { document, protocolVersions };
+}
+
+/** The id that a document of this type and origin has, or will have. */
+export const idOf = async (type: string, origin: Origin): Promise<string> =>
+  (await draft(type, origin)).document.header.id;
+
+/**
+ * Creates a document in a drive and returns its id. The place in the drive comes
+ * last. A document that isn't there doesn't count, so what a crash leaves behind
+ * does no harm. Repeated with the same origin, this finishes what is there.
+ */
+export async function createDocument({
+  listed,
+  ...document
+}: NewDocument & {
+  /** Whether the drive lists it as a file, for Connect. We never go by that. */
+  listed: boolean;
+}): Promise<string> {
+  const id = await makeDocument(document);
+  await place(id, document.type, document.driveId, listed);
+  return id;
+}
+
+/**
+ * Makes a document that has no place in a drive yet, and returns its id.
+ *
+ * The policy and the first state are part of the creation. The reactor judges
+ * an action by the date its sender wrote on it, so a policy that came a moment
+ * later would let in whatever is dated before it.
+ */
+export async function makeDocument({
+  origin,
+  type,
+  policy,
+  global,
+  first = [],
+  preferredEditor,
+  driveId,
+}: NewDocument): Promise<string> {
+  const {
+    client: { read, write },
+    host: { key },
+  } = switchboard();
+  const { document, protocolVersions } = await draft(type, origin);
+  const { header, state } = document;
+  Object.assign(state, { global });
+  if (madeFor(document) !== driveId) {
+    throw new Error(`A new ${type} doesn't say which drive it is for`);
   }
-  await place(document, driveId, listed);
+  if (origin && (await write.isDocumentIdTaken(header.id))) {
+    // Without the mark it may even be deleted, and can't be read.
+    if (
+      !(await isMarked(header.id)) ||
+      !(await isOurs(await read.get(header.id), policy, driveId))
+    ) {
+      throw new NotOurs(`${header.id} is somebody else's, or half-made`);
+    }
+    return header.id;
+  }
+  // Binds the creator: nobody else can ever give the document a policy.
+  header.sig.publicKey = publicKeyOf(key);
+  if (preferredEditor) header.meta = { preferredEditor };
+  state.auth = { ...policy, creator: key };
+  await closeBeforehand(header.id, policy);
+  const jobs = [
+    creationActions(document, protocolVersions),
+    grantsAgain(policy),
+    ...(first.length > 0 ? [first] : []),
+  ].map((actions, index) => ({
+    key: String(index),
+    documentId: header.id,
+    scope: actions[0].scope,
+    branch: "main",
+    actions,
+    dependsOn: index > 0 ? [String(index - 1)] : [],
+  }));
+  const batch = await write.executeBatch({ jobs });
+  for (const receipt of Object.values(await batch.readable)) applied(receipt);
+  await mark(header.id);
   return header.id;
 }
 
 /** Puts one of our documents in its drive, as far as it isn't there yet. */
 export async function place(
-  { header: { id, documentType } }: PHDocument,
+  id: string,
+  type: string,
   driveId: string,
   listed: boolean,
 ): Promise<void> {
@@ -141,7 +179,7 @@ export async function place(
   const { nodes } = (await read.get<DocumentDriveDocument>(driveId)).state
     .global;
   if (nodes.some((node) => node.id === id)) return;
-  const file = addFile({ id, name: NAMES[documentType], documentType });
+  const file = addFile({ id, name: NAMES[type], documentType: type });
   applied(await (await write.execute(driveId, "main", [file])).readable);
 }
 
@@ -171,21 +209,23 @@ export function grantsAgain({ grants }: Policy): Action[] {
 
 /**
  * Shuts every door to a document before it exists: the Switchboard signs what
- * reaches it unsigned, so nobody may write to it directly.
+ * reaches it unsigned, so nobody may write to it directly. It belongs to the
+ * Switchboard's key, with which nobody can sign in.
  *
  * A right to write to the drive, or to anything above it, reaches the document,
  * too. But where single people have a right to an operation, nobody else may run
  * it, whatever they inherit. So everything that the policy lets the Switchboard
- * do is reserved for its key, with which nobody can sign in.
+ * do is reserved for its key.
  */
-export async function closeBeforehand(
+async function closeBeforehand(
   documentId: string,
-  policy?: Policy,
+  policy: Policy,
 ): Promise<void> {
   const { permissions, host } = switchboard();
   await permissions.setDocumentProtection(documentId, true);
+  await permissions.setDocumentOwner(documentId, host.key);
   const operations = [
-    ...(policy ? serverOperations(policy) : []),
+    ...serverOperations(policy),
     ...AUTH_ACTION_TYPES,
     ...DOCUMENT_SCOPE_ACTION_TYPES,
   ];
@@ -202,26 +242,36 @@ export async function closeBeforehand(
 }
 
 /**
- * Notes that the API has created the document, once it has. Whoever can create
- * one can copy any field of ours, even with the Switchboard's signature. But
- * the Switchboard writes down who created a document through it, and only a
- * document without an owner that has a grant for the Switchboard's key is ours.
+ * Notes that the API has made the document, once it has. Whoever can create one
+ * can copy any field of ours, even with the Switchboard's signature, protect it
+ * and give it away to any address. But the tables say who gave each right, and
+ * nobody else can give one as the Switchboard's key.
  */
 export async function mark(documentId: string): Promise<void> {
   const { permissions, host } = switchboard();
   await permissions.grantPermission(documentId, host.key, "READ", host.key);
 }
 
-/** Whether the API has created the document. */
+/** Takes the mark back, from a document that will be deleted. */
+export async function unmark(documentId: string): Promise<void> {
+  const { permissions, host } = switchboard();
+  await permissions.revokePermission(documentId, host.key);
+}
+
+/** Whether the API has made the document, and nobody else has got it since. */
 export async function isMarked(documentId: string): Promise<boolean> {
   const { permissions, host } = switchboard();
-  const snapshots = await permissions.loadPermissionSnapshots([documentId]);
-  const access = snapshots.get(documentId);
+  const own = host.key.toLowerCase();
+  const [access, grants] = await Promise.all([
+    permissions.getDocumentProtection(documentId),
+    permissions.getDocumentPermissions(documentId),
+  ]);
   return (
-    access !== undefined &&
-    access.isProtected &&
-    access.ownerAddress === null &&
-    access.grantLevel(host.key) !== null
+    access.protected &&
+    access.ownerAddress === own &&
+    grants.some(
+      ({ userAddress, grantedBy }) => userAddress === own && grantedBy === own,
+    )
   );
 }
 
@@ -233,16 +283,19 @@ export function madeFor({ header, state }: PHDocument): string | undefined {
   const { global = {} } = state as {
     global?: { driveId?: string | null; description?: string };
   };
-  // The model of a group is the Switchboard's and has no other field for it.
-  const driveId =
-    header.documentType === groupDocumentType
-      ? global.description
-      : global.driveId;
-  return driveId ?? undefined;
+  switch (header.documentType) {
+    case driveDocumentType:
+      return header.id;
+    case groupDocumentType:
+      // The model of a group is the Switchboard's and has no field for it.
+      return global.description;
+    default:
+      return global.driveId ?? undefined;
+  }
 }
 
 /**
- * Whether the API has created the document for this drive, and its policy still
+ * Whether the API has made the document for this drive, and its policy still
  * holds. Whether it hangs there, and only there, is another question.
  */
 export async function isOurs(
@@ -257,4 +310,36 @@ export async function isOurs(
     sameGrants(grants, policy.grants) &&
     (await isMarked(document.header.id))
   );
+}
+
+// ── finding a document of ours again without a search ─────────────────────
+
+/** A right for nobody: no address looks like this, so nobody can sign in. */
+const noteFor = (what: string) => `masthead:${what}`;
+
+/**
+ * Remembers which document this is. With some of the reactor's flags off, it
+ * hides our documents from everyone, and a search would find nothing.
+ */
+export async function remember(
+  documentId: string,
+  what: string,
+): Promise<void> {
+  const { permissions, host } = switchboard();
+  const note = noteFor(what);
+  await permissions.grantPermission(documentId, note, "READ", host.key);
+}
+
+/** The id of the document that `remember` has noted for this. */
+export async function remembered(what: string): Promise<string | undefined> {
+  const { permissions, host } = switchboard();
+  const own = host.key.toLowerCase();
+  const noted = await permissions.getUserDocuments(noteFor(what));
+  // Anybody can give anybody a right to a document of theirs.
+  return noted.find(({ grantedBy }) => grantedBy === own)?.documentId;
+}
+
+export async function forget(documentId: string, what: string): Promise<void> {
+  const { permissions } = switchboard();
+  await permissions.revokePermission(documentId, noteFor(what));
 }

@@ -9,7 +9,7 @@ import {
 } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { PEOPLE, SET_UP } from "../testing.js";
+import { PEOPLE } from "../testing.js";
 import {
   attempt,
   createTestReactor,
@@ -17,7 +17,6 @@ import {
   type Newsroom,
   type TestReactor,
 } from "../testing-reactor.js";
-import { checkHistory } from "./audit.js";
 import { createDocument, isMarked, isOurs, type Origin } from "./create.js";
 import { findAll, findPublication } from "./find.js";
 import { groupPolicy, postPolicy } from "./policy.js";
@@ -45,6 +44,13 @@ const createGroup = (first: Action[] = [], origin?: Origin) =>
     first,
     driveId: room.driveId,
   });
+
+/** Those that have a place in the drive. */
+const groupsInDrive = async () => {
+  const search = { type: groupDocumentType, parentId: room.driveId };
+  const all = { cursor: "0", limit: 1000 };
+  return (await reactor.client.read.find(search, undefined, all)).results;
+};
 
 const groupAction = (type: string, address: string) =>
   createAction(type, { address }, undefined, undefined, "global");
@@ -140,8 +146,7 @@ describe("a new document", () => {
   });
 
   it("gets no place in the drive if a part of it is missing", async () => {
-    const groups = () =>
-      findAll({ type: groupDocumentType, parentId: room.driveId });
+    const groups = groupsInDrive;
     const before = await groups();
     const { write } = reactor.client;
     const executeBatch = write.executeBatch.bind(write);
@@ -174,7 +179,7 @@ describe("a new document", () => {
 
   it("is finished, and not made again, if only the last steps are missing", async () => {
     const { write } = reactor.client;
-    const groups = () => findAll({ type: groupDocumentType });
+    const groups = () => findAll(groupDocumentType);
     const before = await groups();
     const origin = newOrigin();
     const link = vi.spyOn(write, "addRelationship");
@@ -198,7 +203,7 @@ describe("a new document", () => {
         global: { name: "Group", description: elsewhere, members: [] },
         driveId: elsewhere,
       }),
-    ).rejects.toThrow(/Somebody else/);
+    ).rejects.toThrow(/somebody else's/);
   });
 
   it("is never taken for one that somebody else has made with its id", async () => {
@@ -221,7 +226,7 @@ describe("a new document", () => {
     };
     const origin = newOrigin();
     const planted = await plant(origin);
-    await expect(createGroup([], origin)).rejects.toThrow(/Somebody else/);
+    await expect(createGroup([], origin)).rejects.toThrow(/somebody else's/);
     await expect(isMarked(planted)).resolves.toBe(false);
     // Nor if it comes just before the creation.
     const next = newOrigin();
@@ -274,6 +279,7 @@ describe("a document that only looks like ours", () => {
     const { global } = state as unknown as { global: { members: object[] } };
     const sam = { id: PEOPLE.stranger, name: "Sam", role: "ADMIN" };
     global.members.push({ ...sam, addedAt: at });
+    Object.assign(global, { driveId });
     Object.assign(copy.state, state);
     copy.header.sig.publicKey = original.header.sig.publicKey;
     // Whoever may write to the drive can do this, with the Switchboard's help.
@@ -286,70 +292,19 @@ describe("a document that only looks like ours", () => {
     return copy.header.id;
   }
 
-  it("isn't used if it is a second publication, only the older one is", async () => {
-    const driveId = await reactor.addDrive(PEOPLE.admin);
-    const { publicationId } = await reactor.run<{ publicationId: string }>(
-      "mastheadSetUp",
-      { driveId, ...SET_UP },
-      PEOPLE.admin,
-    );
-    const first = await findPublication(driveId);
-    if (!first) throw new Error("There is no publication");
-    const again = (when: number) => {
-      vi.useFakeTimers({ toFake: ["Date"], now: when });
-      const { auth, global } = first.state;
-      return createDocument({
-        type: "masthead/publication",
-        listed: true,
-        policy: { version: 1, grants: auth.grants },
-        global,
-        driveId,
-      }).finally(() => vi.useRealTimers());
-    };
-    const found = async () => (await findPublication(driveId))?.header.id;
-    const younger = await again(Date.now());
-    await expect(found()).resolves.toBe(publicationId);
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const post = await reactor.newPost(driveId, PEOPLE.admin);
-    await expect(checkHistory(post, younger)).resolves.toMatchObject({
-      ok: false,
-    });
-    log.mockRestore();
-    // Whatever order they come in.
-    const older = await again(Date.now() - 3_600_000);
-    await expect(found()).resolves.toBe(older);
-  });
-
-  it("isn't used if it is ours, but has no place in the drive yet", async () => {
-    const driveId = await reactor.addDrive(PEOPLE.admin);
-    const { write } = reactor.client;
-    const link = write.addRelationship.bind(write);
-    let count = 0;
-    // Three groups come first.
-    vi.spyOn(write, "addRelationship").mockImplementation((...call) =>
-      ++count === 4 ? Promise.reject(new Error("stopped")) : link(...call),
-    );
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const setUp = () =>
-      reactor.run("mastheadSetUp", { driveId, ...SET_UP }, PEOPLE.admin);
-    await expect(setUp()).rejects.toThrow(/Try again/);
-    await expect(findPublication(driveId)).resolves.toBeUndefined();
-    await expect(setUp()).resolves.toBeTruthy();
-    log.mockRestore();
-  });
-
   it("is never taken for the publication", async () => {
     const driveId = await reactor.addDrive(PEOPLE.admin);
     const { permissions } = reactor;
     const planted = await plant(driveId);
     await expect(findPublication(driveId)).resolves.toBeUndefined();
     // The Switchboard writes down who created it. That person may protect it,
-    // give anyone access to it, and even give it away.
+    // give anyone a right to it, and even give it away.
+    const { key } = reactor;
     permissions.owners.set(planted, PEOPLE.stranger);
     permissions.protected.add(planted);
-    permissions.of(planted).set(reactor.key.toLowerCase(), "READ");
+    await permissions.grantPermission(planted, key, "READ", PEOPLE.stranger);
     await expect(isMarked(planted)).resolves.toBe(false);
-    permissions.owners.set(planted, "");
+    await permissions.setDocumentOwner(planted, key);
     await expect(isMarked(planted)).resolves.toBe(false);
     await expect(findPublication(driveId)).resolves.toBeUndefined();
   });

@@ -5,8 +5,7 @@
  * `run`:
  *
  *     const api = createTestApi();
- *     const driveId = api.addDrive({ owner: PEOPLE.admin });
- *     await api.run("mastheadSetUp", { driveId, … }, PEOPLE.admin);
+ *     const { driveId } = await api.create(PEOPLE.admin);
  *     api.publication(driveId).slug;
  *
  * `createNewsroom` goes one step further: a publication with a member in every
@@ -25,7 +24,6 @@ import {
 } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
 import {
-  deleteNode,
   driveDocumentModelModule,
   driveDocumentType,
   type DocumentDriveDocument,
@@ -48,6 +46,7 @@ import { createRequire } from "node:module";
 import { documentModels } from "../../document-models/document-models.js";
 import type { Publication } from "../../document-models/publication/index.js";
 import { MastheadApiSubgraph } from "./index.js";
+import { madeFor } from "./permissions/create.js";
 import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import {
@@ -73,14 +72,20 @@ export const PEOPLE = {
   stranger: `0x${"d5".repeat(20)}`,
 } as const;
 
-/** What setting up takes, besides the drive. */
-export const SET_UP = {
+/** What creating a publication takes, besides something random. */
+export const NEW = {
   name: "The Daily",
   timezone: "Europe/Berlin",
   language: "en",
-  yourName: "Ada",
-  handOverDrive: true,
+  me: { name: "Ada" },
 };
+
+/** What comes back. */
+export interface Created {
+  driveId: string;
+  address: string;
+  publicationId: string;
+}
 
 /** Pages are short, so code that reads only the first one fails its test. */
 const PAGE = 2;
@@ -107,10 +112,14 @@ class Store {
   readonly documents = new Map<string, PHDocument>();
   /** Under how many documents each one hangs, and which. */
   readonly parents = new Map<string, Set<string>>();
+  /** What hangs under each document, the oldest first. */
+  private readonly children = new Map<string, Set<string>>();
   /** Documents whose own policy hides them from the Switchboard. */
   readonly hidden = new Set<string>();
   /** Runs once, just before the next write. */
   interrupt?: (documentId: string) => unknown;
+  /** Runs just before every write. */
+  watch?: (documentId: string) => unknown;
 
   /** Puts a document in place, as someone who may write to the drive could. */
   add(document: PHDocument, parentId?: string) {
@@ -122,6 +131,15 @@ class Store {
 
   link(parentId: string, id: string) {
     this.parents.set(id, (this.parents.get(id) ?? new Set()).add(parentId));
+    this.children.set(
+      parentId,
+      (this.children.get(parentId) ?? new Set()).add(id),
+    );
+  }
+
+  unlink(parentId: string, id: string) {
+    this.parents.get(id)?.delete(parentId);
+    this.children.get(parentId)?.delete(id);
   }
 
   isIn = (id: string, parentId: string) =>
@@ -146,13 +164,17 @@ class Store {
     ) => {
       await moment();
       const { parentId, type } = search;
-      const all = [...this.documents.values()].filter(
-        ({ header }) =>
-          (type === undefined || header.documentType === type) &&
-          (parentId === undefined || this.isIn(header.id, parentId)),
-      );
-      // As the reactor does: below a parent it stops, and doesn't say so.
-      if (parentId) return { results: all.slice(0, paging?.limit ?? PAGE) };
+      const isOfType = ({ header }: PHDocument) =>
+        type === undefined || header.documentType === type;
+      if (parentId !== undefined) {
+        // As the reactor does: it takes the first so many children, whatever
+        // their type, and doesn't say that there are more.
+        const children = [...(this.children.get(parentId) ?? [])]
+          .slice(0, paging?.limit ?? PAGE)
+          .map((id) => this.known(id));
+        return { results: children.filter(isOfType) };
+      }
+      const all = [...this.documents.values()].filter(isOfType);
       const page = (from: number): object => ({
         results: all.slice(from, from + PAGE),
         ...(from + PAGE < all.length && {
@@ -190,6 +212,7 @@ class Store {
       const { interrupt } = this;
       this.interrupt = undefined;
       await interrupt?.(id);
+      await this.watch?.(id);
       return this.run(id, actions);
     },
     executeBatch: async ({
@@ -205,6 +228,14 @@ class Store {
       return {
         readable: Promise.resolve(Object.fromEntries(receipts.entries())),
       };
+    },
+    isDocumentIdTaken: async (id: string) => {
+      await moment();
+      return this.written.has(id);
+    },
+    deleteDocument: (id: string) => {
+      this.documents.delete(id);
+      return Promise.resolve({ documentId: id, readable: Promise.resolve() });
     },
     create: (document: PHDocument) => {
       this.written.set(document.header.id, document);
@@ -366,7 +397,7 @@ export function callerOf(
           `${select(field.type)} }`,
         variableValues: args,
         contextValue: {
-          headers: {},
+          headers: { host: "switchboard.example" },
           user: caller && {
             address: caller,
             chainId: 1,
@@ -391,12 +422,15 @@ export function createTestApi({
   policy = "DOCUMENT_PERMISSIONS",
   admins = [],
   signedIn = true,
+  founders = "*",
 }: {
   policy?: AuthorizationPolicy;
   /** Who administers the Switchboard, as in `ADMINS`. */
   admins?: string[];
   /** Whether somebody ran `ph login` on the Switchboard. */
   signedIn?: boolean;
+  /** Who may create a publication, as in `MASTHEAD_FOUNDERS`. */
+  founders?: string;
 } = {}) {
   const store = new Store();
   const permissions = new Permissions();
@@ -418,23 +452,26 @@ export function createTestApi({
   };
   if (signedIn) signIn();
   /** The last one that was created would count otherwise. */
-  const introduceThis = () =>
+  const introduceThis = () => {
+    process.env.MASTHEAD_FOUNDERS = founders;
     introduce({
       host,
       client,
       authorization: rules,
       permissions: args.documentPermissionService,
     });
+  };
   introduceThis();
   // What the start does. Each call waits for it.
   void testPermissions();
 
-  /** The API's own drive, and what is in it, belong to no test. */
-  const isOwn = (id: string) =>
-    [id, ...(store.parents.get(id) ?? [])].some(
-      (one) => store.documents.get(one)?.header.name === "masthead-system",
-    );
-
+  /** The API's own drive, and what was made for it, belong to no test. */
+  const isOwn = (id: string) => {
+    const document = store.documents.get(id);
+    const drive = document && store.documents.get(madeFor(document) ?? "");
+    const state = drive?.state as { global?: { name?: string } } | undefined;
+    return state?.global?.name === "masthead-system";
+  };
   const filesOf = (driveId: string) =>
     (store.documents.get(driveId) as DocumentDriveDocument).state.global.nodes;
 
@@ -449,7 +486,15 @@ export function createTestApi({
     mutations: caller.mutations,
     argumentsOf: caller.argumentsOf,
 
-    /** A drive as the Switchboard creates it: everyone can open it. */
+    /** A new publication, "The Daily" unless the arguments say otherwise. */
+    create: (person: string, args: object = {}): Promise<Created> => {
+      introduceThis();
+      const origin = crypto.randomUUID();
+      const input = { origin, ...NEW, ...args };
+      return caller.run<Created>("mastheadCreatePublication", input, person);
+    },
+
+    /** Somebody's own drive, as the Switchboard creates it: open to everyone. */
     addDrive(options: { owner?: string; protected?: boolean } = {}): string {
       const drive = modelFor(driveDocumentType).utils.createDocument();
       const { id } = drive.header;
@@ -468,18 +513,11 @@ export function createTestApi({
 
     /** Links two documents as a job does that waited since both were open. */
     linkLate: (parentId: string, id: string) => store.link(parentId, id),
-    unlink: (parentId: string, id: string) =>
-      store.parents.get(id)?.delete(parentId),
+    unlink: (parentId: string, id: string) => store.unlink(parentId, id),
 
     /** The files that a drive lists. */
     listed: (driveId: string) =>
       filesOf(driveId).map(({ id, name }) => ({ id, name })),
-    unlist: async (driveId: string, id: string) => {
-      const undo = await store.write.execute(driveId, "main", [
-        deleteNode({ id }),
-      ]);
-      await undo.readable;
-    },
 
     /** Changes a document past the API, as someone with write on it could. */
     write: async (documentId: string, ...actions: Action[]) => {
@@ -490,6 +528,64 @@ export function createTestApi({
     /** Runs before the API's next write. If it throws, that write fails. */
     beforeNextWrite: (task: (documentId: string) => unknown) => {
       store.interrupt = task;
+    },
+
+    /** Runs before each of the API's writes. */
+    beforeEveryWrite: (task: (documentId: string) => unknown) => {
+      store.watch = task;
+    },
+
+    /**
+     * Stops whatever changes something at its nth step, with nothing done yet or
+     * just after it, and so does every step after that, as if the process were
+     * gone. The result starts it again.
+     */
+    stopAt(step: number, isDone: boolean): () => void {
+      let count = 0;
+      const stopping = <TArgs extends unknown[], TResult>(
+        run: (...args: TArgs) => Promise<TResult>,
+      ) =>
+        async function (...args: TArgs): Promise<TResult> {
+          count++;
+          if (count > step || (count === step && !isDone)) {
+            throw new Error("the process is gone");
+          }
+          const result = await run(...args);
+          if (count < step) return result;
+          const { readable } = Object(result) as { readable?: unknown };
+          await readable;
+          throw new Error("the process is gone");
+        };
+      const { write } = store;
+      const kept = { ...write };
+      write.execute = stopping(write.execute);
+      write.executeBatch = stopping(write.executeBatch);
+      write.addRelationship = stopping(write.addRelationship);
+      write.deleteDocument = stopping(write.deleteDocument);
+      permissions.setDocumentProtection = stopping(
+        permissions.setDocumentProtection.bind(permissions),
+      );
+      permissions.setDocumentOwner = stopping(
+        permissions.setDocumentOwner.bind(permissions),
+      );
+      permissions.grantPermission = stopping(
+        permissions.grantPermission.bind(permissions),
+      );
+      permissions.revokePermission = stopping(
+        permissions.revokePermission.bind(permissions),
+      );
+      return () => {
+        Object.assign(write, kept);
+        for (const name of [
+          "setDocumentProtection",
+          "setDocumentOwner",
+          "grantPermission",
+          "revokePermission",
+        ] as const) {
+          // Back to the methods of its class.
+          delete (permissions as Partial<Permissions>)[name];
+        }
+      };
     },
 
     /** The documents of a type in a drive, or on the whole Switchboard. */
@@ -519,7 +615,7 @@ export function createTestApi({
       return structuredClone({
         documents: mine(store.documents).map(([id, { state }]) => [id, state]),
         protected: [...permissions.protected].filter((id) => !isOwn(id)),
-        owners: permissions.owners,
+        owners: mine(permissions.owners),
         grants: mine(permissions.grants),
       });
     },
@@ -537,10 +633,11 @@ export function createTestApi({
  * A publication, "The Daily", with an admin, an editor and an author. The
  * reader may open the drive and isn't a member.
  */
-export async function createNewsroom() {
-  const api = createTestApi();
-  const driveId = api.addDrive({ owner: PEOPLE.admin });
-  await api.run("mastheadSetUp", { driveId, ...SET_UP }, PEOPLE.admin);
+export async function createNewsroom(
+  options?: Parameters<typeof createTestApi>[0],
+) {
+  const api = createTestApi(options);
+  const { driveId } = await api.create(PEOPLE.admin);
   for (const [id, name, role] of [
     [PEOPLE.editor, "Eli", "EDITOR"],
     [PEOPLE.author, "Bo", "AUTHOR"],

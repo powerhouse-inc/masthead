@@ -3,9 +3,9 @@ import {
   createNewsroom,
   createTestApi,
   furnished,
+  NEW,
   PEOPLE,
   refusal,
-  SET_UP,
 } from "./testing.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
@@ -19,7 +19,11 @@ describe("who may do what", () => {
     string,
     { may: string[]; args?: (ids: Ids) => Record<string, unknown> }
   > = {
-    mastheadSetUp: { may: [admin], args: () => SET_UP },
+    // Whom MASTHEAD_FOUNDERS names, and here that is everyone.
+    mastheadCreatePublication: {
+      may: ALL,
+      args: () => ({ ...NEW, origin: crypto.randomUUID() }),
+    },
     // For admins of the Switchboard, who aren't among these.
     mastheadProtectDrive: { may: [] },
     mastheadUpdateSettings: { may: [admin], args: () => ({ tagline: "New" }) },
@@ -140,16 +144,19 @@ describe("who is calling", () => {
   it("can't be claimed in any argument", async () => {
     const { api } = await createNewsroom();
     for (const name of [...api.mutations, "mastheadMe"]) {
+      // To create a publication, they say their name there, and nothing else.
+      if (name === "mastheadCreatePublication") continue;
       expect(api.argumentsOf(name)).not.toContain("me");
     }
+    const me = { name: "Ada", id: admin };
+    await expect(api.create(stranger, { me })).rejects.toThrow(/"id"/);
   });
 });
 
 describe("a publication on a drive that is open", () => {
   const room = async () => {
     const api = createTestApi({ admins: [reader] });
-    const driveId = api.addDrive({ owner: admin });
-    await api.run("mastheadSetUp", { driveId, ...SET_UP }, admin);
+    const { driveId } = await api.create(admin);
     const rename = (person: string) =>
       api.run(
         "mastheadRenameMember",
@@ -202,7 +209,7 @@ describe("a publication on a drive that hangs under another one", () => {
       ] as const) {
         await expect(
           api.run(name, { driveId, ...args }, admin),
-        ).rejects.toMatchObject(refusal("DRIVE_LINKED", /new drive/));
+        ).rejects.toMatchObject(refusal("DRIVE_LINKED", /Ask them to undo it/));
       }
       expect(api.snapshot()).toEqual(before);
     },

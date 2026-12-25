@@ -1,28 +1,31 @@
 /** The API's own drive, for what belongs to no publication. */
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import { withLock } from "../locks.js";
-import { closeBeforehand, isMarked, mark } from "./create.js";
-import { findAll } from "./find.js";
+import { idOf, makeDocument, remember, remembered } from "./create.js";
+import { drivePolicy } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const NAME = "masthead-system";
 
 /**
- * The id of the API's drive, which is created the first time. It is closed
- * before it exists, and nobody ever gets access to it.
+ * The id of the API's drive, which is made the first time. Nobody can read or
+ * change it but the Switchboard.
  */
 export const systemDrive = (): Promise<string> =>
   withLock(NAME, async () => {
-    for (const { header } of await findAll({ type: driveDocumentType })) {
-      // Anybody can give their drive this name.
-      if (header.name === NAME && (await isMarked(header.id))) return header.id;
-    }
-    const { read, write } = switchboard().client;
-    const drive = await read.newDocument(driveDocumentType, { name: NAME });
-    await closeBeforehand(drive.header.id);
-    await (
-      await write.create(drive)
-    ).readable;
-    await mark(drive.header.id);
-    return drive.header.id;
+    const known = await remembered(NAME);
+    if (known) return known;
+    const origin = {
+      nonce: crypto.randomUUID(),
+      createdAtUtcIso: new Date().toISOString(),
+    };
+    const driveId = await makeDocument({
+      origin,
+      type: driveDocumentType,
+      policy: drivePolicy(switchboard().host.key),
+      global: { name: NAME, icon: null, nodes: [] },
+      driveId: await idOf(driveDocumentType, origin),
+    });
+    await remember(driveId, NAME);
+    return driveId;
   });

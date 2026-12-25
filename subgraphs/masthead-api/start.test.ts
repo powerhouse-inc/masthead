@@ -70,6 +70,14 @@ describe("at the start", () => {
     },
   );
 
+  it("entries of MASTHEAD_FOUNDERS that do nothing are counted", async () => {
+    createTestApi({ founders: `${admin},0x12,ada` });
+    await start();
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/MASTHEAD_FOUNDERS: 2 of its entries/),
+    );
+  });
+
   it("what the Switchboard lacks is said, and nothing else is done", async () => {
     const api = createTestApi({ policy: "ADMIN_ONLY" });
     await start();
@@ -107,7 +115,7 @@ describe("at the start", () => {
   it("one publication that can't be checked doesn't stop the others", async () => {
     const first = await createNewsroom();
     const { permissions } = first.api;
-    vi.spyOn(permissions, "getDocumentPermissions").mockRejectedValueOnce(
+    vi.spyOn(permissions, "loadPermissionSnapshots").mockRejectedValueOnce(
       new Error("database is gone"),
     );
     await expect(start()).resolves.toBeUndefined();
