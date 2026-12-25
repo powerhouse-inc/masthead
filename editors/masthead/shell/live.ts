@@ -84,11 +84,13 @@ export function liveWords(live: Live, room: Room, now: number): string {
   if (isNothing) return [come, ...why].join(" ");
   if (isLate(at, now)) {
     const due = `It was due at ${times.clock(at)}, but the server hasn’t sent it yet.`;
-    const then = !isPost
-      ? "It goes out as soon as the server is back."
-      : now - at <= GRACE
-        ? `If the server is back by ${times.clock(at + GRACE)}, it still goes out.`
-        : "That is more than two hours ago, so it doesn’t go out any more. Give it another slot.";
+    const isOver = isPost && now - at > GRACE;
+    if (isOver) {
+      return `${due} That is more than two hours ago, so it doesn’t go out any more. Give it another slot.`;
+    }
+    const then = isPost
+      ? `If the server is back by ${times.clock(at + GRACE)}, it still goes out.`
+      : "It goes out as soon as the server is back.";
     return [due, then, ...why].join(" ");
   }
   if (state === "held") {
