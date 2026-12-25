@@ -1,4 +1,4 @@
-import { PostRefused } from "../../shared/errors.js";
+import { PostRefused, Unclear } from "../../shared/errors.js";
 import { checkAnswer, request } from "../../shared/http.js";
 import { type access, MASTODON } from "./api.js";
 
@@ -27,7 +27,7 @@ export async function upload(
   checkAnswer(answer, MASTODON);
   const id = (answer.json as { id?: unknown } | null)?.id;
   if (typeof id !== "string") {
-    throw new Error("Mastodon's answer to the upload can't be read.");
+    throw new Unclear("Mastodon's answer to the upload can't be read.");
   }
   // 202 means that it is still being processed, as videos are.
   if (answer.status !== 202) return id;

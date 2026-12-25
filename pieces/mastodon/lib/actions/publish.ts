@@ -1,5 +1,5 @@
 import { IMAGE, VIDEO } from "../../../../integrations/mastodon/limits.js";
-import { afterPosting } from "../../../shared/errors.js";
+import { afterPosting, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, httpsUrl, request } from "../../../shared/http.js";
 import { fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
@@ -43,7 +43,7 @@ export const mastodonPublishAction = publishAction({
     return afterPosting(() => {
       const post = answer.json as { id?: unknown; url?: unknown } | null;
       if (typeof post?.id !== "string") {
-        throw new Error(
+        throw new Unclear(
           "Mastodon took the post, but its answer can't be read.",
         );
       }

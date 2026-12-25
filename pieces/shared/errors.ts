@@ -2,32 +2,52 @@
  * What a piece may claim about a failure. The workflow engine passes on only an
  * error's name and message, and Masthead goes by the name.
  *
- * Throw one of these three only while it is certain that nothing was posted: a
- * person will send the post again. Every other error means "unclear", and
- * someone looks at the channel first.
+ * Throw `PostRefused`, `RateLimited` or `SignInExpired` only while it is
+ * certain that nothing was posted: a person will send the post again. Every
+ * other error means "unclear", and someone looks at the channel first.
  */
 
-/** The platform said no. The message is its reason, in plain words. */
-export class PostRefused extends Error {
+/**
+ * An error in our own words, which never quote anyone. What the platform said
+ * goes into `said`: it may quote the post or a credential, so people see it
+ * only if it is harmless.
+ */
+export class PieceError extends Error {
+  readonly said: string;
+
+  constructor(message: string, said = "") {
+    super(message);
+    this.said = said;
+  }
+}
+
+/** The platform said no, or the post can't be sent as it is. */
+export class PostRefused extends PieceError {
   override name = "PostRefused";
+}
+
+/** The connection must be renewed. */
+export class SignInExpired extends PieceError {
+  override name = "SignInExpired";
 }
 
 /** Used when the platform doesn't say how long to wait. */
 const SECONDS_TO_WAIT = 300;
+const A_DAY = 24 * 60 * 60;
 
 /** The platform wants fewer requests. The message ends with the time to wait. */
-export class RateLimited extends Error {
+export class RateLimited extends PieceError {
   override name = "RateLimited";
 
   constructor(message: string, seconds: number = SECONDS_TO_WAIT) {
-    const wait = Number.isFinite(seconds) ? seconds : SECONDS_TO_WAIT;
-    super(`${message} retry after ${Math.max(1, Math.ceil(wait))} s`);
+    const wait = Number.isNaN(seconds) ? SECONDS_TO_WAIT : Math.ceil(seconds);
+    super(`${message} retry after ${Math.min(Math.max(wait, 1), A_DAY)} s`);
   }
 }
 
-/** The connection must be renewed. */
-export class SignInExpired extends Error {
-  override name = "SignInExpired";
+/** Nobody knows whether the post is online. */
+export class Unclear extends PieceError {
+  override name = "Unclear";
 }
 
 const CERTAIN = new Set(["PostRefused", "RateLimited", "SignInExpired"]);
@@ -45,8 +65,10 @@ export async function afterPosting<T>(fn: () => T | Promise<T>): Promise<T> {
     return await fn();
   } catch (error) {
     if (!isCertain(error)) throw error;
-    throw new Error(
-      `The post may be online. What came after it failed: ${(error as Error).message}`,
+    const { message, said } = error as PieceError;
+    throw new Unclear(
+      `The post may be online. What came after it failed: ${message}`,
+      said,
     );
   }
 }

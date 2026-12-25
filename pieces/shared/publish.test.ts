@@ -6,7 +6,7 @@ import {
   Property,
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
-import { PostRefused, RateLimited } from "./errors.js";
+import { PostRefused, RateLimited, Unclear } from "./errors.js";
 import { publishAction, type Published } from "./publish.js";
 import { errorOf, WHOLE_INPUT } from "./testing.js";
 
@@ -100,6 +100,8 @@ describe("publishAction", () => {
 
   it.each<[string, object, RegExp]>([
     ["no delivery id", { deliveryId: " " }, /delivery id/],
+    ["a delivery id for no header", { deliveryId: "d-ü" }, /delivery id/],
+    ["a delivery id of two lines", { deliveryId: "a\nb" }, /delivery id/],
     ["an unknown role", { role: "BOSS" }, /MAIN, TEASER, COPY or POST/],
     ["media that is no list", { media: { url: "x" } }, /JSON list/],
     [
@@ -124,10 +126,48 @@ describe("publishAction", () => {
     });
   });
 
-  it("has no address rather than one that isn't https", async () => {
+  it.each([
+    "/posts/1",
+    "http://example.com/1",
+    "https://anna:pw@example.com/1",
+    "https://127.0.0.1/1",
+    `https://example.com/?key=${TOKEN}`,
+    `https://example.com/${encodeURIComponent(`/${TOKEN}/`)}`,
+    `https://example.com/${Buffer.from(TOKEN).toString("base64")}`,
+  ])("has no address rather than %s", async (url) => {
+    await expect(run(() => Promise.resolve({ id: "1", url }))).resolves.toEqual(
+      { id: "1", url: null },
+    );
+  });
+
+  it("gives the address as the browser reads it", async () => {
+    const url = " https://EXAMPLE.com/ä ";
+    await expect(run(() => Promise.resolve({ id: "1", url }))).resolves.toEqual(
+      { id: "1", url: "https://example.com/%C3%A4" },
+    );
+  });
+
+  it.each([
+    ["a line of its own", " a\n\nb\u0000 ", "a b"],
+    ["a long one", "x".repeat(300), "x".repeat(200)],
+    ["none", " ", "delivery-1"],
+    ["a credential", TOKEN, "delivery-1"],
+    ["the post", WHOLE_INPUT.text, "delivery-1"],
+    ["the title as a word", "a-title-nobody-knows", "delivery-1"],
+  ])("cleans the id: %s", async (_, id, clean) => {
     await expect(
-      run(() => Promise.resolve({ id: "1", url: "/posts/1" })),
-    ).resolves.toEqual({ id: "1", url: null });
+      run(() => Promise.resolve({ id, url: null })),
+    ).resolves.toEqual({ id: clean, url: null });
+  });
+
+  it("only shows an example when a person tests the step", async () => {
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    const action = publishAction({ auth: exampleAuth, publish });
+    await expect(action.test({} as never)).resolves.toEqual({
+      id: "example",
+      url: "https://example.com/example",
+    });
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it("keeps an error's name, and only its message", async () => {
@@ -144,28 +184,40 @@ describe("publishAction", () => {
     );
     expect(unclear).toMatchObject({
       name: "TypeError",
-      message: "fetch failed",
+      message: "fetch failed.",
     });
   });
 
   it("takes credentials and the post out of every message", async () => {
-    const quote = `${TOKEN} | ${JSON.stringify(WHOLE_INPUT)}`;
-    for (const thrown of [
-      new PostRefused(quote),
-      new RateLimited(quote, 30),
-      new Error(quote),
-    ]) {
-      const error = await errorOf(run(() => Promise.reject(thrown)));
-      expect(error.name).toBe(thrown.name);
-      const { title, text, excerpt, media } = WHOLE_INPUT;
-      for (const secret of [TOKEN, title, text, excerpt, media[0].alt]) {
-        expect(error.message).not.toContain(secret);
+    const { title, text, excerpt, media, tags } = WHOLE_INPUT;
+    for (const quote of [title, text, excerpt, media[0].alt]) {
+      for (const thrown of [
+        new PostRefused("No.", `Not ${quote}`),
+        new Unclear("No.", `Not ${quote}`),
+      ]) {
+        const error = await errorOf(run(() => Promise.reject(thrown)));
+        expect(error).toMatchObject({ name: thrown.name, message: "No." });
       }
+      const other = new SyntaxError(`Unexpected ${quote}`);
+      const error = await errorOf(run(() => Promise.reject(other)));
+      expect(error.name).toBe("SyntaxError");
+      expect(error.message).not.toContain(quote);
     }
-    const limited = await errorOf(
-      run(() => Promise.reject(new RateLimited(quote, 30))),
+    const said = `Not with ${TOKEN} or ${tags[0]}`;
+    const error = await errorOf(
+      run(() => Promise.reject(new PostRefused("No.", said))),
     );
-    expect(limited.message).toMatch(/retry after 30 s$/);
+    expect(error.message).toBe("No. It said: Not with … or ….");
+  });
+
+  it("keeps the time to wait", async () => {
+    const error = await errorOf(
+      run(() => Promise.reject(new RateLimited("Slow down.", 30))),
+    );
+    expect(error).toMatchObject({
+      name: "RateLimited",
+      message: "Slow down. retry after 30 s",
+    });
   });
 
   it("finds the tokens of other kinds of sign-in", async () => {
@@ -178,7 +230,12 @@ describe("publishAction", () => {
     const action = publishAction({
       auth,
       publish: ({ auth: { access_token } }) =>
-        Promise.reject(new Error(`No ${access_token}, no refresh-4711-geheim`)),
+        Promise.reject(
+          new PostRefused(
+            "No.",
+            `Neither ${access_token} nor refresh-4711-geheim`,
+          ),
+        ),
     });
     const error = await errorOf(
       action.run({
@@ -191,6 +248,6 @@ describe("publishAction", () => {
         } as never,
       }),
     );
-    expect(error.message).toBe("No …, no …");
+    expect(error.message).toBe("No. It said: Neither … nor ….");
   });
 });

@@ -18,6 +18,7 @@ describe("the errors a piece throws by name", () => {
     [0.2, "retry after 1 s"],
     [-5, "retry after 1 s"],
     [Number.NaN, "retry after 300 s"],
+    [10 ** 9, "retry after 86400 s"],
     [undefined, "retry after 300 s"],
   ])("a rate limit of %s ends with %s", (seconds, end) => {
     const { message } = new RateLimited("Too many requests.", seconds);
@@ -43,6 +44,13 @@ describe("afterPosting", () => {
     expect(error).toBeInstanceOf(Error);
     expect(isCertain(error)).toBe(false);
     expect((error as Error).message).toContain("may be online");
+  });
+
+  it("keeps the platform's own words apart", async () => {
+    const thrown = new PostRefused("No.", "Too long");
+    await expect(
+      afterPosting(() => Promise.reject(thrown)),
+    ).rejects.toMatchObject({ name: "Unclear", said: "Too long" });
   });
 
   it("leaves every other error as it is", async () => {

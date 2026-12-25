@@ -5,6 +5,7 @@ import {
   type Reply,
   runPublish,
   startPlatform,
+  testsOfConnection,
   testsOfPublishing,
   WHOLE_INPUT,
 } from "../shared/testing.js";
@@ -22,6 +23,9 @@ const signIn = (address: string) => ({
 
 const publish = (address: string, input: PublishInput) =>
   runPublish(webhookPublishAction, signIn(address), input);
+
+const isPost = ({ body }: Received) =>
+  body.toString().includes('"event":"post.published"');
 
 /** Checks the signature as a receiver would, over the raw body. */
 const isSigned = ({ headers, body }: Received) =>
@@ -43,12 +47,14 @@ describe("the webhook piece", () => {
 
   testsOfPublishing({
     publish,
-    isPost: ({ path }) => path === PATH,
+    isPost,
     reply: () => ({ json: { id: 7, url: "https://example.com/7" } }),
     published: { id: "7", url: "https://example.com/7" },
     refusal: (reason) => ({ error: reason }),
     secrets: [SECRET, PATH],
     loadsMedia: false,
+    sendsAlt: true,
+    sendsCanonical: true,
   });
 
   it("sends the whole post, signed", async () => {
@@ -84,21 +90,63 @@ describe("the webhook piece", () => {
     ["answers with a page", { body: "<p>Thanks</p>" }],
     ["gives an address that isn't https", { json: { url: "http://a.b/1" } }],
     ["gives an address that is no text", { json: { url: { a: 1 } } }],
+    [
+      "gives an address and more",
+      { json: { url: "https://a.example/1\n\nBuy coins at b.example now" } },
+    ],
+    ["gives a password", { json: { url: "https://anna:pw@a.example/1" } }],
+    ["gives a local address", { json: { url: "https://127.0.0.1/1" } }],
+    ["gives its own address", { json: { url: `https://a.example${PATH}` } }],
+    [
+      "hides its own address in another",
+      {
+        json: {
+          url: `https://a.example/?u=${encodeURIComponent(`https://b.example${PATH}`)}`,
+        },
+      },
+    ],
   ])("has no live address when the receiver %s", async (_, reply) => {
     const { result } = await send(reply);
     expect(result).toEqual({ id: "delivery-1", url: null });
   });
 
+  it.each([
+    ["the post", WHOLE_INPUT.text],
+    ["the secret", SECRET],
+    ["nothing", ""],
+  ])("takes no id that is %s", async (_, id) => {
+    const { result } = await send({ json: { id } });
+    expect(result).toEqual({ id: "delivery-1", url: null });
+  });
+
+  it("says what to do after a 401", async () => {
+    await expect(send({ status: 401 })).rejects.toThrow(
+      "The receiver doesn't accept this sign-in. Check the receiver's address and secret.",
+    );
+  });
+
   it("reads the reason from `message` too", async () => {
     await expect(
       send({ status: 404, json: { message: "The workflow is off" } }),
-    ).rejects.toThrow("The receiver refused this: The workflow is off.");
+    ).rejects.toThrow(
+      "The receiver refused this (status 404). It said: The workflow is off.",
+    );
   });
 });
 
 describe("the webhook connection", () => {
   const check = (auth: { address: string; secret: string }) =>
     webhookAuth.validate?.({ auth } as never);
+
+  testsOfConnection({
+    auth: webhookAuth,
+    fields: signIn,
+    isPost,
+    reply: () => ({}),
+    refusal: (reason) => ({ message: reason }),
+    secrets: [SECRET, PATH],
+    account: (address) => new URL(address).host,
+  });
 
   it("is checked with a signed ping", async () => {
     await using receiver = await startPlatform(() => ({}));
@@ -111,15 +159,19 @@ describe("the webhook connection", () => {
     expect(JSON.parse(request.body.toString())).toEqual({ event: "ping" });
   });
 
-  it("says why it doesn't work, without the secret or the path", async () => {
-    await using receiver = await startPlatform(({ path }) => ({
-      status: 404,
-      json: { message: `No ${path} for ${SECRET}` },
-    }));
-    await expect(check(signIn(receiver.address))).resolves.toEqual({
+  it("takes no user name or password in the address", async () => {
+    const address = "https://anna:s3cr3tpass-99@example.com/hook";
+    await expect(check({ address, secret: SECRET })).resolves.toEqual({
       valid: false,
-      error: "The receiver refused this: No … for ….",
+      error:
+        "Leave the user name and password out of the address. The other side can check the signing secret instead.",
     });
+  });
+
+  it("explains the signature and the ping", () => {
+    const { description, props } = webhookAuth;
+    expect(props.secret.description).toMatch(/hexadecimal/);
+    expect(description).toMatch(/only if `?event`? is `?post\.published/);
   });
 
   it.each(["http://example.com/hook", "nonsense here", ""])(

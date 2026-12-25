@@ -12,7 +12,13 @@ import https from "node:https";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream } from "node:stream/web";
-import { PostRefused, RateLimited, SignInExpired } from "./errors.js";
+import {
+  PieceError,
+  PostRefused,
+  RateLimited,
+  SignInExpired,
+  Unclear,
+} from "./errors.js";
 
 const MEGABYTE = 1024 * 1024;
 
@@ -42,22 +48,29 @@ export type RequestOptions = {
 );
 
 /** Thrown when an answer is larger than allowed. */
-export class TooLarge extends Error {
+export class TooLarge extends PieceError {
   override name = "TooLarge";
 }
 
-/** Why there is no answer. It never says whether the request arrived. */
-class NoAnswer extends Error {
+/** There is no answer, and nobody knows whether the request arrived. */
+class NoAnswer extends PieceError {
   override name = "NoAnswer";
 }
 
-function brokenOff({ hostname }: URL, error: unknown): Error {
-  if (error instanceof TooLarge || error instanceof NoAnswer) return error;
-  const { code, message } = error as NodeJS.ErrnoException;
-  return new NoAnswer(
+/** Nobody listens there, nobody has that name, or the engine forbids it. */
+const NEVER_SENT = new Set(["ECONNREFUSED", "ENOTFOUND", "EGRESS_DENIED"]);
+
+/** What a failed connection means, for the request it was made for. */
+function broken({ hostname }: URL, connected: boolean, error: unknown): Error {
+  if (error instanceof PieceError) return error;
+  const { code = "no code" } = error as NodeJS.ErrnoException;
+  if (connected || !NEVER_SENT.has(code)) {
+    return new NoAnswer(`The connection to ${hostname} failed (${code}).`);
+  }
+  return new PostRefused(
     code === "EGRESS_DENIED"
-      ? `Masthead may not connect to ${hostname}, because it is a private address. Use a public one.`
-      : `The connection to ${hostname} failed (${code ?? message}).`,
+      ? `Masthead may not connect to ${hostname}, because it is a private address. Nothing was sent. Use a public address.`
+      : `${hostname} can't be reached (${code}), so nothing was sent. Check the address, or try again later.`,
   );
 }
 
@@ -98,12 +111,18 @@ export function send(
     const { request: open } = url.protocol === "https:" ? https : http;
     // A connection of its own: one kept open from before may be dead.
     const outgoing = open(url, { method, headers, agent: false });
+    let connected = false;
+    outgoing.on("socket", (socket) => {
+      socket.once("connect", () => {
+        connected = true;
+      });
+    });
     const end = () => {
       clearTimeout(timer);
       outgoing.destroy();
     };
     const fail = (error: unknown) => {
-      reject(brokenOff(url, error));
+      reject(broken(url, connected, error));
       end();
     };
     const timer = setTimeout(() => {
@@ -153,10 +172,25 @@ export function typedAddress(typed: string): URL {
   return url;
 }
 
-/** A platform's live address, or null for anything that isn't one. */
+/** Names that only a home or an office network knows. */
+const LOCAL_NAME =
+  /(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|home\.arpa)$/;
+
+/**
+ * The live address a platform gives, or null if people shouldn't be sent there:
+ * the link goes into teasers without another approval. An IP address is never
+ * the address of a post, so all of them are left out.
+ */
 export function httpsUrl(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  return URL.parse(value)?.protocol === "https:" ? value : null;
+  if (typeof value !== "string" || value.length > 2000) return null;
+  const text = value.trim();
+  if (/[\s\p{Cc}\p{Cf}]/u.test(text)) return null;
+  const url = URL.parse(text);
+  if (url?.protocol !== "https:" || url.username || url.password) return null;
+  const host = url.hostname.replace(/\.$/, "");
+  const isAddress = host.startsWith("[") || /^[\d.]+$/.test(host);
+  if (isAddress || !host.includes(".") || LOCAL_NAME.test(host)) return null;
+  return url.href;
 }
 
 const LINE_BREAK = /\r\n|\r|\n/g;
@@ -242,8 +276,13 @@ export async function request(options: RequestOptions): Promise<Answer> {
 export interface PlatformAnswers {
   /** As people know it. */
   name: string;
-  /** Where its reason stands in an answer. Anything but text is left out. */
+  /**
+   * Where its reason stands in an answer. People see it unless it quotes the
+   * post. Anything but text is left out.
+   */
   reason: (answer: Answer) => unknown;
+  /** What to do after a 401. By default: renew the sign-in and connect again. */
+  signInAdvice?: string;
   /** Seconds to wait after a 429, if it isn't in `Retry-After`. */
   retryAfter?: (answer: Answer) => number | undefined;
   /**
@@ -251,16 +290,6 @@ export interface PlatformAnswers {
    * have posted this already".
    */
   mayBeOnline?: (answer: Answer) => boolean;
-}
-
-/** Without tags and line breaks, and with a full stop. */
-function sentence(reason: unknown): string {
-  if (typeof reason !== "string") return "";
-  const text = reason
-    .replace(/<[^>]*>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return text === "" || /[.!?…]$/.test(text) ? text : `${text}.`;
 }
 
 /** The seconds of `Retry-After`, which is a number or a date. */
@@ -295,25 +324,27 @@ export function checkAnswer(answer: Answer, platform: PlatformAnswers): void {
       throw new PostRefused(`${name} has moved ${where}. ${hint}`);
     }
     // Many servers take a POST and answer it with a 302 or 303.
-    throw new Error(
+    throw new Unclear(
       `${name} sent Masthead on ${where} (status ${status}). ${hint}`,
     );
   }
 
-  const why = sentence(platform.reason(answer));
+  const reason = platform.reason(answer);
+  const said = typeof reason === "string" ? reason : "";
   if (platform.mayBeOnline?.(answer)) {
-    throw new Error(`${name} refused this, but the post may be online: ${why}`);
-  }
-  if (REFUSED.has(status)) {
-    throw new PostRefused(
-      why
-        ? `${name} refused this: ${why}`
-        : `${name} refused this without giving a reason (status ${status}).`,
+    throw new Unclear(
+      `${name} refused this (status ${status}), but the post may be online.`,
+      said,
     );
   }
+  if (REFUSED.has(status)) {
+    throw new PostRefused(`${name} refused this (status ${status}).`, said);
+  }
   if (status === 401) {
+    const { signInAdvice = "Renew it and connect again." } = platform;
     throw new SignInExpired(
-      `${name} doesn't accept this sign-in${why ? `: ${why}` : "."} Renew it and connect again.`,
+      `${name} doesn't accept this sign-in. ${signInAdvice}`,
+      said,
     );
   }
   if (status === 429) {
@@ -322,5 +353,5 @@ export function checkAnswer(answer: Answer, platform: PlatformAnswers): void {
       platform.retryAfter?.(answer) ?? retryAfterHeader(answer),
     );
   }
-  throw new Error(`${name} answered with status ${status}.`);
+  throw new Unclear(`${name} answered with status ${status}.`);
 }

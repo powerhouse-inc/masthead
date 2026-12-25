@@ -1,3 +1,5 @@
+import http from "node:http";
+import { PassThrough } from "node:stream";
 import { isCertain } from "./errors.js";
 import {
   type Answer,
@@ -10,6 +12,7 @@ import { errorOf, startPlatform } from "./testing.js";
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const PLATFORM = {
@@ -177,6 +180,54 @@ describe("request", () => {
     },
   );
 
+  it("is certain that nothing was sent when nobody listens", async () => {
+    const platform = await startPlatform(() => ({}));
+    await platform[Symbol.asyncDispose]();
+    const error = await errorOf(
+      request({ method: "POST", url: platform.address, json: {} }),
+    );
+    expect(error.name).toBe("PostRefused");
+    expect(error.message).toBe(
+      "127.0.0.1 can't be reached (ECONNREFUSED), so nothing was sent. Check the address, or try again later.",
+    );
+  });
+
+  /** Plays a connection that fails like this, before or after it was made. */
+  function failWith(code: string, connected: boolean) {
+    vi.spyOn(http, "request").mockImplementation(() => {
+      const outgoing = new PassThrough() as unknown as http.ClientRequest;
+      outgoing.setHeader = () => outgoing;
+      setImmediate(() => {
+        const socket = new PassThrough();
+        outgoing.emit("socket", socket);
+        if (connected) socket.emit("connect");
+        outgoing.destroy(Object.assign(new Error("Failed."), { code }));
+      });
+      return outgoing;
+    });
+  }
+
+  it.each([
+    ["ECONNREFUSED", false, true],
+    ["ENOTFOUND", false, true],
+    ["EGRESS_DENIED", false, true],
+    // Something may have been sent before these.
+    ["ECONNREFUSED", true, false],
+    ["ENOTFOUND", true, false],
+    ["EGRESS_DENIED", true, false],
+    // These say too little, whenever they come.
+    ["ECONNRESET", false, false],
+    ["ETIMEDOUT", false, false],
+    ["EPIPE", true, false],
+  ])("%s, connected: %s, is certain: %s", async (code, connected, certain) => {
+    failWith(code, connected);
+    const error = await errorOf(
+      request({ method: "POST", url: "http://localhost/", json: {} }),
+    );
+    expect(isCertain(error)).toBe(certain);
+    if (certain) expect(error.message).toContain("othing was sent");
+  });
+
   it("sends nothing over http, except on this computer", async () => {
     const error = await errorOf(
       request({ method: "GET", url: "http://example.com/" }),
@@ -197,42 +248,44 @@ describe("checkAnswer", () => {
   });
 
   it.each([400, 403, 404, 413, 422])(
-    "%s is a refusal, with the platform's reason",
+    "%s is a refusal, with the platform's reason beside it",
     async (status) => {
-      const error = await check(
-        answer(status, { error: "Text is\n too long" }),
-      );
-      expect(error.name).toBe("PostRefused");
-      expect(error.message).toBe("Example refused this: Text is too long.");
+      const error = await check(answer(status, { error: "Too long" }));
+      expect(error).toMatchObject({
+        name: "PostRefused",
+        message: `Example refused this (status ${status}).`,
+        said: "Too long",
+      });
     },
   );
 
-  it("says so when there is no reason, or one that isn't text", async () => {
+  it("has no reason when there is none, or when it isn't text", async () => {
     for (const json of [undefined, null, { error: { code: 1 } }, "text"]) {
       const error = await check(answer(400, json));
-      expect(error.message).toBe(
-        "Example refused this without giving a reason (status 400).",
-      );
+      expect(error).toMatchObject({ name: "PostRefused", said: "" });
     }
   });
 
-  it("takes the tags out of a reason", async () => {
-    const error = await check(answer(400, { error: "<b>Too</b> long!" }));
-    expect(error.message).toBe("Example refused this: Too long!");
-  });
-
   it("401 means that the sign-in must be renewed", async () => {
-    const error = await check(answer(401, { error: "The token is invalid" }));
-    expect(error.name).toBe("SignInExpired");
-    expect(error.message).toBe(
-      "Example doesn't accept this sign-in: The token is invalid. Renew it and connect again.",
-    );
+    const given = answer(401, { error: "The token is invalid" });
+    await expect(check(given)).resolves.toMatchObject({
+      name: "SignInExpired",
+      message:
+        "Example doesn't accept this sign-in. Renew it and connect again.",
+      said: "The token is invalid",
+    });
+    const platform = { ...PLATFORM, signInAdvice: "Check the secret." };
+    await expect(check(given, platform)).resolves.toMatchObject({
+      message: "Example doesn't accept this sign-in. Check the secret.",
+    });
   });
 
   it.each([
     [{ "retry-after": "17" }, 17],
     [{ "retry-after": new Date(Date.now() + 60_000).toUTCString() }, 60],
     [{ "retry-after": "soon" }, 300],
+    [{ "retry-after": "99999999999" }, 86_400],
+    [{ "retry-after": "1e999" }, 86_400],
     [{}, 300],
   ])("429 with %o says when to try again", async (headers, seconds) => {
     const error = await check(answer(429, undefined, headers));
@@ -306,10 +359,36 @@ describe("addresses", () => {
     },
   );
 
-  it("takes only an https address as a live one", () => {
-    expect(httpsUrl("https://example.com/1")).toBe("https://example.com/1");
-    for (const other of ["http://example.com/1", "javascript:1", "", 7, null]) {
-      expect(httpsUrl(other)).toBeNull();
-    }
+  it.each([
+    ["https://example.com/1", "https://example.com/1"],
+    [" https://Example.com/a b\n", null],
+    ["\thttps://Example.com/ä?b=1#c ", "https://example.com/%C3%A4?b=1#c"],
+  ])("reads the live address %j", (value, address) => {
+    expect(httpsUrl(value)).toBe(address);
+  });
+
+  it.each([
+    "http://example.com/1",
+    "javascript:alert(1)",
+    "https://ok.example/1\n\nBuy coins at evil.example now",
+    "https://anna:pw@ok.example/1",
+    "https://anna@ok.example/1",
+    "https://127.0.0.1/1",
+    "https://2130706433/1",
+    "https://10.0.0.7/1",
+    "https://[::1]/1",
+    "https://[::ffff:7f00:1]/1",
+    "https://localhost/1",
+    "https://localhost./1",
+    "https://app.localhost/1",
+    "https://nas.local/1",
+    "https://wiki.internal/1",
+    "https://intranet/1",
+    `https://ok.example/${"a".repeat(3000)}`,
+    "",
+    7,
+    null,
+  ])("takes %j for no live address", (value) => {
+    expect(httpsUrl(value)).toBeNull();
   });
 });

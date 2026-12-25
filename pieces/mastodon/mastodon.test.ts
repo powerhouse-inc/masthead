@@ -7,6 +7,7 @@ import {
   type Reply,
   runPublish,
   startPlatform,
+  testsOfConnection,
   testsOfPublishing,
   WHOLE_INPUT,
 } from "../shared/testing.js";
@@ -92,6 +93,8 @@ describe("the Mastodon piece", () => {
     refusal: (reason) => ({ error: reason }),
     secrets: [TOKEN],
     loadsMedia: true,
+    sendsAlt: true,
+    sendsCanonical: "Mastodon has no field for the original of a post.",
   });
 
   it("uploads the file with its alt text, then posts", async () => {
@@ -184,7 +187,7 @@ describe("the Mastodon piece", () => {
     ["/api/v2/media", 413, "PostRefused"],
     ["/api/v2/media", 422, "PostRefused"],
     ["/api/v2/media", 429, "RateLimited"],
-    ["/api/v2/media", 500, "Error"],
+    ["/api/v2/media", 500, "Unclear"],
     ["/api/v1/media/22", 422, "PostRefused"],
   ])("posts nothing when %s answers %s", async (at, status, name) => {
     const { error, posts } = await send(({ path }) => {
@@ -211,7 +214,7 @@ describe("the Mastodon piece", () => {
         ? { status: 422, json: { error: "Duplicate record" } }
         : undefined,
     );
-    expect(error?.name).toBe("Error");
+    expect(error?.name).toBe("Unclear");
     expect(error?.message).toMatch(/may be online/);
     expect(posts).toBe(1);
   });
@@ -230,7 +233,7 @@ describe("the Mastodon piece", () => {
     const { error, posts } = await send((request) =>
       isPost(request) ? { body: "<p>Thanks</p>" } : undefined,
     );
-    expect(error?.name).toBe("Error");
+    expect(error?.name).toBe("Unclear");
     expect(error?.message).toMatch(/took the post/);
     expect(posts).toBe(1);
   });
@@ -242,6 +245,19 @@ describe("the Mastodon connection", () => {
     configuration: { statuses: { max_characters: 500 } },
   };
   const SCOPES = ["profile", "write:statuses", "write:media"];
+
+  testsOfConnection({
+    auth: mastodonAuth,
+    fields: (address) => ({ address, accessToken: TOKEN }),
+    isPost,
+    reply: ({ path }) => {
+      if (path === "/api/v2/instance") return { json: INSTANCE };
+      return { json: { username: "anna", scopes: SCOPES } };
+    },
+    refusal: (reason) => ({ error: reason }),
+    secrets: [TOKEN],
+    account: () => "@anna@social.example",
+  });
 
   /** Checks a connection to a server with these answers. */
   async function check(answers: {
@@ -330,17 +346,6 @@ describe("the Mastodon connection", () => {
     const { result } = await check(answers);
     expect(result).toMatchObject({ valid: false });
     expect((result as { error: string }).error).toMatch(message);
-  });
-
-  it("says when the server can't be reached", async () => {
-    const server = await startPlatform(() => ({}));
-    await server[Symbol.asyncDispose]();
-    const auth = { address: server.address, accessToken: TOKEN };
-    await expect(mastodonAuth.validate?.({ auth } as never)).resolves.toEqual({
-      valid: false,
-      error:
-        "The connection to 127.0.0.1 failed (ECONNREFUSED). Check what you entered, or try again later.",
-    });
   });
 
   it("refuses to post to an address that isn't one", async () => {

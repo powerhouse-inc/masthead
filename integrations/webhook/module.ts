@@ -31,8 +31,8 @@ export const webhook: IntegrationModule = {
   delivery: ourPiece("webhook"),
   notes: [
     "Free. Every request is signed, so the other side can check that it came from Masthead.",
-    'When you connect, the address gets a test with the event "ping". Posts have the event "post.published".',
+    'When you connect, the address gets a test with the event "ping". Let your workflow continue only if the event is "post.published".',
     "Images and videos are sent as addresses, so the other side must be able to reach your Switchboard.",
-    "If the other side answers with the post's address, Masthead uses it. If not, a person is asked for it.",
+    "If the other side answers with the post's address, Masthead uses it. If not, or if the webhook's own address is part of it, a person is asked for the link.",
   ],
 };

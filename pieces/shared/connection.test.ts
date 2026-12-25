@@ -8,7 +8,10 @@ const checks = (
   account = () => Promise.resolve("@me"),
 ) =>
   connectionChecks<typeof auth>({
-    secrets: ({ token }) => [token],
+    props: {
+      address: { type: "SHORT_TEXT" },
+      token: { type: "SECRET_TEXT" },
+    },
     check,
     account,
   });
@@ -24,11 +27,11 @@ describe("connectionChecks", () => {
 
   it("says why it failed, without the secret", async () => {
     const { validate } = checks(() =>
-      Promise.reject(new PostRefused(`Example knows no ${auth.token}.`)),
+      Promise.reject(new PostRefused("No.", `Example knows no ${auth.token}`)),
     );
     await expect(validate({ auth })).resolves.toEqual({
       valid: false,
-      error: "Example knows no ….",
+      error: "No. It said: Example knows no ….",
     });
   });
 
@@ -41,6 +44,17 @@ describe("connectionChecks", () => {
       error:
         "The connection to example.com failed. Check what you entered, or try again later.",
     });
+  });
+
+  it("cleans the account's name", async () => {
+    const nameFor = (account: string) =>
+      checks(
+        () => Promise.resolve(),
+        () => Promise.resolve(account),
+      ).getConnectionIdentifier({ auth });
+    await expect(nameFor(" @me\n ")).resolves.toBe("@me");
+    await expect(nameFor(auth.token)).resolves.toBeUndefined();
+    await expect(nameFor("")).resolves.toBeUndefined();
   });
 
   // The engine writes such an error to its log.

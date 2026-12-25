@@ -62,37 +62,39 @@ async function checkScopes(signIn: MastodonSignIn) {
   }
 }
 
+const props = {
+  address: Property.ShortText({
+    displayName: "Server address",
+    description:
+      "Where you use Mastodon in the browser, such as https://mastodon.social.",
+    required: true,
+  }),
+  accessToken: PieceAuth.SecretText({
+    displayName: "Access token",
+    description: "It lets Masthead post in your name. Nobody else sees it.",
+    required: true,
+  }),
+  visibility: Property.StaticDropdown({
+    displayName: "Who sees the posts",
+    required: false,
+    defaultValue: "public",
+    options: {
+      options: [
+        { label: "Everyone", value: "public" },
+        { label: "Everyone, but not in public feeds", value: "unlisted" },
+        { label: "Followers only", value: "private" },
+      ],
+    },
+  }),
+};
+
 export const mastodonAuth = PieceAuth.CustomAuth({
   description:
     "You make the access token yourself. On your Mastodon server, open Preferences, then Development, and press New application. Enter Masthead as its name, tick profile, write:statuses and write:media, and submit. Then open the application and copy “Your access token”.",
   required: true,
-  props: {
-    address: Property.ShortText({
-      displayName: "Server address",
-      description:
-        "Where you use Mastodon in the browser, such as https://mastodon.social.",
-      required: true,
-    }),
-    accessToken: PieceAuth.SecretText({
-      displayName: "Access token",
-      description: "It lets Masthead post in your name. Nobody else sees it.",
-      required: true,
-    }),
-    visibility: Property.StaticDropdown({
-      displayName: "Who sees the posts",
-      required: false,
-      defaultValue: "public",
-      options: {
-        options: [
-          { label: "Everyone", value: "public" },
-          { label: "Everyone, but not in public feeds", value: "unlisted" },
-          { label: "Followers only", value: "private" },
-        ],
-      },
-    }),
-  },
+  props,
   ...connectionChecks<MastodonSignIn>({
-    secrets: ({ accessToken }) => [accessToken],
+    props,
     check: async (signIn) => {
       const { limit } = await instanceOf(signIn);
       if (limit < MAX_LENGTH) {

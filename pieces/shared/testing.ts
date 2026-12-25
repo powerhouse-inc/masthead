@@ -112,11 +112,12 @@ export const MP4 = Buffer.from("\0\0\0\x18ftypisom\0\0\0\0isommp42 and so on");
 export const WHOLE_INPUT: Required<PublishInput> = {
   role: "COPY",
   title: "A title nobody should quote",
-  text: "The unpublished words.\nWith a second line: https://example.com/main",
+  // Short lines, because a platform may quote them on one line.
+  text: "The unpublished words.\nWe are\nsold To\nAcme Ltd\nFor 9 m\nEUR On\nFriday.\nMore: https://example.com/main",
   html: "<p>The unpublished words in HTML.</p>",
   markdown: "The **unpublished** words in Markdown.",
   excerpt: "A summary nobody should quote",
-  tags: ["one", "two"],
+  tags: ["harbour", "sunrise"],
   link: "https://example.com/main",
   canonicalUrl: "https://example.com/original",
   media: [
@@ -145,8 +146,43 @@ export function runPublish(
   return action.run(context as never) as Promise<Published>;
 }
 
+/** Fails if a message has a credential in it, or three words of the post. */
+function expectNoLeak(
+  message: string,
+  secrets: readonly string[],
+  input: PublishInput = WHOLE_INPUT,
+): void {
+  const line = (text: string) => text.replace(/\s+/g, " ").toLowerCase();
+  const said = line(message);
+  for (const secret of secrets) {
+    expect(message).not.toContain(secret);
+    expect(message).not.toContain(Buffer.from(secret).toString("base64"));
+  }
+  const { title, text, html, markdown, excerpt, tags, media } = input;
+  const alts = media.map(({ alt }) => alt);
+  for (const field of [title, text, html, markdown, excerpt, ...alts]) {
+    const words = line(field).split(" ");
+    for (let at = 0; at + 3 <= words.length; at++) {
+      expect(said).not.toContain(words.slice(at, at + 3).join(" "));
+    }
+  }
+  for (const tag of tags) expect(said).not.toContain(tag);
+}
+
+/** A request as text, as it is and with its encoding undone. */
+function readable({ path, headers, body }: Received): string {
+  const sent = `${path} ${JSON.stringify(headers)} ${body.toString()}`;
+  const decoded = sent
+    .replaceAll("+", " ")
+    .replace(/(?:%[\da-f]{2})+/gi, (run) => decodeURIComponent(run));
+  return `${sent} ${decoded}`;
+}
+
 /** Where a test platform also serves Masthead's own file. */
 const MEDIA_PATH = "/masthead/m/1";
+
+/** `true`, or the reason why this platform can't take it. */
+type Sends = true | string;
 
 /**
  * The tests every piece must pass: it sends the post once, whatever happens,
@@ -168,6 +204,10 @@ export function testsOfPublishing(piece: {
   secrets: string[];
   /** Whether the piece loads the files, or only passes their addresses on. */
   loadsMedia: boolean;
+  /** Whether the alt text of an image reaches the platform. */
+  sendsAlt: Sends;
+  /** Whether the address of the original reaches the platform. */
+  sendsCanonical: Sends;
 }): void {
   /** Publishes once, with these answers in place of the usual ones. */
   async function attempt({
@@ -204,30 +244,35 @@ export function testsOfPublishing(piece: {
       result = await piece.publish(platform.address, input);
     } catch (thrown) {
       error = thrown as Error;
-      const { title, text, html, markdown, excerpt } = input;
-      const lines = [title, ...text.split("\n"), html, markdown, excerpt];
-      for (const hidden of [...piece.secrets, ...lines, input.media[0].alt]) {
-        expect(error.message).not.toContain(hidden);
-      }
+      expectNoLeak(error.message, piece.secrets, input);
     }
-    const toPlatform = platform.requests.filter(
+    const requests = platform.requests.filter(
       ({ path }) => path !== MEDIA_PATH,
     );
-    const posts = toPlatform.filter(piece.isPost).length;
-    return { result, error, posts, requests: toPlatform.length };
+    return {
+      result,
+      error,
+      posts: requests.filter(piece.isPost).length,
+      requests: requests.length,
+      sent: requests.map(readable).join("\n"),
+    };
   }
 
-  /** A refusal that quotes all it was sent, headers included. */
+  /** A refusal in these words. */
   const refuse =
-    (status: number, headers: Record<string, string> = {}) =>
-    (request: Received): Reply => {
-      const quote = `${JSON.stringify(request.headers)} ${request.body.toString()}`;
-      return {
-        status,
-        headers,
-        json: piece.refusal(`Not like this: ${quote}`),
-      };
-    };
+    (
+      status: number,
+      words: (request: Received) => string = () => "Not like this",
+      headers: Record<string, string> = {},
+    ) =>
+    (request: Received): Reply => ({
+      status,
+      headers,
+      json: piece.refusal(words(request)),
+    });
+
+  const quoteAll = ({ path, headers, body }: Received) =>
+    `Bad: ${path} ${JSON.stringify(headers)} ${body.toString()}`;
 
   it("posts once and returns the live address", async () => {
     const { result, posts } = await attempt({});
@@ -235,18 +280,50 @@ export function testsOfPublishing(piece: {
     expect(posts).toBe(1);
   });
 
+  it.each<[string, string, Sends]>([
+    ["alt text", WHOLE_INPUT.media[0].alt, piece.sendsAlt],
+    ["canonical address", WHOLE_INPUT.canonicalUrl, piece.sendsCanonical],
+  ])("sends the %s, or says why not", async (_, value, sends) => {
+    const { sent } = await attempt({});
+    if (sends === true) {
+      expect(sent).toContain(value);
+    } else {
+      // The reason, for whoever reads the test.
+      expect(sends).toMatch(/\w+ \w+/);
+      expect(sent).not.toContain(value);
+    }
+  });
+
   it.each([400, 403, 404, 413, 422])(
     "says that it was refused, and why: %s",
     async (status) => {
       const { error, posts } = await attempt({ toPost: refuse(status) });
       expect(error?.name).toBe("PostRefused");
-      expect(error?.message).toContain("Not like this");
+      expect(error?.message).toMatch(/It said: Not like this\.$/);
       expect(posts).toBe(1);
     },
   );
 
+  const { text, title } = WHOLE_INPUT;
+  it.each<[string, (request: Received) => string]>([
+    ["the whole request", quoteAll],
+    ["its headers", ({ headers }) => `Bad: ${JSON.stringify(headers)}`],
+    ["the text", () => `Bad: ${text}`],
+    ["the text on one line", () => `Bad: ${text.replaceAll("\n", " ")}`],
+    ["the text in an address", () => `Bad: ${encodeURIComponent(text)}`],
+    ["some of the text", () => "Bad: sold To Acme"],
+    ["the title", () => `Bad: ${title}`],
+    ["a tag", () => `Bad: ${WHOLE_INPUT.tags[0]}`],
+    ["the credentials", () => `Bad: ${piece.secrets.join(" and ")}`],
+  ])("keeps to itself what the platform quotes: %s", async (_, words) => {
+    // `attempt` looks for leaks.
+    const { error, posts } = await attempt({ toPost: refuse(422, words) });
+    expect(error?.name).toBe("PostRefused");
+    expect(posts).toBe(1);
+  });
+
   it("says that the sign-in has expired: 401", async () => {
-    const { error, posts } = await attempt({ toPost: refuse(401) });
+    const { error, posts } = await attempt({ toPost: refuse(401, quoteAll) });
     expect(error?.name).toBe("SignInExpired");
     expect(posts).toBe(1);
   });
@@ -256,7 +333,7 @@ export function testsOfPublishing(piece: {
     [{}, /retry after \d+ s$/],
   ])("says when to try again: 429 with %o", async (headers, end) => {
     const { error, posts } = await attempt({
-      toPost: refuse(429, headers),
+      toPost: refuse(429, quoteAll, headers),
     });
     expect(error?.name).toBe("RateLimited");
     expect(error?.message).toMatch(end);
@@ -321,12 +398,97 @@ export function testsOfPublishing(piece: {
 
   it.each<[string, Parameters<typeof attempt>[0]]>([
     ["is too big", { media: { bytes: 10 ** 10 } }],
-    ["is of another type than it claims", { toMedia: { body: JPEG } }],
+    [
+      "is of another type than it claims",
+      { toMedia: { body: JPEG }, media: { bytes: JPEG.length } },
+    ],
     ["isn't there", { toMedia: { status: 404 } }],
     ["can't be reached", { toMedia: "drop" }],
   ])("sends nothing at all when a file %s", async (_, answers) => {
     const { error, requests } = await attempt(answers);
     expect(error?.name).toBe("PostRefused");
     expect(requests).toBe(0);
+  });
+}
+
+/**
+ * The tests every connection must pass: checking it posts nothing, and neither
+ * the person nor the engine's log gets to see a credential.
+ */
+export function testsOfConnection(piece: {
+  /** The `auth` of the piece. */
+  auth: {
+    validate?: (given: never) => Promise<{ valid: boolean; error?: string }>;
+    getConnectionIdentifier?: (given: never) => Promise<string | undefined>;
+  };
+  /** What a person enters for a platform at this address. */
+  fields: (address: string) => Record<string, unknown>;
+  isPost: (request: Received) => boolean;
+  /** How the platform answers when all goes well. */
+  reply: (request: Received) => Reply;
+  refusal: (reason: string) => unknown;
+  secrets: string[];
+  /** The account's name, for a platform at this address. */
+  account: (address: string) => string;
+}): void {
+  async function check(reply: (request: Received) => Reply) {
+    await using platform = await startPlatform((request) => {
+      const answer = reply(request);
+      if (answer === "hang") {
+        setImmediate(() => vi.advanceTimersByTime(60 * 60_000));
+      }
+      return answer;
+    });
+    const given = { auth: piece.fields(platform.address) } as never;
+    const result = await piece.auth.validate?.(given);
+    const name = await piece.auth.getConnectionIdentifier?.(given);
+    expect(platform.requests.filter(piece.isPost)).toEqual([]);
+    expectNoLeak(`${result?.error} ${name}`, piece.secrets);
+    return { result, name, address: platform.address };
+  }
+
+  it("passes, and has the account's name", async () => {
+    const { result, name, address } = await check(piece.reply);
+    expect(result).toEqual({ valid: true });
+    expect(name).toBe(piece.account(address));
+  });
+
+  it.each([302, 400, 401, 403, 404, 422, 429, 500])(
+    "says what is wrong, without the credentials: %s",
+    async (status) => {
+      const { result } = await check(({ path, headers }) => ({
+        status,
+        json: piece.refusal(
+          `Bad: ${piece.secrets.join(" ")} ${path} ${JSON.stringify(headers)}`,
+        ),
+      }));
+      expect(result?.valid).toBe(false);
+      expect(result?.error).toMatch(/^[A-Z].{10}/);
+    },
+  );
+
+  it.each(["hang", "drop"] as const)(
+    "says that there is no answer: %s",
+    async (reply) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const { result } = await check(() => reply);
+        expect(result?.valid).toBe(false);
+        expect(result?.error).toMatch(/try again later/);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("says that nobody listens at the address", async () => {
+    const { address, [Symbol.asyncDispose]: stop } = await startPlatform(
+      () => ({}),
+    );
+    await stop();
+    const auth = piece.fields(address);
+    const result = await piece.auth.validate?.({ auth } as never);
+    expect(result?.valid).toBe(false);
+    expect(result?.error).toMatch(/can't be reached/);
   });
 }

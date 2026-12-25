@@ -11,7 +11,7 @@ import {
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
 import { PostRefused } from "./errors.js";
-import { hide } from "./hide.js";
+import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
 import { httpsUrl } from "./http.js";
 import type { MediaItem } from "./media.js";
 
@@ -105,6 +105,12 @@ function readInput(fields: Record<string, unknown>): PublishInput {
   if (textOf(deliveryId).trim() === "") {
     throw new PostRefused("Enter a delivery id.");
   }
+  // It goes into a header.
+  if (!/^[\x20-\x7e]+$/.test(textOf(deliveryId))) {
+    throw new PostRefused(
+      "Use only plain letters, digits and signs such as - in the delivery id.",
+    );
+  }
   if (!Array.isArray(tags) || !tags.every(isText)) {
     throw new PostRefused("Enter the tags as a list of words.");
   }
@@ -128,43 +134,32 @@ function readInput(fields: Record<string, unknown>): PublishInput {
   };
 }
 
-const NAMED_LIKE_A_SECRET = /token|secret|password/i;
+/** The fields of a sign-in form. Other kinds of sign-in have none. */
+const propsOf = (auth: PieceAuthProperty) =>
+  auth.type === PropertyType.CUSTOM_AUTH
+    ? (auth.props as Record<string, { type: string }>)
+    : {};
 
-/** Every credential in a connection: its secret fields, and its tokens. */
-function secretsOf(definition: PieceAuthProperty, auth: unknown): string[] {
-  const declared =
-    definition.type === PropertyType.CUSTOM_AUTH
-      ? Object.entries(definition.props as Record<string, { type: unknown }>)
-          .filter(([, { type }]) => type === PropertyType.SECRET_TEXT)
-          .map(([name]) => name)
-      : [];
-  const found: string[] = [];
-  const search = (value: unknown, name: string) => {
-    if (isText(value)) {
-      if (NAMED_LIKE_A_SECRET.test(name) || declared.includes(name)) {
-        found.push(value);
-      }
-    } else if (typeof value === "object" && value !== null) {
-      for (const [key, entry] of Object.entries(value)) search(entry, key);
-    }
-  };
-  search(auth, "");
-  return found;
-}
-
+/** Everything of a post that has no place in an error message. */
 const contentOf = (fields: Record<string, unknown>): string[] => {
-  const { title, text, html, markdown, excerpt, media } = fields;
+  const { title, text, html, markdown, excerpt, tags, media } = fields;
   const alts = Array.isArray(media)
     ? media.map((item) => (item as Partial<MediaItem> | null)?.alt)
     : [];
-  return [title, text, html, markdown, excerpt, ...alts].filter(isText);
+  const words: unknown[] = Array.isArray(tags) ? tags : [tags];
+  return [title, text, html, markdown, excerpt, ...words, ...alts].filter(
+    isText,
+  );
 };
 
 /**
  * Builds a piece's `publish` action. The engine runs it once and never repeats
  * it. `publish` gets the connection as `context.auth` has it, sends the post
- * and returns its id and address. Errors keep their name; credentials and the
- * post's text are taken out of their messages.
+ * and returns its id and address, as the platform gave them.
+ *
+ * Nothing of that is trusted: an address people shouldn't be sent to becomes
+ * null, an id that isn't harmless becomes the delivery id, and an error keeps
+ * its name but not the credentials and the post in its message.
  */
 export function publishAction<Auth extends PieceAuthProperty>({
   auth,
@@ -195,23 +190,30 @@ export function publishAction<Auth extends PieceAuthProperty>({
         { key: "url", label: "Live address" },
       ],
     },
+    /** For "Test step" in Workflow Studio, which would post for real. */
+    test: () =>
+      Promise.resolve({ id: "example", url: "https://example.com/example" }),
     async run(context): Promise<Published> {
       const fields: Record<string, unknown> = context.propsValue;
+      const hidden = {
+        secrets: secretsOf(propsOf(auth), context.auth),
+        content: contentOf(fields),
+      };
       try {
-        const { id, url } = await publish({
+        const input = readInput(fields);
+        const published = await publish({
           auth: context.auth as ActionContext<Auth>["auth"],
-          input: readInput(fields),
+          input,
         });
-        return { id, url: httpsUrl(url) };
-      } catch (thrown) {
-        const { name = "Error", message = "Something went wrong." } = (thrown ??
-          {}) as Partial<Error>;
-        const hidden = {
-          secrets: secretsOf(auth, context.auth),
-          content: contentOf(fields),
+        const url = httpsUrl(published.url);
+        return {
+          id: labelOf(published.id, hidden) || input.deliveryId,
+          url: url !== null && hasSecret(url, hidden.secrets) ? null : url,
         };
+      } catch (thrown) {
+        const { name = "Error" } = (thrown ?? {}) as Partial<Error>;
         // A new error, because others carry the request and its headers along.
-        const error = new Error(hide(message, hidden));
+        const error = new Error(safeMessage(thrown, hidden));
         error.name = name;
         throw error;
       }
