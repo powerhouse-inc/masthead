@@ -34,6 +34,11 @@ export interface IntegrationModule {
     shape: "short" | "article";
     roles: SourceOf<typeof DestinationRole>[];
     maxLength?: number;
+    /**
+     * The length as the platform counts it. It must weigh `{link}` as the link
+     * that is filled in for it, not as its six characters: `countX` does, and
+     * `countWithLink` of `lib/text` makes such a counter.
+     */
     count: (text: string) => number;
     links: "clickable" | "plain";
     returnsLink: "always" | "sometimes" | "never";

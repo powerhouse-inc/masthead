@@ -1,4 +1,10 @@
-import { countGraphemes, countX, fillLink, fit } from "./text.js";
+import {
+  countGraphemes,
+  countWithLink,
+  countX,
+  fillLink,
+  fit,
+} from "./text.js";
 
 const FAMILY = "👨‍👩‍👧";
 
@@ -326,5 +332,14 @@ describe("fillLink", () => {
 
   it("refuses to leave a {link} behind", () => {
     expect(() => fillLink("{link}", "https://a.de/{link}")).toThrow("{link}");
+  });
+});
+
+describe("countWithLink", () => {
+  it("counts each {link} at the length of the link", () => {
+    const count = countWithLink(23);
+    expect(count("Read 👨‍👩‍👧 {link}")).toBe(30);
+    expect(count("{link}{link}")).toBe(46);
+    expect(count("No link")).toBe(7);
   });
 });

@@ -64,7 +64,7 @@ export const Media = ph.object("Media", {
     alt: ph.String({ required: true }),
     /**
      * The file's type and size as the app claims them. The server checks the
-     * real file before it is served or sent (Task 9).
+     * real file before it is served or sent.
      */
     mimeType: ph.String({ required: true }),
     bytes: ph.Int({ required: true }),

@@ -13,6 +13,18 @@ export function countGraphemes(text: string): number {
   return [...GRAPHEMES.segment(text)].length;
 }
 
+/**
+ * A module's `count` for a platform that counts graphemes and gives every link
+ * the same length: `{link}` counts as that.
+ */
+export function countWithLink(linkLength: number): (text: string) => number {
+  return (text) => {
+    const parts = text.split(LINK);
+    const links = (parts.length - 1) * linkLength;
+    return parts.reduce((sum, part) => sum + countGraphemes(part), links);
+  };
+}
+
 /** As long as a link on X, and never part of an address beside it. */
 const X_LINK = "·".repeat(23);
 
