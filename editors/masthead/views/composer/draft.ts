@@ -263,11 +263,6 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
 
   /** Compares one text with the server's, and takes over what fits. */
   function join(field: Field, theirs: string) {
-    if (sent.get(field) === theirs) {
-      // It arrived, although nobody said so.
-      base[field] = theirs;
-      sent.delete(field);
-    }
     const mine = at(words, field);
     const merged = mergeField(field, at(base, field), mine, theirs);
     if (merged.text !== mine) {
@@ -292,6 +287,12 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     if (next.revision < post.revision) return;
     const theirs = textsOf(next.state);
     const me = ready()?.me.id ?? "";
+    for (const [field, text] of sent) {
+      if (theirs[field] !== text) continue;
+      // It arrived, although nobody said so.
+      base[field] = server[field] = text;
+      sent.delete(field);
+    }
     if (next !== post && !quietly) {
       if (fingerprint(next.state) !== fingerprint(post.state)) foreign++;
       news = withNews(news, newsBetween(post, next, server, theirs, me));
@@ -334,6 +335,8 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     if (next !== post) {
       absorb(next);
       keepNow();
+      // Nothing is left that could still fail.
+      if (unsaved().length === 0) trouble = null;
     }
     if (isBack) retry();
     else if (sendable().length > 0 && !trouble) plan();

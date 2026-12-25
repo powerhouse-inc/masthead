@@ -190,6 +190,48 @@ describe("offline", () => {
   });
 });
 
+describe("an answer that got lost", () => {
+  it("is no reason to have the words twice, or a conflict with oneself", async () => {
+    const newsroom = sampleNewsroom({ delay: 40 });
+    const desk = newsroom.deskOf("noor");
+    let isLosing = true;
+    const draft = createDraft({
+      postId: "kettle",
+      keep: () => undefined,
+      ready() {
+        const now = desk.snapshot();
+        const editPost: typeof now.actions.editPost = async (...input) => {
+          const answer = await now.actions.editPost(...input);
+          if (!isLosing) return answer;
+          const message = "Something went wrong.";
+          return { ok: false, error: { code: "FAILED", message } };
+        };
+        return { ...now, actions: { ...now.actions, editPost } };
+      },
+    });
+    const { body } = stored(newsroom).state;
+    draft.write("body", `${body}\n\nA new`);
+    draft.write("title", "A new");
+    await vi.advanceTimersByTimeAsync(820);
+    draft.write("body", `${body}\n\nA new paragraph.`);
+    draft.write("title", "A new title");
+    await vi.advanceTimersByTimeAsync(30);
+    expect(stored(newsroom).state.title).toBe("A new");
+    expect(show(draft)).toMatchObject({
+      saving: { is: "unsaved", why: { code: "FAILED" } },
+      words: { title: "A new title" },
+    });
+    expect(show(draft).clashes.size).toBe(0);
+    isLosing = false;
+    await settled();
+    expect(show(draft)).toMatchObject({ saving: { is: "saved" }, news: [] });
+    expect(stored(newsroom).state).toMatchObject({
+      title: "A new title",
+      body: `${body}\n\nA new paragraph.`,
+    });
+  });
+});
+
 describe("two people", () => {
   it("join what fits, and each sees whose change came in", async () => {
     const { newsroom, noor, dario } = two();
