@@ -1,0 +1,162 @@
+/**
+ * When a post counts as approved. The reducers, the API and the browser app
+ * all use this file, so it imports nothing that needs a server or React.
+ */
+
+/** The publication's review rules, and who may review right now. */
+export interface ReviewRules {
+  requiredApprovals: number;
+  allowSelfApproval: boolean;
+  /** The ids of everyone who may review right now. */
+  reviewers: readonly string[];
+}
+
+export interface ApprovalState {
+  approved: boolean;
+  /** How many approvals count for the text as it is now. */
+  count: number;
+  /** The largest number of approvals that any contributor still lacks. */
+  missing: number;
+  /** The ids of the contributors whose approval would be refused. */
+  blocked: string[];
+}
+
+interface Contributor {
+  id: string;
+  /** The others who approved their words since they last changed something. */
+  approvedBy: readonly string[];
+}
+
+interface Review {
+  reviewer: { id: string };
+  verdict: "APPROVE" | "REQUEST_CHANGES";
+  at: string;
+}
+
+/** A post or a destination, with the reviews of its text as it is now. */
+interface Reviewed<R extends Review> {
+  contributors: readonly Contributor[];
+  reviews: readonly R[];
+}
+
+interface ReviewedPost<R extends Review> extends Reviewed<R> {
+  contentRevision: number;
+}
+
+/** The reviews of the post's current text. */
+export function currentReviews<R extends Review & { contentRevision: number }>({
+  contentRevision,
+  reviews,
+}: ReviewedPost<R>): R[] {
+  return reviews.filter((review) => review.contentRevision === contentRevision);
+}
+
+/** Each reviewer's latest verdict if it is an approval, in the order given. */
+export function standingApprovals<R extends Review>(
+  reviews: readonly R[],
+): R[] {
+  return reviews.filter(
+    ({ reviewer, verdict }, index) =>
+      verdict === "APPROVE" &&
+      !reviews
+        .slice(index + 1)
+        .some((later) => later.reviewer.id === reviewer.id),
+  );
+}
+
+/** The approvals of `reviews` by people who may review right now. */
+function countingApprovals<R extends Review>(
+  reviews: readonly R[],
+  rules: ReviewRules,
+): R[] {
+  return standingApprovals(reviews).filter(({ reviewer }) =>
+    rules.reviewers.includes(reviewer.id),
+  );
+}
+
+/** How many more people have to approve this contributor's words. */
+function lacking(
+  contributor: Contributor,
+  approvers: readonly string[],
+  rules: ReviewRules,
+  without?: string,
+): number {
+  const others = new Set([...contributor.approvedBy, ...approvers]);
+  others.delete(contributor.id);
+  if (without !== undefined) others.delete(without);
+  const count = [...others].filter((id) => rules.reviewers.includes(id)).length;
+  return Math.max(0, rules.requiredApprovals - count);
+}
+
+function approvalOf<R extends Review>(
+  { contributors, reviews }: Reviewed<R>,
+  rules: ReviewRules,
+): ApprovalState {
+  const approvers = countingApprovals(reviews, rules).map(
+    ({ reviewer }) => reviewer.id,
+  );
+  const count = approvers.length;
+
+  // Nobody is a contributor before the post is set up.
+  if (rules.allowSelfApproval || contributors.length === 0) {
+    const missing = Math.max(0, rules.requiredApprovals - count);
+    return { approved: missing === 0, count, missing, blocked: [] };
+  }
+
+  const missing = Math.max(
+    ...contributors.map((contributor) =>
+      lacking(contributor, approvers, rules),
+    ),
+  );
+  // Their own earlier approval is left out, so that someone whose approval
+  // is needed can give it again after a post was withdrawn.
+  const helps = (id: string) =>
+    rules.reviewers.includes(id) &&
+    contributors.some(
+      (other) => other.id !== id && lacking(other, approvers, rules, id) > 0,
+    );
+  const blocked = contributors.map(({ id }) => id).filter((id) => !helps(id));
+  return { approved: missing === 0, count, missing, blocked };
+}
+
+/**
+ * Whether the post's text, as it is now, is approved under the rules.
+ *
+ * Unless the publication allows self-approval, enough others must have
+ * approved the words of everyone who changed the post. So two people who both
+ * wrote can approve each other's words, and nobody approves their own.
+ */
+export function approvalState<R extends Review & { contentRevision: number }>(
+  post: ReviewedPost<R>,
+  rules: ReviewRules,
+): ApprovalState {
+  return approvalOf(
+    { contributors: post.contributors, reviews: currentReviews(post) },
+    rules,
+  );
+}
+
+/** The same, for a destination that was changed after publishing started. */
+export function destinationApprovalState<R extends Review>(
+  delivery: Reviewed<R>,
+  rules: ReviewRules,
+): ApprovalState {
+  return approvalOf(delivery, rules);
+}
+
+/** When the post had the approvals it needs, or null if it doesn't have them. */
+export function approvedAt<R extends Review & { contentRevision: number }>(
+  post: ReviewedPost<R>,
+  rules: ReviewRules,
+): string | null {
+  const { contributors } = post;
+  const approvals = countingApprovals(currentReviews(post), rules);
+  const completing = approvals.find(
+    (_, index) =>
+      approvalOf(
+        { contributors, reviews: approvals.slice(0, index + 1) },
+        rules,
+      ).approved,
+  );
+  return completing?.at ?? null;
+}

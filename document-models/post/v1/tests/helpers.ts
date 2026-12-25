@@ -1,0 +1,89 @@
+import type { Action } from "document-model";
+import { expect } from "vitest";
+import { PostV1 } from "../../index.js";
+import type { ReviewRules } from "../../approval.js";
+
+export const { actions, reducer, utils } = PostV1;
+
+export type PostDocument = ReturnType<typeof utils.createDocument>;
+
+export const ada = { id: "ada", name: "Ada" };
+export const bo = { id: "bo", name: "Bo" };
+export const cy = { id: "cy", name: "Cy" };
+export const di = { id: "di", name: "Di" };
+
+/** A time on the day the tests play on, such as "09:30". */
+export const time = (clock: string) => `2026-12-25T${clock}:00.000Z`;
+
+/** When things happen, unless a test cares. */
+export const AT = time("09:00");
+/** The slot, unless a test cares. */
+export const SLOT = time("12:00");
+
+/** One approval, by anyone but the writer. Everyone may review. */
+export const rules = (change: Partial<ReviewRules> = {}): ReviewRules => ({
+  requiredApprovals: 1,
+  allowSelfApproval: false,
+  reviewers: [ada.id, bo.id, cy.id, di.id],
+  ...change,
+});
+
+export const setUpInput = {
+  publicationId: "publication-1",
+  driveId: "drive-1",
+  title: "Hello",
+  status: "DRAFT",
+  by: ada,
+  at: AT,
+} as const;
+
+/** Applies the actions to the document and fails on any rejected one. */
+export function applyTo(start: PostDocument, ...list: Action[]): PostDocument {
+  const document = list.reduce(
+    (current, action) => reducer(current, action),
+    start,
+  );
+  expect(
+    document.operations.global.flatMap((op) => op.error ?? []),
+  ).toStrictEqual([]);
+  return document;
+}
+
+/** A draft by Ada, followed by the actions. */
+export const setUp = (...list: Action[]) =>
+  applyTo(utils.createDocument(), actions.setUp(setUpInput), ...list);
+
+export const stateOf = (document: PostDocument) => document.state.global;
+
+/** Checks that the action is rejected with the error and changes nothing. */
+export function expectRejected(
+  document: PostDocument,
+  action: Action,
+  error: { is(value: unknown): boolean; errorCode: string },
+) {
+  const before = structuredClone(document.state.global);
+  const next = reducer(document, action);
+  const operation = next.operations.global.at(-1);
+  expect(operation).toMatchObject({ errorCode: error.errorCode });
+  expect(error.is(operation)).toBe(true);
+  expect(next.state.global).toStrictEqual(before);
+}
+
+export type EditInput = Omit<
+  Parameters<typeof actions.editContent>[0],
+  "by" | "at"
+>;
+
+export const edit = (input: EditInput, by = ada, at = AT) =>
+  actions.editContent({ ...input, by, at });
+
+export const photo = {
+  id: "m1",
+  ref: "attachment://v1:abc",
+  kind: "IMAGE",
+  alt: "A press",
+  width: 1200,
+  height: 800,
+  aiGenerated: true,
+} as const;
+export const addPhoto = actions.addMedia({ ...photo, by: ada, at: AT });

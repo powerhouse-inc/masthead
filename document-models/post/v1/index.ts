@@ -4,8 +4,8 @@
  * new version in `../index.ts` and in `../upgrades/index.ts`.
  */
 import { postModel } from "./definition.js";
-import { postItems } from "./modules/items.js";
+import { postContent } from "./modules/content.js";
 
 export const postV1 = postModel.version({
-  modules: [postItems],
+  modules: [postContent],
 });
