@@ -11,7 +11,12 @@ export default function Editor({
 >) {
   return (
     <div className="mx-auto max-w-4xl bg-background p-6">
-      <DocumentToolbar document={document} />
+      {/* No undo, redo, rename or update, and no Switchboard: its explorer
+          opens signed in and can send mutations. */}
+      <DocumentToolbar
+        document={document}
+        enabledControls={["download", "history", "close"]}
+      />
       <div className="mt-6 rounded-lg border p-6">
         <h1 className="text-xl font-semibold">
           {document.state.global.name ?? document.header.name}
