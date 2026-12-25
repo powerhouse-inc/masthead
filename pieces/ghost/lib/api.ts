@@ -20,13 +20,16 @@ export interface GhostSignIn {
 export const GHOST: PlatformAnswers = {
   name: "Ghost",
   reason: ({ json }) => {
-    const errors = (json as { errors?: { message?: unknown }[] } | null)
-      ?.errors;
-    const message = Array.isArray(errors) ? errors[0]?.message : undefined;
+    const errors = (
+      json as { errors?: { message?: unknown; context?: unknown }[] } | null
+    )?.errors;
+    const said = (Array.isArray(errors) ? errors.slice(0, 1) : [])
+      // `context` often says what `message` only hints at.
+      .flatMap(({ message, context }) => [message, context])
+      .filter((part) => typeof part === "string")
+      .join(" ");
     // A token signed with the key is as good as the key, for five minutes.
-    return typeof message === "string"
-      ? message.replace(/eyJ[\w-]*(?:\.[\w-]*){0,2}/g, "…")
-      : undefined;
+    return said.replace(/eyJ[\w-]*(?:\.[\w-]*){0,2}/g, "…");
   },
   signInAdvice:
     "Copy the Admin API key of your integration again, and check the address.",

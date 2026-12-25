@@ -74,6 +74,8 @@ export const ghostPublishAction = publishAction({
             // As a card of its own, Ghost keeps the HTML as it is.
             html: `<!--kg-card-begin: html-->\n${input.html}\n<!--kg-card-end: html-->`,
             status: "published",
+            // A site's own setting could put the post behind a sign-in.
+            visibility: "public",
             ...(tags.length > 0 && { tags }),
             ...(input.excerpt && { custom_excerpt: input.excerpt }),
             ...(input.canonicalUrl && { canonical_url: input.canonicalUrl }),
@@ -91,7 +93,12 @@ export const ghostPublishAction = publishAction({
     return afterPosting(() => {
       const posts = (
         answer.json as {
-          posts?: { id?: unknown; status?: unknown; url?: unknown }[];
+          posts?: {
+            id?: unknown;
+            status?: unknown;
+            visibility?: unknown;
+            url?: unknown;
+          }[];
         } | null
       )?.posts;
       const post = posts?.[0];
@@ -101,6 +108,11 @@ export const ghostPublishAction = publishAction({
       if (post.status !== "published") {
         throw new Unclear(
           "Ghost saved the post but didn't publish it. Look at your site's list of posts.",
+        );
+      }
+      if (post.visibility !== "public") {
+        throw new Unclear(
+          "Ghost published the post, but not for everybody to read. Look at who may see it on your site.",
         );
       }
       return { id: post.id, url: httpsUrl(post.url) };

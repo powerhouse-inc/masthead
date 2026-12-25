@@ -20,6 +20,13 @@ const KEY = `${ID}:${SECRET}`;
 const LIVE = "https://blog.example.com/a-title/";
 const IMAGE_URL = "https://blog.example.com/content/images/image.png";
 
+const POST = {
+  id: "11",
+  status: "published",
+  visibility: "public",
+  url: LIVE,
+};
+
 const publish = (address: string, input: PublishInput) =>
   // As people paste them.
   runPublish(
@@ -33,8 +40,7 @@ const isPost = ({ method, path }: Received) =>
 
 function reply(request: Received): Reply {
   if (isPost(request)) {
-    const post = { id: "11", status: "published", url: LIVE };
-    return { status: 201, json: { posts: [post] } };
+    return { status: 201, json: { posts: [POST] } };
   }
   switch (request.path) {
     case "/ghost/api/admin/images/upload/":
@@ -135,6 +141,7 @@ describe("the Ghost piece", () => {
         title: WHOLE_INPUT.title,
         html: `<!--kg-card-begin: html-->\n${WHOLE_INPUT.html}\n<!--kg-card-end: html-->`,
         status: "published",
+        visibility: "public",
         tags: [{ name: "harbour" }, { name: "sunrise" }],
         custom_excerpt: WHOLE_INPUT.excerpt,
         canonical_url: WHOLE_INPUT.canonicalUrl,
@@ -202,7 +209,7 @@ describe("the Ghost piece", () => {
   it.each(["draft", "scheduled", undefined])(
     "doesn't claim success or refusal for a post saved as %s",
     async (status) => {
-      const posts = [{ id: "11", status, url: LIVE }];
+      const posts = [{ ...POST, status }];
       const { error } = await send({}, (request) =>
         isPost(request) ? { status: 201, json: { posts } } : undefined,
       );
@@ -223,4 +230,32 @@ describe("the Ghost piece", () => {
       expect(server.requests).toHaveLength(0);
     },
   );
+
+  it.each(["members", "paid", undefined])(
+    "doesn't claim success or refusal for a post seen by %s",
+    async (visibility) => {
+      const posts = [{ ...POST, visibility }];
+      const { error } = await send({}, (request) =>
+        isPost(request) ? { status: 201, json: { posts } } : undefined,
+      );
+      expect(error?.name).toBe("Unclear");
+    },
+  );
+
+  it("passes on what Ghost says beside its message", async () => {
+    const errors = [{ message: "Validation failed", context: "Bad card" }];
+    const { error } = await send({}, (request) =>
+      isPost(request) ? { status: 422, json: { errors } } : undefined,
+    );
+    expect(error?.message).toMatch(/It said: Validation failed Bad card\.$/);
+  });
+
+  it("keeps the post to itself when Ghost quotes it there", async () => {
+    const context = `Bad: ${WHOLE_INPUT.text}`;
+    const errors = [{ message: "Validation failed", context }];
+    const { error } = await send({}, (request) =>
+      isPost(request) ? { status: 422, json: { errors } } : undefined,
+    );
+    expect(error?.message).not.toContain("unpublished");
+  });
 });

@@ -22,6 +22,7 @@ export const ghost: IntegrationModule = {
   notes: [
     "You need an Admin API key from a custom integration. On Ghost(Pro), integrations need the Publisher plan or higher.",
     "No email is sent: the post goes on the site only.",
+    "The post is public, so everybody can read it, whatever your site's default is.",
     `A title has up to ${MAX_TITLE} characters, a summary up to ${MAX_EXCERPT} and an image's alt text up to ${MAX_ALT}.`,
     "The text arrives as one HTML card, so it looks as approved.",
   ],

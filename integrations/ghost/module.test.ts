@@ -14,5 +14,6 @@ describe("the Ghost module", () => {
 
   it("says that no email is sent", () => {
     expect(ghost.notes.join(" ")).toMatch(/No email is sent/);
+    expect(ghost.notes.join(" ")).toMatch(/everybody can read/);
   });
 });
