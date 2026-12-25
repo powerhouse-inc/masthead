@@ -117,6 +117,21 @@ export const notOffered = (
       : `The model ${model} isn't offered any more. An admin can choose another one in settings.`,
   );
 
+export const modelTooDear = (
+  kind: Kind,
+  model: string,
+  { isDefault, instead }: { isDefault: boolean; instead: string | undefined },
+): GraphQLError =>
+  problem(
+    "AI_MODEL_TOO_DEAR",
+    [
+      `The model ${model} costs more than its price list says, so it isn't used for now.`,
+      instead
+        ? `An admin can choose ${instead} in settings instead${isDefault ? `, or ${OPERATOR} can set ${SETTING[kind]} to it` : ""}.`
+        : "No other model is offered. Try again in a week.",
+    ].join(" "),
+  );
+
 export const badInput = (message: string) => problem("AI_BAD_INPUT", message);
 
 export const noPublicationBudget = (budget: string) =>

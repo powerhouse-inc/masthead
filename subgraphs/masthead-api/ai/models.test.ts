@@ -10,10 +10,13 @@ let at: Date;
 let asked: string[];
 let lists: Record<string, unknown>;
 let chosen: Record<`${Kind}Model`, string | null>;
+/** Models that cost more than they can by their price list. */
+let dear: string[];
 
 beforeEach(() => {
   at = new Date("2026-12-25T12:00:00Z");
   asked = [];
+  dear = [];
   lists = structuredClone(LISTS);
   chosen = { textModel: null, imageModel: null, videoModel: null };
 });
@@ -42,6 +45,7 @@ function modelsWith(env: Environment = {}) {
     {
       now: () => at,
       settings: () => Promise.resolve({ ...chosen, monthlyBudgetUsd: 20 }),
+      tooDear: { names: () => Promise.resolve(new Set(dear)) },
     },
     client,
     env,
@@ -276,6 +280,31 @@ describe("chosen", () => {
     chosen.textModel = "openai/gpt-6.3-astra";
     await expect(modelsWith().chosen("text", "daily")).rejects.toThrow(
       /openai\/gpt-6\.3-astra isn't offered any more\. An admin can choose/,
+    );
+  });
+});
+
+describe("a model that costs more than its price list says", () => {
+  it("isn't offered, and another one is named instead", async () => {
+    dear = ["openai/gpt-6.3-astra"];
+    expect(await ids("text")).toEqual(["anthropic/claude-sonnet-5.6"]);
+    chosen.textModel = "openai/gpt-6.3-astra";
+    await expect(modelsWith().chosen("text", "daily")).rejects.toMatchObject({
+      ...code("AI_MODEL_TOO_DEAR"),
+      message: expect.stringMatching(
+        /openai\/gpt-6\.3-astra costs more than its price list says.*choose anthropic\/claude-sonnet-5\.6 in settings/,
+      ) as string,
+    });
+  });
+
+  it("can be the default, or the last one there is", async () => {
+    dear = ["anthropic/claude-sonnet-5.6"];
+    await expect(modelsWith().chosen("text", "daily")).rejects.toThrow(
+      /choose openai\/gpt-6\.3-astra in settings.*MASTHEAD_AI_MODEL/,
+    );
+    dear.push("openai/gpt-6.3-astra");
+    await expect(modelsWith().chosen("text", "daily")).rejects.toThrow(
+      /No other model is offered/,
     );
   });
 });

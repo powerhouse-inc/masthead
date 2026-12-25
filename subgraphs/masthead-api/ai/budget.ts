@@ -13,7 +13,10 @@ import {
   noServerBudget,
   tooManyCalls,
 } from "./problems.js";
-import type { AiDB, Kind } from "./tables.js";
+import type { AiDB, PaidCall } from "./tables.js";
+import type { TooDear } from "./too-dear.js";
+
+export type { PaidCall } from "./tables.js";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -23,13 +26,6 @@ const TYPICAL_CALLS = 20;
 
 /** Only what holds this lock may check a limit and add to what counts. */
 const LOCK = 7_266_324_110;
-
-/** What is paid for. */
-export interface PaidCall {
-  kind: Kind;
-  /** OpenRouter's id of the model. */
-  model: string;
-}
 
 export interface Reservation {
   id: string;
@@ -43,6 +39,11 @@ export interface Reservation {
   settle: (actualUsd: number | null, isTypical?: boolean) => Promise<void>;
   /** For a call that surely cost nothing. */
   release: () => Promise<void>;
+  /**
+   * Compares one of several calls with its own highest price. A model that
+   * costs far more isn't offered any more. It doesn't throw.
+   */
+  compare: (actualUsd: number, mostUsd: number) => Promise<unknown>;
 }
 
 export interface Spending {
@@ -77,7 +78,10 @@ export function createBudget({
   settings,
   serverBudgetUsd,
   log,
-}: Pick<AiDeps, "db" | "now" | "settings" | "serverBudgetUsd" | "log">) {
+  tooDear,
+}: Pick<AiDeps, "db" | "now" | "settings" | "serverBudgetUsd" | "log"> & {
+  tooDear: Pick<TooDear, "compare">;
+}) {
   /** What no limit can be read from allows nothing. */
   const limitOf = (usd: number) => (isAmount(usd) ? toMicros(usd) : 0);
   const serverLimit = limitOf(serverBudgetUsd);
@@ -134,9 +138,12 @@ export function createBudget({
         .where((eb) =>
           eb.or([eb("actual_micros", "is", null), eb("assumed", "=", true)]),
         )
-        .returning("max_micros")
+        .returning(["kind", "model", "max_micros"])
         .executeTakeFirst();
-      if (row && micros !== null && micros > Number(row.max_micros)) {
+      if (!row || micros === null) return;
+      const most = Number(row.max_micros);
+      const isFarMore = await tooDear.compare(row, micros, most);
+      if (micros > most && !isFarMore) {
         log(`AI spend ${id} cost more than its highest price`);
       }
     } catch {
@@ -145,7 +152,9 @@ export function createBudget({
   }
 
   /** The reservation with this id, such as one from before a restart. */
-  const open = (id: string): Omit<Reservation, "maxUsd"> => ({
+  const open = (
+    id: string,
+  ): Pick<Reservation, "id" | "settle" | "release"> => ({
     id,
     settle: (usd, isTypical = true) =>
       isAmount(usd)
@@ -229,7 +238,16 @@ export function createBudget({
             })
             .execute();
         });
-      return { ...open(id), maxUsd: fromMicros(max) };
+      return {
+        ...open(id),
+        maxUsd: fromMicros(max),
+        compare: (actualUsd, mostUsd) =>
+          tooDear.compare(
+            { kind, model },
+            toMicros(actualUsd),
+            toMicros(mostUsd),
+          ),
+      };
     },
 
     /**

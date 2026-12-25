@@ -334,6 +334,20 @@ describe("tick", () => {
     expect(await test.spends()).toMatchObject([{ usd: MOST }]);
   });
 
+  it("stops offering a model whose video cost far more than it can", async () => {
+    const dear = is("completed", { usage: { cost: 0.7 } });
+    test.answer(started, dear, film);
+    await start();
+    await poll();
+    expect(await state()).toBe("READY");
+    await expect(start()).rejects.toMatchObject(code("AI_MODEL_TOO_DEAR"));
+    expect(test.lines).toEqual([
+      expect.stringMatching(
+        /bytedance\/seedance-2\.6-flash .*\$0\.7\b.*\$0\.537422/,
+      ),
+    ]);
+  });
+
   it("goes on when an answer is missing", async () => {
     test.answer(started, breaksOff, failsWith(500), failsWith(404));
     await start();

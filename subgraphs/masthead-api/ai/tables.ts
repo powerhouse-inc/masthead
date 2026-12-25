@@ -1,12 +1,19 @@
 /**
- * What the AI functions have to remember: what was spent, and the videos in
- * the making. No text of a post, no prompt and no key is ever in here.
+ * What the AI functions have to remember: what was spent, the videos in the
+ * making, and the models that cost more than they can. No text of a post, no prompt and no key is ever in here.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 
 export const AI_NAMESPACE = "masthead_ai";
 
 export type Kind = "text" | "image" | "video";
+
+/** What is paid for. */
+export interface PaidCall {
+  kind: Kind;
+  /** OpenRouter's id of the model. */
+  model: string;
+}
 
 export interface AiDB {
   /** One row for each time that something was paid for, or may have been. */
@@ -51,6 +58,15 @@ export interface AiDB {
     /** Not to be asked about before this. */
     poll_after: string;
     created_at: string;
+  };
+  /** One row for each model that cost far more than its highest price. */
+  too_dear: {
+    model: string;
+    kind: Kind;
+    /** Of the last such call. */
+    actual_micros: number | string;
+    max_micros: number | string;
+    noted_at: string;
   };
 }
 
@@ -120,5 +136,14 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .ifNotExists()
     .on("jobs")
     .columns(["state", "poll_after"])
+    .execute();
+  await db.schema
+    .createTable("too_dear")
+    .ifNotExists()
+    .addColumn("model", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("kind", "varchar(16)", (col) => col.notNull())
+    .addColumn("actual_micros", "bigint", (col) => col.notNull())
+    .addColumn("max_micros", "bigint", (col) => col.notNull())
+    .addColumn("noted_at", "varchar(32)", (col) => col.notNull())
     .execute();
 }

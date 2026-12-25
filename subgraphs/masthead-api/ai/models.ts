@@ -5,8 +5,9 @@ import type { Client } from "./client.js";
 import type { AiDeps, Environment } from "./deps.js";
 import type { ModelOf } from "./max-price.js";
 import { MODEL_LISTS, type Loaded } from "./model-lists.js";
-import { noList, notOffered } from "./problems.js";
+import { modelTooDear, noList, notOffered } from "./problems.js";
 import type { Kind } from "./tables.js";
+import type { TooDear } from "./too-dear.js";
 
 export {
   maxPrice,
@@ -39,7 +40,11 @@ type List = Loaded<ModelOf<Kind>>;
 export type Models = ReturnType<typeof createModels>;
 
 export function createModels(
-  { now, settings }: Pick<AiDeps, "now" | "settings">,
+  {
+    now,
+    settings,
+    tooDear,
+  }: Pick<AiDeps, "now" | "settings"> & { tooDear: Pick<TooDear, "names"> },
   client: Client,
   env: Environment = process.env,
 ) {
@@ -64,17 +69,25 @@ export function createModels(
     return list;
   }
 
-  return {
-    /**
-     * The models to choose from. Those whose providers keep nothing come
-     * first, and each part has the newest first, as OpenRouter lists them.
-     */
-    async offered<K extends Kind>(kind: K): Promise<ModelOf<K>[]> {
-      const { models } = await listOf(kind);
-      return models.toSorted(
+  /**
+   * The models to choose from. Those whose providers keep nothing come first,
+   * and each part has the newest first, as OpenRouter lists them. Those that
+   * cost more than their price list says are left out.
+   */
+  async function offered<K extends Kind>(kind: K): Promise<ModelOf<K>[]> {
+    const [{ models }, left] = await Promise.all([
+      listOf(kind),
+      tooDear.names(),
+    ]);
+    return models
+      .filter(({ id }) => !left.has(id))
+      .toSorted(
         (a, b) => Number(a.providerMayKeep) - Number(b.providerMayKeep),
       ) as ModelOf<K>[];
-    },
+  }
+
+  return {
+    offered,
 
     /**
      * The model that a publication uses: its own choice, or the default. One
@@ -89,6 +102,11 @@ export function createModels(
       const id = own || env[setting]?.trim() || model;
       const { models, isWhole } = await listOf(kind);
       const found = models.find((one) => one.id === id);
+      if ((await tooDear.names()).has(id)) {
+        const others = await offered(kind);
+        const best = others.find((one) => one.id === model) ?? others.at(0);
+        throw modelTooDear(kind, id, { isDefault: !own, instead: best?.id });
+      }
       if (found) return found as ModelOf<K>;
       // It may be the one whose prices couldn't be read just now.
       throw isWhole ? notOffered(kind, id, !own) : noList();

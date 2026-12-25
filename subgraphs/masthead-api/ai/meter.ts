@@ -9,7 +9,7 @@ import type { Outcome } from "./request.js";
 
 export type Meter = ReturnType<typeof meterOf>;
 
-export function meterOf({ maxUsd, settle }: Reservation) {
+export function meterOf({ maxUsd, settle, compare }: Reservation) {
   let micros = 0;
   /** Whether every call worked and said what it cost. */
   let isTypical = true;
@@ -30,7 +30,10 @@ export function meterOf({ maxUsd, settle }: Reservation) {
       micros += most;
       const outcome = await call();
       isTypical &&= outcome.ok && outcome.costUsd !== null;
-      if (outcome.costUsd !== null) micros += toMicros(outcome.costUsd) - most;
+      if (outcome.costUsd !== null) {
+        micros += toMicros(outcome.costUsd) - most;
+        await compare(outcome.costUsd, mostUsd);
+      }
       return outcome;
     },
 

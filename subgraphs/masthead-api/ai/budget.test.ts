@@ -5,6 +5,7 @@ import {
   type Budget,
   type PaidCall,
 } from "./budget.js";
+import { createTooDear } from "./too-dear.js";
 import { AI_NAMESPACE, setUpAi, type AiDB } from "./tables.js";
 
 const code = (name: string) => ({ extensions: { code: name } });
@@ -39,10 +40,16 @@ const restart = () =>
       }),
     serverBudgetUsd,
     log: (line) => lines.push(line),
+    tooDear: createTooDear({
+      db,
+      now: () => at,
+      log: (line) => lines.push(line),
+    }),
   });
 
 beforeEach(async () => {
   await db.deleteFrom("spends").execute();
+  await db.deleteFrom("too_dear").execute();
   at = new Date("2026-12-25T12:00:00.000Z");
   monthlyBudgetUsd = 20;
   serverBudgetUsd = 50;

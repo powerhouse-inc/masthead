@@ -137,10 +137,12 @@ export async function createTestAi() {
       JSON.stringify([
         await db.selectFrom("spends").selectAll().execute(),
         await db.selectFrom("jobs").selectAll().execute(),
+        await db.selectFrom("too_dear").selectAll().execute(),
       ]),
     clear: async () => {
       await db.deleteFrom("spends").execute();
       await db.deleteFrom("jobs").execute();
+      await db.deleteFrom("too_dear").execute();
       for (const list of [sent, lines, saved, answers]) list.length = 0;
       Object.assign(settings, {
         textModel: null,

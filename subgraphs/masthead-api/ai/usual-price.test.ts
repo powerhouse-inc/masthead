@@ -76,7 +76,7 @@ describe("usualPrice", () => {
 
   it("is never more than the highest price", async () => {
     const mai = "microsoft/mai-image-2.7";
-    await paid("image", mai, [0.2, 0.159744]);
+    await paid("image", mai, [0.17, 0.159744]);
     expect(await usualImages(mai, { count: 1 })).toBe(0.159744);
   });
 
