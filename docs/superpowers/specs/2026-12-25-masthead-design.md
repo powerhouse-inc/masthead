@@ -41,14 +41,15 @@ Analytics, reply inboxes, threads and carousels, video editing, comments on a te
 
 A drive is a publication. The drive app **Masthead** opens it.
 
-| Part      | Name                   | Job                                                                      |
-| --------- | ---------------------- | ------------------------------------------------------------------------ |
-| Document  | `masthead/publication` | One per drive: settings, members, slots, channels                        |
-| Document  | `masthead/post`        | One per post: text, media, reviews, schedule, deliveries                 |
-| Subgraph  | `masthead-api`         | All writes, permissions, AI, connections, scheduler, public blog         |
-| Processor | `post-index`           | Tables for the scheduler and the blog; hands its write client to the API |
-| Drive app | `masthead`             | The UI                                                                   |
-| Library   | `integrations/`        | One folder per module, used by the API and the app                       |
+| Part      | Name                   | Job                                                                            |
+| --------- | ---------------------- | ------------------------------------------------------------------------------ |
+| Document  | `masthead/publication` | One per drive: settings, members, slots, channels                              |
+| Document  | `masthead/post`        | One per post: text, media, reviews, schedule, deliveries                       |
+| Subgraph  | `masthead-api`         | All writes, permissions, AI, connections, scheduler, the blog's built-in pages |
+| Subgraph  | `masthead-blog`        | Published articles for a site of one's own: public, read-only                  |
+| Processor | `post-index`           | Tables for the scheduler and the blog; hands its write client to the API       |
+| Drive app | `masthead`             | The UI                                                                         |
+| Library   | `integrations/`        | One folder per module, used by the API and the app                             |
 
 The package is `@froid1911/masthead` from the start **(call)**: its name is part of every public URL. The API creates a server-only drive, `masthead-system`, on first use, and `post-index` runs only there, because a processor otherwise runs once per drive over everyone's posts.
 
@@ -255,6 +256,18 @@ Images (JPEG, PNG, WebP, GIF, up to 8 MB) and videos (MP4, up to 100 MB) are Pow
 ## Public blog
 
 Public routes under `/api/@froid1911/masthead/blog/<slug>`: the index, a post page, `feed.xml` and `feed.json`. It shows only posts that have the Blog as a destination, once it is `SENT`, and nothing when the Blog module is off. Markdown is rendered with raw HTML off, with a strict content security policy. The canonical address is always the main place's, on the blog's own pages too when the blog has a copy.
+
+### The blog as an API
+
+Frank's idea: a site of one's own, such as a Next.js app built later, fetches the articles through a subgraph.
+
+- **`masthead-blog`** is a subgraph of its own, public and read-only, apart from `masthead-api`, so nothing private is even in reach. It reads only the sealed copies.
+- It offers the publication (name, tagline, language), the articles a page at a time, by tag and by slug, and the tags. An article has title, slug, excerpt, the text as safe HTML and as Markdown, cover with alt text and size, tags, the author's name, when it went out and was last changed, and its canonical address. No ids of people, no drafts, no schedule.
+- **The site's address.** An admin sets where articles live, such as `https://blog.example.com/{slug}`. From then on that is the article's link: teasers, copies, feeds and the canonical address use it, and the built-in pages point to it. Without one, the built-in pages stay the blog.
+- **When an article goes out or is taken down,** Masthead calls an address on the site, signed like the Webhook module, so the site can refresh that page at once. Before teasers go out, Masthead checks that the article answers at its address. If it doesn't within 10 minutes, a person is asked.
+- Images come from Masthead's public media address with a fixed name each, so a site can cache them for good.
+
+The Next.js app itself is a later project. Until then the API is the promise: fields are added, not changed.
 
 ## AI
 
