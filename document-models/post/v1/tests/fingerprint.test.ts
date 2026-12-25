@@ -65,13 +65,14 @@ describe("fingerprint", () => {
     const x = ["x", "TEASER", "Read this: {link}", m2];
     const sha256 = (parts: unknown[]) =>
       createHash("sha256").update(JSON.stringify(parts)).digest("hex");
-    expect(HASH).toBe(sha256([...shared, [["blog", "MAIN", "Text", m1], x]]));
+    const places = [["blog", "MAIN", "Text", m1], x];
+    expect(HASH).toBe(sha256([...shared, [m1, m2], places]));
     expect(X_HASH).toBe(sha256([...shared, x]));
   });
 
   it("stays the same for ever, or signed approvals would stop counting", () => {
     expect(HASH).toBe(
-      "4820b1f8f8d031d2011525c880ef6ab1205ca73b8c833037fcf2a2c1eb5418e2",
+      "da08626033d3adee144401615ae4c3ffe1c03f766aff7345faf131c97d67efa3",
     );
     expect(X_HASH).toBe(
       "f705777269514d78157d37571ec09e1fd79c19f6311a9920a4986516b850c677",
@@ -151,6 +152,16 @@ describe("fingerprint", () => {
     }
   });
 
+  it("changes with an image that nothing uses yet, but not for a place", () => {
+    const more = applyTo(
+      post,
+      actions.addMedia({ ...photo, id: "m3", by: bo, at: AT }),
+    );
+    expect(hashOf(more)).not.toBe(HASH);
+    expect(xHashOf(more)).toBe(X_HASH);
+    expect(hashOf(applyTo(more, altOf("m3")))).not.toBe(hashOf(more));
+  });
+
   it("stays the same for whatever doesn't go out", () => {
     const inReview = applyTo(post, submit());
     for (const same of [
@@ -161,7 +172,6 @@ describe("fingerprint", () => {
         schedule(),
         edit({ aiAssisted: true }),
       ),
-      applyTo(post, actions.addMedia({ ...photo, id: "m3", by: bo, at: AT })),
       applyTo(inReview, review(bo)),
       applyTo(inReview, requestChanges(bo)),
       // The order of the places, and when a teaser goes, are no words.

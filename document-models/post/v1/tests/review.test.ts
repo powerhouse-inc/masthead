@@ -178,6 +178,19 @@ describe("Post v1 review", () => {
     expect(statusOf(applyTo(back, review(bo, read)))).toBe("APPROVED");
   });
 
+  it("refuses an approval by somebody who didn't see an unused image", () => {
+    const read = { contentHash: fingerprint(stateOf(inReview())) };
+    // Else Bo's image would count as approved by Cy once somebody uses it.
+    const slippedIn = inReview(actions.addMedia({ ...photo, by: bo, at: AT }));
+    expectRejected(slippedIn, review(cy, read), OtherText);
+    const used = applyTo(
+      slippedIn,
+      actions.setCover({ mediaId: "m1", by: ada, at: AT }),
+    );
+    expect(statusOf(applyTo(used, review(bo)))).toBe("IN_REVIEW");
+    expect(statusOf(applyTo(used, review(bo), review(cy)))).toBe("APPROVED");
+  });
+
   it("counts one reviewer who approves twice once", () => {
     const twice = inReview(
       review(bo, { rules: two }),

@@ -58,19 +58,19 @@ const hashOf = (parts: unknown[]) =>
   bytesToHex(sha256(utf8ToBytes(JSON.stringify(parts))));
 
 /** All that is known of an image or video. Its id never goes out. */
-function mediaParts({ media }: Publishable, id: string | null | undefined) {
+const mediaParts = (media: Media) => [
+  media.ref,
+  media.kind,
+  media.alt,
+  media.width ?? null,
+  media.height ?? null,
+  media.seconds ?? null,
+  media.aiGenerated,
+];
+
+function usedMedia({ media }: Publishable, id: string | null | undefined) {
   const used = media.find((candidate) => candidate.id === id);
-  if (used === undefined) return null;
-  const { ref, kind, alt, width, height, seconds, aiGenerated } = used;
-  return [
-    ref,
-    kind,
-    alt,
-    width ?? null,
-    height ?? null,
-    seconds ?? null,
-    aiGenerated,
-  ];
+  return used === undefined ? null : mediaParts(used);
 }
 
 /** What all places share. The first tags count for more, so order matters. */
@@ -80,7 +80,7 @@ const sharedParts = (post: Publishable) => [
   post.excerpt,
   post.body,
   post.tags,
-  mediaParts(post, post.coverId),
+  usedMedia(post, post.coverId),
 ];
 
 /**
@@ -90,7 +90,7 @@ const sharedParts = (post: Publishable) => [
 function placeParts(post: Publishable, destination: Destination) {
   const { text, mediaId } = textAndMedia(post, destination);
   const { channelId, role } = destination;
-  return [channelId, role, text, mediaParts(post, mediaId)];
+  return [channelId, role, text, usedMedia(post, mediaId)];
 }
 
 /** By code unit, which is the same on every device. */
@@ -99,17 +99,23 @@ const byChannel = (one: Destination, other: Destination) =>
 
 /**
  * The hash of everything that would be published. The brief, comments, the
- * schedule, people, unused media and the order of the places don't count.
+ * schedule, people and the order of the places don't count.
+ *
+ * It covers all of the post's media, also those that nothing uses yet. An
+ * approval is credited to everyone whose work was in the post, and the next
+ * change may use such an image. Left out, one that was slipped in before the
+ * approval would count as approved by somebody who never saw it.
  */
 export const fingerprint = (post: Publishable): string =>
   hashOf([
     ...sharedParts(post),
+    post.media.map(mediaParts),
     post.destinations
       .toSorted(byChannel)
       .map((destination) => placeParts(post, destination)),
   ]);
 
-/** The same for what one channel gets. */
+/** The hash of everything that one channel gets. */
 export function destinationFingerprint(
   post: Publishable,
   channelId: string,
