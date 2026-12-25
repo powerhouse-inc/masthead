@@ -21,17 +21,15 @@ const SCOPE = "tweet.read tweet.write users.read media offline.access";
 const LIVE = "https://x.com/anna_example/status/1346889436626259968";
 const ID = "1346889436626259968";
 
+const signIn = oauthSignIn(TOKEN, SCOPE, xAuth.tokenUrl);
+
 const publish = (
   address: string,
   input: PublishInput,
   props: Record<string, unknown> = {},
 ) => {
   redirectHttps(address);
-  return runPublish(
-    xPublishAction,
-    { ...oauthSignIn(TOKEN, SCOPE), props },
-    input,
-  );
+  return runPublish(xPublishAction, { ...signIn, props }, input);
 };
 
 const isPost = ({ method, path }: Received) =>
@@ -150,7 +148,7 @@ describe("the X piece", () => {
     reply,
     published: { id: ID, url: LIVE },
     refusal,
-    secrets: [TOKEN],
+    secrets: [TOKEN, signIn.client_secret, signIn.refresh_token],
     loadsMedia: true,
     sendsAlt: true,
     sendsCanonical: "X has no field for the original of a post.",
@@ -253,6 +251,17 @@ describe("the X piece", () => {
     );
     expect(error?.name).toBe("PostRefused");
     expect(posts).toEqual([]);
+  });
+
+  it("refuses a description that is too long, before anything is uploaded", async () => {
+    for (const item of [image, video]) {
+      const { error, requests } = await send({
+        media: [{ ...item, alt: "a".repeat(1001) }],
+      });
+      expect(error?.name).toBe("PostRefused");
+      expect(error?.message).toMatch(/1001 characters.*1000/);
+      expect(requests).toEqual([]);
+    }
   });
 
   it("posts nothing with a video that X can't use, or never finishes", async () => {
@@ -403,7 +412,7 @@ describe("the X piece", () => {
 describe("the X connection", () => {
   const fields = (address: string, scope = SCOPE) => {
     redirectHttps(address);
-    return oauthSignIn(TOKEN, scope);
+    return oauthSignIn(TOKEN, scope, xAuth.tokenUrl);
   };
 
   testsOfConnection({
@@ -412,7 +421,7 @@ describe("the X connection", () => {
     isPost,
     reply,
     refusal,
-    secrets: [TOKEN],
+    secrets: [TOKEN, signIn.client_secret, signIn.refresh_token],
     account: () => "@anna_example",
   });
 
@@ -440,12 +449,14 @@ describe("the X connection", () => {
       /Web App/,
       /Client Secret/,
       /Read and write/,
-      /\/oauth\/callback/,
+      /address that Masthead shows/,
       /credit/,
       /signed in.*right.*account/i,
     ]) {
       expect(xAuth.description).toMatch(step);
     }
+    // In words for people who have never seen a developer's page.
+    expect(xAuth.description).not.toMatch(/oauthRedirectUri|query/);
   });
 
   async function check(scope: string, answers?: Reply) {

@@ -9,8 +9,13 @@ describe("the X module", () => {
       links: "clickable",
       returnsLink: "always",
       canonical: false,
-      image: { use: "optional", maxBytes: 5 * 1024 * 1024 },
-      video: { use: "optional", minSeconds: 0.5, maxSeconds: 1200 },
+      image: { use: "optional", maxBytes: 5 * 1024 * 1024, maxAlt: 1000 },
+      video: {
+        use: "optional",
+        minSeconds: 0.5,
+        maxSeconds: 1200,
+        maxAlt: 1000,
+      },
     });
     expect(x.content.count("See {link}")).toBe(27);
     expect(x.content.count("港 👋🏽")).toBe(5);
@@ -21,5 +26,6 @@ describe("the X module", () => {
     expect(notes).toMatch(/\$0\.015.*\$0\.20.*link/s);
     expect(notes).toMatch(/25 December 2026/);
     expect(notes).toMatch(/six months/);
+    expect(notes).toMatch(/made with AI/);
   });
 });

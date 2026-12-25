@@ -1,4 +1,5 @@
 import {
+  ALT_LENGTH,
   IMAGE,
   LONG_LENGTH,
   MAX_IMAGES,
@@ -29,6 +30,12 @@ function checkInput({ text, media }: PublishInput, takesLong: boolean) {
       : " If the account has X Premium, allow longer posts in the connection.";
     throw new PostRefused(
       `The text has ${length} characters, as X counts, and may have ${most}. Nothing was posted. Shorten it.${advice}`,
+    );
+  }
+  const long = media.find(({ alt }) => alt.length > ALT_LENGTH);
+  if (long) {
+    throw new PostRefused(
+      `A description has ${long.alt.length} characters, and X takes ${ALT_LENGTH}. Nothing was posted. Shorten it.`,
     );
   }
   const goesAlone = media.some(

@@ -50,7 +50,7 @@ const number = (value: number) => value.toLocaleString("en-GB");
  */
 export const xAuth = PieceAuth.OAuth2({
   description:
-    "Masthead posts through a developer app of your own, and X charges for each post. 1. Open https://console.x.com, sign in and press Create App. 2. In the app's authentication settings, switch on OAuth 2.0 and choose the type Web App, which gives you a Client Secret. If X asks for permissions, choose Read and write. 3. As callback URL, add this connection's redirect address, letter by letter. It is your Switchboard's own address and ends with /oauth/callback; the query oauthRedirectUri shows it. 4. Buy credit in the console, or X refuses every post. 5. Under Keys and tokens, copy the OAuth 2.0 Client ID and Client Secret into this form. 6. Before you connect, make sure that this browser is signed in to X with the right account: Masthead then posts as that one.",
+    "Masthead posts through a developer app of your own, and X charges for each post. 1. Open https://console.x.com, sign in and press Create App. 2. In the app's authentication settings, switch on OAuth 2.0 and choose the type Web App, which gives you a Client Secret. If X asks for permissions, choose Read and write. 3. As callback URL, paste the address that Masthead shows beside this form, letter by letter. X sends you back there after you signed in. 4. Buy credit in the console, or X refuses every post. 5. Under Keys and tokens, copy the OAuth 2.0 Client ID and Client Secret into this form. 6. Before you connect, make sure that this browser is signed in to X with the right account: Masthead then posts as that one.",
   required: true,
   authUrl: "https://x.com/i/oauth2/authorize",
   tokenUrl: "https://api.x.com/2/oauth2/token",
