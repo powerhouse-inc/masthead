@@ -4,6 +4,7 @@
  */
 import { blog } from "./blog/module.js";
 import { bluesky } from "./bluesky/module.js";
+import { discord } from "./discord/module.js";
 import { mastodon } from "./mastodon/module.js";
 import { substack } from "./substack/module.js";
 import { telegram } from "./telegram/module.js";
@@ -17,6 +18,7 @@ export const modules: readonly IntegrationModule[] = [
   webhook,
   bluesky,
   telegram,
+  discord,
 ];
 
 export function moduleById(id: string): IntegrationModule | undefined {

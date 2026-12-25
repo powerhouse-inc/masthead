@@ -63,6 +63,10 @@
     {
       "id": "@froid1911/piece-masthead-telegram",
       "name": "Telegram"
+    },
+    {
+      "id": "@froid1911/piece-masthead-discord",
+      "name": "Discord"
     }
   ],
   "config": []

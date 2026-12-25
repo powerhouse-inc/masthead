@@ -9,6 +9,7 @@ describe("modules", () => {
       "webhook",
       "bluesky",
       "telegram",
+      "discord",
     ]);
   });
 
