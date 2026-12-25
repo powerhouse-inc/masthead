@@ -2,6 +2,7 @@
  * Every integration module. Adding one changes no other file of the app. Only
  * descriptions are listed here, so the browser can load it.
  */
+import { ghost } from "./ghost/module.js";
 import { wordpress } from "./wordpress/module.js";
 import { dev } from "./dev/module.js";
 import { blog } from "./blog/module.js";
@@ -16,6 +17,7 @@ export const modules: readonly IntegrationModule[] = [
   mastodon,
   dev,
   wordpress,
+  ghost,
   webhook,
 ];
 

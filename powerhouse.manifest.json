@@ -63,6 +63,10 @@
     {
       "id": "@froid1911/piece-masthead-wordpress",
       "name": "WordPress"
+    },
+    {
+      "id": "@froid1911/piece-masthead-ghost",
+      "name": "Ghost"
     }
   ],
   "config": []

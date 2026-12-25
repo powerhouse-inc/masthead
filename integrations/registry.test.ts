@@ -8,6 +8,7 @@ describe("modules", () => {
       "mastodon",
       "dev",
       "wordpress",
+      "ghost",
       "webhook",
     ]);
   });
