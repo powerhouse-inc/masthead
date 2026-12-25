@@ -34,6 +34,15 @@ describe("the pieces of this package", () => {
     },
   );
 
+  it.each(sending)(
+    "$id: its tests are those every piece must pass",
+    ({ id }) => {
+      const tests = readFileSync(`pieces/${id}/${id}.test.ts`, "utf8");
+      expect(tests).toMatch(/^ {2}testsOfPublishing\(\{/m);
+      expect(tests).toMatch(/^ {2}testsOfConnection\(\{/m);
+    },
+  );
+
   const sources = (folder: string) =>
     globSync(`${folder}/**/*.ts`)
       .filter((path) => !/\.test\.ts$|testing\.ts$/.test(path))

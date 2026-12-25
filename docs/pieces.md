@@ -18,7 +18,7 @@ So before you write code, find in the platform's official docs **the one request
    pnpm exec ph-cli generate piece-action publish --piece <id> --skip-install
    ```
 
-2. In `lib/auth.ts`, ask for what a person enters once: the credentials, and the chat, page or list to post to. Extra settings are optional and have a default. Describe step by step where each value is found, for someone who has never seen the platform's developer pages. Anything that lets others post, such as a webhook's address, is a `PieceAuth.SecretText`. Add `...connectionChecks({ secrets, check, account })`; `check` posts nothing.
+2. In `lib/auth.ts`, ask for what a person enters once: the credentials, and the chat, page or list to post to. Extra settings are optional and have a default. Describe step by step where each value is found, for someone who has never seen the platform's developer pages. Anything that lets others post, such as a webhook's address, is a `PieceAuth.SecretText`. Add `...connectionChecks({ props, check, account })`; `check` posts nothing.
 3. Replace the generated action:
 
    ```ts
@@ -29,7 +29,9 @@ So before you write code, find in the platform's official docs **the one request
        const files = await Promise.all(
          input.media.map((item) => fetchMedia(item, IMAGE)),
        );
-       const ids = await Promise.all(files.map((file) => upload(auth, file)));
+       const ids = await Promise.all(
+         files.map((file, index) => upload(auth, file, input.media[index].alt)),
+       );
 
        // The one request that puts the post online.
        const answer = await request({ method: "POST", url, headers, json });
@@ -41,18 +43,26 @@ So before you write code, find in the platform's official docs **the one request
    ```
 
 4. Add `integrations/<id>/module.ts` with `delivery: ourPiece("<id>")`, and list it in `integrations/registry.ts`. Put limits that the piece needs too into `integrations/<id>/limits.ts`. Beside each limit, link the official page it comes from and the day you read it. Nothing in `integrations/` imports from `pieces/`.
-5. In `<id>.test.ts`, call `testsOfPublishing` from `pieces/shared/testing.ts`. It plays every failure and counts the posting requests. Then test what is special: the exact requests, the connection check, waiting. No test contacts the real platform.
+5. In `<id>.test.ts`, call `testsOfPublishing` and `testsOfConnection` from `pieces/shared/testing.ts`. They play every failure, count the posting requests and look for leaks. Then test what is special: the exact requests, waiting, the platform's own refusals. No test contacts the real platform.
 6. Run `pnpm tsc`, `pnpm lint`, `pnpm test` and `pnpm build`.
+
+## What must arrive
+
+- **The alt text** of every image and video, `input.media[index].alt`. People approved it, and some can't see the picture.
+- **The canonical address**, `input.canonicalUrl`, wherever the platform has a field for the original. Without it, a copy competes with the original in search engines.
+- **The link** to the main post. In `input.text` it is filled in already. If the platform has a field for a link, use `input.link`.
+
+If a platform can't take one of the first two, `testsOfPublishing` wants the reason in `sendsAlt` or `sendsCanonical`, in place of `true`.
 
 ## What you may claim
 
-| What happened                                                                      | What the piece throws                                    |
-| ---------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| 400, 403, 404, 413, 422, a 301, 307 or 308, a file that can't be used              | `PostRefused`, with the platform's reason in plain words |
-| 429                                                                                | `RateLimited`, which ends with `retry after <n> s`       |
-| 401                                                                                | `SignInExpired`                                          |
-| A timeout, a dropped connection, a 5xx, a 302 or 303, an answer that can't be read | anything else, which means "unclear"                     |
-| Any failure after the post was accepted                                            | anything else; `afterPosting` sees to it                 |
+| What happened                                                                                        | What the piece throws                              |
+| ---------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 400, 403, 404, 413, 422, a 301, 307 or 308, a file that can't be used, nobody listens at the address | `PostRefused`                                      |
+| 429                                                                                                  | `RateLimited`, which ends with `retry after <n> s` |
+| 401                                                                                                  | `SignInExpired`                                    |
+| A timeout, a dropped connection, a 5xx, a 302 or 303, an answer that can't be read                   | anything else, which means "unclear"               |
+| Any failure after the post was accepted                                                              | anything else; `afterPosting` sees to it           |
 
 `checkAnswer` does this by status. Tell it in `reason` where the platform's own words stand, and in `retryAfter` if the time isn't in `Retry-After`. Watch for:
 
@@ -60,15 +70,17 @@ So before you write code, find in the platform's official docs **the one request
 - **A "no" although the post may be online**, such as "you already posted this". Name it in `mayBeOnline`.
 - **A 302 or 303** is unclear, because many servers answer that way once they took a form.
 
-When in doubt, leave it unclear. That costs a person one look at the channel.
+When in doubt, throw `Unclear`. That costs a person one look at the channel.
+
+**Keep the platform's words apart from yours:** `new PostRefused("Slack refused this.", itsWords)`. People see them only if they share no three words in a row with the post, because platforms like to quote what they were sent.
 
 ## What is done for you
 
 - **`request`** sends once, follows no redirect and has a deadline. Don't use `fetch`, which sends a POST again after a 421, nor the framework's HTTP client, which switches certificate checks off. A platform's own SDK often retries by itself, so don't use one either.
 - **`fetchMedia`** checks size and real type. Load all files before the first request to the platform.
-- **`publishAction`** takes credentials and the post's text out of every error message, and turns an address that isn't https into `null`. Don't log anything.
+- **`publishAction`** keeps credentials and the post out of every message. It passes on a live address only if it is https, on a public name and without a credential in it; otherwise the address is `null`, and a person is asked for the link. Don't log anything.
 - If the platform knows an idempotency key, send `input.deliveryId` as that key.
 
 ## Trying it
 
-`pnpm build` writes the bundles to `dist/node/pieces/`, and `pnpm vetra` offers them in Workflow Studio. **Test step** there posts for real. The engine refuses private addresses. To load media from your own computer, start with `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1,::1`.
+`pnpm build` writes the bundles to `dist/node/pieces/`, and `pnpm vetra` offers them in Workflow Studio. **Test step** sends nothing there and shows an example. Running a workflow posts for real. The engine refuses private addresses. To load media from your own computer, start with `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1,::1`.
