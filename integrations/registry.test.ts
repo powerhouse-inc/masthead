@@ -2,7 +2,12 @@ import { moduleById, modules } from "./registry.js";
 
 describe("modules", () => {
   it("lists each module once", () => {
-    expect(modules.map(({ id }) => id)).toEqual(["blog", "substack"]);
+    expect(modules.map(({ id }) => id)).toEqual([
+      "blog",
+      "substack",
+      "mastodon",
+      "webhook",
+    ]);
   });
 
   it("finds a module by its id", () => {
