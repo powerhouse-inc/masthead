@@ -177,7 +177,7 @@ describe("the Slack piece", () => {
     expect(upload.headers["x-original-host"]).toBe("files.slack.com");
     expect(upload.body).toEqual(PNG);
     expect(sentJson(complete)).toEqual({
-      files: [{ id: "F1", title: WHOLE_INPUT.title }],
+      files: [{ id: "F1", title: "image.png" }],
       channel_id: CHANNEL,
       initial_comment: WHOLE_INPUT.text,
     });

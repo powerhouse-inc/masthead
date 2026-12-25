@@ -95,10 +95,8 @@ export const slackPublishAction = publishAction({
       ids.length > 0
         ? await call(auth.props, "files.completeUploadExternal", {
             json: {
-              files: ids.map((id, index) => ({
-                id,
-                title: input.title || files[index].name,
-              })),
+              // The file's name, as the post's title isn't part of a message.
+              files: ids.map((id, index) => ({ id, title: files[index].name })),
               channel_id: channel,
               initial_comment: text,
             },
