@@ -239,7 +239,17 @@ export function compareTold(
     }
     return needs.map(({ kind }) => kind);
   });
+  const { status, author, contributors } = stateOf(stored);
+  const isDemoted = members.some(
+    ({ id, role }) =>
+      role === "AUTHOR" &&
+      id !== author?.id &&
+      contributors.some((writer) => writer.id === id),
+  );
   const why = heldUpBy(stored, newsroom.server(), now);
+  if (status === "APPROVED" && isDemoted && why.includes("stricter rules")) {
+    seen.writerMayNot++;
+  }
   const KINDS: Record<string, Need["kind"][]> = {
     IN_REVIEW: ["review", "no-way", "alone"],
     CHANGES_REQUESTED: ["changes"],

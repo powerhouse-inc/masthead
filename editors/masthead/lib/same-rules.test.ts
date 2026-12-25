@@ -17,7 +17,7 @@ import {
 } from "../dev/compare-posts.js";
 import { randomNewsroom } from "../dev/random-newsroom.js";
 
-const SEEDS = 75;
+const SEEDS = 100;
 const STEPS = 25;
 
 describe("what the app says of a post is what the rules make of it", () => {
@@ -25,8 +25,9 @@ describe("what the app says of a post is what the rules make of it", () => {
     let steps = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
       const newsroom = randomNewsroom(seed);
-      for (let step = 1; step <= STEPS; step++) {
-        if (!newsroom.step()) continue;
+      // Before anything else happens, too.
+      for (let step = 0; step <= STEPS; step++) {
+        if (step > 0 && !newsroom.step()) continue;
         steps++;
         const stored = newsroom.post();
         const now = newsroom.now();

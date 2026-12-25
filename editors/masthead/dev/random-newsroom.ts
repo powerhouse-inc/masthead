@@ -404,6 +404,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     const by = member("submitPost");
     play(actions.submit({ by, at: iso() }));
     if (chance(0.4)) spoil();
+    if (chance(0.8)) edit();
     for (const { id } of publication.members) {
       if (state().status !== "IN_REVIEW") break;
       const { rules } = server();
@@ -428,20 +429,47 @@ export function randomNewsroom(seed: number): RandomNewsroom {
         ),
       };
     }
-    if (chance(0.25)) leave();
+    if (chance(0.12)) {
+      const { channelId } = pick(state().destinations);
+      uninstall(channelId);
+    }
+    if (chance(0.6)) leave(chance(0.6));
   }
-  /** Somebody who has approved it goes, or is an author from now on. */
-  function leave() {
-    const approvers = state().reviews.map(({ reviewer }) => reviewer.id);
+  /** The channel stays, and nothing here knows how to post to it. */
+  function uninstall(channelId: string) {
+    publication = {
+      ...publication,
+      channels: publication.channels.map((channel) =>
+        channel.id === channelId && channelId !== "blog"
+          ? { ...channel, moduleId: "uninstalled" }
+          : channel,
+      ),
+    };
+  }
+  /**
+   * Somebody who has approved it goes, or is an author from now on. Or somebody
+   * who has changed it is only an author now, and the rules are stricter.
+   */
+  function leave(isWriter = false) {
+    const { reviews, contributors, author: writer } = state();
+    const helped = isWriter
+      ? contributors.map(({ id }) => id).filter((id) => id !== writer?.id)
+      : reviews.map(({ reviewer }) => reviewer.id);
     const [admin, ...others] = publication.members;
-    const gone = others.find(({ id }) => approvers.includes(id));
+    const gone = others.find(({ id }) => helped.includes(id));
     if (!gone) return;
-    const members = chance(0.5)
-      ? others.filter((one) => one !== gone)
-      : others.map((one) =>
-          one === gone ? { ...one, role: "AUTHOR" as const } : one,
-        );
-    publication = { ...publication, members: [admin, ...members] };
+    const members =
+      !isWriter && chance(0.5)
+        ? others.filter((one) => one !== gone)
+        : others.map((one) =>
+            one === gone ? { ...one, role: "AUTHOR" as const } : one,
+          );
+    const { requiredApprovals } = publication;
+    publication = {
+      ...publication,
+      members: [admin, ...members],
+      requiredApprovals: requiredApprovals + (isWriter ? 1 : 0),
+    };
   }
   if (chance(0.7)) {
     try {

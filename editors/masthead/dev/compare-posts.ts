@@ -39,6 +39,8 @@ export const seen = {
   withoutMain: 0,
   withoutApprover: 0,
   unfitOnItsWay: 0,
+  withoutModule: 0,
+  writerMayNot: 0,
   severalWays: 0,
 };
 
@@ -48,7 +50,7 @@ const isPlanned = ({ status }: PostState) => PLANNED.includes(status);
 /** Sure or not, "approved", and the time of each place, before the slot. */
 export function comparePlanned(
   stored: StoredPost,
-  { rules, takes, started, sending }: RealServer,
+  { rules, moduleOf, takes, started, sending }: RealServer,
   room: Room,
   now: number,
 ) {
@@ -111,6 +113,9 @@ export function comparePlanned(
     if (state.missedAt) {
       expect(missedBecause(state, room)).toContain("will miss its next slot");
     }
+  }
+  if (begun && state.destinations.some((one) => !moduleOf(one.channelId))) {
+    seen.withoutModule++;
   }
   const main = state.destinations.find(({ role }) => role === "MAIN");
   if (begun && main && !takes(state, main.channelId)) {
