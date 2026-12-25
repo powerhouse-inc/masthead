@@ -33,3 +33,38 @@ describe("the newsroom's clock", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("when this device's clock is set right or wrong", () => {
+  it("goes on by itself when the clock is set back", async () => {
+    const jumped = vi.fn();
+    const clock = createClock(0, jumped);
+    clock.subscribe(vi.fn());
+    const before = clock.now();
+    vi.setSystemTime(Date.now() - 600_000);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(clock.now() - before).toBe(5000);
+    expect(jumped).toHaveBeenCalledOnce();
+  });
+
+  it("follows it ahead, since a computer that slept looks the same", async () => {
+    const jumped = vi.fn();
+    const clock = createClock(0, jumped);
+    clock.subscribe(vi.fn());
+    const before = clock.now();
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(clock.now() - before).toBe(3_602_000);
+    expect(jumped).toHaveBeenCalledOnce();
+  });
+
+  it("doesn't mind a clock that is a little off", async () => {
+    const jumped = vi.fn();
+    const clock = createClock(0, jumped);
+    clock.subscribe(vi.fn());
+    const before = clock.now();
+    vi.setSystemTime(Date.now() + 300);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(clock.now() - before).toBe(4000);
+    expect(jumped).not.toHaveBeenCalled();
+  });
+});
