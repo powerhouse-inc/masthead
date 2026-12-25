@@ -74,7 +74,7 @@ const props = {
   botToken: PieceAuth.SecretText({
     displayName: "Bot token",
     description:
-      "Open https://api.slack.com/apps and press Create New App. Choose Pick features, press Continue, enter a name such as Masthead, choose your workspace, then press Continue until Create, and press it. Then, under OAuth & Permissions, add chat:write and files:write to the Bot Token Scopes, press Install to Workspace, and copy the bot token, which starts with xoxb-. Guide: https://docs.slack.dev/app-management/quickstart-app-settings",
+      "Open https://api.slack.com/apps and press Create New App. Choose Pick features, press Continue, enter a name such as Masthead, choose your workspace, press Continue until you can press Create, and press it (and Create Anyway, if Slack asks). Then, under OAuth & Permissions, add chat:write and files:write to the Bot Token Scopes, press Install to Workspace, and copy the bot token, which starts with xoxb-. Guide: https://docs.slack.dev/app-management/quickstart-app-settings",
     required: true,
   }),
   channel: Property.ShortText({
