@@ -787,7 +787,7 @@ describe("what the module says of it", () => {
       leftOut: ["e"],
       shortened: [given[0]],
     });
-    expect(article?.tags).toStrictEqual(["x".repeat(30), "b", "c", "d"]);
+    expect(article.tags).toStrictEqual(["x".repeat(30), "b", "c", "d"]);
   });
 
   it("refuses a title that DEV finds too long", async () => {

@@ -296,7 +296,7 @@ describe("what the module says of it", () => {
   it("names the tags that the piece leaves out", async () => {
     const given = ["!!", ...Array.from({ length: 16 }, (_, at) => `t${at}`)];
     const { input } = await send({ tags: given });
-    const sent = (input?.tags as { name: string }[]).map(({ name }) => name);
+    const sent = (input!.tags as { name: string }[]).map(({ name }) => name);
     const { leftOut } = tags!.lost(given, "");
     expect(leftOut).toStrictEqual(["!!", "t15"]);
     expect(sent).toStrictEqual(given.filter((tag) => !leftOut.includes(tag)));

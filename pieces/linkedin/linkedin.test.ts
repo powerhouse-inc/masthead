@@ -506,7 +506,7 @@ describe("what the module says of it", () => {
     expect(title!.count(long.title)).toBeGreaterThan(title!.max);
     expect(excerpt!.count(long.excerpt)).toBeGreaterThan(excerpt!.max);
     const { post } = await send({ ...long, role: "TEASER" });
-    const { article } = post!.content as {
+    const { article } = post.content as {
       article: { title: string; description: string };
     };
     expect(article.title).not.toBe(long.title);

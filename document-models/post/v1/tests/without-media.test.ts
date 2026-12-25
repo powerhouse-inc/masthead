@@ -153,7 +153,7 @@ describe("a destination without media", () => {
       status: "NEEDS_APPROVAL",
       approved: false,
     });
-    expect(delivery?.contributors.map(({ id }) => id)).toContain("bo");
+    expect(delivery.contributors.map(({ id }) => id)).toContain("bo");
     expect(xOf(without)?.withoutMedia).toBe(true);
     const sent = applyTo(without, reviewX(cy), record("x", "FAILED"));
     const back = applyTo(sent, reopenX(bo, { withoutMedia: false }));

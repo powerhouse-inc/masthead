@@ -727,7 +727,7 @@ describe("the Bluesky connection", () => {
 /** The same input gives a problem before the review: see `lib/compose`. */
 describe("what the module says of it", () => {
   it("names the tags that the piece leaves out", async () => {
-    const given = ["news", "a".repeat(65), ..."bcdefghij"];
+    const given = ["news", "a".repeat(65), ..."b c d e f g h i j".split(" ")];
     const input = { tags: given, text: "Some #News.", media: [] };
     const { record } = await send(input);
     const { leftOut } = blueskyModule.content.tags!.lost(given, input.text);

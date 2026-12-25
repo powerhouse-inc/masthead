@@ -8,7 +8,8 @@ import { cleanText } from "./blog/escape.js";
 const md = markdownit({ html: false, linkify: true });
 
 // Applies to links and images alike. Anything else stays as written.
-md.validateLink = (url) => /^(https?|mailto):/i.test(url);
+const isAllowed = (url: string) => /^(https?|mailto):/i.test(url);
+md.validateLink = isAllowed;
 
 md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
   tokens[index].attrSet("rel", "noopener noreferrer");
@@ -146,7 +147,6 @@ export function renderMarkdown(markdown: string): {
 }
 
 const images = recent((markdown) => {
-  const allowed = md.validateLink;
   const { linkify } = md.options;
   md.validateLink = () => true;
   // Bare addresses are no images, and finding them takes long.
@@ -159,7 +159,7 @@ const images = recent((markdown) => {
       .map((token) => md.normalizeLinkText(String(token.attrGet("src"))));
     return [...new Set(addresses)];
   } finally {
-    md.validateLink = allowed;
+    md.validateLink = isAllowed;
     md.options.linkify = linkify;
   }
 });
