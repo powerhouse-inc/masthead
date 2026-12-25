@@ -1,13 +1,21 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { PublishInput } from "../../../../integrations/types.js";
 import { MAX_TAGS } from "../../../../integrations/dev/limits.js";
-import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
+import {
+  afterPosting,
+  isCertain,
+  PostRefused,
+  Unclear,
+} from "../../../shared/errors.js";
 import { checkAnswer, httpsUrl, request } from "../../../shared/http.js";
 import { asText } from "../../../shared/markdown.js";
 import { coverOf } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
 import { spellSigns } from "../../../shared/tags.js";
-import { DEV, DEV_API, headersOf } from "../api.js";
+import { DEV, DEV_API, type DevSignIn, headersOf } from "../api.js";
 import { devAuth } from "../auth.js";
+import { checkDraft } from "../check.js";
+import { find, markOf, save } from "../draft.js";
 
 /** A tag of DEV is one word of letters and digits, at most 30. */
 function tagsOf(tags: string[]): string[] {
@@ -32,72 +40,88 @@ function coverAddress(media: PublishInput["media"]): string | undefined {
   return cover.url;
 }
 
-/**
- * What DEV's parser of front matter matches. Its spaces include U+0085, which
- * `\s` doesn't.
- */
-const SETTINGS = /^[\s\x85]*---[\s\S]*?---(?:[^\S\n]|\x85)*(?:\n|$)/;
-
-/**
- * DEV reads a block between `---` at the start as settings, which could keep
- * the article a draft. `***` draws the same line. It also runs templates and
- * HTML, which the approved page shows as text.
- */
-function bodyOf(markdown: string): string {
-  const text = asText(markdown, { liquid: true });
-  return SETTINGS.test(text) ? text.replace(/-{3,}/, "***") : text;
-}
-
 /** A draft has no time of publishing, and an address that will change. */
 const isPublic = (published: unknown, url: string | null) =>
   typeof published === "string" &&
   published !== "" &&
   !url?.includes("-temp-slug-");
 
+/** The one request that puts the article online. It only says `published`. */
+async function publishDraft(signIn: DevSignIn, id: number) {
+  await sleep(DEV_API.pauseMs);
+  const answer = await request({
+    method: "PUT",
+    url: `${DEV_API.address}/api/articles/${id}`,
+    headers: headersOf(signIn),
+    json: { article: { published: true } },
+  });
+  checkAnswer(answer, DEV);
+
+  return afterPosting(() => {
+    const article = answer.json as {
+      url?: unknown;
+      published_at?: unknown;
+    } | null;
+    const url = httpsUrl(article?.url);
+    if (!isPublic(article?.published_at, url)) {
+      throw new Unclear(
+        "DEV may not have published the article. Look at your dashboard on DEV.",
+      );
+    }
+    return { id: String(id), url };
+  });
+}
+
+/**
+ * Publishes a draft. After an answer that says nothing, DEV is asked how the
+ * article stands: publishing it again makes no second one, so a draft that is
+ * still a draft is tried once more.
+ */
+async function goOnline(signIn: DevSignIn, id: number, mark: string) {
+  const state = () => find(signIn, mark).catch(() => undefined);
+  const online = (url: unknown) => ({ id: String(id), url: httpsUrl(url) });
+  try {
+    return await publishDraft(signIn, id);
+  } catch (error) {
+    // DEV said no.
+    if (isCertain(error)) throw error;
+    const first = await state();
+    if (first?.published) return online(first.url);
+    if (!first) throw error;
+    // Whatever the second attempt says, the first one may still arrive.
+    const again = await publishDraft(signIn, id).catch(() => undefined);
+    if (again) return again;
+    const second = await state();
+    if (second?.published) return online(second.url);
+    throw error;
+  }
+}
+
 export const devPublishAction = publishAction({
   auth: devAuth,
+  // Two lists, a draft, and at most two times publishing and two lists.
+  timeoutSeconds: 240,
   async publish({ auth, input }) {
     const cover = coverAddress(input.media);
-    const tags = tagsOf(input.tags);
+    const mark = markOf(input.deliveryId);
+    const article = {
+      title: input.title,
+      // DEV runs templates and HTML, which the approved page shows as text.
+      // With the mark first, it reads no settings from a `---` in the text.
+      body_markdown: `${mark}\n\n${asText(input.markdown, { liquid: true })}`,
+      tags: tagsOf(input.tags),
+      description: input.excerpt,
+      // Null clears what an older draft of this delivery had.
+      canonical_url: input.canonicalUrl ?? null,
+      main_image: cover ?? null,
+    };
 
-    // The one request that puts the article online.
-    const answer = await request({
-      method: "POST",
-      url: `${DEV_API.address}/api/articles`,
-      headers: headersOf(auth.props),
-      json: {
-        article: {
-          title: input.title,
-          body_markdown: bodyOf(input.markdown),
-          published: true,
-          // A list: DEV's code drops the string its documentation shows.
-          ...(tags.length > 0 && { tags }),
-          ...(input.excerpt && { description: input.excerpt }),
-          ...(input.canonicalUrl && { canonical_url: input.canonicalUrl }),
-          ...(cover && { main_image: cover }),
-        },
-      },
-    });
-    checkAnswer(answer, DEV);
-
-    return afterPosting(() => {
-      const article = answer.json as {
-        id?: unknown;
-        url?: unknown;
-        published_at?: unknown;
-      } | null;
-      if (typeof article?.id !== "number") {
-        throw new Unclear(
-          "DEV took the article, but its answer can't be read.",
-        );
-      }
-      const url = httpsUrl(article.url);
-      if (!isPublic(article.published_at, url)) {
-        throw new Unclear(
-          "DEV saved the article but may not have published it. Look at your dashboard on DEV.",
-        );
-      }
-      return { id: String(article.id), url };
-    });
+    const found = await find(auth.props, mark);
+    if (found?.published) {
+      return { id: String(found.id), url: httpsUrl(found.url) };
+    }
+    const draft = await save(auth.props, article, found?.id);
+    checkDraft(input.markdown, draft.html);
+    return goOnline(auth.props, draft.id, mark);
   },
 });

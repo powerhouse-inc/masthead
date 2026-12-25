@@ -7,7 +7,11 @@
 import type { PlatformAnswers } from "../../shared/http.js";
 
 /** An object, so that the tests can put their own server in its place. */
-export const DEV_API = { address: "https://dev.to" };
+export const DEV_API = {
+  address: "https://dev.to",
+  /** DEV takes one write a second with one key. */
+  pauseMs: 1100,
+};
 
 export interface DevSignIn {
   apiKey: string;

@@ -20,4 +20,8 @@ describe("the DEV module", () => {
   it("says that the alt text of the cover isn't sent", () => {
     expect(dev.notes.join(" ")).toMatch(/alt text isn't sent/);
   });
+
+  it("says that a draft is checked before anybody sees it", () => {
+    expect(dev.notes.join(" ")).toMatch(/draft.*checks.*only then/);
+  });
 });
