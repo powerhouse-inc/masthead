@@ -46,6 +46,25 @@ describe("when this device's clock is set right or wrong", () => {
     expect(jumped).toHaveBeenCalledOnce();
   });
 
+  it("isn't ahead once the clock is set right again", async () => {
+    const jumped = vi.fn();
+    const clock = createClock(0, jumped);
+    clock.subscribe(vi.fn());
+    const before = clock.now();
+    const setBy = async (milliseconds: number) => {
+      vi.setSystemTime(Date.now() + milliseconds);
+      await vi.advanceTimersByTimeAsync(2000);
+      return clock.now() - before;
+    };
+    expect(await setBy(-3_600_000)).toBe(2000);
+    expect(await setBy(3_600_000)).toBe(4000);
+    // Half of the way back, and then further ahead than it was.
+    expect(await setBy(-3_600_000)).toBe(6000);
+    expect(await setBy(1_800_000)).toBe(8000);
+    expect(await setBy(2_400_000)).toBe(610_000);
+    expect(jumped).toHaveBeenCalledTimes(5);
+  });
+
   it("follows it ahead, since a computer that slept looks the same", async () => {
     const jumped = vi.fn();
     const clock = createClock(0, jumped);

@@ -15,24 +15,26 @@ const JUMP = 2000;
  * `offset` is the server's clock minus this device's, in milliseconds.
  *
  * It runs on the time since the page was opened, which nobody can set. If the
- * device's own clock goes back, that is a correction, and doesn't count. If it
- * goes ahead, the computer has probably slept, during which the other one can
- * stand still, so it follows. Either way `onJump` is called, to ask the server.
+ * device's own clock goes back, that is a correction, and doesn't count, and
+ * nor does the way back to where it was. If it goes further ahead, the computer
+ * has probably slept, during which the other one can stand still, so it
+ * follows. Either way `onJump` is called, to ask the server.
  */
 export function createClock(offset: number, onJump?: () => void): Clock {
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** Add the time since the page was opened to get the server's. */
   let start = Date.now() + offset - performance.now();
-  /** By how much the device's clock is behind since it was set back. */
+  /** How far the device's clock was set back, as a number below 0. */
   let behind = 0;
 
   function now() {
     const steady = start + performance.now();
     const ahead = Date.now() + offset - steady - behind;
     if (Math.abs(ahead) <= JUMP) return Math.round(steady);
-    if (ahead > 0) start += ahead;
-    else behind += ahead;
+    const wasBehind = behind;
+    behind = Math.min(0, behind + ahead);
+    start += ahead - (behind - wasBehind);
     // Not while something is being drawn.
     if (onJump) queueMicrotask(onJump);
     return Math.round(start + performance.now());
