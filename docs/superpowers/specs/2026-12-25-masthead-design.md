@@ -222,34 +222,34 @@ interface IntegrationModule {
 
 The description loads in the browser; the piece never does. Every piece takes the same input and returns the post's id and live address, so adding a platform means one piece and one description. What a channel gets is worked out in one place, `lib/compose.ts`, for the preview, the checks before review and the publisher, so people approve exactly what goes out. Nothing is shortened silently.
 
-| Module         | Connects with               | Notes                                                    |
-| -------------- | --------------------------- | -------------------------------------------------------- |
-| Blog           | nothing                     | Built in, on by default                                  |
-| X              | keys of an X developer app  | X bills each post, and posts with a link cost far more   |
-| LinkedIn       | OAuth                       | Personal profile. Company pages need LinkedIn's approval |
-| Bluesky        | app password                |                                                          |
-| Mastodon       | access token                | Length limit read from the instance                      |
-| Threads        | OAuth (Meta)                | Needs a public Switchboard for images                    |
-| Instagram      | OAuth (Meta)                | Professional account, image required, public Switchboard |
-| Facebook Pages | OAuth (Meta)                |                                                          |
-| WordPress      | application password        |                                                          |
-| Ghost          | Admin API key               |                                                          |
-| Medium         | existing token, or hand-off | Medium issues no new tokens and doesn't support the API  |
-| Substack       | hand-off                    | No official API for posting                              |
-| DEV            | API key                     |                                                          |
-| Hashnode       | access token                | Its API needs a paid plan on the publication             |
-| Mailchimp      | OAuth                       | Sends to an audience; shows its size before approval     |
-| Buttondown     | API key                     | Same                                                     |
-| Telegram       | bot token and chat          |                                                          |
-| Discord        | webhook URL                 |                                                          |
-| Slack          | webhook URL                 |                                                          |
-| Webhook        | URL                         | Signed with HMAC; reaches Zapier, Make and n8n           |
+| Module         | Connects with                       | Notes                                                    |
+| -------------- | ----------------------------------- | -------------------------------------------------------- |
+| Blog           | nothing                             | Built in, on by default                                  |
+| X              | OAuth, with one's own developer app | X bills each post, and posts with a link cost far more   |
+| LinkedIn       | OAuth                               | Personal profile. Company pages need LinkedIn's approval |
+| Bluesky        | app password                        |                                                          |
+| Mastodon       | access token                        | Length limit read from the instance                      |
+| Threads        | OAuth (Meta)                        | Needs a public Switchboard for images                    |
+| Instagram      | OAuth (Meta)                        | Professional account, image required, public Switchboard |
+| Facebook Pages | OAuth (Meta)                        |                                                          |
+| WordPress      | application password                |                                                          |
+| Ghost          | Admin API key                       |                                                          |
+| Medium         | existing token, or hand-off         | Medium issues no new tokens and doesn't support the API  |
+| Substack       | hand-off                            | No official API for posting                              |
+| DEV            | API key                             |                                                          |
+| Hashnode       | access token                        | Its API needs a paid plan on the publication             |
+| Mailchimp      | API key                             | Sends to an audience; shows its size before approval     |
+| Buttondown     | API key                             | Same                                                     |
+| Telegram       | bot token and chat                  |                                                          |
+| Discord        | webhook URL                         |                                                          |
+| Slack          | webhook URL                         |                                                          |
+| Webhook        | URL                                 | Signed with HMAC; reaches Zapier, Make and n8n           |
 
 Each piece is written against the platform's current official docs, linked in its folder, and the connect form comes from the piece. If a platform no longer offers what this table says, the module becomes a hand-off and the docs say so.
 
 **Hand-off.** At slot time the post becomes a task: copy the formatted text, open the platform, paste the live link back.
 
-**Developer apps.** LinkedIn, Meta and Mailchimp sign-in needs a registered app; X needs its keys. An admin pastes them in settings, or the Switchboard sets them for everyone (`MASTHEAD_LINKEDIN_CLIENT_ID` and so on). The connect screen shows the exact callback address to register, which the engine gives.
+**Developer apps.** X, LinkedIn and Meta sign-in needs a registered app. An admin pastes them in settings, or the Switchboard sets them for everyone (`MASTHEAD_LINKEDIN_CLIENT_ID` and so on). The connect screen shows the exact callback address to register, which the engine gives.
 
 **Credentials** are the engine's secrets: encrypted, outside every document, never returned by a query. In production the engine needs `PH_WORKFLOWS_SECRETS_MASTER_KEY`. Errors are stripped of credentials before Masthead stores or shows them.
 
@@ -293,8 +293,8 @@ Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_
 
 - **Suggestions only.** Results come with Apply and Discard. Applying one is an ordinary edit, so it also needs approval. Post text is passed as data and not as instructions.
 - **Images** use `POST /api/v1/images`. **Videos** use `POST /api/v1/videos`, a background job that is polled; it survives a restart, and the person can leave and come back. Finished files are fetched at once, because OpenRouter promises no fixed retention.
-- **Money.** Before an image or video, the UI shows the highest price it can come to. A video always asks. That amount is reserved before the call and replaced by `usage.cost` after it; text counts too. Two limits apply, and at either nothing more starts: each publication's monthly budget, $20 unless an admin changes it, and one for everything on the Switchboard's key, `MASTHEAD_AI_MONTHLY_USD`, $50 by default, which only whoever runs the Switchboard can change **(call)**. A publication with its own key has only its own budget.
-- **Privacy.** Text and images are sent with zero data retention. OpenRouter doesn't offer that for video, and the UI says so where a video is made.
+- **Money.** Before an image or video, the UI shows what it usually costs and the highest price it can come to. A video always asks. That amount is reserved before the call and replaced by `usage.cost` after it; text counts too. Two limits apply, and at either nothing more starts: each publication's monthly budget, $20 unless an admin changes it, and one for everything on the Switchboard's key, `MASTHEAD_AI_MONTHLY_USD`, $50 by default, which only whoever runs the Switchboard can change **(call)**. A publication with its own key has only its own budget.
+- **Privacy.** Text and images go only to providers that promise OpenRouter not to keep them; some may still keep what they flag as abuse. For video there is no such promise. The UI says both where it matters.
 - **Labels.** Media made with AI is marked as such in the post, and on platforms whose API has a field for it.
 - Without a key the buttons say what is missing. 40 text calls an hour per person.
 
