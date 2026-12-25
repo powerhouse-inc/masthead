@@ -45,6 +45,10 @@
     {
       "id": "masthead-api",
       "name": "masthead-api"
+    },
+    {
+      "id": "masthead-blog",
+      "name": "masthead-blog"
     }
   ],
   "config": []
