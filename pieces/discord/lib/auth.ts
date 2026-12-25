@@ -4,10 +4,11 @@ import { type DiscordSignIn, webhookInfo } from "./api.js";
 
 const props = {
   // Whoever knows it can post to the channel.
+  // https://support.discord.com/hc/en-us/articles/228383668, read 2026-12-25
   webhookUrl: PieceAuth.SecretText({
     displayName: "Webhook address",
     description:
-      "In Discord, open your server's settings, then Integrations, Webhooks and New Webhook. Choose the channel to post to, and press Copy Webhook URL.",
+      "In Discord, open your server's settings, then Integrations, and press Create Webhook. Choose the channel to post to, save, and press Copy Webhook URL.",
     required: true,
   }),
   allowEveryone: Property.Checkbox({
