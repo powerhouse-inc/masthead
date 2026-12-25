@@ -78,28 +78,25 @@
     align-items: flex-end;
     gap: 32px;
   }
+  /* The numbers are the widths of 00:00, 0:00:00 and 00:00:00 in em. The 0 is
+     the widest digit, so whatever the clock says fits into its room. */
   .mh-hero .mh-clock {
+    --room: clamp(445px, 59.75cqw, 1076px);
     flex: none;
-    margin-left: -0.043em;
-    font-size: clamp(120px, 16.1cqw, 290px);
+    width: var(--room);
+    font-size: calc(var(--room) / 3.72);
+    white-space: nowrap;
+    text-indent: -0.043em;
   }
-  .mh-hero .mh-clock[data-long] {
-    font-size: clamp(100px, 12.4cqw, 226px);
+  .mh-hero .mh-clock[data-size="long"] {
+    font-size: calc(var(--room) / 4.84);
+  }
+  .mh-hero .mh-clock[data-size="wide"] {
+    font-size: calc(var(--room) / 5.71);
   }
   /* One clock at a time can glide: the strip's, if it is there. */
   .mh-app:not(:has(.mh-strip)) .mh-hero .mh-clock {
     view-transition-name: mh-clock;
-  }
-  /* The hidden one keeps the room, see Countdown.tsx. */
-  .mh-steady {
-    display: grid;
-
-    & > * {
-      grid-area: 1 / 1;
-    }
-    & > :first-child {
-      visibility: hidden;
-    }
   }
   .mh-hero-text {
     flex: 1;
@@ -271,14 +268,8 @@
       display: block;
     }
     .mh-hero .mh-clock {
-      font-size: 33.5cqw;
-    }
-    .mh-hero .mh-clock[data-long] {
-      font-size: 23.4cqw;
-    }
-    /* Nothing stands beside it here. */
-    .mh-steady > :first-child {
-      display: none;
+      --room: calc(100cqw - 2 * var(--mh-gutter));
+      display: block;
     }
     .mh-hero-text {
       padding: 20px 0 22px;

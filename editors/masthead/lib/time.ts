@@ -94,13 +94,14 @@ export function timesIn(timezone: string | null | undefined) {
 }
 
 /**
- * `41:13`, `6:05:09` from an hour on, and `6d 23h` from two days on. Shows
- * 00:00 only when it is over.
+ * `41:13`, `6:05:09` from an hour on, `6d 23h` from two days on, and `120d` from
+ * a hundred. Shows 00:00 only when it is over.
  */
 export function countdown(left: number): string {
   if (left >= 2 * DAY) {
+    const count = Math.floor(left / DAY);
     const hours = Math.floor((left % DAY) / HOUR);
-    return `${Math.floor(left / DAY)}d${hours > 0 ? ` ${hours}h` : ""}`;
+    return hours > 0 && count < 100 ? `${count}d ${hours}h` : `${count}d`;
   }
   const seconds = Math.max(0, Math.ceil(left / 1000));
   const hours = Math.floor(seconds / 3600);

@@ -121,7 +121,7 @@ function Next({ item, left }: { item: RunItem; left: number }) {
   const needsMe = awaitsReviewBy(post.state, room.me.id, room.rules);
   return (
     <>
-      <Countdown left={left} steady />
+      <Countdown left={left} />
       <div className="mh-hero-text">
         <a className="mh-hero-title" href={hrefOf("post", post.id)}>
           {titleOf(post)}
@@ -185,7 +185,7 @@ function LivePost({ live }: { live: Live }) {
   const stuck = stuckPlaces(state, room);
   return (
     <>
-      <Countdown left={0} steady />
+      <Countdown left={0} />
       <div className="mh-hero-text">
         <a className="mh-hero-title" href={hrefOf("post", post.id)}>
           {titleOf(post)}

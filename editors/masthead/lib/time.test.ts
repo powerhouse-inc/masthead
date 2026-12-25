@@ -88,6 +88,8 @@ describe("lengths of time", () => {
   it("counts in days as long as seconds don't matter", () => {
     expect(countdown(48 * 60 * MINUTE)).toBe("2d");
     expect(countdown(7 * 24 * 60 * MINUTE - 1000)).toBe("6d 23h");
+    expect(countdown(100 * 24 * 60 * MINUTE - 1000)).toBe("99d 23h");
+    expect(countdown(120.5 * 24 * 60 * MINUTE)).toBe("120d");
   });
 
   it("says roughly how long something takes or took", () => {
