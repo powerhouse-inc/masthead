@@ -1,5 +1,9 @@
 /** What leaves next, and when: planned posts, and teasers of posts that are out. */
-import { waitsForLink } from "../../../lib/deliveries.js";
+import {
+  linkOverdue,
+  releasable,
+  waitsForLink,
+} from "../../../lib/deliveries.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import {
@@ -43,6 +47,34 @@ export interface Upcoming {
   at: number | null;
 }
 
+/** Later than anything that could be planned. */
+const EVER = new Date(8.64e15);
+
+/**
+ * The places that wait for a main post that can't help them any more: it was
+ * left out or taken off the blog, or has been out for a day without a link.
+ */
+export function strandedPlaces(
+  state: PostState,
+  room: Room,
+  now: number,
+): string[] {
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const sent = state.deliveries.find(
+    ({ channelId }) => channelId === main?.channelId,
+  );
+  if (state.status !== "PUBLISHING" || !main || !sent) return [];
+  if (sent.status !== "SENT" && sent.status !== "SKIPPED") return [];
+  if (state.offBlogAt === null || main.channelId !== "blog") {
+    return linkOverdue(state, room.moduleOf, new Date(now));
+  }
+  const ever = releasable(state, room.moduleOf, EVER);
+  return state.deliveries
+    .filter(({ status }) => status === "WAITING" || status === "QUEUED")
+    .map(({ channelId }) => channelId)
+    .filter((channelId) => !ever.includes(channelId));
+}
+
 /** Every place that is still to get the post, and when. */
 export function upcoming({ state }: PostDoc, room: Room): Upcoming[] {
   const slot = slotOf(state);
@@ -67,6 +99,7 @@ export function upcoming({ state }: PostDoc, room: Room): Upcoming[] {
   const sent = deliveryOf(main?.channelId);
   const linkedAt =
     sent?.status === "SENT" && sent.url ? Date.parse(sent.at) : null;
+  const ever = releasable(state, room.moduleOf, EVER);
   return places.flatMap((place): Upcoming[] => {
     const { channelId, delayMinutes } = place;
     const delivery = deliveryOf(channelId);
@@ -75,6 +108,8 @@ export function upcoming({ state }: PostDoc, room: Room): Upcoming[] {
     if (!waits || !delivery.approved) return [];
     const from = waitsForLink(place, room.moduleOf) ? linkedAt : started;
     if (from === null) return [{ channelId, at: null }];
+    // Taken off the blog, the main post takes along what points to it.
+    if (!ever.includes(channelId)) return [];
     // Sent again, or changed and approved, it is due from then on.
     const again = Date.parse(delivery.at);
     return [{ channelId, at: Math.max(from + delayMinutes * MINUTE, again) }];

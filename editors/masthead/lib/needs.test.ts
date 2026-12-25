@@ -6,6 +6,7 @@ import { asDoc } from "./memory-posts.js";
 import { needsOf, othersWait } from "./needs.js";
 import type { PostDoc } from "./newsroom.js";
 import { roomOf, type Room } from "./room.js";
+import { upcoming } from "./runsheet.js";
 import { DAY, HOUR } from "./time.js";
 
 const at = (day: number, clock: string) =>
@@ -90,6 +91,20 @@ describe("what needs me", () => {
     expect(kinds([withoutLink], room)).toEqual([]);
     const later = Date.parse(at(13, "09:01"));
     expect(kinds([withoutLink], room, later)).toEqual(["no-link way"]);
+  });
+
+  it("tells of a teaser whose main post was taken off the blog", () => {
+    const { room } = roomFor("noor");
+    const url = "https://putright.example/way";
+    const off = onItsWay(
+      steps.delivered("blog", "SENT", at(12, "09:00"), { url }),
+      steps.delivered("x", "UNCLEAR", at(12, "09:00")),
+      steps.offBlog("noor", at(12, "09:05")),
+      // It isn't there, send it again. But there is nothing to point to.
+      steps.delivered("x", "QUEUED", at(12, "09:10")),
+    );
+    expect(kinds([off], room)).toEqual(["no-link way"]);
+    expect(upcoming(off, room)).toEqual([]);
   });
 
   it("reminds an author of a draft whose slot is close", () => {
@@ -185,6 +200,31 @@ describe("what needs me", () => {
     expect(strict("wren")).not.toContain("reapprove sewing");
     // Without a slot nothing is stopped, but it still can't be planned.
     expect(strict("wren")).toContain("reapprove bulb");
+  });
+
+  it("tells the writer of an approved text that a place can't take", () => {
+    const { room } = roomFor("mika");
+    const approved = (...more: Parameters<typeof buildPost>[1][]) =>
+      asDoc(
+        buildPost(
+          {
+            id: "long",
+            title: "L",
+            author: "mika",
+            at: at(11, "09:00"),
+            body: "B",
+            destinations: [goesTo.alone("x")],
+          },
+          steps.submitted("mika", at(11, "10:00")),
+          ...more,
+          steps.approved("noor", at(11, "11:00"), room.rules),
+        ),
+      );
+    const body = "Words. ".repeat(60);
+    const long = approved(steps.edited("mika", at(11, "10:30"), { body }));
+    expect(kinds([approved()], room)).toEqual([]);
+    expect(kinds([long], room)).toEqual(["unfit long"]);
+    expect(kinds([long], roomFor("wren").room)).toEqual([]);
   });
 
   describe("a post that nobody can approve", () => {

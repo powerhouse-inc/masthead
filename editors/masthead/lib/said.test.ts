@@ -23,7 +23,10 @@ const post = (...more: Steps) =>
         author: "mika",
         at: at("06:00"),
         body: "Words.",
-        destinations: [goesTo.main("blog"), goesTo.teaser("x", 30, "{link}")],
+        destinations: [
+          goesTo.main("blog"),
+          goesTo.teaser("x", 30, "Read {link}"),
+        ],
       },
       steps.submitted("mika", at("06:01")),
       ...more,

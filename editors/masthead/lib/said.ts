@@ -71,7 +71,7 @@ function placeOf(
   room: Room,
   now: number,
 ): { isNow: boolean; says: string } {
-  const why = whyStuck(channelId, room);
+  const why = whyStuck(post.state, channelId, room);
   if (why !== null) return { isNow: false, says: why };
   const place = upcoming(post, room).find((one) => one.channelId === channelId);
   const isNow = place === undefined || (place.at !== null && place.at <= now);

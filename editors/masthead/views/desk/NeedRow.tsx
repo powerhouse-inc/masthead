@@ -3,7 +3,7 @@ import { can } from "../../../../lib/roles.js";
 import type { Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
 import { adminsOf } from "../../lib/room.js";
-import { channelTrouble, titleOf } from "../../lib/standing.js";
+import { channelTrouble, titleOf, whyUnfit } from "../../lib/standing.js";
 import { capital, span } from "../../lib/time.js";
 import {
   useAct,
@@ -96,6 +96,23 @@ export function NeedRow({ need }: { need: Need }) {
       return (
         <Frame {...until} {...about}>
           <Review post={post} />
+        </Frame>
+      );
+    case "unfit":
+      return (
+        <Frame {...until} {...about}>
+          <Why>
+            It is approved, and it stays here.{" "}
+            {need.channelId === null
+              ? "Nobody has chosen where it goes."
+              : whyUnfit(post.state, need.channelId, room)}{" "}
+            After the change it has to be approved again.
+          </Why>
+          <Do>
+            <LinkButton look="solid" href={about.href}>
+              Open the post
+            </LinkButton>
+          </Do>
         </Frame>
       );
     case "no-way":

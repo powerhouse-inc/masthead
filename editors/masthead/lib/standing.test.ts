@@ -66,13 +66,16 @@ describe("whether a post goes out by itself", () => {
   });
 
   it("says what a place that is stuck needs", () => {
-    expect(whyStuck("linkedin", room)).toBe(
+    const { state } = post("tram");
+    expect(whyStuck(state, "linkedin", room)).toBe(
       "LinkedIn gets nothing until somebody signs in there again.",
     );
     const off = withChannel(room, "x", { enabled: false });
-    expect(whyStuck("x", off)).toBe("X gets nothing until it is switched on.");
-    expect(whyStuck("gone", room)).toBe("One of its places is gone.");
-    expect(whyStuck("blog", room)).toBeNull();
+    expect(whyStuck(state, "x", off)).toBe(
+      "X gets nothing until it is switched on.",
+    );
+    expect(whyStuck(state, "gone", room)).toBe("One of its places is gone.");
+    expect(whyStuck(state, "blog", room)).toBeNull();
   });
 
   it("names who approved it", () => {
@@ -147,6 +150,45 @@ describe("where a post stands, in a few words", () => {
     expect(standing(post("sewing").state, { ...room, rules }).text).toBe(
       "Review it again",
     );
+  });
+});
+
+describe("an approved text that a place can't take", () => {
+  // Nobody checks a change that is made while the post is in review.
+  const long = inReview(
+    "mika",
+    steps.edited("mika", AT, { body: "Words. ".repeat(60) }),
+    steps.placed("mika", AT, [goesTo.main("blog"), goesTo.alone("x")]),
+    steps.approved("noor", AT, room.rules),
+  ).state;
+
+  it("doesn't go there", () => {
+    expect(isApproved(long, room.rules)).toBe(true);
+    expect(goesOut(long, room)).toBe(false);
+    expect(stuckPlaces(long, room)).toEqual(["x"]);
+    expect(standing(long, room)).toEqual({
+      text: "Change the text for X",
+      urgent: true,
+    });
+    expect(whyStuck(long, "x", room)).toBe(
+      "X can’t get it like this. X takes up to 280 characters, and this text has 419. Shorten it.",
+    );
+  });
+
+  it("is the review's business until it is approved", () => {
+    const waiting = { ...long, status: "IN_REVIEW" as const };
+    expect(stuckPlaces(waiting, room)).toEqual([]);
+  });
+
+  it("goes nowhere without a place", () => {
+    const { state } = inReview(
+      "mika",
+      steps.placed("mika", AT, []),
+      steps.approved("noor", AT, room.rules),
+    );
+    expect(state.status).toBe("APPROVED");
+    expect(goesOut(state, room)).toBe(false);
+    expect(standing(state, room).text).toBe("Choose where it goes");
   });
 });
 

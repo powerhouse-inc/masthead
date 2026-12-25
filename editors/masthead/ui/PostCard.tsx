@@ -2,7 +2,7 @@ import { hrefOf } from "../lib/place.js";
 import type { PostDoc } from "../lib/newsroom.js";
 import type { RunItem } from "../lib/runsheet.js";
 import {
-  channelTrouble,
+  placeTrouble,
   isApproved,
   look,
   stuckPlaces,
@@ -78,7 +78,9 @@ export function TeaserCard({ item }: { item: RunItem }) {
   const room = useRoom();
   const now = useMinute();
   const [stuck] = item.stuck;
-  const trouble = item.isSure ? null : channelTrouble(stuck, room);
+  const trouble = item.isSure
+    ? null
+    : placeTrouble(item.post.state, stuck, room);
   return (
     <a
       className="mh-post"

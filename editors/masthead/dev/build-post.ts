@@ -55,6 +55,11 @@ export const goesTo = {
 export const steps = {
   edited: (id: string, at: string, change: Text): PostStep =>
     actions.editContent({ ...change, by: { id }, at }),
+  placed: (
+    id: string,
+    at: string,
+    destinations: DestinationChoice[],
+  ): PostStep => actions.setDestinations({ destinations, by: { id }, at }),
   submitted: (id: string, at: string): PostStep =>
     actions.submit({ by: { id }, at }),
   withdrawn: (id: string, at: string): PostStep =>
@@ -109,6 +114,8 @@ export const steps = {
     more: { url?: string; error?: string } = {},
   ): PostStep =>
     actions.recordDelivery({ channelId, status, attempts: 1, at, ...more }),
+  offBlog: (id: string, at: string): PostStep =>
+    actions.takeOffBlog({ by: { id }, at }),
   archived: (id: string, at: string): PostStep =>
     actions.archive({ by: { id }, at }),
 };

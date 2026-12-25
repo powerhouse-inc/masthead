@@ -9,10 +9,16 @@ import {
   addressOf,
   shortAddress,
 } from "../../lib/page-address.js";
+import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
 import { channelTrouble } from "../../lib/standing.js";
 import { capital, delayText, joined } from "../../lib/time.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import {
+  useAct,
+  useMinute,
+  useReady,
+  useRoom,
+} from "../../lib/use-newsroom.js";
 import { Button, Field, LinkButton } from "../../ui/index.js";
 import { Do, Quote, Why } from "./Row.js";
 
@@ -279,25 +285,15 @@ function LinkForm({ post, channelId, label }: Row & { label: string }) {
   );
 }
 
-/** The main post is out without a link, so nothing can point to it. */
+/** There is no main post with a link, so nothing can point to it. */
 export function NoLink({ post }: { post: PostDoc }) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
-  const waiting = post.state.destinations.filter(
-    (place) =>
-      waitsForLink(place, room.moduleOf) &&
-      post.state.deliveries.some(
-        ({ channelId, status }) =>
-          channelId === place.channelId &&
-          (status === "WAITING" || status === "QUEUED"),
-      ),
-  );
-  const names = joined(
-    waiting.map(({ channelId }) => room.channelName(channelId)),
-  );
+  const waiting = strandedPlaces(post.state, room, useMinute());
+  const names = joined(waiting.map(room.channelName));
   async function leaveOut() {
-    for (const { channelId } of waiting) {
+    for (const channelId of waiting) {
       const answer = await act(() => actions.skip(post.id, channelId));
       if (!answer.ok) return;
     }

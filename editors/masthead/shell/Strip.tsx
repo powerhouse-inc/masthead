@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { layLine } from "../lib/line.js";
 import { hrefOf } from "../lib/place.js";
 import type { RunItem } from "../lib/runsheet.js";
-import { channelTrouble, titleOf } from "../lib/standing.js";
+import { placeTrouble, titleOf } from "../lib/standing.js";
 import { capital, DAY, HOUR, joined } from "../lib/time.js";
 import { useRoom } from "../lib/use-newsroom.js";
 import { useRun } from "../lib/use-run.js";
@@ -155,7 +155,8 @@ function StripItem({
   const title = titleOf(post);
   const isToday = times.day(at) === times.day(now);
   const day = isFirst || isToday ? "" : `${capital(times.dayName(at, now))}, `;
-  const trouble = stuck.length > 0 ? channelTrouble(stuck[0], room) : null;
+  const trouble =
+    stuck.length > 0 ? placeTrouble(post.state, stuck[0], room) : null;
   const state = !isApproved
     ? "Not approved"
     : (trouble ?? (kind === "teaser" ? "Teaser, approved" : "Approved"));

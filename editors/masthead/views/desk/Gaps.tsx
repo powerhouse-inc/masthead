@@ -8,7 +8,7 @@ import {
 } from "../../lib/gaps.js";
 import { hrefOf } from "../../lib/place.js";
 import {
-  channelTrouble,
+  placeTrouble,
   goesOut,
   isApproved,
   stuckPlaces,
@@ -188,7 +188,7 @@ function Square({
     const [stuck] = stuckPlaces(post.state, room);
     const isHeld = isBlack && !goesOut(post.state, room) && Boolean(stuck);
     const state = isHeld
-      ? `approved, but held up: ${channelTrouble(stuck, room)}`
+      ? `approved, but held up: ${placeTrouble(post.state, stuck, room)}`
       : isBlack
         ? "approved"
         : "not approved yet";

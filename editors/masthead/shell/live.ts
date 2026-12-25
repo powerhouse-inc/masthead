@@ -5,9 +5,9 @@ import type { Room } from "../lib/room.js";
 import { routeOf } from "../lib/route.js";
 import { GRACE, isLate, type Live, type RunItem } from "../lib/runsheet.js";
 import {
-  channelTrouble,
   heldPlaces,
   placesOf,
+  placeTrouble,
   whyHeld,
   whyStuck,
 } from "../lib/standing.js";
@@ -41,7 +41,8 @@ export function progressOf(
       const main = find(
         state.destinations.find(({ role }) => role === "MAIN")?.channelId,
       );
-      if (main?.status !== "SENT") return `${name}: waits for the link`;
+      if (main?.status !== "SENT" || !main.url)
+        return `${name}: waits for the link`;
       const at = Date.parse(main.at) + place.delayMinutes * MINUTE;
       return `${name}: at ${room.times.clock(at)}`;
     }
@@ -57,7 +58,9 @@ export function liveLine({ post, state, at, item }: Live, room: Room): string {
     return `Due at ${room.times.clock(at)}, and the server is late`;
   }
   const [stuck] = item?.stuck ?? [];
-  if (state === "held") return channelTrouble(stuck, room) ?? "Held up";
+  if (state === "held") {
+    return placeTrouble(post.state, stuck, room) ?? "Held up";
+  }
   return placesOf(post.state)
     .map((place) => progressOf(place, post.state, room))
     .join(", ");
@@ -71,7 +74,9 @@ export function liveWords(live: Live, room: Room, now: number): string {
   const isPost = item.kind === "post";
   const why = isPost
     ? whyHeld(post.state, room)
-    : item.stuck.flatMap((channelId) => whyStuck(channelId, room) ?? []);
+    : item.stuck.flatMap(
+        (channelId) => whyStuck(post.state, channelId, room) ?? [],
+      );
   const isNothing = isPost
     ? heldPlaces(post.state, room).length === item.channels.length
     : item.stuck.length === item.channels.length;
@@ -106,7 +111,9 @@ export function teaserWords(
   { channels, at, post: { state }, stuck }: RunItem,
   room: Room,
 ): string {
-  const why = stuck.flatMap((channelId) => whyStuck(channelId, room) ?? []);
+  const why = stuck.flatMap(
+    (channelId) => whyStuck(state, channelId, room) ?? [],
+  );
   const going = channels.filter((channelId) => !stuck.includes(channelId));
   if (going.length === 0) return why.join(" ");
   const names = joined(going.map(room.channelName));

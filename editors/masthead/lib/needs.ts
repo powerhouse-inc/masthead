@@ -1,14 +1,14 @@
 /** What needs this person now, and what waits for others. */
-import { linkOverdue } from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { upcoming } from "./runsheet.js";
+import { strandedPlaces, upcoming } from "./runsheet.js";
 import {
   channelTrouble,
   isApproved,
   missedSlotOf,
   slotOf,
+  whyUnfit,
 } from "./standing.js";
 import { DAY, HOUR } from "./time.js";
 import { awaitsPlace, awaitsReviewBy, noWay } from "./waiting.js";
@@ -26,6 +26,13 @@ export type Need = { key: string } & (
   | {
       kind: "review" | "changes" | "unfinished" | "reapprove";
       post: PostDoc;
+      at: number | null;
+    }
+  /** Approved, but this place can't get its text as it is. */
+  | {
+      kind: "unfit";
+      post: PostDoc;
+      channelId: string | null;
       at: number | null;
     }
   /** Not enough people can approve it: the post, or one place of it. */
@@ -113,13 +120,11 @@ function aboutDeliveries(post: PostDoc, room: Room, now: number): Ranked[] {
     return [{ rank: LATE[kind], need: { key, kind, post, channelId, at } }];
   });
   if (!mayHandle) return found;
-  // The main post is out but gave no link, so what follows it is stuck.
   const main = state.destinations.find(({ role }) => role === "MAIN");
   const sent = state.deliveries.find(
-    ({ channelId, status }) =>
-      channelId === main?.channelId && status === "SENT",
+    ({ channelId }) => channelId === main?.channelId,
   );
-  if (sent && linkOverdue(state, room.moduleOf, new Date(now)).length > 0) {
+  if (sent && strandedPlaces(state, room, now).length > 0) {
     const { channelId } = sent;
     const at = Date.parse(sent.at);
     const key = `no-link ${id}`;
@@ -173,6 +178,16 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
     can(me.role, "submitPost", isMine)
   ) {
     add("reapprove");
+  }
+  if (isApproved(state, rules) && goesOn) {
+    const unfit = state.destinations.find(
+      ({ channelId }) => whyUnfit(state, channelId, room) !== null,
+    );
+    if (unfit || state.destinations.length === 0) {
+      const about = { post, channelId: unfit?.channelId ?? null, at };
+      const need: Need = { key: `unfit ${id}`, kind: "unfit", ...about };
+      found.push({ rank: byDeadline(at, now), need });
+    }
   }
   const missed = missedSlotOf(state, rules);
   if (

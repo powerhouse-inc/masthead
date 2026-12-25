@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { IntegrationModule } from "../../../integrations/types.js";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { SAMPLE_NOW } from "../dev/sample.js";
 import { roomFor, withChannel } from "../dev/testing.js";
@@ -68,11 +69,14 @@ describe("where a post goes, as a sentence", () => {
     );
     const copies = {
       ...room,
-      moduleOf: (id: string) => {
+      moduleOf: (id: string): IntegrationModule | undefined => {
         const module = room.moduleOf(id);
         // A place that names no canonical address waits for no link.
         return module && id === "discord"
-          ? { ...module, content: { ...module.content, canonical: false } }
+          ? {
+              ...module,
+              content: { ...module.content, roles: ["COPY"], canonical: false },
+            }
           : module;
       },
     };
