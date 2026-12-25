@@ -17,6 +17,8 @@ export type MediaRule =
       /** MIME types. */
       types: string[];
       maxBytes: number;
+      /** How long the alt text may be. */
+      maxAlt?: number;
       /** Width divided by height. */
       aspectRatio?: { min: number; max: number };
       /** For videos. */

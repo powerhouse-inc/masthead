@@ -1,6 +1,6 @@
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
-import { IMAGE, LINK_LENGTH, MAX_LENGTH, VIDEO } from "./limits.js";
+import { ALT_LENGTH, IMAGE, LINK_LENGTH, MAX_LENGTH, VIDEO } from "./limits.js";
 import { escaped } from "./markdown.js";
 
 export const discord: IntegrationModule = {
@@ -17,8 +17,8 @@ export const discord: IntegrationModule = {
     links: "clickable",
     returnsLink: "always",
     canonical: false,
-    image: { use: "optional", ...IMAGE },
-    video: { use: "optional", ...VIDEO },
+    image: { use: "optional", ...IMAGE, maxAlt: ALT_LENGTH },
+    video: { use: "optional", ...VIDEO, maxAlt: ALT_LENGTH },
   },
   delivery: ourPiece("discord"),
   notes: [

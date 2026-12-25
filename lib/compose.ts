@@ -46,6 +46,7 @@ export type ProblemCode =
   | "media-shape"
   | "media-length"
   | "alt-missing"
+  | "alt-too-long"
   | "cover-left-out";
 
 export interface Problem {
@@ -182,6 +183,8 @@ interface Misfit {
 
 const aNoun = (noun: string) => (noun === "video" ? `a ${noun}` : `an ${noun}`);
 
+const inDigits = (value: number) => value.toLocaleString("en-US");
+
 const takesMedia = ({ content }: IntegrationModule) =>
   content.image.use !== "none" || content.video.use !== "none";
 
@@ -306,6 +309,17 @@ function mediaProblems(
     const message = `Add alt text that describes the ${nounOf(sent)}.`;
     found.push(stop("alt-missing", message));
   }
+  const rule =
+    sent && module.content[sent.kind === "IMAGE" ? "image" : "video"];
+  const maxAlt = rule && rule.use !== "none" ? rule.maxAlt : undefined;
+  if (sent && maxAlt !== undefined && sent.alt.length > maxAlt) {
+    found.push(
+      stop(
+        "alt-too-long",
+        `${module.name} takes alt text of up to ${inDigits(maxAlt)} characters, and this has ${inDigits(sent.alt.length)}. Shorten the alt text.`,
+      ),
+    );
+  }
   const { image, video } = module.content;
   const needed = [
     ...(image.use === "required" ? ["image"] : []),
@@ -354,8 +368,6 @@ function withoutMedia(
     ? `remove both the cover and this channel's own ${noun}`
     : `leave the ${noun} out for this channel`;
 }
-
-const inDigits = (value: number) => value.toLocaleString("en-US");
 
 function contentProblems(
   post: State,

@@ -11,8 +11,8 @@ describe("the Discord module", () => {
       links: "clickable",
       returnsLink: "always",
       canonical: false,
-      image: { use: "optional", maxBytes: 20 * 1024 * 1024 },
-      video: { use: "optional", maxBytes: 20 * 1024 * 1024 },
+      image: { use: "optional", maxBytes: 20 * 1024 * 1024, maxAlt: 1024 },
+      video: { use: "optional", maxBytes: 20 * 1024 * 1024, maxAlt: 1024 },
     });
   });
 

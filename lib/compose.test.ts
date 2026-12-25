@@ -454,6 +454,40 @@ describe("problems", () => {
     });
   });
 
+  it("holds alt text to what the place takes", () => {
+    const module: IntegrationModule = {
+      ...x,
+      name: "Chat",
+      content: {
+        ...x.content,
+        image: {
+          use: "optional",
+          types: ["image/jpeg"],
+          maxBytes: 1000,
+          maxAlt: 1000,
+        },
+      },
+    };
+    const found = (length: number) =>
+      problems(
+        post({
+          destinations: [destination("chat", "POST")],
+          media: [image("m", { alt: "a".repeat(length) })],
+          coverId: "m",
+        }),
+        () => module,
+        allOn,
+      );
+    expect(found(1000)).toStrictEqual([]);
+    expect(found(1001)).toStrictEqual(
+      one(
+        "chat",
+        "alt-too-long",
+        "Chat takes alt text of up to 1,000 characters, and this has 1,001. Shorten the alt text.",
+      ),
+    );
+  });
+
   it("wants {link} in a teaser where links can be clicked", () => {
     const own = destination("x", "TEASER", { text: "Read it" });
     expect(check({ destinations: [main, own] })).toStrictEqual(

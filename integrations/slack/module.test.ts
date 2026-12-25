@@ -11,8 +11,8 @@ describe("the Slack module", () => {
       links: "clickable",
       returnsLink: "sometimes",
       canonical: false,
-      image: { use: "optional" },
-      video: { use: "optional" },
+      image: { use: "optional", maxAlt: 1000 },
+      video: { use: "optional", maxAlt: 1000 },
     });
   });
 
