@@ -65,6 +65,15 @@ export const WhenField = memo(function WhenField({
         ? "next"
         : "later";
 
+  const about =
+    places.length === 0
+      ? ""
+      : slot
+        ? goesTo(places, slot.at, room)
+        : free.length === 0
+          ? "There is no free slot. It waits until somebody gives it one. An admin sets slots in the settings."
+          : "It waits until somebody gives it a slot.";
+
   function choose(picked: string) {
     if (picked === "next" || picked === "later") {
       return onChange({ kind: picked });
@@ -104,16 +113,11 @@ export const WhenField = memo(function WhenField({
         ))}
       </select>
       <div id="mh-when-about" className="mt-2.5 grid gap-1.5" role="status">
-        {trouble && <p className="font-semibold text-mh-red">{trouble.text}</p>}
-        <p className="text-pretty text-mh-ink-soft">
-          {places.length === 0
-            ? ""
-            : slot
-              ? goesTo(places, slot.at, room)
-              : free.length === 0
-                ? "There is no free slot. It waits until somebody gives it one. An admin sets slots in the settings."
-                : "It waits until somebody gives it a slot."}
-        </p>
+        {trouble ? (
+          <p className="font-semibold text-mh-red">{trouble.text}</p>
+        ) : (
+          <p className="text-pretty text-mh-ink-soft">{about}</p>
+        )}
       </div>
     </div>
   );

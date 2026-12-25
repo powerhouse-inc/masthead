@@ -65,7 +65,12 @@ export const NotReady = memo(function NotReady({
             {mayConnect ? "Connect " : "Not connected: "}
             {more.map(({ id, name }, index) => (
               <Fragment key={id}>
-                {index > 0 && (index === more.length - 1 ? " or " : ", ")}
+                {index > 0 &&
+                  (index < more.length - 1
+                    ? ", "
+                    : mayConnect
+                      ? " or "
+                      : " and ")}
                 {mayConnect ? (
                   <a className="mh-link" href={hrefOf("integrations", id)}>
                     {name}

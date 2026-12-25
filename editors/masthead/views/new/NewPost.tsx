@@ -86,7 +86,7 @@ function Sheet({ place }: { place: Place }) {
     places.length === 0
       ? "Choose at least one place first."
       : trouble?.stops
-        ? trouble.text
+        ? "Choose another time first."
         : null;
   const start = (
     <div ref={end} className="mh-go">
