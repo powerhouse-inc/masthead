@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { blocking, problems } from "../../../lib/compose.js";
 import { goesTo } from "../dev/build-post.js";
 import {
   emptyNewsroom,
@@ -310,5 +311,29 @@ describe("the rest", () => {
     const { posts, publication } = emptyNewsroom().snapshot();
     expect(posts).toEqual([]);
     expect(publication.state.members).toHaveLength(1);
+  });
+});
+
+describe("the sample's posts", () => {
+  it("could all be sent as they are, but for missing sign-ins", () => {
+    const { posts, publication, modules } = sampleNewsroom().snapshot();
+    const { channels } = publication.state;
+    const written = posts.filter(({ state }) =>
+      ["IN_REVIEW", "APPROVED"].includes(state.status),
+    );
+    const found = written.flatMap(({ id, state }) =>
+      blocking(
+        problems(
+          state,
+          (channelId) => modules.find((module) => module.id === channelId),
+          (channelId) =>
+            channels.some((channel) => channel.id === channelId)
+              ? { enabled: true, connected: true }
+              : undefined,
+        ),
+      ).map(({ message }) => `${id}: ${message}`),
+    );
+    expect(written.length).toBeGreaterThan(5);
+    expect(found).toEqual([]);
   });
 });

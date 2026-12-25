@@ -17,6 +17,7 @@ export const PEOPLE = {
 const founded = (...more: Action[]): PublicationDocument =>
   [
     actions.setUp({
+      driveId: "drive",
       name: "Put Right",
       slug: "putright",
       timezone: "Europe/Lisbon",
