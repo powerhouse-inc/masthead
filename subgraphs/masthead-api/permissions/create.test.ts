@@ -6,6 +6,7 @@ import {
   type Action,
 } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
+import { Publication } from "../../../document-models/publication/index.js";
 import { PEOPLE } from "../testing.js";
 import {
   attempt,
@@ -182,13 +183,17 @@ describe("a document that only looks like ours", () => {
     const copy = await client.read.newDocument("masthead/publication");
     const state = structuredClone(original.state);
     const { global } = state as unknown as { global: { members: object[] } };
-    global.members.push({ id: PEOPLE.stranger, name: "Sam", role: "ADMIN" });
+    const sam = { id: PEOPLE.stranger, name: "Sam", role: "ADMIN" };
+    global.members.push({ ...sam, addedAt: at });
     Object.assign(copy.state, state);
     copy.header.sig.publicKey = original.header.sig.publicKey;
     // Whoever may write to the drive can do this, with the Switchboard's help.
     await (
       await client.write.drives.addFile(driveId, copy)
     ).readable;
+    const planted = await client.read.get(copy.header.id);
+    expect(Publication.utils.isDocumentOfType(planted)).toBe(true);
+    expect(planted.state.auth).toEqual(original.state.auth);
     return copy.header.id;
   }
 
