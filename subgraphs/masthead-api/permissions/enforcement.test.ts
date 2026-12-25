@@ -1,12 +1,15 @@
+import { PGlite } from "@electric-sql/pglite";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import { createTestApi, PEOPLE, refusal, SET_UP } from "../testing.js";
+import { Permissions } from "../testing-permissions.js";
 import {
   ALL_FLAGS,
   createTestReactor,
   newSigner,
+  SWITCHBOARD_WALLET,
   type TestReactor,
 } from "../testing-reactor.js";
-import { enforcement } from "./enforcement.js";
+import { enforcement, testPermissions } from "./enforcement.js";
 import { findAll } from "./find.js";
 import { systemDrive } from "./system-drive.js";
 
@@ -74,6 +77,23 @@ describe("the settings", () => {
   });
 });
 
+describe("credentials that nobody checks", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("are as good as no sign-in, except in tests that say so", async () => {
+    createTestApi();
+    vi.stubEnv("SKIP_CREDENTIAL_VERIFICATION", "true");
+    await expect(enforcement()).resolves.toEqual({
+      ok: false,
+      missing: [
+        expect.stringMatching(/SKIP_CREDENTIAL_VERIFICATION/) as string,
+      ],
+    });
+    vi.stubEnv("MASTHEAD_TESTS_TRUST_ANY_SIGN_IN", "true");
+    await expect(enforcement()).resolves.toEqual({ ok: true });
+  });
+});
+
 describe("the reactor", () => {
   const off = {
     documentDecisions: false,
@@ -81,8 +101,10 @@ describe("the reactor", () => {
     authGroups: false,
     authConditions: false,
   };
-  const start = async (flags: typeof ALL_FLAGS) => {
-    const reactor = await createTestReactor({ flags });
+  const start = async (
+    options: Parameters<typeof createTestReactor>[0] = {},
+  ) => {
+    const reactor = await createTestReactor({ isTested: false, ...options });
     running.push(reactor);
     return reactor;
   };
@@ -90,61 +112,120 @@ describe("the reactor", () => {
   afterEach(async () => {
     for (const reactor of running.splice(0)) await reactor.stop();
   });
+  /**
+   * How many documents Masthead has made. With some flags off, the reactor hides
+   * them from everyone, but not from these tables.
+   */
+  const count = ({ permissions }: TestReactor) => permissions.protected.size;
+  const REFUSES = {
+    ok: false,
+    missing: [expect.stringMatching(/authConditions.*restart/) as string],
+  };
 
-  it("passes with all its flags, and is asked once", async () => {
-    const reactor = await start(ALL_FLAGS);
+  it("passes with all its flags, and is asked at the start only", async () => {
+    const reactor = await start();
     const ask = vi.spyOn(reactor.client.write, "evaluateActions");
+    await expect(enforcement()).resolves.toMatchObject({
+      missing: [expect.stringMatching(/hasn't tested/) as string],
+    });
+    await expect(reactor.run("mastheadFeatures")).resolves.toMatchObject({
+      ready: false,
+    });
+    expect(ask).not.toHaveBeenCalled();
+    expect(count(reactor)).toBe(0);
+    await testPermissions();
+    await testPermissions();
+    const calls = ask.mock.calls.length;
     await expect(enforcement()).resolves.toEqual({ ok: true });
-    await expect(enforcement()).resolves.toEqual({ ok: true });
-    expect(ask).toHaveBeenCalledOnce();
+    expect(ask).toHaveBeenCalledTimes(calls);
+    expect(count(reactor)).toBe(3);
   });
 
+  it.each([off, { ...off, documentDecisions: true }])(
+    "doesn't with %o, and nothing is created to find that out",
+    async (flags) => {
+      const reactor = await start({ flags });
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await testPermissions();
+      // Anybody may ask, as often as they like.
+      for (let n = 0; n < 3; n++) {
+        await expect(enforcement()).resolves.toEqual(REFUSES);
+        await reactor.run("mastheadFeatures");
+      }
+      expect(count(reactor)).toBe(0);
+      expect(log).not.toHaveBeenCalled();
+      log.mockRestore();
+    },
+  );
+
   it.each([
-    off,
-    { ...off, documentDecisions: true },
     { ...off, documentDecisions: true, authEnforcement: true },
     { ...ALL_FLAGS, authConditions: false },
-  ])("doesn't with %o", async (flags) => {
-    await start(flags);
+    ALL_FLAGS,
+  ])("is tested with one document for all starts, with %o", async (flags) => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(enforcement()).resolves.toEqual({
-      ok: false,
-      missing: [expect.stringMatching(/authConditions.*restart/) as string],
-    });
+    const same = {
+      flags,
+      database: new PGlite(),
+      permissions: new Permissions(),
+      server: await newSigner(SWITCHBOARD_WALLET, "switchboard"),
+    };
+    const counts: number[] = [];
+    for (let n = 0; n < 3; n++) {
+      const reactor = await start(same);
+      await testPermissions();
+      await expect(enforcement()).resolves.toEqual(
+        flags === ALL_FLAGS ? { ok: true } : REFUSES,
+      );
+      counts.push(count(reactor));
+      await running.pop()?.stop();
+    }
+    // A drive, a group and a post.
+    expect(counts).toEqual([3, 3, 3]);
     expect(log).not.toHaveBeenCalled();
     log.mockRestore();
   });
 
-  it("doesn't if it lets somebody act in another's name", async () => {
-    const reactor = await start(ALL_FLAGS);
-    vi.spyOn(reactor.client.write, "evaluateActions").mockResolvedValueOnce({
+  it("doesn't pass if it lets somebody act in another's name", async () => {
+    const reactor = await start();
+    const yes = {
       evaluations: [{ decision: "allow" }, { decision: "allow" }],
       allAllowed: true,
       anyAllowed: true,
       allDenied: false,
       anyDenied: false,
+    } as const;
+    vi.spyOn(reactor.client.write, "evaluateActions").mockResolvedValue({
+      ...yes,
+      evaluations: [...yes.evaluations],
     });
+    await testPermissions();
     await expect(enforcement()).resolves.toMatchObject({ ok: false });
   });
 
-  it("says to look at the log if it can't be asked", async () => {
-    const reactor = await start(ALL_FLAGS);
+  it("isn't trusted until the next start if it can't be asked", async () => {
+    const reactor = await start();
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(reactor.client.write, "evaluateActions").mockRejectedValueOnce(
-      new Error("database is gone"),
+    const { write } = reactor.client;
+    const ask = write.evaluateActions.bind(write);
+    vi.spyOn(write, "evaluateActions").mockImplementation((id, ...rest) =>
+      id === "masthead"
+        ? ask(id, ...rest)
+        : Promise.reject(new Error("database is gone")),
     );
-    await expect(enforcement()).resolves.toEqual({
-      ok: false,
-      missing: [expect.stringMatching(/its log/) as string],
-    });
+    await testPermissions();
+    for (let n = 0; n < 2; n++) {
+      await expect(enforcement()).resolves.toEqual({
+        ok: false,
+        missing: [expect.stringMatching(/its log.*restart/) as string],
+      });
+    }
     expect(log).toHaveBeenCalledOnce();
-    // It asks again the next time.
-    await expect(enforcement()).resolves.toEqual({ ok: true });
     log.mockRestore();
   });
 
-  it("is asked about one hidden document, in a drive that is closed", async () => {
-    const reactor = await start(ALL_FLAGS);
+  it("is asked about a hidden document, in a drive that is closed", async () => {
+    const reactor = await start();
     // Somebody else's drive has the same name, and was there first.
     const { read, write } = reactor.client;
     const decoy = await read.newDocument(driveDocumentType, {
@@ -153,22 +234,18 @@ describe("the reactor", () => {
     await (
       await write.create(decoy)
     ).readable;
-    await enforcement();
+    // And they have given rights to the member whom nobody is.
+    const { permissions } = reactor;
+    const nobody = `0x${"1".padStart(40, "0")}`;
+    const { id } = decoy.header;
+    await permissions.grantPermission(id, nobody, "READ", PEOPLE.stranger);
+    await testPermissions();
+    await expect(enforcement()).resolves.toEqual({ ok: true });
     const parentId = await systemDrive();
     expect((await read.get(parentId)).header.name).toBe(decoy.header.name);
     expect(parentId).not.toBe(decoy.header.id);
     expect(reactor.permissions.protected.has(parentId)).toBe(true);
-    const posts = () => findAll({ type: "masthead/post", parentId });
-    const [probe, ...others] = await posts();
-    expect(others).toEqual([]);
+    const [probe] = await findAll({ type: "masthead/post", parentId });
     expect(reactor.permissions.protected.has(probe.header.id)).toBe(true);
-    // The next start finds both again.
-    const drives = await findAll({ type: driveDocumentType });
-    const signer = await newSigner();
-    expect(signer.app.key).not.toBe(reactor.key);
-    await expect(systemDrive()).resolves.toBe(parentId);
-    await expect(findAll({ type: driveDocumentType })).resolves.toHaveLength(
-      drives.length,
-    );
   });
 });

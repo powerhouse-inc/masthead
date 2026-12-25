@@ -1,4 +1,4 @@
-import { createNewsroom, createTestApi, PEOPLE } from "./testing.js";
+import { createNewsroom, createTestApi, PEOPLE, SET_UP } from "./testing.js";
 
 const { admin, editor, reader, stranger } = PEOPLE;
 
@@ -57,16 +57,29 @@ describe("mastheadMe", () => {
   });
 
   it("tells that the drive is open, and who can close it", async () => {
-    const { api, driveId } = await createNewsroom();
-    await api.permissions.setDocumentProtection(driveId, false);
-    await expect(me(api, driveId, admin)).resolves.toMatchObject({
+    const api = createTestApi({ admins: [stranger] });
+    const driveId = api.addDrive({ owner: admin });
+    await api.run("mastheadSetUp", { driveId, ...SET_UP }, admin);
+    await api.doors.protect(stranger, driveId, false);
+    await expect(me(api, driveId, stranger)).resolves.toMatchObject({
       ...NOTHING,
       mayProtect: true,
       reason: expect.stringMatching(/Protect it first/) as string,
     });
-    await expect(me(api, driveId, editor)).resolves.toMatchObject({
+    await expect(me(api, driveId, admin)).resolves.toMatchObject({
       ...NOTHING,
-      reason: expect.stringMatching(/Ask the drive's owner/) as string,
+      reason: expect.stringMatching(/Ask whoever runs this/) as string,
+    });
+  });
+
+  it("tells admins who else can change the drive", async () => {
+    const { api, driveId } = await createNewsroom();
+    await api.permissions.grantPermission(driveId, stranger, "WRITE", admin);
+    await expect(me(api, driveId, admin)).resolves.toMatchObject({
+      warning: expect.stringContaining(stranger) as string,
+    });
+    await expect(me(api, driveId, editor)).resolves.toMatchObject({
+      warning: null,
     });
   });
 });
