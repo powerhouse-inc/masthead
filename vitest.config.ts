@@ -5,6 +5,9 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
+    // Tests on a real reactor take seconds, and more when the computer is busy.
+    testTimeout: 30_000,
+    hookTimeout: 60_000,
     // .superpowers has the code of trials, which runs in copies of the project,
     // and .claude other checkouts of it.
     exclude: [...configDefaults.exclude, ".superpowers/**", ".claude/**"],
