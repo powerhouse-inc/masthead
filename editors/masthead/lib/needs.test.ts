@@ -149,6 +149,43 @@ describe("what needs me", () => {
     expect(strict("wren")).toContain("reapprove bulb");
   });
 
+  describe("a post that nobody can approve", () => {
+    const three = (me: Parameters<typeof roomFor>[0]) => {
+      const { room, posts } = roomFor(me);
+      const rules = { ...room.rules, requiredApprovals: 3 };
+      const battery = posts.filter(({ id }) => id === "battery");
+      return kinds(battery, { ...room, rules });
+    };
+
+    it("is told to those who can change that, and to its writers", () => {
+      // Noor and Dario can still give theirs, but that isn't enough.
+      expect(three("noor")).toEqual(["review battery", "no-way battery"]);
+      expect(three("dario")).toEqual(["review battery"]);
+      expect(three("wren")).toEqual(["no-way battery"]);
+      expect(three("mika")).toEqual([]);
+    });
+
+    it("can be one place of it", () => {
+      const { room } = roomFor("noor");
+      const changed = onItsWay(
+        steps.delivered("blog", "FAILED", at(12, "09:00"), { error: "No." }),
+        steps.changedPlace("noor", at(12, "09:05"), "blog", "Other words."),
+      );
+      const rules = { ...room.rules, reviewers: ["noor"] };
+      const [need] = needsOf([changed], { ...room, rules }, SAMPLE_NOW);
+      expect(need).toMatchObject({ kind: "no-way", channelId: "blog" });
+    });
+
+    it("isn't told twice to who is alone", () => {
+      const { room, posts } = roomFor("noor");
+      const members = room.publication.members.slice(0, 1);
+      const publication = { ...room.publication, members };
+      const rules = { ...room.rules, reviewers: ["noor"] };
+      const mine = posts.filter(({ id }) => id === "kettle");
+      expect(kinds(mine, { ...room, publication, rules })).toEqual(["alone"]);
+    });
+  });
+
   it("tells who is alone that nobody can approve their posts", () => {
     const alone = roomOf(emptyNewsroom().snapshot());
     expect(kinds([], alone)).toEqual(["alone"]);

@@ -1,20 +1,12 @@
 /** What needs this person now, and what waits for others. */
-import {
-  destinationApprovalState,
-  type ReviewRules,
-} from "../../../document-models/post/approval.js";
 import { linkOverdue } from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
-import type { Delivery, PostDoc, PostState } from "./newsroom.js";
+import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { upcoming } from "./runsheet.js";
-import {
-  awaitsReviewBy,
-  channelTrouble,
-  isApproved,
-  slotOf,
-} from "./standing.js";
+import { channelTrouble, isApproved, slotOf } from "./standing.js";
 import { DAY, HOUR } from "./time.js";
+import { awaitsPlace, awaitsReviewBy, noWay } from "./waiting.js";
 
 /** Something that a person has to do about a post or one of its places. */
 export type Need = { key: string } & (
@@ -31,6 +23,8 @@ export type Need = { key: string } & (
       post: PostDoc;
       at: number | null;
     }
+  /** Not enough people can approve it: the post, or one place of it. */
+  | { kind: "no-way"; post: PostDoc; channelId?: string; at: number | null }
   /** `at` is the slot that passed. */
   | { kind: "missed"; post: PostDoc; at: number }
   /**
@@ -59,26 +53,46 @@ interface Ranked {
 const byDeadline = (at: number | null, now: number) =>
   at === null ? SOMETIME : AFTER_LATE + (at - now) / HOUR;
 
-/** Whether this person's approval is what a changed place waits for. */
-function awaitsPlace(
-  state: PostState,
-  delivery: Delivery,
-  id: string,
-  rules: ReviewRules,
-) {
-  if (delivery.status !== "NEEDS_APPROVAL" || !rules.reviewers.includes(id)) {
-    return false;
-  }
-  const { blocked } = destinationApprovalState(state, delivery, rules);
-  const last = delivery.reviews.findLast(({ reviewer }) => reviewer.id === id);
-  return !blocked.includes(id) && last?.verdict !== "APPROVE";
+/**
+ * Those members who can go on with it: whoever wrote it, or else every editor,
+ * since a writer may have left or may only change posts of their own now.
+ */
+function writersOf({ author, contributors }: PostState, room: Room): string[] {
+  const { members } = room.publication;
+  const mayEdit = members.filter(({ id, role }) =>
+    can(role, "editPost", author?.id === id),
+  );
+  const wroteIt = mayEdit.filter(
+    ({ id }) =>
+      author?.id === id || contributors.some((writer) => writer.id === id),
+  );
+  return (wroteIt.length > 0 ? wroteIt : mayEdit).map(({ id }) => id);
+}
+
+/** Whether it is up to this person that nobody can approve something. */
+function dealsWithNoWay(state: PostState, room: Room): boolean {
+  // They are told once for all posts.
+  if (isAlone(room)) return false;
+  const mayFix = can(room.me.role, "manageMembers", false);
+  return mayFix || writersOf(state, room).includes(room.me.id);
 }
 
 function aboutDeliveries(post: PostDoc, room: Room, now: number): Ranked[] {
   const { state, id } = post;
-  if (!can(room.me.role, "handleDelivery", false)) return [];
+  const mayHandle = can(room.me.role, "handleDelivery", false);
   const found = state.deliveries.flatMap((delivery): Ranked[] => {
     const { channelId, status } = delivery;
+    const at = Date.parse(delivery.at);
+    if (
+      status === "NEEDS_APPROVAL" &&
+      noWay(state, room, channelId) !== null &&
+      dealsWithNoWay(state, room)
+    ) {
+      const key = `no-way ${id} ${channelId}`;
+      const need: Need = { key, kind: "no-way", post, channelId, at };
+      return [{ rank: LATE["review-place"], need }];
+    }
+    if (!mayHandle) return [];
     const kind =
       status === "UNCLEAR"
         ? "unclear"
@@ -86,14 +100,14 @@ function aboutDeliveries(post: PostDoc, room: Room, now: number): Ranked[] {
           ? "failed"
           : status === "NEEDS_ACTION"
             ? "handoff"
-            : awaitsPlace(state, delivery, room.me.id, room.rules)
+            : awaitsPlace(state, channelId, room.me.id, room.rules)
               ? "review-place"
               : null;
     if (kind === null) return [];
-    const at = Date.parse(delivery.at);
     const key = `${kind} ${id} ${channelId}`;
     return [{ rank: LATE[kind], need: { key, kind, post, channelId, at } }];
   });
+  if (!mayHandle) return found;
   // The main post is out but gave no link, so what follows it is stuck.
   const main = state.destinations.find(({ role }) => role === "MAIN");
   const sent = state.deliveries.find(
@@ -121,12 +135,21 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
     state.status,
   );
   const found: Ranked[] = [];
-  const add = (kind: "review" | "changes" | "unfinished" | "reapprove") =>
+  const add = (
+    kind: "review" | "no-way" | "changes" | "unfinished" | "reapprove",
+  ) =>
     found.push({
       rank: byDeadline(at, now),
       need: { key: `${kind} ${id}`, kind, post, at },
     });
   if (awaitsReviewBy(state, me.id, rules)) add("review");
+  if (
+    state.status === "IN_REVIEW" &&
+    noWay(state, room) !== null &&
+    dealsWithNoWay(state, room)
+  ) {
+    add("no-way");
+  }
   if (state.status === "CHANGES_REQUESTED" && wroteIt) add("changes");
   if (
     (state.status === "IDEA" || state.status === "DRAFT") &&
@@ -186,10 +209,13 @@ function aboutChannels(posts: readonly PostDoc[], room: Room, now: number) {
 }
 
 /** Whoever works alone can't approve anything, unless they allow it. */
-function aboutBeingAlone({ me, publication }: Room): Ranked[] {
-  const { members, allowSelfApproval } = publication;
-  if (members.length !== 1 || allowSelfApproval) return [];
-  if (!can(me.role, "manageSettings", false)) return [];
+const isAlone = ({ me, publication }: Room): boolean =>
+  publication.members.length === 1 &&
+  !publication.allowSelfApproval &&
+  can(me.role, "manageSettings", false);
+
+function aboutBeingAlone(room: Room): Ranked[] {
+  if (!isAlone(room)) return [];
   return [{ rank: SOMETIME, need: { key: "alone", kind: "alone" } }];
 }
 

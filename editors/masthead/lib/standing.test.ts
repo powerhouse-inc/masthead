@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { SAMPLE_NOW, sampleModuleOf, sampleNewsroom } from "../dev/sample.js";
-import { roomFor, withChannel } from "../dev/testing.js";
+import { roomFor, roomWith, withChannel } from "../dev/testing.js";
 import { asDoc } from "./memory-posts.js";
-import { roomOf, type Room } from "./room.js";
+import { roomOf } from "./room.js";
 import {
   approversOf,
-  awaitsReviewBy,
   goesOut,
   isApproved,
   look,
@@ -33,77 +32,6 @@ const inReview = (author: string, ...more: Parameters<typeof buildPost>[1][]) =>
       ...more,
     ),
   );
-
-describe("who still has to read a post", () => {
-  it("is everybody who may review and didn't write it", () => {
-    const { state } = inReview("mika");
-    expect(awaitsReviewBy(state, "noor", room.rules)).toBe(true);
-    expect(awaitsReviewBy(state, "dario", room.rules)).toBe(true);
-    expect(awaitsReviewBy(state, "mika", room.rules)).toBe(false);
-    expect(awaitsReviewBy(state, "wren", room.rules)).toBe(false);
-  });
-
-  it("is not whoever wrote it, unless the publication allows that", () => {
-    const { state } = inReview("noor");
-    expect(awaitsReviewBy(state, "noor", room.rules)).toBe(false);
-    const rules = { ...room.rules, allowSelfApproval: true };
-    expect(awaitsReviewBy(state, "noor", rules)).toBe(true);
-  });
-
-  it("is both writers, each for the other's words", () => {
-    const { state } = inReview(
-      "noor",
-      steps.edited("dario", AT, { body: "Some better words." }),
-    );
-    expect(awaitsReviewBy(state, "noor", room.rules)).toBe(true);
-    expect(awaitsReviewBy(state, "dario", room.rules)).toBe(true);
-  });
-
-  it("is not whoever has approved it, while others are still missing", () => {
-    const rules = { ...room.rules, requiredApprovals: 2 };
-    const { state } = inReview("mika", steps.approved("noor", AT, rules));
-    expect(state.status).toBe("IN_REVIEW");
-    expect(awaitsReviewBy(state, "noor", rules)).toBe(false);
-    expect(awaitsReviewBy(state, "dario", rules)).toBe(true);
-  });
-
-  it("is every reviewer once nothing is missing, to confirm it", () => {
-    // Approved, taken back and asked for again without a change.
-    const { state } = inReview(
-      "noor",
-      steps.approved("dario", AT, room.rules),
-      steps.withdrawn("noor", AT),
-      steps.submitted("noor", AT),
-    );
-    expect(state.status).toBe("IN_REVIEW");
-    expect(awaitsReviewBy(state, "dario", room.rules)).toBe(true);
-    expect(awaitsReviewBy(state, "noor", room.rules)).toBe(true);
-    expect(awaitsReviewBy(state, "mika", room.rules)).toBe(false);
-  });
-
-  it("is only whoever asked for changes, once nothing else is missing", () => {
-    const { state } = inReview(
-      "mika",
-      steps.sentBack("dario", AT, room.rules, "Shorter."),
-      steps.submitted("mika", AT),
-    );
-    expect(awaitsReviewBy(state, "dario", room.rules)).toBe(true);
-    const covered = inReview(
-      "mika",
-      steps.approved("noor", AT, { ...room.rules, requiredApprovals: 2 }),
-      steps.sentBack("dario", AT, room.rules, "Shorter."),
-      steps.submitted("mika", AT),
-    ).state;
-    expect(awaitsReviewBy(covered, "dario", room.rules)).toBe(true);
-    expect(awaitsReviewBy(covered, "noor", room.rules)).toBe(false);
-  });
-
-  it("is only the one whose approval is missing after a change", () => {
-    const { state } = post("kettle");
-    expect(awaitsReviewBy(state, "noor", room.rules)).toBe(false);
-    expect(awaitsReviewBy(state, "dario", room.rules)).toBe(true);
-  });
-});
 
 describe("whether a post goes out by itself", () => {
   it("needs the rules of today, not those of its review", () => {
@@ -178,65 +106,21 @@ describe("where a post stands, in a few words", () => {
   });
 
   it("says when nobody can approve it", () => {
-    const alone = { ...room, rules: { ...room.rules, reviewers: ["noor"] } };
     const { state } = inReview("noor");
-    expect(standing(state, alone).text).toBe("No reviewer");
-    const many = { ...room, rules: { ...room.rules, requiredApprovals: 3 } };
-    expect(standing(inReview("mika").state, asMika(many)).text).toBe(
-      "Too few reviewers",
-    );
-  });
-
-  const asMika = (from: Room): Room => ({
-    ...from,
-    me: roomFor("mika").room.me,
-  });
-  const four = (requiredApprovals: number): Room => {
-    const members = [
-      ...room.publication.members,
-      ...["Kim", "Lou"].map((name) => ({
-        ...room.publication.members[1],
-        id: name.toLowerCase(),
-        name,
-      })),
-    ];
-    const publication = { ...room.publication, members };
-    const reviewers = ["noor", "dario", "kim", "lou"];
-    return roomOf({
-      ...sampleNewsroom({ me: "mika" }).snapshot(),
-      rules: { ...room.rules, requiredApprovals, reviewers },
-      publication: { id: "p", state: publication },
+    expect(standing(state, roomWith({ reviewers: ["noor"] }, "noor"))).toEqual({
+      text: "Too few people can approve it",
+      urgent: true,
     });
-  };
+  });
 
-  it("says how many of whom it waits for", () => {
+  it("says whom it waits for", () => {
     const { state } = inReview("mika");
-    expect(standing(state, four(1)).text).toBe(
-      "Waits for Noor, Dario, Kim or Lou",
+    expect(standing(state, roomWith({ requiredApprovals: 2 }, "mika"))).toEqual(
+      {
+        text: "Waits for Noor and Dario",
+        urgent: false,
+      },
     );
-    expect(standing(state, four(2)).text).toBe(
-      "Waits for two of Noor, Dario, Kim and Lou",
-    );
-    expect(standing(state, four(4)).text).toBe(
-      "Waits for Noor, Dario, Kim and Lou",
-    );
-  });
-
-  it("counts the approvals that it has already", () => {
-    const { rules } = four(3);
-    const { state } = inReview("mika", steps.approved("noor", AT, rules));
-    expect(standing(state, four(3)).text).toBe(
-      "Waits for two of Dario, Kim and Lou",
-    );
-  });
-
-  it("waits first for whoever asked for changes", () => {
-    const { state } = inReview(
-      "mika",
-      steps.sentBack("dario", AT, room.rules, "Shorter."),
-      steps.submitted("mika", AT),
-    );
-    expect(standing(state, four(1)).text).toBe("Waits for Dario");
   });
 
   it("names a stuck teaser of a post that is on its way", () => {

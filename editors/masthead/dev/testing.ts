@@ -1,5 +1,6 @@
 /** Rooms for tests, made from the sample, and answers with fake timers. */
 import { vi } from "vitest";
+import type { ReviewRules } from "../../../document-models/post/approval.js";
 import type { MemoryNewsroom } from "../lib/memory-newsroom.js";
 import type { Answer } from "../lib/newsroom.js";
 import { roomOf, type Room } from "../lib/room.js";
@@ -14,6 +15,23 @@ export function roomFor(me: Person) {
     return found;
   };
   return { room: roomOf(ready), posts, post };
+}
+
+/** The room under other rules, with Kim and Lou as editors as well. */
+export function roomWith(rules: Partial<ReviewRules>, me: Person): Room {
+  const ready = sampleNewsroom({ me }).snapshot();
+  const { state } = ready.publication;
+  const more = ["Kim", "Lou"].map((name) => ({
+    ...state.members[1],
+    id: name.toLowerCase(),
+    name,
+  }));
+  const publication = { ...state, members: [...state.members, ...more] };
+  return roomOf({
+    ...ready,
+    rules: { ...ready.rules, ...rules },
+    publication: { id: "p", state: publication },
+  });
 }
 
 type Channel = Room["publication"]["channels"][number];

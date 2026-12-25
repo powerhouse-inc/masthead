@@ -67,6 +67,26 @@ export const steps = {
     rules: ReviewRules,
     comment: string,
   ): PostStep => verdict({ by: { id }, at, rules, comment }),
+  /** The new text of a place that had refused it. */
+  changedPlace: (
+    id: string,
+    at: string,
+    channelId: string,
+    text: string,
+  ): PostStep => actions.reopenDestination({ channelId, text, by: { id }, at }),
+  approvedPlace: (
+    id: string,
+    at: string,
+    rules: ReviewRules,
+    channelId: string,
+  ): PostStep => verdict({ by: { id }, at, rules }, channelId),
+  sentBackPlace: (
+    id: string,
+    at: string,
+    rules: ReviewRules,
+    channelId: string,
+    comment: string,
+  ): PostStep => verdict({ by: { id }, at, rules, comment }, channelId),
   comment: (id: string, at: string, text: string): PostStep =>
     actions.addComment({ id: `${id}-${at}`, text, by: { id }, at }),
   slot: (slotAt: string, by: string, at: string, slotId?: string): PostStep =>

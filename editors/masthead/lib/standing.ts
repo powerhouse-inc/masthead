@@ -5,7 +5,6 @@ import {
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
-import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { can } from "../../../lib/roles.js";
 import type {
   Destination,
@@ -14,7 +13,8 @@ import type {
   PublicationState,
 } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { DAY, joined } from "./time.js";
+import { DAY } from "./time.js";
+import { awaitsReviewBy, waitsFor } from "./waiting.js";
 
 export const titleOf = ({ state }: Pick<PostDoc, "state">): string =>
   state.title.trim() || "Untitled post";
@@ -44,43 +44,6 @@ export const placesOf = ({ destinations }: PostState): Destination[] =>
 /** Whether it is approved under the rules as they are today. */
 export const isApproved = (state: PostState, rules: ReviewRules): boolean =>
   state.status === "APPROVED" && approvalState(state, rules).approved;
-
-/** Whether the post waits for this person's approval, or for theirs among others. */
-export function awaitsReviewBy(
-  state: PostState,
-  id: string,
-  rules: ReviewRules,
-): boolean {
-  if (state.status !== "IN_REVIEW" || !rules.reviewers.includes(id)) {
-    return false;
-  }
-  const now = approvalState(state, rules);
-  if (now.blocked.includes(id)) return false;
-  // Once their request was answered, only they can take it back.
-  if (now.changesRequestedBy.includes(id)) return true;
-  // All words are covered, so either such a request is all that is missing, or
-  // anybody who reviews can confirm it.
-  if (now.missing === 0) return now.changesRequestedBy.length === 0;
-  const approval = {
-    id: "",
-    reviewer: { id },
-    verdict: "APPROVE" as const,
-    comment: null,
-    contentHash: fingerprint(state),
-    contentRevision: state.contentRevision,
-    at: "",
-  };
-  const reviews = [...state.reviews, approval];
-  // Each writer's words need approvals of their own.
-  return state.contributors.some((writer) => {
-    const one = { ...state, contributors: [writer] };
-    const { missing } = approvalState(one, rules);
-    return approvalState({ ...one, reviews }, rules).missing < missing;
-  });
-}
-
-export const reviewersLeft = (state: PostState, rules: ReviewRules) =>
-  rules.reviewers.filter((id) => awaitsReviewBy(state, id, rules));
 
 /** The ids of those whose approvals the post has. */
 export function approversOf(state: PostState): string[] {
@@ -188,38 +151,16 @@ export function standing(state: PostState, room: Room): Standing {
     if (awaitsReviewBy(state, room.me.id, room.rules)) {
       return urgent("Needs your approval");
     }
-    return waitsFor(state, room);
+    const who = waitsFor(state, room);
+    return who === null
+      ? urgent("Too few people can approve it")
+      : calm(`Waits for ${who}`);
   }
   if (state.status === "APPROVED") {
     if (!isApproved(state, room.rules)) return urgent("Review it again");
     if (stuck) return urgent(stuck);
   }
   return calm(STATUS_NAMES[state.status]);
-}
-
-const OR = new Intl.ListFormat("en-GB", { type: "disjunction" });
-const COUNTS = ["", "one", "two", "three", "four", "five"];
-
-/** Whose approval a post in review waits for. */
-function waitsFor(state: PostState, { rules, shortName }: Room): Standing {
-  const { changesRequestedBy, missing } = approvalState(state, rules);
-  if (changesRequestedBy.length > 0) {
-    const names = joined(changesRequestedBy.map(shortName));
-    return { text: `Waits for ${names}`, urgent: false };
-  }
-  const names = reviewersLeft(state, rules).map(shortName);
-  const needed = Math.max(1, missing);
-  if (names.length < needed) {
-    const text = names.length === 0 ? "No reviewer" : "Too few reviewers";
-    return { text, urgent: true };
-  }
-  const who =
-    names.length === needed
-      ? joined(names)
-      : needed === 1
-        ? OR.format(names)
-        : `${COUNTS[needed] ?? needed} of ${joined(names)}`;
-  return { text: `Waits for ${who}`, urgent: false };
 }
 
 // ── its look ──────────────────────────────────────────────────────────────

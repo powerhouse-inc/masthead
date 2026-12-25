@@ -7,7 +7,6 @@ import type { Room } from "../../lib/room.js";
 import type { Live, RunItem } from "../../lib/runsheet.js";
 import {
   approversOf,
-  awaitsReviewBy,
   placesOf,
   standing,
   titleOf,
@@ -16,6 +15,7 @@ import {
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useRun } from "../../lib/use-run.js";
+import { awaitsReviewBy, noWay } from "../../lib/waiting.js";
 import {
   glideTo,
   useIsPhone,
@@ -165,11 +165,13 @@ function PostLine({
   const now = useMinute();
   const { times, shortName } = room;
   const isToday = times.day(at) === times.day(now);
+  const nobody =
+    post.state.status === "IN_REVIEW" ? noWay(post.state, room) : null;
   const standsAt = isApproved
     ? `Approved by ${joined(approversOf(post.state).map(shortName))}.`
     : needsMe
       ? "It needs your approval, or it stays here."
-      : `Not approved yet. ${standing(post.state, room).text}.`;
+      : `Not approved yet. ${nobody ?? `${standing(post.state, room).text}.`}`;
   return (
     <>
       {!isToday && `${capital(times.dayName(at, now))}. `}

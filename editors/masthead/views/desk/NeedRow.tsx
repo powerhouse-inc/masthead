@@ -2,14 +2,16 @@
 import { can } from "../../../../lib/roles.js";
 import type { Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
+import { adminsOf } from "../../lib/room.js";
 import { channelTrouble, titleOf } from "../../lib/standing.js";
-import { capital, joined, span } from "../../lib/time.js";
+import { capital, span } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
   useReady,
   useRoom,
 } from "../../lib/use-newsroom.js";
+import { noWay } from "../../lib/waiting.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { Failed, HandOff, NoLink, Unclear } from "./DeliveryRows.js";
 import { Changes, Missed, Reapprove, Review } from "./PostRows.js";
@@ -96,6 +98,12 @@ export function NeedRow({ need }: { need: Need }) {
           <Review post={post} at={at} />
         </Frame>
       );
+    case "no-way":
+      return (
+        <Frame {...(need.channelId === undefined ? until : ago)} {...about}>
+          <NoWay need={need} />
+        </Frame>
+      );
     case "changes":
       return (
         <Frame {...until} {...about}>
@@ -132,6 +140,31 @@ export function NeedRow({ need }: { need: Need }) {
   }
 }
 
+function NoWay({ need: { post, channelId } }: { need: NeedOf<"no-way"> }) {
+  const room = useRoom();
+  const mayFix = can(room.me.role, "manageMembers", false);
+  return (
+    <>
+      <Why>
+        {channelId !== undefined &&
+          `The text for ${room.channelName(channelId)} was changed, and the new one has to be approved. `}
+        {noWay(post.state, room, channelId)}
+        {!mayFix && ` Ask ${adminsOf(room)}.`}
+      </Why>
+      <Do>
+        {mayFix && (
+          <LinkButton look="solid" href={hrefOf("settings", "members")}>
+            Open the settings
+          </LinkButton>
+        )}
+        <LinkButton href={hrefOf("post", post.id, channelId ?? null)}>
+          Open the post
+        </LinkButton>
+      </Do>
+    </>
+  );
+}
+
 function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
   const room = useRoom();
   const now = useMinute();
@@ -143,9 +176,6 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
   );
   const what = place?.role === "TEASER" ? "teaser" : "text";
   const mayFix = can(room.me.role, "manageChannels", false);
-  const admins = room.publication.members
-    .filter(({ role }) => can(role, "manageChannels", false))
-    .map(({ id }) => room.shortName(id));
   const title = !channel
     ? "A place is gone"
     : !channel.enabled
@@ -174,7 +204,7 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
           ? "Without the sign-in"
           : "Until then"}
         , that {what} stays here.
-        {!mayFix && ` Ask an admin to see to it: ${joined(admins)}.`}
+        {!mayFix && ` Ask an admin to see to it: ${adminsOf(room)}.`}
       </Why>
       {mayFix && (
         <Do>

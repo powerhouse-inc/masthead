@@ -2,7 +2,7 @@
 import type { ModuleOf } from "../../../lib/deliveries.js";
 import type { ReviewRules } from "../../../document-models/post/approval.js";
 import type { Channel, Me, PublicationState, Ready } from "./newsroom.js";
-import { timesIn, type Times } from "./time.js";
+import { joined, timesIn, type Times } from "./time.js";
 
 export interface Room {
   publication: PublicationState;
@@ -16,6 +16,14 @@ export interface Room {
   /** The first name, or `you`. */
   shortName: (personId: string) => string;
 }
+
+/** Whom to ask for what only an admin may do. */
+export const adminsOf = ({ publication, shortName }: Room): string =>
+  joined(
+    publication.members
+      .filter(({ role }) => role === "ADMIN")
+      .map(({ id }) => shortName(id)),
+  );
 
 const firstWord = (name: string) => name.trim().split(/\s+/)[0];
 
