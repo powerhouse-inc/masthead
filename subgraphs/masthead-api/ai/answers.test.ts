@@ -67,7 +67,7 @@ describe("gapsIn", () => {
   it("leaves out links, images, footnotes and tasks", () => {
     expect(
       gapsIn(
-        "[a site](https://x.org) [a page](/about) [b](<https://x.org> 'c') ![a cat](cat.png) [^1] [the paper][1] [paper]\n- [ ] do\n- [x] done\n\n[1]: https://x.org\n[paper]: <https://x.org>\n[^1]: A note",
+        "[a site](https://x.org) [a page](/about) [b](<https://x.org> 'c') ![a cat](cat.png) [^1] [the paper][1] [paper]\n- [ ] do\n- [x] done\n\n[1]: https://x.org\n[paper]: <https://x.org> \"The paper\"\n[^1]: A note",
       ),
     ).toEqual([]);
   });
@@ -83,6 +83,7 @@ describe("gapsIn", () => {
     ["[?] people came.", ["?"]],
     ["![number of visitors] came.", ["number of visitors"]],
     ["As they say [1].", ["1"]],
+    ["[source]: city.gov says that it is open", ["source"]],
   ])("finds what is open in %s", (text, gaps) => {
     expect(gapsIn(text)).toEqual(gaps);
   });

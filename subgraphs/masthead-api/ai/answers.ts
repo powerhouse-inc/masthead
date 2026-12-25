@@ -115,9 +115,12 @@ const BRACKETS = /\\?\[(?!\^)([^[\]\n\\]{1,300})\\?\]/g;
 const ADDRESS_IN =
   /^\(\s*(?:\{link\}|<?(?:[a-z][a-z0-9+.-]*:[^\s)]|[/#?]|\.{1,2}\/|[^\s()]+\.[\p{L}]{2,}(?:[/?#:][^\s)]*)?[)\s>]))/iu;
 
-/** A line that says where a link with this name leads: `[name]: address` */
+/**
+ * A line that says where a link with this name leads: `[name]: address`, with
+ * a title at most. With more words after it, it is a sentence.
+ */
 const DEFINITION =
-  /^ {0,3}\[([^\]\n]{1,300})\]:\s*<?(?:[a-z][a-z0-9+.-]*:\S|[/#?]|\.{1,2}\/|[^\s<>]+\.\p{L}{2,}(?=[\s/?#>:]|$))/gimu;
+  /^ {0,3}\[([^\]\n]{1,300})\]:[ \t]*<?(?:[a-z][a-z0-9+.-]*:|[/#?]|\.{1,2}\/|[^\s<>]{1,253}\.\p{L}{2,63}(?=[\s/?#>:]|$))[^\s<>]*>?(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$/gimu;
 
 const nameOf = (label: string) => label.trim().toLowerCase();
 
