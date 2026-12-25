@@ -32,7 +32,7 @@ export interface Answer {
 }
 
 export type RequestOptions = {
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  method: "HEAD" | "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   url: string | URL;
   headers?: Record<string, string>;
   /** For the whole call, from connecting to the end of the answer. */
