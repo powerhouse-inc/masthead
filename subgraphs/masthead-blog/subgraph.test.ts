@@ -154,6 +154,144 @@ describe("the blog's API", () => {
     ).resolves.toEqual({ mastheadArticle: { cover: null } });
   });
 
+  const aliases = (count: number, field: (i: number) => string) =>
+    Array.from({ length: count }, (_, i) => field(i)).join(" ");
+
+  /** The answer with its errors: a refused field leaves the others. */
+  async function raw(source: string) {
+    const { data, errors = [] } = await graphql({
+      schema,
+      source,
+      contextValue: { headers: {} },
+    });
+    return {
+      given: Object.values(data ?? {}).filter(Boolean),
+      codes: errors.map(({ extensions }) => extensions.code),
+      size: JSON.stringify(data).length,
+    };
+  }
+
+  describe("what one request can ask for", () => {
+    const lists = (count: number, first: number) =>
+      aliases(
+        count,
+        (i) =>
+          `a${i}: mastheadArticles(blog: "the-daily", first: ${first}) { items { slug } }`,
+      );
+
+    it("is 50 articles over all its fields", async () => {
+      const answer = await raw(`{ ${lists(100, 50)} }`);
+      expect(answer.given).toHaveLength(1);
+      expect(answer.codes).toHaveLength(99);
+      expect(new Set(answer.codes)).toEqual(new Set(["BAD_USER_INPUT"]));
+      expect(calls).toHaveLength(1);
+    });
+
+    it("counts single articles too", async () => {
+      const answer = await raw(
+        `{ ${lists(1, 49)}
+           b: mastheadArticle(blog: "the-daily", slug: "a0") { slug }
+           c: mastheadArticle(blog: "the-daily", slug: "a1") { slug } }`,
+      );
+      expect(answer.given).toHaveLength(2);
+      expect(answer.codes).toEqual(["BAD_USER_INPUT"]);
+    });
+
+    it("is 10 fields, also through fragments", async () => {
+      const fields = aliases(
+        6,
+        (i) => `x${i}: mastheadBlog(slug: "the-daily") { slug }`,
+      );
+      const more = fields.replaceAll("x", "y");
+      const answer = await raw(
+        `{ ...One ...Two ...One } fragment One on Query { ${fields} }
+         fragment Two on Query { ${more} }`,
+      );
+      expect(answer.given).toHaveLength(10);
+      expect(answer.codes).toHaveLength(2);
+    });
+
+    it("starts again with the next request", async () => {
+      for (let i = 0; i < 3; i++) {
+        expect((await list({ first: 50 })).items).toHaveLength(50);
+      }
+    });
+
+    const one = (selection: string, rest = "") =>
+      `{ mastheadArticle(blog: "the-daily", slug: "a0") { ${selection} } } ${rest}`;
+
+    it("is the same field of an article twice", async () => {
+      expect((await raw(one("a: html b: html"))).codes).toEqual([]);
+      // The same name twice is one field.
+      expect((await raw(one("html html html"))).codes).toEqual([]);
+    });
+
+    it.each([
+      one("a: html b: html c: html"),
+      one(
+        "html ...F",
+        "fragment F on MastheadArticle { b: html ...G } fragment G on MastheadArticle { c: html }",
+      ),
+      one("a: __typename b: __typename c: __typename"),
+      one("a: tags b: tags ... on MastheadArticle { tags }"),
+      one("x: cover { url } y: cover { url } z: cover { url }"),
+      `{ mastheadArticles(blog: "the-daily") {
+           a: items { title } b: items { title } c: items { title } } }`,
+      `{ mastheadArticles(blog: "the-daily") {
+           items { a: title b: title c: title } } }`,
+      `{ mastheadBlog(slug: "the-daily") { a: name b: name c: name } }`,
+    ])("refuses %s", async (source) => {
+      setArticlesSource(
+        memoryArticles(blog(), [article({ slug: "a0", cover: COVER })]).source,
+      );
+      const answer = await raw(source);
+      expect(answer.codes).toEqual(["BAD_USER_INPUT"]);
+      expect(answer.given).toEqual([]);
+    });
+
+    it("is 5 MB of article text, counted before it is sent", async () => {
+      // Each is a megabyte of Markdown, and as much again as HTML and text.
+      const long = Array.from({ length: 4 }, (_, i) =>
+        article({ slug: `a${i}`, markdown: "x".repeat(1_000_000) }),
+      );
+      setArticlesSource(memoryArticles(blog(), long).source);
+      const list = (selection: string) =>
+        raw(
+          `{ mastheadArticles(blog: "the-daily") { items { ${selection} } } }`,
+        );
+
+      expect((await list("slug html")).codes).toEqual([]);
+      expect((await list("html markdown text")).codes).toEqual([
+        "BAD_USER_INPUT",
+      ]);
+      expect((await list("a: markdown b: markdown")).codes).toEqual([
+        "BAD_USER_INPUT",
+      ]);
+      const several = await raw(
+        `{ ${aliases(10, (i) => `a${i}: mastheadArticle(blog: "the-daily", slug: "a0") { markdown }`)} }`,
+      );
+      expect(several.given).toHaveLength(4);
+      expect(several.size).toBeLessThan(5_100_000);
+    });
+
+    it.each([
+      `{ mastheadArticles(blog: "the-daily", after: "${"a".repeat(1001)}") { next } }`,
+      `{ mastheadArticles(blog: "the-daily", tag: "${"a".repeat(201)}") { next } }`,
+      `{ mastheadArticles(blog: "${"a".repeat(81)}") { next } }`,
+      `{ mastheadArticle(blog: "the-daily", slug: "${"a".repeat(81)}") { slug } }`,
+      `{ mastheadBlog(slug: "${"a".repeat(81)}") { slug } }`,
+      `{ mastheadTags(blog: "${"a".repeat(81)}") { tag } }`,
+    ])("refuses a long argument before any work: %#", async (source) => {
+      const asked = vi.fn();
+      setArticlesSource({
+        ...memoryArticles(blog(), many).source,
+        blog: asked,
+      });
+      expect((await raw(source)).codes).toEqual(["BAD_USER_INPUT"]);
+      expect(asked).not.toHaveBeenCalled();
+    });
+  });
+
   it("gives 20 articles, or as many as asked, up to 50", async () => {
     expect((await list()).items).toHaveLength(20);
     expect((await list({ first: 3 })).items).toHaveLength(3);

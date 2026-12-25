@@ -1,5 +1,6 @@
 /**
  * The masthead-blog subgraph: the published articles, for anyone, to read.
+ * One request can ask for only so much: see `budget.ts`.
  *
  * It is apart from masthead-api so that nothing private is in reach: it reads no
  * documents, only what `articlesSource()` gives.
@@ -12,6 +13,7 @@ import {
 import { ph } from "document-model";
 import { GraphQLError } from "graphql";
 import {
+  LONGEST_CURSOR,
   articleUrl,
   openCursor,
   safeUrl,
@@ -19,6 +21,7 @@ import {
 } from "../../lib/blog/links.js";
 import { articlesSource } from "../../lib/blog/source.js";
 import type { Article, Blog } from "../../lib/blog/types.js";
+import { short, spend, tooMuch } from "./budget.js";
 import {
   MastheadArticle,
   MastheadArticlePage,
@@ -28,6 +31,9 @@ import {
 
 const FIRST = 20;
 const MOST = 50;
+/** As long as a slug and a tag can be. */
+const SLUG = 80;
+const TAG = 200;
 
 const slug = ph.String({ required: true });
 
@@ -55,17 +61,6 @@ function hidden(name: string, error: unknown) {
     extensions: { code: "INTERNAL_SERVER_ERROR" },
   });
 }
-
-/** What `answer` says about a blog, or null if there is no such blog. */
-const ofBlog = <T>(
-  name: string,
-  slug: string,
-  answer: (blog: Blog) => Promise<T>,
-): Promise<T | null> =>
-  plainly(name, async () => {
-    const blog = await articlesSource().blog(slug);
-    return blog ? answer(blog) : null;
-  });
 
 /** An article as the API gives it. `base` is where the built-in blogs live. */
 function shown(blog: Blog, article: Article, base: string) {
@@ -114,17 +109,22 @@ export class MastheadBlogSubgraph extends Subgraph {
         description: "A publication's blog, or null if there is none.",
         args: { slug },
         type: ph.ref(MastheadBlog),
-        resolve: ({ args }) =>
-          ofBlog("mastheadBlog", args.slug, (blog) =>
-            Promise.resolve({
-              slug: blog.slug,
-              name: blog.name,
-              tagline: blog.tagline,
-              language: blog.language,
-              timezone: blog.timezone,
-              siteAddress: safeUrl(blog.siteAddress) && blog.siteAddress,
-            }),
-          ),
+        resolve: ({ args, request, info }) =>
+          plainly("mastheadBlog", async () => {
+            short("slug", args.slug, SLUG);
+            spend(request, info);
+            const blog = await articlesSource().blog(args.slug);
+            return (
+              blog && {
+                slug: blog.slug,
+                name: blog.name,
+                tagline: blog.tagline,
+                language: blog.language,
+                timezone: blog.timezone,
+                siteAddress: safeUrl(blog.siteAddress) && blog.siteAddress,
+              }
+            );
+          }),
       }),
 
       schema.query("mastheadArticles", {
@@ -139,29 +139,36 @@ export class MastheadBlogSubgraph extends Subgraph {
           tag: ph.String(),
         },
         type: ph.ref(MastheadArticlePage),
-        resolve: ({ args, subgraph }) =>
-          ofBlog("mastheadArticles", args.blog, async (blog) => {
+        resolve: ({ args, request, info, subgraph }) =>
+          plainly("mastheadArticles", async () => {
+            short("blog", args.blog, SLUG);
+            short("after", args.after, LONGEST_CURSOR);
+            short("tag", args.tag, TAG);
+            const first = Math.min(Math.max(args.first ?? FIRST, 1), MOST);
+            const budget = spend(request, info, first);
+            const blog = await articlesSource().blog(args.blog);
+            if (!blog) return null;
+
             let after: string | undefined;
             if (typeof args.after === "string") {
               const opened = openCursor(blog, args.after);
               if (opened === null) {
-                throw new GraphQLError(
+                throw tooMuch(
                   "This isn't a cursor of this blog. Use the `next` of the page before, or leave `after` out.",
-                  { extensions: { code: "BAD_USER_INPUT" } },
                 );
               }
               after = opened;
             }
-            const first = Math.min(Math.max(args.first ?? FIRST, 1), MOST);
             const { items, next } = await articlesSource().list(blog, {
               first,
               after,
               tag: args.tag ?? undefined,
             });
-            return {
-              items: items.map((one) => shown(blog, one, subgraph.blogBase)),
-              next: sealCursor(blog, next),
-            };
+            const found = items
+              .slice(0, first)
+              .map((one) => shown(blog, one, subgraph.blogBase));
+            budget.send(found, "items.");
+            return { items: found, next: sealCursor(blog, next) };
           }),
       }),
 
@@ -169,10 +176,17 @@ export class MastheadBlogSubgraph extends Subgraph {
         description: "One article, or null if there is none at this slug.",
         args: { blog: slug, slug },
         type: ph.ref(MastheadArticle),
-        resolve: ({ args, subgraph }) =>
-          ofBlog("mastheadArticle", args.blog, async (blog) => {
-            const one = await articlesSource().one(blog, args.slug);
-            return one ? shown(blog, one, subgraph.blogBase) : null;
+        resolve: ({ args, request, info, subgraph }) =>
+          plainly("mastheadArticle", async () => {
+            short("blog", args.blog, SLUG);
+            short("slug", args.slug, SLUG);
+            const budget = spend(request, info, 1);
+            const blog = await articlesSource().blog(args.blog);
+            const one = blog && (await articlesSource().one(blog, args.slug));
+            if (!blog || !one) return null;
+            const found = shown(blog, one, subgraph.blogBase);
+            budget.send([found]);
+            return found;
           }),
       }),
 
@@ -181,10 +195,13 @@ export class MastheadBlogSubgraph extends Subgraph {
           "A blog's tags and how many articles each has. Null if there is no such blog.",
         args: { blog: slug },
         type: ph.list(ph.ref(MastheadBlogTag, { required: true })),
-        resolve: ({ args }) =>
-          ofBlog("mastheadTags", args.blog, (blog) =>
-            articlesSource().tags(blog),
-          ),
+        resolve: ({ args, request, info }) =>
+          plainly("mastheadTags", async () => {
+            short("blog", args.blog, SLUG);
+            spend(request, info);
+            const blog = await articlesSource().blog(args.blog);
+            return blog && articlesSource().tags(blog);
+          }),
       }),
     ];
   }
