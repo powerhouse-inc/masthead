@@ -35,5 +35,5 @@ export const telegram: IntegrationModule = {
     "Only a public channel or group has a link to each post. For a private one a person is asked for it.",
     "Telegram has no alt text for images and videos sent by a bot.",
   ],
-  setupUrl: "https://t.me/BotFather",
+  setupUrl: "https://core.telegram.org/bots/features#botfather",
 };

@@ -66,17 +66,21 @@ async function account(auth: SlackSignIn) {
   return name ? `#${name} in ${team}` : team;
 }
 
+// Read on 2026-12-25:
+// - https://docs.slack.dev/app-management/quickstart-app-settings
+// - https://docs.slack.dev/messaging/formatting-message-text#linking-channels:
+//   the channel's id in its address
 const props = {
   botToken: PieceAuth.SecretText({
     displayName: "Bot token",
     description:
-      "Open https://api.slack.com/apps and press Create New App, From scratch. Under OAuth & Permissions, add the bot token scopes chat:write and files:write, press Install to Workspace, and copy the Bot User OAuth Token, which starts with xoxb-.",
+      "Open https://api.slack.com/apps and press Create New App. Under OAuth & Permissions, add chat:write and files:write to the Bot Token Scopes, press Install to Workspace, and copy the bot token, which starts with xoxb-. Guide: https://docs.slack.dev/app-management/quickstart-app-settings",
     required: true,
   }),
   channel: Property.ShortText({
     displayName: "Channel id",
     description:
-      "In Slack, click the channel's name. The id is at the bottom of the window that opens, such as C0123ABCD. Then write /invite @ and your app's name in the channel.",
+      "Open Slack in your browser and go to the channel. The id is the last part of the address, such as C0123ABCD in app.slack.com/client/E123ABC456/C0123ABCD. Then write /invite @ and your app's name in the channel.",
     required: true,
   }),
   allowEveryone: Property.Checkbox({

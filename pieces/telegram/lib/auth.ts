@@ -47,7 +47,7 @@ async function check(auth: TelegramSignIn) {
   if (!mayPost(chat, member)) {
     throw new PostRefused(
       chat.type === "channel"
-        ? "The bot may not post to this channel. In the channel's settings, add it as an administrator and allow Post messages."
+        ? "The bot may not post to this channel. In the channel's settings, add it as an administrator that may post messages."
         : "The bot may not write in this chat. Add it to the group, and allow it to send messages.",
     );
   }
@@ -57,7 +57,7 @@ const props = {
   botToken: PieceAuth.SecretText({
     displayName: "Bot token",
     description:
-      "In Telegram, open a chat with @BotFather, send /newbot and follow the questions. BotFather then shows the token, such as 123456:ABC-def.",
+      "Its name, such as @mychannel. A private one has a number instead, such as -1001234567890: add the bot, write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in your browser and look for “chat”, then “id”.",
     required: true,
   }),
   chat: Property.ShortText({
@@ -70,7 +70,7 @@ const props = {
 
 export const telegramAuth = PieceAuth.CustomAuth({
   description:
-    "Masthead posts through a bot of your own. Make one with @BotFather. Then add it to your channel as an administrator with only Post messages allowed, or to your group as a member.",
+    "Masthead posts through a bot of your own. Make one with @BotFather. Then add it to your channel as an administrator that may post messages and needs no other right, or to your group as a member.",
   required: true,
   props,
   ...connectionChecks<TelegramSignIn>({

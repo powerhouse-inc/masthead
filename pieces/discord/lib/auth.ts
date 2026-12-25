@@ -8,7 +8,7 @@ const props = {
   webhookUrl: PieceAuth.SecretText({
     displayName: "Webhook address",
     description:
-      "In Discord, open your server's settings, then Integrations, and press Create Webhook. Choose the channel to post to, save, and press Copy Webhook URL.",
+      "In Discord, open your server's settings, then Integrations, and press Create Webhook. Choose the channel to post to, and copy the webhook's address. Help: https://support.discord.com/hc/en-us/articles/228383668",
     required: true,
   }),
   allowEveryone: Property.Checkbox({

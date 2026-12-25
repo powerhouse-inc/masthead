@@ -2,6 +2,9 @@ import { PieceAuth, Property } from "@powerhousedao/pieces-framework";
 import { connectionChecks } from "../../shared/connection.js";
 import { type BlueskySignIn, signIn } from "./api.js";
 
+// The menu and its labels, as the official app has them, read on 2026-12-25:
+// https://github.com/bluesky-social/social-app (src/routes.ts and
+// src/screens/Settings/components/AddAppPasswordDialog.tsx)
 const props = {
   handle: Property.ShortText({
     displayName: "Handle",
@@ -12,7 +15,7 @@ const props = {
   appPassword: PieceAuth.SecretText({
     displayName: "App password",
     description:
-      "Not your own password. In Bluesky, open Settings, Privacy and security, then App passwords, and press Add app password. Name it Masthead, leave “Allow access to your direct messages” off, and copy the password shown.",
+      "Not your own password. Open https://bsky.app/settings/app-passwords (in Bluesky: Settings, Privacy and security, App passwords) and press Add App Password. Name it Masthead, leave “Allow access to your direct messages” off, and copy the password shown.",
     required: true,
   }),
   service: Property.ShortText({
