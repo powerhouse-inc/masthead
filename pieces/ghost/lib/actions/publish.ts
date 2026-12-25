@@ -7,8 +7,9 @@ import {
 import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, httpsUrl } from "../../../shared/http.js";
+import { markOf } from "../../../shared/mark.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
-import { publishAction } from "../../../shared/publish.js";
+import { type Found, publishAction } from "../../../shared/publish.js";
 import { connect, GHOST } from "../api.js";
 import { ghostAuth } from "../auth.js";
 
@@ -52,12 +53,56 @@ async function upload(api: ReturnType<typeof connect>, file: File) {
   return url;
 }
 
+/** The newest posts, among which an earlier try's would be. */
+const NEWEST =
+  "posts/?limit=30&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head";
+
+interface Post {
+  id?: unknown;
+  status?: unknown;
+  visibility?: unknown;
+  url?: unknown;
+  codeinjection_head?: unknown;
+}
+
+/**
+ * The post of an earlier try, which carries its mark in the page's head. A post
+ * that not everybody can read is there all the same.
+ */
+async function postedAlready(api: ReturnType<typeof connect>, mark: string) {
+  const answer = await api("GET", NEWEST);
+  checkAnswer(answer, GHOST);
+  const posts = (answer.json as { posts?: Post[] } | null)?.posts;
+  if (!Array.isArray(posts)) {
+    throw new Unclear("Ghost can't say whether this was posted already.");
+  }
+  const post = posts.find(
+    ({ codeinjection_head: head }) =>
+      typeof head === "string" && head.includes(mark),
+  );
+  if (!post) return undefined;
+  if (post.status !== "published" || post.visibility !== "public") {
+    throw new Unclear(
+      "Ghost has this post already, but not for everybody to read. Look at your site's list of posts.",
+    );
+  }
+  return { id: String(post.id), url: httpsUrl(post.url) };
+}
+
 export const ghostPublishAction = publishAction({
   auth: ghostAuth,
   // Loading 60, uploading 90 and posting 45 seconds.
   timeoutSeconds: 240,
-  async publish({ auth, input }) {
+  async lookUp({
+    auth,
+    input,
+  }): Promise<Found<never, ReturnType<typeof connect>>> {
     const api = connect(auth.props);
+    const there = await postedAlready(api, markOf(input.deliveryId));
+    return there ? { published: there } : { session: api };
+  },
+  async publish({ auth, input, session }) {
+    const api = session ?? connect(auth.props);
     const cover = coverOf(input.media);
     checkLengths(input);
     const file = cover && (await fetchMedia(cover, IMAGE));
@@ -74,6 +119,8 @@ export const ghostPublishAction = publishAction({
             // As a card of its own, Ghost keeps the HTML as it is.
             html: `<!--kg-card-begin: html-->\n${input.html}\n<!--kg-card-end: html-->`,
             status: "published",
+            // Not shown to readers; a later try finds the post by it.
+            codeinjection_head: markOf(input.deliveryId),
             // A site's own setting could put the post behind a sign-in.
             visibility: "public",
             ...(tags.length > 0 && { tags }),

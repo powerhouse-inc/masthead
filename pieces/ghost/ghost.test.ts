@@ -11,6 +11,7 @@ import {
   testsOfPublishing,
   WHOLE_INPUT,
 } from "../shared/testing.js";
+import { markOf } from "../shared/mark.js";
 import { ghostPublishAction } from "./lib/actions/publish.js";
 import { ghostAuth } from "./lib/auth.js";
 
@@ -27,6 +28,9 @@ const POST = {
   url: LIVE,
 };
 
+const LOOK =
+  "/ghost/api/admin/posts/?limit=30&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head";
+
 const publish = (address: string, input: PublishInput) =>
   // As people paste them.
   runPublish(
@@ -42,6 +46,7 @@ function reply(request: Received): Reply {
   if (isPost(request)) {
     return { status: 201, json: { posts: [POST] } };
   }
+  if (request.path === LOOK) return { json: { posts: [] } };
   switch (request.path) {
     case "/ghost/api/admin/images/upload/":
       return { status: 201, json: { images: [{ url: IMAGE_URL }] } };
@@ -115,6 +120,7 @@ describe("the Ghost piece", () => {
     refusal,
     secrets: [KEY, SECRET],
     loadsMedia: true,
+    lookUps: 1,
     sendsAlt: true,
     sendsCanonical: true,
   });
@@ -132,6 +138,7 @@ describe("the Ghost piece", () => {
   it("uploads the cover, then posts once, as approved", async () => {
     const { requests, post } = await send();
     expect(requests.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `GET ${LOOK}`,
       "POST /ghost/api/admin/images/upload/",
       "POST /ghost/api/admin/posts/?source=html",
     ]);
@@ -147,9 +154,10 @@ describe("the Ghost piece", () => {
         canonical_url: WHOLE_INPUT.canonicalUrl,
         feature_image: IMAGE_URL,
         feature_image_alt: WHOLE_INPUT.media[0].alt,
+        codeinjection_head: markOf("delivery-1"),
       },
     ]);
-    const upload = requests[0].body.toString("latin1");
+    const upload = requests[1].body.toString("latin1");
     expect(upload).toContain('name="file"; filename="image.png"');
     expect(upload).toContain('name="purpose"\r\n\r\nimage');
   });
@@ -169,7 +177,7 @@ describe("the Ghost piece", () => {
       expect(claims.exp).toBe((claims.iat as number) + 300);
       expect(claims.iat).toBeGreaterThanOrEqual(start + at);
     }
-    expect(new Set(tokens.map(({ token }) => token)).size).toBe(2);
+    expect(new Set(tokens.map(({ token }) => token)).size).toBe(3);
     expect(requests[0].headers["accept-version"]).toBe("v5.0");
   });
 
@@ -203,7 +211,7 @@ describe("the Ghost piece", () => {
     const { error, requests } = await send(more);
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(message);
-    expect(requests).toHaveLength(0);
+    expect(requests.map(({ method }) => method)).toEqual(["GET"]);
   });
 
   it.each(["draft", "scheduled", undefined])(
@@ -257,5 +265,45 @@ describe("the Ghost piece", () => {
       isPost(request) ? { status: 422, json: { errors } } : undefined,
     );
     expect(error?.message).not.toContain("unpublished");
+  });
+
+  /** A site that has a post with this mark already. */
+  const holding =
+    (more: object = {}) =>
+    (request: Received): Reply | undefined => {
+      if (request.path !== LOOK) return undefined;
+      const mine = { ...POST, codeinjection_head: markOf("delivery-1") };
+      const other = { ...POST, id: "7", codeinjection_head: null };
+      return { json: { posts: [other, { ...mine, ...more }] } };
+    };
+
+  it.each([false, true])(
+    "sends nothing when the post is there already, repeat %s",
+    async (repeat) => {
+      const { error, requests } = await send({ repeat }, holding());
+      expect(error).toBeUndefined();
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it.each([{ status: "draft" }, { visibility: "paid" }])(
+    "makes no second one of a post that isn't public: %o",
+    async (more) => {
+      const { error, requests } = await send({}, holding(more));
+      expect(error?.name).toBe("Unclear");
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it.each<[string, Reply]>([
+    ["is refused", { status: 403, json: refusal("No") }],
+    ["has too many requests", { status: 429 }],
+    ["can't be read", { body: "<p>Hello</p>" }],
+  ])("never says refused on a second try whose look %s", async (_, reply) => {
+    const { error, requests } = await send({ repeat: true }, (request) =>
+      request.path === LOOK ? reply : undefined,
+    );
+    expect(error?.name).toBe("Unclear");
+    expect(requests).toHaveLength(1);
   });
 });
