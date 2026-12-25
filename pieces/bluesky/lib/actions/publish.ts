@@ -4,6 +4,7 @@ import {
   THUMBNAIL_BYTES,
   VIDEO,
 } from "../../../../integrations/bluesky/limits.js";
+import { extraTags } from "../../../../integrations/bluesky/tags.js";
 import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, request } from "../../../shared/http.js";
@@ -11,7 +12,7 @@ import { fetchMedia } from "../../../shared/media.js";
 import { type Found, publishAction } from "../../../shared/publish.js";
 import { BLUESKY, jsonOf, type Session, signIn } from "../api.js";
 import { blueskyAuth } from "../auth.js";
-import { extraTags, facetsOf, recordKey } from "../record.js";
+import { facetsOf, recordKey } from "../record.js";
 import { uploadBlob, uploadVideo } from "../upload.js";
 
 const COLLECTION = "app.bsky.feed.post";

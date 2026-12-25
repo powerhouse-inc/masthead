@@ -212,6 +212,22 @@ describe("fingerprint", () => {
     }
   });
 
+  it("changes when a place goes without media, also without a cover", () => {
+    const shared = applyTo(post, editX({ mediaId: null }), cover(null));
+    const without = applyTo(
+      shared,
+      actions.editDestination({
+        channelId: "x",
+        withoutMedia: true,
+        by: bo,
+        at: AT,
+      }),
+    );
+    expect(hashOf(without)).not.toBe(hashOf(shared));
+    // X gets the same for now.
+    expect(xHashOf(without)).toBe(xHashOf(shared));
+  });
+
   // Signed actions name an image by its id.
   it("changes when two images swap their ids, whoever uses them", () => {
     const state = structuredClone(stateOf(post));

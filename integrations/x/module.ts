@@ -1,7 +1,7 @@
 import { countX } from "../../lib/text.js";
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
-import { IMAGE, MAX_LENGTH, VIDEO } from "./limits.js";
+import { IMAGE, LONG_LENGTH, MAX_LENGTH, VIDEO } from "./limits.js";
 
 /**
  * Prices read on 2026-12-25 from X's own page:
@@ -16,6 +16,11 @@ export const x: IntegrationModule = {
     shape: "short",
     roles: ["TEASER", "POST"],
     maxLength: MAX_LENGTH,
+    // The same key and value as the connection's "Longest post".
+    maxLengthFor: (settings) =>
+      settings.some(({ key, value }) => key === "longPosts" && value === "yes")
+        ? LONG_LENGTH
+        : undefined,
     count: countX,
     links: "clickable",
     returnsLink: "always",

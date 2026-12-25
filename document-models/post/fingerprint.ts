@@ -27,6 +27,8 @@ interface Media {
 interface Choice {
   text?: string | null;
   mediaId?: string | null;
+  /** Goes without media, also if the post has a cover. */
+  withoutMedia?: boolean | null;
 }
 
 interface Destination extends Choice {
@@ -49,10 +51,10 @@ export interface Publishable {
 /** The destination's own text and media, or the post's where it has none. */
 export const textAndMedia = (
   post: Pick<Publishable, "body" | "coverId">,
-  { text, mediaId }: Choice,
+  { text, mediaId, withoutMedia }: Choice,
 ) => ({
   text: text ?? post.body,
-  mediaId: mediaId ?? post.coverId ?? null,
+  mediaId: withoutMedia ? null : (mediaId ?? post.coverId ?? null),
 });
 
 /** JSON keeps the parts apart, and escapes what UTF-8 can't write. */
@@ -108,11 +110,13 @@ export const fingerprint = (post: Publishable): string =>
     post.media.map((media) => [media.id, ...mediaParts(media)]),
     post.destinations
       .toSorted(byChannel)
-      .map(({ channelId, role, text, mediaId }) => [
+      .map(({ channelId, role, text, mediaId, withoutMedia }) => [
         channelId,
         role,
         text ?? null,
         mediaId ?? null,
+        // Named only where it is chosen, so other hashes stay as they were.
+        ...(withoutMedia ? [true] : []),
       ]),
   ]);
 

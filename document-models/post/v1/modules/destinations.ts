@@ -12,6 +12,7 @@ import {
   InvalidId,
   MainPlaceNeeded,
   MediaNotFound,
+  MediaNotWanted,
   NotSetUp,
   TwoMainPlaces,
 } from "../errors.js";
@@ -23,12 +24,13 @@ import { assertIds, byAndAt } from "./inputs.js";
 
 export const DestinationInput = ph.input("DestinationInput", {
   description:
-    "Left out, the text and media of a channel stay as they are. Null means the post's own body and cover.",
+    "Left out, the text and media of a channel stay as they are. Null means the post's own body and cover. withoutMedia leaves the cover out too; a mediaId clears it.",
   fields: {
     channelId: ph.OID({ required: true }),
     role: ph.ref(DestinationRole, { required: true }),
     text: ph.String(),
     mediaId: ph.OID(),
+    withoutMedia: ph.Boolean(),
     delayMinutes: ph.Int({ required: true }),
   },
 });
@@ -49,19 +51,29 @@ export function findDestination(
 interface Choice {
   text?: string | null;
   mediaId?: string | null;
+  withoutMedia?: boolean | null;
 }
 
-/** The text and media after a change that may leave either of them out. */
+/** The text and media after a change that may leave any of them out. */
 export function chosen(
   state: State,
-  { text, mediaId }: Choice,
+  { text, mediaId, withoutMedia }: Choice,
   current?: Choice,
 ) {
   if (mediaId != null) findMedia(state, mediaId);
-  return {
+  const choice = {
     text: text === undefined ? (current?.text ?? null) : filled(text),
     mediaId: (mediaId === undefined ? current?.mediaId : mediaId) ?? null,
+    // Choosing an image or video clears it.
+    withoutMedia:
+      withoutMedia ?? (mediaId == null && (current?.withoutMedia ?? false)),
   };
+  if (choice.withoutMedia && choice.mediaId !== null) {
+    throw new MediaNotWanted(
+      "A place without media can't have media of its own. To leave it out, set mediaId to null; to send it, set withoutMedia to false.",
+    );
+  }
+  return choice;
 }
 
 /** Whether two choices of text and media publish the same. */
@@ -118,6 +130,7 @@ export const postDestinations = postModel.module("destinations", {
         TwoMainPlaces,
         MainPlaceNeeded,
         MediaNotFound,
+        MediaNotWanted,
       ],
       reduce(state, input) {
         assertIds(input);
@@ -138,7 +151,8 @@ export const postDestinations = postModel.module("destinations", {
                 current.channelId === next.channelId &&
                 current.role === next.role &&
                 current.text === next.text &&
-                current.mediaId === next.mediaId,
+                current.mediaId === next.mediaId &&
+                current.withoutMedia === next.withoutMedia,
             ),
         );
         const same = destinations.every((next) =>
@@ -162,11 +176,12 @@ export const postDestinations = postModel.module("destinations", {
     editDestination: global({
       input: ph.input({
         description:
-          "Fields left out stay as they are. Null for text or media means the post's own body or cover.",
+          "Fields left out stay as they are. Null for text or media means the post's own body or cover. withoutMedia leaves the cover out too; a mediaId clears it.",
         fields: {
           channelId: ph.OID({ required: true }),
           text: ph.String(),
           mediaId: ph.OID(),
+          withoutMedia: ph.Boolean(),
           delayMinutes: ph.Int(),
           ...byAndAt,
         },
@@ -178,6 +193,7 @@ export const postDestinations = postModel.module("destinations", {
         DestinationNotFound,
         InvalidDelay,
         MediaNotFound,
+        MediaNotWanted,
       ],
       reduce(state, input) {
         assertIds(input);
@@ -188,7 +204,8 @@ export const postDestinations = postModel.module("destinations", {
         const choice = chosen(state, input, destination);
         const changed =
           choice.text !== destination.text ||
-          choice.mediaId !== destination.mediaId;
+          choice.mediaId !== destination.mediaId ||
+          choice.withoutMedia !== destination.withoutMedia;
         const same = publishesSame(state, destination, choice);
         const reviews = reviewsOfText(state);
         Object.assign(destination, choice, { delayMinutes });

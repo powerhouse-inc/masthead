@@ -12,6 +12,7 @@ import {
   WHOLE_INPUT,
 } from "../shared/testing.js";
 import { mailchimp } from "./index.js";
+import { mailchimp as mailchimpModule } from "../../integrations/mailchimp/module.js";
 import { mailchimpPublishAction } from "./lib/actions/publish.js";
 import { mailchimpAuth } from "./lib/auth.js";
 
@@ -1032,4 +1033,42 @@ it("checks the type of the cover", async () => {
   const { error, done } = await send(undefined, { media });
   expect(error?.name).toBe("PostRefused");
   expect(done).toEqual(["GET /3.0/campaigns"]);
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { title, excerpt } = mailchimpModule.content;
+
+  it("is what the piece refuses in a title", async () => {
+    const long = `  ${"a".repeat(75)}   ${"a".repeat(75)}`;
+    expect(title?.count(long)).toBe(151);
+    const { error } = await send(undefined, { title: long });
+    expect(error?.message).toMatch(/151 characters/);
+  });
+
+  it("is what the piece shortens in a summary", async () => {
+    const long = "word ".repeat(31);
+    expect(excerpt?.count(long)).toBe(154);
+    const { requests } = await send(undefined, { excerpt: long });
+    const made = requests.find(
+      ({ method, path }) => method === "POST" && path === "/3.0/campaigns",
+    );
+    const { settings } = sentJson(made!) as {
+      settings: { preview_text: string };
+    };
+    expect(settings.preview_text).toMatch(/…$/);
+    expect(settings.preview_text.length).toBeLessThanOrEqual(150);
+  });
+
+  it("shortens a summary whose link alone is too long", async () => {
+    const long = `Read more: https://example.com/${"x".repeat(150)}`;
+    const { error, requests } = await send(undefined, { excerpt: long });
+    expect(error).toBeUndefined();
+    const made = requests.find(
+      ({ method, path }) => method === "POST" && path === "/3.0/campaigns",
+    );
+    expect(sentJson(made!)).toMatchObject({
+      settings: { preview_text: "Read more…" },
+    });
+  });
 });

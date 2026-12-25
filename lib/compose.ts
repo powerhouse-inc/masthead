@@ -9,7 +9,7 @@ import { textAndMedia } from "../document-models/post/fingerprint.js";
 import type { PostState } from "../document-models/post/v1/definition.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
 import { waitsForLink, type ModuleOf } from "./deliveries.js";
-import { renderMarkdown } from "./markdown.js";
+import { imagesIn, renderMarkdown } from "./markdown.js";
 
 type State = SourceOf<typeof PostState>;
 type Destination = State["destinations"][number];
@@ -36,10 +36,20 @@ export type ProblemCode =
   | "main-without-link"
   | "no-text"
   | "title-missing"
+  | "title-too-long"
+  | "title-cut"
+  | "title-signs"
+  | "summary-too-long"
+  | "summary-cut"
+  | "tags-left-out"
+  | "tags-shortened"
   | "too-long"
   | "link-missing"
   | "link-not-filled"
   | "link-not-clickable"
+  | "image-address"
+  | "image-copied"
+  | "image-left-out"
   | "media-missing"
   | "media-type"
   | "media-size"
@@ -74,10 +84,17 @@ const stop = (code: ProblemCode, message: string): Finding => ({
 export const blocking = (found: readonly Problem[]): Problem[] =>
   found.filter(({ level }) => level === "stop");
 
-/** Whether a channel is on and connected. Undefined if it is gone. */
-export type ChannelOf = (
-  channelId: string,
-) => { enabled: boolean; connected: boolean } | undefined;
+/**
+ * Whether a channel is on and connected, and its settings. Undefined if it is
+ * gone.
+ */
+export type ChannelOf = (channelId: string) =>
+  | {
+      enabled: boolean;
+      connected: boolean;
+      settings?: readonly { key: string; value: string }[];
+    }
+  | undefined;
 
 const LINK = "{link}";
 
@@ -312,11 +329,15 @@ function mediaProblems(
   const rule =
     sent && module.content[sent.kind === "IMAGE" ? "image" : "video"];
   const maxAlt = rule && rule.use !== "none" ? rule.maxAlt : undefined;
-  if (sent && maxAlt !== undefined && sent.alt.length > maxAlt) {
+  const altLength =
+    sent && rule && rule.use !== "none" && rule.countAlt
+      ? rule.countAlt(sent.alt)
+      : (sent?.alt.length ?? 0);
+  if (maxAlt !== undefined && altLength > maxAlt) {
     found.push(
       stop(
         "alt-too-long",
-        `${module.name} takes alt text of up to ${inDigits(maxAlt)} characters, and this has ${inDigits(sent.alt.length)}. Shorten the alt text.`,
+        `${module.name} takes alt text of up to ${inDigits(maxAlt)} characters, and this has ${inDigits(altLength)}. Shorten the alt text.`,
       ),
     );
   }
@@ -335,11 +356,21 @@ function mediaProblems(
     found.push(stop(why.code, why.message));
   } else if (isMissing) {
     const one = aNoun(needed.join(" or "));
-    // A file of the destination's own comes before the cover.
-    const fix = isChosen
-      ? `Choose ${one} for this channel.`
-      : "Set a cover, or choose one for this channel.";
-    found.push(stop("media-missing", `${module.name} needs ${one}. ${fix}`));
+    let message = `${module.name} needs ${one}. Set a cover, or choose one for this channel.`;
+    if (destination.withoutMedia) {
+      const cover = post.media.find(({ id }) => id === post.coverId);
+      let other = ", or set a cover and let this channel use it";
+      if (cover) {
+        const isEnough =
+          needed.includes(nounOf(cover)) && !misfit(cover, module);
+        other = isEnough ? ", or let it use the cover" : "";
+      }
+      message = `${module.name} needs ${one}, and this channel is set to go without one. Choose one for this channel${other}.`;
+    } else if (isChosen) {
+      // A file of the destination's own comes before the cover.
+      message = `${module.name} needs ${one}. Choose ${one} for this channel.`;
+    }
+    found.push(stop("media-missing", message));
   } else if (why && takesMedia(module)) {
     found.push({
       level: "note",
@@ -350,36 +381,159 @@ function mediaProblems(
   return found;
 }
 
-/**
- * How to take the media away from this destination, whose limit with media the
- * text is over. A destination without a file of its own gets the cover.
- */
-function withoutMedia(
-  post: State,
-  { mediaId }: Destination,
-  module: IntegrationModule,
-  noun: string,
-): string {
-  if (mediaId === null) {
-    return "remove the cover, which takes it off every channel";
+const CUT = {
+  title: {
+    tooLong: "title-too-long",
+    cut: "title-cut",
+    many: "titles",
+    one: "title",
+  },
+  excerpt: {
+    tooLong: "summary-too-long",
+    cut: "summary-cut",
+    many: "summaries",
+    one: "summary",
+  },
+} as const;
+
+/** What a title or summary over a place's limit comes to. */
+function overLimit(
+  field: keyof typeof CUT,
+  value: string,
+  destination: Destination,
+  { content, name }: IntegrationModule,
+  media: Media | null,
+): Finding[] {
+  const limit = content[field];
+  if (!limit || limit.applies?.(destination.role, media?.kind) === false) {
+    return [];
   }
-  const cover = post.media.find(({ id }) => id === post.coverId);
-  return cover && !misfit(cover, module)
-    ? `remove both the cover and this channel's own ${noun}`
-    : `leave the ${noun} out for this channel`;
+  const length = limit.count(value);
+  if (length <= limit.max) return [];
+  const { tooLong, cut, many, one } = CUT[field];
+  const max = `${inDigits(limit.max)} characters`;
+  const has = `and this one has ${inDigits(length)}`;
+  if (limit.beyond === "refused") {
+    const message = `${name} takes ${many} of up to ${max}, ${has}. Shorten the ${one}.`;
+    return [stop(tooLong, message)];
+  }
+  const message =
+    limit.beyond === "shortened"
+      ? `${name} shortens the ${one} to ${max}, ${has}. Shorten it, if it should arrive whole.`
+      : `${name} shows a ${one} of its own in lists for one over ${max}, ${has}. Shorten it, if yours should show.`;
+  return [{ level: "note", code: cut, message }];
+}
+
+function titleSigns(
+  title: string,
+  { content, name }: IntegrationModule,
+): Finding[] {
+  const signs = content.title?.signs?.(title) ?? [];
+  if (signs.length === 0) return [];
+  const them = signs.length > 1 ? "them" : "it";
+  const message = `${name} can't take ${signs.join(" ")} in a title. Take ${them} out of the title.`;
+  return [stop("title-signs", message)];
+}
+
+/** The tags that won't arrive, by name. */
+function tagProblems(
+  tags: string[],
+  text: string,
+  { content, name }: IntegrationModule,
+): Finding[] {
+  const rule = content.tags;
+  if (!rule || tags.length === 0) return [];
+  const lost = rule.lost(tags, text);
+  const found: Finding[] = [];
+  const leftOut = (
+    which: string[],
+    why: (it: string, them: string) => string,
+  ) => {
+    if (which.length === 0) return;
+    const many = which.length > 1;
+    const these = many ? "these tags" : "this tag";
+    const reason = why(many ? "them" : "it", many ? "them" : "it");
+    const message = `${name} won't get ${these}: ${which.join(", ")}. ${reason}`;
+    found.push({ level: "note", code: "tags-left-out", message });
+  };
+  leftOut(
+    lost.tooMany,
+    () => `It takes up to ${rule.max} tags. Put the ones that matter first.`,
+  );
+  leftOut(
+    lost.tooLong,
+    (it) =>
+      `A tag there has up to ${rule.maxLength} characters. Shorten ${it}, or leave ${it}.`,
+  );
+  leftOut(
+    lost.noLetters,
+    (it) =>
+      `A tag there needs letters or digits. Change ${it}, or leave ${it}.`,
+  );
+  if (lost.shortened.length > 0) {
+    found.push({
+      level: "note",
+      code: "tags-shortened",
+      message: `${name} shortens tags to ${rule.maxLength} characters: ${lost.shortened.join(", ")}. Choose shorter ones, or leave it.`,
+    });
+  }
+  return found;
+}
+
+/** Short enough to be shown, as a data address may hold a whole file. */
+const shortAddress = (address: string) =>
+  address.length > 80 ? `${address.slice(0, 80)}…` : address;
+
+const isHttps = (address: string) =>
+  /^https:\/\//i.test(address) && URL.canParse(address);
+
+/**
+ * What becomes of the images in an article. Those from other servers are copied
+ * into Masthead's media when the article is sealed.
+ */
+function imageProblems(
+  markdown: string,
+  { content, name }: IntegrationModule,
+): Finding[] {
+  if (content.shape !== "article") return [];
+  const images = imagesIn(markdown);
+  if (images.length === 0) return [];
+  const list = (which: typeof images) =>
+    which.map((image) => shortAddress(image.shown)).join(", ");
+  // Whatever their addresses are, they don't go out.
+  if (content.bodyImages === "left-out") {
+    const message = `${name} leaves images in the text out of the email and sends their descriptions: ${list(images)}. Write the descriptions so that they are enough.`;
+    return [{ level: "note", code: "image-left-out", message }];
+  }
+  const found = images
+    .filter(({ src }) => !isHttps(src))
+    .map(({ shown }) =>
+      stop(
+        "image-address",
+        `An image in the text has no https address: ${shortAddress(shown)}. Use one that starts with https://, or take the image out.`,
+      ),
+    );
+  const others = images.filter(({ src }) => isHttps(src));
+  if (others.length > 0) {
+    const message = `The text has images from other servers: ${list(others)}. A copy of each will be used.`;
+    found.push({ level: "note", code: "image-copied", message });
+  }
+  return found;
 }
 
 function contentProblems(
   post: State,
   destination: Destination,
   module: IntegrationModule,
+  settings: readonly { key: string; value: string }[],
 ): Finding[] {
   const found: Finding[] = [];
   const add = (code: ProblemCode, message: string) =>
     found.push(stop(code, message));
   const { role } = destination;
   const { content, name } = module;
-  const { text, markdown, media } = composeFor(post, destination, module);
+  const composed = composeFor(post, destination, module);
+  const { text, markdown, media, title, excerpt, tags } = composed;
   const isTeaser = role === "TEASER";
 
   if (!content.roles.includes(role)) {
@@ -405,8 +559,12 @@ function contentProblems(
   if (needsTitle && post.title.trim() === "") {
     add("title-missing", "Add a title.");
   }
-  const { maxLength, maxLengthWithMedia } = content;
-  const length = content.count(text);
+  const { maxLengthWithMedia } = content;
+  const maxLength = content.maxLengthFor?.(settings) ?? content.maxLength;
+  // Counted only against a limit, as a long text takes a while.
+  const isLimited = maxLength !== undefined || maxLengthWithMedia !== undefined;
+  const counted = content.counts === "markdown" ? markdown : text;
+  const length = isLimited ? content.count(counted) : 0;
   if (
     media &&
     maxLengthWithMedia !== undefined &&
@@ -414,17 +572,20 @@ function contentProblems(
   ) {
     const noun = nounOf(media);
     const isEnough = maxLength === undefined || length <= maxLength;
-    const other = isEnough
-      ? `, or ${withoutMedia(post, destination, module, noun)}`
-      : "";
+    const other = isEnough ? `, or leave the ${noun} out for this channel` : "";
     add(
       "too-long",
       `${name} takes ${inDigits(maxLengthWithMedia)} characters with ${aNoun(noun)}, and this text has ${inDigits(length)}. Shorten the text${other}.`,
     );
   } else if (maxLength !== undefined && length > maxLength) {
+    const unit = content.unit ?? "characters";
+    const why =
+      content.unit === "bytes"
+        ? " Most letters take one, ü two and 漢 three."
+        : "";
     add(
       "too-long",
-      `${name} takes up to ${maxLength} characters, and this text has ${length}. Shorten it.`,
+      `${name} takes up to ${inDigits(maxLength)} ${unit}, and this text has ${inDigits(length)}.${why} Shorten it.`,
     );
   }
   if (isTeaser && content.links === "clickable" && !markdown.includes(LINK)) {
@@ -453,7 +614,15 @@ function contentProblems(
       "There is no link to put in place of {link}. Take {link} out of the text.",
     );
   }
-  return [...found, ...mediaProblems(post, destination, module, media)];
+  return [
+    ...found,
+    ...overLimit("title", title, destination, module, media),
+    ...titleSigns(title, module),
+    ...overLimit("excerpt", excerpt, destination, module, media),
+    ...tagProblems(tags, text, module),
+    ...imageProblems(markdown, module),
+    ...mediaProblems(post, destination, module, media),
+  ];
 }
 
 /**
@@ -507,7 +676,13 @@ export function problems(
         `${module.name} gives no link back, so teasers and copies can't point to it. Choose another main place or remove them.`,
       );
     }
-    for (const problem of contentProblems(post, destination, module)) {
+    const settings = channel.settings ?? [];
+    for (const problem of contentProblems(
+      post,
+      destination,
+      module,
+      settings,
+    )) {
       found.push({ channelId, ...problem });
     }
     return found;

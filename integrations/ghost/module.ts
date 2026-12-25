@@ -1,4 +1,4 @@
-import { countGraphemes } from "../../lib/text.js";
+import { countCodePoints, countGraphemes } from "../../lib/text.js";
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
 import { IMAGE, MAX_ALT, MAX_EXCERPT, MAX_TITLE } from "./limits.js";
@@ -15,7 +15,14 @@ export const ghost: IntegrationModule = {
     links: "clickable",
     returnsLink: "always",
     canonical: true,
-    image: { use: "optional", ...IMAGE },
+    title: { max: MAX_TITLE, count: countCodePoints, beyond: "refused" },
+    excerpt: { max: MAX_EXCERPT, count: countCodePoints, beyond: "refused" },
+    image: {
+      use: "optional",
+      ...IMAGE,
+      maxAlt: MAX_ALT,
+      countAlt: countCodePoints,
+    },
     video: { use: "none" },
   },
   delivery: ourPiece("ghost"),
