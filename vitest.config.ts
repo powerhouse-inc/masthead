@@ -5,8 +5,9 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
-    // .superpowers has the code of trials, which runs in copies of the project.
-    exclude: [...configDefaults.exclude, ".superpowers/**"],
+    // .superpowers has the code of trials, which runs in copies of the project,
+    // and .claude other checkouts of it.
+    exclude: [...configDefaults.exclude, ".superpowers/**", ".claude/**"],
     coverage: {
       provider: "v8",
       include: [
