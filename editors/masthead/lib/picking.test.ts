@@ -279,6 +279,13 @@ describe("what it says of a place", () => {
       "Up to 280 characters, with the link",
     );
     expect(aboutPlace(to("x", "POST"), room)).toBe("Up to 280 characters");
+    // An account can have a limit of its own.
+    const longer = withChannel(room, "x", {
+      settings: [{ key: "longPosts", value: "yes" }],
+    });
+    expect(aboutPlace(LINKED[1], longer)).toBe(
+      "Up to 25,000 characters, with the link",
+    );
     expect(aboutPlace(to("ghost", "COPY"), full)).toBe(
       "The full post again, names the main one as the original",
     );

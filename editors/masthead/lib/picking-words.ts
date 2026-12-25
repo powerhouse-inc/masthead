@@ -15,8 +15,11 @@ export function aboutPlace(
 ): string {
   const module = room.moduleOf(channelId);
   if (!module) return "Its integration is missing here";
-  const { shape, maxLength, image, video, links, canonical, audience } =
-    module.content;
+  const { shape, image, video, links, canonical, audience } = module.content;
+  // An account can have a limit of its own.
+  const maxLength =
+    module.content.maxLengthFor?.(room.channel(channelId)?.settings ?? []) ??
+    module.content.maxLength;
   const needed = [
     ...(image.use === "required" ? ["an image"] : []),
     ...(video.use === "required" ? ["a video"] : []),
@@ -28,7 +31,9 @@ export function aboutPlace(
         ? ["the full post"]
         : []),
     ...(shape === "short" && maxLength !== undefined
-      ? [`up to ${maxLength.toLocaleString("en-US")} characters`]
+      ? [
+          `up to ${maxLength.toLocaleString("en-US")} ${module.content.unit ?? "characters"}`,
+        ]
       : []),
     ...(needed.length > 0 ? [`needs ${needed.join(" or ")}`] : []),
     ...(role === "TEASER"
