@@ -1,7 +1,7 @@
 /** Loads a post's images and videos for platforms that want the file itself. */
 import type { PublishInput } from "../../integrations/types.js";
 import { PostRefused } from "./errors.js";
-import { send, TooLarge } from "./http.js";
+import { httpsUrl, send, TooLarge } from "./http.js";
 
 export type MediaItem = PublishInput["media"][number];
 
@@ -36,6 +36,19 @@ const EXTENSIONS: Partial<Record<string, string>> = {
 };
 
 const subtype = (type: string) => type.slice(type.indexOf("/") + 1);
+
+/**
+ * The one image of a platform that takes a cover and nothing else. Refuses
+ * anything more, because leaving it out would change what people approved.
+ */
+export function coverOf(media: PublishInput["media"]): MediaItem | undefined {
+  if (media.length > 1 || media.some(({ kind }) => kind !== "IMAGE")) {
+    throw new PostRefused(
+      "This platform takes one image as the cover, and no video. Remove the other files. Nothing was posted.",
+    );
+  }
+  return media[0];
+}
 
 /**
  * Loads one file from Masthead's address. It refuses the post if the file is
@@ -98,4 +111,23 @@ export async function fetchMedia(
   }
   const extension = EXTENSIONS[type] ?? subtype(type);
   return new File([content], `${noun}.${extension}`, { type });
+}
+
+/**
+ * The cover of an email, whose readers load it from Masthead's address. An
+ * email can't be mended, so it refuses a cover they couldn't see.
+ */
+export async function coverForEmail(
+  media: PublishInput["media"],
+  limits: MediaLimits,
+): Promise<MediaItem | undefined> {
+  const cover = coverOf(media);
+  if (!cover) return undefined;
+  if (httpsUrl(cover.url) === null) {
+    throw new PostRefused(
+      "Readers couldn't load the cover: it needs a public https address. Nothing was posted. Give your Switchboard one, or remove the image.",
+    );
+  }
+  await fetchMedia(cover, limits);
+  return cover;
 }

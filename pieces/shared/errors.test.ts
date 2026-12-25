@@ -46,6 +46,17 @@ describe("afterPosting", () => {
     expect((error as Error).message).toContain("may be online");
   });
 
+  it("says what may be online, if it isn't this post", async () => {
+    const error = afterPosting(
+      () => Promise.reject(new PostRefused("No.")),
+      "An earlier try may have worked.",
+    );
+    await expect(error).rejects.toMatchObject({
+      name: "Unclear",
+      message: "An earlier try may have worked. No.",
+    });
+  });
+
   it("keeps the platform's own words apart", async () => {
     const thrown = new PostRefused("No.", "Too long");
     await expect(

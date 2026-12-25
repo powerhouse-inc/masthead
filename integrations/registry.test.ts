@@ -7,6 +7,14 @@ describe("modules", () => {
       "substack",
       "mastodon",
       "webhook",
+      "bluesky",
+      "telegram",
+      "discord",
+      "slack",
+      "x",
+      "linkedin",
+      "mailchimp",
+      "buttondown",
     ]);
   });
 

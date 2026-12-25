@@ -6,7 +6,7 @@ import {
   Property,
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
-import { PostRefused, RateLimited, Unclear } from "./errors.js";
+import { isCertain, PostRefused, RateLimited, Unclear } from "./errors.js";
 import { publishAction, type Published } from "./publish.js";
 import { errorOf, WHOLE_INPUT } from "./testing.js";
 
@@ -95,6 +95,7 @@ describe("publishAction", () => {
       canonicalUrl: undefined,
       media: [],
       deliveryId: "d",
+      repeat: false,
     });
   });
 
@@ -115,6 +116,129 @@ describe("publishAction", () => {
     const error = await errorOf(run(publish, { ...WHOLE_INPUT, ...wrong }));
     expect(error.name).toBe("PostRefused");
     expect(error.message).toMatch(message);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  describe("with a look at what an earlier try did", () => {
+    type LookUp = NonNullable<
+      Parameters<
+        typeof publishAction<typeof exampleAuth, string, string>
+      >[0]["lookUp"]
+    >;
+    const refused = () => Promise.reject(new PostRefused("No.", "Too long"));
+
+    /** Runs an action whose look ends like this. */
+    async function look(
+      lookUp: LookUp,
+      publish: (given: {
+        unfinished?: string;
+        session?: string;
+      }) => Promise<Published>,
+      fields: object = {},
+    ) {
+      const action = publishAction({ auth: exampleAuth, lookUp, publish });
+      const propsValue = { ...WHOLE_INPUT, ...fields } as never;
+      const done = action.run({
+        ...createMockActionContext<typeof action.props>({ propsValue }),
+        auth: {
+          type: AppConnectionType.CUSTOM_AUTH,
+          props: { address: "https://example.com", key: TOKEN },
+        },
+      });
+      return done.then(
+        (result) => ({ result, error: undefined }),
+        (error: unknown) => ({ result: undefined, error: error as Error }),
+      );
+    }
+
+    it("returns a post that is there, and publishes nothing", async () => {
+      const publish = vi.fn(refused);
+      const published = { id: "7", url: "https://example.com/7" };
+      const { result } = await look(
+        () => Promise.resolve({ published }),
+        publish,
+      );
+      expect(result).toEqual(published);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it("passes on what is unfinished, and then never says refused", async () => {
+      const publish = vi.fn(refused);
+      const { error } = await look(
+        () => Promise.resolve({ unfinished: "draft-1" }),
+        publish,
+      );
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({ unfinished: "draft-1" }),
+      );
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/earlier try.*No\. It said: Too long\.$/);
+    });
+
+    it("passes on what the look needed, if nothing is there", async () => {
+      const publish = vi.fn(refused);
+      const { error } = await look(
+        () => Promise.resolve({ session: "session-1" }),
+        publish,
+        { repeat: true },
+      );
+      expect(publish).toHaveBeenCalledWith(
+        expect.objectContaining({ session: "session-1" }),
+      );
+      expect(error?.name).toBe("PostRefused");
+    });
+
+    it.each([false, true])(
+      "may say refused once it knows that nothing is there, repeat %s",
+      async (repeat) => {
+        const { error } = await look(
+          () => Promise.resolve(undefined),
+          refused,
+          { repeat },
+        );
+        expect(error?.name).toBe("PostRefused");
+      },
+    );
+
+    it.each<[string, LookUp, object]>([
+      ["the look is refused", refused, {}],
+      [
+        "the platform wants fewer requests",
+        () => Promise.reject(new RateLimited("Slow down.", 30)),
+        {},
+      ],
+      ["the input is wrong", () => Promise.resolve(undefined), { role: "X" }],
+    ])("knows nothing about an earlier try if %s", async (_, lookUp, wrong) => {
+      const publish = vi.fn(refused);
+      const first = await look(lookUp, publish, wrong);
+      expect(isCertain(first.error)).toBe(true);
+      for (const repeat of [true, "true"]) {
+        const { error } = await look(lookUp, publish, { ...wrong, repeat });
+        expect(error?.name).toBe("Unclear");
+        expect(error?.message).toMatch(/earlier try/);
+      }
+      expect(publish).not.toHaveBeenCalled();
+    });
+  });
+
+  it("passes on the size of an image or video, if it is given", async () => {
+    const item = WHOLE_INPUT.media[0];
+    const media = [
+      { ...item, width: 800, height: 1000 },
+      { ...item, width: null, height: null },
+    ];
+    const input = await inputFor({ ...WHOLE_INPUT, media });
+    expect(input.media.map(({ width, height }) => [width, height])).toEqual([
+      [800, 1000],
+      [undefined, undefined],
+    ]);
+  });
+
+  it("refuses a size that is no number", async () => {
+    const media = [{ ...WHOLE_INPUT.media[0], width: "800" }];
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    const error = await errorOf(run(publish, { ...WHOLE_INPUT, media }));
+    expect(error.name).toBe("PostRefused");
     expect(publish).not.toHaveBeenCalled();
   });
 

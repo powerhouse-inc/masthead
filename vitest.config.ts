@@ -5,7 +5,7 @@ export default defineConfig({
   resolve: { tsconfigPaths: true },
   test: {
     globals: true,
-    // Those on a real reactor take a second, and many more on a busy computer.
+    // Tests on a real reactor take seconds, and more when the computer is busy.
     testTimeout: 30_000,
     hookTimeout: 60_000,
     // .superpowers has the code of trials, which runs in copies of the project,

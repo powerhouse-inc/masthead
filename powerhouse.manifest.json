@@ -45,6 +45,10 @@
     {
       "id": "masthead-api",
       "name": "masthead-api"
+    },
+    {
+      "id": "masthead-blog",
+      "name": "masthead-blog"
     }
   ],
   "pieces": [
@@ -55,6 +59,38 @@
     {
       "id": "@froid1911/piece-masthead-mastodon",
       "name": "Mastodon"
+    },
+    {
+      "id": "@froid1911/piece-masthead-bluesky",
+      "name": "Bluesky"
+    },
+    {
+      "id": "@froid1911/piece-masthead-telegram",
+      "name": "Telegram"
+    },
+    {
+      "id": "@froid1911/piece-masthead-discord",
+      "name": "Discord"
+    },
+    {
+      "id": "@froid1911/piece-masthead-slack",
+      "name": "Slack"
+    },
+    {
+      "id": "@froid1911/piece-masthead-linkedin",
+      "name": "Linkedin"
+    },
+    {
+      "id": "@froid1911/piece-masthead-mailchimp",
+      "name": "Mailchimp"
+    },
+    {
+      "id": "@froid1911/piece-masthead-buttondown",
+      "name": "Buttondown"
+    },
+    {
+      "id": "@froid1911/piece-masthead-x",
+      "name": "X"
     }
   ],
   "config": [
