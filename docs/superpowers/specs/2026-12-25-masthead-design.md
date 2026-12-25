@@ -1,6 +1,6 @@
 # Masthead: design
 
-Status: written 2026-12-25 for a one-shot build. Frank chose the name, the three core features (AI help, slots, approval), "similar to Power Chat", every integration as a module that is switched on in settings, and a UI that is striking and useful. Everything else here is the builder's call, marked **(call)** where it could reasonably have gone another way.
+Status: written 2026-12-25 for a one-shot build. Frank chose the name, the three core features (AI help, slots, approval), "similar to Power Chat", every integration as a module that is switched on in settings, a UI that is striking and useful, choosing where a post goes when creating it, teasers that link to the main post (such as Instagram and X to Substack), and OpenRouter for text, images and video. Everything else here is the builder's call, marked **(call)** where it could reasonably have gone another way.
 
 ## Why
 
@@ -9,6 +9,8 @@ A team that publishes on many channels plans in one tool, writes in another, ask
 ## Goals
 
 - Plan and write posts with AI help, for a blog and for social channels, from one post.
+- Choose where a post goes when creating it: one main place, and teasers elsewhere that link to it.
+- Make its images and videos with AI, at a price shown first.
 - Give a post a slot. It goes online at that time without anyone present.
 - Nothing goes online unless the required people approved exactly that text.
 - Each integration is a module: browse it, switch it on, connect it, test it, switch it off, all in settings.
@@ -19,11 +21,12 @@ A team that publishes on many channels plans in one tool, writes in another, ask
 - Publishing unapproved text, or an approved post that was edited afterwards.
 - Posting twice. When it is unclear whether a post went out, a person decides.
 - An integration that looks connected and isn't, or a button that can't work and doesn't say why.
-- AI that changes a post by itself.
+- AI that changes a post by itself, or spends money nobody agreed to.
+- A teaser that goes out with a missing or dead link.
 
 ## Not included
 
-Analytics, reply inboxes, video, threads and carousels, comments on a text selection, custom blog domains, editing a post on a platform after it went out.
+Analytics, reply inboxes, threads and carousels, video editing, comments on a text selection, custom blog domains, editing a post on a platform after it went out.
 
 ## Approaches considered
 
@@ -60,10 +63,12 @@ Credentials are never in a document.
 
 ## Post
 
-- Text: `title`, `slug`, `excerpt`, `body` (Markdown), `tags`, `cover` (attachment, with alt text), `variants` (text per channel). `brief` is planning only and never published.
-- `contentRevision` goes up with every change to something that gets published, including cover, alt text and variants.
+- Text: `title`, `slug`, `excerpt`, `body` (Markdown), `tags`. `brief` is planning only and never published.
+- `media`: images and videos, each an attachment with alt text, size, and `aiGenerated`. One is the cover.
+- `destinations`: where it goes, see [Main place and teasers](#main-place-and-teasers).
+- `contentRevision` goes up with every change to something that gets published, including media, alt text and destinations.
 - `reviews`: reviewer, verdict, comment, the `contentRevision` it was given on, time.
-- `schedule`: UTC time, slot id if it came from one, channel ids. `missedAt` when a slot passed without approval.
+- `schedule`: UTC time, and slot id if it came from one. `missedAt` when a slot passed without approval.
 - `deliveries`: channel, status, link, error, attempts, time.
 - `comments`, `aiAssisted`, author, timestamps.
 
@@ -80,8 +85,24 @@ Rules in the reducers, so they hold whoever writes:
 - Requesting changes needs a comment.
 - An author can't approve their own post unless the policy in the action allows it. The API passes the publication's policy in, so the operation records which rule applied.
 - `markPublished` is refused unless the post is approved at its current revision.
-- The channels of an approved schedule are part of what was approved. Adding one sends the post back to review; changing the time or removing a channel doesn't.
+- Where an approved post goes is part of what was approved. Adding a destination or changing its text sends the post back to review; changing the time or removing a destination doesn't.
 - A published post is locked. An editor can take it off the blog; what platforms already have stays there, and the UI says so.
+
+## Main place and teasers
+
+Creating a post starts with "Where does it go?".
+
+- Each destination is a channel with a role: `MAIN` (the full post), `TEASER` (short, points to the main post) or `COPY` (the full post again, naming the main one as canonical where the platform can). A post has at most one `MAIN`; a post without one is a plain social post.
+- A destination has its own text, its own media choice (such as a 4:5 crop for Instagram) and, for a teaser, a delay after the main post.
+- **Presets** are saved combinations, such as "Substack, teasers on X and Instagram". A slot can carry one, so filling it also sets where the post goes.
+- AI writes the teasers from the main text, one per platform, each with its own hook and not the same text cut shorter.
+
+A teaser contains `{link}`. The composer shows where it lands and counts it at the platform's length.
+
+- Teasers wait (`WAITING`) until the main post is `SENT` with a link, then go after their delay. If the main post fails, they don't go.
+- With a hand-off main place such as Substack, the link is the one a person pastes. It must be https, on the address set for that channel, and answer without an error. The teasers then go without further approval, because their text was approved and only the link is filled in.
+- After 24 hours without a link, a person is asked. Nothing goes late by surprise.
+- Instagram captions have no clickable links. Its teaser says "link in bio" instead of `{link}`, and the task list shows the link to put there.
 
 ## Permissions
 
@@ -91,8 +112,8 @@ The API writes as Switchboard, so it checks every call.
 | --- | --- |
 | Drive write, no publication yet | Set it up, and become its admin |
 | Drive read | Join as author |
-| Author | Create ideas and posts, edit, submit and withdraw their own, comment, use AI |
-| Editor | Edit any post, review, schedule, publish now, retry, take off the blog, archive |
+| Author | Create ideas and posts, edit, submit and withdraw their own, comment, use AI for text and images |
+| Editor | Edit any post, generate video, review, schedule, publish now, retry, take off the blog, archive |
 | Admin | All of that, plus settings, slots, integrations and members |
 
 Members need only read on the drive. Whoever has write on it can change documents directly and is trusted like an admin; the docs say so. With an open policy (local development) people pick a display name, as in Power Chat.
@@ -115,6 +136,7 @@ Before a send, the API inserts a row in its own `deliveries` table, unique on po
 | Refused before anything was posted (4xx, rate limit) | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person |
 | Unclear (timeout, dropped connection, crash while sending) | `UNCLEAR`; never retried by itself. "Check the channel, then mark as posted or send again" |
 | Needs a person | `NEEDS_ACTION` |
+| Teaser without its link yet | `WAITING` |
 
 The table is the API's own, not a processor's, so a replay can't clear it. One channel failing never stops the others.
 
@@ -129,7 +151,14 @@ interface IntegrationModule {
   category: "social" | "publishing" | "newsletter" | "community" | "automation";
   summary: string;
   connect: { kind: "none" } | { kind: "fields"; fields: ConnectField[] } | { kind: "oauth"; provider: OAuthProvider };
-  content: { shape: "short" | "article"; maxLength?: number; count(text: string): number; image: "none" | "optional" | "required" };
+  content: {
+    roles: ("MAIN" | "TEASER" | "COPY")[];
+    maxLength?: number;
+    count(text: string): number;
+    links: "clickable" | "plain";
+    image: MediaRule;        // none, optional or required; types, sizes, aspect ratios
+    video: MediaRule;        // the same, with durations
+  };
   mode: "automatic" | "handoff";
   notes: string[];           // cost, limits and requirements, shown before connecting
   setupUrl?: string;
@@ -178,9 +207,9 @@ Each adapter is written against the platform's current official docs, linked in 
 
 **Switching a module off** stops new sends and keeps the connection. Scheduled posts that use it are listed first. Disconnecting deletes the credentials.
 
-## Images
+## Media
 
-One cover per post, uploaded as a Powerhouse attachment: JPEG, PNG, WebP or GIF, up to 8 MB. A public route serves it only once the post is publishing, under an unguessable name. When the Switchboard's address isn't public, modules that need one say so before scheduling.
+Images (JPEG, PNG, WebP, GIF, up to 8 MB) and videos (MP4, up to 100 MB) are Powerhouse attachments, uploaded or made with AI. A public route serves a file only once its post is publishing, under an unguessable name. When the Switchboard's address isn't public, modules that need one say so before scheduling. Each module states what it accepts, and the composer checks against that before review, not at slot time.
 
 ## Public blog
 
@@ -188,17 +217,24 @@ Public routes under `/api/@froid1911/masthead/blog/<slug>`: the index, a post pa
 
 ## AI
 
-Server-side through OpenRouter, as Power Chat's summaries do: zero data retention, a timeout, post text passed as data and not as instructions. `OPENROUTER_API_KEY`, `MASTHEAD_AI_MODEL`, or `MASTHEAD_AI_BASE_URL` with its own key for another OpenAI-compatible server. OpenRouter's key is never sent there.
+Everything goes through OpenRouter with one key, on the server: `OPENROUTER_API_KEY`. Admins pick the model for text, images and video in settings from OpenRouter's current lists, with defaults from `MASTHEAD_AI_MODEL`, `MASTHEAD_IMAGE_MODEL` and `MASTHEAD_VIDEO_MODEL`.
 
 | Action | Gives |
 | --- | --- |
 | Ideas | Ideas from a theme, the style guide and recent titles; can fill the next free slots |
 | Draft | Title, text, excerpt and tags from the brief |
 | Rewrite | A selection or the text, by instruction |
-| Adapt | One text per chosen channel, within its limit |
+| Teasers | One text per chosen channel, within its limit |
 | Check | Remarks for author and reviewer, against the style guide |
+| Image | 1 to 4 images from a prompt drafted from the post, in the shape a channel needs; can start from an existing image |
+| Video | One clip from a prompt, or from the post's image as first frame |
 
-Results are suggestions with Apply and Discard. Applying one is an ordinary edit, so it also needs approval. Without a key the buttons say what is missing. 40 calls an hour per person.
+- **Suggestions only.** Results come with Apply and Discard. Applying one is an ordinary edit, so it also needs approval. Post text is passed as data and not as instructions.
+- **Images** use `POST /api/v1/images`. **Videos** use `POST /api/v1/videos`, a background job that is polled; it survives a restart, and the person can leave and come back. Finished files are fetched at once, because OpenRouter promises no fixed retention.
+- **Money.** Before an image or video, the UI shows the estimated price, or says it is unknown. A video always asks. Actual cost comes from `usage.cost` and is recorded. Each publication has a monthly budget, $20 unless an admin changes it **(call)**; what is running counts towards it, and at the limit nothing more starts.
+- **Privacy.** Text and images are sent with zero data retention. OpenRouter doesn't offer that for video, and the UI says so where a video is made.
+- **Labels.** Media made with AI is marked as such in the post, and on platforms whose API has a field for it.
+- Without a key the buttons say what is missing. 40 text calls an hour per person.
 
 ## UI
 
@@ -207,7 +243,8 @@ It should feel like a newsroom on deadline: fast, dense where it helps, one bold
 - **Desk** (home): the run sheet, what needs you now (reviews, changes, hand-offs, failures, missed slots), and gaps in the next 14 days, each with a one-click fix.
 - **Board**: columns by status, drag to move where the rules allow it.
 - **Calendar**: week and month, slots as places to drop a post, drag to reschedule, empty slots fillable with AI ideas.
-- **Composer**: the text on the left, true-to-platform previews on the right that change as you type, a counter per channel, AI in place, autosave. Review and schedule are in the same view.
+- **New post**: where it goes comes first, as presets and a picker of connected channels, main place on top and teasers below, linked by a line. Then blank, brief or AI draft.
+- **Composer**: one tab per destination, the text on the left, true-to-platform previews on the right that change as you type, a counter per channel, AI in place, autosave. Review and schedule are in the same view.
 - **Integrations**: a gallery by category with search, a switch per module, connection state, connect and test in a side panel.
 - **Settings**: publication, review rules, slots, members.
 - Command palette (Ctrl/Cmd+K), shortcuts, light and dark, usable on a phone, full keyboard access, reduced motion respected. Every empty screen says what to do next.
@@ -219,7 +256,7 @@ One Switchboard process, as in Power Chat: locks and AI limits are in memory. Dr
 
 ## Order of work
 
-1. Documents and pure logic (slots, limits, rendering). 2. API: setup, members, posts, review. 3. Index, scheduler, blog: a post goes online at its slot. 4. Module framework, credentials, address checks. 5. The modules. 6. AI. 7. The app. 8. Docs, branding, a full run in the browser.
+1. Documents and pure logic (slots, limits, rendering). 2. API: setup, members, posts, review. 3. Index, scheduler, blog: a post goes online at its slot. 4. Module framework, credentials, address checks. 5. The modules. 6. AI: text, images, video. 7. The app. 8. Docs, branding, a full run in the browser.
 
 ## Tests that matter most
 
@@ -230,6 +267,8 @@ One Switchboard process, as in Power Chat: locks and AI limits are in memory. Dr
 - No credential in any query, document, log or error.
 - Private addresses refused, including through DNS and redirects.
 - The blog escapes hostile Markdown and never shows a draft.
+- Teasers: never before the main link exists, never with `{link}` left in, never after a failed main post.
+- The AI budget holds when several generations start at once.
 - Every module: request shape, success, refusal, timeout.
 
 Live posting to real accounts isn't part of the automated tests; it needs Frank's accounts.
