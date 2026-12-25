@@ -260,6 +260,33 @@ describe("what needs me", () => {
     });
   });
 
+  it("doesn't tell them of a place that no link will come for", () => {
+    const text = `${"Words. ".repeat(60)}{link}`;
+    const url = "https://putright.example/way";
+    const { room } = roomFor("noor");
+    const off = asDoc(
+      buildPost(
+        {
+          id: "way",
+          title: "On its way",
+          author: "noor",
+          at: at(11, "09:00"),
+          body: "Words.",
+          destinations: [goesTo.main("blog"), goesTo.teaser("x", 0, text)],
+        },
+        steps.submitted("noor", at(11, "10:00")),
+        steps.approved("dario", at(11, "11:00"), room.rules),
+        steps.slot(at(12, "09:00"), "noor", at(11, "12:00")),
+        steps.started(at(12, "09:00"), room.rules, room.moduleOf),
+        steps.delivered("blog", "SENT", at(12, "09:00"), { url }),
+        steps.delivered("x", "UNCLEAR", at(12, "09:00")),
+        steps.offBlog("noor", at(12, "09:05")),
+        steps.delivered("x", "QUEUED", at(12, "09:10")),
+      ),
+    );
+    expect(kinds([off], room)).toEqual(["no-link way"]);
+  });
+
   describe("a post that nobody can approve", () => {
     const three = (me: Parameters<typeof roomFor>[0]) => {
       const { room, posts } = roomFor(me);
