@@ -8,6 +8,7 @@ describe("the Telegram module", () => {
       shape: "short",
       roles: ["TEASER", "POST"],
       maxLength: 4096,
+      maxLengthWithMedia: 1024,
       links: "clickable",
       returnsLink: "sometimes",
       canonical: false,

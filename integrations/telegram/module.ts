@@ -1,6 +1,7 @@
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
 import {
+  CAPTION_LENGTH,
   IMAGE,
   IMAGE_RATIO,
   lengthOf,
@@ -17,8 +18,8 @@ export const telegram: IntegrationModule = {
   content: {
     shape: "short",
     roles: ["TEASER", "POST"],
-    // With an image or video only 1,024, which the contract can't say yet.
     maxLength: MAX_LENGTH,
+    maxLengthWithMedia: CAPTION_LENGTH,
     count: (text) =>
       lengthOf(text.replaceAll("{link}", "·".repeat(LINK_LENGTH))),
     links: "clickable",
