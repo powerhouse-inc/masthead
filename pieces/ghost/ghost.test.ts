@@ -28,8 +28,9 @@ const POST = {
   url: LIVE,
 };
 
-const LOOK =
-  "/ghost/api/admin/posts/?limit=30&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head";
+const LOOK = `/ghost/api/admin/posts/?filter=codeinjection_head%3A~%27${encodeURIComponent(
+  markOf("delivery-1").slice(5, -4),
+)}%27&limit=1&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head`;
 
 const publish = (address: string, input: PublishInput) =>
   // As people paste them.
@@ -267,21 +268,55 @@ describe("the Ghost piece", () => {
     expect(error?.message).not.toContain("unpublished");
   });
 
-  /** A site that has a post with this mark already. */
-  const holding =
-    (more: object = {}) =>
-    (request: Received): Reply | undefined => {
-      if (request.path !== LOOK) return undefined;
-      const mine = { ...POST, codeinjection_head: markOf("delivery-1") };
-      const other = { ...POST, id: "7", codeinjection_head: null };
-      return { json: { posts: [other, { ...mine, ...more }] } };
+  const MINE = { ...POST, codeinjection_head: markOf("delivery-1") };
+  const OTHER = { ...POST, id: "7", codeinjection_head: null };
+
+  /** A site with these posts, the oldest first, that lists them as Ghost does. */
+  const siteWith =
+    (...all: (typeof MINE | typeof OTHER)[]) =>
+    ({ method, path }: Received): Reply | undefined => {
+      if (method !== "GET") return undefined;
+      const { searchParams: query } = new URL(path, "http://localhost");
+      const [, wanted] =
+        /^codeinjection_head:~'(.+)'$/.exec(query.get("filter") ?? "") ?? [];
+      const posts = all.filter(
+        ({ codeinjection_head: head }) => !wanted || head?.includes(wanted),
+      );
+      if (query.get("order") === "created_at desc") posts.reverse();
+      return { json: { posts: posts.slice(0, Number(query.get("limit"))) } };
     };
 
   it.each([false, true])(
     "sends nothing when the post is there already, repeat %s",
     async (repeat) => {
-      const { error, requests } = await send({ repeat }, holding());
+      const site = siteWith(OTHER, MINE, OTHER);
+      const { error, requests } = await send({ repeat }, site);
       expect(error).toBeUndefined();
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  it("finds the post behind any number of newer ones", async () => {
+    const newer = Array.from({ length: 200 }, () => OTHER);
+    const site = siteWith(MINE, ...newer);
+    const { error, requests } = await send({ repeat: true }, site);
+    expect(error).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
+  it("posts when no post has the mark", async () => {
+    const { error, post } = await send({ repeat: true }, siteWith(OTHER));
+    expect(error).toBeUndefined();
+    expect(post).toHaveLength(1);
+  });
+
+  it.each([false, true])(
+    "doesn't know when Ghost ignores what it was asked for, repeat %s",
+    async (repeat) => {
+      const { error, requests } = await send({ repeat }, ({ method }) =>
+        method === "GET" ? { json: { posts: [OTHER] } } : undefined,
+      );
+      expect(error?.name).toBe("Unclear");
       expect(requests).toHaveLength(1);
     },
   );
@@ -289,7 +324,10 @@ describe("the Ghost piece", () => {
   it.each([{ status: "draft" }, { visibility: "paid" }])(
     "makes no second one of a post that isn't public: %o",
     async (more) => {
-      const { error, requests } = await send({}, holding(more));
+      const { error, requests } = await send(
+        {},
+        siteWith({ ...MINE, ...more }),
+      );
       expect(error?.name).toBe("Unclear");
       expect(requests).toHaveLength(1);
     },
@@ -297,6 +335,7 @@ describe("the Ghost piece", () => {
 
   it.each<[string, Reply]>([
     ["is refused", { status: 403, json: refusal("No") }],
+    ["isn't understood", { status: 400, json: refusal("Bad filter") }],
     ["has too many requests", { status: 429 }],
     ["can't be read", { body: "<p>Hello</p>" }],
   ])("never says refused on a second try whose look %s", async (_, reply) => {

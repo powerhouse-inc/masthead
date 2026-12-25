@@ -53,9 +53,12 @@ async function upload(api: ReturnType<typeof connect>, file: File) {
   return url;
 }
 
-/** The newest posts, among which an earlier try's would be. */
-const NEWEST =
-  "posts/?limit=30&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head";
+/** Asks for a post with this mark, however many there are. */
+function lookFor(mark: string) {
+  const words = mark.slice("<!-- ".length, -" -->".length);
+  const filter = encodeURIComponent(`codeinjection_head:~'${words}'`);
+  return `posts/?filter=${filter}&limit=1&order=created_at%20desc&fields=id,status,visibility,url,codeinjection_head`;
+}
 
 interface Post {
   id?: unknown;
@@ -70,16 +73,16 @@ interface Post {
  * that not everybody can read is there all the same.
  */
 async function postedAlready(api: ReturnType<typeof connect>, mark: string) {
-  const answer = await api("GET", NEWEST);
+  const answer = await api("GET", lookFor(mark));
   checkAnswer(answer, GHOST);
   const posts = (answer.json as { posts?: Post[] } | null)?.posts;
-  if (!Array.isArray(posts)) {
+  const post = posts?.[0];
+  const head = post?.codeinjection_head;
+  // Any other post means that Ghost didn't look for the mark.
+  const isMine = typeof head === "string" && head.includes(mark);
+  if (!Array.isArray(posts) || (post && !isMine)) {
     throw new Unclear("Ghost can't say whether this was posted already.");
   }
-  const post = posts.find(
-    ({ codeinjection_head: head }) =>
-      typeof head === "string" && head.includes(mark),
-  );
   if (!post) return undefined;
   if (post.status !== "published" || post.visibility !== "public") {
     throw new Unclear(
