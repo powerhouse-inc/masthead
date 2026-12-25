@@ -381,11 +381,14 @@ describe("problems", () => {
     const cover = { media: [image("m")], coverId: "m" };
     const says = (message: string) => one("telegram", "too-long", message);
 
+    const start = (noun: string, length = "1,025") =>
+      `Telegram takes 1,024 characters with ${noun}, and this text has ${length}.`;
+
     it("holds when the channel gets an image", () => {
       expect(found(1024, cover)).toStrictEqual([]);
       expect(found(1025, cover)).toStrictEqual(
         says(
-          "Telegram takes 1,024 characters with an image. Shorten the text, or remove the cover, which takes it off every channel.",
+          `${start("an image")} Shorten the text, or remove the cover, which takes it off every channel.`,
         ),
       );
     });
@@ -394,7 +397,7 @@ describe("problems", () => {
       const rest = { media: [video("v")] };
       expect(found(1025, rest, { mediaId: "v" })).toStrictEqual(
         says(
-          "Telegram takes 1,024 characters with a video. Shorten the text, or leave the video out for this channel.",
+          `${start("a video")} Shorten the text, or leave the video out for this channel.`,
         ),
       );
     });
@@ -403,8 +406,26 @@ describe("problems", () => {
       const rest = { media: [image("m"), image("own")], coverId: "m" };
       expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
         says(
-          "Telegram takes 1,024 characters with an image. Shorten the text, or remove both the cover and this channel's own image.",
+          `${start("an image")} Shorten the text, or remove both the cover and this channel's own image.`,
         ),
+      );
+    });
+
+    it("needs only the own file gone if the cover wouldn't go out", () => {
+      const rest = {
+        media: [image("m", { bytes: 10 ** 9 }), image("own")],
+        coverId: "m",
+      };
+      expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
+        says(
+          `${start("an image")} Shorten the text, or leave the image out for this channel.`,
+        ),
+      );
+    });
+
+    it("doesn't offer to remove media if that wouldn't be enough", () => {
+      expect(found(4097, cover)).toStrictEqual(
+        says(`${start("an image", "4,097")} Shorten the text.`),
       );
     });
 

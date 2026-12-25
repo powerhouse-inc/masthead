@@ -336,18 +336,26 @@ function mediaProblems(
   return found;
 }
 
-/** What makes a text's limit with media stop applying, for this destination. */
+/**
+ * How to take the media away from this destination, whose limit with media the
+ * text is over. A destination without a file of its own gets the cover.
+ */
 function withoutMedia(
   post: State,
   { mediaId }: Destination,
+  module: IntegrationModule,
   noun: string,
 ): string {
-  if (post.coverId === null) return `leave the ${noun} out for this channel`;
-  // Without a file of its own, or with one, a destination gets the cover.
-  return mediaId === null
-    ? "remove the cover, which takes it off every channel"
-    : `remove both the cover and this channel's own ${noun}`;
+  if (mediaId === null) {
+    return "remove the cover, which takes it off every channel";
+  }
+  const cover = post.media.find(({ id }) => id === post.coverId);
+  return cover && !misfit(cover, module)
+    ? `remove both the cover and this channel's own ${noun}`
+    : `leave the ${noun} out for this channel`;
 }
+
+const inDigits = (value: number) => value.toLocaleString("en-US");
 
 function contentProblems(
   post: State,
@@ -393,9 +401,13 @@ function contentProblems(
     length > maxLengthWithMedia
   ) {
     const noun = nounOf(media);
+    const isEnough = maxLength === undefined || length <= maxLength;
+    const other = isEnough
+      ? `, or ${withoutMedia(post, destination, module, noun)}`
+      : "";
     add(
       "too-long",
-      `${name} takes ${maxLengthWithMedia.toLocaleString("en-US")} characters with ${aNoun(noun)}. Shorten the text, or ${withoutMedia(post, destination, noun)}.`,
+      `${name} takes ${inDigits(maxLengthWithMedia)} characters with ${aNoun(noun)}, and this text has ${inDigits(length)}. Shorten the text${other}.`,
     );
   } else if (maxLength !== undefined && length > maxLength) {
     add(
