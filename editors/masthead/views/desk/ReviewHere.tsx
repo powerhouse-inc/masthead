@@ -59,6 +59,16 @@ export function ReviewHere({
         className="outline-none"
       >
         <PostTexts post={read} only={channelId} />
+        {read.state.media.length > 0 && (
+          <p className="mt-2 text-mh-sm">
+            Your approval covers{" "}
+            {read.state.media.length > 1
+              ? "the images and videos"
+              : "the image"}
+            , too. Open the post to look at{" "}
+            {read.state.media.length > 1 ? "them" : "it"}.
+          </p>
+        )}
       </div>
       {hasChanged && (
         <p

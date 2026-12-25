@@ -86,6 +86,15 @@ export interface ActOptions<T> {
   refused?: (refusal: Refusal) => void;
 }
 
+/** Actions don't throw. If one does, nobody should wait for it forever. */
+const BROKEN = {
+  ok: false,
+  error: {
+    code: "FAILED",
+    message: "Something went wrong. Reload the page and try again.",
+  },
+} as const;
+
 /**
  * Runs an action, says how it ended and offers to take it back. `isBusy` is
  * true until the answer is there.
@@ -101,7 +110,7 @@ export function useAct() {
       const refuse = (refusal: Refusal) =>
         say({ text: refusal.message, isRefusal: true });
       setBusy(true);
-      const answer = await task();
+      const answer = await task().catch(() => BROKEN);
       setBusy(false);
       if (!answer.ok) {
         (refused ?? refuse)(answer.error);
