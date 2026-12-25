@@ -69,7 +69,7 @@ const FIELDS = {
   media: Property.Json({
     displayName: "Images and videos",
     description:
-      "A JSON list. Each entry has url, kind (IMAGE or VIDEO), mimeType, bytes, alt and aiGenerated.",
+      "A JSON list. Each entry has url, kind (IMAGE or VIDEO), mimeType, bytes, alt and aiGenerated, and width and height in pixels if you know them.",
     required: false,
   }),
   deliveryId: Property.ShortText({
@@ -92,7 +92,10 @@ function isMediaItem(value: unknown): value is MediaItem {
     isText(item.mimeType) &&
     typeof item.bytes === "number" &&
     isText(item.alt) &&
-    typeof item.aiGenerated === "boolean"
+    typeof item.aiGenerated === "boolean" &&
+    [item.width, item.height].every(
+      (size) => size === undefined || size === null || typeof size === "number",
+    )
   );
 }
 
@@ -129,7 +132,12 @@ function readInput(fields: Record<string, unknown>): PublishInput {
     tags,
     link: textOf(fields.link) || undefined,
     canonicalUrl: textOf(fields.canonicalUrl) || undefined,
-    media,
+    // A post's state has null where a size isn't known.
+    media: media.map(({ width, height, ...item }) => ({
+      ...item,
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+    })),
     deliveryId: textOf(deliveryId),
   };
 }

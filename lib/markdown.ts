@@ -3,6 +3,7 @@
  * that take no formatting. Shared by the API and the browser app.
  */
 import markdownit, { type Token } from "markdown-it";
+import { cleanText } from "./blog/escape.js";
 
 const md = markdownit({ html: false, linkify: true });
 
@@ -113,7 +114,7 @@ export function renderMarkdown(markdown: string): {
   text: string;
 } {
   const env = {};
-  const tokens = md.parse(markdown, env);
+  const tokens = md.parse(cleanText(markdown), env);
   return {
     html: md.renderer.render(tokens, md.options, env),
     text: plainText(tokens),

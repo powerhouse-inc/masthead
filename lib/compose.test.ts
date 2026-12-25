@@ -346,6 +346,148 @@ describe("problems", () => {
     );
   });
 
+  describe("a shorter limit with media", () => {
+    /** Takes a quarter as much with an image or a video, like Telegram. */
+    const telegram: IntegrationModule = {
+      ...x,
+      id: "telegram",
+      name: "Telegram",
+      content: {
+        ...x.content,
+        maxLength: 4096,
+        maxLengthWithMedia: 1024,
+        count: (text) => text.length,
+      },
+    };
+    const found = (
+      length: number,
+      rest: Partial<State>,
+      own: Partial<Destination> = {},
+      module = telegram,
+    ) =>
+      problems(
+        post({
+          destinations: [
+            destination("telegram", "POST", {
+              text: "a".repeat(length),
+              ...own,
+            }),
+          ],
+          ...rest,
+        }),
+        () => module,
+        allOn,
+      );
+    const cover = { media: [image("m")], coverId: "m" };
+    const says = (message: string) => one("telegram", "too-long", message);
+
+    const start = (noun: string, length = "1,025") =>
+      `Telegram takes 1,024 characters with ${noun}, and this text has ${length}.`;
+
+    it("holds when the channel gets an image", () => {
+      expect(found(1024, cover)).toStrictEqual([]);
+      expect(found(1025, cover)).toStrictEqual(
+        says(
+          `${start("an image")} Shorten the text, or remove the cover, which takes it off every channel.`,
+        ),
+      );
+    });
+
+    it("offers to leave out a file that is the channel's alone", () => {
+      const rest = { media: [video("v")] };
+      expect(found(1025, rest, { mediaId: "v" })).toStrictEqual(
+        says(
+          `${start("a video")} Shorten the text, or leave the video out for this channel.`,
+        ),
+      );
+    });
+
+    it("names both when the channel's own file stands before a cover", () => {
+      const rest = { media: [image("m"), image("own")], coverId: "m" };
+      expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
+        says(
+          `${start("an image")} Shorten the text, or remove both the cover and this channel's own image.`,
+        ),
+      );
+    });
+
+    it("needs only the own file gone if the cover wouldn't go out", () => {
+      const rest = {
+        media: [image("m", { bytes: 10 ** 9 }), image("own")],
+        coverId: "m",
+      };
+      expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
+        says(
+          `${start("an image")} Shorten the text, or leave the image out for this channel.`,
+        ),
+      );
+    });
+
+    it("doesn't offer to remove media if that wouldn't be enough", () => {
+      expect(found(4097, cover)).toStrictEqual(
+        says(`${start("an image", "4,097")} Shorten the text.`),
+      );
+    });
+
+    it("doesn't hold without media", () => {
+      expect(found(4096, {})).toStrictEqual([]);
+      expect(found(4097, {})).toStrictEqual(
+        says(
+          "Telegram takes up to 4096 characters, and this text has 4097. Shorten it.",
+        ),
+      );
+    });
+
+    it("doesn't hold when the cover is left out", () => {
+      const rest = { media: [image("m", { bytes: 10 ** 9 })], coverId: "m" };
+      expect(found(1025, rest).map(({ code }) => code)).toStrictEqual([
+        "cover-left-out",
+      ]);
+    });
+
+    it("doesn't apply to a place without one", () => {
+      expect(found(1025, cover, {}, x)).toStrictEqual(
+        says(
+          "X takes up to 280 characters, and this text has 1025. Shorten it.",
+        ),
+      );
+    });
+  });
+
+  it("holds alt text to what the place takes", () => {
+    const module: IntegrationModule = {
+      ...x,
+      name: "Chat",
+      content: {
+        ...x.content,
+        image: {
+          use: "optional",
+          types: ["image/jpeg"],
+          maxBytes: 1000,
+          maxAlt: 1000,
+        },
+      },
+    };
+    const found = (length: number) =>
+      problems(
+        post({
+          destinations: [destination("chat", "POST")],
+          media: [image("m", { alt: "a".repeat(length) })],
+          coverId: "m",
+        }),
+        () => module,
+        allOn,
+      );
+    expect(found(1000)).toStrictEqual([]);
+    expect(found(1001)).toStrictEqual(
+      one(
+        "chat",
+        "alt-too-long",
+        "Chat takes alt text of up to 1,000 characters, and this has 1,001. Shorten the alt text.",
+      ),
+    );
+  });
+
   it("wants {link} in a teaser where links can be clicked", () => {
     const own = destination("x", "TEASER", { text: "Read it" });
     expect(check({ destinations: [main, own] })).toStrictEqual(
