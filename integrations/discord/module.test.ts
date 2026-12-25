@@ -21,6 +21,8 @@ describe("the Discord module", () => {
     // As cautious as can be: an emoji counts as its UTF-16 units.
     ["Grüße 👋🏽", 10],
     ["See {link}", 84],
+    // As Discord gets them.
+    ["*a* _b_", 11],
   ])("counts %j", (text, length) => {
     expect(count(text)).toBe(length);
   });

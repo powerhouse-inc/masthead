@@ -106,6 +106,35 @@ describe("the Discord piece", () => {
     });
   });
 
+  it.each([[[]], [[image]]])(
+    "escapes what Discord would format, with files: %j",
+    async (media) => {
+      const text = "*a* _b_ # c\n> d `e` https://example.com/f_g_h";
+      const { requests } = await send({ text, media });
+      const post = requests[1];
+      const json =
+        media.length === 0
+          ? post.body.toString()
+          : ((
+              await new Response(new Uint8Array(post.body), {
+                headers: {
+                  "content-type": post.headers["content-type"] ?? "",
+                },
+              }).formData()
+            ).get("payload_json") as string);
+      expect((JSON.parse(json) as { content: string }).content).toBe(
+        "\\*a\\* \\_b\\_ # c\n\\> d \\`e\\` https://example.com/f_g_h",
+      );
+    },
+  );
+
+  it("counts the text as Discord gets it", async () => {
+    const at = async (text: string) =>
+      (await send({ text, media: [] })).error?.name;
+    expect(await at("*".repeat(1000))).toBeUndefined();
+    expect(await at("*".repeat(1001))).toBe("PostRefused");
+  });
+
   it("notifies everyone only if the connection allows it", async () => {
     const { requests } = await send(
       { text: "@everyone <@123> look", media: [] },

@@ -1,6 +1,7 @@
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
 import { IMAGE, LINK_LENGTH, MAX_LENGTH, VIDEO } from "./limits.js";
+import { escaped } from "./markdown.js";
 
 export const discord: IntegrationModule = {
   id: "discord",
@@ -11,7 +12,8 @@ export const discord: IntegrationModule = {
     shape: "short",
     roles: ["TEASER", "POST"],
     maxLength: MAX_LENGTH,
-    count: (text) => text.replaceAll("{link}", "·".repeat(LINK_LENGTH)).length,
+    count: (text) =>
+      escaped(text).replaceAll("{link}", "·".repeat(LINK_LENGTH)).length,
     links: "clickable",
     returnsLink: "always",
     canonical: false,

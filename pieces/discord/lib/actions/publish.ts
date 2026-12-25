@@ -4,6 +4,7 @@ import {
   MAX_LENGTH,
   VIDEO,
 } from "../../../../integrations/discord/limits.js";
+import { escaped } from "../../../../integrations/discord/markdown.js";
 import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, request } from "../../../shared/http.js";
@@ -16,7 +17,7 @@ function checkMessage({ text, media }: PublishInput): void {
   if (text.trim() === "" && media.length === 0) {
     throw new PostRefused("There is nothing to post. Write a text.");
   }
-  if (text.length > MAX_LENGTH) {
+  if (escaped(text).length > MAX_LENGTH) {
     throw new PostRefused(
       "Discord takes up to 2,000 characters. Nothing was posted. Shorten the text.",
     );
@@ -44,7 +45,7 @@ export const discordPublishAction = publishAction({
     const { guild } = await webhookInfo(auth.props);
 
     const message = {
-      content: input.text,
+      content: escaped(input.text),
       // Members and roles are never notified.
       allowed_mentions: {
         parse: auth.props.allowEveryone === true ? ["everyone"] : [],
