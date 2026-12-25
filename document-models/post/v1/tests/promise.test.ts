@@ -1,4 +1,3 @@
-import type { Action } from "document-model";
 import { describe, expect, it } from "vitest";
 import {
   approvalState,
@@ -8,6 +7,7 @@ import {
 import {
   actions,
   ada,
+  apply,
   bo,
   cy,
   di,
@@ -15,7 +15,6 @@ import {
   photo,
   type PostDocument,
   record,
-  reducer,
   requestChanges,
   review,
   reviewX,
@@ -23,6 +22,7 @@ import {
   setUp,
   start,
   stateOf,
+  type Step,
 } from "./helpers.js";
 
 /**
@@ -145,8 +145,8 @@ class Run {
     this.pick([null, ...stateOf(this.document).media.map(({ id }) => id)]);
 
   /** Tries the action and tells whether the post accepted it. */
-  accepts(action: Action): boolean {
-    const next = reducer(this.document, action);
+  accepts(step: Step): boolean {
+    const next = apply(this.document, step);
     if (next.operations.global.at(-1)?.error !== undefined) return false;
     this.document = next;
     return true;
@@ -348,14 +348,7 @@ class Run {
     const by = this.pick(this.people);
     const { rules } = this;
     const accepted = this.accepts(
-      actions.reviewDestination({
-        channelId: "x",
-        verdict,
-        comment: "Because",
-        rules,
-        by,
-        at: this.now(),
-      }),
+      reviewX(by, { verdict, comment: "Because", rules, at: this.now() }),
     );
     if (!accepted) return;
     const text = xText(this.document);
@@ -376,7 +369,10 @@ class Run {
       this.pending = false;
       this.released += 1;
       this.assertApproved("x", text);
-    } else if (x && destinationApprovalState(x, rules).missing === 0) {
+    } else if (
+      x &&
+      destinationApprovalState(stateOf(this.document), x, rules).missing === 0
+    ) {
       this.held.x += 1;
     }
   }
@@ -482,8 +478,8 @@ function timeAt(seconds: number): string {
 }
 
 /** Applies the actions, and goes on after a rejected one. */
-const tryAll = (document: PostDocument, list: Action[]) =>
-  list.reduce((current, action) => reducer(current, action), document);
+const tryAll = (document: PostDocument, list: Step[]) =>
+  list.reduce(apply, document);
 
 describe("Post v1 the promise", { timeout: 30_000 }, () => {
   it("publishes only words that the required others approved, in any order of actions", () => {
@@ -531,7 +527,10 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
         const x = run.delivery();
         if (x?.status === "NEEDS_APPROVAL") {
           // A changed destination, too, needs no more than the two of them.
-          if (destinationApprovalState(x, small).changesRequestedBy.length) {
+          if (
+            destinationApprovalState(stateOf(run.document), x, small)
+              .changesRequestedBy.length
+          ) {
             reopened.asked += 1;
           }
           const queued = tryAll(run.document, [
@@ -584,7 +583,8 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
         const x = run.delivery();
         if (x?.status === "NEEDS_APPROVAL") {
           // More approvals than are needed now, so nobody's is decisive.
-          if (destinationApprovalState(x, loose).count > 2) covered.x += 1;
+          if (destinationApprovalState(stateOf(document), x, loose).count > 2)
+            covered.x += 1;
           const all = tryAll(
             document,
             everyone.map((by) => reviewX(by, { rules: loose })),

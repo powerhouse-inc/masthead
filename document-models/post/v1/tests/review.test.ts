@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { approvalState } from "../../approval.js";
+import { fingerprint } from "../../fingerprint.js";
 import {
   CommentRequired,
   DestinationNeeded,
@@ -7,6 +8,7 @@ import {
   InvalidRules,
   LinkNotFilled,
   NotAReviewer,
+  OtherText,
   OwnWords,
   TextNeeded,
   TitleNeeded,
@@ -16,6 +18,7 @@ import {
   actions,
   ada,
   addPhoto,
+  apply,
   applyTo,
   approved,
   AT,
@@ -134,12 +137,14 @@ describe("Post v1 review", () => {
       status: "APPROVED",
       approvedAt: time("10:00"),
     });
+    const contentHash = fingerprint(stateOf(both));
     expect(stateOf(both).reviews).toStrictEqual([
       {
         id: "r1",
         reviewer: bo,
         verdict: "APPROVE",
         comment: null,
+        contentHash,
         contentRevision: 2,
         at: AT,
       },
@@ -148,10 +153,29 @@ describe("Post v1 review", () => {
         reviewer: cy,
         verdict: "APPROVE",
         comment: "Nice",
+        contentHash,
         contentRevision: 2,
         at: time("10:00"),
       },
     ]);
+  });
+
+  it("refuses a verdict on another text than the current one", () => {
+    const read = { contentHash: fingerprint(stateOf(inReview())) };
+    const changed = inReview(edit({ title: "Hello?" }));
+    for (const verdict of [review(bo, read), requestChanges(bo, read)]) {
+      expectRejected(changed, verdict, OtherText);
+      const next = apply(changed, verdict);
+      expect(next.operations.global.at(-1)?.error).toBe(
+        "The text changed since you read it.",
+      );
+    }
+    for (const contentHash of ["", read.contentHash.toUpperCase()]) {
+      expectRejected(inReview(), review(bo, { contentHash }), OtherText);
+    }
+    // The very same text once more is what Bo read.
+    const back = applyTo(changed, edit({ title: "Hello" }, cy));
+    expect(statusOf(applyTo(back, review(bo, read)))).toBe("APPROVED");
   });
 
   it("counts one reviewer who approves twice once", () => {
@@ -202,6 +226,17 @@ describe("Post v1 review", () => {
     );
     expect(state).toMatchObject({ status: "APPROVED", contentRevision: 2 });
     expect(approvalState(state, rules()).approved).toBe(true);
+    expect(state.reviews[0]?.contentHash).toBe(fingerprint(state));
+  });
+
+  it("keeps the verdicts when all places are set and one goes", () => {
+    const less = stateOf(approved(goTo(blog)));
+    expect(less.status).toBe("APPROVED");
+    expect(approvalState(less, rules()).approved).toBe(true);
+    const asked = stateOf(inReview(requestChanges(bo), goTo(blog)));
+    expect(approvalState(asked, rules()).changesRequestedBy).toStrictEqual([
+      "bo",
+    ]);
   });
 
   it("stays in review when it is edited there, and older approvals stop counting", () => {

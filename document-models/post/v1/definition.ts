@@ -100,6 +100,11 @@ export const Review = ph.object("Review", {
     reviewer: ph.ref(Person, { required: true }),
     verdict: ph.ref(Verdict, { required: true }),
     comment: ph.String(),
+    contentHash: ph.String({
+      required: true,
+      description:
+        "What it is about: the hash that `fingerprint` gives for the text.",
+    }),
     contentRevision: ph.Int({ required: true }),
     at: ph.DateTime({ required: true }),
   },
@@ -117,6 +122,11 @@ export const DestinationReview = ph.object("DestinationReview", {
     reviewer: ph.ref(Person, { required: true }),
     verdict: ph.ref(Verdict, { required: true }),
     comment: ph.String(),
+    contentHash: ph.String({
+      required: true,
+      description:
+        "What it is about: the hash that `destinationFingerprint` gives.",
+    }),
     at: ph.DateTime({ required: true }),
   },
 });

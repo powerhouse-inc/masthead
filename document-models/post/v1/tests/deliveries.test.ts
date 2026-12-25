@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { approvalState, destinationApprovalState } from "../../approval.js";
+import { destinationFingerprint } from "../../fingerprint.js";
 import {
   CommentRequired,
   DeliveryFinal,
@@ -13,6 +14,7 @@ import {
   NotAReviewer,
   NotFailed,
   NothingToReview,
+  OtherText,
   OwnWords,
   TextNeeded,
   WrongStatus,
@@ -51,6 +53,10 @@ type PostDocument = ReturnType<typeof publishing>;
 const url = "https://daily.example/hello";
 const blogSent = record("blog", "SENT", { url });
 const x = (document: PostDocument) => stateOf(document).deliveries[1];
+const approvalOfX = (document: PostDocument) =>
+  destinationApprovalState(stateOf(document), x(document), rules());
+const xHash = (document: PostDocument) =>
+  destinationFingerprint(stateOf(document), "x");
 const statusOf = (document: PostDocument) => stateOf(document).status;
 const two = rules({ requiredApprovals: 2 });
 const own = rules({ allowSelfApproval: true });
@@ -416,6 +422,7 @@ describe("Post v1 reopen a destination", () => {
         reviewer: cy,
         verdict: "REQUEST_CHANGES",
         comment: "Not this",
+        contentHash: xHash(refused),
         at: SLOT,
       },
     ]);
@@ -443,7 +450,7 @@ describe("Post v1 reopen a destination", () => {
         status: "NEEDS_APPROVAL",
         approved: false,
       });
-      expect(destinationApprovalState(x(byAda), rules())).toMatchObject({
+      expect(approvalOfX(byAda)).toMatchObject({
         missing: 0,
         changesRequestedBy: ["cy"],
       });
@@ -484,10 +491,56 @@ describe("Post v1 reopen a destination", () => {
       reviewX(di),
     );
     expect(x(withCover).status).toBe("NEEDS_APPROVAL");
-    expect(destinationApprovalState(x(withCover), rules())).toMatchObject({
+    expect(approvalOfX(withCover)).toMatchObject({
       missing: 0,
       changesRequestedBy: ["cy"],
     });
+  });
+
+  it("refuses a verdict on another text than the current one", () => {
+    const read = { contentHash: xHash(reopened) };
+    const again = applyTo(
+      reopened,
+      requestX(),
+      reopenX(bo, { text: "Shorter: {link}" }),
+    );
+    expectRejected(again, reviewX(ada, read), OtherText);
+    expectRejected(
+      again,
+      reviewX(ada, { ...read, verdict: "REQUEST_CHANGES", comment: "No" }),
+      OtherText,
+    );
+    // Nor is the hash of the whole post one of X.
+    const post = { contentHash: stateOf(reopened).reviews[0]?.contentHash };
+    expectRejected(reopened, reviewX(ada, post), OtherText);
+    expect(x(applyTo(reopened, reviewX(ada, read))).status).toBe("QUEUED");
+  });
+
+  it("starts from the post's approvals for a second destination, too", () => {
+    const bluesky = { ...teaser, channelId: "bluesky" };
+    const both = inReview(
+      goTo(blog, teaser, bluesky),
+      review(cy),
+      schedule(),
+      start({
+        deliveries: [
+          { channelId: "blog", status: "QUEUED" },
+          { channelId: "x", status: "FAILED", error: "Too long" },
+          { channelId: "bluesky", status: "FAILED", error: "Too long" },
+        ],
+      }),
+      reopenX(bo, { text: "Short: {link}" }),
+      actions.reopenDestination({
+        channelId: "bluesky",
+        text: "Shorter: {link}",
+        by: bo,
+        at: SLOT,
+      }),
+    );
+    expect(stateOf(both).deliveries[2]?.contributors).toStrictEqual([
+      { id: "ada", approvedBy: ["cy"] },
+      { id: "bo", approvedBy: [] },
+    ]);
   });
 
   it("needs as many approvals as a post", () => {

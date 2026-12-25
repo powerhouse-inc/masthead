@@ -1,6 +1,7 @@
 /** Where the post goes, and what each place gets. */
 import { ph } from "document-model";
-import { currentReviews, openRequests } from "../../approval.js";
+import { openRequests, reviewsOfText } from "../../approval.js";
+import { fingerprint, textAndMedia } from "../../fingerprint.js";
 import { assertDelay, assertDestinations } from "../../../shared/checks.js";
 import { DestinationRole, postModel } from "../definition.js";
 import {
@@ -61,12 +62,6 @@ export function chosen(
   };
 }
 
-/** The destination's own text and media, or the post's where it has none. */
-export const textAndMedia = (state: State, { text, mediaId }: Choice) => ({
-  text: text ?? state.body,
-  mediaId: mediaId ?? state.coverId,
-});
-
 /** Whether two choices of text and media publish the same. */
 export function publishesSame(state: State, one: Choice, other: Choice) {
   const before = textAndMedia(state, one);
@@ -74,19 +69,28 @@ export function publishesSame(state: State, one: Choice, other: Choice) {
   return before.text === after.text && before.mediaId === after.mediaId;
 }
 
+/** Lets verdicts on the post before a change hold for the post after it. */
+function carryOver(state: State, reviews: State["reviews"]) {
+  const contentHash = fingerprint(state);
+  for (const review of reviews) {
+    review.contentHash = contentHash;
+    review.contentRevision = state.contentRevision;
+  }
+}
+
 /**
- * Like `recordChange`. If every destination publishes what it did before, those
- * who asked for changes still do.
+ * Like `recordChange`, with the reviews of the post before the change. If every
+ * destination publishes what it did then, those who asked for changes still do.
  */
 function recordDestinationChange(
   state: State,
+  reviews: State["reviews"],
   same: boolean,
   by: { id: string },
   at: string,
 ) {
-  const kept = same ? openRequests(currentReviews(state)) : [];
   recordChange(state, by, at);
-  for (const request of kept) request.contentRevision = state.contentRevision;
+  if (same) carryOver(state, openRequests(reviews));
 }
 
 /** A blank text is stored as null, so there is one way to have none. */
@@ -140,9 +144,14 @@ export const postDestinations = postModel.module("destinations", {
               publishesSame(state, current, next),
           ),
         );
+        const reviews = reviewsOfText(state);
         state.destinations = destinations;
-        // A place less, or another delay, changes no approved words.
-        if (changed) recordDestinationChange(state, same, input.by, input.at);
+        if (changed) {
+          recordDestinationChange(state, reviews, same, input.by, input.at);
+        } else {
+          // A place less, or another delay, changes no approved words.
+          carryOver(state, reviews);
+        }
       },
     }),
 
@@ -175,8 +184,11 @@ export const postDestinations = postModel.module("destinations", {
           choice.text !== destination.text ||
           choice.mediaId !== destination.mediaId;
         const same = publishesSame(state, destination, choice);
+        const reviews = reviewsOfText(state);
         Object.assign(destination, choice, { delayMinutes });
-        if (changed) recordDestinationChange(state, same, input.by, input.at);
+        if (changed) {
+          recordDestinationChange(state, reviews, same, input.by, input.at);
+        }
       },
     }),
 
@@ -192,7 +204,10 @@ export const postDestinations = postModel.module("destinations", {
           ({ channelId }) => channelId !== input.channelId,
         );
         assertDestinations(kept);
+        const reviews = reviewsOfText(state);
         state.destinations = kept;
+        // A place less changes no approved words.
+        carryOver(state, reviews);
       },
     }),
   }),

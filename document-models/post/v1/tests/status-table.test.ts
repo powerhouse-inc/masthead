@@ -25,6 +25,7 @@ import {
   SLOT,
   start,
   stateOf,
+  type Step,
   submit,
   takeOffBlog,
   teaser,
@@ -194,10 +195,7 @@ const table = {
     actions.restore({ by: ada, at: SLOT }),
     row(wrong, wrong, wrong, wrong, wrong, wrong, wrong, "ok"),
   ],
-} satisfies Record<
-  string,
-  [ReturnType<(typeof actions)[keyof typeof actions]>, Record<Status, Outcome>]
->;
+} satisfies Record<string, [Step, Record<Status, Outcome>]>;
 
 /** What every document can do, whatever its model. */
 const platform = [
@@ -221,11 +219,11 @@ describe("Post v1 every operation in every status", () => {
     }
   });
 
-  it.each(Object.entries(table))("%s", (_name, [action, outcomes]) => {
+  it.each(Object.entries(table))("%s", (_name, [step, outcomes]) => {
     for (const status of statuses) {
       const outcome: Outcome = outcomes[status];
-      if (outcome === "ok") applyTo(documents[status], action);
-      else expectRejected(documents[status], action, errors[outcome]);
+      if (outcome === "ok") applyTo(documents[status], step);
+      else expectRejected(documents[status], step, errors[outcome]);
     }
   });
 

@@ -14,6 +14,11 @@ import {
   destinationApprovalState,
   openRequests,
 } from "../../approval.js";
+import {
+  destinationFingerprint,
+  fingerprint,
+  textAndMedia,
+} from "../../fingerprint.js";
 import { isAfter } from "../../times.js";
 import { DeliveryStatus, postModel, Verdict } from "../definition.js";
 import {
@@ -37,6 +42,7 @@ import {
   NotOnBlog,
   NotScheduled,
   NotSetUp,
+  OtherText,
   OwnWords,
   TextNeeded,
   TitleNeeded,
@@ -45,6 +51,7 @@ import {
 import {
   assertComplete,
   assertLinkFilled,
+  assertSameText,
   assertSetUp,
   assertStatus,
   isBlank,
@@ -56,12 +63,7 @@ import {
   withApprovals,
   withChangeBy,
 } from "./contributors.js";
-import {
-  chosen,
-  findDestination,
-  publishesSame,
-  textAndMedia,
-} from "./destinations.js";
+import { chosen, findDestination, publishesSame } from "./destinations.js";
 import { byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
 import { checkedVerdict } from "./review.js";
 import { scheduleOf } from "./schedule.js";
@@ -166,6 +168,10 @@ export const postPublishing = postModel.module("publishing", {
           deliveries: ph.list(ph.ref(FirstDeliveryInput, { required: true }), {
             required: true,
           }),
+          contentHash: ph.String({
+            required: true,
+            description: "The `fingerprint` of the post that is to go out.",
+          }),
           rules: ph.ref(ReviewRulesInput, { required: true }),
           at: ph.DateTime({ required: true }),
         },
@@ -173,6 +179,7 @@ export const postPublishing = postModel.module("publishing", {
       errors: [
         NotSetUp,
         AlreadyPublishing,
+        OtherText,
         NotApproved,
         InvalidRules,
         NotScheduled,
@@ -190,6 +197,7 @@ export const postPublishing = postModel.module("publishing", {
         if (state.status === "PUBLISHING" || state.status === "PUBLISHED") {
           throw new errors.AlreadyPublishing(`The post is ${state.status}.`);
         }
+        assertSameText(input.contentHash, fingerprint(state));
         assertRequiredApprovals(input.rules.requiredApprovals);
         const completedAt = countCompletedAt(state, input.rules);
         if (
@@ -396,6 +404,11 @@ export const postPublishing = postModel.module("publishing", {
           channelId: ph.OID({ required: true }),
           verdict: ph.ref(Verdict, { required: true }),
           comment: ph.String(),
+          contentHash: ph.String({
+            required: true,
+            description:
+              "The `destinationFingerprint` of the destination that was read.",
+          }),
           rules: ph.ref(ReviewRulesInput, { required: true }),
           ...byAndAt,
         },
@@ -405,6 +418,7 @@ export const postPublishing = postModel.module("publishing", {
         WrongStatus,
         DeliveryNotFound,
         NothingToReview,
+        OtherText,
         InvalidRules,
         NotAReviewer,
         CommentRequired,
@@ -418,10 +432,14 @@ export const postPublishing = postModel.module("publishing", {
             `The delivery to ${input.channelId} is ${delivery.status}.`,
           );
         }
+        assertSameText(
+          input.contentHash,
+          destinationFingerprint(state, input.channelId),
+        );
         assertRequiredApprovals(input.rules.requiredApprovals);
         const verdict = checkedVerdict(
           input,
-          destinationApprovalState(delivery, input.rules),
+          destinationApprovalState(state, delivery, input.rules),
         );
         delivery.reviews = [...delivery.reviews, verdict];
         if (input.verdict === "REQUEST_CHANGES") {
@@ -429,7 +447,9 @@ export const postPublishing = postModel.module("publishing", {
           delivery.status = "FAILED";
           delivery.error = verdict.comment;
           delivery.at = input.at;
-        } else if (destinationApprovalState(delivery, input.rules).approved) {
+        } else if (
+          destinationApprovalState(state, delivery, input.rules).approved
+        ) {
           delivery.approved = true;
           delivery.status = "QUEUED";
           delivery.error = null;

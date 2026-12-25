@@ -64,6 +64,11 @@ export const NotAReviewer = ph.error("NotAReviewer", {
   description: "The person may not review.",
 });
 
+export const OtherText = ph.error("OtherText", {
+  description:
+    "The given hash is of another text than the current one, which was changed since.",
+});
+
 export const OwnWords = ph.error("OwnWords", {
   description:
     "The approval would count only for the reviewer's own words. Somebody else has to approve those.",

@@ -6,6 +6,7 @@ import {
   Frozen,
   LinkNotFilled,
   NotSetUp,
+  OtherText,
   TextNeeded,
   TitleNeeded,
   WrongStatus,
@@ -36,6 +37,13 @@ export function assertNotFrozen(state: State) {
   assertSetUp(state);
   if (["PUBLISHING", "PUBLISHED", "ARCHIVED"].includes(state.status)) {
     throw new Frozen(`The post is ${state.status}, so this can't change.`);
+  }
+}
+
+/** For steps that are about exactly the text that somebody read. */
+export function assertSameText(read: string, current: string) {
+  if (read !== current) {
+    throw new OtherText("The text changed since you read it.");
   }
 }
 

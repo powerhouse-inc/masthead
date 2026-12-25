@@ -4,14 +4,27 @@ import {
   countCompletedAt,
   destinationApprovalState,
 } from "../../approval.js";
+import { destinationFingerprint, fingerprint } from "../../fingerprint.js";
 import { isAfter } from "../../times.js";
 import { ada, bo, cy, di, rules, stateOf, time, utils } from "./helpers.js";
 
 type Who = typeof ada;
+/** A text for X alone. */
+const content = {
+  title: "Hello",
+  excerpt: "",
+  body: "Text",
+  tags: [],
+  media: [],
+  destinations: [{ channelId: "x", role: "POST" }],
+};
+const contentHash = fingerprint(content);
+
 const approve = (reviewer: Who, clock = "09:00", contentRevision = 1) =>
   ({
     reviewer,
     verdict: "APPROVE",
+    contentHash,
     contentRevision,
     at: time(clock),
   }) as const;
@@ -28,6 +41,7 @@ const post = (
   contributors: ReturnType<typeof wrote>[],
   ...reviews: Review[]
 ) => ({
+  ...content,
   contentRevision: 1,
   contributors,
   reviews,
@@ -70,6 +84,24 @@ describe("approvalState", () => {
       approved: false,
       count: 0,
     });
+  });
+
+  it("ignores verdicts on another text, whatever their revision", () => {
+    const reviews = [approve(bo), refuse(cy)];
+    const other = { ...post([wrote(ada)], ...reviews), title: "Hi" };
+    expect(approvalState(other, rules())).toStrictEqual({
+      approved: false,
+      count: 0,
+      missing: 1,
+      blocked: ["ada"],
+      changesRequestedBy: [],
+    });
+    expect(countCompletedAt(other, rules())).toBeNull();
+    // Cy read the new text, Bo didn't.
+    const read = { ...approve(cy), contentHash: fingerprint(other) };
+    expect(
+      approvalState({ ...other, reviews: [...reviews, read] }, rules()),
+    ).toMatchObject({ approved: true, count: 1 });
   });
 
   it("lets only a reviewer's latest verdict count", () => {
@@ -232,22 +264,24 @@ describe("approvalState", () => {
   });
 
   it("applies the same rule to a changed destination", () => {
-    const delivery = { contributors: [wrote(ada, bo), wrote(cy)] };
-    expect(
-      destinationApprovalState({ ...delivery, reviews: [] }, rules()),
-    ).toMatchObject({ approved: false, blocked: ["cy"] });
-    expect(
+    const onX = { contentHash: destinationFingerprint(content, "x") };
+    const stateWith = (...reviews: Review[]) =>
       destinationApprovalState(
-        { ...delivery, reviews: [approve(ada)] },
+        content,
+        {
+          channelId: "x",
+          contributors: [wrote(ada, bo), wrote(cy)],
+          reviews,
+        },
         rules(),
-      ).approved,
-    ).toBe(true);
+      );
+    expect(stateWith()).toMatchObject({ approved: false, blocked: ["cy"] });
+    expect(stateWith({ ...approve(ada), ...onX }).approved).toBe(true);
     expect(
-      destinationApprovalState(
-        { ...delivery, reviews: [refuse(bo), approve(ada)] },
-        rules(),
-      ),
+      stateWith({ ...refuse(bo), ...onX }, { ...approve(ada), ...onX }),
     ).toMatchObject({ approved: false, changesRequestedBy: ["bo"] });
+    // A verdict on the whole post isn't one on X.
+    expect(stateWith(approve(ada))).toMatchObject({ approved: false });
   });
 });
 

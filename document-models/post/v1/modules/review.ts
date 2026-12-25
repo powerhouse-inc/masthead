@@ -3,6 +3,7 @@ import type { InputOf } from "document-model";
 import { ph } from "document-model";
 import { assertRequiredApprovals } from "../../../shared/checks.js";
 import { approvalState, type ApprovalState } from "../../approval.js";
+import { fingerprint } from "../../fingerprint.js";
 import { postModel, Verdict } from "../definition.js";
 import {
   CommentRequired,
@@ -12,18 +13,25 @@ import {
   LinkNotFilled,
   NotAReviewer,
   NotSetUp,
+  OtherText,
   OwnWords,
   TextNeeded,
   TitleNeeded,
   WrongStatus,
 } from "../errors.js";
-import { assertComplete, assertStatus, isBlank } from "./checks.js";
+import {
+  assertComplete,
+  assertSameText,
+  assertStatus,
+  isBlank,
+} from "./checks.js";
 import { takeBackApprovals } from "./contributors.js";
 import { byAndAt, type PersonInput, ReviewRulesInput } from "./inputs.js";
 
 interface VerdictInput {
   verdict: InputOf<typeof Verdict>;
   comment?: string | null;
+  contentHash: string;
   rules: InputOf<typeof ReviewRulesInput>;
   by: InputOf<typeof PersonInput>;
   at: string;
@@ -31,7 +39,7 @@ interface VerdictInput {
 
 /** Checks a verdict on a post or a destination, and returns it as stored. */
 export function checkedVerdict(
-  { verdict, comment, rules, by, at }: VerdictInput,
+  { verdict, comment, contentHash, rules, by, at }: VerdictInput,
   { blocked }: ApprovalState,
 ) {
   if (!rules.reviewers.includes(by.id)) {
@@ -44,7 +52,7 @@ export function checkedVerdict(
     throw new OwnWords("Somebody else has to approve your own words.");
   }
   const reviewer = { id: by.id, name: by.name };
-  return { reviewer, verdict, comment: comment ?? null, at };
+  return { reviewer, verdict, comment: comment ?? null, contentHash, at };
 }
 
 export const postReview = postModel.module("review", {
@@ -83,6 +91,10 @@ export const postReview = postModel.module("review", {
           id: ph.OID({ required: true }),
           verdict: ph.ref(Verdict, { required: true }),
           comment: ph.String(),
+          contentHash: ph.String({
+            required: true,
+            description: "The `fingerprint` of the post that was read.",
+          }),
           rules: ph.ref(ReviewRulesInput, { required: true }),
           ...byAndAt,
         },
@@ -90,6 +102,7 @@ export const postReview = postModel.module("review", {
       errors: [
         NotSetUp,
         WrongStatus,
+        OtherText,
         InvalidRules,
         DuplicateReview,
         NotAReviewer,
@@ -98,6 +111,7 @@ export const postReview = postModel.module("review", {
       ],
       reduce(state, input, { errors }) {
         assertStatus(state, "IN_REVIEW");
+        assertSameText(input.contentHash, fingerprint(state));
         assertRequiredApprovals(input.rules.requiredApprovals);
         if (state.reviews.some((review) => review.id === input.id)) {
           throw new errors.DuplicateReview(`Review ${input.id} exists.`);

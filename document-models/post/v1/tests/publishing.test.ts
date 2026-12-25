@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { fingerprint } from "../../fingerprint.js";
 import {
   AlreadyPublishing,
   ApprovedTooLate,
@@ -11,11 +12,13 @@ import {
   NotDue,
   NotOnBlog,
   NotScheduled,
+  OtherText,
   TitleNeeded,
 } from "../errors.js";
 import {
   actions,
   ada,
+  apply,
   applyTo,
   approved,
   AT,
@@ -28,7 +31,6 @@ import {
   inReview,
   publishing,
   record,
-  reducer,
   reopenX,
   requestChanges,
   review,
@@ -96,6 +98,24 @@ describe("Post v1 start publishing", () => {
     }
   });
 
+  it("refuses to start with another text than the one that was read", () => {
+    const read = { contentHash: fingerprint(stateOf(ready)) };
+    const changed = applyTo(ready, edit({ title: "New" }, bo), review(cy));
+    expect(stateOf(changed).status).toBe("APPROVED");
+    expectRejected(changed, start(read), OtherText);
+    expect(stateOf(applyTo(ready, start(read))).status).toBe("PUBLISHING");
+  });
+
+  it("starts after a place went and a delay changed, without a new approval", () => {
+    const less = applyTo(
+      ready,
+      goTo({ ...teaser, delayMinutes: 90 }, blog),
+      actions.removeDestination({ channelId: "x", by: bo, at: AT }),
+      start({ deliveries: [{ channelId: "blog", status: "QUEUED" }] }),
+    );
+    expect(stateOf(less).status).toBe("PUBLISHING");
+  });
+
   it("checks the approval against the rules of this moment", () => {
     for (const change of [
       { requiredApprovals: 2 },
@@ -127,7 +147,7 @@ describe("Post v1 start publishing", () => {
     );
     expectRejected(asked, start(), NotApproved);
     const messageOf = (document: typeof asked) =>
-      reducer(document, start()).operations.global.at(-1)?.error;
+      apply(document, start()).operations.global.at(-1)?.error;
     expect(messageOf(asked)).toBe("A reviewer still asks for changes.");
     expect(messageOf(inReview(schedule()))).toBe(
       "The post isn't approved as it is now.",
@@ -261,7 +281,7 @@ describe("Post v1 start publishing", () => {
     const messageFor = (status: "SENT" | "FAILED", error?: string) => {
       const x = { channelId: "x", status: "WAITING" } as const;
       const deliveries = [{ channelId: "blog", status, error }, x];
-      const next = reducer(ready, start({ deliveries }));
+      const next = apply(ready, start({ deliveries }));
       return next.operations.global.at(-1)?.error;
     };
     expect(messageFor("SENT", "Late")).toBe(

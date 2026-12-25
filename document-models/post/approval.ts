@@ -1,7 +1,16 @@
 /**
  * When a post counts as approved. The reducers, the API and the browser app
  * all use this file, so it imports nothing that needs a server or React.
+ *
+ * The reactor places an action by the date its sender wrote on it, so an edit
+ * can be slipped in before an approval that was already given. That is why an
+ * approval names its text by a hash, and counts for nothing else.
  */
+import {
+  destinationFingerprint,
+  fingerprint,
+  type Publishable,
+} from "./fingerprint.js";
 
 /** The publication's review rules, and who may review right now. */
 export interface ReviewRules {
@@ -39,6 +48,8 @@ interface Contributor {
 interface Review {
   reviewer: { id: string };
   verdict: "APPROVE" | "REQUEST_CHANGES";
+  /** The hash of the text it is about. */
+  contentHash: string;
   at: string;
 }
 
@@ -48,17 +59,29 @@ interface Reviewed<R extends Review> {
   reviews: readonly R[];
 }
 
-interface ReviewedPost<R extends Review> extends Reviewed<R> {
+interface ReviewedPost<R extends Review> extends Reviewed<R>, Publishable {
   contentRevision: number;
 }
 
-/** The reviews of the post's current text. */
+/**
+ * The reviews of the post's current revision, for the notes on who approved
+ * whose words. What decides also compares the text: see `reviewsOfText`.
+ */
 export function currentReviews<R extends Review & { contentRevision: number }>({
   contentRevision,
   reviews,
-}: ReviewedPost<R>): R[] {
+}: Pick<ReviewedPost<R>, "contentRevision" | "reviews">): R[] {
   return reviews.filter((review) => review.contentRevision === contentRevision);
 }
+
+/** Those of `reviews` that are about exactly this text. */
+const about = <R extends Review>(reviews: readonly R[], contentHash: string) =>
+  reviews.filter((review) => review.contentHash === contentHash);
+
+/** The reviews that are about the post exactly as it is now. */
+export const reviewsOfText = <R extends Review & { contentRevision: number }>(
+  post: ReviewedPost<R>,
+): R[] => about(currentReviews(post), fingerprint(post));
 
 /** Each reviewer's latest verdict, in the order given. */
 function latestVerdicts<R extends Review>(reviews: readonly R[]): R[] {
@@ -160,17 +183,22 @@ export function approvalState<R extends Review & { contentRevision: number }>(
   rules: ReviewRules,
 ): ApprovalState {
   return approvalOf(
-    { contributors: post.contributors, reviews: currentReviews(post) },
+    { contributors: post.contributors, reviews: reviewsOfText(post) },
     rules,
   );
 }
 
 /** The same, for a destination that was changed after publishing started. */
 export function destinationApprovalState<R extends Review>(
-  delivery: Reviewed<R>,
+  post: Publishable,
+  { channelId, contributors, reviews }: Reviewed<R> & { channelId: string },
   rules: ReviewRules,
 ): ApprovalState {
-  return approvalOf(delivery, rules);
+  const contentHash = destinationFingerprint(post, channelId);
+  return approvalOf(
+    { contributors, reviews: about(reviews, contentHash) },
+    rules,
+  );
 }
 
 /**
@@ -183,7 +211,7 @@ export function countCompletedAt<
 >(post: ReviewedPost<R>, rules: ReviewRules): string | null {
   if (approvalState(post, rules).changesRequestedBy.length > 0) return null;
   const { contributors } = post;
-  const approvals = countingApprovals(currentReviews(post), rules);
+  const approvals = countingApprovals(reviewsOfText(post), rules);
   const completing = approvals.find(
     (_, index) =>
       approvalOf(
