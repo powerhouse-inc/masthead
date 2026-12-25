@@ -47,6 +47,46 @@ export const SEALED_CONTENT = [
 /** What a piece or the API has of a post, as far as the seal looks at it. */
 export type Sealed = Record<(typeof SEALED_CONTENT)[number], unknown>;
 
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const list = (value: unknown) => (Array.isArray(value) ? value : []);
+const address = (value: unknown) =>
+  typeof value === "string" && value !== "" ? value : null;
+
+/**
+ * The same shape for the same post, whatever the piece framework does to the
+ * fields on the way in, such as an empty text in place of nothing, or `false`
+ * for an unticked box. The API and the piece both read a post through this, so
+ * they weigh it alike.
+ */
+function normalize(content: Sealed): Record<string, unknown> {
+  return {
+    deliveryId: text(content.deliveryId),
+    role: text(content.role),
+    title: text(content.title),
+    text: text(content.text),
+    html: text(content.html),
+    markdown: text(content.markdown),
+    excerpt: text(content.excerpt),
+    tags: list(content.tags).map(text),
+    link: address(content.link),
+    canonicalUrl: address(content.canonicalUrl),
+    media: list(content.media).map((item) => {
+      const one = (item ?? {}) as Record<string, unknown>;
+      return {
+        url: text(one.url),
+        kind: text(one.kind),
+        mimeType: text(one.mimeType),
+        bytes: typeof one.bytes === "number" ? one.bytes : 0,
+        alt: text(one.alt),
+        aiGenerated: one.aiGenerated === true,
+        width: typeof one.width === "number" ? one.width : null,
+        height: typeof one.height === "number" ? one.height : null,
+      };
+    }),
+    repeat: content.repeat === true || content.repeat === "true",
+  };
+}
+
 /** The same text for the same content, whatever the order of an object's keys. */
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -62,8 +102,7 @@ function canonical(value: unknown): string {
 
 /** What is signed: the connection, the time, and the content, one fixed way. */
 function message(connectionId: string, issuedAt: number, content: Sealed) {
-  const fields = SEALED_CONTENT.map((name) => [name, content[name]] as const);
-  return canonical({ connectionId, issuedAt, fields });
+  return canonical({ connectionId, issuedAt, content: normalize(content) });
 }
 
 const hmac = (key: string, text: string) =>
