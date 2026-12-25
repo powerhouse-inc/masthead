@@ -390,6 +390,81 @@ describe("the Bluesky piece", () => {
     expect(server.requests.filter(isPost)).toEqual([]);
   });
 
+  /** Publishes a video to a server with some answers of its own. */
+  async function sendVideo(answers: (request: Received) => Reply | undefined) {
+    // The pauses between two questions about a video pass at once.
+    const { setTimeout: later } = globalThis;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+      run: () => void,
+      ms: number,
+    ) => later(run, ms === 1500 ? 0 : ms)) as typeof setTimeout);
+    await using server = await startPlatform((request) => {
+      if (request.path === "/m/1") return { body: MP4 };
+      return answers(request) ?? reply(request);
+    });
+    redirectHttps(server.address);
+    const media = [{ ...VIDEO, url: `${server.address}/m/1` }];
+    const [result] = await Promise.allSettled([
+      publish(server.address, { ...WHOLE_INPUT, media }),
+    ]);
+    return {
+      url: result.status === "fulfilled" ? result.value.url : undefined,
+      error:
+        result.status === "rejected" ? (result.reason as Error) : undefined,
+      asked: server.requests.filter(
+        (request) => route(request) === "app.bsky.video.getJobStatus",
+      ).length,
+      posts: server.requests.filter(isPost).length,
+    };
+  }
+
+  const already = { error: "already_exists", message: "Video already exists" };
+  const uploadSays = (status: number, json: object) => (request: Received) =>
+    route(request) === "app.bsky.video.uploadVideo"
+      ? { status, json }
+      : undefined;
+
+  it("asks about a video that was processed before, and takes its blob", async () => {
+    const outcome = await sendVideo((request) => {
+      if (route(request) === "app.bsky.video.getJobStatus") {
+        return { status: 409, json: { ...already, blob: BLOB } };
+      }
+      return uploadSays(409, { ...already, jobId: "job-1" })(request);
+    });
+    expect(outcome).toMatchObject({ url: LIVE, asked: 1, posts: 1 });
+  });
+
+  it("goes on asking after up to 5 failures in a row", async () => {
+    let failures = 0;
+    const outcome = await sendVideo((request) => {
+      if (route(request) !== "app.bsky.video.getJobStatus") return undefined;
+      if (failures === 5) return undefined;
+      failures++;
+      return failures % 2 ? { status: 502 } : "drop";
+    });
+    expect(outcome).toMatchObject({ url: LIVE, asked: 6, posts: 1 });
+  });
+
+  it.each([
+    [502, "PostRefused"],
+    [429, "RateLimited"],
+  ])("gives up after 6 failures in a row: %s", async (status, name) => {
+    const outcome = await sendVideo((request) =>
+      route(request) === "app.bsky.video.getJobStatus" ? { status } : undefined,
+    );
+    expect(outcome.error?.name).toBe(name);
+    expect(outcome).toMatchObject({ asked: 6, posts: 0 });
+  });
+
+  it("doesn't blame the sign-in for a 401 of the video service", async () => {
+    const outcome = await sendVideo(
+      uploadSays(401, { error: "unconfirmed_email", message: "Confirm it" }),
+    );
+    expect(outcome.error?.name).toBe("PostRefused");
+    expect(outcome.error?.message).toContain("Confirm it");
+    expect(outcome.posts).toBe(0);
+  });
+
   it("sends the language of the connection", async () => {
     const { record } = await send({ media: [] }, undefined, {
       language: " de, en-GB ",

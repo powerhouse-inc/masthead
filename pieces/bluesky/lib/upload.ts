@@ -10,6 +10,7 @@ import { BLUESKY, jsonOf, type Session } from "./api.js";
 const VIDEO_SERVICE = "https://video.bsky.app/xrpc";
 const PAUSE = 1500;
 const MINUTES_TO_WAIT = 3;
+const FAILURES_IN_A_ROW = 5;
 
 /** Uploads one file to the server and returns what a record refers to it by. */
 export async function uploadBlob(session: Session, file: File) {
@@ -71,26 +72,50 @@ export async function uploadVideo(
     body: file,
     timeoutMs: 180_000,
   });
-  let job = jobOf(answer.json);
-  // A video that was processed before comes back with an error and its blob.
+  const job = jobOf(answer.json);
+  // A video that was processed before comes back with an error, and with its
+  // blob or the job to ask about.
   if (job.blob) return job.blob;
+  if (job.jobId) return processed(job.jobId);
+  // The service's own refusal, such as for an unconfirmed address. The token is
+  // fresh, so the connection needs no new sign-in.
+  if (answer.status === 401) {
+    throw new PostRefused(
+      "Bluesky's video service refused the video. Nothing was posted.",
+      BLUESKY.reason(answer) as string | undefined,
+    );
+  }
   checkAnswer(answer, BLUESKY);
+  throw new Unclear("Bluesky's answer to the upload can't be read.");
+}
 
+/** Asks about a job until it has the video's blob. */
+async function processed(jobId: string): Promise<unknown> {
+  const url = `${VIDEO_SERVICE}/app.bsky.video.getJobStatus?${new URLSearchParams({ jobId })}`;
   const deadline = Date.now() + MINUTES_TO_WAIT * 60_000;
-  while (job.jobId && Date.now() < deadline) {
+  let failures = 0;
+  while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, PAUSE));
     const state = await request({
       method: "GET",
-      url: `${VIDEO_SERVICE}/app.bsky.video.getJobStatus?${new URLSearchParams({ jobId: job.jobId })}`,
+      url,
       timeoutMs: 10_000,
-    });
-    checkAnswer(state, BLUESKY);
-    job = { ...jobOf(state.json), jobId: job.jobId };
+    }).catch(() => undefined);
+    const job = jobOf(state?.json);
+    // Also an answer with an error may have it.
     if (job.blob) return job.blob;
     if (job.state === "JOB_STATE_FAILED") {
       throw new PostRefused(
         "Bluesky couldn't process the video. Nothing was posted. Choose another one.",
         job.error ?? job.message,
+      );
+    }
+    if (state && state.status >= 200 && state.status < 300) {
+      failures = 0;
+    } else if (++failures > FAILURES_IN_A_ROW) {
+      if (state?.status === 429) checkAnswer(state, BLUESKY);
+      throw new PostRefused(
+        "Bluesky's video service can't say how far the video is. Nothing was posted. Try again later.",
       );
     }
   }
