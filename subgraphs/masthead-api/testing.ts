@@ -148,14 +148,13 @@ class Store {
   readonly read = {
     get: async (id: string, view?: { subject?: AuthSubject }) => {
       await moment();
-      const document = this.known(id);
-      if (!view?.subject || this.lets(document, view.subject)) return document;
-      const { auth, document: about } = document.state;
-      return { ...document, state: { auth, document: about } };
+      return this.seenBy(this.known(id), view?.subject);
     },
-    getMany: async (ids: string[]) => {
+    getMany: async (ids: string[], view?: { subject?: AuthSubject }) => {
       await moment();
-      return ids.flatMap((id) => this.documents.get(id) ?? []);
+      return ids
+        .flatMap((id) => this.documents.get(id) ?? [])
+        .map((document) => this.seenBy(document, view?.subject));
     },
     resolveIdOrSlug: async (id: string) => {
       await moment();
@@ -307,6 +306,13 @@ class Store {
       }
     }
     return this.handle(this.written.get(id) as PHDocument, outcomes);
+  }
+
+  /** Without the content, if its policy doesn't let them read that. */
+  private seenBy(document: PHDocument, subject?: AuthSubject) {
+    if (!subject || this.lets(document, subject)) return document;
+    const { auth, document: about } = document.state;
+    return { ...document, state: { auth, document: about } };
   }
 
   private lets = (document: PHDocument, subject: AuthSubject) =>

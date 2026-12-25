@@ -6,7 +6,7 @@ import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import type { DocumentOf, PHDocument } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { inPages } from "./by-id.js";
+import { byId, inPages } from "./by-id.js";
 import {
   allRemembered,
   isMarked,
@@ -112,14 +112,16 @@ export function driveOf(publication: PublicationDocument): DriveId {
 export async function isIntact(
   publication: PublicationDocument,
 ): Promise<boolean> {
-  const { client, host } = switchboard();
+  const { host } = switchboard();
   const driveId = driveOf(publication);
   const policy = groupPolicy(host.key);
   const checks = await Promise.all([
     hangsOnlyUnder(publication.header.id, driveId),
     ...Object.values(groupsIn(publication)).flatMap((id) => [
       hangsOnlyUnder(id, driveId),
-      client.read.get(id).then((group) => isOurs(group, policy, driveId)),
+      byId(id).then(
+        (group) => group !== undefined && isOurs(group, policy, driveId),
+      ),
     ]),
   ]);
   return checks.every(Boolean);

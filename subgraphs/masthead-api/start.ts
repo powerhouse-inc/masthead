@@ -3,6 +3,7 @@ import { publicationLock } from "./access.js";
 import { logFailure } from "./errors.js";
 import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
+import { isBlocked } from "./permissions/by-id.js";
 import { enforcement, testPermissions } from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
 import {
@@ -47,6 +48,8 @@ export async function start(): Promise<void> {
     try {
       await check(publication);
     } catch (error) {
+      // The log says already which document is in the way.
+      if (isBlocked(error)) continue;
       logFailure(
         `Publication ${publication.header.id} couldn't be checked`,
         error,

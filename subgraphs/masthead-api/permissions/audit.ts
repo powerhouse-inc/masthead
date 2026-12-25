@@ -9,6 +9,7 @@
  */
 import { canonicalJson, type Action, type Operation } from "document-model";
 import { logFailure } from "../errors.js";
+import { byId, isBlocked } from "./by-id.js";
 import { grantsAgain, isOurs, madeFor } from "./create.js";
 import { driveIsClosed } from "./drive.js";
 import {
@@ -36,6 +37,8 @@ const BY_THE_SWITCHBOARD = new Set(SERVER_ONLY);
 
 const FOREIGN =
   "This post wasn't created with Masthead for this publication, or doesn't belong here alone, so it can't be published. Copy its text into a new post.";
+const GONE =
+  "This post doesn't exist any more, so it can't be published. Write a new one.";
 const OPEN =
   "Others than Masthead can change this publication at the moment, so nothing is published. Open its drive in Masthead: it says why, and what to do.";
 const CHANGED =
@@ -49,7 +52,14 @@ export async function checkHistory(
   postId: string,
   publicationId: string,
 ): Promise<HistoryCheck> {
-  const problem = await problemOf(postId, publicationId);
+  let problem: Problem | undefined;
+  try {
+    problem = await problemOf(postId, publicationId);
+  } catch (error) {
+    // The log has it already.
+    if (isBlocked(error)) return { ok: false, reason: error.message };
+    throw error;
+  }
   if (!problem) return { ok: true };
   logFailure(`Post ${postId} can't be published`, problem.detail);
   return { ok: false, reason: problem.reason };
@@ -63,8 +73,8 @@ interface Problem {
 
 /** The publication, if it is the one that counts in its drive. */
 async function findIfInUse(publicationId: string) {
-  const document = await switchboard().client.read.get(publicationId);
-  const driveId = madeFor(document) as DriveId | undefined;
+  const document = await byId(publicationId);
+  const driveId = document && (madeFor(document) as DriveId | undefined);
   const publication = driveId && (await findPublication(driveId));
   return publication?.header.id === publicationId ? publication : undefined;
 }
@@ -73,11 +83,9 @@ async function problemOf(
   postId: string,
   publicationId: string,
 ): Promise<Problem | undefined> {
-  const {
-    client: { read },
-    host: { key },
-  } = switchboard();
-  const post = await read.get(postId);
+  const { key } = switchboard().host;
+  const post = await byId(postId);
+  if (!post) return { reason: GONE, detail: "it is gone" };
   const publication = await findIfInUse(publicationId);
   if (!publication || !(await isPostOf(post, publication))) {
     return {

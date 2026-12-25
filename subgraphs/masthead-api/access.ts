@@ -14,6 +14,8 @@ import { NotSetUp } from "../../document-models/publication/v1/errors.js";
 import { can, type Action, type Role } from "../../lib/roles.js";
 import { isAnswer, problem, refusal } from "./errors.js";
 import { withLock } from "./locks.js";
+import { blocked } from "./permissions/by-id.js";
+import { isMarked } from "./permissions/create.js";
 import { linkedProblem, stateOf } from "./permissions/drive.js";
 import {
   findPublication,
@@ -60,10 +62,10 @@ export async function readFor<TState extends PHBaseState>(
   model: MaterializedDocumentModelModule<TState>,
   documentId: string,
 ): Promise<PHDocument<TState> | undefined> {
-  const document = await clients.read.get(documentId, {
-    subject: { address: user?.address, key: user?.appKey },
-  });
-  return model.utils.isDocumentOfType(document) ? document : undefined;
+  const subject = { address: user?.address, key: user?.appKey };
+  // As in `byId`: this knows no slugs.
+  const documents = await clients.read.getMany([documentId], { subject });
+  return documents.find(model.utils.isDocumentOfType);
 }
 
 // ── the drive ─────────────────────────────────────────────────────────────
@@ -84,6 +86,16 @@ async function allowed<T>(check: Promise<T>, message: string): Promise<T> {
 const askToBeAdded = ({ user }: Context) =>
   `Ask an admin of the publication to add you${user ? `, and give them your address: ${user.address.toLowerCase()}` : ""}.`;
 
+/** Why nobody can work in this drive of ours now, for those who may open it. */
+async function whyBlocked(driveId: string, { user }: Context) {
+  const { authorization, client } = switchboard();
+  if (!(await isMarked(driveId))) return undefined;
+  if (!(await authorization.canRead(driveId as DriveId, user?.address))) {
+    return undefined;
+  }
+  return client.read.resolveIdOrSlug(driveId).then(() => undefined, blocked);
+}
+
 /**
  * The id of the drive that the caller names, if they may open it. A drive that
  * isn't there gets the same answer as one that is closed to them.
@@ -97,7 +109,9 @@ export async function requireDrive(
   const driveId = await allowed(
     subgraph.resolveCanonicalDocumentId(named, request),
     message,
-  );
+  ).catch(async (error: unknown) => {
+    throw (await whyBlocked(named, request)) ?? error;
+  });
   await allowed(subgraph.assertCanRead(driveId, request), message);
   return driveId;
 }

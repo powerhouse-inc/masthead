@@ -10,7 +10,8 @@ import {
 import { groupDocumentType } from "@powerhousedao/shared/document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
-import { makeDocument, remember, remembered } from "./create.js";
+import { isClaimed } from "./by-id.js";
+import { forget, makeDocument, remember, remembered } from "./create.js";
 import { groupPolicy, postPolicy } from "./policy.js";
 import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
@@ -132,11 +133,21 @@ async function probe(): Promise<string | undefined> {
   });
   try {
     if (!(await isEnforcing())) return FLAGS;
-    const { evaluations } = await switchboard().client.write.evaluateActions(
-      (await remembered(PROBE)) ?? (await createProbe()),
-      "main",
-      [comment(MEMBER), comment(SOMEBODY_ELSE)],
-      { address: MEMBER, key: "did:key:probe" },
+    const ask = (probeId: string) =>
+      switchboard().client.write.evaluateActions(
+        probeId,
+        "main",
+        [comment(MEMBER), comment(SOMEBODY_ELSE)],
+        { address: MEMBER, key: "did:key:probe" },
+      );
+    const known = await remembered(PROBE);
+    const { evaluations } = await ask(known ?? (await createProbe())).catch(
+      async (error: unknown) => {
+        if (!known || !isClaimed(error)) throw error;
+        // Somebody has taken its id. There is no harm in having another one.
+        await forget(known, PROBE);
+        return ask(await createProbe());
+      },
     );
     const [own, forged] = evaluations.map(({ decision }) => decision);
     return own === "allow" && forged === "deny" ? undefined : FLAGS;
@@ -161,7 +172,7 @@ async function isEnforcing(): Promise<boolean> {
   return true;
 }
 
-/** Made once for all starts, whatever its policy says today. */
+/** Made once for all starts, unless somebody claims its id. */
 const PROBE = "probe";
 
 async function createProbe(): Promise<string> {

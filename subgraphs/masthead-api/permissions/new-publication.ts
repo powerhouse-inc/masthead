@@ -8,6 +8,7 @@ import { groupDocumentType } from "document-model";
 import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
 import { logFailure } from "../errors.js";
+import { byId, existing } from "./by-id.js";
 import {
   forget,
   idOf,
@@ -114,7 +115,7 @@ async function planOf(note: string): Promise<Plan | undefined> {
   const id = await remembered(note);
   if (!id) return undefined;
   if (await isMarked(id)) {
-    const { header } = await switchboard().client.read.get(id);
+    const { header } = await existing(id);
     const { createdAtUtcIso, sig } = header;
     return planFrom({ nonce: sig.nonce, createdAtUtcIso });
   }
@@ -138,7 +139,7 @@ async function make(
   plan: Plan,
   { founder, setUp, isTaken }: NewPublication,
 ): Promise<Plan> {
-  const { client, host, permissions } = switchboard();
+  const { host, permissions } = switchboard();
   const { seed, driveId, publicationId } = plan;
   const groups = {
     admins: await makeGroup("admins", driveId, seed, [founder]),
@@ -153,7 +154,7 @@ async function make(
     driveId,
   });
   // It may be from an earlier call, with another name.
-  const { state } = await client.read.get<PublicationDocument>(publicationId);
+  const { state } = await existing<PublicationDocument>(publicationId);
   const { name, slug } = state.global;
   if (slug && isTaken(slug, publicationId)) {
     throw new NotOurs("Its slug is another publication's by now");
@@ -180,9 +181,7 @@ async function make(
  * nothing may be deleted, whatever else looks wrong.
  */
 async function isPlaced(id: string): Promise<boolean> {
-  // Nothing comes back for one that was never made, or is deleted.
-  const [document] = await switchboard().client.read.getMany([id]);
-  return (document as unknown) !== undefined && (await parentsOf(id)).count > 0;
+  return (await byId(id)) !== undefined && (await parentsOf(id)).count > 0;
 }
 
 // ── what can't be finished ────────────────────────────────────────────────

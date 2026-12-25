@@ -17,6 +17,7 @@ import { Publication } from "../../../document-models/publication/index.js";
 import type { Role } from "../../../lib/roles.js";
 import { logFailure, problem } from "../errors.js";
 import { datedAfter, rehearse, write } from "../writes.js";
+import { existing } from "./by-id.js";
 import { makeDocument, type Origin } from "./create.js";
 import { driveIsClosed, limitToReading, readersOf } from "./drive.js";
 import {
@@ -70,9 +71,9 @@ export const makeGroup = (
   });
 
 const readGroup = (groups: Groups, role: Role) =>
-  switchboard().client.read.get<
-    PHDocument<PHBaseState & { global: PHGroupState }>
-  >(groups[GROUP_OF[role]]);
+  existing<PHDocument<PHBaseState & { global: PHGroupState }>>(
+    groups[GROUP_OF[role]],
+  );
 
 /** Who is in the group of a role, in lower case. */
 export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
@@ -157,7 +158,7 @@ export async function changeMember(
  */
 export async function reconcileMembers(publicationId: string): Promise<void> {
   const { client } = switchboard();
-  const publication = await client.read.get(publicationId);
+  const publication = await existing(publicationId);
   if (!Publication.utils.isDocumentOfType(publication)) return;
   const driveId = driveOf(publication);
   // The grants on an open drive say nothing about who should have access.

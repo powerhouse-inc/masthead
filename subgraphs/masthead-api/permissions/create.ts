@@ -19,6 +19,7 @@ import {
 } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
+import { byId, existing } from "./by-id.js";
 import { parentsOf } from "./parents.js";
 import { sameGrants, serverOperations, type Policy } from "./policy.js";
 import { publicKeyOf, switchboard } from "./switchboard.js";
@@ -121,7 +122,7 @@ export async function makeDocument({
   driveId,
 }: NewDocument): Promise<string> {
   const {
-    client: { read, write },
+    client: { write },
     host: { key },
   } = switchboard();
   const { document, protocolVersions } = await draft(type, origin);
@@ -131,11 +132,8 @@ export async function makeDocument({
     throw new Error(`A new ${type} doesn't say which drive it is for`);
   }
   if (origin && (await write.isDocumentIdTaken(header.id))) {
-    // Without the mark it may even be deleted, and can't be read.
-    if (
-      !(await isMarked(header.id)) ||
-      !(await isOurs(await read.get(header.id), policy, driveId))
-    ) {
+    const taken = await byId(header.id);
+    if (!taken || !(await isOurs(taken, policy, driveId))) {
       throw new NotOurs(`${header.id} is somebody else's, or half-made`);
     }
     return header.id;
@@ -170,13 +168,13 @@ export async function place(
   driveId: string,
   listed: boolean,
 ): Promise<void> {
-  const { read, write } = switchboard().client;
+  const { write } = switchboard().client;
   if (!(await parentsOf(id)).ids.includes(driveId)) {
     const linked = await write.addRelationship(driveId, id, "child");
     applied(await linked.readable);
   }
   if (!listed) return;
-  const { nodes } = (await read.get<DocumentDriveDocument>(driveId)).state
+  const { nodes } = (await existing<DocumentDriveDocument>(driveId)).state
     .global;
   if (nodes.some((node) => node.id === id)) return;
   const file = addFile({ id, name: NAMES[type], documentType: type });
