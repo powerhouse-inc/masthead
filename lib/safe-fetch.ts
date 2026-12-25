@@ -17,6 +17,11 @@ export class UnsafeAddress extends Error {
   override name = "UnsafeAddress";
 }
 
+/** The server answered with something that isn't a page. */
+export class OddAnswer extends Error {
+  override name = "OddAnswer";
+}
+
 // ── which addresses are public ────────────────────────────────────────────
 
 /** https://www.iana.org/assignments/iana-ipv4-special-registry */
@@ -145,8 +150,14 @@ async function* limited(incoming: IncomingMessage) {
   }
 }
 
+/** Throws where `Response` would, too: servers make statuses up, such as 999. */
 function responseOf(incoming: IncomingMessage): Response {
   const { statusCode: status = 0, rawHeaders } = incoming;
+  if (status < 200 || status > 599) {
+    throw new OddAnswer(
+      `The server didn't send the page. It answered with status ${status}, which doesn't exist.`,
+    );
+  }
   const headers = new Headers();
   for (let at = 0; at < rawHeaders.length; at += 2) {
     headers.append(rawHeaders[at], rawHeaders[at + 1]);
@@ -168,8 +179,8 @@ const PATIENCE_MS = 15_000;
 /**
  * Fetches an https address on a public server, once. A redirect comes back as
  * it is: whoever follows it calls this again. Throws `UnsafeAddress`, with a
- * reason for people, if the address can't be used, and another error if the
- * server doesn't answer.
+ * reason for people, if the address can't be used, `OddAnswer` if what the
+ * server sends isn't a page, and another error if it doesn't answer.
  *
  * `allowPrivate` is for development, where Masthead's own address is private.
  */
@@ -201,7 +212,19 @@ export function safeFetch(
       signal,
     });
     request.on("error", reject);
-    request.on("response", (incoming) => resolve(responseOf(incoming)));
+    // Such as after a 101, which Node drops without an error.
+    request.on("close", () =>
+      reject(new OddAnswer("The server closed the connection without a page.")),
+    );
+    // What is thrown in here would reach nobody and stop the Switchboard.
+    request.on("response", (incoming) => {
+      try {
+        resolve(responseOf(incoming));
+      } catch (error) {
+        reject(error as Error);
+        incoming.destroy();
+      }
+    });
     request.end();
   });
 }

@@ -3,7 +3,7 @@ import type * as Dns from "node:dns";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { RequestListener } from "node:http";
 import { createServer } from "node:https";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tls from "node:tls";
@@ -86,6 +86,27 @@ beforeEach(() => {
   names.set("example.test", [["127.0.0.1"]]);
   answerWith = (_request, response) => response.end("hello");
 });
+
+/** The bare connections, by the port of the other side. */
+const connections = new Map<number | undefined, Socket>();
+server.on("connection", (socket) => connections.set(socket.remotePort, socket));
+/** Ends a connection as a machine does that goes down. */
+const reset = ({ remotePort }: Socket) =>
+  connections.get(remotePort)?.resetAndDestroy();
+
+/** Sends exactly these bytes, whatever HTTP says of them. */
+const raw =
+  (text: string, then: "ends" | "resets" | "stays"): RequestListener =>
+  (request) => {
+    const { socket } = request;
+    // The other side may be gone already.
+    socket.on("error", () => undefined);
+    socket.write(Buffer.from(text, "latin1"), () => {
+      if (then === "ends") socket.end();
+      // What was sent arrives first.
+      if (then === "resets") setTimeout(() => reset(socket), 20);
+    });
+  };
 
 const here = (path = "/") => `https://example.test:${port}${path}`;
 const allowPrivate = { allowPrivate: true };
@@ -222,6 +243,127 @@ describe("an address that somebody pasted", () => {
       name: "UnsafeAddress",
       message: "nobody.test can't be found. Check the address.",
     });
+  });
+});
+
+describe("a server that answers oddly", () => {
+  const fails: unknown[] = [];
+  const note = (error: unknown) => fails.push(error);
+  // Any of these would stop the Switchboard.
+  beforeAll(() => {
+    process.on("uncaughtExceptionMonitor", note);
+    process.on("unhandledRejection", note);
+  });
+  afterAll(() => {
+    process.off("uncaughtExceptionMonitor", note);
+    process.off("unhandledRejection", note);
+  });
+  beforeEach(() => void fails.splice(0));
+
+  /** Fetches, and then reads the text or leaves it. Never waits for long. */
+  const fetched = async (isRead: boolean) => {
+    const signal = AbortSignal.timeout(500);
+    const answer = await safeFetch(here(), { signal }, allowPrivate);
+    return isRead ? { answer, text: await answer.text() } : { answer };
+  };
+  const settled = () => new Promise((go) => setTimeout(go, 50));
+
+  it.each([999, 600, 700])(
+    "with a status that doesn't exist: %d",
+    async (status) => {
+      answerWith = raw(`HTTP/1.1 ${status} Denied\r\n\r\nno`, "ends");
+      await expect(fetched(true)).rejects.toMatchObject({
+        name: "OddAnswer",
+        message: expect.stringContaining(String(status)) as string,
+      });
+      await settled();
+      expect(fails).toEqual([]);
+    },
+  );
+
+  const HEAD = "HTTP/1.1 200 OK\r\n";
+  it.each([
+    ["no HTTP", "SSH-2.0-OpenSSH_9.6\r\n"],
+    ["nothing", ""],
+    ["a status of no digits", "HTTP/1.1 abc OK\r\n\r\n"],
+    ["a status of four digits", "HTTP/1.1 2000 OK\r\n\r\n"],
+    ["a status of 0", "HTTP/1.1 000 OK\r\n\r\n"],
+    ["a status of 99", "HTTP/1.1 099 OK\r\n\r\n"],
+    [
+      "another protocol",
+      "HTTP/1.1 101 Switching\r\nconnection: upgrade\r\nupgrade: websocket\r\n\r\n",
+    ],
+    ["only a first word", "HTTP/1.1 100 Continue\r\n\r\n"],
+    ["half a head", `${HEAD}content-ty`],
+    ["a header without a name", `${HEAD}: x\r\n\r\nhello`],
+    ["a header with a space in its name", `${HEAD}a b: x\r\n\r\nhello`],
+    ["a header with a NUL", `${HEAD}x-a: a\0b\r\n\r\nhello`],
+    [
+      "two lengths",
+      `${HEAD}content-length: 1\r\ncontent-length: 5\r\n\r\nhello`,
+    ],
+    ["a length of no number", `${HEAD}content-length: many\r\n\r\nhello`],
+    ["less than its length", `${HEAD}content-length: 50\r\n\r\nhello`],
+    ["a chunk of no size", `${HEAD}transfer-encoding: chunked\r\n\r\nzz\r\n`],
+    ["half a chunk", `${HEAD}transfer-encoding: chunked\r\n\r\n50\r\nhello`],
+    ["a head that never ends", `${HEAD}x-long: ${"x".repeat(100_000)}`],
+  ])("with %s", async (_what, text) => {
+    for (const end of ["ends", "resets"] as const) {
+      for (const isRead of [true, false]) {
+        answerWith = raw(text, end);
+        const failure = await fetched(isRead).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        if (isRead) expect(failure).toBeInstanceOf(Error);
+        await settled();
+        expect(fails).toEqual([]);
+      }
+    }
+  });
+
+  it.each([
+    ["letters past ASCII", `${HEAD}x-a: Gr\xfc\xdfe\r\n\r\nhello`, "hello"],
+    [
+      "the same header often",
+      `${HEAD}${"set-cookie: a=1\r\n".repeat(90)}\r\nhello`,
+      "hello",
+    ],
+    [
+      "an encoding nobody asked for",
+      `${HEAD}content-encoding: gzip\r\n\r\nhello`,
+      "hello",
+    ],
+    [
+      "an encoding that doesn't exist",
+      `${HEAD}content-encoding: x-rot13\r\n\r\nhello`,
+      "hello",
+    ],
+    [
+      "an unknown transfer",
+      `${HEAD}transfer-encoding: rot13\r\n\r\nhello`,
+      "hello",
+    ],
+    [
+      "letters that aren't UTF-8",
+      `${HEAD}content-type: text/html; charset=nope\r\n\r\n\xff`,
+      "\ufffd",
+    ],
+    [
+      "text where none belongs",
+      "HTTP/1.1 204 No\r\ncontent-length: 5\r\n\r\nhello",
+      "",
+    ],
+    [
+      "a first word before the answer",
+      `HTTP/1.1 103 Early\r\nlink: x\r\n\r\n${HEAD}\r\nhello`,
+      "hello",
+    ],
+  ])("but can be read, with %s", async (_what, text, expected) => {
+    answerWith = raw(text, "ends");
+    expect((await fetched(true)).text).toBe(expected);
+    await settled();
+    expect(fails).toEqual([]);
   });
 });
 
