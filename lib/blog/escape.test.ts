@@ -6,7 +6,12 @@ const JUNK = "\u0000\u0008\u000b\u001f\uFFFE\uFFFF\uD83D.\uDE00";
 
 describe("cleaning a text", () => {
   it("removes what no reader can take, and keeps the lines", () => {
-    expect(cleanText(`a\n\tb${JUNK}c 😀`)).toBe("a\n\tb\uFFFD.\uFFFDc 😀");
+    expect(cleanText(`a\n\tb${JUNK}c 😀`)).toBe("a\n\tb \uFFFD.\uFFFDc 😀");
+  });
+
+  it("keeps the words apart that a form feed or vertical tab did", () => {
+    expect(cleanText("a\fb\vc\n\fd")).toBe("a b c\n d");
+    expect(renderMarkdown("a\fb\vc").text).toBe("a b c");
   });
 
   it("makes one line without right-to-left overrides", () => {

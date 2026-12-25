@@ -10,7 +10,11 @@ const UNFIT =
  * lines, such as the Markdown of an article that is being sealed.
  */
 export const cleanText = (text: string): string =>
-  text.toWellFormed().replace(UNFIT, "");
+  text
+    .toWellFormed()
+    // A form feed or vertical tab stands between words.
+    .replace(/[\f\v]/g, " ")
+    .replace(UNFIT, "");
 
 /**
  * For what is one line, such as a title or a name: clean, and without the

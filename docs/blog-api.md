@@ -233,8 +233,12 @@ async function ask(query: string, variables: Record<string, unknown>) {
     cache: "no-store",
   });
   const { data, errors } = await response.json();
-  if (errors) {
-    throw new MastheadError(errors[0].message, errors[0].extensions?.code);
+  // A refusal or a proxy's error can be JSON without `errors`.
+  if (!response.ok || errors || !data) {
+    throw new MastheadError(
+      errors?.[0]?.message ?? `Masthead answered ${response.status}`,
+      errors?.[0]?.extensions?.code,
+    );
   }
   return data;
 }
