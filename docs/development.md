@@ -21,7 +21,23 @@ You need a wallet in your browser, such as MetaMask, and an internet connection.
    ```
 
 3. Open the address it prints for Vetra Studio. Press the Renown button at the bottom left, then **Connect**, and sign in with your wallet.
-4. Choose **Create New Drive**. It is yours, so you can set up a publication in it. From then on the drive belongs to Masthead: you can't share or delete it any more, and only an admin of the Switchboard can open it again.
+4. Create a publication. Until the app has a button for it, send this to `http://localhost:7782/graphql/masthead-api`, with the header `Authorization: Bearer …` and a token from `pnpm exec ph-cli access-token`. That token is for the wallet of step 1. The origin is anything random; the same one never makes a second publication.
+
+   ```graphql
+   mutation {
+     mastheadCreatePublication(
+       origin: "9b2f0c1e-something-random"
+       name: "The Daily"
+       timezone: "Europe/Berlin"
+       language: "en"
+       me: { name: "Ada" }
+     ) {
+       address
+     }
+   }
+   ```
+
+   In Vetra Studio the drive then appears by itself. In another Connect, add it by its address. It belongs to Masthead: nobody can share, rename or delete it there. A drive that you create with **Create New Drive** can't become a publication.
 
 The settings are in the project already: the four flags in `connect.reactor.featureFlags` of `powerhouse.config.json`, and `auth` in `hosts/switchboard/host.js`.
 
@@ -39,8 +55,8 @@ Masthead tests at the start whether the permissions work, and refuses everything
 ```
 
 - **"Sign the Switchboard in"** also comes when an earlier sign-in has run out. Repeat step 1 and restart.
-- **"This drive has no owner"**: drives from the host file, such as `masthead`, belong to nobody. Create a drive of your own, or start with your address as the Switchboard's admin: `ADMINS=0x… pnpm vetra`.
-- **"This drive hangs under another one"** or **"has rules of its own"**: somebody got to it while it was new and open. Create another one.
+- **"Only people chosen by whoever runs this Switchboard"**: `pnpm vetra` lets everybody create publications. Anywhere else, add the address to `MASTHEAD_FOUNDERS`.
+- **Connect stays at "Loading editor"**: it keeps its reactor in a shared worker, and Powerhouse 6.3.9 leaves the model of groups out of that worker. Without the groups Connect can't tell who may read, and shows nothing of a publication. Open Connect with `?reactorClient=in-process`, or set the backend's `kind` to `in-process` in `hosts/connect/host.js`. Vetra Studio isn't affected.
 - **Restart after changing a setting.** Masthead tests the permissions once, at the start, and remembers the answer.
 - **Don't delete `.ph/.keypair.json` alone.** Only the key that made the documents can change their members, and the drives belong to it. To start afresh, stop Vetra and delete all of `.ph/`.
 - **Coding agents** aren't signed in. Through `reactor-mcp` they can use drives that are open, and see nothing of a publication.
@@ -60,7 +76,10 @@ REACTOR_DOCUMENT_DECISIONS=true
 REACTOR_AUTH_ENFORCEMENT=true
 REACTOR_AUTH_GROUPS=true
 REACTOR_AUTH_CONDITIONS=true
+MASTHEAD_FOUNDERS=0x…,0x…
 ```
+
+`MASTHEAD_FOUNDERS` says who may create a publication, besides `ADMINS`. With `*`, everybody who is signed in may, and each publication spends the AI budget of the Switchboard's key.
 
 Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory.
 
