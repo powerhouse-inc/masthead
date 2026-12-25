@@ -118,12 +118,22 @@ describe("the DEV piece", () => {
     ]);
   });
 
-  it.each(["---\npublished: false\n---\nText", "\n  ---\ntitle: Other\n---\n"])(
-    "never lets the text change the article: %j",
+  it.each([
+    ["---\npublished: false\n---\nText", "***\npublished: false\n---\nText"],
+    ["\n  ---\ntitle: Other\n---\n", "\n  ***\ntitle: Other\n---\n"],
+    // Not `***-`, which would be letters in place of a line.
+    ["----\npublished: false\n----", "***\npublished: false\n----"],
+  ])("never lets the text change the article: %j", async (markdown, safe) => {
+    // DEV reads a block between `---` at the start as settings.
+    const { article } = await sent({ markdown });
+    expect(article.body_markdown).toBe(safe);
+  });
+
+  it.each(["---\nA line, and no second one", "---really---, he said"])(
+    "leaves other dashes alone: %j",
     async (markdown) => {
       const { article } = await sent({ markdown });
-      // DEV reads a block between `---` at the start as settings.
-      expect(article.body_markdown).toBe(markdown.replace("---", "***"));
+      expect(article.body_markdown).toBe(markdown);
     },
   );
 

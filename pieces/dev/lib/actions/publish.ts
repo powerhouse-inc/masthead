@@ -31,6 +31,16 @@ function coverAddress(media: PublishInput["media"]): string | undefined {
   return cover.url;
 }
 
+/** What DEV's parser of front matter matches. */
+const SETTINGS = /^\s*---[\s\S]*?---[^\S\n]*(?:\n|$)/;
+
+/**
+ * DEV reads a block between `---` at the start as settings, which could keep
+ * the article a draft. `***` draws the same line.
+ */
+const bodyOf = (markdown: string) =>
+  SETTINGS.test(markdown) ? markdown.replace(/-{3,}/, "***") : markdown;
+
 export const devPublishAction = publishAction({
   auth: devAuth,
   async publish({ auth, input }) {
@@ -45,9 +55,7 @@ export const devPublishAction = publishAction({
       json: {
         article: {
           title: input.title,
-          // DEV reads a block between `---` at the start as settings, which
-          // could keep the article a draft. `***` draws the same line.
-          body_markdown: input.markdown.replace(/^(\s*)---/, "$1***"),
+          body_markdown: bodyOf(input.markdown),
           published: true,
           // A list: DEV's code drops the string its documentation shows.
           ...(tags.length > 0 && { tags }),
