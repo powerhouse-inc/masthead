@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { setGrant, type Action } from "document-model";
+import { removeGrant, setGrant, type Action, type Grant } from "document-model";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { withLock } from "../locks.js";
@@ -273,6 +273,17 @@ describe("a history that somebody wrote into", () => {
     await check(postId).toEqual({ ok: true });
   });
 
+  it("isn't changed by a refused action that names two dates either", async () => {
+    const { postId, comment } = await approved();
+    const stranger = await reactor.person(PEOPLE.stranger);
+    const claimed = comment("9:04");
+    (claimed.input as { at: string }).at = "2020-01-01T00:00:00.000Z";
+    await reactor.sync(postId, stranger, claimed);
+    const rows = await reactor.operations(postId);
+    expect(rows.at(-1)?.deniedReason).toBeTruthy();
+    await check(postId).toEqual({ ok: true });
+  });
+
   it("is found when a review claims another date than it has", async () => {
     const { postId, on, play } = await newPost();
     await play(
@@ -409,6 +420,59 @@ describe("a post that isn't what it seems", () => {
       ok: false,
       reason: expect.stringMatching(/wasn't created with Masthead/) as string,
     });
+  });
+
+  /** Waits, so that the next action is dated after the one before. */
+  const later = async (postId: string, step: Step) => {
+    await new Promise((go) => setTimeout(go, 5));
+    const { global } = (await reactor.readPost(postId)).state;
+    return dated(typeof step === "function" ? step(global) : step, Date.now());
+  };
+  const hole: Grant = {
+    id: "hole",
+    description: "",
+    effect: "allow",
+    principal: { address: PEOPLE.stranger },
+    capability: { can: "execute" },
+  };
+
+  it("is found when its policy was opened and closed again, and nothing else", async () => {
+    const postId = await room.post(ada.id);
+    await reactor.play(postId, await later(postId, goTo(ada, "One")));
+    const { auth } = (await reactor.readPost(postId)).state;
+    const check = () => checkHistory(postId, room.publicationId);
+    await expect(check()).resolves.toEqual({ ok: true });
+    // What an unsigned action does that gets through an open door.
+    await attempt(reactor.client, postId, [setGrant({ grant: hole })]);
+    await expect(check()).resolves.toEqual(REFUSED);
+    await attempt(reactor.client, postId, [removeGrant({ id: "hole" })]);
+    expect((await reactor.readPost(postId)).state.auth.grants).toEqual(
+      auth.grants,
+    );
+    await expect(check()).resolves.toEqual(REFUSED);
+  });
+
+  it("is found when a grant was only set once more", async () => {
+    const postId = await room.post(ada.id);
+    const [grant] = (await reactor.readPost(postId)).state.auth.grants;
+    await expect(
+      attempt(reactor.client, postId, [setGrant({ grant })]),
+    ).resolves.toBe("applied");
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      REFUSED,
+    );
+  });
+
+  it("is found when somebody hung something under it", async () => {
+    const postId = await room.post(ada.id);
+    const other = await room.post(ada.id);
+    const { write: send } = reactor.client;
+    await (
+      await send.addRelationship(postId, other, "other")
+    ).readable;
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      REFUSED,
+    );
   });
 
   it("is found when its publication's drive is open", async () => {
