@@ -17,12 +17,20 @@ import type { PublishInput } from "../../integrations/types.js";
 export const SEAL_KEY = "mastheadSeal";
 
 /**
- * How long a seal is good for. A copy of a run can't be sent later than this;
- * within it, a copy is the same delivery, which the lookup catches. It is a few
- * minutes longer than the longest a run waits between the start and its step,
- * which a crash and the wait for a new owner can stretch.
+ * How long a run may wait in the engine between its start and its step. The
+ * workflows of the channels say the same.
  */
-export const SEAL_VALID_MS = 10 * 60_000;
+export const LONGEST_WAIT_SECONDS = 3600;
+
+/** For what comes before and after that wait, such as a new worker. */
+const A_LITTLE_MORE_SECONDS = 5 * 60;
+
+/**
+ * How long a seal is good for: until every run that the engine still starts has
+ * begun. A copy of a run can't be sent later than this.
+ */
+export const SEAL_VALID_MS =
+  (LONGEST_WAIT_SECONDS + A_LITTLE_MORE_SECONDS) * 1000;
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const list = (value: unknown): unknown[] =>

@@ -10,7 +10,7 @@ import {
   PropertyType,
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
-import { afterPosting, PostRefused, Unclear } from "./errors.js";
+import { afterPosting, NotApproved, PostRefused } from "./errors.js";
 import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
 import { httpsUrl } from "./http.js";
 import type { MediaItem } from "./media.js";
@@ -224,30 +224,24 @@ const NOT_APPROVED =
   "Masthead hasn't approved this post, so it isn't sent. Send it from Masthead.";
 /** An earlier try with the same id may already have gone out. */
 const MAYBE_SENT =
-  "Masthead can't confirm this post, so it isn't sent again by itself. An earlier try may have gone out; look at the channel.";
+  "Masthead hasn't approved this try, so it isn't sent. An earlier try may have gone out; look at the channel.";
 
 /**
- * Refuses a post that Masthead's seal doesn't fit. A connection without a key,
- * which somebody made for a workflow of their own, has no seal and is let
- * through. On a repeat nothing says "refused", because an earlier try may have
- * posted. The reason never names the key.
+ * Refuses a post that Masthead's seal doesn't fit, before anything else is
+ * looked at. A connection without a key, which somebody made for a workflow of
+ * their own, has no seal and is let through. The reason never names the key.
  */
 function requireSeal(
   key: string | undefined,
   fields: Record<string, unknown>,
-  repeat: boolean,
 ): void {
   if (key === undefined) return;
-  // Read before the seal is checked, so bad input is refused the same way.
-  readInput(fields);
-  const connectionId = textOf(fields.sealConnectionId);
   const content = Object.fromEntries(
     SEALED_CONTENT.map((name) => [name, fields[name] ?? null]),
   ) as Sealed;
-  const result = checkSeal(key, connectionId, content, fields.seal);
-  if (result === "ok") return;
-  if (repeat) throw new Unclear(MAYBE_SENT);
-  throw new PostRefused(NOT_APPROVED);
+  const connectionId = textOf(fields.sealConnectionId);
+  if (checkSeal(key, connectionId, content, fields.seal) === "ok") return;
+  throw new NotApproved(isTrue(fields.repeat) ? MAYBE_SENT : NOT_APPROVED);
 }
 
 interface Given<Auth extends PieceAuthProperty> {
@@ -322,7 +316,7 @@ export function publishAction<
         text: textOf(fields.text),
       };
       try {
-        requireSeal(sealKey, fields, isTrue(fields.repeat));
+        requireSeal(sealKey, fields);
         const look = async () => {
           const input = readInput(fields);
           const auth = context.auth as ActionContext<Auth>["auth"];

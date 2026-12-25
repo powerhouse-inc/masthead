@@ -12,6 +12,7 @@ import { createNewsroom, PEOPLE } from "../testing.js";
 import { createEngine, type Engine } from "./engine.js";
 import { AskLater, SYSTEM } from "./runtime.js";
 import {
+  SEAL_VALID_MS,
   sealOf,
   SEALED_CONTENT,
   type Sealed,
@@ -950,7 +951,7 @@ describe("Masthead's seal", () => {
     )) as { steps: { status: string; errorName: string | null }[] };
     expect(run.steps[0]).toMatchObject({
       status: "FAILED",
-      errorName: "PostRefused",
+      errorName: "NotApproved",
     });
     expect(double.sent).toEqual([]);
   });
@@ -978,7 +979,7 @@ describe("Masthead's seal", () => {
       { workflowId: two.workflowId, payload: forged },
       SYSTEM,
     )) as { steps: { errorName: string | null }[] };
-    expect(run.steps[0].errorName).toBe("PostRefused");
+    expect(run.steps[0].errorName).toBe("NotApproved");
     expect(double.sent).toEqual([]);
   });
 
@@ -1001,6 +1002,80 @@ describe("Masthead's seal", () => {
       const sent = await engine.send(channel.id, newId("delivery"), POST);
       expect(sent.kind).toBe("sent");
     }
+  });
+
+  /** The engine lets a run wait for this long before its step. */
+  const waitInTheEngine = (minutes: number) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    double.before = (mutation) => {
+      if (mutation !== "fire") return;
+      const { begin } = double;
+      vi.spyOn(double, "begin").mockImplementation((...args) => {
+        const run = begin.apply(double, args);
+        vi.setSystemTime(Date.now() + minutes * 60_000);
+        return run;
+      });
+    };
+  };
+
+  it("fits as long as a run may wait in the engine, and a little longer", async () => {
+    const { channelId, workflowId } = await connected();
+    const { policy } = workflow(workflowId).state.global.published!;
+    const limitMs = policy.runTimeoutSeconds * 1000;
+    expect(SEAL_VALID_MS).toBeGreaterThanOrEqual(limitMs + 2 * 60_000);
+    expect(SEAL_VALID_MS).toBeLessThanOrEqual(limitMs + 10 * 60_000);
+    waitInTheEngine(limitMs / 60_000);
+    const { kind } = await engine.send(channelId, newId("delivery"), POST);
+    expect(kind).toBe("sent");
+  });
+
+  it("that has ended refuses no post: it can be sent again", async () => {
+    const { channelId } = await connected();
+    waitInTheEngine(24 * 60);
+    const deliveryId = newId("delivery");
+    const result = await engine.send(channelId, deliveryId, POST);
+    expect(result).toMatchObject({ kind: "not-sent" });
+    expect(double.sent).toEqual([]);
+    vi.mocked(double.begin).mockRestore();
+    double.before = () => undefined;
+    expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
+      kind: "sent",
+    });
+  });
+
+  it("can't be made without its key, so nothing is started", async () => {
+    const { channel, channelId } = await connected();
+    await engine.check(channelId);
+    await sealKeys().remove(channelId);
+    const account = vi.spyOn(double, "account");
+    const again = /Connect the channel again in the settings\.$/;
+    expect(await engine.send(channelId, newId("delivery"), POST)).toEqual({
+      kind: "not-sent",
+      reason: expect.stringMatching(again) as string,
+    });
+    expect(double.runs).toEqual([]);
+    expect(await engine.check(channelId)).toEqual({
+      ok: false,
+      detail: expect.stringMatching(again) as string,
+    });
+    expect(account).not.toHaveBeenCalled();
+    await engine.connect(channel, FIELDS);
+    const sent = await engine.send(channelId, newId("delivery"), POST);
+    expect(sent.kind).toBe("sent");
+  });
+
+  it("that doesn't fit the connection's key refuses no post either", async () => {
+    const { channelId } = await connected();
+    await sealKeys().set(channelId, "ab".repeat(32));
+    const deliveryId = newId("delivery");
+    const first = await engine.send(channelId, deliveryId, POST);
+    expect(first).toMatchObject({ kind: "not-sent" });
+    expect(await engine.outcome(channelId, deliveryId, later)).toEqual(first);
+    const again = { ...POST, repeat: true };
+    expect(await engine.send(channelId, deliveryId, again)).toMatchObject({
+      kind: "unclear",
+    });
+    expect(double.sent).toEqual([]);
   });
 
   it("is a new key on reconnecting, and the old one no longer fits", async () => {

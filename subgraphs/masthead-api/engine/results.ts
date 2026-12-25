@@ -37,6 +37,8 @@ export interface Run {
   errorName?: string | null;
   /** A channel's workflow has one step. None means that it isn't known. */
   steps: Step[];
+  /** Whether it was started because an earlier try may have gone out. */
+  isRepeat?: boolean;
 }
 
 const LOOK = "Look at the channel before you send it again.";
@@ -96,6 +98,12 @@ const BEFORE_THE_PIECE = new Map([
 const NEVER_BEGAN =
   /^The trigger payload was \w+ by the journal and cannot be run after a restart|^This run was admitted at \d+ boots and the reactor stopped each time before it started/;
 
+/** Our own piece says so, before it contacts anybody. */
+const NOT_SEALED =
+  "Masthead couldn't confirm this post to its channel. Send it again. If that doesn't help, connect the channel again in the settings.";
+const NOT_SEALED_AGAIN =
+  "Masthead couldn't confirm this post to its channel, so this try didn't go out. An earlier try may have.";
+
 /** The engine renews a sign-in before it calls the piece. */
 const SIGN_IN_ENDED = new Set(["OAuthSignInRefused", "OAuthError"]);
 
@@ -131,12 +139,14 @@ function wordsOf({ error, errorName }: Step): string {
   return text.startsWith(prefix) ? text.slice(prefix.length) : text;
 }
 
-function ofFailedStep(step: Step): SendResult {
+function ofFailedStep(step: Step, isRepeat: boolean): SendResult {
   const name = step.errorName ?? "";
   const words = wordsOf(step);
   switch (name) {
     case "PostRefused":
       return { kind: "refused", reason: words };
+    case "NotApproved":
+      return isRepeat ? unclear(NOT_SEALED_AGAIN) : notSent(NOT_SEALED);
     case "SignInExpired":
       return { kind: "refused", reason: words, reconnect: true };
     case "RateLimited": {
@@ -187,7 +197,9 @@ export function resultOf(run: Run): SendResult {
   if (step?.status === "SUCCEEDED") {
     return { kind: "sent", ...linkIn(step.output) };
   }
-  if (step?.status === "FAILED") return ofFailedStep(step);
+  if (step?.status === "FAILED") {
+    return ofFailedStep(step, run.isRepeat ?? false);
+  }
   if (step?.status === "INDETERMINATE") {
     return unclear(wordsOf(step) || "Something went wrong while sending.");
   }

@@ -14,6 +14,7 @@ import type {
   SubgraphArgs,
 } from "@powerhousedao/reactor-api";
 import { createAction } from "document-model";
+import { NotApproved } from "../../../pieces/shared/errors.js";
 import {
   checkSeal,
   SEAL_KEY,
@@ -380,9 +381,7 @@ export class EngineDouble {
     if (checkSeal(key, connectionId, content, payload.seal) === "ok") {
       return undefined;
     }
-    const [name, message] = payload.repeat
-      ? ["Unclear", "Masthead can't confirm this post."]
-      : ["PostRefused", "Masthead hasn't approved this post."];
+    const { name, message } = new NotApproved("This post isn't approved.");
     return {
       status: "FAILED",
       output: null,

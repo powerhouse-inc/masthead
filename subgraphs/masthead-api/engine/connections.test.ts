@@ -16,7 +16,7 @@ import {
   type TestApi,
 } from "../testing.js";
 import { needsReconnect } from "./connections.js";
-import { sealKeysInMemory, setSealKeys } from "./seal-store.js";
+import { sealKeys, sealKeysInMemory, setSealKeys } from "./seal-store.js";
 import { EngineDouble } from "./testing.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
@@ -285,6 +285,19 @@ describe("mastheadCheckChannel", () => {
       connectionState: "NEEDS_RECONNECT",
       accountLabel: "@ada",
     });
+  });
+
+  it("doesn't call a channel connected that can't send any more", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    // Such as after a database was restored.
+    await sealKeys().remove(channelId);
+    expect(await run("mastheadCheckChannel", { channelId })).toEqual({
+      ...NOTHING,
+      state: "NEEDS_RECONNECT",
+      problem: expect.stringMatching(/Connect the channel again/) as string,
+    });
+    expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
   });
 
   it("writes nothing if nothing has changed", async () => {

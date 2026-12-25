@@ -1,4 +1,5 @@
 import {
+  NotApproved,
   Unclear,
   PostRefused,
   RateLimited,
@@ -178,6 +179,28 @@ describe("nothing was sent", () => {
     },
   ])("if the step never began: %o", (run) => {
     expect(resultOf(run).kind).toBe("not-sent");
+  });
+});
+
+describe("a seal that doesn't fit", () => {
+  const run = thrown(new NotApproved("Masthead hasn't approved this post."));
+
+  it("is no refusal by the channel, so the post can go out later", () => {
+    expect(resultOf(run)).toEqual({
+      kind: "not-sent",
+      reason: expect.stringMatching(
+        /^Nothing was sent\. .*connect the channel again/,
+      ) as string,
+    });
+  });
+
+  it("says nothing of an earlier try", () => {
+    expect(resultOf({ ...run, isRepeat: true })).toEqual({
+      kind: "unclear",
+      reason: expect.stringMatching(
+        /earlier try.*Look at the channel before you send it again\.$/,
+      ) as string,
+    });
   });
 });
 

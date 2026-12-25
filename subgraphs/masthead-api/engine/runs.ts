@@ -43,17 +43,24 @@ async function* runsOf(
 }
 
 /**
- * The delivery a run was started for. Of a payload over 256 KB, the journal
- * keeps only the first 32 KB, as text.
+ * What a run was started for. Of a payload over 256 KB, the journal keeps only
+ * the first 32 KB, as text.
  */
-function deliveryOf({ triggerPayload }: RunRecord): string | undefined {
-  const { deliveryId, prefix } = Object(triggerPayload) as {
-    deliveryId?: unknown;
-    prefix?: unknown;
-  };
-  if (typeof deliveryId === "string") return deliveryId;
-  if (typeof prefix !== "string") return undefined;
-  return /^\{"deliveryId":"([\w.-]+)"[,}]/.exec(prefix)?.[1];
+function purposeOf({ triggerPayload }: RunRecord): {
+  deliveryId?: string;
+  isRepeat: boolean;
+} {
+  const { deliveryId, repeat, prefix } = Object(triggerPayload) as Partial<
+    Record<string, unknown>
+  >;
+  if (typeof deliveryId === "string") {
+    return { deliveryId, isRepeat: repeat === true };
+  }
+  const [, id, isRepeat] =
+    /^\{"deliveryId":"([\w.-]+)"(?:,"repeat":(\w+))?[,}]/.exec(
+      typeof prefix === "string" ? prefix : "",
+    ) ?? [];
+  return { deliveryId: id, isRepeat: isRepeat === "true" };
 }
 
 /**
@@ -88,8 +95,9 @@ export async function lookUp(
 ): Promise<Journal> {
   const journal: Journal = { runs: [], isBusy: false };
   for await (const run of runsOf(host, workflowId)) {
-    if (deliveryId !== undefined && deliveryOf(run) === deliveryId) {
-      journal.runs.push(run);
+    const purpose = purposeOf(run);
+    if (deliveryId !== undefined && purpose.deliveryId === deliveryId) {
+      journal.runs.push({ ...run, isRepeat: purpose.isRepeat });
     }
     if (isGoing(run)) journal.isBusy = true;
   }

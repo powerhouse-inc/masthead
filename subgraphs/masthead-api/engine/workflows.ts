@@ -20,6 +20,7 @@ import type {
   IntegrationModule,
   PublishInput,
 } from "../../../integrations/types.js";
+import { LONGEST_WAIT_SECONDS } from "../../../pieces/shared/seal.js";
 
 /** The parts of a module's description that say which piece posts there. */
 export type Piece = Extract<IntegrationModule["delivery"], { kind: "piece" }>;
@@ -51,10 +52,11 @@ export const act = <T extends Engines["type"]>(
 // ── the workflow ──────────────────────────────────────────────────────────
 
 /**
- * How long a run may wait before its step begins. It lies above the time that
- * any of our pieces takes, or a run could be called off before its time.
+ * How long a run may wait before its step begins. The seal on a post holds a
+ * little longer. It lies above the time that any of our pieces takes, or a run
+ * could be called off before its time.
  */
-export const RUN_LIMIT_SECONDS = 3600;
+export const RUN_LIMIT_SECONDS = LONGEST_WAIT_SECONDS;
 
 const TRIGGER = "trigger";
 const STEP = "publish";

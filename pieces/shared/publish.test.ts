@@ -431,7 +431,7 @@ describe("Masthead's seal", () => {
   it("refuses a post without a seal, and nothing is sent", async () => {
     const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
     const error = await errorOf(run(publish, WHOLE_INPUT, SEAL_KEY));
-    expect(error.name).toBe("PostRefused");
+    expect(error.name).toBe("NotApproved");
     expect(error.message).toMatch(/hasn't approved|has not approved|approved/);
     expect(error.message).not.toContain(SEAL_KEY);
     expect(publish).not.toHaveBeenCalled();
@@ -448,7 +448,7 @@ describe("Masthead's seal", () => {
       ),
     };
     const error = await errorOf(run(publish, wrong, SEAL_KEY));
-    expect(error.name).toBe("PostRefused");
+    expect(error.name).toBe("NotApproved");
     expect(publish).not.toHaveBeenCalled();
   });
 
@@ -458,18 +458,23 @@ describe("Masthead's seal", () => {
       const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
       const tampered = { ...sealed(), [field]: "something else entirely" };
       const error = await errorOf(run(publish, tampered, SEAL_KEY));
-      expect(error.name).toBe("PostRefused");
+      expect(error.name).toBe("NotApproved");
       expect(publish).not.toHaveBeenCalled();
     },
   );
 
-  it("says unclear, not refused, on a repeat, because a try may have posted", async () => {
+  it.each([
+    { repeat: true },
+    { repeat: true, role: "NOPE" },
+    { repeat: true, media: "none" },
+  ])("never claims a refusal by the channel: %o", async (over) => {
     const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
     const error = await errorOf(
-      run(publish, { ...WHOLE_INPUT, repeat: true }, SEAL_KEY),
+      run(publish, { ...WHOLE_INPUT, ...over }, SEAL_KEY),
     );
     expect(isCertain(error)).toBe(false);
-    expect(error.name).toBe("Unclear");
+    expect(error.name).toBe("NotApproved");
+    expect(error.message).toMatch(/earlier try/);
     expect(publish).not.toHaveBeenCalled();
   });
 

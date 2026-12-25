@@ -113,6 +113,9 @@ const notSent = (why: string): SendResult => ({
 const UNFINISHED =
   "The connection of this channel isn't complete. Connect it again in the settings.";
 
+const NO_KEY =
+  "Masthead has lost its key for this channel, and sends nothing without it. Connect the channel again in the settings.";
+
 const notConnected = () =>
   problem(
     "NOT_CONNECTED",
@@ -258,19 +261,15 @@ const pause = () =>
 
 /**
  * The payload of a send: the post, and on top Masthead's seal, so the piece
- * posts only what Masthead decided. A connection that has no key (none of
- * Masthead's own lack one) goes without a seal, as a workflow somebody built
- * does.
+ * posts only what Masthead decided.
  */
-async function sealed(
-  channelId: string,
+function sealed(
+  key: string,
   workflow: Workflow,
   input: PublishInput,
-): Promise<Record<string, unknown>> {
+): Record<string, unknown> {
   const payload = payloadOf(input);
-  const key = await sealKeys().get(channelId);
-  const connectionId = workflow.state.global.steps.at(0)?.connectionId;
-  if (!key || !connectionId) return payload;
+  const connectionId = workflow.state.global.steps.at(0)?.connectionId ?? "";
   // Over exactly the values the piece gets, so its own reading matches.
   return {
     ...payload,
@@ -327,10 +326,14 @@ async function fire(
 ): Promise<SendResult> {
   const reason = await obstacle(host, channelId, workflow);
   if (reason) return notSent(reason);
+  // Without it, the piece would refuse the post.
+  const key = await sealKeys().get(channelId);
+  if (!key) return notSent(NO_KEY);
   const workflowId = workflow.header.id;
   try {
-    const payload = await sealed(channelId, workflow, input);
-    return resultOf(await tell<Run>(host, "fire", { workflowId, payload }));
+    const payload = sealed(key, workflow, input);
+    const run = await tell<Run>(host, "fire", { workflowId, payload });
+    return resultOf({ ...run, isRepeat: input.repeat });
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
     // It may have begun all the same, and only the journal knows. This throws
@@ -490,6 +493,9 @@ export function createEngine(host: Host): Engine {
         if (!connection || !workflow) throw notConnected();
         if (workflow.state.global.status !== "ENABLED") {
           return { ok: false, detail: UNFINISHED };
+        }
+        if (!(await sealKeys().get(channelId))) {
+          return { ok: false, detail: NO_KEY };
         }
         const { ok, detail, accountLabel } = await tell<{
           ok: boolean;
