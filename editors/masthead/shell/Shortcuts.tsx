@@ -1,30 +1,59 @@
-import { Dialog } from "../ui/index.js";
+import { useId } from "react";
+import { setLetters, useLetters } from "../lib/use-letters.js";
+import { Dialog, Switch } from "../ui/index.js";
 
-const SHORTCUTS = [
+const ALWAYS = [
   ["Ctrl K", "Find a post or do something"],
+  ["Ctrl Z", "Take back what you just did, as long as Undo is offered"],
+] as const;
+const LETTERS = [
   ["N", "New post"],
   ["D", "Desk"],
   ["C", "Calendar"],
   ["B", "Board"],
   ["I", "Integrations"],
-  ["Ctrl Z", "Take back what you just did, as long as Undo is offered"],
 ] as const;
 
-export const Shortcuts = ({ onClose }: { onClose: () => void }) => (
-  <Dialog title="Shortcuts" onClose={onClose}>
-    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-5 gap-y-2.5">
-      {SHORTCUTS.map(([keys, what]) => (
-        <div key={keys} className="contents">
-          <dt>
-            <kbd className="mh-kbd">{keys}</kbd>
-          </dt>
-          <dd>{what}</dd>
-        </div>
-      ))}
-    </dl>
-    <p className="mt-4 text-mh-sm text-mh-ink-soft">
-      On a Mac, use Cmd instead of Ctrl. While you write, letters are letters,
-      and Ctrl Z takes back your typing.
-    </p>
-  </Dialog>
+export function Shortcuts({ onClose }: { onClose: () => void }) {
+  const hasLetters = useLetters();
+  const label = useId();
+  return (
+    <Dialog title="Shortcuts" onClose={onClose}>
+      <Keys keys={ALWAYS} />
+      <div className="mt-4 mb-3 flex items-center justify-between gap-4 border-t-[1.5px] border-mh-rule pt-4">
+        <span id={label} className="font-semibold">
+          Single letters
+        </span>
+        <Switch isOn={hasLetters} onChange={setLetters} labelledBy={label} />
+      </div>
+      {hasLetters ? (
+        <Keys keys={LETTERS} />
+      ) : (
+        <p className="text-mh-ink-soft">
+          Single letters do nothing now, on this device.
+        </p>
+      )}
+      <p className="mt-4 text-mh-sm text-mh-ink-soft">
+        On a Mac, use Cmd instead of Ctrl. While you write, letters are letters,
+        and Ctrl Z takes back your typing.
+      </p>
+    </Dialog>
+  );
+}
+
+const Keys = ({
+  keys,
+}: {
+  keys: readonly (readonly [keys: string, what: string])[];
+}) => (
+  <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
+    {keys.map(([press, what]) => (
+      <div key={press} className="contents">
+        <dt>
+          <kbd className="mh-kbd">{press}</kbd>
+        </dt>
+        <dd>{what}</dd>
+      </div>
+    ))}
+  </dl>
 );

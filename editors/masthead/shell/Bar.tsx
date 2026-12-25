@@ -55,12 +55,19 @@ export function Bar({
   onShortcuts: () => void;
 }) {
   const { publication } = useReady();
+  const { times } = useRoom();
+  const now = useMinute();
   const { isDark, setDark } = useHost();
   return (
     <div className="mh-bar">
-      <a className="mh-name" href={hrefOf("desk")}>
-        {publication.state.name ?? "Masthead"}
-      </a>
+      <div className="mh-title">
+        <a className="mh-name" href={hrefOf("desk")}>
+          {publication.state.name ?? "Masthead"}
+        </a>
+        <span className="mh-dateline">
+          {times.clock(now)} in {times.city}
+        </span>
+      </div>
       <nav className="mh-nav" aria-label="Main">
         <PlaceLinks>
           {({ view, label, isHere, count }) => (

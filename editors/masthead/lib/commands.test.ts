@@ -70,6 +70,14 @@ describe("shortcuts", () => {
     expect(shortcutOf(key("x"), false)).toBeNull();
   });
 
+  it("can be switched off, for people whose hands or voice press by chance", () => {
+    expect(shortcutOf(key("n"), false, false)).toBeNull();
+    expect(shortcutOf(key("k", { ctrlKey: true }), false, false)).toBe(
+      "palette",
+    );
+    expect(shortcutOf(key("z", { ctrlKey: true }), false, false)).toBe("undo");
+  });
+
   it("leave typing and the browser's own keys alone", () => {
     expect(shortcutOf(key("n"), true)).toBeNull();
     expect(shortcutOf(key("n", { ctrlKey: true }), false)).toBeNull();

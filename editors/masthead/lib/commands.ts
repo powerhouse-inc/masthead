@@ -134,6 +134,8 @@ type Pressed = Pick<
 export function shortcutOf(
   { key, ctrlKey, metaKey, altKey, shiftKey }: Pressed,
   isTyping: boolean,
+  /** Whether single letters count at all. */
+  hasLetters = true,
 ): View | "palette" | "undo" | null {
   const letter = key.toLowerCase();
   if (altKey) return null;
@@ -141,7 +143,7 @@ export function shortcutOf(
     if (letter === "k") return "palette";
     return letter === "z" && !shiftKey && !isTyping ? "undo" : null;
   }
-  if (isTyping) return null;
+  if (isTyping || !hasLetters) return null;
   const screen = SCREENS.find(
     ({ shortcut }) => shortcut?.toLowerCase() === letter,
   );

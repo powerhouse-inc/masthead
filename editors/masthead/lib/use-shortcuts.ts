@@ -2,6 +2,7 @@
 import { useEffect, type RefObject } from "react";
 import { shortcutOf } from "./commands.js";
 import { hrefOf } from "./place.js";
+import { hasLetters } from "./use-letters.js";
 import { goTo } from "./use-place.js";
 
 const TYPING = "input, textarea, select, [contenteditable]";
@@ -40,7 +41,7 @@ export function useShortcuts(
         event.stopImmediatePropagation();
       }
       if (event.repeat) return;
-      const meant = shortcutOf(event, isTyping(target));
+      const meant = shortcutOf(event, isTyping(target), hasLetters());
       if (meant === null) return;
       // A dialog or a menu that is open has the keys to itself.
       if (
