@@ -16,6 +16,7 @@ const publicationOf = (person: string) =>
   Publication.reducer(
     Publication.utils.createDocument(),
     Publication.actions.setUp({
+      driveId: "d",
       name: "Planted",
       timezone: "Europe/Berlin",
       language: "en",

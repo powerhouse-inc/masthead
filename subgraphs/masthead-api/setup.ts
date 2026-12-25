@@ -104,7 +104,7 @@ type SetUp = Parameters<typeof actions.setUp>[0];
  */
 async function createPublication(
   driveId: DriveId,
-  input: Omit<SetUp, "slug" | "at">,
+  input: Omit<SetUp, "driveId" | "slug" | "at">,
 ): Promise<string> {
   return withLock(SLUGS, async () => {
     const slug = freeSlug(input.name, await takenSlugs());
@@ -112,7 +112,7 @@ async function createPublication(
     const { state } = rehearse(
       Publication,
       Publication.utils.createDocument(),
-      [actions.setUp({ ...input, slug, at: now() })],
+      [actions.setUp({ ...input, driveId, slug, at: now() })],
     );
     await protect(driveId);
     const { host, permissions } = switchboard();
