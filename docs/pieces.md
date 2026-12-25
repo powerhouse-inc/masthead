@@ -18,7 +18,7 @@ So before you write code, find in the platform's official docs **the one request
    pnpm exec ph-cli generate piece-action publish --piece <id> --skip-install
    ```
 
-2. In `lib/auth.ts`, ask for what a person enters once: the credentials, and the chat, page or list to post to. Extra settings are optional and have a default. Describe step by step where each value is found, for someone who has never seen the platform's developer pages. Anything that lets others post, such as a webhook's address, is a `PieceAuth.SecretText`. Add `...connectionChecks({ props, check, account })`; `check` posts nothing.
+2. In `lib/auth.ts`, ask for what a person enters once: the credentials, and the chat, page or list to post to. Extra settings are optional and have a default. Describe step by step where each value is found, for someone who has never seen the platform's developer pages. Anything that lets others post, such as a webhook's address, is a `PieceAuth.SecretText`. Read a typed address with `typedAddress`, which insists on `https://`: without it, a secret address isn't recognized and could be shown. For the server of a public platform, use `serverAddress`, which adds it. Call a connection with a secret address by `nameOfHost`. Add `...connectionChecks({ props, check, account })`; `check` posts nothing.
 3. Replace the generated action:
 
    ```ts
@@ -72,13 +72,13 @@ If a platform can't take one of the first two, `testsOfPublishing` wants the rea
 
 When in doubt, throw `Unclear`. That costs a person one look at the channel.
 
-**Keep the platform's words apart from yours:** `new PostRefused("Slack refused this.", itsWords)`. People see them only if they share no three words in a row with the post, because platforms like to quote what they were sent.
+**Keep the platform's words apart from yours:** `new PostRefused("Slack refused this.", itsWords)`. People see them only if they share no three words in a row with the post, because platforms like to quote what they were sent. For Korean and other text with telling words, two are enough, and a text of one or two words hides every reason.
 
 ## What is done for you
 
 - **`request`** sends once, follows no redirect and has a deadline. Don't use `fetch`, which sends a POST again after a 421, nor the framework's HTTP client, which switches certificate checks off. A platform's own SDK often retries by itself, so don't use one either.
 - **`fetchMedia`** checks size and real type. Load all files before the first request to the platform.
-- **`publishAction`** keeps credentials and the post out of every message. It passes on a live address only if it is https, on a public name and without a credential in it; otherwise the address is `null`, and a person is asked for the link. Don't log anything.
+- **`publishAction`** keeps credentials and the post out of every message. It passes on a live address only if it is https, on a public name and without a credential in it, such as the webhook's own address; otherwise the address is `null`, and a person is asked for the link. Don't log anything.
 - If the platform knows an idempotency key, send `input.deliveryId` as that key.
 
 ## Trying it
