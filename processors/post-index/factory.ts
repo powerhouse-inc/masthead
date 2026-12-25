@@ -82,6 +82,10 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
       {
         processor,
         filter,
+        // No backlog at first: the host would read all of it, strangers'
+        // documents too, and run out of memory on big ones. The sweep finds
+        // what is there by the marks. After that, what was missed comes here.
+        startFrom: "current",
         // Every operation, without state: the processor reads what is there
         // now. "collapse" keeps the last one of a drive only, and would lose
         // what else was put in it.

@@ -89,7 +89,8 @@ async function register(replayState?: "collapse") {
 }
 
 const index = () => database.queryNamespace<DB>(PostIndex.getNamespace("any"));
-const rows = () => index().selectFrom("posts").selectAll().execute();
+const rows = () =>
+  index().selectFrom("posts").selectAll().orderBy("id").execute();
 const row = async (id: string) => (await rows()).find((one) => one.id === id);
 
 /** A post by the author with a slug, a main place and a slot. */
@@ -174,7 +175,8 @@ describe("PostIndex on a reactor", () => {
     await plant("");
     await plant(room.driveId);
 
-    // Replays everything from the start, into the one index.
+    // What is there comes from the marks: the host reads no backlog for it,
+    // which would hold strangers' documents too.
     const manager = await register();
     await vi.waitFor(async () => {
       expect((await rows()).map(({ id }) => id)).toEqual([before]);
@@ -186,6 +188,9 @@ describe("PostIndex on a reactor", () => {
       room.publicationId,
     );
     expect(await findPublication(room.driveId)).toBeDefined();
+    expect(
+      delivered.filter(({ context }) => context.documentId === before),
+    ).toEqual([]);
 
     const live = await scheduled("live", LATER);
     await vi.waitFor(async () => {
@@ -219,7 +224,8 @@ describe("PostIndex on a reactor", () => {
     });
     await manager.rerun(processor.processorId, {
       clear: false,
-      fromOrdinal: 0,
+      // As far back as it goes: where it started.
+      fromOrdinal: (processor as unknown as { floor: number }).floor,
     });
     await vi.waitFor(async () => {
       expect(await rows()).toEqual(all);
