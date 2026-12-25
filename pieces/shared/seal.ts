@@ -11,6 +11,7 @@
  * only `node:crypto`. The key reaches the piece as a secret of its connection.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { PublishInput } from "../../integrations/types.js";
 
 /** The name of the connection secret that holds a channel's key. */
 export const SEAL_KEY = "mastheadSeal";
@@ -23,70 +24,70 @@ export const SEAL_KEY = "mastheadSeal";
  */
 export const SEAL_VALID_MS = 10 * 60_000;
 
-/**
- * Everything the seal covers: the connection it is for, when it was made, and
- * every part of a post that decides what is posted and where. `SEALED_CONTENT`
- * must be exactly the fields of `PublishInput`; a test fails otherwise, so a new
- * field can't slip past the seal.
- */
-export const SEALED_CONTENT = [
-  "deliveryId",
-  "role",
-  "title",
-  "text",
-  "html",
-  "markdown",
-  "excerpt",
-  "tags",
-  "link",
-  "canonicalUrl",
-  "media",
-  "repeat",
-] as const;
-
-/** What a piece or the API has of a post, as far as the seal looks at it. */
-export type Sealed = Record<(typeof SEALED_CONTENT)[number], unknown>;
-
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const list = (value: unknown): unknown[] =>
   Array.isArray(value) ? (value as unknown[]) : [];
 const address = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : null;
+const number = (value: unknown) => (typeof value === "number" ? value : null);
+const isTrue = (value: unknown) => value === true || value === "true";
+
+/** How each part of a value is read. A part that isn't here isn't sealed. */
+type Reading<T> = Record<keyof T, (value: unknown) => unknown>;
+
+function read<T>(reading: Reading<T>, value: unknown): Record<string, unknown> {
+  const parts = Object(value) as Record<string, unknown>;
+  return Object.fromEntries(
+    Object.entries<(part: unknown) => unknown>(reading).map(
+      ([name, readIt]) => [name, readIt(parts[name])],
+    ),
+  );
+}
 
 /**
- * The same shape for the same post, whatever the piece framework does to the
- * fields on the way in, such as an empty text in place of nothing, or `false`
- * for an unticked box. The API and the piece both read a post through this, so
- * they weigh it alike.
+ * Everything the seal covers of an image or a video. As with `CONTENT`,
+ * `satisfies` fails when the type gets a field that isn't here.
  */
-function normalize(content: Sealed): Record<string, unknown> {
-  return {
-    deliveryId: text(content.deliveryId),
-    role: text(content.role),
-    title: text(content.title),
-    text: text(content.text),
-    html: text(content.html),
-    markdown: text(content.markdown),
-    excerpt: text(content.excerpt),
-    tags: list(content.tags).map(text),
-    link: address(content.link),
-    canonicalUrl: address(content.canonicalUrl),
-    media: list(content.media).map((item) => {
-      const one = (item ?? {}) as Record<string, unknown>;
-      return {
-        url: text(one.url),
-        kind: text(one.kind),
-        mimeType: text(one.mimeType),
-        bytes: typeof one.bytes === "number" ? one.bytes : 0,
-        alt: text(one.alt),
-        aiGenerated: one.aiGenerated === true,
-        width: typeof one.width === "number" ? one.width : null,
-        height: typeof one.height === "number" ? one.height : null,
-      };
-    }),
-    repeat: content.repeat === true || content.repeat === "true",
-  };
-}
+const FILE = {
+  url: text,
+  kind: text,
+  mimeType: text,
+  bytes: number,
+  alt: text,
+  aiGenerated: isTrue,
+  width: number,
+  height: number,
+} satisfies Reading<PublishInput["media"][number]>;
+
+/**
+ * Everything the seal covers of a post, besides the connection it is for and
+ * the time.
+ *
+ * Each part is read the same way whatever the piece framework does to it on the
+ * way in, such as an empty text in place of nothing, or `false` for an unticked
+ * box. The API and the piece both read a post through this, so they weigh it
+ * alike.
+ */
+const CONTENT = {
+  deliveryId: text,
+  role: text,
+  title: text,
+  text,
+  html: text,
+  markdown: text,
+  excerpt: text,
+  tags: (value) => list(value).map(text),
+  link: address,
+  canonicalUrl: address,
+  media: (value) => list(value).map((file) => read(FILE, file)),
+  repeat: isTrue,
+} satisfies Reading<PublishInput>;
+
+export const SEALED_CONTENT = Object.keys(CONTENT) as (keyof PublishInput)[];
+export const MEDIA_FIELDS = Object.keys(FILE) as (keyof typeof FILE)[];
+
+/** What a piece or the API has of a post, as far as the seal looks at it. */
+export type Sealed = Record<keyof PublishInput, unknown>;
 
 /** The same text for the same content, whatever the order of an object's keys. */
 function canonical(value: unknown): string {
@@ -105,7 +106,7 @@ function canonical(value: unknown): string {
 
 /** What is signed: the connection, the time, and the content, one fixed way. */
 function message(connectionId: string, issuedAt: number, content: Sealed) {
-  return canonical({ connectionId, issuedAt, content: normalize(content) });
+  return canonical({ connectionId, issuedAt, content: read(CONTENT, content) });
 }
 
 const hmac = (key: string, text: string) =>

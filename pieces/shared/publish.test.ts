@@ -418,6 +418,16 @@ describe("Masthead's seal", () => {
     expect(publish.mock.calls[0][0].input).toEqual(WHOLE_INPUT);
   });
 
+  it("passes on nothing of a file that isn't sealed", async () => {
+    const publish = vi.fn((_: Given) =>
+      Promise.resolve({ id: "1", url: null }),
+    );
+    // Somebody added it to the payload, and the seal doesn't know it.
+    const media = WHOLE_INPUT.media.map((item) => ({ ...item, focus: "top" }));
+    await run(publish, { ...sealed(), media }, SEAL_KEY);
+    expect(publish.mock.calls[0][0].input).toEqual(WHOLE_INPUT);
+  });
+
   it("refuses a post without a seal, and nothing is sent", async () => {
     const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
     const error = await errorOf(run(publish, WHOLE_INPUT, SEAL_KEY));

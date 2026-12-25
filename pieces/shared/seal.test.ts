@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
+import type { PublishInput } from "../../integrations/types.js";
 import {
   checkSeal,
+  MEDIA_FIELDS,
   SEAL_VALID_MS,
   SEALED_CONTENT,
   sealOf,
@@ -73,6 +75,30 @@ describe("a seal", () => {
             : `${String(CONTENT[field])} and more`,
     };
     expect(checkSeal(KEY, CONNECTION, changed, seal())).toBe("wrong");
+  });
+
+  it.each(MEDIA_FIELDS)("is broken by a change to a file's %s", (field) => {
+    const file = {
+      url: "https://x/1.jpg",
+      kind: "IMAGE",
+      mimeType: "image/jpeg",
+      bytes: 10,
+      alt: "A cat",
+      aiGenerated: false,
+      width: 640,
+      height: 480,
+    } satisfies Required<PublishInput["media"][number]>;
+    const value = file[field];
+    const other =
+      typeof value === "number"
+        ? value + 1
+        : typeof value === "boolean"
+          ? !value
+          : `${value}?`;
+    const [before, after] = [file, { ...file, [field]: other }].map((one) =>
+      seal({ ...CONTENT, media: [one] }, CONNECTION, KEY, 1),
+    );
+    expect(after).not.toBe(before);
   });
 
   it("covers exactly the fields of a post, so a new one can't slip past", async () => {

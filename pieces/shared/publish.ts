@@ -14,7 +14,13 @@ import { afterPosting, PostRefused, Unclear } from "./errors.js";
 import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
 import { httpsUrl } from "./http.js";
 import type { MediaItem } from "./media.js";
-import { checkSeal, SEAL_KEY, SEALED_CONTENT, type Sealed } from "./seal.js";
+import {
+  checkSeal,
+  MEDIA_FIELDS,
+  SEAL_KEY,
+  SEALED_CONTENT,
+  type Sealed,
+} from "./seal.js";
 
 export interface Published {
   /** What the platform calls the post. */
@@ -139,6 +145,17 @@ function isMediaItem(value: unknown): value is MediaItem {
   );
 }
 
+/** A file with nothing on it that the seal doesn't cover. */
+function fileOf(item: MediaItem): MediaItem {
+  const file = Object.fromEntries(
+    MEDIA_FIELDS.map((name) => [name, item[name]]),
+  ) as unknown as MediaItem;
+  // A post's state has null where a size isn't known.
+  if (!file.width) delete file.width;
+  if (!file.height) delete file.height;
+  return file;
+}
+
 /** The input as the engine gives it. Refuses what no piece could send. */
 function readInput(fields: Record<string, unknown>): PublishInput {
   const { role, tags = [], media = [], deliveryId } = fields;
@@ -172,12 +189,7 @@ function readInput(fields: Record<string, unknown>): PublishInput {
     tags,
     link: textOf(fields.link) || undefined,
     canonicalUrl: textOf(fields.canonicalUrl) || undefined,
-    // A post's state has null where a size isn't known.
-    media: media.map(({ width, height, ...item }) => ({
-      ...item,
-      ...(width ? { width } : {}),
-      ...(height ? { height } : {}),
-    })),
+    media: media.map(fileOf),
     deliveryId: textOf(deliveryId),
     repeat: isTrue(fields.repeat),
   };
