@@ -47,10 +47,15 @@ export function newChannel(
   return { settings: [{ key: "address", value }], isReady: true };
 }
 
-/** Whether a link leads to something on the page with this address. */
-export function isOnPage(link: string, address: string): boolean {
+/** Whether a link leads to something on the page, to the page itself, or away. */
+export function whereLeads(
+  link: string,
+  address: string,
+): "there" | "start" | "elsewhere" {
   const [url, page] = [URL.parse(link), URL.parse(address)];
-  if (!url || !page || url.origin !== page.origin) return false;
-  const start = page.pathname.replace(/\/*$/, "/");
-  return url.pathname.startsWith(start) && url.pathname.length > start.length;
+  if (!url || !page || url.origin !== page.origin) return "elsewhere";
+  const folder = (path: string) => path.replace(/\/*$/, "/");
+  const start = folder(page.pathname);
+  if (folder(url.pathname) === start) return "start";
+  return url.pathname.startsWith(start) ? "there" : "elsewhere";
 }

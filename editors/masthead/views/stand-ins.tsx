@@ -1,8 +1,15 @@
 /** In place of the screens that aren't built yet: what will be there. */
 import type { ReactNode } from "react";
 import { NOT_YET, NOT_YET_TEXT } from "../lib/not-yet.js";
+import { ADDRESS_STAYS, addressOf, shortAddress } from "../lib/page-address.js";
 import { hrefOf, type Place } from "../lib/place.js";
-import { channelTrouble, slotOf, standing, titleOf } from "../lib/standing.js";
+import {
+  channelTrouble,
+  missedSlotOf,
+  slotOf,
+  standing,
+  titleOf,
+} from "../lib/standing.js";
 import { capital } from "../lib/time.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import {
@@ -98,6 +105,7 @@ export function Integrations() {
         {publication.state.channels.map(
           ({ id, name, moduleId, ...channel }) => {
             const trouble = channelTrouble(id, room);
+            const address = addressOf(channel);
             const account = channel.accountLabel;
             return (
               <Line
@@ -107,7 +115,11 @@ export function Integrations() {
                 state={trouble ? "trouble" : "on"}
               >
                 {trouble ??
-                  (account ? `Connected as ${account}` : "On, built in")}
+                  (address
+                    ? `Published by hand on ${shortAddress(address)}. ${ADDRESS_STAYS}`
+                    : account
+                      ? `Connected as ${account}`
+                      : "On, built in")}
               </Line>
             );
           },
@@ -169,7 +181,7 @@ export function Post({ place: { id } }: { place: Place }) {
   }
   const at = slotOf(post.state);
   const { text, urgent } = standing(post.state, room);
-  const isMissed = post.state.missedAt != null;
+  const isMissed = missedSlotOf(post.state, room.rules) !== null;
   return (
     <Page title={titleOf(post)}>
       <p className="flex flex-wrap items-center gap-x-4 gap-y-1">

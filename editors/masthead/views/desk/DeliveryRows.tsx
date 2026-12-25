@@ -4,6 +4,11 @@ import { compose } from "../../../../lib/compose.js";
 import { waitsForLink } from "../../../../lib/deliveries.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
+import {
+  ADDRESS_STAYS,
+  addressOf,
+  shortAddress,
+} from "../../lib/page-address.js";
 import { sentAgainSays } from "../../lib/said.js";
 import { channelTrouble } from "../../lib/standing.js";
 import { capital, delayText, joined } from "../../lib/time.js";
@@ -226,9 +231,8 @@ function LinkForm({ post, channelId, label }: Row & { label: string }) {
   const [first] = useFollowers({ post, channelId }).toSorted(
     (one, other) => one.delayMinutes - other.delayMinutes,
   );
-  const address = room
-    .channel(channelId)
-    ?.settings.find(({ key }) => key === "address")?.value;
+  const channel = room.channel(channelId);
+  const address = channel && addressOf(channel);
   // `first` is there only if something waits for the link.
   const follow = (first as typeof first | undefined) && {
     name: room.channelName(first.channelId),
@@ -259,7 +263,11 @@ function LinkForm({ post, channelId, label }: Row & { label: string }) {
         type="url"
         inputMode="url"
         autoComplete="off"
-        placeholder={`https://${address ?? "…"}/…`}
+        placeholder={`${address ?? "https://…"}/…`}
+        hint={
+          address &&
+          `It has to be on ${shortAddress(address)}. ${ADDRESS_STAYS}`
+        }
         value={url}
         error={error}
         onChange={(event) => setUrl(event.target.value)}

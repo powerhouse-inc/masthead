@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
+import type { Answer } from "./newsroom.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse("2026-12-25T12:00:00Z") });
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const desk = () => atDesk(sampleNewsroom());
 
@@ -38,6 +42,84 @@ describe("what the API will refuse, too", () => {
     expect((await refusal(desk().actions.schedule("bulb", slot))).code).toBe(
       "INVALID",
     );
+  });
+
+  it("is a place that doesn't exist, or a role it doesn't offer", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const { contentRevision } = post("zip").state;
+    const to = (channelId: string, role: "MAIN" | "POST" = "POST") => [
+      { channelId, role, delayMinutes: 0 },
+    ];
+    const set = (channelId: string, role?: "MAIN") =>
+      actions.setDestinations("zip", to(channelId, role), contentRevision);
+    expect(await refusal(set("nowhere"))).toMatchObject({ code: "INVALID" });
+    expect(await refusal(set("x", "MAIN"))).toMatchObject({
+      code: "INVALID",
+      message: expect.stringContaining("as the main place") as string,
+    });
+    expect(await value(set("x"))).toBe(contentRevision + 1);
+    const create = (channelId: string, role?: "MAIN") =>
+      actions.createPost({
+        title: "New",
+        status: "DRAFT",
+        destinations: to(channelId, role),
+      });
+    const count = room.snapshot().posts.length;
+    expect((await refusal(create("nowhere"))).code).toBe("INVALID");
+    expect((await refusal(create("x", "MAIN"))).code).toBe("INVALID");
+    expect(room.snapshot().posts).toHaveLength(count);
+  });
+
+  it("is a time zone or a language that nobody knows", async () => {
+    const { actions } = desk();
+    for (const change of [
+      { timezone: "Mars/Phobos" },
+      { timezone: "+02:00" },
+      { language: "not a language" },
+    ]) {
+      const { code } = await refusal(actions.updateSettings(change));
+      expect(code).toBe("INVALID");
+    }
+    const good = { timezone: "Europe/Berlin", language: "de-de" };
+    await value(actions.updateSettings(good));
+  });
+
+  it("is somebody without a wallet address", async () => {
+    const { actions } = desk();
+    const add = (address: string) =>
+      actions.addMember({ address, name: "Kim", role: "EDITOR" });
+    expect((await refusal(add("kim"))).code).toBe("INVALID");
+    await value(add(`0x${"Ab".repeat(20)}`));
+  });
+
+  it("is a change to something that isn't there", async () => {
+    const { actions } = desk();
+    const slot = { weekday: 1, time: "10:00" };
+    for (const change of [
+      () => actions.renameChannel("gone", "New name"),
+      () => actions.channelUse("gone"),
+      () => actions.saveSlot({ id: "gone", ...slot }),
+      () => actions.savePreset({ id: "gone", name: "P", destinations: [] }),
+    ]) {
+      const { code, message } = await refusal(change());
+      expect(code).toBe("REFUSED");
+      expect(message).toMatch(/doesn’t exist any more/);
+    }
+  });
+
+  it("is an author who looks after channels", async () => {
+    for (const me of ["mika", "dario"] as const) {
+      const { actions } = atDesk(sampleNewsroom(), me);
+      for (const act of [
+        actions.testChannel("x"),
+        actions.channelUse("x"),
+        actions.connectChannel("x", {}),
+        actions.addChannel("x", "Another X"),
+      ]) {
+        expect((await refusal(act)).code).toBe("FORBIDDEN");
+      }
+    }
   });
 
   it("is publishing now where a channel needs a sign-in", async () => {
@@ -128,6 +210,133 @@ describe("files", () => {
     expect((await refusal(loadMedia("attachment://v1:gone"))).code).toBe(
       "FAILED",
     );
+  });
+});
+
+describe("a new channel", () => {
+  const newChannel = (...input: [string, string, string?]) =>
+    desk().actions.addChannel(...input);
+
+  it("needs an address if people publish there by hand", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const add = (address?: string) =>
+      actions.addChannel("substack", "Second letter", address);
+    for (const address of [undefined, "", "http://letters.example"]) {
+      expect(await refusal(add(address))).toMatchObject({
+        code: "INVALID",
+        message:
+          "Enter the full address of your page there, starting with https://.",
+      });
+    }
+    const id = await value(add(" https://second.example/ "));
+    const { channels } = room.snapshot().publication.state;
+    expect(channels.find((channel) => channel.id === id)).toMatchObject({
+      settings: [{ key: "address", value: "https://second.example" }],
+      connectionState: "CONNECTED",
+    });
+  });
+
+  it("has none otherwise, and still has to be connected", async () => {
+    const extra = newChannel("x", "Second X", "https://x.example");
+    expect((await refusal(extra)).message).toBe(
+      "X takes no address. Leave it out.",
+    );
+    const room = sampleNewsroom();
+    const id = await value(atDesk(room).actions.addChannel("x", "Second X"));
+    const { channels } = room.snapshot().publication.state;
+    expect(channels.find((channel) => channel.id === id)?.connectionState).toBe(
+      "DISCONNECTED",
+    );
+  });
+
+  it("takes only links to that address", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    expect(post("letter41").state.destinations[0].channelId).toBe("substack");
+    const save = (url: string) => actions.saveLink("letter41", "substack", url);
+    const address = "https://letters.putright.example";
+    expect((await refusal(save("https://other.example/p/1"))).message).toBe(
+      "This link is not on letters.putright.example, the address set for Substack.",
+    );
+    expect((await refusal(save(`${address}/?a=1`))).message).toContain(
+      "start page",
+    );
+    await value(save(`${address}/p/letter-41`));
+  });
+
+  it("is one of the integrations there are", async () => {
+    expect((await refusal(newChannel("myspace", "Old"))).code).toBe("INVALID");
+  });
+});
+
+describe("edits", () => {
+  it("end in the revision that the next one names, media included", async () => {
+    const { actions, post } = desk();
+    const file = new File(["film"], "film.mp4", { type: "video/mp4" });
+    const about = { alt: "A press", aiGenerated: false };
+    const revision = () => post("zip").state.contentRevision;
+    const before = revision();
+    const added = await value(actions.addMedia("zip", file, about));
+    expect(added.contentRevision).toBe(revision());
+    expect(revision()).toBeGreaterThan(before);
+    const { mediaId } = added;
+    for (const edit of [
+      () => actions.describeMedia("zip", mediaId, "An old press"),
+      () => actions.setCover("zip", mediaId),
+      () => actions.setCover("zip", null),
+      () => actions.removeMedia("zip", mediaId),
+      () => actions.removeDestination("zip", "x"),
+    ]) {
+      expect(await value(edit())).toBe(revision());
+    }
+    const last = revision();
+    await value(actions.editPost("zip", { title: "Zips" }, last));
+  });
+
+  it("say whether a changed place is approved now", async () => {
+    const approve = async (requiredApprovals: number) => {
+      const room = sampleNewsroom();
+      const { actions, post } = atDesk(room);
+      const rules = { requiredApprovals, allowSelfApproval: false };
+      await value(actions.setReviewRules(rules));
+      // Sent to a channel that is switched off, it fails.
+      await value(actions.setChannelEnabled("bluesky", false));
+      await value(actions.sendAgain("glue", "bluesky"));
+      room.tick();
+      room.skip(2000);
+      room.tick();
+      const change = { text: "Glue, again {link}" };
+      await value(actions.changeRefused("glue", "bluesky", change));
+      const dario = atDesk(room, "dario");
+      return value(dario.actions.approveDestination(post("glue"), "bluesky"));
+    };
+    expect(await approve(1)).toBe("approved");
+    expect(await approve(2)).toBe("waiting");
+  });
+});
+
+describe("actions", () => {
+  it("never throw, whatever they get", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { actions } = desk();
+    const nothing = undefined as unknown as string;
+    const never = { at: new Date(Number.NaN) };
+    const broken: Promise<Answer<unknown>>[] = [
+      actions.editBrief("gone", "Hm."),
+      actions.approveDestination(desk().post("zip"), "x"),
+      actions.approveDestination(desk().post("zip"), "nowhere"),
+      actions.schedule("zip", never),
+      actions.saveLink("zip", nothing, nothing),
+      actions.saveSlot(undefined as never),
+      actions.addMember({} as never),
+      actions.connectChannel(nothing, {}),
+      actions.setReviewRules({} as never),
+      actions.addMedia("zip", undefined as never, undefined as never),
+    ];
+    for (const answering of broken) {
+      expect((await refusal(answering)).message).toMatch(/^[A-Z].{15}/);
+    }
   });
 });
 

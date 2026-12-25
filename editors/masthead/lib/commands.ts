@@ -3,7 +3,7 @@ import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { hrefOf, type View } from "./place.js";
 import type { Room } from "./room.js";
-import { slotOf, titleOf } from "./standing.js";
+import { missedSlotOf, slotOf, titleOf } from "./standing.js";
 import { capital } from "./time.js";
 
 export interface Command {
@@ -63,7 +63,7 @@ export function commandsFor(
     .map((post) => ({ post, at: slotOf(post.state) }))
     .sort((one, other) => order(one.at, now) - order(other.at, now))
     .map(({ post, at }): Command => {
-      const isMissed = post.state.missedAt != null;
+      const isMissed = missedSlotOf(post.state, room.rules) !== null;
       return {
         key: `post ${post.id}`,
         label: titleOf(post),

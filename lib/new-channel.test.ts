@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { moduleById } from "../integrations/registry.js";
-import { isOnPage, newChannel } from "./new-channel.js";
+import { newChannel, whereLeads } from "./new-channel.js";
 
 const substack = moduleById("substack")!;
 const x = moduleById("x")!;
@@ -46,20 +46,25 @@ describe("a new channel", () => {
 });
 
 describe("a pasted link", () => {
-  it("is on the page, and isn't the page itself", () => {
+  it("leads to something on the page, to the page itself, or away", () => {
     const page = "https://example.com/@me";
-    expect(isOnPage("https://example.com/@me/a-post?ref=1", page)).toBe(true);
+    expect(whereLeads("https://example.com/@me/a-post?ref=1", page)).toBe(
+      "there",
+    );
+    for (const link of [page, `${page}/`, `${page}/?a=1#top`]) {
+      expect(whereLeads(link, page), link).toBe("start");
+    }
     for (const link of [
-      page,
-      `${page}/`,
       "https://example.com/@meg/a-post",
       "https://example.com/a-post",
       "http://example.com/@me/a-post",
       "https://example.com.evil.example/@me/a-post",
       "a-post",
     ]) {
-      expect(isOnPage(link, page), link).toBe(false);
+      expect(whereLeads(link, page), link).toBe("elsewhere");
     }
-    expect(isOnPage("https://a.example/p/1", "https://a.example")).toBe(true);
+    expect(whereLeads("https://a.example/p/1", "https://a.example")).toBe(
+      "there",
+    );
   });
 });

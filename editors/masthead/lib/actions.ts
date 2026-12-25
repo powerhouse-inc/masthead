@@ -30,7 +30,14 @@ export type RefusalCode =
   | "OFFLINE"
   | "FAILED";
 
-/** A result, or why there is none. Actions never throw. */
+/**
+ * A result, or why there is none. Actions never throw.
+ *
+ * `refusalOf` in `refusals.ts` turns names and codes into the words of a
+ * refusal, but not of `CONFLICT` and `PROBLEMS`: it can't know the newer post or
+ * the list, and would call them a failure. A newsroom answers with these two by
+ * itself, before it asks `refusalOf`.
+ */
 export type Answer<T = void> =
   | { ok: true; value: T }
   | { ok: false; error: Refusal };
@@ -81,7 +88,8 @@ export interface UploadOptions {
 }
 
 /**
- * Edits name the `contentRevision` they were made on and end in the new one. If
+ * Every change to what an approval covers ends in the new `contentRevision`, for
+ * the next edit to name. Edits of texts name the one they were made on, and if
  * the text has changed since, they end in `CONFLICT`. Anything else that
  * happened to the post, such as a colleague's comment, doesn't stop them: the
  * newsroom sends them again by itself as long as the text is the same.
@@ -94,6 +102,7 @@ export interface WritingActions {
     contentRevision: number,
   ): Answering<number>;
   editBrief(postId: string, brief: string): Answering;
+  /** Each names a channel that exists, with a role that its module offers. */
   setDestinations(
     postId: string,
     destinations: readonly DestinationChoice[],
@@ -105,17 +114,20 @@ export interface WritingActions {
     change: Typed<ActionInput<"editDestination">>,
     contentRevision: number,
   ): Answering<number>;
-  removeDestination(postId: string, channelId: string): Answering;
-  /** Ends in the media's id. */
+  removeDestination(postId: string, channelId: string): Answering<number>;
   addMedia(
     postId: string,
     file: File,
     about: { alt: string; aiGenerated: boolean },
     options?: UploadOptions,
-  ): Answering<string>;
-  describeMedia(postId: string, mediaId: string, alt: string): Answering;
-  removeMedia(postId: string, mediaId: string): Answering;
-  setCover(postId: string, mediaId: string | null): Answering;
+  ): Answering<{ mediaId: string; contentRevision: number }>;
+  describeMedia(
+    postId: string,
+    mediaId: string,
+    alt: string,
+  ): Answering<number>;
+  removeMedia(postId: string, mediaId: string): Answering<number>;
+  setCover(postId: string, mediaId: string | null): Answering<number>;
   submit(postId: string): Answering;
   withdraw(postId: string): Answering;
   /** Takes an approved post back and asks for a review at once. */
@@ -181,8 +193,19 @@ export interface PublicationActions {
   removeSlot(slotId: string): Answering;
   savePreset(preset: Saved<SettingInput<"savePreset">>): Answering<string>;
   removePreset(presetId: string): Answering;
-  /** Ends in the channel's id. It still has to be connected. */
-  addChannel(moduleId: string, name: string): Answering<string>;
+  /**
+   * Ends in the channel's id. It still has to be connected, unless people
+   * publish there by hand, as on Substack. Such a channel needs the address of
+   * its page instead, and `INVALID` says if it is missing or wrong.
+   *
+   * The address can't be changed later, on purpose: another address is another
+   * channel. Say so wherever the address is shown; `ADDRESS_STAYS` has the words.
+   */
+  addChannel(
+    moduleId: string,
+    name: string,
+    address?: string,
+  ): Answering<string>;
   renameChannel(channelId: string, name: string): Answering;
   setChannelEnabled(channelId: string, enabled: boolean): Answering;
   /**

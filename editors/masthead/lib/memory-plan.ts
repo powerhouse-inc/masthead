@@ -1,10 +1,12 @@
 /** Slots and deliveries in memory, under the rules the API will have. */
 import { Post } from "../../../document-models/post/index.js";
 import { blocking, problems } from "../../../lib/compose.js";
+import { whereLeads } from "../../../lib/new-channel.js";
 import { can } from "../../../lib/roles.js";
 import { answer, change, fail } from "./memory-actions.js";
 import type { Memory } from "./memory-newsroom.js";
 import type { DeliveryActions, PlanActions, SlotChoice } from "./newsroom.js";
+import { addressOf, shortAddress } from "./page-address.js";
 import { isApproved, titleOf } from "./standing.js";
 
 const { actions } = Post;
@@ -141,17 +143,15 @@ export function deliveryActions(memory: Memory): DeliveryActions {
 
 /** Why this can't be the link of the published post, or null if it can. */
 function linkProblem(memory: Memory, channelId: string, url: string) {
-  if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+  if (URL.parse(url)?.protocol !== "https:") {
     return "The link has to start with https://";
   }
-  const { hostname, pathname } = new URL(url);
   const channel = memory.channel(channelId);
-  const address = channel?.settings.find(({ key }) => key === "address")?.value;
-  if (address && hostname !== address) {
-    return `This link is not on ${address}, the address set for ${channel.name}.`;
-  }
-  if (pathname === "/") {
-    return "That is the start page. Paste the link of the post itself.";
-  }
-  return null;
+  // Without an address, all that is known is that it can't be a start page.
+  const page = (channel && addressOf(channel)) ?? new URL(url).origin;
+  const leads = whereLeads(url, page);
+  if (leads === "there") return null;
+  return leads === "start"
+    ? "That is the start page. Paste the link of the post itself."
+    : `This link is not on ${shortAddress(page)}, the address set for ${channel?.name}.`;
 }

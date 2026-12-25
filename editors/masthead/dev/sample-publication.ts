@@ -104,7 +104,7 @@ export const fullPublication = () =>
       "substack",
       "Substack",
       "letters.putright.example",
-      "letters.putright.example",
+      "https://letters.putright.example",
     ),
     ...channel("x", "X", "@putright"),
     ...channel("bluesky", "Bluesky", "@putright.example"),

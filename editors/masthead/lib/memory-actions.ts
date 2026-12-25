@@ -1,10 +1,21 @@
 /** Writing and reviewing in memory, under the rules the API will have. */
 import { generateId } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
-import { blocking, problems } from "../../../lib/compose.js";
 import { can, type Action as Doing } from "../../../lib/roles.js";
+import {
+  assertPlace,
+  assertPlaces,
+  assertReady,
+  assertSlugIsFree,
+} from "./memory-checks.js";
 import type { Memory } from "./memory-newsroom.js";
-import { Refused, played, verdict, type PostStep } from "./memory-posts.js";
+import {
+  emptyPost,
+  Refused,
+  played,
+  verdict,
+  type PostStep,
+} from "./memory-posts.js";
 import type {
   Answer,
   PostDoc,
@@ -14,7 +25,6 @@ import type {
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
-import { titleOf } from "./standing.js";
 import { factsOf, upload } from "./memory-media.js";
 import { assertFree, scheduled } from "./memory-plan.js";
 
@@ -86,8 +96,12 @@ export function change(
 
 export function writingActions(memory: Memory): WritingActions {
   const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
+  /** Whatever it was made on. Ends in the new revision all the same. */
   const edit = (postId: string, step: (who: Who) => PostStep) =>
-    run(() => void change(memory, postId, "editPost", (who) => [step(who)]));
+    run(() => {
+      const steps = (who: Who) => [step(who)];
+      return change(memory, postId, "editPost", steps).state.contentRevision;
+    });
   type Who = Parameters<Parameters<typeof change>[3]>[0];
   const edited = (
     postId: string,
@@ -96,23 +110,6 @@ export function writingActions(memory: Memory): WritingActions {
   ) =>
     change(memory, postId, "editPost", steps, contentRevision).state
       .contentRevision;
-  /** What stands in the way of a review. */
-  const assertReady = (post: PostDoc) => {
-    const found = blocking(
-      problems(post.state, memory.moduleOf, memory.channelState),
-    );
-    const hasMain = post.state.destinations.some(({ role }) => role === "MAIN");
-    if (hasMain && !post.state.slug) {
-      throw fail(
-        "REFUSED",
-        "Give the post an address first, such as the-daily.",
-      );
-    }
-    if (found.length > 0) {
-      const message = "This post isn’t ready for a review yet.";
-      throw new Failed({ code: "PROBLEMS", message, problems: found });
-    }
-  };
 
   return {
     createPost: ({ title, brief, status, destinations, slot }) =>
@@ -130,6 +127,8 @@ export function writingActions(memory: Memory): WritingActions {
           withoutSlot = error.refusal;
         }
         const { id: publicationId, driveId } = memory.publication();
+        const empty = emptyPost().document.state.global;
+        assertPlaces(memory, empty, destinations);
         const postId = memory.create(
           actions.setUp({
             publicationId,
@@ -154,19 +153,31 @@ export function writingActions(memory: Memory): WritingActions {
         return edited(postId, step, contentRevision);
       }),
     editBrief: (postId, brief) =>
-      edit(postId, ({ by, at }) => actions.editBrief({ brief, by, at })),
+      run(() => {
+        change(memory, postId, "editPost", ({ by, at }) => [
+          actions.editBrief({ brief, by, at }),
+        ]);
+      }),
     setDestinations: (postId, destinations, contentRevision) =>
       run(() => {
-        const step = ({ by, at }: Who) => [
-          actions.setDestinations({ destinations: [...destinations], by, at }),
-        ];
+        const step = ({ by, at, post }: Who) => {
+          assertPlaces(memory, post.state, destinations);
+          return [
+            actions.setDestinations({
+              destinations: [...destinations],
+              by,
+              at,
+            }),
+          ];
+        };
         return edited(postId, step, contentRevision);
       }),
     editDestination: (postId, channelId, input, contentRevision) =>
       run(() => {
-        const step = ({ by, at }: Who) => [
-          actions.editDestination({ channelId, ...input, by, at }),
-        ];
+        const step = ({ by, at, post }: Who) => {
+          assertPlace(memory, post.state, channelId);
+          return [actions.editDestination({ channelId, ...input, by, at })];
+        };
         return edited(postId, step, contentRevision);
       }),
     removeDestination: (postId, channelId) =>
@@ -179,11 +190,11 @@ export function writingActions(memory: Memory): WritingActions {
         const id = generateId();
         const ref = `attachment://v1:${id}` as const;
         const media = { id, ref, ...(await factsOf(file)), ...about };
-        change(memory, postId, "editPost", ({ by, at }) => [
+        const { state } = change(memory, postId, "editPost", ({ by, at }) => [
           actions.addMedia({ ...media, by, at }),
         ]);
         memory.keepFile(ref, file);
-        return id;
+        return { mediaId: id, contentRevision: state.contentRevision };
       }),
     describeMedia: (postId, id, alt) =>
       edit(postId, ({ by, at }) => actions.updateMedia({ id, alt, by, at })),
@@ -194,14 +205,14 @@ export function writingActions(memory: Memory): WritingActions {
     submit: (postId) =>
       run(() => {
         change(memory, postId, "submitPost", ({ by, at, post }) => {
-          assertReady(post);
+          assertReady(memory, post);
           return [actions.submit({ by, at })];
         });
       }),
     resubmit: (postId) =>
       run(() => {
         change(memory, postId, "submitPost", ({ by, at, post }) => {
-          assertReady(post);
+          assertReady(memory, post);
           return [actions.withdraw({ by, at }), actions.submit({ by, at })];
         });
       }),
@@ -265,21 +276,4 @@ export function reviewActions(memory: Memory): ReviewActions {
     requestDestinationChanges: (read, channelId, comment) =>
       answer(memory, () => void judge(read, comment, channelId)),
   };
-}
-
-/** An address on the blog belongs to one post. */
-function assertSlugIsFree(
-  memory: Memory,
-  slug: string | null | undefined,
-  postId: string,
-) {
-  const other = memory
-    .posts()
-    .find(({ id, state }) => id !== postId && slug && state.slug === slug);
-  if (other) {
-    throw fail(
-      "REFUSED",
-      `“${titleOf(other)}” has this address already. Choose another one.`,
-    );
-  }
 }

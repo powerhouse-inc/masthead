@@ -28,6 +28,9 @@ import {
 import { finishSends, lookForDue } from "./memory-scheduler.js";
 import { aiActions, publicationActions } from "./memory-settings.js";
 import type {
+  Actions,
+  Answer,
+  Answering,
   Channel,
   Me,
   Newsroom,
@@ -35,6 +38,7 @@ import type {
   PublicationState,
   Ready,
 } from "./newsroom.js";
+import { refusalOf } from "./refusals.js";
 import { rulesOf } from "./standing.js";
 
 export interface MemoryOptions {
@@ -63,6 +67,8 @@ export interface Memory {
   publication(): { id: string; driveId: string; state: PublicationState };
   rules(): ReviewRules;
   moduleOf: ModuleOf;
+  /** One of the integrations, by its own id. */
+  module(moduleId: string): IntegrationModule | undefined;
   channelState: ChannelOf;
   channel(channelId: string): Channel | undefined;
   /** Whether the weekly slot really falls on this time. */
@@ -87,6 +93,27 @@ export interface MemoryNewsroom extends Newsroom {
   become(memberId: string): void;
   setOnline(online: boolean): void;
   setAi(hasAi: boolean): void;
+}
+
+/** What an action broke on is for developers, and people get an answer. */
+function neverThrowing(actions: Actions): Actions {
+  const broken = (error: unknown): Answer<never> => {
+    console.error(error);
+    return { ok: false, error: refusalOf({ code: "FAILED" }) };
+  };
+  type Act = (...input: unknown[]) => Answering<unknown>;
+  const safe = (act: Act): Act => {
+    return async (...input) => {
+      try {
+        return await act(...input);
+      } catch (error) {
+        return broken(error);
+      }
+    };
+  };
+  return Object.fromEntries(
+    Object.entries(actions).map(([name, act]) => [name, safe(act as Act)]),
+  ) as unknown as Actions;
 }
 
 /** So often the real server looks for what is due. */
@@ -118,7 +145,9 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     state().channels.find((candidate) => candidate.id === id);
   const find = (postId: string) => {
     const post = stored.get(postId);
-    if (!post) throw new Error(`There is no post ${postId}.`);
+    if (!post) {
+      throw fail("REFUSED", "This post isn’t there any more. Reload the page.");
+    }
     return post;
   };
 
@@ -140,6 +169,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     rules: () => rulesOf(state()),
     moduleOf: (channelId) =>
       modules.find(({ id }) => id === channel(channelId)?.moduleId),
+    module: (moduleId) => modules.find(({ id }) => id === moduleId),
     channelState(channelId) {
       const found = channel(channelId);
       if (!found) return undefined;
@@ -183,14 +213,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     lookForDue(memory);
   };
 
-  const actions = {
+  const actions = neverThrowing({
     ...writingActions(memory),
     ...reviewActions(memory),
     ...planActions(memory),
     ...deliveryActions(memory),
     ...publicationActions(memory),
     ...aiActions(memory),
-  };
+  });
 
   return {
     snapshot: () =>
