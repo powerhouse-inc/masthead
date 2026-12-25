@@ -346,6 +346,93 @@ describe("problems", () => {
     );
   });
 
+  describe("a shorter limit with media", () => {
+    /** Takes a quarter as much with an image or a video, like Telegram. */
+    const telegram: IntegrationModule = {
+      ...x,
+      id: "telegram",
+      name: "Telegram",
+      content: {
+        ...x.content,
+        maxLength: 4096,
+        maxLengthWithMedia: 1024,
+        count: (text) => text.length,
+      },
+    };
+    const found = (
+      length: number,
+      rest: Partial<State>,
+      own: Partial<Destination> = {},
+      module = telegram,
+    ) =>
+      problems(
+        post({
+          destinations: [
+            destination("telegram", "POST", {
+              text: "a".repeat(length),
+              ...own,
+            }),
+          ],
+          ...rest,
+        }),
+        () => module,
+        allOn,
+      );
+    const cover = { media: [image("m")], coverId: "m" };
+    const says = (message: string) => one("telegram", "too-long", message);
+
+    it("holds when the channel gets an image", () => {
+      expect(found(1024, cover)).toStrictEqual([]);
+      expect(found(1025, cover)).toStrictEqual(
+        says(
+          "Telegram takes 1,024 characters with an image. Shorten the text, or remove the cover, which takes it off every channel.",
+        ),
+      );
+    });
+
+    it("offers to leave out a file that is the channel's alone", () => {
+      const rest = { media: [video("v")] };
+      expect(found(1025, rest, { mediaId: "v" })).toStrictEqual(
+        says(
+          "Telegram takes 1,024 characters with a video. Shorten the text, or leave the video out for this channel.",
+        ),
+      );
+    });
+
+    it("names both when the channel's own file stands before a cover", () => {
+      const rest = { media: [image("m"), image("own")], coverId: "m" };
+      expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
+        says(
+          "Telegram takes 1,024 characters with an image. Shorten the text, or remove both the cover and this channel's own image.",
+        ),
+      );
+    });
+
+    it("doesn't hold without media", () => {
+      expect(found(4096, {})).toStrictEqual([]);
+      expect(found(4097, {})).toStrictEqual(
+        says(
+          "Telegram takes up to 4096 characters, and this text has 4097. Shorten it.",
+        ),
+      );
+    });
+
+    it("doesn't hold when the cover is left out", () => {
+      const rest = { media: [image("m", { bytes: 10 ** 9 })], coverId: "m" };
+      expect(found(1025, rest).map(({ code }) => code)).toStrictEqual([
+        "cover-left-out",
+      ]);
+    });
+
+    it("doesn't apply to a place without one", () => {
+      expect(found(1025, cover, {}, x)).toStrictEqual(
+        says(
+          "X takes up to 280 characters, and this text has 1025. Shorten it.",
+        ),
+      );
+    });
+  });
+
   it("wants {link} in a teaser where links can be clicked", () => {
     const own = destination("x", "TEASER", { text: "Read it" });
     expect(check({ destinations: [main, own] })).toStrictEqual(

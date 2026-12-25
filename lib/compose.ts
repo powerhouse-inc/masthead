@@ -336,6 +336,19 @@ function mediaProblems(
   return found;
 }
 
+/** What makes a text's limit with media stop applying, for this destination. */
+function withoutMedia(
+  post: State,
+  { mediaId }: Destination,
+  noun: string,
+): string {
+  if (post.coverId === null) return `leave the ${noun} out for this channel`;
+  // Without a file of its own, or with one, a destination gets the cover.
+  return mediaId === null
+    ? "remove the cover, which takes it off every channel"
+    : `remove both the cover and this channel's own ${noun}`;
+}
+
 function contentProblems(
   post: State,
   destination: Destination,
@@ -372,9 +385,19 @@ function contentProblems(
   if (needsTitle && post.title.trim() === "") {
     add("title-missing", "Add a title.");
   }
-  const { maxLength } = content;
-  const length = maxLength === undefined ? 0 : content.count(text);
-  if (maxLength !== undefined && length > maxLength) {
+  const { maxLength, maxLengthWithMedia } = content;
+  const length = content.count(text);
+  if (
+    media &&
+    maxLengthWithMedia !== undefined &&
+    length > maxLengthWithMedia
+  ) {
+    const noun = nounOf(media);
+    add(
+      "too-long",
+      `${name} takes ${maxLengthWithMedia.toLocaleString("en-US")} characters with ${aNoun(noun)}. Shorten the text, or ${withoutMedia(post, destination, noun)}.`,
+    );
+  } else if (maxLength !== undefined && length > maxLength) {
     add(
       "too-long",
       `${name} takes up to ${maxLength} characters, and this text has ${length}. Shorten it.`,
