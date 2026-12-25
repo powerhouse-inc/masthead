@@ -12,6 +12,8 @@ import type { Again } from "./prompts.js";
 const LINK = "{link}";
 const IN_BIO = /link in bio/i;
 const MOST_CHANNELS = 25;
+/** No channel takes more, and cutting nonsense to fit would take long. */
+const MOST_CHARACTERS = 10_000;
 
 export interface TeaserChannel {
   id: string;
@@ -180,5 +182,9 @@ export async function teasers(
 type Written = z.output<typeof Written>;
 const Written = z.object({
   channel: z.coerce.number().int(),
-  text: z.string().trim().min(1),
+  text: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((text) => text.slice(0, MOST_CHARACTERS)),
 });

@@ -6,7 +6,7 @@
 import { randomUUID } from "node:crypto";
 import type { Selectable } from "kysely";
 import type { Reservation } from "./budget.js";
-import { DOWNLOAD_DEADLINE } from "./client.js";
+import { DOWNLOAD_DEADLINE, SHORT_DEADLINE } from "./client.js";
 import { isMp4 } from "./files.js";
 import type { Kit } from "./kit.js";
 import { refused, VIDEO } from "./problems.js";
@@ -18,7 +18,8 @@ export const POLL_MS = 15_000;
 const MINUTE = 60_000;
 /** Longer than any request that starts a video. */
 const START_MS = 5 * MINUTE;
-const DAY = 86_400_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 const JOBS_AT_ONCE = 10;
 
 type Job = Selectable<AiDB["jobs"]>;
@@ -62,21 +63,19 @@ const viewOf = (job: Job): VideoJob => ({
 const isoIn = ({ now }: Kit, ms: number) =>
   new Date(now().getTime() + ms).toISOString();
 
-/** Changes a job that is still in this state, and says whether it was. */
+/** Changes a job, unless it has left these states meanwhile. */
 async function change(
   { db }: Kit,
   { id }: Pick<Job, "id">,
-  from: Job["state"],
+  from: Job["state"][],
   to: Partial<Job>,
-): Promise<boolean> {
-  const row = await db
+): Promise<void> {
+  await db
     .updateTable("jobs")
     .set(to)
     .where("id", "=", id)
-    .where("state", "=", from)
-    .returning("id")
-    .executeTakeFirst();
-  return row !== undefined;
+    .where("state", "in", from)
+    .execute();
 }
 
 /** The jobs of a post, newest first. */
@@ -127,6 +126,7 @@ export async function runJob(
   if (outcome.ok) {
     result = {
       state: "RUNNING",
+      message: null,
       remote_id: outcome.value,
       poll_after: isoIn(kit, POLL_MS),
     };
@@ -138,7 +138,8 @@ export async function runJob(
         : { state: "FAILED", message: outcome.error.message };
   }
   try {
-    await change(kit, row, "STARTING", result);
+    // If this took so long that `tick` gave up on it, it is known after all.
+    await change(kit, row, ["STARTING", "UNCLEAR"], result);
   } catch (error) {
     // It becomes UNCLEAR by itself. This is for whoever looks for the video.
     kit.log(
@@ -152,7 +153,7 @@ export async function runJob(
 /** Closes a job that nobody knows more about. Its maximum counts. */
 async function giveUp(kit: Kit, job: Job) {
   await kit.budget.open(job.spend_id).settle(null);
-  await change(kit, job, job.state, {
+  await change(kit, job, [job.state], {
     state: "UNCLEAR",
     message: VIDEO.unclear,
   });
@@ -161,18 +162,19 @@ async function giveUp(kit: Kit, job: Job) {
 /** Fetches and saves a finished video, or leaves it for the next time. */
 async function finish(kit: Kit, job: Job, key: string, remoteId: string) {
   // Nobody else fetches it meanwhile. After a crash, it is tried again then.
-  await change(kit, job, "RUNNING", {
+  await change(kit, job, ["RUNNING"], {
     poll_after: isoIn(kit, DOWNLOAD_DEADLINE + MINUTE),
   });
   const fail = (message: string) =>
-    change(kit, job, "RUNNING", { state: "FAILED", message });
+    change(kit, job, ["RUNNING"], { state: "FAILED", message });
 
   const file = await kit.client.videoFile(key, remoteId);
   if (file === "gone") return fail(VIDEO.gone);
   if (file === "too-large") return fail(VIDEO.tooLarge);
   if (file === "later") {
-    if (isOld(kit, job)) return fail(VIDEO.gone);
-    return change(kit, job, "RUNNING", { poll_after: isoIn(kit, MINUTE) });
+    return ageOf(kit, job) > 7 * DAY
+      ? fail(VIDEO.gone)
+      : wait(kit, job, MINUTE);
   }
   if (!isMp4(file)) return fail(VIDEO.unusable);
 
@@ -183,9 +185,9 @@ async function finish(kit: Kit, job: Job, key: string, remoteId: string) {
     ({ ref } = await kit.saveFile(blob, `video-${job.id}.mp4`));
   } catch {
     kit.log(`AI video job ${job.id}: the file couldn't be saved`);
-    return false;
+    return;
   }
-  return change(kit, job, "RUNNING", {
+  return change(kit, job, ["RUNNING"], {
     state: "READY",
     file_ref: ref,
     mime_type,
@@ -193,18 +195,25 @@ async function finish(kit: Kit, job: Job, key: string, remoteId: string) {
   });
 }
 
-const isOld = ({ now }: Kit, job: Job) =>
-  now().getTime() - Date.parse(job.created_at) > DAY;
+const ageOf = ({ now }: Kit, job: Job) =>
+  now().getTime() - Date.parse(job.created_at);
+
+/** Until the next try. After a day, once an hour is enough. */
+const wait = (kit: Kit, job: Job, ms: number) =>
+  change(kit, job, ["RUNNING"], {
+    poll_after: isoIn(kit, ageOf(kit, job) > DAY ? HOUR : ms),
+  });
 
 /** Asks how a video is doing, and does what follows from it. */
 async function advance(kit: Kit, job: Job) {
   if (job.state === "STARTING" || job.remote_id === null) {
     return giveUp(kit, job);
   }
-  // Of two that come at the same time, one asks.
+  // Of two that come at the same time, one asks, and until it has an answer
+  // nobody else does.
   const claimed = await kit.db
     .updateTable("jobs")
-    .set({ poll_after: isoIn(kit, POLL_MS) })
+    .set({ poll_after: isoIn(kit, SHORT_DEADLINE + MINUTE) })
     .where("id", "=", job.id)
     .where("state", "=", "RUNNING")
     .where("poll_after", "=", job.poll_after)
@@ -227,13 +236,14 @@ async function advance(kit: Kit, job: Job) {
       // One that was refused only after it was made can cost something.
       if (video.costUsd === null) await spend.release();
       else await spend.settle(video.costUsd);
-      await change(kit, job, "RUNNING", {
+      await change(kit, job, ["RUNNING"], {
         state: "FAILED",
         message: video.refused ? refused().message : VIDEO.failed,
       });
       return;
     default:
-      if (isOld(kit, job)) await giveUp(kit, job);
+      if (ageOf(kit, job) > 7 * DAY) await giveUp(kit, job);
+      else await wait(kit, job, POLL_MS);
   }
 }
 

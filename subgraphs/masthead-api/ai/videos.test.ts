@@ -249,6 +249,22 @@ describe("tick", () => {
     expect(test.saved).toHaveLength(1);
   });
 
+  it("doesn't ask again while an answer takes its time", async () => {
+    test.answer(started);
+    await start();
+    test.later(15);
+    let answer = (_: Response) => {};
+    test.answer(() => new Promise((resolve) => (answer = resolve)), film);
+    const slow = tick(test.kit());
+    await vi.waitFor(() => expect(test.sent).toHaveLength(2));
+    await poll(20);
+    expect(test.sent).toHaveLength(2);
+    answer(done());
+    await slow;
+    expect(await state()).toBe("READY");
+    expect(test.saved).toHaveLength(1);
+  });
+
   it.each(["failed", "cancelled", "expired"])(
     "releases the reservation of a job that is %s",
     async (status) => {
@@ -336,6 +352,23 @@ describe("tick", () => {
     expect(test.sent).toHaveLength(1);
   });
 
+  it("takes a video whose start is answered after all", async () => {
+    let answer = (_: Response) => {};
+    test.answer(() => new Promise((resolve) => (answer = resolve)));
+    const late = start();
+    await vi.waitFor(() => expect(test.sent).toHaveLength(1));
+    // As after a laptop slept.
+    await poll(3_600);
+    expect(await state()).toBe("UNCLEAR");
+    answer(started());
+    expect(await late).toMatchObject({ state: "RUNNING", message: null });
+    test.answer(done, film);
+    await poll();
+    expect(await jobs()).toMatchObject([{ state: "READY", message: null }]);
+    // It was settled at its maximum, and stays so.
+    expect(await test.spends()).toMatchObject([{ usd: MOST }]);
+  });
+
   it("goes on after days without the server", async () => {
     test.answer(started);
     await start();
@@ -348,12 +381,30 @@ describe("tick", () => {
     expect(await test.spends()).toMatchObject([{ usd: 0.5076 }]);
   });
 
-  it("gives up after a day without a state", async () => {
+  it("asks once an hour after a day, and gives up after a week", async () => {
     test.answer(started, breaksOff);
     await start();
     await poll(86_401);
+    expect(await state()).toBe("RUNNING");
+    await poll(60);
+    expect(test.sent).toHaveLength(2);
+    test.answer(breaksOff);
+    await poll(3_600);
+    expect(test.sent).toHaveLength(3);
+    test.answer(breaksOff);
+    await poll(7 * 86_400);
     expect(await state()).toBe("UNCLEAR");
     expect(await test.spends()).toMatchObject([{ usd: MOST }]);
+  });
+
+  it("still fetches an old video when that fails at first", async () => {
+    test.answer(started, done, failsWith(500));
+    await start();
+    await poll(2 * 86_400);
+    expect(await state()).toBe("RUNNING");
+    test.answer(done, film);
+    await poll(3_600);
+    expect(await state()).toBe("READY");
   });
 
   it("waits while there is no key, and doesn't hold up others", async () => {

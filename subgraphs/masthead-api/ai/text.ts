@@ -140,8 +140,9 @@ export async function rewrite(
     schema: z.object({ text: Words }),
   });
   // The space around a selection belongs to the text, not to its words.
-  const [before] = /^\s*/.exec(selection ?? "") ?? [""];
-  const [after] = /\s*$/.exec(selection ?? "") ?? [""];
+  const around = selection ?? "";
+  const before = around.slice(0, around.length - around.trimStart().length);
+  const after = around.slice(around.trimEnd().length);
   return { text: `${before}${text}${after}`, gaps: gapsIn(text) };
 }
 

@@ -288,6 +288,21 @@ describe("chat", () => {
     });
   });
 
+  it("is unclear if the answer holds neither a message nor an error", async () => {
+    const empty = json({ choices: [], usage: { cost: 0.01 } });
+    for (const [answer, costUsd] of [
+      [json({}), null],
+      [json({ error: "no" }), null],
+      [empty, 0.01],
+    ] as const) {
+      expect(await chat(clientWith(answer))).toMatchObject({
+        ok: false,
+        costUsd,
+        error: code("AI_UNCLEAR"),
+      });
+    }
+  });
+
   it("is unclear if the answer isn't JSON, or has no end", async () => {
     expect(await chat(clientWith(() => new Response("<html>")))).toMatchObject({
       costUsd: null,

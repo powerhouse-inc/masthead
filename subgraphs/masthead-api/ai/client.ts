@@ -24,7 +24,7 @@ const MB = 1024 * 1024;
 const TEXT_DEADLINE = 90_000;
 const IMAGE_DEADLINE = 180_000;
 /** For what only starts something or asks about it, and for lists. */
-const SHORT_DEADLINE = 60_000;
+export const SHORT_DEADLINE = 60_000;
 export const DOWNLOAD_DEADLINE = 300_000;
 
 const MAX_TEXT_BYTES = 4 * MB;
@@ -179,10 +179,7 @@ export function createClient(
       if (failure) return failure;
       const costUsd = costOf(answer.body);
       const said = Chat.safeParse(answer.body);
-      // It did answer, so the caller may ask once more for something better.
-      if (!said.success) {
-        return { ok: true, value: { text: "", cut: false }, costUsd };
-      }
+      if (!said.success) return { ...withoutAnswer("lost"), costUsd };
       const [{ finish_reason, message }] = said.data.choices;
       if (message.refusal || finish_reason === "content_filter") {
         return { ok: false, costUsd, error: refused() };

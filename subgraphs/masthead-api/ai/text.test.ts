@@ -165,6 +165,14 @@ describe("every text", () => {
     expect(spend.usd).toBeLessThan(spend.maxUsd);
   });
 
+  it("isn't sent again after an answer that makes no sense", async () => {
+    test.answer(() => Response.json({ object: "chat.completion" }));
+    await expect(
+      check(test.kit(), { ...asker, post: POST }),
+    ).rejects.toMatchObject(code("AI_UNCLEAR"));
+    expect(test.sent).toHaveLength(1);
+  });
+
   it("counts an answer without a price at its highest price", async () => {
     test.answer(says({ remarks: [] }, null));
     await check(test.kit(), { ...asker, post: POST });
@@ -405,6 +413,17 @@ describe("teasers", () => {
     const [only] = await ask([x]);
     expect(countX(only.text)).toBeLessThanOrEqual(280);
     expect(only.text).toContain("{link}");
+  });
+
+  it("are soon cut out of 100 KB of nonsense", async () => {
+    const nonsense = says({
+      teasers: [{ channel: 1, text: "https://a.example/b, ".repeat(5_000) }],
+    });
+    test.answer(nonsense, nonsense);
+    const start = performance.now();
+    const [only] = await ask([x]);
+    expect(countX(only.text)).toBeLessThanOrEqual(280);
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 
   it("are asked for once more when two are the same or one is missing", async () => {
