@@ -57,48 +57,73 @@ export function countX(text: string): number {
     .replaceAll(LINK, X_LINK)
     .replace(/\p{RGI_Emoji}/gv, "字")
     .normalize();
-  // Every second part is a long run. What stands around them is cut at spaces,
-  // which no address and no weight reaches across.
+  // Every second part is a very long run. What stands around them is cut at
+  // spaces, which no address and no weight reaches across.
   return weighed
     .split(LONG_RUN)
     .reduce(
-      (sum, part, at) => sum + (at % 2 === 1 ? weighRun(part) : weigh(part)),
+      (sum, part, at) => sum + (at % 2 === 1 ? boundOf(part) : weigh(part)),
       0,
     );
 }
 
 const weigh = (text: string) => twitterText.parseTweet(text).weightedLength;
 
-/** How long a run without spaces twitter-text is given in one piece. */
-const RUN = 500;
-const LONG_RUN = /(?<!\S)(\S{501,})/;
-/** The signs an address is written with. Other scripts end it, as on X. */
-const PLAIN_ADDRESS = /https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+/gi;
+/**
+ * A run without spaces up to this long is counted by twitter-text as it is.
+ * Its search for addresses takes time by the square of the length, so it can't
+ * be given longer ones, nor a part of one: cut off from what stands before it,
+ * a part can hold a link that the whole doesn't.
+ */
+const LONG_RUN = /(?<!\S)(\S{2001,})/;
+
+/** What Chinese, Japanese and Korean are written with, which ends a path. */
+const WIDE = String.raw`\u3000-\u9fff\uac00-\ud7af\uff00-\uffef“”„«»`;
+/**
+ * An address whose start no other can reach: at the start of a run, or after
+ * what no path holds. twitter-text then says whether it is a link.
+ */
+const OWN_ADDRESS = new RegExp(
+  String.raw`(?<=^[([]*|[${WIDE}"<>])https?://[^/?#\s<>"]{1,255}(?:[/?#][^\s<>"${WIDE}]*)?`,
+  "gi",
+);
 /** X takes a longer one as text. */
 const MAX_ADDRESS = 4096;
+/** Every link has a dot before the ending of its domain. */
+const MAY_END_A_DOMAIN = /\.(?=[\p{L}\p{M}]{2})/gu;
+
+const weights = new Map<string, number>();
+function weightOf(sign: string): number {
+  let weight = weights.get(sign);
+  if (weight === undefined) weights.set(sign, (weight = weigh(sign)));
+  return weight;
+}
 
 /**
- * A long run without spaces, which twitter-text takes minutes to search for
- * addresses: those with `http` are counted first, and the rest goes to it in
- * pieces.
+ * For a very long run: never less than X counts. Each sign has its weight, and
+ * every place that could be a link counts as one on top. It is exact where the
+ * run has no dot before two letters, but for links that `OWN_ADDRESS` finds.
  */
-function weighRun(run: string): number {
+function boundOf(run: string): number {
   let sum = 0;
   let from = 0;
-  const rest = (to: number) => {
-    const signs = Array.from(run.slice(from, to));
-    for (let at = 0; at < signs.length; at += RUN) {
-      sum += weigh(signs.slice(at, at + RUN).join(""));
-    }
+  const signs = (to: number) => {
+    const part = run.slice(from, to);
+    for (const sign of part) sum += weightOf(sign);
+    sum += (part.match(MAY_END_A_DOMAIN)?.length ?? 0) * LINK_WEIGHT;
   };
-  for (const { index, 0: found } of run.matchAll(PLAIN_ADDRESS)) {
-    const range = addressesIn(found).at(0);
-    if (!range || range[1] > MAX_ADDRESS) continue;
-    rest(index);
+  for (const { index, 0: address } of run.matchAll(OWN_ADDRESS)) {
+    if (address.length > MAX_ADDRESS) continue;
+    const before = run.slice(Math.max(0, index - 1), index);
+    const link = twitterText
+      .extractUrlsWithIndices(before + address)
+      .find(({ indices }) => indices[0] === before.length);
+    if (!link) continue;
+    signs(index);
     sum += LINK_WEIGHT;
-    from = index + range[1];
+    from = index + link.url.length;
   }
-  rest(run.length);
+  signs(run.length);
   return sum;
 }
 
