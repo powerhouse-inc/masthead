@@ -1,0 +1,242 @@
+import { execFileSync } from "node:child_process";
+import type * as Dns from "node:dns";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { RequestListener } from "node:http";
+import { createServer } from "node:https";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
+import { isPublicAddress, safeFetch } from "./safe-fetch.js";
+
+/** What each name resolves to, instead of asking the network. */
+const names = vi.hoisted(() => new Map<string, string[][]>());
+
+vi.mock("node:dns", async (original) => {
+  const real = await original<typeof Dns>();
+  const lookup = (
+    name: string,
+    _options: unknown,
+    done: (error: Error | null, found?: unknown) => void,
+  ) => {
+    const answers = names.get(name);
+    // The next question gets the next answer, as with a name that changes.
+    const answer =
+      answers && answers.length > 1 ? answers.shift() : answers?.[0];
+    if (!answer) {
+      done(
+        Object.assign(new Error(`ENOTFOUND ${name}`), { code: "ENOTFOUND" }),
+      );
+      return;
+    }
+    done(
+      null,
+      answer.map((address) => ({
+        address,
+        family: address.includes(":") ? 6 : 4,
+      })),
+    );
+  };
+  return { ...real, default: { ...real, lookup }, lookup };
+});
+
+const seen: string[] = [];
+let port = 0;
+let answerWith: RequestListener = (_request, response) => response.end("hello");
+const server = createServer({}, (request, response) => {
+  seen.push(`${request.method} ${request.headers.host} ${request.url}`);
+  answerWith(request, response);
+});
+
+beforeAll(async () => {
+  // Made for this run only, so that no key lies in the project.
+  const folder = mkdtempSync(join(tmpdir(), "masthead-cert-"));
+  const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+  execFileSync(
+    "openssl",
+    [
+      ...[
+        "req",
+        "-x509",
+        "-newkey",
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:P-256",
+      ],
+      ...["-nodes", "-days", "2", "-subj", "/CN=example.test"],
+      ...["-addext", "subjectAltName=DNS:example.test,DNS:other.test"],
+      ...["-keyout", key, "-out", cert],
+    ],
+    { stdio: "ignore" },
+  );
+  server.setSecureContext({ key: readFileSync(key), cert: readFileSync(cert) });
+  tls.setDefaultCACertificates([
+    ...tls.getCACertificates("default"),
+    readFileSync(cert, "utf8"),
+  ]);
+  rmSync(folder, { recursive: true });
+  await new Promise<void>((go) => server.listen(0, "127.0.0.1", go));
+  ({ port } = server.address() as AddressInfo);
+});
+afterAll(() => new Promise((go) => server.close(go)));
+
+beforeEach(() => {
+  seen.length = 0;
+  names.clear();
+  names.set("example.test", [["127.0.0.1"]]);
+  answerWith = (_request, response) => response.end("hello");
+});
+
+const here = (path = "/") => `https://example.test:${port}${path}`;
+const allowPrivate = { allowPrivate: true };
+
+describe("an address that somebody pasted", () => {
+  it("is fetched over https", async () => {
+    answerWith = (_request, response) =>
+      response.writeHead(404, { "x-extra": "yes" }).end("not here");
+    const answer = await safeFetch(here("/post?a=1"), {}, allowPrivate);
+    expect(answer.status).toBe(404);
+    expect(answer.headers.get("x-extra")).toBe("yes");
+    expect(await answer.text()).toBe("not here");
+    expect(seen).toEqual([`GET example.test:${port} /post?a=1`]);
+  });
+
+  it.each([
+    "http://example.test/",
+    "ftp://example.test/",
+    "file:///etc/passwd",
+    "example.test",
+    "",
+    "https://ada:hunter2@example.test/",
+  ])("is refused unless it is plain https: %s", async (url) => {
+    const failure = await safeFetch(url, {}, allowPrivate).catch(String);
+    expect(failure).toMatch(/^UnsafeAddress: /);
+    expect(failure).not.toContain("hunter2");
+    expect(seen).toEqual([]);
+  });
+
+  it.each([
+    ["127.0.0.1"],
+    ["127.1.2.3"],
+    ["2130706433"],
+    ["0x7f.1"],
+    ["0.0.0.0"],
+    ["169.254.169.254"],
+    ["10.0.0.1"],
+    ["172.16.0.1"],
+    ["192.168.1.1"],
+    ["100.64.0.1"],
+    ["198.18.0.1"],
+    ["224.0.0.1"],
+    ["255.255.255.255"],
+    ["[::1]"],
+    ["[::]"],
+    ["[::ffff:127.0.0.1]"],
+    ["[::ffff:a9fe:a9fe]"],
+    ["[::7f00:1]"],
+    ["[64:ff9b::7f00:1]"],
+    ["[2002:7f00:1::]"],
+    ["[2001::1]"],
+    ["[fd00::1]"],
+    ["[fe80::1]"],
+    ["[fec0::1]"],
+    ["[ff02::1]"],
+  ])("isn't fetched from a private one, %s", async (host) => {
+    await expect(safeFetch(`https://${host}:${port}/`)).rejects.toMatchObject({
+      name: "UnsafeAddress",
+      message: expect.stringMatching(/private/) as string,
+    });
+    expect(seen).toEqual([]);
+  });
+
+  it.each([
+    [["127.0.0.1"]],
+    [["::1"]],
+    [["::ffff:10.0.0.1"]],
+    [["169.254.169.254"]],
+    [["93.184.216.34", "10.0.0.1"]],
+  ])("isn't fetched if its name leads to %s", async (addresses) => {
+    names.set("example.test", [addresses]);
+    await expect(safeFetch(here())).rejects.toThrow(/private/);
+    expect(seen).toEqual([]);
+  });
+
+  it("goes to the address that was checked, and asks for no other", async () => {
+    // Nobody listens at the second one, which a second question would get.
+    names.set("example.test", [["127.0.0.1"], ["127.0.0.9"]]);
+    const answer = await safeFetch(here(), {}, allowPrivate);
+    expect(await answer.text()).toBe("hello");
+    expect(names.get("example.test")).toEqual([["127.0.0.9"]]);
+  });
+
+  it("isn't followed anywhere else", async () => {
+    names.set("other.test", [["127.0.0.1"]]);
+    answerWith = (_request, response) =>
+      response.writeHead(302, { location: "https://other.test/" }).end();
+    const answer = await safeFetch(here(), {}, allowPrivate);
+    expect(answer.status).toBe(302);
+    expect(answer.headers.get("location")).toBe("https://other.test/");
+    expect(seen).toHaveLength(1);
+  });
+
+  it("needs a certificate for its name", async () => {
+    names.set("wrong.test", [["127.0.0.1"]]);
+    const url = `https://wrong.test:${port}/`;
+    await expect(safeFetch(url, {}, allowPrivate)).rejects.toThrow();
+    expect(seen).toEqual([]);
+  });
+
+  it("can be asked for its head only, and answer without a body", async () => {
+    answerWith = (_request, response) => response.writeHead(204).end();
+    const init = { method: "HEAD" as const, headers: { "x-from": "masthead" } };
+    const answer = await safeFetch(here(), init, allowPrivate);
+    expect(answer.status).toBe(204);
+    expect(answer.body).toBeNull();
+    expect(seen).toEqual([`HEAD example.test:${port} /`]);
+  });
+
+  it("has a deadline, also while it sends its text", async () => {
+    answerWith = (_request, response) => {
+      response.writeHead(200);
+      response.write("a first part");
+    };
+    const signal = AbortSignal.timeout(300);
+    const answer = await safeFetch(here(), { signal }, allowPrivate);
+    await expect(answer.text()).rejects.toThrow();
+  });
+
+  it("can't fill the memory", async () => {
+    answerWith = (_request, response) => {
+      const more = () => {
+        while (!response.destroyed && response.write("x".repeat(65_536)));
+        if (!response.destroyed) response.once("drain", more);
+      };
+      more();
+    };
+    const answer = await safeFetch(here(), {}, allowPrivate);
+    await expect(answer.text()).rejects.toThrow(/too long/);
+  });
+
+  it("says plainly when nobody has the name", async () => {
+    await expect(safeFetch("https://nobody.test/")).rejects.toMatchObject({
+      name: "UnsafeAddress",
+      message: "nobody.test can't be found. Check the address.",
+    });
+  });
+});
+
+describe("public addresses", () => {
+  it.each([
+    "93.184.216.34",
+    "8.8.8.8",
+    "172.32.0.1",
+    "2606:2800:220:1:248:1893:25c8:1946",
+    "2a00:1450:4001:830::200e",
+  ])("include %s", (address) => {
+    expect(isPublicAddress(address)).toBe(true);
+  });
+
+  it("don't include what is no address", () => {
+    expect(isPublicAddress("example.com")).toBe(false);
+  });
+});
