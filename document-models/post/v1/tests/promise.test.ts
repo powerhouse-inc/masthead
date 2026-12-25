@@ -27,8 +27,10 @@ import {
 
 /**
  * The promise, checked against a plain history instead of `approval.ts`.
- * Every text is made of words such as "ada-7", which say who wrote them. The
- * history holds which words and which exact text each person approved.
+ * Every text is made of words such as "ada-7", which say who wrote them. Every
+ * change has such a word, too, since a new cover or a removed image leaves none
+ * in the text. The history holds which words, which exact text and which
+ * changes each person approved.
  */
 interface Approval {
   reviewer: string;
@@ -36,6 +38,8 @@ interface Approval {
   place: "post" | "x";
   text: string[];
   words: string[];
+  /** Every change made until then. */
+  changes: string[];
 }
 
 const team = [ada, bo, cy, di];
@@ -53,6 +57,7 @@ function postText(document: PostDocument): string[] {
     `title ${title}`,
     `body ${body}`,
     `cover ${coverId}`,
+    `media ${media.map(({ id }) => id).join(" ")}`,
     ...media.map(({ id, alt }) => `media ${id} ${alt}`),
     ...destinations.map(
       ({ channelId, role, text, mediaId }) =>
@@ -90,6 +95,8 @@ class Run {
   );
   rules: ReviewRules;
   approvals: Approval[] = [];
+  /** A word for each accepted change, which says who made it. */
+  changes = ["ada-1", "ada-2"];
   /**
    * Who asked for changes to the post, or to X alone, as it is now, and hasn't
    * approved it since.
@@ -130,6 +137,10 @@ class Run {
       ({ channelId }) => channelId === "x",
     );
 
+  /** One of the post's images, or none. */
+  anyMedia = () =>
+    this.pick([null, ...stateOf(this.document).media.map(({ id }) => id)]);
+
   /** Tries the action and tells whether the post accepted it. */
   accepts(action: Action): boolean {
     const next = reducer(this.document, action);
@@ -160,12 +171,14 @@ class Run {
       this.pick([
         actions.editContent({ body: text, ...acted }),
         actions.editContent({ title: word, ...acted }),
-        actions.updateMedia({ id: photo.id, alt: word, ...acted }),
-        actions.setCover({ mediaId: this.pick([photo.id, null]), ...acted }),
+        actions.addMedia({ ...photo, id: word, alt: word, ...acted }),
+        actions.updateMedia({ id: this.anyMedia() ?? "", alt: word, ...acted }),
+        actions.removeMedia({ id: this.anyMedia() ?? "", ...acted }),
+        actions.setCover({ mediaId: this.anyMedia(), ...acted }),
         actions.editDestination({
           channelId: "x",
           text: this.pick([word, null]),
-          mediaId: this.pick([photo.id, null]),
+          mediaId: this.anyMedia(),
           ...acted,
         }),
         actions.removeDestination({ channelId: "x", ...acted }),
@@ -179,6 +192,7 @@ class Run {
       ]),
     );
     if (accepted && isChanged(before, postText(this.document))) {
+      this.changes.push(word);
       this.requests.post.clear();
     }
   }
@@ -233,6 +247,7 @@ class Run {
     if (stateOf(this.document).deliveries.length === 0) {
       this.pending = false;
       this.requests.x.clear();
+      this.forgetX();
     }
   }
 
@@ -247,7 +262,7 @@ class Run {
         // Sometimes nothing changes, for another try.
         ...(this.chance(0.7) && {
           text: this.pick([word, `${old} ${word}`, undefined]),
-          mediaId: this.pick([photo.id, null, undefined]),
+          mediaId: this.pick([this.anyMedia(), undefined]),
         }),
         by,
         at: this.now(),
@@ -255,12 +270,20 @@ class Run {
     );
     if (!accepted) return;
     this.pending = true;
-    if (isChanged(before, xText(this.document))) this.requests.x.clear();
+    if (isChanged(before, xText(this.document))) {
+      this.changes.push(word);
+      this.requests.x.clear();
+    }
     // If nothing goes out in the end, the draft counts as a new text.
     this.requests.post.clear();
-    // Approvals of the text before still hold for the words it had.
+    this.forgetX();
+  }
+
+  /** Approvals of X as it was until now hold for the words it had, no more. */
+  private forgetX() {
     for (const approval of this.approvals) {
-      if (approval.place === "x") approval.text = [];
+      if (approval.place === "x")
+        Object.assign(approval, { text: [], changes: [] });
     }
   }
 
@@ -285,6 +308,7 @@ class Run {
       for (const approval of this.approvals) {
         if (approval.reviewer !== by.id) continue;
         approval.words = approval.words.filter((w) => !refused.includes(w));
+        approval.changes = [];
         if (approval.place === "x") approval.text = [];
       }
       return;
@@ -301,7 +325,14 @@ class Run {
   }
 
   private remember(reviewer: string, place: Approval["place"], text: string[]) {
-    this.approvals.push({ reviewer, place, text, words: wordsIn(text) });
+    const changes = [...this.changes];
+    this.approvals.push({
+      reviewer,
+      place,
+      text,
+      words: wordsIn(text),
+      changes,
+    });
     this.requests[place].delete(reviewer);
   }
 
@@ -326,15 +357,18 @@ class Run {
     );
     expect(this.count(exact)).toBeGreaterThanOrEqual(requiredApprovals);
     if (allowSelfApproval) return;
-    // And enough others approved each word of it.
-    for (const word of wordsIn(text)) {
-      const approvals = this.approvals.filter(({ words }) =>
-        words.includes(word),
-      );
-      expect(
-        this.count(approvals, word.split("-")[0]),
-        `approvals of ${word}`,
-      ).toBeGreaterThanOrEqual(requiredApprovals);
+    // And enough others approved each word of it, and each change.
+    for (const [kind, all] of [
+      ["words", wordsIn(text)],
+      ["changes", this.changes],
+    ] as const) {
+      for (const word of all) {
+        const approvals = this.approvals.filter((a) => a[kind].includes(word));
+        expect(
+          this.count(approvals, word.split("-")[0]),
+          `approvals of ${word} among the ${kind}`,
+        ).toBeGreaterThanOrEqual(requiredApprovals);
+      }
     }
   }
 

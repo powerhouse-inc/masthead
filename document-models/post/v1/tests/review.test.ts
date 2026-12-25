@@ -27,6 +27,7 @@ import {
   expectRejected,
   goTo,
   inReview,
+  photo,
   requestChanges,
   review,
   rules,
@@ -435,6 +436,24 @@ describe("Post v1 who approved whose words", () => {
     expect(statusOf(applyTo(post, review(ada, { rules: small })))).toBe(
       "APPROVED",
     );
+  });
+
+  it.each([
+    [
+      "addMedia",
+      actions.addMedia({ ...photo, id: "m2", alt: "Paper", by: bo, at: AT }),
+    ],
+    ["removeMedia", actions.removeMedia({ id: "m1", by: bo, at: AT })],
+    [
+      "updateMedia",
+      actions.updateMedia({ id: "m1", alt: "New", by: bo, at: AT }),
+    ],
+    ["setCover", actions.setCover({ mediaId: "m1", by: bo, at: AT })],
+  ])("counts %s as a change by whoever made it", (_name, change) => {
+    const changed = inReview(addPhoto, review(cy), change);
+    expect(statusOf(changed)).toBe("IN_REVIEW");
+    expectRejected(changed, review(bo), OwnWords);
+    expect(statusOf(applyTo(changed, review(ada)))).toBe("APPROVED");
   });
 
   it("needs approval for all of somebody's words again after their next edit", () => {
