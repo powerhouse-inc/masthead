@@ -154,3 +154,22 @@ export const notSaved = () =>
     "AI_NOT_SAVED",
     "The image was made, but it couldn't be saved. Ask whoever runs the Switchboard to check its storage, then try again.",
   );
+
+export const priceNotAccepted = (highest: string) =>
+  problem(
+    "AI_PRICE_NOT_ACCEPTED",
+    `This video can cost up to ${highest}. Accept that price to make it.`,
+  );
+
+/** What a job says that didn't work. */
+export const VIDEO = {
+  failed:
+    "The video couldn't be made. Try again, or change the prompt or the image.",
+  gone: "The video was made, but it can't be fetched any more. It has to be made again.",
+  unusable:
+    "The video was made, but the file can't be used. Try again, or choose another model in settings.",
+  tooLarge:
+    "The video was made, but it is larger than 100 MB, which is the limit. Make a shorter one, or one with a lower resolution.",
+  unclear:
+    "Nobody knows whether this video is being made, because the AI service gave no clear answer. Its highest price counts toward the budget. Check the account's activity at openrouter.ai before you try again.",
+} as const;
