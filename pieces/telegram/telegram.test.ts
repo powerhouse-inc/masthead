@@ -220,6 +220,13 @@ describe("the Telegram piece", () => {
 });
 
 describe("the Telegram connection", () => {
+  it("says under each field where its own value is found", () => {
+    const { botToken, chat } = telegramAuth.props;
+    expect(botToken.description).toMatch(/@BotFather.*\/newbot/);
+    expect(botToken.description).not.toContain("getUpdates");
+    expect(chat.description).toMatch(/@mychannel.*getUpdates/);
+  });
+
   testsOfConnection({
     auth: telegramAuth,
     fields: (address) => {

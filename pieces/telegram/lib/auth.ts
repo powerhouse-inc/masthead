@@ -57,13 +57,13 @@ const props = {
   botToken: PieceAuth.SecretText({
     displayName: "Bot token",
     description:
-      "Its name, such as @mychannel. A private one has a number instead, such as -1001234567890: add the bot, write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in your browser and look for “chat”, then “id”.",
+      "In Telegram, open a chat with @BotFather, send /newbot and follow the questions. BotFather then gives you the token, such as 123456:ABC-def. More: https://core.telegram.org/bots/features#creating-a-new-bot",
     required: true,
   }),
   chat: Property.ShortText({
     displayName: "Channel or group",
     description:
-      "Its name, such as @mychannel. A private one has a number instead, such as -1001234567890: add the bot, write something there, open https://api.telegram.org/bot<your token>/getUpdates and look for “chat”, then “id”.",
+      "Its name, such as @mychannel. A private one has a number instead, such as -1001234567890: add the bot, write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in your browser and look for “chat”, then “id”.",
     required: true,
   }),
 };
