@@ -10,6 +10,7 @@ import { Publication } from "../../document-models/publication/index.js";
 import { ChannelNotFound } from "../../document-models/publication/v1/errors.js";
 import { moduleById } from "../../integrations/registry.js";
 import type { IntegrationModule } from "../../integrations/types.js";
+import { newChannel } from "../../lib/new-channel.js";
 import { requireMember, requireRole } from "./access.js";
 import { problem, refusal } from "./errors.js";
 import { MastheadChannelUse } from "./schema.js";
@@ -22,25 +23,6 @@ import {
   type PublicationAction,
 } from "./shared.js";
 import { rehearse, write } from "./writes.js";
-
-/** Where a hand-off channel's posts will be. Pasted links are compared with it. */
-function checkedAddress(address: string): string {
-  const url = URL.parse(address.trim());
-  if (url?.protocol !== "https:") {
-    throw problem(
-      "INVALID_ADDRESS",
-      "Enter the full address of your page there, starting with https://.",
-    );
-  }
-  if (url.username || url.password) {
-    throw problem(
-      "INVALID_ADDRESS",
-      "The address contains a user name or password. Take it out and try again.",
-    );
-  }
-  // What follows ? or # isn't part of the place, and can hold a token.
-  return url.origin + url.pathname.replace(/\/+$/, "");
-}
 
 function checkedModule(moduleId: string): IntegrationModule {
   const module = moduleById(moduleId.trim());
@@ -98,19 +80,12 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
             name,
             settings: checkedSettings(settings),
           });
-        let steps: PublicationAction[];
-        if (module.delivery.kind === "handoff") {
-          const value = checkedAddress(address ?? "");
-          steps = [
-            add([{ key: "address", value }]),
-            actions.setChannelConnection({ id, state: "CONNECTED" }),
-          ];
-        } else if (address != null) {
-          throw problem(
-            "ADDRESS_NOT_USED",
-            `${module.name} takes no address. Leave it out.`,
-          );
-        } else steps = [add([])];
+        const start = newChannel(module, address);
+        if ("code" in start) throw problem(start.code, start.message);
+        const steps: PublicationAction[] = [add(start.settings)];
+        if (start.isReady) {
+          steps.push(actions.setChannelConnection({ id, state: "CONNECTED" }));
+        }
         await write(call.request, Publication, publication, steps);
         return id;
       }),
