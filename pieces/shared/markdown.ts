@@ -19,6 +19,7 @@ interface Found {
   src: string;
   code: Range[];
   addresses: Range[];
+  labels: Range[];
   alts: Range[];
 }
 
@@ -59,7 +60,7 @@ for (const name of ["link", "image"]) {
     if (state.src[closing + 1] === "(") {
       into.addresses.push([closing + 2, end - 1]);
     }
-    if (name === "image") into.alts.push([label + 1, closing]);
+    (name === "image" ? into.alts : into.labels).push([label + 1, closing]);
   });
 }
 
@@ -104,7 +105,8 @@ function shorterSpan(src: string, [start, end]: Range): Edit[] {
   if (marker < 3) return [];
   const inner = src.slice(start + marker, end - marker);
   const runs = new Set(inner.match(/`+/g)?.map((run) => run.length));
-  const length = [1, 2].find((short) => !runs.has(short));
+  // Longer than every run inside, or the platform ends the span too early.
+  const length = [1, 2].find((short) => Math.max(0, ...runs) < short);
   if (length === undefined) return [];
   const text = "`".repeat(length);
   return [
@@ -113,15 +115,79 @@ function shorterSpan(src: string, [start, end]: Range): Edit[] {
   ];
 }
 
-/** The changes to one block's text, in its own positions. */
-function proseEdits({ src, code, addresses, alts }: Found, liquid: boolean) {
+const NUMBERED: Partial<Record<string, string>> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+};
+
+/**
+ * DEV ends a table's cell at a `|`, also one in code. As HTML the code holds
+ * `&#124;`, and no sign that Markdown would read.
+ */
+function cellCode(span: string): string {
+  const [, , inner] = /^(`+)([^]*)\1$/.exec(span)!;
+  const code = /^ [^]*[^ ][^]* $/.test(inner) ? inner.slice(1, -1) : inner;
+  const written = code
+    .replace(/[&<>]/g, (sign) => NUMBERED[sign]!)
+    .replace(/[|*_~`[\]\\]/g, (sign) => `&#${sign.charCodeAt(0)};`)
+    .replace(/\{[{%]/g, raw);
+  return `<code>${written}</code>`;
+}
+
+/**
+ * Plain addresses that need other writing: one with a template in it goes into
+ * backticks, as raw tags would break it apart; one before a `<` is bracketed,
+ * so that the `&lt;` isn't read as part of it.
+ */
+function addressEdits({ src, code, addresses, labels, alts }: Found) {
   const edits: Edit[] = [];
+  for (const [from, to] of addresses) {
+    // An address in `<…>` of its own is its own text, unlike a link's.
+    if (src[from] !== "<" || src[from - 1] === "(") continue;
+    const address = src.slice(from + 1, to - 1);
+    if (/\{[{%]/.test(address) && !address.includes("`")) {
+      edits.push({ from, to, text: `\`${address}\`` });
+    }
+  }
+  const taken = [...code, ...addresses, ...labels, ...alts];
+  for (const { index, raw: match } of parser.linkify.match(src) ?? []) {
+    if (!/^https?:/i.test(match) || within(taken, index)) continue;
+    const address = /^[^\s<>`]*/
+      .exec(src.slice(index))![0]
+      .replace(/[.,;:!?'")\]]+$/, "");
+    const to = index + address.length;
+    if (/\{[{%]/.test(address)) {
+      edits.push({ from: index, to, text: `\`${address}\`` });
+    } else if (src[to] === "<") {
+      edits.push({ from: index, to, text: `<${address}>` });
+    }
+  }
+  return edits;
+}
+
+/** The changes to one block's text, in its own positions. */
+function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
+  const { src, code, addresses, alts } = into;
+  const edits: Edit[] = liquid ? addressEdits(into) : [];
+  const rewritten = edits.map(({ from, to }): Range => [from, to]);
   const change = ({ from }: Unit, { to }: Unit, text: string) =>
     edits.push({ from, to, text });
   for (let at = 0; at < src.length;) {
+    const done = within(rewritten, at);
+    if (done) {
+      at = done[1];
+      continue;
+    }
     const skip = within(code, at);
     if (skip) {
-      if (liquid) edits.push(...shorterSpan(src, skip));
+      // In a cell, a `|` in code was written `\|`.
+      if (liquid && isCell && src.slice(...skip).includes("|")) {
+        const text = cellCode(src.slice(...skip));
+        edits.push({ from: skip[0], to: skip[1], text });
+      } else if (liquid) {
+        edits.push(...shorterSpan(src, skip));
+      }
       at = skip[1];
       continue;
     }
@@ -213,7 +279,11 @@ function fenced(lines: string[], { type, markup, content }: Token): string[] {
   );
   const prefix = first.slice(0, first.indexOf(markup));
   // The language's name; the other signs would break the platform's steps.
-  const info = first.slice(prefix.length + markup.length).replace(/[`{<]/g, "");
+  const [info] = first
+    .slice(prefix.length + markup.length)
+    .replace(/[`{<]/g, "")
+    .trim()
+    .split(/\s/);
   const last = lines.length > 1 ? lines.at(-1)! : "";
   const [char] = markup;
   const closing = new RegExp(`^([>\\s]*)${char}{${markup.length},}\\s*$`);
@@ -287,12 +357,13 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
       src: token.content,
       code: [],
       addresses: [],
+      labels: [],
       alts: [],
     };
     found = into;
     parser.inline.parse(token.content, parser, env, []);
     found = undefined;
-    for (const { from, to, text } of proseEdits(into, liquid)) {
+    for (const { from, to, text } of proseEdits(into, liquid, isCell)) {
       edits.push({ from: positions[from], to: positions[to - 1] + 1, text });
     }
   }

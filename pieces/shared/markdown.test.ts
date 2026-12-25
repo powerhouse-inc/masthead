@@ -58,6 +58,26 @@ describe("asText", () => {
       ],
       ["[a](https://a.example/{{id}})", "[a](https://a.example/%7B%7Bid}})"],
       ["Vec<{{T}}>", `Vec&lt;${raw("{{")}T}}>`],
+      // Raw tags would break a plain address apart.
+      [
+        "See https://a.example/{{id}} and https://a.example/?q={%x%}.",
+        "See `https://a.example/{{id}}` and `https://a.example/?q={%x%}`.",
+      ],
+      [
+        "GET https://api.example.com/users/<id> now",
+        "GET <https://api.example.com/users/>&lt;id> now",
+      ],
+      [
+        "Auto <https://a.example/{{a}}> link, [b](<https://a.example/{{b}}>)",
+        "Auto `https://a.example/{{a}}` link, [b](<https://a.example/%7B%7Bb}}>)",
+      ],
+      // A shorter marker must be longer than every run inside.
+      ["```a `` b```", "```a `` b```"],
+      // In a table DEV reads `|` within code as the end of a cell.
+      [
+        "| `string \\| null` | b |\n|---|---|\n| `<a> \\| *{{x}}*` | c |",
+        `| <code>string &#124; null</code> | b |\n|---|---|\n| <code>&lt;a&gt; &#124; &#42;${raw("{{")}x}}&#42;</code> | c |`,
+      ],
     ])("keeps %j from being run", (markdown, safe) => {
       expect(liquid(markdown)).toBe(safe);
     });
@@ -83,7 +103,9 @@ describe("asText", () => {
       ["```\nsay ``` {{ a }}\n```", "````\nsay ``` {{ a }}\n````"],
       // The platform breaks a post with a fence of tildes.
       ["~~~html\n<b>{{ a }}\n~~~", "```html\n<b>{{ a }}\n```"],
-      ["```a{b<c\nx\n```", "```abc\nx\n```"],
+      // Only the language's name.
+      ["```a{b<c d\nx\n```", "```abc\nx\n```"],
+      ["``` js {1,3} title\nx\n```", "```js\nx\n```"],
       ["> ~~~\n> say ``` here\n> ~~~", "> ````\n> say ``` here\n> ````"],
       // The platform would turn such a line into a fence.
       [
