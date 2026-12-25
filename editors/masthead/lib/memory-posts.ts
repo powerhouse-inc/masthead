@@ -1,0 +1,119 @@
+/** Posts in memory, changed by the real reducer and nothing else. */
+import { generateId, type Action, type DocumentOf } from "document-model";
+import type { ReviewRules } from "../../../document-models/post/approval.js";
+import {
+  destinationFingerprint,
+  fingerprint,
+} from "../../../document-models/post/fingerprint.js";
+import { Post } from "../../../document-models/post/index.js";
+import type { Publication } from "../../../document-models/publication/index.js";
+import type { ApprovedText, PostDoc, PostState } from "./newsroom.js";
+
+export type PostDocument = DocumentOf<typeof Post>;
+export type PublicationDocument = DocumentOf<typeof Publication>;
+
+export interface StoredPost {
+  document: PostDocument;
+  approved: ApprovedText | null;
+}
+
+/** A rule of the document's says no. The message is for people. */
+export class Refused extends Error {}
+
+type Reducer<D> = (document: D, action: Action) => D;
+interface Logged {
+  operations: { global: { error?: string }[] };
+}
+
+/** Applies an action, or throws what the reducer has against it. */
+export function applied<D>(reducer: Reducer<D>, document: D, action: Action) {
+  const next = reducer(document, action);
+  const error = (next as Logged).operations.global.at(-1)?.error;
+  if (error) throw new Refused(error);
+  return next;
+}
+
+const textOf = (state: PostState): ApprovedText => ({
+  title: state.title,
+  excerpt: state.excerpt,
+  body: state.body,
+  tags: [...state.tags],
+  texts: Object.fromEntries(
+    state.destinations.map(({ channelId, text }) => [channelId, text ?? null]),
+  ),
+});
+
+/** The text that is approved after the change, for the colors of the words. */
+function approvedAfter({ approved }: StoredPost, state: PostState) {
+  if (state.status === "APPROVED") return textOf(state);
+  if (approved === null || state.status !== "PUBLISHING") return approved;
+  // A place that was changed after publishing started is approved by itself.
+  const texts = { ...approved.texts };
+  for (const { channelId, text } of state.destinations) {
+    const delivery = state.deliveries.find(
+      (candidate) => candidate.channelId === channelId,
+    );
+    if (delivery?.approved) texts[channelId] = text ?? null;
+  }
+  return { ...approved, texts };
+}
+
+export type PostStep = Action | ((state: PostState) => Action);
+
+export function played(stored: StoredPost, ...steps: PostStep[]): StoredPost {
+  return steps.reduce((current, step) => {
+    const action =
+      typeof step === "function" ? step(current.document.state.global) : step;
+    const document = applied(Post.reducer, current.document, action);
+    const approved = approvedAfter(current, document.state.global);
+    return { document, approved };
+  }, stored);
+}
+
+export function emptyPost(id?: string): StoredPost {
+  const document = Post.utils.createDocument();
+  if (id !== undefined) document.header.id = id;
+  return { document, approved: null };
+}
+
+export const asDoc = ({ document, approved }: StoredPost): PostDoc => ({
+  id: document.header.id,
+  revision: document.header.revision.global,
+  state: document.state.global,
+  approved,
+});
+
+export interface VerdictOn {
+  by: { id: string };
+  at: string;
+  rules: ReviewRules;
+  /** The text that was read, if it isn't the one that is there now. */
+  read?: PostState;
+  /** Asks for changes instead of approving. */
+  comment?: string;
+}
+
+/** A verdict on the post, or on one of its places. */
+export function verdict(on: VerdictOn, channelId?: string) {
+  const { read, comment, rules, by, at } = on;
+  const said = {
+    ...(comment === undefined
+      ? { verdict: "APPROVE" as const }
+      : { verdict: "REQUEST_CHANGES" as const, comment }),
+    rules: { ...rules, reviewers: [...rules.reviewers] },
+    by,
+    at,
+  };
+  return (state: PostState): Action =>
+    channelId === undefined
+      ? Post.actions.review({
+          id: generateId(),
+          contentHash: fingerprint(read ?? state),
+          ...said,
+        })
+      : Post.actions.reviewDestination({
+          channelId,
+          contentHash: destinationFingerprint(read ?? state, channelId),
+          ...said,
+        });
+}

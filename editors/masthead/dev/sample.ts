@@ -1,0 +1,49 @@
+/** The sample newsroom, for the dev page and for tests. */
+import {
+  createMemoryNewsroom,
+  type MemoryNewsroom,
+} from "../lib/memory-newsroom.js";
+import { rulesOf } from "../lib/standing.js";
+import { sampleModules } from "./modules.js";
+import { samplePosts } from "./sample-posts.js";
+import {
+  fullPublication,
+  IDEAS,
+  newPublication,
+} from "./sample-publication.js";
+import type { PEOPLE } from "./sample-publication.js";
+
+/** When the sample's clock starts: a Tuesday, 41 minutes before a slot. */
+export const SAMPLE_NOW = Date.parse("2027-01-12T09:18:47.000Z");
+
+export type Person = keyof typeof PEOPLE;
+
+/** In the sample, a channel has the id of its module. */
+export const sampleModuleOf = (channelId: string) =>
+  sampleModules.find(({ id }) => id === channelId);
+
+const common = (delay: number) => ({
+  modules: sampleModules,
+  offset: SAMPLE_NOW - Date.now(),
+  ideas: IDEAS,
+  delay,
+});
+
+export function sampleNewsroom({
+  me = "noor",
+  delay = 0,
+}: { me?: Person; delay?: number } = {}): MemoryNewsroom {
+  const publication = fullPublication();
+  const rules = rulesOf(publication.state.global);
+  const posts = samplePosts(rules, sampleModuleOf);
+  return createMemoryNewsroom({ publication, posts, me, ...common(delay) });
+}
+
+/** Right after it was set up: one person, no posts and no slots. */
+export const emptyNewsroom = (delay = 0): MemoryNewsroom =>
+  createMemoryNewsroom({
+    publication: newPublication(),
+    posts: [],
+    me: "noor",
+    ...common(delay),
+  });

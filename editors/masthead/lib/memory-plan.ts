@@ -1,0 +1,147 @@
+/** Slots and deliveries in memory, under the rules the API will have. */
+import { Post } from "../../../document-models/post/index.js";
+import { can } from "../../../lib/roles.js";
+import { answer, change, fail } from "./memory-actions.js";
+import type { Memory } from "./memory-newsroom.js";
+import type { DeliveryActions, PlanActions, SlotChoice } from "./newsroom.js";
+import { titleOf } from "./standing.js";
+
+const { actions } = Post;
+
+export const scheduled = (slot: SlotChoice, by: { id: string }, at: string) =>
+  actions.schedule({
+    slotAt: slot.at.toISOString(),
+    slotId: slot.slotId,
+    by,
+    at,
+  });
+
+/** One slot holds one post, and the past holds none. */
+export function assertFree(
+  memory: Memory,
+  { at, slotId }: SlotChoice,
+  ...own: string[]
+) {
+  if (!can(memory.me().role, "schedule", false)) {
+    throw fail("FORBIDDEN", "Editors and admins choose the slot.");
+  }
+  if (at.getTime() <= memory.now()) {
+    throw fail("INVALID", "This time has passed. Choose a later one.");
+  }
+  const other = memory
+    .posts()
+    .find(
+      ({ id, state }) =>
+        !own.includes(id) &&
+        state.status !== "ARCHIVED" &&
+        state.schedule?.slotAt === at.toISOString(),
+    );
+  if (slotId !== undefined && other) {
+    const message = `“${titleOf(other)}” has this slot now.`;
+    throw fail("SLOT_TAKEN", message);
+  }
+}
+
+export function planActions(memory: Memory): PlanActions {
+  const schedule = (postId: string, slot: SlotChoice, ...own: string[]) => {
+    assertFree(memory, slot, postId, ...own);
+    change(memory, postId, "schedule", ({ by, at }) => [
+      scheduled(slot, by, at),
+    ]);
+  };
+  const slotOf = (postId: string): SlotChoice | null => {
+    const { schedule: planned } = memory.post(postId).state;
+    if (!planned) return null;
+    const slotId = planned.slotId ?? undefined;
+    return { at: new Date(planned.slotAt), slotId };
+  };
+  const unschedule = (postId: string) =>
+    change(memory, postId, "schedule", ({ by, at }) => [
+      actions.unschedule({ by, at }),
+    ]);
+  return {
+    schedule: (postId, slot) => answer(memory, () => schedule(postId, slot)),
+    unschedule: (postId) => answer(memory, () => void unschedule(postId)),
+    swapSlots: (postId, otherId) =>
+      answer(memory, () => {
+        const [mine, theirs] = [slotOf(postId), slotOf(otherId)];
+        if (!theirs) throw fail("INVALID", "The other post has no slot.");
+        schedule(postId, theirs, otherId);
+        if (mine) schedule(otherId, mine, postId);
+        else unschedule(otherId);
+      }),
+    publishNow: (postId) =>
+      answer(memory, () => {
+        const { state } = memory.post(postId);
+        if (state.status !== "APPROVED") {
+          throw fail("REFUSED", "Only an approved post can go out.");
+        }
+        change(memory, postId, "publishNow", ({ by, at }) => [
+          actions.schedule({ slotAt: at, by, at }),
+        ]);
+        memory.tick();
+      }),
+  };
+}
+
+export function deliveryActions(memory: Memory): DeliveryActions {
+  const record = (
+    postId: string,
+    channelId: string,
+    status: "SENT" | "QUEUED" | "SKIPPED",
+    url?: string,
+  ) =>
+    answer(memory, () => {
+      change(memory, postId, "handleDelivery", ({ by, at, post }) => {
+        const attempts =
+          post.state.deliveries.find((one) => one.channelId === channelId)
+            ?.attempts ?? 0;
+        return [
+          actions.recordDelivery({ channelId, status, url, attempts, by, at }),
+        ];
+      });
+      memory.tick();
+    });
+  return {
+    confirmSent: (postId, channelId, url) =>
+      record(postId, channelId, "SENT", url),
+    sendAgain: (postId, channelId) => record(postId, channelId, "QUEUED"),
+    skip: (postId, channelId) => record(postId, channelId, "SKIPPED"),
+    saveLink: async (postId, channelId, url) => {
+      const refusal = linkProblem(memory, channelId, url);
+      if (refusal === null) return record(postId, channelId, "SENT", url);
+      return answer(memory, () => {
+        throw fail("INVALID", refusal);
+      });
+    },
+    changeRefused: (postId, channelId, input) =>
+      answer(memory, () => {
+        change(memory, postId, "handleDelivery", ({ by, at }) => [
+          actions.reopenDestination({ channelId, ...input, by, at }),
+        ]);
+      }),
+    takeOffBlog: (postId) =>
+      answer(memory, () => {
+        change(memory, postId, "takeOffBlog", ({ by, at }) => [
+          actions.takeOffBlog({ by, at }),
+        ]);
+      }),
+  };
+}
+
+/** Why this can't be the link of the published post, or null if it can. */
+function linkProblem(memory: Memory, channelId: string, url: string) {
+  if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+    return "The link has to start with https://";
+  }
+  const { hostname, pathname } = new URL(url);
+  const channel = memory.channel(channelId);
+  const address = channel?.settings.find(({ key }) => key === "address")?.value;
+  if (address && hostname !== address) {
+    return `This link is not on ${address}, the address set for ${channel.name}.`;
+  }
+  if (pathname === "/") {
+    return "That is the start page. Paste the link of the post itself.";
+  }
+  return null;
+}
