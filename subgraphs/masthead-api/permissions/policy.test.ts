@@ -364,15 +364,14 @@ describe("the reactor lets do", () => {
         actions.setSlug("evil"),
         actions.setPreferredEditor("evil"),
         actions.noop(),
-        actions.undo(),
-        actions.redo(),
+        // What undo and redo come down to.
         raw("RETRACT", { target: last.action.id }),
         raw("WHATEVER", { by }),
         ...(who === "Switchboard" ? [] : [actions.setName("evil")]),
       ];
       for (const action of unknown) {
         const outcome = await send(who, postId, action);
-        expect([action.type, outcome]).not.toEqual([action.type, "applied"]);
+        expect([action.type, outcome]).toEqual([action.type, "denied"]);
       }
       const after = await reactor.readPost(postId);
       expect(after.state).toEqual(state);
@@ -407,11 +406,12 @@ describe("the reactor lets nobody but the Switchboard", () => {
     expect((await reactor.client.read.get(id)).state).toEqual(state);
   });
 
-  it("undo what it did to a publication or a group", async () => {
-    for (const id of [room.publicationId, room.groups.admins]) {
-      const { state } = await reactor.client.read.get(id);
-      await attempt(reactor.client, id, [actions.undo()]);
-      expect((await reactor.client.read.get(id)).state).toEqual(state);
+  it("undo anything in them, and not even the Switchboard", async () => {
+    const { write } = reactor.client;
+    for (const id of [room.publicationId, room.groups.editors]) {
+      await expect(
+        write.undo(id).then((handle) => handle.readable),
+      ).rejects.toThrow(/Authorization denied/);
     }
   });
 });
