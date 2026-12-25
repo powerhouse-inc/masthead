@@ -5,10 +5,13 @@ import {
   IMAGE,
   LINK_LENGTH,
   MAX_LENGTH,
+  MAX_TAGS,
+  TAG_LENGTH,
   THUMBNAIL_BYTES,
   VIDEO,
   VIDEO_SECONDS,
 } from "./limits.js";
+import { lostTags } from "./tags.js";
 
 export const bluesky: IntegrationModule = {
   id: "bluesky",
@@ -20,6 +23,7 @@ export const bluesky: IntegrationModule = {
     roles: ["TEASER", "POST"],
     maxLength: MAX_LENGTH,
     count: countWithLink(LINK_LENGTH),
+    tags: { max: MAX_TAGS, maxLength: TAG_LENGTH, lost: lostTags },
     links: "clickable",
     returnsLink: "always",
     canonical: false,

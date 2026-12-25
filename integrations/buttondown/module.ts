@@ -1,7 +1,8 @@
-import { countGraphemes } from "../../lib/text.js";
+import { countGraphemes, oneLine } from "../../lib/text.js";
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
-import { IMAGE } from "./limits.js";
+import { IMAGE, SUBJECT_LENGTH } from "./limits.js";
+import { placeholdersIn } from "./title.js";
 
 /** Prices read on 2026-12-25: https://buttondown.com/pricing */
 export const buttondown: IntegrationModule = {
@@ -18,6 +19,13 @@ export const buttondown: IntegrationModule = {
     returnsLink: "sometimes",
     canonical: true,
     audience: true,
+    bodyImages: "left-out",
+    title: {
+      max: SUBJECT_LENGTH,
+      count: (title) => oneLine(title).length,
+      beyond: "refused",
+      signs: placeholdersIn,
+    },
     image: { use: "optional", ...IMAGE },
     video: { use: "none" },
   },

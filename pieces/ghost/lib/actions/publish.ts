@@ -8,6 +8,7 @@ import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, httpsUrl } from "../../../shared/http.js";
 import { markOf } from "../../../shared/mark.js";
+import { countCodePoints } from "../../../../lib/text.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { type Found, publishAction } from "../../../shared/publish.js";
 import { connect, GHOST } from "../api.js";
@@ -21,7 +22,7 @@ function checkLengths({ title, excerpt, media }: PublishInput) {
     ["alt text", media[0]?.alt ?? "", MAX_ALT],
   ];
   for (const [name, value, most] of limits) {
-    if (Array.from(value).length > most) {
+    if (countCodePoints(value) > most) {
       throw new PostRefused(
         `Ghost takes a ${name} of up to ${most} characters. Shorten it. Nothing was posted.`,
       );

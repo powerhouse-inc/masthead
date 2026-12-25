@@ -1,4 +1,4 @@
-import { renderMarkdown } from "./markdown.js";
+import { imagesIn, renderMarkdown } from "./markdown.js";
 
 const html = (md: string) => renderMarkdown(md).html;
 const text = (md: string) => renderMarkdown(md).text;
@@ -104,5 +104,16 @@ describe("renderMarkdown text", () => {
 
   it("is empty for an empty text", () => {
     expect(renderMarkdown("")).toEqual({ html: "", text: "" });
+  });
+});
+
+describe("imagesIn", () => {
+  it("gives the address the page uses, and one to read", () => {
+    const text = "![a](https://a.de/%E4.png) ![b](<https://ü.de/a b.png>)";
+    expect(imagesIn(text)).toStrictEqual([
+      // No UTF-8, which only the address to read can't show.
+      { src: "https://a.de/%E4.png", shown: "https://a.de/\ufffd.png" },
+      { src: "https://xn--tda.de/a%20b.png", shown: "https://ü.de/a b.png" },
+    ]);
   });
 });

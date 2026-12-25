@@ -1,4 +1,4 @@
-import { lostInTitle, savedTitle } from "./title.js";
+import { lostInTitle, savedTitle, named } from "./title.js";
 
 describe("DEV's titles", () => {
   it.each([
@@ -30,4 +30,16 @@ describe("DEV's titles", () => {
       expect(savedTitle(title)).toBe(title);
     },
   );
+});
+
+it("doesn't name a byte order mark, which the piece takes", () => {
+  expect(lostInTitle("\uFEFFA\uFEFFtitle")).toStrictEqual([]);
+});
+
+it("names an emoji of several signs as a whole", () => {
+  const england = "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}";
+  expect(lostInTitle(`Go ${england}!`)).toStrictEqual([england]);
+  expect(named(england)).toBe(england);
+  expect(lostInTitle("a\u200bb")).toStrictEqual(["\u200b"]);
+  expect(named("\u200b")).toBe("U+200B");
 });

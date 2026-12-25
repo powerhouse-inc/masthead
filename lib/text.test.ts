@@ -4,7 +4,9 @@ import {
   countX,
   fillLink,
   fit,
+  shorten,
 } from "./text.js";
+import twitterText from "twitter-text";
 
 const FAMILY = "👨‍👩‍👧";
 
@@ -341,5 +343,169 @@ describe("countWithLink", () => {
     expect(count("Read 👨‍👩‍👧 {link}")).toBe(30);
     expect(count("{link}{link}")).toBe(46);
     expect(count("No link")).toBe(7);
+  });
+});
+
+it("counts plain Latin text without cutting it, with the same result", () => {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const ranges = [
+    [0x20, 0x7e],
+    [0xa0, 0x2ff],
+    [0x2010, 0x2027],
+  ];
+  const all = ranges.flatMap(([from, to]) =>
+    Array.from({ length: to - from + 1 }, (_, at) =>
+      String.fromCodePoint(from + at),
+    ),
+  );
+  // Each beside each, as a grapheme is made of neighbours.
+  const text = all.flatMap((one) => all.map((two) => one + two)).join("\n");
+  expect(countGraphemes(text)).toBe([...segmenter.segment(text)].length);
+});
+
+describe("shorten", () => {
+  const link = `https://example.com/harbour?utm_source=${"x".repeat(140)}`;
+  const count = (text: string) => text.length;
+
+  it.each([
+    [`Read more: ${link}`, "Read more…"],
+    [`Read more: ${link} and then some`, "Read more…"],
+    [link, "…"],
+    [`${link} after it`, "…"],
+  ])("cuts before a link that doesn't fit: %s", (text, shortened) => {
+    expect(shorten(text, 150, count)).toBe(shortened);
+  });
+
+  it("is `fit` where the link fits", () => {
+    const text = `${"word ".repeat(40)}{link}`;
+    expect(shorten(text, 50, count)).toBe(fit(text, 50, count));
+  });
+
+  it("never throws and never gives more than the limit", () => {
+    const parts = ["a", " ", "word ", "{link}", link, "👋", ". ", "漢字"];
+    let seed = 5;
+    const below = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    for (let run = 0; run < 2000; run++) {
+      const text = Array.from(
+        { length: below(8) },
+        () => parts[below(parts.length)],
+      ).join("");
+      const max = below(200);
+      expect(count(shorten(text, max, count))).toBeLessThanOrEqual(max);
+    }
+  });
+});
+
+describe("countX on a long run without spaces", () => {
+  const own = (text: string) => twitterText.parseTweet(text).weightedLength;
+  const path = "harbour-news/".repeat(60);
+  const p = "p".repeat(500);
+
+  it.each([
+    `Look: https://example.com/${path}?utm_source=x, and more.`,
+    `(https://example.com/${path}) https://a.de/n`,
+    "漢字の長い文章です。".repeat(80),
+    `${"漢字。".repeat(200)}https://example.com/a${"漢字。".repeat(200)}`,
+    "ü".repeat(1300),
+    `${"a".repeat(600)} https://example.com/${path} end`,
+    `Plan:https://intranet/${"a".repeat(600)}`,
+    `https://a.de/Foo_(bar)_(baz(x(y)))/${p}`,
+    `https://${"a".repeat(600)}`,
+    `https://host.notanending/${p}`,
+    `https://user@a.de/${p}`,
+    `https://my_host.de/${p}`,
+    `abchttps://a.de/${p}`,
+    `https://a.de/${"ü|".repeat(300)}`,
+    `${"x".repeat(495)}.a.de${p}`,
+  ])("counts as twitter-text does: %#", (text) => {
+    expect(countX(text)).toBe(own(text));
+  });
+
+  /** Random words from parts that decide what is a link. */
+  const words = (seed: number) => {
+    const below = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * n);
+    };
+    const parts = [
+      "https://",
+      "http://",
+      "a.de",
+      "example.com",
+      ".notanending",
+      "user@",
+      "_",
+      "/",
+      "/path",
+      "?q=",
+      "(",
+      ")",
+      "[",
+      ".",
+      ",",
+      ":",
+      "#",
+      "$",
+      "{link}",
+      "👋",
+      "e\u0301",
+      "ü",
+      "|",
+      "漢",
+      "。",
+      "“",
+      "©",
+      "-",
+    ];
+    /** A run of about this many signs, with a few of the parts in it. */
+    return (length: number) => {
+      let word = "";
+      const filler = ["a", "p", "漢", ".b", "-"][below(5)];
+      while (word.length < length) {
+        word += parts[below(parts.length)];
+        if (below(3) === 0) word += filler.repeat(below(length / 4));
+      }
+      return word;
+    };
+  };
+  const filled = (text: string) =>
+    text.replaceAll("{link}", "·".repeat(23)).replace(/\p{RGI_Emoji}/gv, "字");
+
+  it("counts random texts as twitter-text does, up to very long runs", () => {
+    const word = words(7);
+    for (let run = 0; run < 1500; run++) {
+      const text = `${word(20)} ${word(400 + (run % 250))} ${word(30)}`;
+      expect([text, countX(text)]).toStrictEqual([text, own(filled(text))]);
+    }
+  });
+
+  it("is never lower than twitter-text on a run that it gets in parts", () => {
+    const word = words(11);
+    for (let run = 0; run < 600; run++) {
+      const text = `${word(20)} ${word(1900 + (run % 400))} end`;
+      expect(countX(text)).toBeGreaterThanOrEqual(own(filled(text)));
+    }
+  });
+
+  it("stays close on such a run", () => {
+    const japanese = "漢字の長い文章です。".repeat(300);
+    expect(countX(japanese)).toBe(own(japanese));
+    const link = `https://example.com/${path}${path}${path}`;
+    expect(countX(`${link}${japanese}`)).toBe(own(`${link}${japanese}`));
+    expect(countX(`${japanese}${link}`)).toBe(own(`${japanese}${link}`));
+    // Every dot before two letters may be a link's.
+    const bare = `${japanese}see.here`;
+    expect(countX(bare) - own(bare)).toBeLessThanOrEqual(23);
+  });
+
+  it("is quick also where twitter-text isn't", () => {
+    for (const run of ["a.", '"', "“", "·"]) {
+      const from = performance.now();
+      countX(`https://a.de/${run.repeat(100_000 / run.length)}a`);
+      expect(performance.now() - from).toBeLessThan(2_000);
+    }
   });
 });

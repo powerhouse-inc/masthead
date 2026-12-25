@@ -7,7 +7,7 @@ import {
   VIDEO,
 } from "../../../../integrations/linkedin/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { fit } from "../../../../lib/text.js";
+import { shorten } from "../../../../lib/text.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
@@ -16,8 +16,8 @@ import { linkedinAuth } from "../auth.js";
 import { littleText } from "../little-text.js";
 import { uploadImage, uploadVideo } from "../upload.js";
 
-const shorten = (text: string, max: number) =>
-  fit(text.trim(), max, ({ length }) => length);
+const shortened = (text: string, max: number) =>
+  shorten(text.trim(), max, ({ length }) => length);
 
 /**
  * What stands below the text: files, or a card for the link. LinkedIn doesn't
@@ -31,11 +31,13 @@ function contentOf(
   if (files.length > 1) return { multiImage: { images: files } };
   const file = files.at(0);
   if (!link || media[0]?.kind === "VIDEO") return file && { media: file };
-  const description = shorten(excerpt, DESCRIPTION_LENGTH);
+  const description = shortened(excerpt, DESCRIPTION_LENGTH);
+  const heading = shortened(title, TITLE_LENGTH);
   return {
     article: {
       source: link,
-      title: shorten(title, TITLE_LENGTH) || new URL(link).hostname,
+      // "…" alone is what is left of a title that is one long link.
+      title: heading && heading !== "…" ? heading : new URL(link).hostname,
       ...(description && { description }),
       ...(file && { thumbnail: file.id, thumbnailAltText: file.altText }),
     },

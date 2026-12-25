@@ -8,7 +8,8 @@ import { cleanText } from "./blog/escape.js";
 const md = markdownit({ html: false, linkify: true });
 
 // Applies to links and images alike. Anything else stays as written.
-md.validateLink = (url) => /^(https?|mailto):/i.test(url);
+const isAllowed = (url: string) => /^(https?|mailto):/i.test(url);
+md.validateLink = isAllowed;
 
 md.renderer.rules.link_open = (tokens, index, options, _env, self) => {
   tokens[index].attrSet("rel", "noopener noreferrer");
@@ -105,6 +106,35 @@ function plainText(tokens: readonly Token[]): string {
   return text.replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** How many texts `recent` keeps. */
+const KEPT = 8;
+
+/**
+ * Keeps the last results of a pure function of a text. A check before a review
+ * reads the same long text once for every channel.
+ */
+function recent<Result>(make: (text: string) => Result) {
+  const kept = new Map<string, Result>();
+  return (text: string): Result => {
+    let result = kept.get(text);
+    if (result === undefined) result = make(text);
+    // The one just asked for is now the last to go.
+    else kept.delete(text);
+    kept.set(text, result);
+    if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+    return result;
+  };
+}
+
+const rendered = recent((markdown) => {
+  const env = {};
+  const tokens = md.parse(cleanText(markdown), env);
+  return {
+    html: md.renderer.render(tokens, md.options, env),
+    text: plainText(tokens),
+  };
+});
+
 /**
  * `html` is safe to put in a page: raw HTML in the Markdown is escaped. `text`
  * is plain text and must be escaped like any other.
@@ -113,10 +143,38 @@ export function renderMarkdown(markdown: string): {
   html: string;
   text: string;
 } {
-  const env = {};
-  const tokens = md.parse(cleanText(markdown), env);
-  return {
-    html: md.renderer.render(tokens, md.options, env),
-    text: plainText(tokens),
-  };
+  return { ...rendered(markdown) };
+}
+
+export interface Image {
+  /** The address as the page uses it. */
+  src: string;
+  /** The same as a person reads it, for messages. */
+  shown: string;
+}
+
+/** Parsed as the page is, but that an image may have any address. */
+const images = recent((markdown) => {
+  md.validateLink = () => true;
+  try {
+    const found = new Map<string, Image>();
+    for (const { children } of md.parse(cleanText(markdown), {})) {
+      for (const token of children ?? []) {
+        if (token.type !== "image") continue;
+        const src = String(token.attrGet("src"));
+        found.set(src, { src, shown: md.normalizeLinkText(src) });
+      }
+    }
+    return [...found.values()];
+  } finally {
+    md.validateLink = isAllowed;
+  }
+});
+
+/**
+ * Every image in the text, each address once, also of those that
+ * `renderMarkdown` leaves as written because of their address.
+ */
+export function imagesIn(markdown: string): Image[] {
+  return markdown.includes("![") ? [...images(markdown)] : [];
 }
