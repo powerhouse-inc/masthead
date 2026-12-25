@@ -11,6 +11,10 @@ export const pieces: PackagePiece[] = [
     name: "@froid1911/piece-masthead-mastodon",
     entry: "dist/node/pieces/mastodon/index.mjs",
   },
+  {
+    name: "@froid1911/piece-masthead-dev",
+    entry: "dist/node/pieces/dev/index.mjs",
+  },
 ];
 
 export default pieces;

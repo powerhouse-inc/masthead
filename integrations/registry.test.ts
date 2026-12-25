@@ -6,6 +6,7 @@ describe("modules", () => {
       "blog",
       "substack",
       "mastodon",
+      "dev",
       "webhook",
     ]);
   });
