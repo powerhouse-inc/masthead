@@ -1,0 +1,223 @@
+/**
+ * The one action every piece has. All pieces take the same input and return the
+ * same output, so Masthead needs no translation per platform.
+ */
+import {
+  type ActionContext,
+  createAction,
+  type PieceAuthProperty,
+  Property,
+  PropertyType,
+} from "@powerhousedao/pieces-framework";
+import type { PublishInput } from "../../integrations/types.js";
+import { PostRefused } from "./errors.js";
+import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
+import { httpsUrl } from "./http.js";
+import type { MediaItem } from "./media.js";
+
+export interface Published {
+  /** What the platform calls the post. */
+  id: string;
+  /** The live address, or null if the platform has none. */
+  url: string | null;
+}
+
+const ROLES: Record<PublishInput["role"], string> = {
+  MAIN: "The main place, with the full post",
+  TEASER: "A teaser that points to the main post",
+  COPY: "A copy of the full post",
+  POST: "A post of its own",
+};
+
+// `satisfies` fails when a field is missing here or in `PublishInput`.
+const FIELDS = {
+  role: Property.StaticDropdown({
+    displayName: "What this is",
+    required: true,
+    defaultValue: "POST",
+    options: {
+      options: Object.entries(ROLES).map(([value, label]) => ({
+        value,
+        label,
+      })),
+    },
+  }),
+  title: Property.ShortText({ displayName: "Title", required: false }),
+  text: Property.LongText({
+    displayName: "Text",
+    description: "Without formatting, and with its links written out.",
+    required: false,
+  }),
+  html: Property.LongText({ displayName: "Text as HTML", required: false }),
+  markdown: Property.LongText({
+    displayName: "Text as Markdown",
+    required: false,
+  }),
+  excerpt: Property.LongText({ displayName: "Summary", required: false }),
+  tags: Property.Array({ displayName: "Tags", required: false }),
+  link: Property.ShortText({
+    displayName: "Link to the main post",
+    description: "Only for a teaser or a copy.",
+    required: false,
+  }),
+  canonicalUrl: Property.ShortText({
+    displayName: "Original address",
+    description:
+      "Where the full post was published first. Platforms that can will name it as the original.",
+    required: false,
+  }),
+  media: Property.Json({
+    displayName: "Images and videos",
+    description:
+      "A JSON list. Each entry has url, kind (IMAGE or VIDEO), mimeType, bytes, alt and aiGenerated.",
+    required: false,
+  }),
+  deliveryId: Property.ShortText({
+    displayName: "Delivery id",
+    description:
+      "Any text that is different for each post. Some platforms use it to ignore a request that arrives twice.",
+    required: true,
+  }),
+} satisfies Record<keyof PublishInput, unknown>;
+
+const isText = (value: unknown): value is string => typeof value === "string";
+const textOf = (value: unknown) => (isText(value) ? value : "");
+
+function isMediaItem(value: unknown): value is MediaItem {
+  if (typeof value !== "object" || value === null) return false;
+  const item = value as Record<string, unknown>;
+  return (
+    isText(item.url) &&
+    (item.kind === "IMAGE" || item.kind === "VIDEO") &&
+    isText(item.mimeType) &&
+    typeof item.bytes === "number" &&
+    isText(item.alt) &&
+    typeof item.aiGenerated === "boolean"
+  );
+}
+
+/** The input as the engine gives it. Refuses what no piece could send. */
+function readInput(fields: Record<string, unknown>): PublishInput {
+  const { role, tags = [], media = [], deliveryId } = fields;
+  if (!isText(role) || !Object.hasOwn(ROLES, role)) {
+    throw new PostRefused("Set the role to MAIN, TEASER, COPY or POST.");
+  }
+  if (textOf(deliveryId).trim() === "") {
+    throw new PostRefused("Enter a delivery id.");
+  }
+  // It goes into a header.
+  if (!/^[\x20-\x7e]+$/.test(textOf(deliveryId))) {
+    throw new PostRefused(
+      "Use only plain letters, digits and signs such as - in the delivery id.",
+    );
+  }
+  if (!Array.isArray(tags) || !tags.every(isText)) {
+    throw new PostRefused("Enter the tags as a list of words.");
+  }
+  if (!Array.isArray(media) || !media.every(isMediaItem)) {
+    throw new PostRefused(
+      "Enter the images and videos as a JSON list. Each entry needs url, kind (IMAGE or VIDEO), mimeType, bytes, alt and aiGenerated.",
+    );
+  }
+  return {
+    role: role as PublishInput["role"],
+    title: textOf(fields.title),
+    text: textOf(fields.text),
+    html: textOf(fields.html),
+    markdown: textOf(fields.markdown),
+    excerpt: textOf(fields.excerpt),
+    tags,
+    link: textOf(fields.link) || undefined,
+    canonicalUrl: textOf(fields.canonicalUrl) || undefined,
+    media,
+    deliveryId: textOf(deliveryId),
+  };
+}
+
+/** The fields of a sign-in form. Other kinds of sign-in have none. */
+const propsOf = (auth: PieceAuthProperty) =>
+  auth.type === PropertyType.CUSTOM_AUTH
+    ? (auth.props as Record<string, { type: string }>)
+    : {};
+
+/** Everything of a post that has no place in an error message. */
+const contentOf = (fields: Record<string, unknown>): string[] => {
+  const { title, text, html, markdown, excerpt, tags, media } = fields;
+  const alts = Array.isArray(media)
+    ? media.map((item) => (item as Partial<MediaItem> | null)?.alt)
+    : [];
+  const words: unknown[] = Array.isArray(tags) ? tags : [tags];
+  return [title, text, html, markdown, excerpt, ...words, ...alts].filter(
+    isText,
+  );
+};
+
+/**
+ * Builds a piece's `publish` action. The engine runs it once and never repeats
+ * it. `publish` gets the connection as `context.auth` has it, sends the post
+ * and returns its id and address, as the platform gave them.
+ *
+ * Nothing of that is trusted: an address people shouldn't be sent to becomes
+ * null, an id that isn't harmless becomes the delivery id, and an error keeps
+ * its name but not the credentials and the post in its message.
+ */
+export function publishAction<Auth extends PieceAuthProperty>({
+  auth,
+  timeoutSeconds = 60,
+  publish,
+}: {
+  auth: Auth;
+  /** Longer than all requests of the piece may take together. */
+  timeoutSeconds?: number;
+  publish: (given: {
+    auth: ActionContext<Auth>["auth"];
+    input: PublishInput;
+  }) => Promise<Published>;
+}) {
+  return createAction({
+    auth,
+    // Saved workflows hold this name.
+    name: "publish",
+    displayName: "Publish a post",
+    description: "Posts once. A failed step is never repeated by itself.",
+    requireReactor: false,
+    defaultTimeoutSeconds: timeoutSeconds,
+    defaultRetry: { maxAttempts: 1 },
+    props: FIELDS,
+    outputSchema: {
+      fields: [
+        { key: "id", label: "Id" },
+        { key: "url", label: "Live address" },
+      ],
+    },
+    /** For "Test step" in Workflow Studio, which would post for real. */
+    test: () =>
+      Promise.resolve({ id: "example", url: "https://example.com/example" }),
+    async run(context): Promise<Published> {
+      const fields: Record<string, unknown> = context.propsValue;
+      const hidden = {
+        secrets: secretsOf(propsOf(auth), context.auth),
+        content: contentOf(fields),
+        text: textOf(fields.text),
+      };
+      try {
+        const input = readInput(fields);
+        const published = await publish({
+          auth: context.auth as ActionContext<Auth>["auth"],
+          input,
+        });
+        const url = httpsUrl(published.url);
+        return {
+          id: labelOf(published.id, hidden) || input.deliveryId,
+          url: url !== null && hasSecret(url, hidden.secrets) ? null : url,
+        };
+      } catch (thrown) {
+        const { name = "Error" } = (thrown ?? {}) as Partial<Error>;
+        // A new error, because others carry the request and its headers along.
+        const error = new Error(safeMessage(thrown, hidden));
+        error.name = name;
+        throw error;
+      }
+    },
+  });
+}

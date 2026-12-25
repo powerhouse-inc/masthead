@@ -35,6 +35,7 @@ export const publicationSettings = publicationModel.module("settings", {
     setUp: global({
       input: ph.input({
         fields: {
+          driveId: ph.PHID({ required: true }),
           name: ph.String({ required: true }),
           slug: ph.String({ required: true }),
           timezone: ph.String({ required: true }),
@@ -52,6 +53,7 @@ export const publicationSettings = publicationModel.module("settings", {
         const name = checkedName(input.name);
         const slug = checkedSlug(input.slug);
         const ownerName = checkedName(input.owner.name);
+        state.driveId = input.driveId;
         state.name = name;
         state.slug = slug;
         state.timezone = input.timezone;

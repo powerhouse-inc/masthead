@@ -157,10 +157,7 @@ export const publicationPolicy = (
   groups: Groups,
 ): Policy => ({
   version: 1,
-  grants: [
-    ...server(serverKey, [...PUBLICATION_OPERATIONS, "SET_NAME"]),
-    ...readers(groups),
-  ],
+  grants: [...server(serverKey, PUBLICATION_OPERATIONS), ...readers(groups)],
 });
 
 export const postPolicy = (serverKey: string, groups: Groups): Policy => {
@@ -169,7 +166,7 @@ export const postPolicy = (serverKey: string, groups: Groups): Policy => {
   return {
     version: 1,
     grants: [
-      ...server(serverKey, [...SERVER_ONLY, "SET_NAME"]),
+      ...server(serverKey, SERVER_ONLY),
       ...readers(groups),
       allow(
         "authors-discuss",
@@ -203,6 +200,17 @@ export const groupPolicy = (serverKey: string): Policy => ({
 /** Whether both say the same. The store doesn't keep the order of keys. */
 export const sameGrants = (one: Grant[], other: Grant[]) =>
   canonicalJson(one) === canonicalJson(other);
+
+/** Every operation of the document itself that only the Switchboard may run. */
+export function serverOperations({ grants }: Policy): string[] {
+  const capability = grants.find(({ id }) => id === "server")?.capability;
+  const operations =
+    capability?.can === "execute" ? capability.operation : undefined;
+  if (!Array.isArray(operations)) {
+    throw new Error("A policy doesn't say what the Switchboard may do");
+  }
+  return operations;
+}
 
 /** The groups that a publication's or a post's policy names. */
 export function groupsOf(grants: Grant[]): Groups | undefined {

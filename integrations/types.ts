@@ -60,7 +60,10 @@ export interface IntegrationModule {
   setupUrl?: string;
 }
 
-/** What a module gets to send. */
+/**
+ * What a module gets to send, and the inputs of every piece's `publish` action
+ * in `pieces/shared/publish.ts`.
+ */
 export interface PublishInput {
   role: SourceOf<typeof DestinationRole>;
   title: string;
@@ -76,6 +79,8 @@ export interface PublishInput {
   media: {
     url: string;
     kind: SourceOf<typeof MediaKind>;
+    mimeType: string;
+    bytes: number;
     alt: string;
     aiGenerated: boolean;
   }[];

@@ -107,6 +107,8 @@ export const publicationModel = defineDocumentModel({
     global: {
       schema: ph.object("PublicationState", {
         fields: {
+          /** The drive it was made for. In any other it doesn't count. */
+          driveId: ph.PHID(),
           /** Null until the publication is set up. */
           name: ph.String(),
           tagline: ph.String(),
@@ -141,6 +143,7 @@ export const publicationModel = defineDocumentModel({
         },
       }),
       initialValue: {
+        driveId: null,
         name: null,
         tagline: null,
         slug: null,

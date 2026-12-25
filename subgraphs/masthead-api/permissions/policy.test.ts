@@ -369,7 +369,8 @@ describe("the reactor lets do", () => {
         // What undo and redo come down to.
         raw("RETRACT", { target: last.action.id }),
         raw("WHATEVER", { by }),
-        ...(who === "Switchboard" ? [] : [actions.setName("evil")]),
+        // Everyone who can open the drive sees a name.
+        actions.setName("evil"),
       ];
       for (const action of unknown) {
         const outcome = await send(who, postId, action);
