@@ -30,16 +30,48 @@ export function countX(text: string): number {
 
 type Range = [start: number, end: number];
 
+/**
+ * An address as far as space, `<`, `>`, a quote or CJK punctuation, with any
+ * letters in it. twitter-text stops at many scripts.
+ */
+const ADDRESS =
+  /https?:\/\/[^\s<>"“”„«»。、，．！？；：（）「」『』【】《》〈〉]+/gi;
+
+/** Punctuation that may end an address. */
+const NOT_AT_END = /[^\P{P}/\-_#@&%*]/u;
+
+const OPENERS: Partial<Record<string, string>> = {
+  ")": "(",
+  "]": "[",
+  "}": "{",
+};
+
+/** The address without the punctuation after it. A bracket it opened stays. */
+function trimAddress(address: string): string {
+  let end = address.length;
+  while (end > 0 && NOT_AT_END.test(address[end - 1])) {
+    const closer = address[end - 1];
+    const opener = OPENERS[closer];
+    if (opener !== undefined) {
+      const part = address.slice(0, end);
+      if (part.split(opener).length >= part.split(closer).length) break;
+    }
+    end--;
+  }
+  return address.slice(0, end);
+}
+
 /** Where a text may not be cut: its links and `{link}`, in order. */
 function unbreakable(text: string): Range[] {
   const ranges: Range[] = twitterText
     .extractUrlsWithIndices(text)
     .map(({ indices }) => indices);
-  // Also addresses without a public domain, such as a local one.
-  const others =
-    /\{link\}|https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]*[\w\-~/#@$&*+=%]/g;
-  for (const match of text.matchAll(others)) {
-    ranges.push([match.index, match.index + match[0].length]);
+  for (const { index, 0: match } of text.matchAll(/\{link\}/g)) {
+    ranges.push([index, index + match.length]);
+  }
+  // Whole addresses, also those without a public domain, such as a local one.
+  for (const { index, 0: match } of text.matchAll(ADDRESS)) {
+    ranges.push([index, index + trimAddress(match).length]);
   }
   ranges.sort(([a], [b]) => a - b);
 
@@ -53,7 +85,7 @@ function unbreakable(text: string): Range[] {
 }
 
 /** Punctuation, symbols and space: not worth an "…" when dropped. */
-const ONLY_MARKS = /^(?:[\p{P}\s]|\p{RGI_Emoji})*$/v;
+const ONLY_MARKS = /^(?:[\p{P}\p{S}\s]|\p{RGI_Emoji})*$/v;
 
 /** The link a shortened text must still have: `{link}`, or else a real one. */
 function keptLink(text: string, links: readonly Range[]): Range | undefined {
@@ -121,14 +153,25 @@ export function fit(
     to: number,
     render: (end: number) => string,
   ) => {
+    // Searched by halves, as this runs with every keystroke. Where a longer
+    // cut counts for less, a shorter one may be found, but always one that fits.
     const upTo = (ends: readonly number[]) => {
+      const cuts = ends.filter(
+        (end) =>
+          end > from &&
+          end < to &&
+          !links.some(([start, stop]) => start < end && end < stop),
+      );
       let best: string | undefined;
-      for (const end of ends) {
-        if (end <= from || end >= to) continue;
-        if (links.some(([start, stop]) => start < end && end < stop)) continue;
-        const candidate = render(end);
-        if (!fits(candidate)) break;
-        best = candidate;
+      let low = 0;
+      let high = cuts.length - 1;
+      while (low <= high) {
+        const middle = Math.floor((low + high) / 2);
+        const candidate = render(cuts[middle]);
+        if (fits(candidate)) {
+          best = candidate;
+          low = middle + 1;
+        } else high = middle - 1;
       }
       return best;
     };
@@ -143,7 +186,8 @@ export function fit(
 
   const kept = keptLink(whole, links);
   if (!kept) {
-    return longest(0, whole.length, (end) => cutOff(0, end)) ?? "…";
+    const cut = longest(0, whole.length, (end) => cutOff(0, end));
+    return cut ?? (fits("…") ? "…" : "");
   }
 
   const [start, end] = kept;

@@ -153,6 +153,19 @@ describe("slotTimes", () => {
     ).toEqual(["a 2027-11-07T05:30:00.000Z"]);
   });
 
+  it("gives an instant once, to the slot listed first", () => {
+    // Both fall on 03:00, as 02:30 is skipped.
+    const day = ["2027-03-28T00:00:00Z", "2027-03-29T00:00:00Z"] as const;
+    const three = slot("three", 7, "03:00");
+    const half = slot("half", 7, "02:30");
+    expect(between([three, half], "Europe/Berlin", ...day)).toEqual([
+      "three 2027-03-28T01:00:00.000Z",
+    ]);
+    expect(between([half, three], "Europe/Berlin", ...day)).toEqual([
+      "half 2027-03-28T01:00:00.000Z",
+    ]);
+  });
+
   it("refuses an unknown time zone", () => {
     expect(() =>
       between([], "Mars/Olympus", "2027-01-01Z", "2027-01-02Z"),

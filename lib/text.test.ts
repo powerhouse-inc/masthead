@@ -225,6 +225,80 @@ describe("fit", () => {
       `word word word… https://example.com/${"a".repeat(100)}`,
     );
   });
+
+  const JAPANESE = "https://example.com/日本語のとても長いパス/ページ";
+  const GREEK = "https://example.com/Ελληνικά-σελίδα-με-μεγάλο-όνομα";
+  const HEBREW = "HTTPS://example.com/שלום/עולם?q=ארוך_(מאוד)";
+
+  it.each([JAPANESE, GREEK, HEBREW])("never cuts the address %s", (url) => {
+    const text = `Read this ${url} and then more words here`;
+    for (const count of [countX, countGraphemes]) {
+      for (let max = 1; max < count(text); max++) {
+        let result: string;
+        try {
+          result = fit(text, max, count);
+        } catch (error) {
+          expect(error).toBeInstanceOf(RangeError);
+          continue;
+        }
+        expect(result, `at ${max}`).toContain(url);
+        expect(count(result), `at ${max}`).toBeLessThanOrEqual(max);
+      }
+    }
+  });
+
+  it("refuses rather than cut a non-ASCII address", () => {
+    expect(() => graphemes(GREEK, 30)).toThrow(RangeError);
+    expect(() => fit(`Read this ${JAPANESE} now`, 40, countX)).toThrow(
+      RangeError,
+    );
+  });
+
+  it.each([".", "。", "！", "）", "」", "”", '"', ">", "), and", "。続きの文"])(
+    "ends an address before %s",
+    (after) => {
+      const url = "https://example.com/Ελληνικά";
+      const text = `A rather long sentence ${url}${after} and more words`;
+      expect(graphemes(text, url.length + 8)).toBe(`A… ${url} …`);
+    },
+  );
+
+  it("keeps the brackets that belong to an address", () => {
+    const url = "https://example.com/Ελλ_(α)";
+    expect(graphemes(`A rather long sentence (${url})`, 40)).toBe(
+      `A rather… ${url})`,
+    );
+  });
+
+  it("keeps a symbol after the final link without an ellipsis", () => {
+    const text = "A rather long sentence about things {link} → $";
+    expect(graphemes(text, 20)).toBe("A rather… {link} → $");
+  });
+
+  it.each([0, -1])("is empty at a limit of %i without a link", (max) => {
+    expect(graphemes("Hello world", max)).toBe("");
+    expect(fit("Hello world", max, countX)).toBe("");
+  });
+
+  it("finds the cut with few counts in a long text", () => {
+    let calls = 0;
+    const counted = (text: string) => {
+      calls++;
+      return countGraphemes(text);
+    };
+    const result = fit("word ".repeat(4000), 10_000, counted);
+    expect(result).toBe(`${"word ".repeat(1999)}word…`);
+    expect(calls).toBeLessThan(30);
+  });
+
+  it("fits even when a longer cut can count for less", () => {
+    // Counts the word "drei" as nothing, so the count isn't growing.
+    const odd = (text: string) => countGraphemes(text.replace("drei", ""));
+    const text = "eins zwei drei vier fünf sechs sieben";
+    for (let max = 1; max < odd(text); max++) {
+      expect(odd(fit(text, max, odd))).toBeLessThanOrEqual(max);
+    }
+  });
 });
 
 describe("fillLink", () => {

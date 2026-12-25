@@ -50,7 +50,10 @@ function instantOf(timezone: string, wall: number): number {
   return late;
 }
 
-/** Every time a slot falls, from `from` up to but not at `to`, in order. */
+/**
+ * Every time a slot falls, from `from` up to but not at `to`, in order. Where a
+ * clock change puts two slots on one instant, the one listed first gets it.
+ */
 export function slotTimes(
   slots: readonly SlotRule[],
   timezone: string,
@@ -59,21 +62,25 @@ export function slotTimes(
 ): SlotTime[] {
   const localDay = (date: Date) =>
     Math.floor((date.getTime() + offsetAt(timezone, date.getTime())) / DAY);
-  const times: SlotTime[] = [];
+  // By instant: the time and the slot's place in the list.
+  const found = new Map<number, { slotId: string; place: number }>();
   // A day more on each side, for times that a clock change moves.
   for (let day = localDay(from) - 1; day <= localDay(to) + 1; day++) {
     const weekday = new Date(day * DAY).getUTCDay() || 7;
-    for (const slot of slots) {
+    for (const [place, slot] of slots.entries()) {
       if (slot.weekday !== weekday) continue;
       const [hours, minutes] = slot.time.split(":").map(Number);
       const wall = day * DAY + (hours * 60 + minutes) * MINUTE;
       const at = instantOf(timezone, wall);
-      if (at >= from.getTime() && at < to.getTime()) {
-        times.push({ slotId: slot.id, at: new Date(at) });
+      if (at < from.getTime() || at >= to.getTime()) continue;
+      if (place < (found.get(at)?.place ?? Infinity)) {
+        found.set(at, { slotId: slot.id, place });
       }
     }
   }
-  return times.sort((a, b) => a.at.getTime() - b.at.getTime());
+  return [...found]
+    .sort(([a], [b]) => a - b)
+    .map(([at, { slotId }]) => ({ slotId, at: new Date(at) }));
 }
 
 /** The next `count` slot times that aren't taken, up to 26 weeks ahead. */
