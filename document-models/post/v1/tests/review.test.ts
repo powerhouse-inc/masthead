@@ -343,6 +343,62 @@ describe("Post v1 an open request for changes", () => {
     expect(statusOf(applyTo(edited, review(cy)))).toBe("APPROVED");
   });
 
+  // The blog and X both publish the body and the cover.
+  const toX = { ...teaser, text: null };
+  const covered = [
+    addPhoto,
+    actions.setCover({ mediaId: "m1", by: ada, at: AT }),
+    goTo(blog, toX),
+  ];
+  const editX = (change: { text?: string | null; mediaId?: string | null }) =>
+    actions.editDestination({ channelId: "x", ...change, by: ada, at: AT });
+
+  it.each([
+    ["X gets the cover as its own media", [editX({ mediaId: "m1" })]],
+    ["X gets the body as its own text", [editX({ text: "Text" })]],
+    [
+      "both are set and taken away again",
+      [
+        editX({ text: "Text", mediaId: "m1" }),
+        editX({ text: null, mediaId: null }),
+      ],
+    ],
+    [
+      "all destinations are set at once",
+      [goTo({ ...blog, mediaId: "m1" }, { ...toX, text: "Text" })],
+    ],
+  ])("stays when %s", (_, changes) => {
+    const resubmitted = inReview(
+      ...covered,
+      requestChanges(cy),
+      ...changes,
+      submit(),
+      review(bo),
+    );
+    expect(statusOf(resubmitted)).toBe("IN_REVIEW");
+    expect(
+      approvalState(stateOf(resubmitted), rules()).changesRequestedBy,
+    ).toStrictEqual(["cy"]);
+    expect(statusOf(applyTo(resubmitted, review(cy)))).toBe("APPROVED");
+  });
+
+  it.each([
+    ["other media", [editX({ mediaId: null })]],
+    ["another text", [editX({ text: "Shorter" })]],
+    ["a new destination", [goTo(blog, toX, { ...toX, channelId: "bluesky" })]],
+  ])("ends when a destination gets %s", (_, changes) => {
+    // X has no media of its own and no cover to fall back on.
+    const edited = inReview(
+      addPhoto,
+      goTo(blog, { ...toX, mediaId: "m1" }),
+      requestChanges(cy),
+      ...changes,
+      submit(),
+      review(bo),
+    );
+    expect(statusOf(edited)).toBe("APPROVED");
+  });
+
   it("stays when a change touches no words", () => {
     const less = inReview(
       requestChanges(bo),

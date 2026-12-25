@@ -111,6 +111,8 @@ class Run {
   mainsSkipped = 0;
   /** How often nothing but a request held back the post, or X. */
   held = { post: 0, x: 0 };
+  /** Edits that published nothing new while somebody asked for changes. */
+  restated = 0;
   /** When the post became approved. */
   private approvedAt = 0;
   private clock = 0;
@@ -197,6 +199,34 @@ class Run {
       this.changes.push(word);
       this.requests.post.clear();
     }
+  }
+
+  /**
+   * Gives a destination the body or the cover as its own, or takes its own
+   * away where it is the same. What gets published stays as it is, so whoever
+   * asked for changes still does.
+   */
+  restate() {
+    const by = this.pick(this.people);
+    const { body, coverId, destinations } = stateOf(this.document);
+    if (destinations.length === 0) return;
+    const { channelId, text, mediaId } = this.pick(destinations);
+    const swap = (own: string | null, shared: string | null) =>
+      own === null ? shared : own === shared ? null : own;
+    const before = postText(this.document);
+    const accepted = this.accepts(
+      actions.editDestination({
+        channelId,
+        text: swap(text ?? null, body.trim() === "" ? null : body),
+        mediaId: swap(mediaId ?? null, coverId ?? null),
+        by,
+        at: this.now(),
+      }),
+    );
+    if (!accepted || !isChanged(before, postText(this.document))) return;
+    // It is a change all the same, so others have to approve it.
+    this.changes.push(`${by.id}-${++this.wordCount}`);
+    if (this.requests.post.size > 0) this.restated += 1;
   }
 
   approve(by = this.pick(this.people)) {
@@ -412,6 +442,8 @@ class Run {
       // The rules of that moment count, not those of the approval.
       if (this.chance(0.5)) this.changeRules();
       this.startPublishing();
+    } else if (status === "CHANGES_REQUESTED" && this.chance(0.5)) {
+      this.restate();
     } else if (status !== "PUBLISHING") this.submit();
     else if (this.pending) this.reviewX("APPROVE");
     else if (this.delivery()?.status === "FAILED") this.reopen();
@@ -423,6 +455,8 @@ class Run {
     this.pick([
       () => this.edit(),
       () => this.edit(),
+      () => this.restate(),
+      () => this.restate(),
       () => this.approve(),
       () => this.requestChanges(),
       () => this.requestChanges(),
@@ -458,6 +492,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     let released = 0;
     let mainsSkipped = 0;
     const held = { post: 0, x: 0 };
+    let restated = 0;
     for (let seed = 1; seed <= 600; seed++) {
       const run = new Run(randomFrom(seed));
       for (let step = 0; step < 60; step++) {
@@ -471,6 +506,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
       mainsSkipped += run.mainsSkipped;
       held.post += run.held.post;
       held.x += run.held.x;
+      restated += run.restated;
     }
     // The runs do get to the interesting part.
     expect(started).toBeGreaterThan(200);
@@ -479,6 +515,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     expect(mainsSkipped).toBeGreaterThan(50);
     expect(held.post).toBeGreaterThan(50);
     expect(held.x).toBeGreaterThan(0);
+    expect(restated).toBeGreaterThan(50);
   });
 
   it("never locks out a team of two that needs one approval", () => {

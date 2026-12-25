@@ -55,7 +55,12 @@ import {
   withApprovals,
   withChangeBy,
 } from "./contributors.js";
-import { chosen, findDestination, textAndMedia } from "./destinations.js";
+import {
+  chosen,
+  findDestination,
+  publishesSame,
+  textAndMedia,
+} from "./destinations.js";
 import { byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
 import { checkedVerdict } from "./review.js";
 import { scheduleOf } from "./schedule.js";
@@ -352,7 +357,7 @@ export const postPublishing = postModel.module("publishing", {
         }
         const destination = findDestination(state, input.channelId);
         const choice = chosen(state, input, destination);
-        const before = textAndMedia(state, destination);
+        const same = publishesSame(state, destination, choice);
         const after = textAndMedia(state, choice);
         if (isBlank(after.text)) {
           throw new errors.TextNeeded(
@@ -372,10 +377,7 @@ export const postPublishing = postModel.module("publishing", {
           input.by.id,
         );
         // The same text once more doesn't answer those who want it changed.
-        delivery.reviews =
-          before.text === after.text && before.mediaId === after.mediaId
-            ? openRequests(delivery.reviews)
-            : [];
+        delivery.reviews = same ? openRequests(delivery.reviews) : [];
         delivery.approved = false;
         delivery.status = "NEEDS_APPROVAL";
         delivery.at = input.at;

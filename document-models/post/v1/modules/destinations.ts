@@ -1,5 +1,6 @@
 /** Where the post goes, and what each place gets. */
 import { ph } from "document-model";
+import { currentReviews, openRequests } from "../../approval.js";
 import { assertDelay, assertDestinations } from "../../../shared/checks.js";
 import { DestinationRole, postModel } from "../definition.js";
 import {
@@ -66,6 +67,28 @@ export const textAndMedia = (state: State, { text, mediaId }: Choice) => ({
   mediaId: mediaId ?? state.coverId,
 });
 
+/** Whether two choices of text and media publish the same. */
+export function publishesSame(state: State, one: Choice, other: Choice) {
+  const before = textAndMedia(state, one);
+  const after = textAndMedia(state, other);
+  return before.text === after.text && before.mediaId === after.mediaId;
+}
+
+/**
+ * Like `recordChange`. If every destination publishes what it did before, those
+ * who asked for changes still do.
+ */
+function recordDestinationChange(
+  state: State,
+  same: boolean,
+  by: { id: string },
+  at: string,
+) {
+  const kept = same ? openRequests(currentReviews(state)) : [];
+  recordChange(state, by, at);
+  for (const request of kept) request.contentRevision = state.contentRevision;
+}
+
 /** A blank text is stored as null, so there is one way to have none. */
 const filled = (text: string | null) => (isBlank(text) ? null : text);
 
@@ -110,9 +133,16 @@ export const postDestinations = postModel.module("destinations", {
                 current.mediaId === next.mediaId,
             ),
         );
+        const same = destinations.every((next) =>
+          state.destinations.some(
+            (current) =>
+              current.channelId === next.channelId &&
+              publishesSame(state, current, next),
+          ),
+        );
         state.destinations = destinations;
         // A place less, or another delay, changes no approved words.
-        if (changed) recordChange(state, input.by, input.at);
+        if (changed) recordDestinationChange(state, same, input.by, input.at);
       },
     }),
 
@@ -144,8 +174,9 @@ export const postDestinations = postModel.module("destinations", {
         const changed =
           choice.text !== destination.text ||
           choice.mediaId !== destination.mediaId;
+        const same = publishesSame(state, destination, choice);
         Object.assign(destination, choice, { delayMinutes });
-        if (changed) recordChange(state, input.by, input.at);
+        if (changed) recordDestinationChange(state, same, input.by, input.at);
       },
     }),
 
