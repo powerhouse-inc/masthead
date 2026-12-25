@@ -1,0 +1,159 @@
+/* What lies over the page: panels, dialogs, menus, tooltips and toasts. */
+@layer external-packages {
+  .mh-float {
+    background: var(--mh-paper);
+    color: var(--mh-ink);
+    box-shadow: var(--mh-lift);
+  }
+
+  dialog.mh-dialog,
+  dialog.mh-panel {
+    margin: 0;
+    border: 0;
+    max-width: none;
+    max-height: none;
+
+    &::backdrop {
+      background: light-dark(rgb(0 50 80 / 0.34), rgb(0 0 0 / 0.6));
+      animation: mh-fade var(--mh-quick);
+    }
+  }
+  dialog.mh-panel {
+    inset: 0 0 0 auto;
+    width: min(460px, 100vw);
+    height: 100dvh;
+    padding: 22px 26px 40px;
+    overflow-y: auto;
+    animation: mh-slide var(--mh-move);
+  }
+  dialog.mh-dialog {
+    inset: 0;
+    margin: auto;
+    width: min(480px, 100vw - 24px);
+    height: fit-content;
+    max-height: calc(100dvh - 24px);
+    padding: 22px 26px 26px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 18px;
+    overflow-y: auto;
+    animation: mh-grow var(--mh-move);
+  }
+  dialog.mh-palette {
+    inset: 12vh 0 auto;
+    padding: 0;
+    width: min(640px, 100vw - 24px);
+    overflow: hidden;
+  }
+
+  .mh-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    width: 310px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 10px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 18px;
+    overflow-y: auto;
+
+    & [role^="menuitem"] {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      min-height: 40px;
+      padding: 7px 10px;
+      border-radius: 10px;
+      text-align: left;
+      text-decoration: none;
+    }
+    & [role^="menuitem"]:hover,
+    & [role^="menuitem"]:focus-visible {
+      background: var(--mh-wash-strong);
+    }
+    & [role^="menuitem"]:focus-visible {
+      outline-offset: -3px;
+    }
+    & [role^="menuitem"][aria-disabled="true"] {
+      color: var(--mh-ink-soft);
+      cursor: not-allowed;
+    }
+  }
+
+  .mh-tooltip {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    max-width: 260px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--mh-ink);
+    color: var(--mh-on-ink);
+    font-size: 12.5px;
+    line-height: 1.35;
+    pointer-events: none;
+  }
+
+  .mh-toasts {
+    position: absolute;
+    left: var(--mh-gutter);
+    bottom: 20px;
+    z-index: 5;
+    display: grid;
+    justify-items: start;
+    max-width: calc(100% - 2 * var(--mh-gutter));
+  }
+  @container mh (width <= 760px) {
+    .mh-toasts {
+      bottom: 78px;
+    }
+  }
+  .mh-toast {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    max-width: 560px;
+    padding: 11px 20px;
+    border-radius: 22px;
+    background: var(--mh-ink);
+    color: var(--mh-on-ink);
+    box-shadow: var(--mh-lift);
+    font-weight: 600;
+    font-size: 13.5px;
+    animation: mh-grow var(--mh-move);
+
+    & button {
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      white-space: nowrap;
+    }
+    & button:focus-visible {
+      outline-color: var(--mh-on-ink);
+    }
+    &[data-kind="refusal"] {
+      background: var(--mh-red);
+      color: var(--mh-on-red);
+    }
+  }
+
+  @keyframes mh-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes mh-slide {
+    from {
+      transform: translateX(40px);
+      opacity: 0;
+    }
+  }
+  @keyframes mh-grow {
+    from {
+      transform: translateY(8px);
+      opacity: 0;
+    }
+  }
+}

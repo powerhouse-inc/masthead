@@ -1,0 +1,93 @@
+import { hrefOf } from "../lib/place.js";
+import type { PostDoc } from "../lib/newsroom.js";
+import type { RunItem } from "../lib/runsheet.js";
+import {
+  channelTrouble,
+  isApproved,
+  look,
+  placesOf,
+  standing,
+  titleOf,
+} from "../lib/standing.js";
+import { capital } from "../lib/time.js";
+import { useRoom, useMinute } from "../lib/use-newsroom.js";
+import { ChannelMark } from "./ChannelMark.js";
+
+/** The signs of where a post goes. Red where a channel can't get it. */
+export function PostMarks({
+  post: { state },
+  only,
+}: {
+  post: PostDoc;
+  /** Some of its channels, for a teaser. */
+  only?: readonly string[];
+}) {
+  const room = useRoom();
+  const isOut = state.status === "PUBLISHING" || state.status === "PUBLISHED";
+  const isBlack = isApproved(state, room.rules);
+  return (
+    <span className="mh-marks">
+      {placesOf(state)
+        .filter(({ channelId }) => only?.includes(channelId) ?? true)
+        .map(({ channelId }) => {
+          const isStuck = !isOut && channelTrouble(channelId, room) !== null;
+          return (
+            <ChannelMark
+              key={channelId}
+              moduleId={room.channel(channelId)?.moduleId ?? channelId}
+              name={room.channelName(channelId)}
+              state={isStuck ? "trouble" : isBlack ? "on" : "off"}
+              size="s"
+            />
+          );
+        })}
+    </span>
+  );
+}
+
+/** A post as an object: when, what, where to, and what holds it up. */
+export function PostCard({ post, at }: { post: PostDoc; at: number | null }) {
+  const room = useRoom();
+  const now = useMinute();
+  const { tone, red, soon, idea } = look(post.state, room.rules, now);
+  const { text, urgent } = standing(post.state, room);
+  return (
+    <a
+      className="mh-post"
+      href={hrefOf("post", post.id)}
+      data-tone={tone}
+      data-red={red || undefined}
+      data-soon={soon || undefined}
+      data-idea={idea || undefined}
+    >
+      <small>
+        {at === null ? "No slot" : capital(room.times.when(at, now))}
+      </small>
+      <span className="mh-hl">{titleOf(post)}</span>
+      <span className="mh-post-foot">
+        <PostMarks post={post} />
+        <small data-urgent={urgent || undefined}>{text}</small>
+      </span>
+    </a>
+  );
+}
+
+/** Teasers that follow a post that is out already. */
+export function TeaserCard({ item }: { item: RunItem }) {
+  const { times } = useRoom();
+  const now = useMinute();
+  return (
+    <a
+      className="mh-post"
+      href={hrefOf("post", item.post.id, item.channels[0])}
+      data-tone="ink"
+    >
+      <small>{capital(times.when(item.at, now))}</small>
+      <span className="mh-hl">{titleOf(item.post)}</span>
+      <span className="mh-post-foot">
+        <PostMarks post={item.post} only={item.channels} />
+        <small>{item.channels.length > 1 ? "Teasers" : "Teaser"}</small>
+      </span>
+    </a>
+  );
+}

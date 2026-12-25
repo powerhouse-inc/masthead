@@ -222,12 +222,20 @@ export type Actions = WritingActions &
 
 // ── what there is ─────────────────────────────────────────────────────────
 
-export interface SetUp {
+export interface NewPublication {
   name: string;
-  yourName: string;
+  /** Whoever creates it is its first admin. */
+  myName: string;
   /** IANA name. */
   timezone: string;
   language: string;
+}
+
+/** A publication has a drive of its own, which Masthead makes and closes. */
+export interface NewDrive {
+  driveId: string;
+  /** Where Connect gets it from, `https://…/d/…`. */
+  address: string;
 }
 
 /** A publication that the person works in. */
@@ -256,11 +264,17 @@ export type Snapshot =
   | { status: "signed-out"; signIn(): void }
   /** The environment lacks settings. `missing` says what to do, line by line. */
   | { status: "not-ready"; missing: readonly string[]; retry(): void }
-  /** `setUp` is null for those who may not, and `reason` says whom to ask. */
+  /**
+   * The drive that is open has none, and never will: a new publication gets a
+   * new drive. `createPublication` is null for those who may not, and then
+   * `reason` says whom to ask.
+   */
   | {
       status: "no-publication";
       reason: string | null;
-      setUp: ((input: SetUp) => Answering) | null;
+      createPublication:
+        | ((publication: NewPublication) => Answering<NewDrive>)
+        | null;
     }
   | { status: "not-a-member"; reason: string; address: string }
   /** Somebody opened the drive again. Nothing works until it is closed. */

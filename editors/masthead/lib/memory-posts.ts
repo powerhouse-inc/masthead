@@ -76,12 +76,20 @@ export function emptyPost(id?: string): StoredPost {
   return { document, approved: null };
 }
 
-export const asDoc = ({ document, approved }: StoredPost): PostDoc => ({
-  id: document.header.id,
-  revision: document.header.revision.global,
-  state: document.state.global,
-  approved,
-});
+const docs = new WeakMap<StoredPost, PostDoc>();
+
+/** The post for the app: the same object as long as nothing changes in it. */
+export function asDoc(stored: StoredPost): PostDoc {
+  const { document, approved } = stored;
+  const doc = docs.get(stored) ?? {
+    id: document.header.id,
+    revision: document.header.revision.global,
+    state: document.state.global,
+    approved,
+  };
+  docs.set(stored, doc);
+  return doc;
+}
 
 export interface VerdictOn {
   by: { id: string };

@@ -32,6 +32,14 @@ export const rulesOf = (publication: PublicationState): ReviewRules => ({
 export const slotOf = ({ schedule }: PostState): number | null =>
   schedule ? Date.parse(schedule.slotAt) : null;
 
+/** Its places as people think of them: the main one, then by when they follow. */
+export const placesOf = ({ destinations }: PostState): Destination[] =>
+  destinations.toSorted(
+    (one, other) =>
+      Number(other.role === "MAIN") - Number(one.role === "MAIN") ||
+      one.delayMinutes - other.delayMinutes,
+  );
+
 // ── approval ──────────────────────────────────────────────────────────────
 
 /** Whether it goes out by itself, under the rules as they are today. */

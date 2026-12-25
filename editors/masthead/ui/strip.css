@@ -1,0 +1,84 @@
+/* The run sheet as a strip, on top of every screen but the Desk. */
+@layer external-packages {
+  .mh-strip {
+    position: relative;
+    height: 54px;
+    padding: 0 var(--mh-gutter);
+    overflow: hidden;
+
+    /* The line starts at the edge of the screen, before the margin. */
+    & .mh-fuse {
+      left: var(--mh-gutter);
+    }
+    & .mh-fuse[data-lead] {
+      left: 0;
+      width: var(--mh-gutter);
+    }
+    & .mh-clock {
+      position: absolute;
+      left: 0;
+      bottom: 11px;
+      font-size: 34px;
+      view-transition-name: mh-clock;
+    }
+    & .mh-node {
+      bottom: 0;
+      width: 13px;
+      height: 13px;
+      margin-left: -5px;
+      border-width: 3px;
+    }
+  }
+  .mh-strip-track {
+    position: relative;
+    height: 100%;
+  }
+  .mh-strip-item {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    padding: 0 14px 0 10px;
+    border-left: 2px solid var(--mh-on-slab);
+    text-decoration: none;
+
+    &:hover {
+      background: var(--mh-slab-press);
+    }
+    &:focus-visible {
+      outline-offset: -3px;
+    }
+    & > * {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    & b {
+      font: 400 16.5px/1.1 var(--mh-f-head);
+    }
+    & span {
+      font-size: 12.5px;
+      line-height: 1.25;
+    }
+    &[data-plain] {
+      padding-left: 0;
+      border: 0;
+    }
+  }
+
+  @container mh (width <= 760px) {
+    .mh-strip {
+      height: 48px;
+    }
+    .mh-strip .mh-clock {
+      font-size: 28px;
+    }
+    .mh-strip .mh-node {
+      display: none;
+    }
+  }
+}
