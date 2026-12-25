@@ -17,6 +17,7 @@ export function connectionChecks<Auth>({
   props,
   check,
   account,
+  unknown,
 }: {
   /** The fields of the `auth`, whose secret ones are kept out of messages. */
   props: Record<string, { type: string }>;
@@ -24,6 +25,11 @@ export function connectionChecks<Auth>({
   check: (auth: Auth) => Promise<unknown>;
   /** The account's name as people know it, such as `@name@example.social`. */
   account: (auth: Auth) => Promise<string>;
+  /**
+   * The name if `account` fails. Without it the engine keeps the old one, which
+   * is wrong for a name that says more than whose account it is.
+   */
+  unknown?: string;
 }) {
   return {
     validate: async ({
@@ -49,10 +55,9 @@ export function connectionChecks<Auth>({
     }): Promise<string | undefined> => {
       try {
         const hidden = { secrets: secretsOf(props, auth), content: [] };
-        return labelOf(await account(auth), hidden) || undefined;
+        return labelOf(await account(auth), hidden) || unknown;
       } catch {
-        // The engine then keeps the name it has.
-        return undefined;
+        return unknown;
       }
     },
   };

@@ -65,4 +65,22 @@ describe("connectionChecks", () => {
     );
     await expect(getConnectionIdentifier({ auth })).resolves.toBeUndefined();
   });
+
+  // Without a name the engine keeps the old one, which may tell an old size.
+  it("replaces a name that may no longer be true", async () => {
+    for (const account of [
+      () => Promise.reject(new Error("No")),
+      () => Promise.resolve(auth.token),
+    ]) {
+      const { getConnectionIdentifier } = connectionChecks<typeof auth>({
+        props: { token: { type: "SECRET_TEXT" } },
+        check: () => Promise.resolve(),
+        account,
+        unknown: "Nobody knows",
+      });
+      await expect(getConnectionIdentifier({ auth })).resolves.toBe(
+        "Nobody knows",
+      );
+    }
+  });
 });

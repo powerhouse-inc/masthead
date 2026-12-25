@@ -58,17 +58,18 @@ export const isCertain = (error: unknown): boolean =>
 
 /**
  * Runs what comes after the request that puts the post online, such as reading
- * its link. A failure in here never claims that nothing was posted.
+ * its link. A failure in here never claims that nothing was posted. `why` says
+ * what may be online, if it isn't this post.
  */
-export async function afterPosting<T>(fn: () => T | Promise<T>): Promise<T> {
+export async function afterPosting<T>(
+  fn: () => T | Promise<T>,
+  why = "The post may be online. What came after it failed:",
+): Promise<T> {
   try {
     return await fn();
   } catch (error) {
     if (!isCertain(error)) throw error;
     const { message, said } = error as PieceError;
-    throw new Unclear(
-      `The post may be online. What came after it failed: ${message}`,
-      said,
-    );
+    throw new Unclear(`${why} ${message}`, said);
   }
 }
