@@ -28,6 +28,7 @@ import {
   inReview,
   publishing,
   record,
+  reducer,
   reopenX,
   requestChanges,
   review,
@@ -248,6 +249,21 @@ describe("Post v1 start publishing", () => {
     ]) {
       expectRejected(ready, blogAs(delivery), InvalidDelivery);
     }
+  });
+
+  it("says what is wrong with a first delivery", () => {
+    const messageFor = (status: "SENT" | "FAILED", error?: string) => {
+      const x = { channelId: "x", status: "WAITING" } as const;
+      const deliveries = [{ channelId: "blog", status, error }, x];
+      const next = reducer(ready, start({ deliveries }));
+      return next.operations.global.at(-1)?.error;
+    };
+    expect(messageFor("SENT", "Late")).toBe(
+      "The delivery to blog can't start as SENT.",
+    );
+    expect(messageFor("FAILED")).toBe(
+      "The delivery to blog starts as FAILED, so it needs an error.",
+    );
   });
 
   it("never lets a post that stands on its own wait", () => {

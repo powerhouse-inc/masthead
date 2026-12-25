@@ -201,13 +201,17 @@ export const postPublishing = postModel.module("publishing", {
           );
         }
         for (const { channelId, status, error } of input.deliveries) {
-          if (status === "WAITING") assertMayWait(state, channelId);
-          else if (
-            status !== "QUEUED" &&
-            (status !== "FAILED" || isBlank(error))
-          ) {
+          if (status === "WAITING") {
+            assertMayWait(state, channelId);
+          } else if (status === "FAILED") {
+            if (isBlank(error)) {
+              throw new errors.InvalidDelivery(
+                `The delivery to ${channelId} starts as FAILED, so it needs an error.`,
+              );
+            }
+          } else if (status !== "QUEUED") {
             throw new errors.InvalidDelivery(
-              `${channelId} can't start as ${status} without an error.`,
+              `The delivery to ${channelId} can't start as ${status}.`,
             );
           }
         }
