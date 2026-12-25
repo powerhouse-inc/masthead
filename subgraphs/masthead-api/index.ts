@@ -7,11 +7,12 @@ import {
   type SchemaBuilder,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
-import { ph } from "document-model";
-import { checksIdentity } from "./access.js";
+import { channelEntries } from "./channels.js";
 import { withPlainErrors } from "./errors.js";
-import { publicationEntries } from "./publications.js";
-import { MastheadFeatures } from "./schema.js";
+import { memberEntries } from "./members.js";
+import { settingsEntries } from "./settings.js";
+import { setUpEntries } from "./setup.js";
+import { slotEntries } from "./slots.js";
 
 export class MastheadApiSubgraph extends Subgraph {
   static override readonly subgraphName = "masthead-api";
@@ -21,14 +22,11 @@ export class MastheadApiSubgraph extends Subgraph {
   ): readonly SubgraphSchemaEntry<MastheadApiSubgraph>[] {
     const schema = withPlainErrors(builder);
     return [
-      schema.query("mastheadFeatures", {
-        description: "What this Switchboard can do.",
-        type: ph.ref(MastheadFeatures, { required: true }),
-        resolve: ({ subgraph }) => ({
-          checksIdentity: checksIdentity(subgraph),
-        }),
-      }),
-      ...publicationEntries(schema),
+      ...setUpEntries(schema),
+      ...memberEntries(schema),
+      ...settingsEntries(schema),
+      ...slotEntries(schema),
+      ...channelEntries(schema),
     ];
   }
 }

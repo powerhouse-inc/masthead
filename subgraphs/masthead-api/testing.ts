@@ -46,6 +46,14 @@ export const PEOPLE = {
   stranger: `0x${"d5".repeat(20)}`,
 } as const;
 
+/** What setting up takes, besides the drive. */
+export const SET_UP = {
+  name: "The Daily",
+  timezone: "Europe/Berlin",
+  language: "en",
+  me: { name: "Ada" },
+};
+
 const LEVELS: DocumentPermissionLevel[] = ["READ", "WRITE", "ADMIN"];
 
 /** Pages are short, so code that reads only the first one fails its test. */
@@ -419,17 +427,7 @@ export function createTestApi({
 export async function createNewsroom() {
   const api = createTestApi();
   const driveId = api.addDrive({ owner: PEOPLE.admin });
-  await api.run(
-    "mastheadSetUp",
-    {
-      driveId,
-      name: "The Daily",
-      timezone: "Europe/Berlin",
-      language: "en",
-      me: { name: "Ada" },
-    },
-    PEOPLE.admin,
-  );
+  await api.run("mastheadSetUp", { driveId, ...SET_UP }, PEOPLE.admin);
   for (const [id, name, role] of [
     [PEOPLE.editor, "Eli", "EDITOR"],
     [PEOPLE.author, "Bo", "AUTHOR"],
@@ -448,3 +446,36 @@ export async function createNewsroom() {
   );
   return { api, driveId };
 }
+
+/** A newsroom with a slot, a preset and a hand-off channel. */
+export async function furnished() {
+  const { api, driveId } = await createNewsroom();
+  const run = (name: string, args: object) =>
+    api.run<string>(name, { driveId, ...args }, PEOPLE.admin);
+  const channelId = await run("mastheadAddChannel", {
+    moduleId: "substack",
+    name: "Letter",
+    address: "https://daily.substack.com",
+  });
+  const presetId = await run("mastheadSavePreset", {
+    name: "Everywhere",
+    destinations: [
+      { channelId: "blog", role: "MAIN", delayMinutes: 0 },
+      { channelId, role: "COPY", delayMinutes: 0 },
+    ],
+  });
+  const slotId = await run("mastheadSaveSlot", { weekday: 1, time: "09:00" });
+  return { api, driveId, channelId, presetId, slotId };
+}
+
+/** Makes the API's next write fail. */
+export const breakNextWrite = (api: TestApi) =>
+  api.beforeNextWrite(() => {
+    throw new Error("database is gone");
+  });
+
+/** What the caller of a refused call gets. */
+export const refusal = (code: string, message: RegExp) => ({
+  extensions: { code },
+  message: expect.stringMatching(message) as string,
+});
