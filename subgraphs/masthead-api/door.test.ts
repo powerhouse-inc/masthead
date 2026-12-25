@@ -1,0 +1,1420 @@
+/**
+ * The door on a real reactor. Everything that is refused here has a signature
+ * that the reactor would take, unless the test is about the signature.
+ */
+import { createAction, type Action } from "document-model";
+import {
+  destinationFingerprint,
+  fingerprint,
+} from "../../document-models/post/fingerprint.js";
+import { Post } from "../../document-models/post/index.js";
+import { Publication } from "../../document-models/publication/index.js";
+import { rulesOf } from "../../lib/publication.js";
+import * as approved from "./approved.js";
+import type { ApprovedVersion } from "./approved.js";
+import { checkHistory } from "./permissions/audit.js";
+import { findPublication } from "./permissions/find.js";
+import { SERVER_ONLY } from "./permissions/policy.js";
+import { PEOPLE, refusal } from "./testing.js";
+import {
+  attempt,
+  createTestReactor,
+  dated,
+  newSigner,
+  signed,
+  type Changed,
+  type Newsroom,
+  type Step,
+  type TestReactor,
+} from "./testing-reactor.js";
+
+const { actions } = Post;
+
+/** Bo writes. Eli, Cy and Di are editors, Ada is the admin. */
+const bo = { id: PEOPLE.author };
+const eli = { id: PEOPLE.editor };
+const ada = { id: PEOPLE.admin };
+const cy = { id: `0x${"c7".repeat(20)}` };
+const di = { id: `0x${"d1".repeat(20)}` };
+/** Another author. */
+const rae = { id: PEOPLE.reader };
+const SECRET = "Merger with Acme on Friday";
+
+let reactor: TestReactor;
+let room: Newsroom;
+let letter: string;
+/** Takes posts that stand on their own. */
+let toots: string;
+const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+const log = vi.spyOn(console, "error").mockImplementation(() => {});
+beforeAll(async () => {
+  reactor = await createTestReactor({ admins: [`0x${"99".repeat(20)}`] });
+  room = await reactor.newsroom();
+  await room.run("mastheadAddMember", { ...cy, name: "Cy", role: "EDITOR" });
+  await room.run("mastheadAddMember", { ...di, name: "Di", role: "EDITOR" });
+  letter = (await room.run("mastheadAddChannel", {
+    moduleId: "substack",
+    name: "Letter",
+    address: "https://daily.substack.com",
+  })) as string;
+  toots = (await room.run("mastheadAddChannel", {
+    moduleId: "mastodon",
+    name: "Toots",
+  })) as string;
+  // As if somebody had signed in there.
+  await attempt(reactor.client, room.publicationId, [
+    Publication.actions.setChannelConnection({ id: toots, state: "CONNECTED" }),
+  ]);
+}, 60_000);
+afterEach(() => {
+  // What a person does wrong isn't a failure of ours. The reactor does say on
+  // the console whom it refuses.
+  expect(JSON.stringify(log.mock.calls)).not.toContain("[masthead]");
+  log.mockClear();
+});
+afterAll(() => {
+  warn.mockRestore();
+  log.mockRestore();
+  return reactor.stop();
+});
+
+// ── what people do. The date is replaced when it is sent ──────────────────
+
+const at = "2026-01-01T00:00:00.000Z";
+const slugs = () => `news-${crypto.randomUUID().slice(0, 8)}`;
+const edit = (by: { id: string }, input: object) =>
+  actions.editContent({ ...input, by, at });
+const goTo = (by: { id: string }, ...places: object[]) =>
+  actions.setDestinations({
+    destinations: places.map((place) => ({
+      channelId: "blog",
+      role: "MAIN" as const,
+      delayMinutes: 0,
+      ...place,
+    })),
+    by,
+    at,
+  });
+const submit = (by: { id: string }) => actions.submit({ by, at });
+const comment = (by: { id: string }, id: string = crypto.randomUUID()) =>
+  actions.addComment({ id, text: "Hm", by, at });
+const rulesNow = async () => {
+  const publication = await findPublication(room.driveId);
+  if (!publication) throw new Error("There is no publication");
+  return rulesOf(publication.state.global);
+};
+let rules: Awaited<ReturnType<typeof rulesNow>>;
+beforeEach(async () => {
+  rules = await rulesNow();
+});
+const review =
+  (by: { id: string }, more: object = {}): Step =>
+  (post) =>
+    actions.review({
+      id: crypto.randomUUID(),
+      verdict: "APPROVE",
+      contentHash: fingerprint(post),
+      rules: { ...rules, reviewers: [...rules.reviewers] },
+      by,
+      at,
+      ...more,
+    });
+const askForChanges = (by: { id: string }) =>
+  review(by, { verdict: "REQUEST_CHANGES", comment: "Too long" });
+
+// ── posts ─────────────────────────────────────────────────────────────────
+
+const newPost = () => room.post(bo.id);
+/** One that has all it needs for a review. */
+async function writtenPost() {
+  const postId = await newPost();
+  await reactor.send(postId, bo.id, [
+    edit(bo, { title: "News", slug: slugs(), body: "Text" }),
+    goTo(bo, {}),
+  ]);
+  return postId;
+}
+async function submittedPost() {
+  const postId = await writtenPost();
+  await reactor.send(postId, bo.id, [submit(bo)]);
+  return postId;
+}
+async function approvedPost() {
+  const postId = await submittedPost();
+  await reactor.send(postId, eli.id, [review(eli)]);
+  return postId;
+}
+const stateOf = async (postId: string) =>
+  (await reactor.readPost(postId)).state.global;
+const send = (
+  postId: string,
+  by: { id: string },
+  list: Action[],
+  more: object = {},
+) =>
+  reactor.run<Changed>(
+    "mastheadSend",
+    { postId, actions: list, ...more },
+    by.id,
+  );
+const signerOf = async ({ id }: { id: string }) =>
+  (await reactor.person(id)).signer;
+/** Steps with their dates, signed by this person for this post. */
+const signedBy = async (
+  by: { id: string },
+  postId: string,
+  steps: readonly Step[],
+  from?: number,
+) =>
+  signed(await signerOf(by), postId, await reactor.made(postId, steps, from));
+
+/** Expects this answer, and a post that is exactly as it was. */
+async function expectRefused(
+  postId: string,
+  call: () => Promise<unknown>,
+  code: string,
+  message = /\. ?[A-Z].*\.$/,
+) {
+  const before = await reactor.operations(postId);
+  const error = await call().catch((thrown: unknown) => thrown);
+  expect(error).toMatchObject(refusal(code, message));
+  expect(await reactor.operations(postId)).toEqual(before);
+  return (error as { extensions: Record<string, unknown> }).extensions;
+}
+
+describe("the door", () => {
+  it("passes on what somebody signed, unchanged", async () => {
+    const postId = await newPost();
+    const list = await signedBy(bo, postId, [
+      edit(bo, { title: "News", body: "Text" }),
+      comment(bo),
+    ]);
+    await expect(send(postId, bo, list)).resolves.toEqual({
+      postId,
+      revision: 2,
+      contentRevision: 1,
+      status: "DRAFT",
+    });
+    const log = await reactor.operations(postId);
+    expect(log.map(({ action }) => action)).toEqual(list);
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it("carries a post from the first word to its approval", async () => {
+    const postId = await approvedPost();
+    await expect(stateOf(postId)).resolves.toMatchObject({
+      status: "APPROVED",
+      reviews: [{ reviewer: eli }],
+    });
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it("takes back an approved post and submits it again in one go", async () => {
+    const postId = await approvedPost();
+    await expect(
+      reactor.send(postId, bo.id, [
+        actions.withdraw({ by: bo, at }),
+        submit(bo),
+      ]),
+    ).resolves.toMatchObject({ status: "IN_REVIEW" });
+  });
+
+  it("refuses the whole batch if one action fails", async () => {
+    const postId = await newPost();
+    const list = await signedBy(bo, postId, [
+      edit(bo, { title: "News" }),
+      actions.withdraw({ by: bo, at }),
+    ]);
+    await expectRefused(postId, () => send(postId, bo, list), "WRONG_STATUS");
+    await expect(stateOf(postId)).resolves.toMatchObject({ title: "Hello" });
+  });
+
+  it.each([[[]], [Array.from({ length: 101 }, () => comment(bo))]])(
+    "refuses a batch that is empty or endless",
+    async (steps) => {
+      const postId = await newPost();
+      const list = await signedBy(bo, postId, steps);
+      await expectRefused(postId, () => send(postId, bo, list), "BAD_ACTION");
+    },
+  );
+});
+
+describe("the post has to be ours", () => {
+  const code = "POST_NOT_FOUND";
+
+  it("refuses what is no post, or isn't there, in the same words", async () => {
+    const postId = await newPost();
+    const list = await signedBy(bo, postId, [comment(bo)]);
+    const answers = await Promise.all(
+      ["gone", room.publicationId, room.driveId, room.groups.admins].map((id) =>
+        send(id, bo, list).catch((error: unknown) => error as Error),
+      ),
+    );
+    for (const answer of answers) {
+      expect(answer).toMatchObject(refusal(code, /ask an admin/));
+    }
+    const stranger = { id: PEOPLE.stranger };
+    const theirs = await signedBy(stranger, postId, [comment(stranger)]);
+    await expect(send(postId, stranger, theirs)).rejects.toEqual(answers[0]);
+  });
+
+  it("asks who isn't signed in to sign in", async () => {
+    const postId = await newPost();
+    const list = await signedBy(bo, postId, [comment(bo)]);
+    await expectRefused(
+      postId,
+      () => reactor.run("mastheadSend", { postId, actions: list }),
+      "UNAUTHENTICATED",
+      /^Sign in to /,
+    );
+  });
+
+  it("refuses a post that somebody has put in the drive, or hung elsewhere", async () => {
+    const postId = await newPost();
+    const copy = await reactor.client.read.newDocument("masthead/post");
+    const original = await reactor.readPost(postId);
+    Object.assign(copy.state, structuredClone(original.state));
+    const { write } = reactor.client;
+    await (
+      await write.create(copy, room.driveId)
+    ).readable;
+    const { id } = copy.header;
+    const list = await signedBy(bo, id, [comment(bo)]);
+    await expectRefused(id, () => send(id, bo, list), code);
+
+    const real = await signedBy(bo, postId, [comment(bo)]);
+    const elsewhere = await reactor.addDrive(PEOPLE.stranger);
+    await (
+      await write.addRelationship(elsewhere, postId, "child")
+    ).readable;
+    await expectRefused(postId, () => send(postId, bo, real), code);
+  });
+
+  it("refuses everybody while the drive is open, and who has left", async () => {
+    const own = await reactor.newsroom();
+    const postId = await own.post(bo.id);
+    const list = await signedBy(bo, postId, [comment(bo)]);
+    await reactor.permissions.setDocumentProtection(own.driveId, false);
+    await expectRefused(postId, () => send(postId, bo, list), "DRIVE_OPEN");
+    await reactor.permissions.setDocumentProtection(own.driveId, true);
+    await own.run("mastheadRemoveMember", bo);
+    await expectRefused(postId, () => send(postId, bo, list), code);
+  });
+});
+
+describe("every action has to be signed by the caller, for this post", () => {
+  const code = "SIGNATURE";
+  /** What is sent instead of an honest comment by Bo. */
+  type Forge = (
+    honest: Action,
+    postId: string,
+    step: Action,
+  ) => Action | Promise<Action>;
+  const withSigner = (action: Action, more: object): Action => {
+    const signer = { ...action.context?.signer, ...more };
+    return { ...action, context: { signer } } as Action;
+  };
+
+  it.each<[string, Forge]>([
+    ["isn't signed at all", (_, __, step) => step],
+    [
+      "names a signer without a key, for whom the Switchboard would sign",
+      (honest) => withSigner(honest, { app: { name: "masthead", key: "" } }),
+    ],
+    [
+      "has a signature without a key, too",
+      (honest) => {
+        const [date, , ...rest] = honest.context?.signer?.signatures[0] ?? [];
+        return withSigner(honest, { signatures: [[date, "", ...rest]] });
+      },
+    ],
+    ["has no signature", (honest) => withSigner(honest, { signatures: [] })],
+    [
+      "has two, of which only the last one would be looked at",
+      (honest) => {
+        const [one] = honest.context?.signer?.signatures ?? [];
+        return withSigner(honest, { signatures: [one, one] });
+      },
+    ],
+    [
+      "is somebody else's",
+      async (_, postId, step) =>
+        (await signed(await signerOf(eli), postId, [step]))[0],
+    ],
+    [
+      "has the address with capitals",
+      async (_, postId, step) => {
+        const loud = bo.id.toUpperCase().replace("0X", "0x");
+        return (await signed(await newSigner(loud), postId, [step]))[0];
+      },
+    ],
+    [
+      "is by a key that isn't the caller's",
+      async (_, postId, step) =>
+        (await signed(await newSigner(bo.id), postId, [step]))[0],
+    ],
+    [
+      "is for another post",
+      async (_, __, step) =>
+        (await signed(await signerOf(bo), await newPost(), [step]))[0],
+    ],
+    [
+      "is for another branch",
+      async (_, postId, step) =>
+        (await signed(await signerOf(bo), postId, [step], "draft"))[0],
+    ],
+    [
+      "was changed afterwards",
+      (honest) => ({
+        ...honest,
+        input: { ...(honest.input as object), text: "Fine by me" },
+      }),
+    ],
+    [
+      "has a signature that is made up",
+      (honest) => {
+        const tuple = honest.context?.signer?.signatures[0] ?? [];
+        const made = [...tuple.slice(0, 4), `0x${"ab".repeat(64)}`];
+        return withSigner(honest, { signatures: [made] });
+      },
+    ],
+  ])("refuses one that %s", async (_, forge) => {
+    const postId = await newPost();
+    const [step] = await reactor.made(postId, [comment(bo)]);
+    const [honest] = await signed(await signerOf(bo), postId, [step]);
+    const forged = await forge(honest, postId, step);
+    await expectRefused(postId, () => send(postId, bo, [forged]), code);
+    // The honest one would have been fine.
+    await send(postId, bo, [honest]);
+  });
+
+  it("refuses the caller's own among somebody else's", async () => {
+    const postId = await newPost();
+    const steps = await reactor.made(postId, [comment(bo), comment(eli)]);
+    const list = [
+      ...(await signed(await signerOf(bo), postId, [steps[0]])),
+      ...(await signed(await signerOf(eli), postId, [steps[1]])),
+    ];
+    await expectRefused(postId, () => send(postId, bo, list), code);
+  });
+
+  it("refuses what the signature doesn't cover", async () => {
+    const postId = await newPost();
+    const [honest] = await signedBy(bo, postId, [comment(bo)]);
+    for (const more of [
+      { attachments: [] },
+      { skip: 3 },
+      { input: "text" },
+      { id: "" },
+    ]) {
+      const list = [{ ...honest, ...more }] as unknown as Action[];
+      await expectRefused(postId, () => send(postId, bo, list), "BAD_ACTION");
+    }
+    const context = { ...honest.context, prevOpIndex: 0 };
+    const list = [{ ...honest, context }] as Action[];
+    await expectRefused(postId, () => send(postId, bo, list), code);
+  });
+});
+
+describe("only what people may send gets in", () => {
+  const global = (type: string, input: object) =>
+    createAction(type, input, undefined, undefined, "global");
+
+  it.each([...SERVER_ONLY, "SET_NAME", "UNDO", "REDO", "NOOP", "RETRACT", "X"])(
+    "not %s",
+    async (type) => {
+      const postId = await approvedPost();
+      const step = global(type, { by: ada, at, slotAt: at, name: "X" });
+      const list = await signedBy(ada, postId, [step]);
+      await expectRefused(postId, () => send(postId, ada, list), "NOT_ALLOWED");
+    },
+  );
+
+  it("nor anything in another scope", async () => {
+    const postId = await newPost();
+    for (const scope of ["document", "auth", "local"]) {
+      const step = { ...comment(ada), scope };
+      const list = await signedBy(ada, postId, [step]);
+      await expectRefused(postId, () => send(postId, ada, list), "NOT_ALLOWED");
+    }
+  });
+
+  it.each<[string, { id: string }, () => Step]>([
+    ["an author changing somebody else's post", rae, () => edit(rae, {})],
+    [
+      "an author archiving their own",
+      bo,
+      () => actions.archive({ by: bo, at }),
+    ],
+    ["a member naming somebody else", eli, () => comment(bo)],
+  ])("nor %s, which the reactor refuses", async (_, by, step) => {
+    const postId = await submittedPost();
+    const list = await signedBy(by, postId, [step()]);
+    const { errorName } = await expectRefused(
+      postId,
+      () => send(postId, by, list),
+      "FORBIDDEN",
+      /Ask an editor or admin/,
+    );
+    expect(errorName).toBe("AuthorizationDeniedError");
+  });
+
+  it("nor a review by somebody who may not review", async () => {
+    const postId = await submittedPost();
+    for (const by of [rae, bo]) {
+      const list = await signedBy(by, postId, [review(by)]);
+      await expectRefused(
+        postId,
+        () => send(postId, by, list),
+        "NOT_A_REVIEWER",
+      );
+    }
+  });
+
+  it("nor what somebody was allowed to a moment ago", async () => {
+    const eve = { id: `0x${"e7".repeat(20)}` };
+    await room.run("mastheadAddMember", {
+      ...eve,
+      name: "Eve",
+      role: "EDITOR",
+    });
+    const postId = await newPost();
+    const list = await signedBy(eve, postId, [
+      actions.archive({ by: eve, at }),
+    ]);
+    await room.run("mastheadSetMemberRole", { ...eve, role: "AUTHOR" });
+    await expectRefused(postId, () => send(postId, eve, list), "FORBIDDEN");
+  });
+});
+
+describe("the date of an action", () => {
+  /** Sends a comment with this date, and expects to be told the time. */
+  async function expectStale(date: (last: number) => number | string) {
+    const postId = await newPost();
+    await reactor.send(postId, bo.id, [comment(bo)]);
+    const { header } = await reactor.readPost(postId);
+    const last = Date.parse(header.lastModifiedAtUtcIso);
+    const step = dated(comment(bo), 0);
+    const when = date(last);
+    const written = typeof when === "string" ? when : new Date(when).toJSON();
+    const list = await signed(await signerOf(bo), postId, [
+      {
+        ...step,
+        timestampUtcMs: written,
+        input: { ...step.input, at: written },
+      },
+    ]);
+    const { time, after } = await expectRefused(
+      postId,
+      () => send(postId, bo, list),
+      "CLOCK",
+    );
+    expect(Math.abs(Date.parse(time as string) - Date.now())).toBeLessThan(500);
+    expect(after).toBe(header.lastModifiedAtUtcIso);
+  }
+
+  it("has to be later than the post's last change", async () => {
+    await expectStale((last) => last - 1);
+    await expectStale((last) => last);
+  });
+
+  it("has to be later than how the post began", async () => {
+    const postId = await newPost();
+    const scopes = ["document", "auth", "global"];
+    const all = await Promise.all(
+      scopes.map((scope) => reactor.operations(postId, scope)),
+    );
+    const dates = all.flat().map(({ timestampUtcMs }) => timestampUtcMs);
+    const { header } = await reactor.readPost(postId);
+    expect(header.lastModifiedAtUtcIso).toBe(dates.sort().at(-1));
+  });
+
+  it("can't be more than a minute behind, though nothing has happened since", async () => {
+    const postId = await newPost();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const later = Date.now() + 120_000;
+      const list = await signedBy(bo, postId, [comment(bo)], later - 60_500);
+      const young = await signedBy(bo, postId, [comment(bo)], later - 58_000);
+      vi.setSystemTime(later);
+      await expectRefused(postId, () => send(postId, bo, list), "CLOCK");
+      await send(postId, bo, young);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("can't be more than two seconds ahead", async () => {
+    await expectStale(() => Date.now() + 2500);
+    const postId = await newPost();
+    const from = Date.now() + 1500;
+    await reactor.send(postId, bo.id, [comment(bo)], { from });
+  });
+
+  it("has to be written the one way that everybody compares the same", async () => {
+    const now = () => new Date().toISOString();
+    await expectStale(() => now().replace("Z", "+00:00"));
+    await expectStale(() => now().replace("Z", "999Z"));
+    await expectStale(() => new Date().toUTCString());
+    await expectStale(() => "soon");
+    await expectStale(() => "");
+  });
+
+  it("is the same in the action and its input", async () => {
+    const postId = await submittedPost();
+    const [step] = await reactor.made(postId, [review(eli)]);
+    const input = step.input as { at: string };
+    for (const claimed of [
+      new Date(Date.parse(input.at) - 1).toISOString(),
+      input.at.replace("Z", "0Z"),
+      undefined,
+    ]) {
+      const list = await signed(await signerOf(eli), postId, [
+        JSON.parse(
+          JSON.stringify({ ...step, input: { ...input, at: claimed } }),
+        ) as Action,
+      ]);
+      await expectRefused(postId, () => send(postId, eli, list), "CLOCK");
+    }
+  });
+
+  it("rises within a batch", async () => {
+    const postId = await newPost();
+    const [one, two] = await reactor.made(postId, [comment(bo), comment(bo)]);
+    const same = { ...one, id: crypto.randomUUID() };
+    for (const pair of [
+      [two, one],
+      [one, same],
+    ]) {
+      const list = await signed(await signerOf(bo), postId, pair);
+      await expectRefused(postId, () => send(postId, bo, list), "CLOCK");
+    }
+  });
+
+  it("gets a device through whose clock is ten minutes off", async () => {
+    for (const minutes of [-10, 10]) {
+      const postId = await newPost();
+      const from = Date.now() + minutes * 60_000;
+      await expect(
+        reactor.act(postId, bo.id, [comment(bo), comment(bo)], { from }),
+      ).resolves.toMatchObject({ tries: 2, revision: 2 });
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+        ok: true,
+      });
+    }
+  });
+
+  it("gets somebody through right after one whose clock is fast", async () => {
+    const postId = await newPost();
+    const from = Date.now() + 1900;
+    await reactor.send(postId, eli.id, [comment(eli)], { from });
+    await expect(
+      reactor.act(postId, bo.id, [comment(bo)], { from: Date.now() }),
+    ).resolves.toMatchObject({ tries: 2 });
+  });
+});
+
+describe("the date of an approval, and the post's time", () => {
+  /** A post in review whose time comes in a moment, and Eli's approval of it. */
+  async function planned(ms: number) {
+    const postId = await submittedPost();
+    const slotAt = new Date(Date.now() + ms).toISOString();
+    await reactor.run("mastheadSchedule", { postId, slotAt }, eli.id);
+    return { postId, slotAt: Date.parse(slotAt) };
+  }
+  const until = (time: number) =>
+    new Promise((go) => setTimeout(go, time - Date.now()));
+
+  it("can't say it came before the time if it came after it", async () => {
+    const { postId, slotAt } = await planned(400);
+    // Nothing happens to the post in between, and it is seconds old at most.
+    const list = await signedBy(eli, postId, [review(eli)], slotAt - 50);
+    await until(slotAt + 50);
+    await expectRefused(postId, () => send(postId, eli, list), "CLOCK");
+    await reactor.act(postId, eli.id, [review(eli)], { from: slotAt - 50 });
+    const { approvedAt } = await stateOf(postId);
+    expect(Date.parse(approvedAt ?? "")).toBeGreaterThan(slotAt);
+  });
+
+  it("isn't counted as late because a device's clock is fast", async () => {
+    const { postId, slotAt } = await planned(1200);
+    const from = slotAt + 100;
+    await expect(
+      reactor.act(postId, eli.id, [review(eli)], { from }),
+    ).resolves.toMatchObject({ tries: 2, status: "APPROVED" });
+    const { approvedAt } = await stateOf(postId);
+    expect(Date.parse(approvedAt ?? "")).toBeLessThan(slotAt);
+  });
+});
+
+describe("the rules in a review", () => {
+  /** With each part of the rules bent a little. */
+  const LIES: [string, (real: typeof rules) => unknown][] = [
+    ["fewer approvals", (real) => ({ ...real, requiredApprovals: 0 })],
+    ["one's own approval", (real) => ({ ...real, allowSelfApproval: true })],
+    [
+      "one more reviewer",
+      (real) => ({ ...real, reviewers: [...real.reviewers, bo.id] }),
+    ],
+    [
+      "a reviewer less",
+      (real) => ({ ...real, reviewers: real.reviewers.slice(1) }),
+    ],
+    [
+      "a reviewer twice",
+      (real) => ({
+        ...real,
+        reviewers: [real.reviewers[1], ...real.reviewers.slice(1)],
+      }),
+    ],
+    ["no rules", () => undefined],
+    ["no reviewers", (real) => ({ ...real, reviewers: null })],
+  ];
+
+  it.each(LIES)("can't be %s", async (_, bend) => {
+    const postId = await submittedPost();
+    const list = await signedBy(eli, postId, [
+      (post) => {
+        const honest = (review(eli) as (post: object) => Action)(post);
+        const input = { ...(honest.input as object), rules: bend(rules) };
+        return JSON.parse(JSON.stringify({ ...honest, input })) as Action;
+      },
+    ]);
+    const extensions = await expectRefused(
+      postId,
+      () => send(postId, eli, list),
+      "RULES",
+    );
+    expect(extensions.rules).toEqual(rules);
+  });
+
+  it("are the same in whatever order the reviewers come", async () => {
+    const postId = await submittedPost();
+    const turned = { ...rules, reviewers: rules.reviewers.toReversed() };
+    await expect(
+      reactor.send(postId, eli.id, [review(eli, { rules: turned })]),
+    ).resolves.toMatchObject({ status: "APPROVED" });
+  });
+
+  it("are those of this moment", async () => {
+    const own = await reactor.newsroom();
+    const postId = await own.post(bo.id);
+    const past = {
+      requiredApprovals: 1,
+      allowSelfApproval: false,
+      reviewers: [ada.id, eli.id],
+    };
+    await reactor.send(postId, bo.id, [
+      edit(bo, { title: "News", slug: slugs(), body: "Text" }),
+      goTo(bo, {}),
+      submit(bo),
+    ]);
+    await own.run("mastheadSetReviewRules", {
+      requiredApprovals: 2,
+      allowSelfApproval: false,
+    });
+    const list = await signedBy(eli, postId, [review(eli, { rules: past })]);
+    await expectRefused(postId, () => send(postId, eli, list), "RULES");
+    await expect(
+      reactor.send(postId, eli.id, [
+        review(eli, { rules: { ...past, requiredApprovals: 2 } }),
+      ]),
+    ).resolves.toMatchObject({ status: "IN_REVIEW" });
+  });
+
+  it("are checked for a place that was changed later, too", async () => {
+    const postId = await refusedPlace();
+    await reactor.send(postId, eli.id, [
+      actions.reopenDestination({
+        channelId: letter,
+        text: "New",
+        by: eli,
+        at,
+      }),
+    ]);
+    const own = { ...rules, allowSelfApproval: true };
+    const alone = await signedBy(eli, postId, [reviewPlace(eli, own)]);
+    await expectRefused(postId, () => send(postId, eli, alone), "RULES");
+  });
+});
+
+/** A post that is going out, and whose copy for the letter was refused. */
+async function refusedPlace() {
+  const postId = await writtenPost();
+  await reactor.send(postId, bo.id, [
+    goTo(bo, {}, { channelId: letter, role: "COPY" }),
+    submit(bo),
+  ]);
+  await reactor.send(postId, eli.id, [review(eli)]);
+  await reactor.run("mastheadPublishNow", { postId }, eli.id);
+  // What the scheduler will do.
+  const now = new Date().toISOString();
+  await expect(
+    attempt(reactor.client, postId, [
+      actions.startPublishing({
+        deliveries: [
+          { channelId: "blog", status: "QUEUED" },
+          { channelId: letter, status: "FAILED", error: "Too long" },
+        ],
+        contentHash: fingerprint(await stateOf(postId)),
+        rules: { ...rules, reviewers: [...rules.reviewers] },
+        at: now,
+      }),
+    ]),
+  ).resolves.toBe("applied");
+  return postId;
+}
+const reviewPlace =
+  (by: { id: string }, given = rules): Step =>
+  (post) =>
+    actions.reviewDestination({
+      channelId: letter,
+      verdict: "APPROVE",
+      contentHash: destinationFingerprint(post, letter),
+      rules: { ...given, reviewers: [...given.reviewers] },
+      by,
+      at,
+    });
+
+describe("the revision that an edit was made on", () => {
+  it("has to be the current one, or nothing is changed", async () => {
+    const postId = await writtenPost();
+    const { contentRevision } = await stateOf(postId);
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })], {
+      expectedRevision: contentRevision,
+    });
+    const list = await signedBy(bo, postId, [edit(bo, { body: "Bo's" })]);
+    const extensions = await expectRefused(
+      postId,
+      () => send(postId, bo, list, { expectedRevision: contentRevision }),
+      "CONFLICT",
+    );
+    expect(extensions.contentRevision).toBe(contentRevision + 1);
+  });
+
+  it("doesn't change with a comment, the brief or the time", async () => {
+    const postId = await writtenPost();
+    const { contentRevision: expectedRevision } = await stateOf(postId);
+    await reactor.send(postId, eli.id, [
+      comment(eli),
+      actions.editBrief({ brief: "Short", by: eli, at }),
+    ]);
+    const slotAt = new Date(Date.now() + 86_400_000).toISOString();
+    await reactor.run("mastheadSchedule", { postId, slotAt }, eli.id);
+    await expect(
+      reactor.send(postId, bo.id, [edit(bo, { body: "Bo's" })], {
+        expectedRevision,
+      }),
+    ).resolves.toMatchObject({ contentRevision: expectedRevision + 1 });
+  });
+});
+
+describe("what a post needs before others review it", () => {
+  it("is told, problem by problem", async () => {
+    const postId = await newPost();
+    await reactor.send(postId, bo.id, [
+      edit(bo, { title: SECRET, slug: slugs(), body: "" }),
+      goTo(bo, {}, { channelId: letter, role: "COPY" }),
+    ]);
+    const list = await signedBy(bo, postId, [submit(bo)]);
+    const { problems } = await expectRefused(
+      postId,
+      () => send(postId, bo, list),
+      "PROBLEMS",
+    );
+    expect(problems).toMatchObject([
+      { channelId: "blog", level: "stop", code: "no-text" },
+      { channelId: letter, level: "stop", code: "no-text" },
+    ]);
+    expect(JSON.stringify(problems)).not.toContain(SECRET);
+  });
+
+  it("is looked at as the post is by then, within a batch, too", async () => {
+    const postId = await newPost();
+    await expect(
+      reactor.send(postId, bo.id, [
+        edit(bo, { title: "News", slug: slugs(), body: "Text" }),
+        goTo(bo, {}),
+        submit(bo),
+      ]),
+    ).resolves.toMatchObject({ status: "IN_REVIEW" });
+    const other = await writtenPost();
+    const list = await signedBy(bo, other, [
+      edit(bo, { body: "" }),
+      submit(bo),
+    ]);
+    await expectRefused(other, () => send(other, bo, list), "PROBLEMS");
+  });
+
+  it("is a channel that is switched on", async () => {
+    const postId = await writtenPost();
+    const own = await signedBy(bo, postId, [submit(bo)]);
+    await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: false });
+    const { problems } = await expectRefused(
+      postId,
+      () => send(postId, bo, own),
+      "PROBLEMS",
+    );
+    expect(problems).toMatchObject([{ code: "channel-off" }]);
+    await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: true });
+  });
+
+  it("is an address, if it has a main place", async () => {
+    const postId = await newPost();
+    await reactor.send(postId, bo.id, [
+      edit(bo, { title: "News", body: "Text" }),
+      goTo(bo, {}),
+    ]);
+    const list = await signedBy(bo, postId, [submit(bo)]);
+    await expectRefused(
+      postId,
+      () => send(postId, bo, list),
+      "REFUSED",
+      /address/,
+    );
+    await reactor.send(postId, bo.id, [
+      goTo(bo, { channelId: toots, role: "POST" }),
+      submit(bo),
+    ]);
+  });
+});
+
+describe("a post's address", () => {
+  it("belongs to one post of the publication", async () => {
+    const slug = slugs();
+    const first = await newPost();
+    await reactor.send(first, bo.id, [edit(bo, { slug })]);
+    // Its own once more is fine.
+    await reactor.send(first, bo.id, [edit(bo, { slug, title: "New" })]);
+    const second = await newPost();
+    const list = await signedBy(bo, second, [edit(bo, { slug })]);
+    const { postId } = await expectRefused(
+      second,
+      () => send(second, bo, list),
+      "REFUSED",
+      /has this address already\. Choose another/,
+    );
+    expect(postId).toBe(first);
+
+    const own = await reactor.newsroom();
+    const elsewhere = await own.post(bo.id);
+    await reactor.send(elsewhere, bo.id, [edit(bo, { slug })]);
+
+    await reactor.send(first, bo.id, [edit(bo, { slug: slugs() })]);
+    await reactor.send(second, bo.id, [edit(bo, { slug })]);
+  });
+
+  it("goes to one of two who take it at the same time", async () => {
+    const slug = slugs();
+    const posts = await Promise.all([newPost(), newPost()]);
+    const outcomes = await Promise.allSettled(
+      posts.map((id) => reactor.act(id, bo.id, [edit(bo, { slug })])),
+    );
+    expect(outcomes.map(({ status }) => status).sort()).toEqual([
+      "fulfilled",
+      "rejected",
+    ]);
+  });
+});
+
+describe("where a post goes", () => {
+  it("is a channel that exists, in a role it offers", async () => {
+    const postId = await newPost();
+    for (const [place, code] of [
+      [{ channelId: "gone", role: "POST" }, "CHANNEL_NOT_FOUND"],
+      [{ channelId: letter, role: "TEASER" }, "INVALID"],
+    ] as const) {
+      const list = await signedBy(bo, postId, [goTo(bo, {}, place)]);
+      await expectRefused(postId, () => send(postId, bo, list), code);
+    }
+  });
+
+  it("can only be left once the channel is gone", async () => {
+    const channelId = (await room.run("mastheadAddChannel", {
+      moduleId: "substack",
+      name: "Second",
+      address: "https://second.substack.com",
+    })) as string;
+    const postId = await writtenPost();
+    const both = goTo(bo, {}, { channelId, role: "COPY" });
+    await reactor.send(postId, bo.id, [both]);
+    await room.run("mastheadRemoveChannel", { id: channelId });
+    const change = actions.editDestination({
+      channelId,
+      text: "T",
+      by: bo,
+      at,
+    });
+    for (const step of [both, change]) {
+      const list = await signedBy(bo, postId, [step]);
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list),
+        "CHANNEL_NOT_FOUND",
+        /Remove it from the post/,
+      );
+    }
+    await reactor.send(postId, bo.id, [
+      actions.removeDestination({ channelId, by: bo, at }),
+    ]);
+  });
+});
+
+describe("what the document refuses", () => {
+  it("reaches the caller with its name and in plain words", async () => {
+    const postId = await writtenPost();
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    await reactor.send(postId, bo.id, [submit(bo)]);
+    await reactor.send(postId, cy.id, [askForChanges(cy)]);
+    await reactor.send(postId, bo.id, [
+      edit(bo, { body: "Eli's" }),
+      submit(bo),
+    ]);
+    const alone = await writtenPost();
+    await reactor.send(alone, eli.id, [edit(eli, { title: "T", body: "B" })]);
+    await reactor.send(alone, eli.id, [submit(eli)]);
+    const [first, second] = [
+      await signedBy(eli, alone, [review(eli, { contentHash: "0" })]),
+      await signedBy(bo, alone, [submit(bo)]),
+    ];
+    const other = await expectRefused(
+      alone,
+      () => send(alone, eli, first),
+      "OTHER_TEXT",
+      /Read it again/,
+    );
+    expect(other.errorName).toBe("OtherText");
+    await expectRefused(
+      alone,
+      () => send(alone, bo, second),
+      "WRONG_STATUS",
+      /faster/,
+    );
+  });
+
+  it("is somebody's own approval of their words", async () => {
+    const postId = await room.post(eli.id);
+    await reactor.send(postId, eli.id, [
+      edit(eli, { title: "News", slug: slugs(), body: "Eli's" }),
+      goTo(eli, {}),
+      submit(eli),
+    ]);
+    const alone = await signedBy(eli, postId, [review(eli)]);
+    await expectRefused(
+      postId,
+      () => send(postId, eli, alone),
+      "OWN_WORDS",
+      /Somebody else has to approve/,
+    );
+  });
+
+  it("without a word of the post in the answer or the log", async () => {
+    const postId = await writtenPost();
+    for (const step of [
+      { title: SECRET, slug: SECRET },
+      { title: [SECRET] },
+      { title: SECRET, body: `${SECRET}\0` },
+      { title: SECRET, tags: SECRET },
+    ].map((input) => ({ ...edit(bo, {}), input: { ...input, by: bo, at } }))) {
+      const list = await signedBy(bo, postId, [step]);
+      const error = await send(postId, bo, list).catch(
+        (thrown: unknown) => thrown as Error,
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect(JSON.stringify(error)).not.toContain(SECRET);
+      expect((error as Error).stack).not.toContain(SECRET);
+    }
+    const said = JSON.stringify([...log.mock.calls, ...warn.mock.calls]);
+    expect(said).not.toContain(SECRET);
+  });
+
+  it("says which character can't be stored", async () => {
+    const postId = await writtenPost();
+    const list = await signedBy(bo, postId, [edit(bo, { body: "A\0B" })]);
+    await expectRefused(postId, () => send(postId, bo, list), "INVALID");
+    // The six characters that stand for it in code are fine.
+    await reactor.send(postId, bo.id, [edit(bo, { body: "A\\u0000B" })]);
+  });
+});
+
+describe("the order of the checks", () => {
+  it("is always the same, whatever else is wrong", async () => {
+    const postId = await writtenPost();
+    const signer = await signerOf(eli);
+    /** Wrong in every way, and better by one thing each time. */
+    const wrong = {
+      ...actions.submit({ by: eli, at }),
+      type: "SCHEDULE",
+      timestampUtcMs: at,
+    };
+    const lie = (post: Parameters<typeof fingerprint>[0]) => ({
+      ...(
+        review(eli, { rules: { ...rules, requiredApprovals: 0 } }) as (
+          given: typeof post,
+        ) => Action
+      )(post),
+      timestampUtcMs: at,
+    });
+    const { global } = (await reactor.readPost(postId)).state;
+    const revision = { expectedRevision: 99 };
+    const sign = (action: Action) => signed(signer, postId, [action]);
+    const dateOf = (action: Action) => dated(action, Date.now());
+    await expectRefused(
+      postId,
+      () => send("gone", eli, [wrong], revision),
+      "POST_NOT_FOUND",
+    );
+    await expectRefused(
+      postId,
+      () => send(postId, eli, [wrong], revision),
+      "SIGNATURE",
+    );
+    for (const [action, code] of [
+      [wrong, "NOT_ALLOWED"],
+      [lie(global), "CLOCK"],
+      [dateOf(lie(global)), "RULES"],
+      [dateOf((review(eli) as (post: object) => Action)(global)), "CONFLICT"],
+    ] as const) {
+      const list = await sign(action);
+      await expectRefused(
+        postId,
+        () => send(postId, eli, list, revision),
+        code,
+      );
+    }
+    const { contentRevision } = global;
+    const last = await sign(
+      dateOf((review(eli) as (post: object) => Action)(global)),
+    );
+    await expectRefused(
+      postId,
+      () => send(postId, eli, last, { expectedRevision: contentRevision }),
+      "WRONG_STATUS",
+    );
+  });
+});
+
+describe("somebody on a slow connection", () => {
+  it("can send the very same thing twice, and it happens once", async () => {
+    const postId = await writtenPost();
+    const { contentRevision } = await stateOf(postId);
+    const list = await signedBy(bo, postId, [
+      edit(bo, { body: "New" }),
+      comment(bo),
+    ]);
+    const expected = { expectedRevision: contentRevision };
+    const both = await Promise.all([
+      send(postId, bo, list, expected),
+      send(postId, bo, list, expected),
+    ]);
+    expect(both[0]).toEqual(both[1]);
+    expect(both[0]).toMatchObject({ contentRevision: contentRevision + 1 });
+    const { comments } = await stateOf(postId);
+    expect(comments).toHaveLength(1);
+    // Also after somebody has said something in between.
+    await reactor.send(postId, eli.id, [comment(eli)]);
+    await expect(send(postId, bo, list, expected)).resolves.toMatchObject({
+      contentRevision: contentRevision + 1,
+    });
+  });
+
+  it("isn't told that all is well if the text has changed since", async () => {
+    const postId = await writtenPost();
+    const { contentRevision } = await stateOf(postId);
+    const list = await signedBy(bo, postId, [edit(bo, { body: "New" })]);
+    const expected = { expectedRevision: contentRevision };
+    await send(postId, bo, list, expected);
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    await expectRefused(
+      postId,
+      () => send(postId, bo, list, expected),
+      "CONFLICT",
+    );
+  });
+
+  it("can't bring back what was refused, or half of something", async () => {
+    const postId = await writtenPost();
+    const [one, two] = await signedBy(bo, postId, [comment(bo), comment(bo)]);
+    await send(postId, bo, [one]);
+    await reactor.send(postId, bo.id, [comment(bo)]);
+    await expectRefused(postId, () => send(postId, bo, [one, two]), "CLOCK");
+    await expectRefused(postId, () => send(postId, bo, [two]), "CLOCK");
+    // The same id with other words is another action.
+    const changed = {
+      ...one,
+      input: { ...(one.input as object), text: "Other" },
+    };
+    const again = await signed(await signerOf(bo), postId, [changed]);
+    await expectRefused(postId, () => send(postId, bo, again), "CLOCK");
+    const later = dated(changed, Date.now() + 5);
+    const reused = await signed(await signerOf(bo), postId, [later]);
+    await expectRefused(
+      postId,
+      () => send(postId, bo, reused),
+      "DUPLICATE_COMMENT",
+    );
+  });
+});
+
+describe("two people at the same moment", () => {
+  it("both approve, and both count", async () => {
+    await room.run("mastheadSetReviewRules", {
+      requiredApprovals: 2,
+      allowSelfApproval: false,
+    });
+    rules = await rulesNow();
+    try {
+      const postId = await submittedPost();
+      await Promise.all(
+        [cy, di].map((by) => reactor.act(postId, by.id, [review(by)])),
+      );
+      await expect(stateOf(postId)).resolves.toMatchObject({
+        status: "APPROVED",
+        reviews: [{}, {}],
+      });
+    } finally {
+      await room.run("mastheadSetReviewRules", {
+        requiredApprovals: 1,
+        allowSelfApproval: false,
+      });
+    }
+  });
+
+  it("edit and approve, and it is never approved with words nobody read", async () => {
+    for (const delay of [0, 0, 5, 10, 20, 40]) {
+      const postId = await submittedPost();
+      const read = fingerprint(await stateOf(postId));
+      const outcomes = await Promise.allSettled([
+        reactor.act(postId, bo.id, [edit(bo, { body: "Unread" })], { delay }),
+        reactor.act(postId, eli.id, [review(eli, { contentHash: read })], {
+          delay: 20 - delay / 2,
+        }),
+      ]);
+      expect(outcomes[0].status).toBe("fulfilled");
+      const post = await stateOf(postId);
+      expect(post).toMatchObject({ body: "Unread", status: "IN_REVIEW" });
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+        ok: true,
+      });
+    }
+  });
+});
+
+describe("the version that was approved last", () => {
+  const approvedOf = (postId: string, by = bo) =>
+    reactor.run<ApprovedVersion | null>("mastheadApproved", { postId }, by.id);
+
+  it("stays while people write a new one, with who wrote and approved it", async () => {
+    const postId = await submittedPost();
+    await expect(approvedOf(postId)).resolves.toBeNull();
+    const text = await stateOf(postId);
+    await reactor.send(postId, eli.id, [review(eli)]);
+    const approved = await approvedOf(postId);
+    expect(approved).toMatchObject({
+      title: "News",
+      body: "Text",
+      slug: text.slug,
+      destinations: [{ channelId: "blog", role: "MAIN" }],
+      contentRevision: text.contentRevision,
+      contentHash: fingerprint(text),
+      contributors: [bo],
+      reviews: [{ reviewer: eli, verdict: "APPROVE" }],
+      changedPlaces: [],
+    });
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's own" })]);
+    await expect(approvedOf(postId)).resolves.toEqual(approved);
+    await reactor.send(postId, cy.id, [review(cy)]);
+    await expect(approvedOf(postId)).resolves.toMatchObject({
+      body: "Eli's own",
+      contributors: [{ id: bo.id }, { id: eli.id }],
+    });
+  });
+
+  it("is kept, too, if somebody approves and changes it in one go", async () => {
+    const postId = await submittedPost();
+    await reactor.send(postId, eli.id, [
+      review(eli),
+      edit(eli, { body: "Eli's" }),
+    ]);
+    await expect(stateOf(postId)).resolves.toMatchObject({
+      status: "IN_REVIEW",
+    });
+    await expect(approvedOf(postId)).resolves.toMatchObject({ body: "Text" });
+  });
+
+  it("doesn't stop the approval if it can't be kept", async () => {
+    const postId = await submittedPost();
+    const keep = vi.spyOn(approved, "keepApproved");
+    keep.mockResolvedValueOnce();
+    keep.mockRejectedValueOnce(new Error("database is gone"));
+    await expect(
+      reactor.send(postId, eli.id, [review(eli)]),
+    ).resolves.toMatchObject({ status: "APPROVED" });
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringMatching(/approved version isn't kept yet/),
+    );
+    log.mockClear();
+    keep.mockRestore();
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    await expect(approvedOf(postId)).resolves.toMatchObject({ body: "Text" });
+  });
+
+  it("is what is there if keeping it has failed", async () => {
+    const postId = await submittedPost();
+    // Past the API, so that nobody notes it.
+    await reactor.play(postId, ...(await reactor.made(postId, [review(eli)])));
+    await expect(approvedOf(postId)).resolves.toMatchObject({ body: "Text" });
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    await expect(approvedOf(postId)).resolves.toMatchObject({ body: "Text" });
+  });
+
+  it("has a place that was changed later as it was approved then", async () => {
+    const postId = await refusedPlace();
+    const textFor = async () =>
+      (await approvedOf(postId))?.destinations.map(({ text }) => text);
+    await reactor.send(postId, eli.id, [
+      actions.reopenDestination({
+        channelId: letter,
+        text: "Short",
+        by: eli,
+        at,
+      }),
+    ]);
+    await expect(textFor()).resolves.toEqual([null, null]);
+    await reactor.send(postId, cy.id, [reviewPlace(cy)]);
+    await expect(textFor()).resolves.toEqual([null, "Short"]);
+    await expect(approvedOf(postId)).resolves.toMatchObject({
+      reviews: [{ reviewer: eli }],
+      changedPlaces: [
+        {
+          channelId: letter,
+          contentHash: destinationFingerprint(await stateOf(postId), letter),
+          contributors: [{ id: bo.id }, { id: eli.id }],
+          reviews: [{ reviewer: cy }],
+        },
+      ],
+    });
+  });
+
+  it("is for members", async () => {
+    const postId = await approvedPost();
+    await expect(
+      approvedOf(postId, { id: PEOPLE.stranger }),
+    ).rejects.toMatchObject(refusal("POST_NOT_FOUND", /ask an admin/));
+  });
+});
+
+/**
+ * The orders that `audit.test.ts` finds afterwards. Through the door, what
+ * comes late doesn't get in.
+ */
+describe("a history that somebody wants to write into", () => {
+  type Plan = [by: { id: string }, step: Step][];
+
+  async function expectShut(honest: Plan, late: Plan, before: number) {
+    const postId = await newPost();
+    const dates: number[] = [];
+    for (const [by, step] of honest) {
+      // Leaves room for something in between.
+      await new Promise((go) => setTimeout(go, 6));
+      await reactor.send(postId, by.id, [step]);
+      const { header } = await reactor.readPost(postId);
+      dates.push(Date.parse(header.lastModifiedAtUtcIso));
+    }
+    let from = dates[before] - 4;
+    for (const [by, step] of late) {
+      const list = await signedBy(by, postId, [step], from++);
+      await expectRefused(postId, () => send(postId, by, list), "CLOCK");
+    }
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+      ok: true,
+    });
+  }
+  const post = (by: { id: string }, text: string, delayMinutes = 0) =>
+    goTo(by, { channelId: toots, role: "POST", text, delayMinutes });
+  const place = () => ({ channelId: toots });
+
+  it("can't make Bo's words count as somebody else's", () =>
+    expectShut(
+      [
+        [bo, post(bo, "Bo's")],
+        [
+          eli,
+          actions.editDestination({ ...place(), text: "Eli's", by: eli, at }),
+        ],
+        [bo, post(bo, "Eli's", 30)],
+        [bo, submit(bo)],
+        [eli, review(eli)],
+      ],
+      [[eli, actions.removeDestination({ ...place(), by: eli, at })]],
+      1,
+    ));
+
+  it("can't make a body count as somebody else's", () =>
+    expectShut(
+      [
+        [bo, post(bo, "One")],
+        [bo, edit(bo, { body: "Bo's" })],
+        [eli, edit(eli, { body: "Eli's" })],
+        [bo, edit(bo, { body: "Eli's", title: "News" })],
+        [bo, submit(bo)],
+        [eli, review(eli)],
+      ],
+      [
+        [eli, actions.archive({ by: eli, at })],
+        [eli, actions.restore({ by: eli, at })],
+      ],
+      2,
+    ));
+
+  it("can't claim the words of whoever approved them", () =>
+    expectShut(
+      [
+        [bo, post(bo, "One")],
+        [eli, edit(eli, { body: "Eli's" })],
+        [bo, submit(bo)],
+        [eli, review(eli)],
+      ],
+      [[bo, edit(bo, { body: "Eli's" })]],
+      1,
+    ));
+
+  it("can't undo a request for changes", () =>
+    expectShut(
+      [
+        [bo, post(bo, "One")],
+        [bo, submit(bo)],
+        [di, review(di)],
+        [bo, actions.withdraw({ by: bo, at })],
+        [bo, submit(bo)],
+        [cy, askForChanges(cy)],
+      ],
+      [[eli, review(eli)]],
+      5,
+    ));
+
+  it("can't get something old in with something new", async () => {
+    const postId = await approvedPost();
+    const { header } = await reactor.readPost(postId);
+    const last = Date.parse(header.lastModifiedAtUtcIso);
+    const [fresh] = await reactor.made(postId, [comment(bo)]);
+    const [old] = await reactor.made(postId, [comment(bo)], last - 1);
+    for (const list of [
+      [fresh, old],
+      [old, fresh],
+    ]) {
+      const sent = await signed(await signerOf(bo), postId, list);
+      await expectRefused(postId, () => send(postId, bo, sent), "CLOCK");
+    }
+    // Nor with the same date, and an id that would come first.
+    const id = "00000000-0000-7000-8000-000000000000";
+    const [same] = await reactor.made(postId, [{ ...comment(bo), id }], last);
+    const sent = await signed(await signerOf(bo), postId, [same]);
+    await expectRefused(postId, () => send(postId, bo, sent), "CLOCK");
+  });
+});

@@ -8,6 +8,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { channelEntries } from "./channels.js";
+import { doorEntries } from "./door.js";
 import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
 import { withEnforcement } from "./permissions/enforcement.js";
@@ -36,6 +37,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...slotEntries(schema),
       ...channelEntries(schema),
       ...postEntries(schema),
+      ...doorEntries(schema),
       ...scheduleEntries(schema),
     ];
   }

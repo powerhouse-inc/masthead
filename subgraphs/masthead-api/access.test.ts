@@ -11,7 +11,7 @@ import {
   PEOPLE,
   refusal,
 } from "./testing.js";
-import { dated } from "./testing-reactor.js";
+import { dated, newSigner, signed } from "./testing-reactor.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
 
@@ -148,6 +148,20 @@ describe("who may do what", () => {
       args: () => ({
         ...{ origin: crypto.randomUUID(), title: "News", status: "IDEA" },
       }),
+    },
+    // Whom the reactor lets do what is in `door.test.ts`.
+    mastheadSend: {
+      may: [admin, editor, author],
+      args: async ({ postId }, person) => {
+        const input = { id: "1", text: "Hm", by: { id: person }, at };
+        // The dates of new policies run ahead when many are made in a row.
+        const comment = dated(
+          Post.actions.addComment(input),
+          Date.now() + 1500,
+        );
+        const signer = await newSigner(person);
+        return { postId, actions: await signed(signer, postId, [comment]) };
+      },
     },
     mastheadSchedule: {
       may: [admin, editor],
