@@ -1,5 +1,6 @@
 /** The places a publication posts to. Credentials are never in the document. */
 import { ph } from "document-model";
+import { lacksMainPlace } from "../../../shared/checks.js";
 import { ConnectionState, publicationModel } from "../definition.js";
 import {
   BlankName,
@@ -9,6 +10,7 @@ import {
   NotSetUp,
 } from "../errors.js";
 import { checkedName } from "./checks.js";
+import { dropPreset } from "./presets.js";
 import { assertSetUp } from "./settings.js";
 
 function findChannel<T extends { id: string }>(channels: T[], id: string): T {
@@ -125,10 +127,17 @@ export const publicationChannels = publicationModel.module("channels", {
         state.channels = state.channels.filter(
           (channel) => channel.id !== input.id,
         );
-        for (const preset of state.presets) {
-          preset.destinations = preset.destinations.filter(
+        for (const preset of [...state.presets]) {
+          const kept = preset.destinations.filter(
             (destination) => destination.channelId !== input.id,
           );
+          if (kept.length === preset.destinations.length) continue;
+          // A preset that no post could use any more goes, too.
+          if (kept.length === 0 || lacksMainPlace(kept)) {
+            dropPreset(state, preset.id);
+          } else {
+            preset.destinations = kept;
+          }
         }
       },
     }),

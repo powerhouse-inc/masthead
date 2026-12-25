@@ -23,6 +23,18 @@ export const DestinationInput = ph.input("DestinationInput", {
   },
 });
 
+/** Takes a preset away, also from the slots that carry it. */
+export function dropPreset(
+  state: { presets: { id: string }[]; slots: { presetId?: string | null }[] },
+  id: string,
+) {
+  const index = state.presets.findIndex((preset) => preset.id === id);
+  state.presets.splice(index, 1);
+  for (const slot of state.slots) {
+    if (slot.presetId === id) slot.presetId = null;
+  }
+}
+
 export const publicationPresets = publicationModel.module("presets", {
   operations: ({ global }) => ({
     savePreset: global({
@@ -73,16 +85,10 @@ export const publicationPresets = publicationModel.module("presets", {
       errors: [NotSetUp, PresetNotFound],
       reduce(state, input, { errors }) {
         assertSetUp(state);
-        const index = state.presets.findIndex(
-          (preset) => preset.id === input.id,
-        );
-        if (index === -1) {
+        if (!state.presets.some((preset) => preset.id === input.id)) {
           throw new errors.PresetNotFound(`No preset has id ${input.id}.`);
         }
-        state.presets.splice(index, 1);
-        for (const slot of state.slots) {
-          if (slot.presetId === input.id) slot.presetId = null;
-        }
+        dropPreset(state, input.id);
       },
     }),
   }),

@@ -121,6 +121,50 @@ describe("Publication v1 channels", () => {
     expect(state.presets[0]?.destinations).toStrictEqual([main]);
   });
 
+  it("removing a preset's main place removes the preset if others need it", () => {
+    const addX = actions.saveChannel({ id: "x1", moduleId: "x", name: "X" });
+    const on = (channelId: string, role: "MAIN" | "TEASER" | "COPY" | "POST") =>
+      ({ channelId, role, delayMinutes: 0 }) as const;
+    const presets = {
+      teaser: [on("t1", "MAIN"), on("blog", "TEASER")],
+      copy: [on("blog", "POST"), on("t1", "MAIN"), on("x1", "COPY")],
+      alone: [on("t1", "POST")],
+      beside: [on("t1", "MAIN"), on("blog", "POST")],
+      other: [on("blog", "MAIN"), on("x1", "TEASER")],
+      empty: [],
+    };
+    const names = Object.keys(presets) as (keyof typeof presets)[];
+    const state = setUp(
+      add,
+      addX,
+      ...names.flatMap((id, index) => [
+        actions.savePreset({ id, name: id, destinations: presets[id] }),
+        actions.saveSlot({
+          id: `slot-${id}`,
+          weekday: index + 1,
+          time: "09:00",
+          presetId: id,
+        }),
+      ]),
+      actions.removeChannel({ id: "t1" }),
+    ).state.global;
+    expect(state.presets).toStrictEqual([
+      { id: "beside", name: "beside", destinations: [on("blog", "POST")] },
+      { id: "other", name: "other", destinations: presets.other },
+      // It was empty before, so it isn't this removal's to delete.
+      { id: "empty", name: "empty", destinations: [] },
+    ]);
+    // The slots stay, without a preset that is gone.
+    expect(state.slots.map((slot) => slot.presetId)).toStrictEqual([
+      null,
+      null,
+      null,
+      "beside",
+      "other",
+      "empty",
+    ]);
+  });
+
   it("refuses to change a channel that does not exist", () => {
     for (const action of [
       actions.setChannelEnabled({ id: "no", enabled: true }),

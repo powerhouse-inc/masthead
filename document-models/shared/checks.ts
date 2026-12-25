@@ -39,6 +39,15 @@ export function assertDelay(minutes: number) {
   }
 }
 
+/** Whether a destination with this role points to the main place. */
+export const pointsToMain = (role: string) =>
+  role === "TEASER" || role === "COPY";
+
+/** Whether something points to a main place that isn't there. */
+export const lacksMainPlace = (destinations: { role: string }[]) =>
+  destinations.some(({ role }) => pointsToMain(role)) &&
+  !destinations.some(({ role }) => role === "MAIN");
+
 /**
  * Each channel once, delays within limits, and at most one main place, which
  * teasers and copies need. A `POST` stands on its own.
@@ -54,14 +63,10 @@ export function assertDestinations(
     }
     seen.add(channelId);
   }
-  const mainPlaces = destinations.filter(({ role }) => role === "MAIN");
-  if (mainPlaces.length > 1) {
+  if (destinations.filter(({ role }) => role === "MAIN").length > 1) {
     throw new TwoMainPlaces("A post has one main place.");
   }
-  if (
-    mainPlaces.length === 0 &&
-    destinations.some(({ role }) => role === "TEASER" || role === "COPY")
-  ) {
+  if (lacksMainPlace(destinations)) {
     throw new MainPlaceNeeded("Teasers and copies need a main place.");
   }
 }
