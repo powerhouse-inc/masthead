@@ -1,0 +1,108 @@
+import { renderMarkdown } from "./markdown.js";
+
+const html = (md: string) => renderMarkdown(md).html;
+const text = (md: string) => renderMarkdown(md).text;
+
+describe("renderMarkdown html", () => {
+  it("renders Markdown", () => {
+    expect(html("# Title\n\nSome *words*.")).toBe(
+      "<h1>Title</h1>\n<p>Some <em>words</em>.</p>\n",
+    );
+  });
+
+  it("leaves raw HTML off", () => {
+    expect(html("<script>x</script>")).not.toContain("<script");
+    expect(html('a <img src="x" onerror="y">')).not.toContain("<img");
+  });
+
+  it.each([
+    "[a](javascript:x)",
+    "[a](JavaScript:x)",
+    "[a](&#106;avascript:x)",
+    "[a](data:text/html,x)",
+    "[a](vbscript:x)",
+    "[a](file:///etc/passwd)",
+    "[a](ftp://a.de)",
+    "[a](//a.de)",
+    "[a](/relative)",
+    "<javascript:x>",
+    "![a](javascript:x)",
+  ])("makes no tag from %s", (md) => {
+    expect(html(md)).not.toMatch(/<a|<img/);
+  });
+
+  it.each(["http://a.de", "https://a.de", "mailto:a@b.de"])(
+    "keeps links to %s",
+    (address) => {
+      expect(html(`[a](${address})`)).toContain(`href="${address}"`);
+    },
+  );
+
+  it("links bare addresses", () => {
+    expect(html("see https://a.de/x.")).toContain('href="https://a.de/x"');
+  });
+
+  it("gives every link rel", () => {
+    const result = html("[a](https://a.de) <https://b.de> https://c.de");
+    expect(result.match(/rel="noopener noreferrer"/g)).toHaveLength(3);
+  });
+
+  it("shows images from https only", () => {
+    expect(html("![A cat](https://a.de/c.png)")).toContain(
+      '<img src="https://a.de/c.png" alt="A cat">',
+    );
+    expect(html("![A cat](http://a.de/c.png)")).toBe("<p>A cat</p>\n");
+    expect(html("![A cat](mailto:a@b.de)")).toBe("<p>A cat</p>\n");
+  });
+
+  it("escapes the alt text of an image it doesn't show", () => {
+    expect(html('![<b>"](http://a.de/c.png)')).toBe("<p>&lt;b&gt;&quot;</p>\n");
+  });
+});
+
+describe("renderMarkdown text", () => {
+  it("drops the marks and keeps paragraphs apart", () => {
+    expect(text("# Title\n\nSome **bold** `code`\nwords.\n\n> Quoted")).toBe(
+      "Title\n\nSome bold code words.\n\nQuoted",
+    );
+  });
+
+  it("writes links as label (address)", () => {
+    expect(text("See [the **docs**](https://a.de/d).")).toBe(
+      "See the docs (https://a.de/d).",
+    );
+  });
+
+  it.each(["https://a.de/ä", "a.de", "a@b.de", "<https://a.de>"])(
+    "writes the bare address %s once",
+    (address) => {
+      expect(text(`See ${address}`)).toBe(
+        `See ${address.replace(/[<>]/g, "")}`,
+      );
+    },
+  );
+
+  it("keeps lists", () => {
+    expect(text("- one\n- two\n  - inner\n\n3. three\n4. four\n\nEnd")).toBe(
+      "- one\n- two\n  - inner\n\n3. three\n4. four\n\nEnd",
+    );
+  });
+
+  it("keeps code blocks and line breaks", () => {
+    expect(text("a  \nb\n\n```\nx = 1\n\ny = 2\n```")).toBe(
+      "a\nb\n\nx = 1\n\ny = 2",
+    );
+  });
+
+  it("writes tables row by row", () => {
+    expect(text("| a | b |\n| - | - |\n| 1 | 2 |")).toBe("a | b\n1 | 2");
+  });
+
+  it("writes an image as its alt text", () => {
+    expect(text("![A cat](https://a.de/c.png)")).toBe("A cat");
+  });
+
+  it("is empty for an empty text", () => {
+    expect(renderMarkdown("")).toEqual({ html: "", text: "" });
+  });
+});
