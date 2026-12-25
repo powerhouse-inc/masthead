@@ -53,7 +53,9 @@ const [WHOLE, BEGINNING] = [262_144, 32_768];
 type DocumentId = Parameters<IAuthorizationService["canRead"]>[0];
 
 const read = <T extends Workflow | Connection>(id: string): Promise<T> =>
-  switchboard().client.read.get(id) as Promise<T>;
+  switchboard()
+    .client.read.get(id)
+    .then((document) => document as unknown as T);
 
 /**
  * Whoever writes has to be able to read as well. For that the engine asks the

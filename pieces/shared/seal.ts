@@ -48,7 +48,8 @@ export const SEALED_CONTENT = [
 export type Sealed = Record<(typeof SEALED_CONTENT)[number], unknown>;
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
-const list = (value: unknown) => (Array.isArray(value) ? value : []);
+const list = (value: unknown): unknown[] =>
+  Array.isArray(value) ? (value as unknown[]) : [];
 const address = (value: unknown) =>
   typeof value === "string" && value !== "" ? value : null;
 
@@ -89,7 +90,9 @@ function normalize(content: Sealed): Record<string, unknown> {
 
 /** The same text for the same content, whatever the order of an object's keys. */
 function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (Array.isArray(value)) {
+    return `[${(value as unknown[]).map(canonical).join(",")}]`;
+  }
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, item]) => item !== undefined)

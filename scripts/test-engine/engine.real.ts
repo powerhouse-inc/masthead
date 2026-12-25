@@ -338,7 +338,8 @@ describe("nobody else", () => {
     // Their own piece runs (the connection is bound by its name), but the seal
     // they can't make refuses the post: the step never succeeds, and nothing
     // reaches the receiver.
-    const [step] = data?.workflowRuntime.fire.steps ?? [];
+    const steps = data?.workflowRuntime.fire.steps ?? [];
+    const step = steps.at(0);
     console.log(
       `A stranger's own workflow: step ${step?.status}, ${step?.errorName ?? "no error"}`,
     );
