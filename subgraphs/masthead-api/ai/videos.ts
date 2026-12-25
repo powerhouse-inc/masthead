@@ -8,6 +8,7 @@ import { maxPrice } from "./models.js";
 import { formatUsd, isAmount, toMicros } from "./money.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
 import { badInput, priceNotAccepted } from "./problems.js";
+import { usualPrice } from "./usual-price.js";
 
 const RESOLUTION = "720p";
 
@@ -32,28 +33,30 @@ export interface VideoInput extends Asker, Omit<VideoChoices, "withImage"> {
   acceptedMaxUsd: number;
 }
 
-/** How a video would be made, and the most that it can cost. */
+/**
+ * How a video would be made, the most that it can cost, and what it usually
+ * does.
+ */
 export async function planVideo(
-  { models }: Kit,
+  kit: Kit,
   publicationId: string,
   { seconds, shape, audio = true, withImage, ...wish }: VideoChoices,
 ) {
-  const model = await models.chosen("video", publicationId);
+  const model = await kit.models.chosen("video", publicationId);
   const resolution =
     wish.resolution ??
     model.resolutions.find((one) => one === RESOLUTION) ??
     model.resolutions[0];
   const aspectRatio = shapeFor(model.aspectRatios, shape);
-  const maxUsd =
-    aspectRatio &&
-    maxPrice("video", model, {
-      seconds,
-      resolution,
-      aspectRatio,
-      audio,
-      firstFrame: withImage,
-    });
-  if (!aspectRatio || !isAmount(maxUsd)) {
+  const options = aspectRatio && {
+    seconds,
+    resolution,
+    aspectRatio,
+    audio,
+    firstFrame: withImage,
+  };
+  const maxUsd = options && maxPrice("video", model, options);
+  if (!options || !isAmount(maxUsd)) {
     throw badInput(
       "The AI model doesn't make such a video. Choose another length, shape or resolution, or another model in settings.",
     );
@@ -62,9 +65,10 @@ export async function planVideo(
     model,
     seconds,
     resolution,
-    aspectRatio,
+    aspectRatio: options.aspectRatio,
     audio: model.hasAudioChoice ? audio : undefined,
     maxUsd,
+    usualUsd: await usualPrice(kit, publicationId, "video", model, options),
   };
 }
 
@@ -84,7 +88,12 @@ export async function startVideo(
       `Shorten the prompt to ${MAX_PROMPT_LENGTH} characters or fewer.`,
     );
   }
-  const { model, maxUsd, ...plan } = await planVideo(kit, publication.id, {
+  const {
+    model,
+    maxUsd,
+    usualUsd: _,
+    ...plan
+  } = await planVideo(kit, publication.id, {
     ...input,
     withImage: input.firstFrame !== undefined,
   });
@@ -102,7 +111,7 @@ export async function startVideo(
     actorId,
     maxUsd,
     access.own,
-    "video",
+    { kind: "video", model: model.id },
   );
   return runJob(
     kit,

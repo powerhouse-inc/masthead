@@ -6,6 +6,7 @@
 import { z } from "zod";
 import type { Client } from "./client.js";
 import type { AiDeps, Environment } from "./deps.js";
+import { DOCUMENTED } from "./documented.js";
 import { fromMicros, isAmount, toMicros } from "./money.js";
 import {
   imagePrice,
@@ -25,7 +26,9 @@ const DEFAULTS: Record<Kind, { setting: string; model: string }> = {
   text: { setting: "MASTHEAD_AI_MODEL", model: "anthropic/claude-sonnet-5.6" },
   image: {
     setting: "MASTHEAD_IMAGE_MODEL",
-    model: "google/gemini-nano-banana-3",
+    // As good as Google's, whose highest price is $1.99, and no provider of it
+    // keeps anything. Most of the others with zero retention are behind.
+    model: "microsoft/mai-image-2.7",
   },
   video: {
     setting: "MASTHEAD_VIDEO_MODEL",
@@ -268,6 +271,12 @@ function tokenPrices({ pricing }: Endpoint): TokenPrice[] {
   });
 }
 
+/** The lowest of the limits that are known, or null. */
+const leastOf = (...limits: (number | null | undefined)[]) => {
+  const known = limits.filter((limit) => limit != null);
+  return known.length > 0 ? Math.min(...known) : null;
+};
+
 /** What every one of the lists has. */
 const inAll = (lists: (string[] | undefined)[]): string[] =>
   (lists[0] ?? []).filter((value) =>
@@ -341,7 +350,10 @@ async function imageModels(client: Client): Promise<ImageModel[]> {
           rates.pricing.image_output,
         ),
         maxInputTokens: rates.context_length,
-        maxOutputTokens: rates.max_completion_tokens ?? null,
+        maxOutputTokens: leastOf(
+          rates.max_completion_tokens,
+          DOCUMENTED[id]?.mostTokens,
+        ),
       })),
     };
     const sizes = model.resolutions.length ? model.resolutions : [undefined];
@@ -419,12 +431,19 @@ export function createModels(
     { until: number; models: Promise<ModelOf<Kind>[]> }
   >();
 
-  /** The models to choose from, as they were at most an hour ago. */
+  /**
+   * The models to choose from, as they were at most an hour ago. Those whose
+   * providers keep nothing at all come first, and each part has the newest
+   * first, as OpenRouter lists them.
+   */
   function offered<K extends Kind>(kind: K): Promise<ModelOf<K>[]> {
     const time = now().getTime();
     let kept = cache.get(kind);
     if (!kept || kept.until <= time) {
-      const models = LOAD[kind](client) as Promise<ModelOf<Kind>[]>;
+      const list = LOAD[kind](client) as Promise<ModelOf<Kind>[]>;
+      const models = list.then((all) =>
+        all.toSorted((a, b) => Number(a.keepsFlagged) - Number(b.keepsFlagged)),
+      );
       const fresh = { until: time + HOUR, models };
       cache.set(kind, fresh);
       models.catch(() => {

@@ -15,6 +15,8 @@ export interface AiDB {
     publication_id: string;
     actor_id: string;
     kind: Kind;
+    /** OpenRouter's id of the model. */
+    model: string;
     /** Whether it went on the publication's own key. */
     own: boolean;
     /** The month in UTC that it counts for, such as 2026-12. */
@@ -25,6 +27,8 @@ export interface AiDB {
     actual_micros: number | string | null;
     /** Whether it was settled at its maximum only because of its age. */
     assumed: boolean;
+    /** Whether it worked and its cost is known, so that it tells what is usual. */
+    typical: boolean;
     created_at: string;
   };
   jobs: {
@@ -57,11 +61,13 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
     .addColumn("actor_id", "varchar(255)", (col) => col.notNull())
     .addColumn("kind", "varchar(16)", (col) => col.notNull())
+    .addColumn("model", "varchar(255)", (col) => col.notNull())
     .addColumn("own", "boolean", (col) => col.notNull())
     .addColumn("month", "varchar(7)", (col) => col.notNull())
     .addColumn("max_micros", "bigint", (col) => col.notNull())
     .addColumn("actual_micros", "bigint")
     .addColumn("assumed", "boolean", (col) => col.notNull())
+    .addColumn("typical", "boolean", (col) => col.notNull())
     .addColumn("created_at", "varchar(32)", (col) => col.notNull())
     .execute();
   await db.schema
@@ -75,6 +81,12 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .ifNotExists()
     .on("spends")
     .columns(["actor_id", "created_at"])
+    .execute();
+  await db.schema
+    .createIndex("spends_model")
+    .ifNotExists()
+    .on("spends")
+    .columns(["publication_id", "model", "created_at"])
     .execute();
   await db.schema
     .createTable("jobs")

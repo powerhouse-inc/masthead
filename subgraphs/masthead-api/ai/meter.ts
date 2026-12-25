@@ -11,6 +11,8 @@ export type Meter = ReturnType<typeof meterOf>;
 
 export function meterOf({ maxUsd, settle }: Reservation) {
   let micros = 0;
+  /** Whether every call worked and said what it cost. */
+  let isTypical = true;
 
   /** Whether a call that costs so much is still covered. */
   const covers = (mostUsd: number) =>
@@ -27,11 +29,12 @@ export function meterOf({ maxUsd, settle }: Reservation) {
       const most = toMicros(mostUsd);
       micros += most;
       const outcome = await call();
+      isTypical &&= outcome.ok && outcome.costUsd !== null;
       if (outcome.costUsd !== null) micros += toMicros(outcome.costUsd) - most;
       return outcome;
     },
 
     /** Closes the reservation at the sum. */
-    close: () => settle(fromMicros(micros)),
+    close: () => settle(fromMicros(micros), isTypical),
   };
 }

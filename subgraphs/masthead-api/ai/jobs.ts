@@ -131,7 +131,7 @@ export async function runJob(
       poll_after: isoIn(kit, POLL_MS),
     };
   } else {
-    await reservation.settle(outcome.costUsd);
+    await reservation.settle(outcome.costUsd, false);
     result =
       outcome.costUsd === null
         ? { state: "UNCLEAR", message: VIDEO.unclear }
@@ -235,7 +235,7 @@ async function advance(kit: Kit, job: Job) {
     case "expired":
       // One that was refused only after it was made can cost something.
       if (video.costUsd === null) await spend.release();
-      else await spend.settle(video.costUsd);
+      else await spend.settle(video.costUsd, false);
       await change(kit, job, ["RUNNING"], {
         state: "FAILED",
         message: video.refused ? refused().message : VIDEO.failed,

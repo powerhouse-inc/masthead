@@ -49,6 +49,11 @@ const poll = (seconds = 15) => {
 };
 
 describe("planVideo", () => {
+  it("says what it usually costs, too", async () => {
+    const plan = await planVideo(test.kit(), "daily", { seconds: 5 });
+    expect(plan).toMatchObject({ maxUsd: MOST, usualUsd: 0.5076 });
+  });
+
   it("says the price that a person has to accept", async () => {
     const { maxUsd } = await planVideo(test.kit(), "daily", {
       seconds: 5,

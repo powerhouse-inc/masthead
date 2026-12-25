@@ -19,9 +19,17 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const TEXTS_PER_HOUR = 40;
 const SERVER_BUDGET_USD = 50;
+const TYPICAL_CALLS = 20;
 
 /** Only what holds this lock may check a limit and add to what counts. */
 const LOCK = 7_266_324_110;
+
+/** What is paid for. */
+export interface PaidCall {
+  kind: Kind;
+  /** OpenRouter's id of the model. */
+  model: string;
+}
 
 export interface Reservation {
   id: string;
@@ -29,9 +37,10 @@ export interface Reservation {
   /**
    * Counts what it cost, or its maximum if that isn't known. Only the first
    * call of `settle` or `release` counts. Neither throws: if the database
-   * fails, the reservation stays open, and its maximum counts.
+   * fails, the reservation stays open, and its maximum counts. `isTypical` is
+   * false for a cost that says nothing about what such a call usually costs.
    */
-  settle: (actualUsd: number | null) => Promise<void>;
+  settle: (actualUsd: number | null, isTypical?: boolean) => Promise<void>;
   /** For a call that surely cost nothing. */
   release: () => Promise<void>;
 }
@@ -112,13 +121,14 @@ export function createBudget({
   }
 
   /** Closes a reservation, unless its real cost is already known. */
-  async function close(id: string, micros: number | null) {
+  async function close(id: string, micros: number | null, typical: boolean) {
     try {
       const row = await db
         .updateTable("spends")
         .set((eb) => ({
           actual_micros: micros ?? eb.ref("max_micros"),
           assumed: false,
+          typical,
         }))
         .where("id", "=", id)
         .where((eb) =>
@@ -137,8 +147,11 @@ export function createBudget({
   /** The reservation with this id, such as one from before a restart. */
   const open = (id: string): Omit<Reservation, "maxUsd"> => ({
     id,
-    settle: (usd) => close(id, isAmount(usd) ? toMicros(usd) : null),
-    release: () => close(id, 0),
+    settle: (usd, isTypical = true) =>
+      isAmount(usd)
+        ? close(id, toMicros(usd), isTypical)
+        : close(id, null, false),
+    release: () => close(id, 0, false),
   });
 
   async function assertBelowHourly(
@@ -170,7 +183,7 @@ export function createBudget({
       actorId: string,
       maxUsd: number,
       own: boolean,
-      kind: Kind,
+      { kind, model }: PaidCall,
     ): Promise<Reservation> {
       if (!isAmount(maxUsd)) throw new Error("A price has to be 0 or more.");
       const max = toMicros(maxUsd);
@@ -205,16 +218,43 @@ export function createBudget({
               publication_id: publicationId,
               actor_id: actorId,
               kind,
+              model,
               own,
               month,
               max_micros: max,
               actual_micros: null,
               assumed: false,
+              typical: false,
               created_at: at.toISOString(),
             })
             .execute();
         });
       return { ...open(id), maxUsd: fromMicros(max) };
+    },
+
+    /**
+     * What a publication's last calls with a model cost, newest first, beside
+     * the most that each could have cost. Only those that worked count.
+     */
+    async typical(
+      publicationId: string,
+      { kind, model }: PaidCall,
+    ): Promise<{ usd: number; maxUsd: number }[]> {
+      const rows = await db
+        .selectFrom("spends")
+        .select(["actual_micros", "max_micros"])
+        .where("publication_id", "=", publicationId)
+        .where("kind", "=", kind)
+        .where("model", "=", model)
+        .where("typical", "=", true)
+        .where("actual_micros", ">", 0)
+        .orderBy("created_at", "desc")
+        .limit(TYPICAL_CALLS)
+        .execute();
+      return rows.map(({ actual_micros, max_micros }) => ({
+        usd: fromMicros(Number(actual_micros)),
+        maxUsd: fromMicros(Number(max_micros)),
+      }));
     },
 
     /** For the settings screen. It says nothing of other publications. */

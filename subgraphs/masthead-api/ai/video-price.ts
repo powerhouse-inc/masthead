@@ -95,16 +95,19 @@ function pixelsOf(
 /**
  * OpenRouter says of its models that are paid by the token: "The number of
  * tokens is given by (height of output video * width of output video *
- * duration * 24) / 1024". Providers add a frame and round sizes, so there is
- * some room on top.
+ * duration * 24) / 1024". Providers add a frame and round sizes, so the
+ * highest price has some room on top.
  */
-const tokensOf = (pixels: number, seconds: number) =>
-  Math.ceil(((pixels * (seconds * 24 + 1)) / 1024) * 1.05);
+const tokensOf = (pixels: number, seconds: number, withRoom: boolean) =>
+  withRoom
+    ? Math.ceil(((pixels * (seconds * 24 + 1)) / 1024) * 1.05)
+    : (pixels * seconds * 24) / 1024;
 
 export function videoPrice(
   skus: Readonly<Record<string, string>>,
   sizes: readonly string[],
   options: VideoOptions,
+  { withRoom = true } = {},
 ): number | null {
   const { seconds, aspectRatio, audio = true, firstFrame = false } = options;
   const resolution = options.resolution.toLowerCase();
@@ -137,7 +140,7 @@ export function videoPrice(
       firstFrame ? undefined : aspectRatio,
     );
     if (pixels === null) return null;
-    usd = Math.max(usd, token * tokensOf(pixels, seconds));
+    usd = Math.max(usd, token * tokensOf(pixels, seconds, withRoom));
   }
   if (second === null && token === null) return null;
   if (firstFrame) usd += dearest("image") ?? 0;

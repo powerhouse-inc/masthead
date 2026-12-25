@@ -15,6 +15,7 @@ import {
   notTaken,
 } from "./problems.js";
 import { imagePrompt } from "./text.js";
+import { usualPrice } from "./usual-price.js";
 
 const MOST_IMAGES = 4;
 const RESOLUTION = "1K";
@@ -101,18 +102,19 @@ function callsFor(count: number, perCall: number): number[] {
 }
 
 /**
- * How images would be made, and the most that they can cost. A prompt that
- * has to be drafted first is a text, and comes on top.
+ * How images would be made, the most that they can cost, and what they
+ * usually do, if that is known. A prompt that has to be drafted first is a
+ * text, and comes on top.
  */
 export async function planImages(
-  { models }: Kit,
+  kit: Kit,
   publicationId: string,
   { count, shape, resolution: wish, withImage = false }: ImageChoices,
 ) {
   if (!Number.isInteger(count) || count < 1 || count > MOST_IMAGES) {
     throw badInput(`Ask for 1 to ${MOST_IMAGES} images.`);
   }
-  const model = await models.chosen("image", publicationId);
+  const model = await kit.models.chosen("image", publicationId);
   const aspectRatio = shapeFor(model.aspectRatios, shape) ?? undefined;
   if (!aspectRatio && shape) {
     throw badInput(
@@ -127,7 +129,12 @@ export async function planImages(
     return { number, usd };
   });
   const maxUsd = calls.reduce((sum, { usd }) => sum + usd, 0);
-  return { model, aspectRatio, resolution, calls, maxUsd };
+  const usualUsd = await usualPrice(kit, publicationId, "image", model, {
+    count,
+    resolution,
+    from: withImage,
+  });
+  return { model, aspectRatio, resolution, calls, maxUsd, usualUsd };
 }
 
 /** Saves a file if it is an image that a post may have, or says why not. */
@@ -174,7 +181,7 @@ export async function makeImages(
     actorId,
     maxUsd,
     access.own,
-    "image",
+    { kind: "image", model: model.id },
   );
   const meter = meterOf(reservation);
   let prompt = given;

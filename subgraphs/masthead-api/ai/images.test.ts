@@ -12,7 +12,11 @@ const code = (name: string) => ({ extensions: { code: name } });
 
 const test = await createTestAi();
 afterAll(() => test.destroy());
-beforeEach(() => test.clear());
+/** A model that has everything to choose from. */
+beforeEach(async () => {
+  await test.clear();
+  test.settings.imageModel = "google/gemini-nano-banana-3";
+});
 
 const PNG = Buffer.alloc(64);
 PNG.write("89504e470d0a1a0a0000000d494844520000038000000460", "hex");
@@ -176,10 +180,16 @@ describe("makeImages", () => {
     expect(test.sent.map(({ body }) => body.n)).toEqual([3, 1]);
   });
 
-  it("names no resolution to a model that has no choice", async () => {
-    test.settings.imageModel = "microsoft/mai-image-2.7";
+  it("names no resolution to the default model, which has no choice", async () => {
+    test.settings.imageModel = null;
+    // Enough for one image, but not for what others may cost at most.
+    test.settings.monthlyBudgetUsd = 0.06;
     test.answer(image());
-    await make();
+    await make({ shape: { min: 0.8, max: 1.91 } });
+    expect(test.sent[0].body).toMatchObject({
+      model: "microsoft/mai-image-2.7",
+      aspect_ratio: "1:1",
+    });
     expect(test.sent[0].body).not.toHaveProperty("resolution");
   });
 
@@ -207,6 +217,7 @@ describe("planImages", () => {
   it("says the highest price before anything is asked for", async () => {
     const plan = await planImages(test.kit(), "daily", { count: 2 });
     expect(plan.maxUsd).toBeCloseTo(2 * 1.98558, 5);
+    expect(plan.usualUsd).toBeCloseTo(2 * 0.0336, 5);
     test.answer(image(), image());
     await make({ count: 2 });
     expect((await test.spends())[0].maxUsd).toBe(plan.maxUsd);

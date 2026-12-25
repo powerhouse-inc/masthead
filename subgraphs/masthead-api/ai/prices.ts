@@ -132,6 +132,36 @@ function oneImage(
   return usd;
 }
 
+/**
+ * What images usually cost, by the price of an image or the tokens that one
+ * is known to take. Null if a provider's price needs more than that.
+ */
+export function usualImagePrice(
+  prices: readonly ImagePrice[],
+  { count, resolution }: ImageOptions,
+  imageTokens: Readonly<Record<string, number>> = {},
+): number | null {
+  const tokens: number | undefined = imageTokens[resolution ?? ""];
+  const each = prices.map(({ lines }) => {
+    const costs = lines
+      .filter(({ billable }) => billable === "output_image")
+      // Without the surcharges for what is never asked for.
+      .filter(
+        ({ variant }) =>
+          !variant || sizeOf(variant) === resolution?.toLowerCase(),
+      )
+      .map(({ unit, cost_usd }) => {
+        if (unit === "image") return cost_usd;
+        return unit === "token" && tokens ? cost_usd * tokens : null;
+      });
+    return costs.length === 0 || costs.includes(null)
+      ? null
+      : Math.max(...(costs as number[]));
+  });
+  if (each.length === 0 || each.includes(null)) return null;
+  return count * Math.max(...(each as number[]));
+}
+
 /** Each image counts as a call of its own, which some models need. */
 export function imagePrice(
   prices: readonly ImagePrice[],

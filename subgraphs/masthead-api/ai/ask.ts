@@ -67,7 +67,7 @@ export async function ask<T>(
     actorId,
     priceOf(bytes) + priceOf(bytes + AGAIN_BYTES),
     access.own,
-    "text",
+    { kind: "text", model: model.id },
   );
   const meter = meterOf(reservation);
   try {

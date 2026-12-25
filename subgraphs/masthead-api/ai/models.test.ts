@@ -75,9 +75,9 @@ describe("offered", () => {
 
   it("has image models with zero retention that need no image", async () => {
     expect(await ids("image")).toEqual([
-      "google/gemini-nano-banana-3",
       "microsoft/mai-image-2.7",
       "krea/krea-2-medium",
+      "google/gemini-nano-banana-3",
     ]);
   });
 
@@ -87,6 +87,13 @@ describe("offered", () => {
       "google/veo-3.1-lite",
       "x-ai/grok-imagine-video",
     ]);
+  });
+
+  it("starts with models whose providers keep nothing at all", async () => {
+    const marks = async (kind: Kind) =>
+      (await modelsWith().offered(kind)).map((one) => one.keepsFlagged);
+    expect(await marks("text")).toEqual([false, true]);
+    expect(await marks("image")).toEqual([false, false, true]);
   });
 
   it("says what each one can do", async () => {
@@ -160,7 +167,7 @@ describe("chosen", () => {
       "anthropic/claude-sonnet-5.6",
     );
     expect((await models.chosen("image", "daily")).id).toBe(
-      "google/gemini-nano-banana-3",
+      "microsoft/mai-image-2.7",
     );
     expect((await models.chosen("video", "daily")).id).toBe(
       "bytedance/seedance-2.6-flash",
@@ -170,7 +177,7 @@ describe("chosen", () => {
   it("is what the server or the publication sets", async () => {
     const env = {
       MASTHEAD_AI_MODEL: "openai/gpt-6.3-astra",
-      MASTHEAD_IMAGE_MODEL: "microsoft/mai-image-2.7",
+      MASTHEAD_IMAGE_MODEL: "krea/krea-2-medium",
       MASTHEAD_VIDEO_MODEL: "google/veo-3.1-lite",
     };
     const models = modelsWith(env);
@@ -178,7 +185,7 @@ describe("chosen", () => {
       "openai/gpt-6.3-astra",
     );
     expect((await models.chosen("image", "daily")).id).toBe(
-      "microsoft/mai-image-2.7",
+      "krea/krea-2-medium",
     );
     expect((await models.chosen("video", "daily")).id).toBe(
       "google/veo-3.1-lite",
@@ -232,6 +239,25 @@ describe("maxPrice", () => {
   });
 
   describe("of images", () => {
+    it("is at most 20 cents each with the default", async () => {
+      const usual = await modelsWith().chosen("image", "daily");
+      for (const from of [false, true]) {
+        const usd = maxPrice("image", usual, { count: 1, from }) as number;
+        expect(usd).toBeGreaterThan(0.034);
+        expect(usd).toBeLessThan(0.07);
+      }
+    });
+
+    it("is the maker's limit where that is lower than the list's", async () => {
+      entry("/endpoints/zdr", "microsoft/mai-image-2.7").max_completion_tokens =
+        32_000;
+      const mai = await model("image", "microsoft/mai-image-2.7");
+      expect(maxPrice("image", mai, { count: 1 })).toBeCloseTo(
+        4_096 * 0.000_034 + 4_096 * 0.000_005,
+        5,
+      );
+    });
+
     it("is all that the model can write, where tokens are paid", async () => {
       const banana = await model("image", "google/gemini-nano-banana-3");
       const one = 65_536 * 0.000_03 + 13_000 * 0.000_001_5;
