@@ -361,6 +361,31 @@ describe("channels", () => {
   });
 });
 
+describe("a text that a place can't take", () => {
+  it("is refused by the pretended channel, and can be changed then", async () => {
+    const room = sampleNewsroom();
+    const noor = atDesk(room);
+    const { contentRevision } = noor.post("battery").state;
+    const text = "Far too long. ".repeat(40);
+    const long = noor.actions.editDestination;
+    await value(long("battery", "x", { text }, contentRevision));
+    const dario = atDesk(room, "dario").actions;
+    await value(dario.approve(noor.post("battery")));
+    room.skip(Date.parse("2027-01-12T16:00:01Z") - SAMPLE_NOW);
+    room.tick();
+    const { deliveries } = noor.post("battery").state;
+    expect(deliveries.find((one) => one.channelId === "x")).toMatchObject({
+      status: "FAILED",
+      error: expect.stringContaining("Shorten it.") as string,
+    });
+    expect(deliveries.find((one) => one.channelId === "bluesky")?.status).toBe(
+      "SENDING",
+    );
+    const change = { text: "Short." };
+    await value(atDesk(room).actions.changeRefused("battery", "x", change));
+  });
+});
+
 describe("the server", () => {
   it("looks for what is due every 15 seconds", async () => {
     const room = sampleNewsroom();

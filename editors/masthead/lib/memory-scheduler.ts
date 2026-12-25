@@ -1,6 +1,7 @@
 /** The scheduler and the publisher in memory: every channel says yes. */
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
+import { blocking, problems } from "../../../lib/compose.js";
 import { firstDeliveries, releasable } from "../../../lib/deliveries.js";
 import type { Memory } from "./memory-newsroom.js";
 import { played, Refused, type PostStep } from "./memory-posts.js";
@@ -85,9 +86,22 @@ const record = (
     ),
   );
 
+/** `finish` finds out whether the channel works. */
+const FINE = { enabled: true, connected: true };
+
 function send(memory: Memory, { id, state }: PostDoc) {
   const now = new Date(memory.now());
-  for (const channelId of releasable(state, memory.moduleOf, now)) {
+  const due = releasable(state, memory.moduleOf, now);
+  if (due.length === 0) return;
+  const found = blocking(problems(state, memory.moduleOf, () => FINE));
+  for (const channelId of due) {
+    // The real server asks as well before it sends anything.
+    const problem = found.find((one) => one.channelId === channelId);
+    if (problem) {
+      const error = `${problem.message} Nothing was posted.`;
+      record(memory, id, channelId, { status: "FAILED", error, attempts: 0 });
+      continue;
+    }
     const isByHand = memory.moduleOf(channelId)?.delivery.kind === "handoff";
     const status = isByHand ? "NEEDS_ACTION" : "SENDING";
     record(memory, id, channelId, { status, attempts: isByHand ? 0 : 1 });
