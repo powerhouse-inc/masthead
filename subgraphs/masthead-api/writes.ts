@@ -6,7 +6,13 @@ import type {
   PHBaseState,
   PHDocument,
 } from "document-model";
-import { problem, refusal } from "./errors.js";
+import { Post } from "../../document-models/post/index.js";
+import { problem, refusal, type Words } from "./errors.js";
+import { POST_WORDS } from "./post-errors.js";
+
+/** Both kinds of documents have errors of the same name. */
+const wordsOf = (type: string): Words | undefined =>
+  type === Post.documentModel.global.id ? POST_WORDS : undefined;
 
 /**
  * The document as it would be after the actions. Throws the refusal if one is
@@ -27,27 +33,26 @@ export function rehearse<TState extends PHBaseState>(
     const { error, errorName, errorCode } =
       copy.operations[action.scope]?.at(-1) ?? {};
     if (error) {
-      throw refusal({
-        name: errorName ?? "",
-        errorCode: errorCode ?? "",
-        message: error,
-      });
+      throw refusal(
+        { name: errorName ?? "", errorCode: errorCode ?? "" },
+        wordsOf(model.documentModel.global.id),
+      );
     }
   }
   return copy;
 }
+
+/** Now, or a moment after the last thing that happened to the document. */
+export const nextDate = ({ header }: PHDocument): number =>
+  Math.max(Date.now(), Date.parse(header.lastModifiedAtUtcIso) + 1);
 
 /**
  * The actions, dated after everything in the document. The reactor goes by the
  * dates and not by the order in which actions come, and somebody whose clock is
  * fast may have signed a moment ahead.
  */
-export function datedAfter(
-  { header }: PHDocument,
-  actions: Action[],
-): Action[] {
-  const last = Date.parse(header.lastModifiedAtUtcIso);
-  const first = Math.max(Date.now(), last + 1);
+export function datedAfter(document: PHDocument, actions: Action[]): Action[] {
+  const first = nextDate(document);
   return actions.map((action, index) => ({
     ...action,
     timestampUtcMs: new Date(first + index).toISOString(),
