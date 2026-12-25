@@ -7,13 +7,7 @@ import {
   type Gaps as FoundGaps,
 } from "../../lib/gaps.js";
 import { hrefOf } from "../../lib/place.js";
-import {
-  placeTrouble,
-  goesOut,
-  isApproved,
-  stuckPlaces,
-  titleOf,
-} from "../../lib/standing.js";
+import { isApproved, look, standing, titleOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
@@ -185,10 +179,9 @@ function Square({
       post.state.status === "PUBLISHING" ||
       post.state.status === "PUBLISHED";
     const label = `${when}: ${titleOf(post)}`;
-    const [stuck] = stuckPlaces(post.state, room);
-    const isHeld = isBlack && !goesOut(post.state, room) && Boolean(stuck);
+    const isHeld = isBlack && look(post.state, room, now).red;
     const state = isHeld
-      ? `approved, but held up: ${placeTrouble(post.state, stuck, room)}`
+      ? `approved, but held up: ${standing(post.state, room).text}`
       : isBlack
         ? "approved"
         : "not approved yet";

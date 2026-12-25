@@ -336,8 +336,8 @@ export function randomNewsroom(seed: number): RandomNewsroom {
               : channel,
           ),
         },
-      ] as const),
-    } as PublicationState;
+      ]),
+    };
   }
 
   const plan = () => {

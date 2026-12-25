@@ -11,7 +11,8 @@
  *   only `online` changes. People have half-written texts in the app, and they
  *   are lost as soon as it is taken away. It leaves `ready` only when the person
  *   signs out or may no longer be here.
- * - Refusals read as `refusalOf` in `refusals.ts` puts them.
+ * - Refusals read as `refusalOf` in `refusals.ts` puts them, but for `CONFLICT`
+ *   and `PROBLEMS`, which a newsroom has to handle before it: see `actions.ts`.
  */
 import type { GlobalStateOf } from "document-model";
 import type { ReviewRules } from "../../../document-models/post/approval.js";
@@ -35,7 +36,8 @@ export type Channel = PublicationState["channels"][number];
  * who wrote it and who approved it. A place that was changed and approved after
  * publishing had started is in it as it was approved then.
  *
- * Whether it still counts depends on the rules of today: ask `blackVersion`.
+ * Whether it still counts depends on the rules of today, and on whether somebody
+ * took an approval back: ask `blackVersion`.
  */
 export type ApprovedVersion = Pick<
   PostState,

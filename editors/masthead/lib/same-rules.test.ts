@@ -10,7 +10,6 @@
 import { describe, expect, it } from "vitest";
 import {
   approvalState,
-  destinationApprovalState,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
