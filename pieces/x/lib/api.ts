@@ -70,7 +70,7 @@ export async function call(
   }
   // X's documentation doesn't list this answer. Developers also report it for
   // posts that did go online.
-  if (answer.status >= 400 && /duplicate content/i.test(words)) {
+  if (answer.status >= 400 && /duplicate content/i.test(answer.text)) {
     throw new Unclear(
       "X says that the same text was posted before. Look at the account: if this post is there, nothing is left to do. If it isn't, change the text.",
     );

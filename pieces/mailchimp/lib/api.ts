@@ -35,7 +35,7 @@ const MAILCHIMP: PlatformAnswers = {
 export async function call(
   { apiKey }: MailchimpSignIn,
   options: {
-    method: "GET" | "POST" | "PUT" | "DELETE";
+    method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
     path: string;
     json?: unknown;
     timeoutMs?: number;

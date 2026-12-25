@@ -202,6 +202,23 @@ describe("the Buttondown piece", () => {
     expect(sentJson(requests[3])).toEqual({ status: "about_to_send" });
   });
 
+  // Buttondown refuses both for an email that is going out.
+  it.each([false, true])(
+    "never says refused about such a draft: sending %s",
+    async (sending) => {
+      const { error } = await send((request) => {
+        const isAt = request.method === "PATCH" && isPost(request) === sending;
+        return isAt
+          ? { status: 400, json: refusal("Bad state") }
+          : earlier("draft")(request);
+      });
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(
+        /earlier try.*Look in Buttondown.*Bad state/,
+      );
+    },
+  );
+
   it("isn't stopped by another delivery", async () => {
     const { done, posts } = await send(earlier("sent", "delivery-11"));
     expect(done).toContain("POST /v1/emails");

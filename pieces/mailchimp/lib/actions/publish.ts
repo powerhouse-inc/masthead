@@ -15,6 +15,10 @@ import { emailOf, withoutMergeTags } from "../email.js";
 const shorten = (text: string, max: number) =>
   fit(text.replace(/\s+/g, " ").trim(), max, ({ length }) => length);
 
+/** How Mailchimp calls a campaign that nobody has sent yet. */
+const DRAFT = "save";
+const GOES_OUT = ["sent", "sending", "archived"];
+
 interface Campaign {
   id?: unknown;
   status?: string;
@@ -32,13 +36,13 @@ const pageOf = (campaign: Campaign): string | null =>
   httpsUrl(campaign.long_archive_url) ?? httpsUrl(campaign.archive_url);
 
 /**
- * The email that an earlier run sent for the same delivery, if there is one.
+ * The campaign that an earlier run made for the same delivery, if there is one.
  * A campaign's title ends with the delivery id.
  */
-async function sentBefore(
+async function madeBefore(
   signIn: MailchimpSignIn,
   mark: string,
-): Promise<Published | undefined> {
+): Promise<Campaign | undefined> {
   const fields = ["id", "status", "archive_url", "long_archive_url"]
     .map((name) => `campaigns.${name}`)
     .join();
@@ -47,18 +51,10 @@ async function sentBefore(
     path: `/campaigns?count=1000&sort_field=create_time&sort_dir=DESC&fields=${fields},campaigns.settings.title`,
     timeoutMs: 30_000,
   });
-  const started = entriesOf<Campaign>(answer, "campaigns").find(
-    // "save" is a draft: that run stopped before it sent anything.
-    ({ settings, status }) =>
-      status !== "save" && settings?.title?.endsWith(mark),
+  const ours = entriesOf<Campaign>(answer, "campaigns").filter(({ settings }) =>
+    settings?.title?.endsWith(mark),
   );
-  if (!started) return undefined;
-  if (!["sent", "sending", "archived"].includes(String(started.status))) {
-    throw new Unclear(
-      "This email was started before and then changed in Mailchimp. Look there whether readers got it.",
-    );
-  }
-  return { id: String(started.id), url: pageOf(started) };
+  return ours.find(({ status }) => status !== DRAFT) ?? ours.at(0);
 }
 
 /** Whether the new campaign is what was asked for, and may go out. */
@@ -74,11 +70,10 @@ function checkCampaign(
   const segment = recipients?.segment_opts?.saved_segment_id;
   if (
     recipients?.list_id !== wanted.audienceId ||
-    (wanted.segmentId !== undefined &&
-      String(segment) !== String(wanted.segmentId))
+    String(segment || "") !== String(wanted.segmentId ?? "")
   ) {
     throw new PostRefused(
-      "Mailchimp didn't take over the audience, so other people could have got the email. Nothing was sent. Check the audience and the segment in the connection.",
+      "Mailchimp didn't take over the audience or segment, so other people would have got the email. Nothing was sent. Check the audience and the segment in the connection.",
     );
   }
   if (settings?.title !== wanted.title) {
@@ -122,73 +117,105 @@ export const mailchimpPublishAction = publishAction({
     const { audienceId, segmentId } = await readersOf(signIn);
 
     const mark = ` (${input.deliveryId})`;
-    const earlier = await sentBefore(signIn, mark);
-    if (earlier) return earlier;
+    const before = await madeBefore(signIn, mark);
+    if (before && before.status !== DRAFT) {
+      if (GOES_OUT.includes(String(before.status))) {
+        return { id: String(before.id), url: pageOf(before) };
+      }
+      throw new Unclear(
+        "This email was started before and then changed in Mailchimp. Look there whether readers got it.",
+      );
+    }
 
     const title = `${shorten(subject, 60)}${mark}`;
-    const created = await call(signIn, {
-      method: "POST",
-      path: "/campaigns",
-      json: {
-        type: "regular",
-        recipients: {
-          list_id: audienceId,
-          ...(segmentId !== undefined && {
-            segment_opts: { saved_segment_id: segmentId },
-          }),
-        },
-        settings: {
-          title,
-          subject_line: withoutMergeTags(subject),
-          preview_text: withoutMergeTags(
-            shorten(input.excerpt, PREVIEW_LENGTH),
-          ),
-          from_name: signIn.fromName.trim(),
-          reply_to: signIn.fromEmail.trim(),
-          auto_footer: true,
-          inline_css: true,
-        },
+    const settings = {
+      recipients: {
+        list_id: audienceId,
+        ...(segmentId !== undefined && {
+          segment_opts: { saved_segment_id: segmentId },
+        }),
       },
-    });
-    const campaign = (created.json ?? {}) as Campaign;
-    const { id } = campaign;
-    if (typeof id !== "string" || id === "") {
-      throw new Unclear("Mailchimp's answer can't be read. Nothing was sent.");
-    }
-    const path = `/campaigns/${encodeURIComponent(id)}`;
-    try {
-      checkCampaign(campaign, { title, audienceId, segmentId });
-      await call(signIn, {
-        method: "PUT",
-        path: `${path}/content`,
-        json: emailOf(input, cover),
-      });
-      checkList(
-        await call(signIn, { method: "GET", path: `${path}/send-checklist` }),
+      settings: {
+        title,
+        subject_line: withoutMergeTags(subject),
+        preview_text: withoutMergeTags(shorten(input.excerpt, PREVIEW_LENGTH)),
+        from_name: signIn.fromName.trim(),
+        reply_to: signIn.fromEmail.trim(),
+        auto_footer: true,
+        inline_css: true,
+      },
+    };
+
+    /** Prepares the campaign, checks it and sends it. */
+    const send = async (): Promise<Published> => {
+      const saved = await call(
+        signIn,
+        before
+          ? {
+              method: "PATCH",
+              path: `/campaigns/${encodeURIComponent(String(before.id))}`,
+              json: settings,
+            }
+          : {
+              method: "POST",
+              path: "/campaigns",
+              json: { type: "regular", ...settings },
+            },
       );
-    } catch (error) {
-      // A draft that stays behind reaches nobody, so a failure is no matter.
-      await call(signIn, { method: "DELETE", path }).catch(() => {});
-      throw error;
-    }
+      const campaign = (saved.json ?? {}) as Campaign;
+      const { id } = campaign;
+      if (typeof id !== "string" || id === "") {
+        throw new Unclear(
+          "Mailchimp's answer can't be read. Nothing was sent.",
+        );
+      }
+      const path = `/campaigns/${encodeURIComponent(id)}`;
+      try {
+        checkCampaign(campaign, { title, audienceId, segmentId });
+        await call(signIn, {
+          method: "PUT",
+          path: `${path}/content`,
+          json: emailOf(input, cover),
+        });
+        checkList(
+          await call(signIn, { method: "GET", path: `${path}/send-checklist` }),
+        );
+      } catch (error) {
+        // A draft that stays behind reaches nobody, so a failure is no matter.
+        // One of an earlier run stays: it may be going out right now.
+        if (!before) {
+          await call(signIn, { method: "DELETE", path }).catch(() => {});
+        }
+        throw error;
+      }
 
-    // The one request that sends the email. From here on the campaign is never
-    // deleted: it is what a repeated run recognizes.
-    await call(signIn, {
-      method: "POST",
-      path: `${path}/actions/send`,
-      timeoutMs: 60_000,
-    });
+      // The one request that sends the email. From here on the campaign is
+      // never deleted: it is what a repeated run recognizes.
+      await call(signIn, {
+        method: "POST",
+        path: `${path}/actions/send`,
+        timeoutMs: 60_000,
+      });
 
-    return afterPosting(async () => {
-      // The page's address can change with the sending.
-      const sent = await call(signIn, {
-        method: "GET",
-        path: `${path}?fields=id,archive_url,long_archive_url`,
-        timeoutMs: 10_000,
-      }).catch(() => undefined);
-      const page = pageOf(sent?.json ?? {});
-      return { id, url: page ?? pageOf(campaign) };
-    });
+      return afterPosting(async () => {
+        // The page's address can change with the sending.
+        const sent = await call(signIn, {
+          method: "GET",
+          path: `${path}?fields=id,archive_url,long_archive_url`,
+          timeoutMs: 10_000,
+        }).catch(() => undefined);
+        const page = pageOf(sent?.json ?? {});
+        return { id, url: page ?? pageOf(campaign) };
+      });
+    };
+
+    // Mailchimp may still be working on a request of the earlier run. It sends
+    // each campaign once, so that one is used again and none is made beside it.
+    return before
+      ? afterPosting(
+          send,
+          "An earlier try may have sent this email already. Look in Mailchimp under Campaigns before you send it again. This try failed:",
+        )
+      : send();
   },
 });

@@ -116,7 +116,9 @@ async function send(
     done: requests.map(({ method, path }) => `${method} ${path.split("?")[0]}`),
     posts: requests.filter(isPost).length,
     campaign: requests
-      .filter(({ method, path }) => method === "POST" && !path.includes("/c1"))
+      .filter(
+        ({ method, path }) => method === "POST" && path === "/3.0/campaigns",
+      )
       .map(sentJson)
       .at(0) as {
       settings: Record<string, unknown>;
@@ -364,13 +366,84 @@ describe("the Mailchimp piece", () => {
   );
 
   it.each([
-    ["one that was never sent", "save", TITLE],
     ["another delivery", "sent", TITLE.replace("delivery-1", "delivery-11")],
     ["a longer id", "sent", TITLE.replace("delivery-1", "x-delivery-1")],
   ])("isn't stopped by %s", async (_, status, title) => {
     const { result, posts } = await send(earlier(status, title));
     expect(result?.id).toBe("c1");
     expect(posts).toBe(1);
+  });
+
+  /** An earlier run left this draft, and Mailchimp may still be sending it. */
+  const leftOver =
+    (answers: (request: Received) => Reply | undefined = () => undefined) =>
+    (request: Received) => {
+      const path = request.path.replace("/c0", "/c1");
+      const patched = {
+        id: "c0",
+        long_archive_url: DRAFT,
+        ...(request.method === "PATCH" ? sentJson(request) : {}),
+      };
+      return (
+        answers({ ...request, path }) ??
+        earlier("save")(request) ??
+        at("PATCH /3.0/campaigns/c0", { json: patched })(request) ??
+        reply({ ...request, path })
+      );
+    };
+
+  it("sends the draft of an earlier run, never a second campaign", async () => {
+    const { result, done, requests } = await send(leftOver());
+    expect(result).toEqual({ id: "c0", url: LIVE });
+    expect(done).toEqual([
+      "GET /3.0/lists",
+      "GET /3.0/campaigns",
+      "PATCH /3.0/campaigns/c0",
+      "PUT /3.0/campaigns/c0/content",
+      "GET /3.0/campaigns/c0/send-checklist",
+      "POST /3.0/campaigns/c0/actions/send",
+      "GET /3.0/campaigns/c0",
+    ]);
+    expect(sentJson(requests[2])).toMatchObject({
+      recipients: { list_id: "list1" },
+      settings: { title: TITLE, subject_line: WHOLE_INPUT.title },
+    });
+  });
+
+  // Mailchimp refuses all of these for an email that is going out.
+  it.each([
+    "PATCH /3.0/campaigns/c1",
+    "PUT /3.0/campaigns/c1/content",
+    "GET /3.0/campaigns/c1/send-checklist",
+    "POST /3.0/campaigns/c1/actions/send",
+  ])("never says refused about such a draft: %s", async (step) => {
+    const { error, done } = await send(
+      leftOver(at(step, { status: 400, json: refusal("Bad state") })),
+    );
+    expect(error?.name).toBe("Unclear");
+    expect(error?.message).toMatch(/earlier try.*Look in Mailchimp.*Bad state/);
+    expect(done.some((each) => each.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("doesn't keep a draft's segment that the connection no longer has", async () => {
+    const { error, posts } = await send(
+      leftOver((request) =>
+        request.method === "PATCH"
+          ? {
+              json: {
+                id: "c0",
+                ...sentJson(request),
+                recipients: {
+                  list_id: "list1",
+                  segment_opts: { saved_segment_id: 77 },
+                },
+              },
+            }
+          : undefined,
+      ),
+    );
+    expect(error?.name).toBe("Unclear");
+    expect(posts).toBe(0);
   });
 
   it("sends nothing when it can't tell whether it sent already", async () => {

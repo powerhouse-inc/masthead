@@ -117,45 +117,58 @@ export const buttondownPublishAction = publishAction({
       throw stuck();
     }
 
-    // A draft reaches nobody, and whatever is wrong with the email shows here.
-    const saved = await call(signIn, {
-      method: before ? "PATCH" : "POST",
-      path: before
-        ? `/emails/${encodeURIComponent(String(before.id))}`
-        : "/emails",
-      json: {
-        // An earlier draft keeps its status: another run may be sending it.
-        ...(before ? {} : { status: "draft" }),
-        ...contentOf(input, subject, cover),
-      },
-    });
-    const draft = (saved.json ?? {}) as Email;
-    if (typeof draft.id !== "string" || draft.id === "") {
-      throw new Unclear("Buttondown's answer can't be read. Nothing was sent.");
-    }
+    /** Saves the email as a draft and sends it. */
+    const send = async () => {
+      // A draft reaches nobody, and whatever is wrong with the email shows here.
+      const saved = await call(signIn, {
+        method: before ? "PATCH" : "POST",
+        path: before
+          ? `/emails/${encodeURIComponent(String(before.id))}`
+          : "/emails",
+        json: {
+          // An earlier draft keeps its status: another run may be sending it.
+          ...(before ? {} : { status: "draft" }),
+          ...contentOf(input, subject, cover),
+        },
+      });
+      const draft = (saved.json ?? {}) as Email;
+      if (typeof draft.id !== "string" || draft.id === "") {
+        throw new Unclear(
+          "Buttondown's answer can't be read. Nothing was sent.",
+        );
+      }
 
-    // The one request that sends the email.
-    const answer = await call(signIn, {
-      method: "PATCH",
-      path: `/emails/${encodeURIComponent(draft.id)}`,
-      headers: {
-        // Buttondown runs a request with the same key only once.
-        "X-Idempotency-Key": input.deliveryId,
-        // Creating an email that goes out at once needs this for the first one
-        // of each key, and changing a draft doesn't:
-        // https://buttondown.com/blog/2026-03-07-safer-email-api-defaults
-        // It is sent anyway, so that no email fails when it is due. People
-        // confirmed this email when they approved it.
-        "X-Buttondown-Live-Dangerously": "true",
-      },
-      json: { status: "about_to_send" },
-      timeoutMs: 60_000,
-    });
+      // The one request that sends the email.
+      const answer = await call(signIn, {
+        method: "PATCH",
+        path: `/emails/${encodeURIComponent(draft.id)}`,
+        headers: {
+          // Buttondown runs a request with the same key only once.
+          "X-Idempotency-Key": input.deliveryId,
+          // Creating an email that goes out at once needs this for the first
+          // one of each key, and changing a draft doesn't:
+          // https://buttondown.com/blog/2026-03-07-safer-email-api-defaults
+          // It is sent anyway, so that no email fails when it is due. People
+          // confirmed this email when they approved it.
+          "X-Buttondown-Live-Dangerously": "true",
+        },
+        json: { status: "about_to_send" },
+        timeoutMs: 60_000,
+      });
 
-    return afterPosting(() => {
-      const email = (answer.json ?? {}) as Email;
-      if (!GOES_OUT.includes(String(email.status))) throw stuck();
-      return published({ ...draft, ...email });
-    });
+      return afterPosting(() => {
+        const email = (answer.json ?? {}) as Email;
+        if (!GOES_OUT.includes(String(email.status))) throw stuck();
+        return published({ ...draft, ...email });
+      });
+    };
+
+    // Buttondown may still be working on a request of the earlier run.
+    return before
+      ? afterPosting(
+          send,
+          "An earlier try may have sent this email already. Look in Buttondown under Emails before you send it again. This try failed:",
+        )
+      : send();
   },
 });
