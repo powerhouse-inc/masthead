@@ -186,6 +186,22 @@ describe("a post that is asked for twice", () => {
     expect(postsIn(api, driveId)[1].state.global.body).toBe("Text");
   });
 
+  it("keeps the time that somebody has given it since", async () => {
+    const { api, driveId, slotId } = await furnished();
+    const create = creator(api, driveId);
+    const args = { origin, slot: { slotAt, slotId } };
+    const { postId } = await create(args, editor);
+    const later = "2099-01-06T12:00:00.000Z";
+    await api.run("mastheadSchedule", { postId, slotAt: later }, admin);
+    await expect(create(args, editor)).resolves.toMatchObject({
+      withoutSlot: null,
+    });
+    expect(postsIn(api, driveId)[0].state.global.schedule).toEqual({
+      slotAt: later,
+      slotId: null,
+    });
+  });
+
   it("is another one for somebody else, or elsewhere", async () => {
     const { api, driveId } = await createNewsroom();
     const create = creator(api, driveId);

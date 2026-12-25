@@ -121,13 +121,15 @@ type PostAction = ActionOf<typeof Post>;
 const change = ({ request }: Asking, { post }: AtPost, action: PostAction) =>
   write(request, Post, post, [action]);
 
-/** Gives the post the time. Hold the locks of the publication and the post. */
+/**
+ * Gives the post the time, for somebody who may do that. Hold the locks of the
+ * publication and the post.
+ */
 export async function take(
   asking: Asking,
   at: AtPost,
   time: Time,
 ): Promise<void> {
-  requireRole(at, "schedule");
   if (isAt(timeOf(at), time)) return;
   const action = scheduled(time, at);
   rehearse(Post, at.post, [action]);

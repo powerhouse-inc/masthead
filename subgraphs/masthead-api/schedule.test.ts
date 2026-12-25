@@ -243,6 +243,14 @@ describe("the time of a slot", () => {
     await room.schedule(two, FIRST);
   });
 
+  it("can go to the post that has the time already, without the slot", async () => {
+    const room = await newsroom();
+    const postId = await room.newPost();
+    await room.schedule(postId, FIRST);
+    await room.schedule(postId, FIRST, room.slotId);
+    expect(room.stateOf(postId).schedule?.slotId).toBe(room.slotId);
+  });
+
   it("is free again once the post has left it", async () => {
     const room = await newsroom();
     const [one, two] = [await room.newPost(), await room.newPost()];

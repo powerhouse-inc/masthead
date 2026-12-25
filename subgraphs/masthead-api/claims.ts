@@ -13,8 +13,8 @@ type State = GlobalStateOf<typeof Post>;
 type Kind = PostsDB["claims"]["kind"];
 
 const HAS: Record<Kind, (post: State, value: string) => boolean> = {
-  slot: ({ schedule, status }, value) =>
-    status !== "ARCHIVED" && schedule?.slotAt === value,
+  // In the archive it has none.
+  slot: ({ schedule }, value) => schedule?.slotAt === value,
   // Also in the archive: it may come back from there.
   slug: ({ slug }, value) => slug === value,
 };

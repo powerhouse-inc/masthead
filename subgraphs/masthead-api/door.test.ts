@@ -12,9 +12,11 @@ import { Publication } from "../../document-models/publication/index.js";
 import { rulesOf } from "../../lib/publication.js";
 import * as approved from "./approved.js";
 import type { ApprovedVersion } from "./approved.js";
+import { withLock } from "./locks.js";
 import { checkHistory } from "./permissions/audit.js";
 import { findPublication } from "./permissions/find.js";
 import { SERVER_ONLY } from "./permissions/policy.js";
+import { postLock } from "./post-access.js";
 import { PEOPLE, refusal } from "./testing.js";
 import {
   attempt,
@@ -659,6 +661,16 @@ describe("the date of an approval, and the post's time", () => {
     expect(Date.parse(approvedAt ?? "")).toBeGreaterThan(slotAt);
   });
 
+  it("comes before a post that is published right after it", async () => {
+    const postId = await submittedPost();
+    const from = Date.now() + 1500;
+    await reactor.send(postId, eli.id, [review(eli)], { from });
+    await reactor.run("mastheadPublishNow", { postId }, eli.id);
+    const { approvedAt, schedule } = await stateOf(postId);
+    expect(approvedAt).toBe(new Date(from).toISOString());
+    expect(Date.parse(schedule?.slotAt ?? "")).toBeGreaterThan(from);
+  });
+
   it("isn't counted as late because a device's clock is fast", async () => {
     const { postId, slotAt } = await planned(1200);
     const from = slotAt + 100;
@@ -1057,6 +1069,38 @@ describe("what the document refuses", () => {
     await expectRefused(postId, () => send(postId, bo, list), "INVALID");
     // The six characters that stand for it in code are fine.
     await reactor.send(postId, bo.id, [edit(bo, { body: "A\\u0000B" })]);
+  });
+});
+
+describe("whoever comes in between", () => {
+  it("past the API isn't mistaken for a success", async () => {
+    const postId = await writtenPost();
+    const { write } = reactor.client;
+    const execute = write.execute.bind(write);
+    const spy = vi.spyOn(write, "execute");
+    spy.mockImplementationOnce(async (...args) => {
+      const [first] = await signedBy(bo, postId, [submit(bo)], Date.now());
+      await (
+        await execute(postId, "main", [first])
+      ).readable;
+      return execute(...args);
+    });
+    const from = Date.now() + 1500;
+    await expect(
+      reactor.send(postId, bo.id, [submit(bo)], { from }),
+    ).rejects.toMatchObject(refusal("REFUSED", /same moment\. Reload/));
+    spy.mockRestore();
+  });
+
+  it("without any business here can't make others wait", async () => {
+    const postId = await newPost();
+    const stranger = { id: PEOPLE.stranger };
+    const list = await signedBy(stranger, postId, [comment(stranger)]);
+    await withLock(postLock(postId), () =>
+      expect(send(postId, stranger, list)).rejects.toMatchObject(
+        refusal("POST_NOT_FOUND", /ask an admin/),
+      ),
+    );
   });
 });
 
