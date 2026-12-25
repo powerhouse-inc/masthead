@@ -52,8 +52,10 @@ export const BLUESKY: PlatformAnswers = {
     /already (?:a value|exists)/i.test(messageOf(answer) ?? ""),
 };
 
+// The two look-ups and the sign-in stay under the engine's 30 seconds, which a
+// connection check has.
 async function lookUp(url: string) {
-  const answer = await request({ method: "GET", url, timeoutMs: 10_000 });
+  const answer = await request({ method: "GET", url, timeoutMs: 6000 });
   checkAnswer(answer, BLUESKY);
   return jsonOf(answer);
 }
@@ -118,7 +120,7 @@ export async function signIn(auth: BlueskySignIn): Promise<Session> {
     method: "POST",
     url: `${server}/xrpc/com.atproto.server.createSession`,
     json: { identifier: handle, password },
-    timeoutMs: 15_000,
+    timeoutMs: 12_000,
   });
   checkAnswer(answer, BLUESKY);
   const session = jsonOf(answer);
