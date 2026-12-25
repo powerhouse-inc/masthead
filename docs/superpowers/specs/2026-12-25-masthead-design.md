@@ -189,13 +189,15 @@ interface PieceMapping {
 }
 ```
 
-**Masthead decides, the engine sends.** Connecting a channel creates two documents in the server-only `masthead-system` drive: a `powerhouse/connection`, and a `powerhouse/workflow` with a manual trigger and one step, the piece's action. Once a post is frozen and its delivery claimed, Masthead starts that workflow with the post and reads the link from the run's output.
+**Masthead decides, the engine sends.** Connecting a channel creates two documents in the `masthead-system` drive: a `powerhouse/connection`, and a `powerhouse/workflow` with a manual trigger and one step, the piece's action. Once a post is frozen and its delivery claimed, Masthead starts that workflow in process and reads the link from the run. A test on 6.3.9 showed that this works from a timer with permissions enforced, and that a started step is never repeated after a crash.
 
-- The workflows live where only Switchboard has access, so nobody can start one past the approval.
-- Each step gets exactly one attempt, whatever the piece's own default is. Masthead alone decides about sending again.
-- The piece's version is pinned and must be the one that runs. If the engine would fall back to another, the channel says so and doesn't send.
-- The run's id is kept with the delivery. After a crash Masthead asks the engine how the run ended before it calls a send unclear. A run the engine calls `INDETERMINATE` is `UNCLEAR`.
-- Platforms without a ready-made piece (Threads, DEV, Hashnode, Medium) get one in this package's `pieces/`, which other workflows can use too.
+- **Masthead locks the drive.** A drive made by a mutation is open to everyone, and read access is enough to start a workflow. So Masthead protects it before anything is in it, and grants write only to a fixed address nobody holds a key for, as which it calls the engine. Whoever administers the Switchboard can still open it and is trusted.
+- **One attempt.** The step itself sets `maxAttempts: 1`; the workflow's policy doesn't count. A piece that retries internally isn't used.
+- **The exact version.** The engine quietly runs another version if the pinned one is missing, so Masthead checks before every send and doesn't send otherwise. Our own pieces carry the package's version, so their pins move after each release.
+- **After a crash or a deploy** Masthead looks the run up by its delivery id. No run means nothing was sent. A run that waits still goes out by itself.
+- **Failures are unclear unless proven otherwise.** The engine reports a timeout, a crash and a refusal alike. Masthead calls a send refused only if the engine never reached the piece, our own piece says so by name, or the module's mapping recognizes the platform's refusal beyond doubt.
+- Post content goes into the payload, never into a step's settings, which the engine evaluates.
+- Our own pieces exist where a ready-made one is missing (Webhook, Threads, DEV, Hashnode, Medium), retries by itself, returns no link, or hides why a post was refused. Other workflows can use them too.
 
 The description loads in the browser; the mapping never does.
 
