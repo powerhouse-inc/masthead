@@ -137,3 +137,56 @@ export const approved = (...list: Action[]) => inReview(review(cy), ...list);
 
 export const schedule = (slotAt = SLOT, by = bo) =>
   actions.schedule({ slotAt, slotId: "slot-1", by, at: AT });
+
+type StartInput = Parameters<typeof actions.startPublishing>[0];
+
+/** Starts the round at the slot: the blog at once, X after it. */
+export const start = (input: Partial<StartInput> = {}) =>
+  actions.startPublishing({
+    deliveries: [
+      { channelId: "blog", status: "QUEUED" },
+      { channelId: "x", status: "WAITING" },
+    ],
+    rules: rules(),
+    at: SLOT,
+    ...input,
+  });
+
+type RecordInput = Parameters<typeof actions.recordDelivery>[0];
+
+export const record = (
+  channelId: string,
+  status: RecordInput["status"],
+  input: Partial<RecordInput> = {},
+) =>
+  actions.recordDelivery({
+    channelId,
+    status,
+    attempts: 1,
+    at: SLOT,
+    ...input,
+  });
+
+type ReopenInput = Omit<
+  Parameters<typeof actions.reopenDestination>[0],
+  "channelId" | "by" | "at"
+>;
+export const reopenX = (by: Person, input: ReopenInput) =>
+  actions.reopenDestination({ channelId: "x", ...input, by, at: SLOT });
+
+type VerdictInput = Parameters<typeof actions.reviewDestination>[0];
+export const reviewX = (by: Person, input: Partial<VerdictInput> = {}) =>
+  actions.reviewDestination({
+    channelId: "x",
+    verdict: "APPROVE",
+    rules: rules(),
+    by,
+    at: SLOT,
+    ...input,
+  });
+
+export const takeOffBlog = actions.takeOffBlog({ by: bo, at: SLOT });
+
+/** Approved by Cy and publishing. */
+export const publishing = (...list: Action[]) =>
+  approved(schedule(), start(), ...list);

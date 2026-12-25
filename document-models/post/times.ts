@@ -1,16 +1,13 @@
 /** Comparing times as the DateTime scalar accepts them. */
 
 /**
- * The scalar takes UTC with or without seconds, and with any number of
- * decimals: `09:00Z`, `09:00:00Z` and `09:00:00.000Z` are the same moment.
- * This brings them to one form in which text order is time order.
+ * The scalar takes UTC with any number of decimals, so `09:00:00Z` and
+ * `09:00:00.000Z` are the same moment but different texts. This brings them to
+ * one form in which text order is time order.
  */
 function sortable(time: string): string {
-  const [clock, decimals = ""] = time.slice(0, -1).split(".") as [
-    string,
-    string?,
-  ];
-  return `${clock.padEnd(19, ":00")}.${decimals.replace(/0+$/, "")}`;
+  const [seconds, decimals = ""] = time.slice(0, -1).split(".");
+  return `${seconds}.${decimals.replace(/0+$/, "")}`;
 }
 
 /** Whether `time` is later than `other`. */

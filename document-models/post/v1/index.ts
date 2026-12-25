@@ -6,9 +6,16 @@
 import { postModel } from "./definition.js";
 import { postContent } from "./modules/content.js";
 import { postDestinations } from "./modules/destinations.js";
+import { postPublishing } from "./modules/publishing.js";
 import { postReview } from "./modules/review.js";
 import { postSchedule } from "./modules/schedule.js";
 
 export const postV1 = postModel.version({
-  modules: [postContent, postDestinations, postReview, postSchedule],
+  modules: [
+    postContent,
+    postDestinations,
+    postReview,
+    postSchedule,
+    postPublishing,
+  ],
 });

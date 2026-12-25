@@ -210,7 +210,6 @@ describe("approvedAt", () => {
 describe("isAfter", () => {
   it("compares every form of time the scalar accepts", () => {
     const same = [
-      "2026-12-25T09:00Z",
       "2026-12-25T09:00:00Z",
       "2026-12-25T09:00:00.0Z",
       "2026-12-25T09:00:00.000Z",
@@ -221,9 +220,9 @@ describe("isAfter", () => {
       "2026-12-25T09:00:00.05Z",
       "2026-12-25T09:00:00.5Z",
       "2026-12-25T09:00:01Z",
-      "2026-12-25T09:01Z",
-      "2026-12-26T00:00Z",
-      "2027-01-01T00:00Z",
+      "2026-12-25T09:01:00Z",
+      "2026-12-26T00:00:00Z",
+      "2027-01-01T00:00:00Z",
     ];
     for (const one of same) {
       for (const other of same) expect(isAfter(one, other)).toBe(false);

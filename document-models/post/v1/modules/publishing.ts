@@ -1,0 +1,376 @@
+/**
+ * Publishing a post, and one delivery per destination. `startPublishing` is
+ * the lock: it works once, and only for a text that is approved.
+ */
+import { ph } from "document-model";
+import { assertRequiredApprovals } from "../../../shared/checks.js";
+import {
+  approvedAt,
+  currentReviews,
+  destinationApprovalState,
+} from "../../approval.js";
+import { isAfter } from "../../times.js";
+import { DeliveryStatus, postModel, Verdict } from "../definition.js";
+import {
+  AlreadyPublishing,
+  ApprovedTooLate,
+  CommentRequired,
+  DeliveriesMismatch,
+  DeliveryFinal,
+  DeliveryNotApproved,
+  DeliveryNotFound,
+  DestinationNeeded,
+  InvalidDelivery,
+  InvalidRules,
+  LinkNotFilled,
+  MediaNotFound,
+  NotApproved,
+  NotAReviewer,
+  NotDue,
+  NotFailed,
+  NothingToReview,
+  NotOnBlog,
+  NotScheduled,
+  NotSetUp,
+  OwnWords,
+  TextNeeded,
+  TitleNeeded,
+  WrongStatus,
+} from "../errors.js";
+import {
+  assertComplete,
+  assertLinkFilled,
+  assertSetUp,
+  assertStatus,
+  isBlank,
+  type State,
+} from "./checks.js";
+import {
+  inBoth,
+  takeBackApprovals,
+  withApprovals,
+  withChangeBy,
+} from "./contributors.js";
+import { chosen, findDestination } from "./destinations.js";
+import { byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
+import { checkedVerdict } from "./review.js";
+import { scheduleOf } from "./schedule.js";
+
+type Delivery = State["deliveries"][number];
+
+export const FirstDeliveryInput = ph.input("FirstDeliveryInput", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    status: ph.ref(DeliveryStatus, {
+      required: true,
+      description:
+        "QUEUED; WAITING for a teaser or a copy; or FAILED, with an error.",
+    }),
+    error: ph.String(),
+  },
+});
+
+const isFinal = ({ status }: Delivery) =>
+  status === "SENT" || status === "SKIPPED";
+
+function findDelivery(state: State, channelId: string): Delivery {
+  const delivery = state.deliveries.find(
+    (candidate) => candidate.channelId === channelId,
+  );
+  if (delivery === undefined) {
+    throw new DeliveryNotFound(`The post has no delivery for ${channelId}.`);
+  }
+  return delivery;
+}
+
+/** Only teasers and copies have a main post to wait for. */
+function assertMayWait(state: State, channelId: string) {
+  const { role } = findDestination(state, channelId);
+  if (role !== "TEASER" && role !== "COPY") {
+    throw new InvalidDelivery(`${channelId} has nothing to wait for.`);
+  }
+}
+
+/** Ends the round once every delivery is final. */
+function endRound(state: State, at: string) {
+  if (!state.deliveries.every(isFinal)) return;
+  if (state.deliveries.some(({ status }) => status === "SENT")) {
+    state.status = "PUBLISHED";
+    state.publishedAt = at;
+    return;
+  }
+  // Nothing went out, so the post is a draft again. If a destination was
+  // changed meanwhile, the post's approvals don't cover its text.
+  const reopened = state.deliveries.filter(
+    ({ contributors }) => contributors.length > 0,
+  );
+  if (reopened.length > 0) {
+    state.contributors = reopened.reduce(
+      (all, { contributors }) => inBoth(all, contributors),
+      withApprovals(state.contributors, currentReviews(state)),
+    );
+    state.contentRevision += 1;
+    state.updatedAt = at;
+  }
+  state.status = "DRAFT";
+  state.schedule = null;
+  state.deliveries = [];
+}
+
+export const postPublishing = postModel.module("publishing", {
+  operations: ({ global }) => ({
+    startPublishing: global({
+      input: ph.input({
+        description: "For the scheduler, before the first send.",
+        fields: {
+          deliveries: ph.list(ph.ref(FirstDeliveryInput, { required: true }), {
+            required: true,
+          }),
+          rules: ph.ref(ReviewRulesInput, { required: true }),
+          at: ph.DateTime({ required: true }),
+        },
+      }),
+      errors: [
+        NotSetUp,
+        AlreadyPublishing,
+        NotApproved,
+        InvalidRules,
+        NotScheduled,
+        NotDue,
+        ApprovedTooLate,
+        DestinationNeeded,
+        TextNeeded,
+        TitleNeeded,
+        LinkNotFilled,
+        DeliveriesMismatch,
+        InvalidDelivery,
+      ],
+      reduce(state, input, { errors }) {
+        assertSetUp(state);
+        if (state.status === "PUBLISHING" || state.status === "PUBLISHED") {
+          throw new errors.AlreadyPublishing(`The post is ${state.status}.`);
+        }
+        assertRequiredApprovals(input.rules.requiredApprovals);
+        const completedAt = approvedAt(state, input.rules);
+        if (state.status !== "APPROVED" || completedAt === null) {
+          throw new errors.NotApproved("The post isn't approved as it is now.");
+        }
+        const { slotAt } = scheduleOf(state);
+        if (isAfter(slotAt, input.at)) {
+          throw new errors.NotDue(`The post goes out at ${slotAt}.`);
+        }
+        if (isAfter(completedAt, slotAt)) {
+          throw new errors.ApprovedTooLate(
+            `The post was approved at ${completedAt}, after its slot at ${slotAt}.`,
+          );
+        }
+        // Changes made after `submit` may have taken something away.
+        assertComplete(state);
+
+        const channels = new Set(input.deliveries.map((d) => d.channelId));
+        if (
+          input.deliveries.length !== state.destinations.length ||
+          !state.destinations.every((d) => channels.has(d.channelId))
+        ) {
+          throw new errors.DeliveriesMismatch(
+            "There must be one delivery for each destination.",
+          );
+        }
+        for (const { channelId, status, error } of input.deliveries) {
+          if (status === "WAITING") assertMayWait(state, channelId);
+          else if (
+            status !== "QUEUED" &&
+            (status !== "FAILED" || isBlank(error))
+          ) {
+            throw new errors.InvalidDelivery(
+              `${channelId} can't start as ${status} without an error.`,
+            );
+          }
+        }
+
+        state.status = "PUBLISHING";
+        state.publishRound += 1;
+        state.deliveries = input.deliveries.map(
+          ({ channelId, status, error }) => ({
+            channelId,
+            status,
+            url: null,
+            error: error ?? null,
+            attempts: 0,
+            at: input.at,
+            approved: true,
+            contributors: [],
+            reviews: [],
+          }),
+        );
+      },
+    }),
+
+    recordDelivery: global({
+      input: ph.input({
+        fields: {
+          channelId: ph.OID({ required: true }),
+          status: ph.ref(DeliveryStatus, { required: true }),
+          url: ph.URL(),
+          error: ph.String(),
+          attempts: ph.Int({ required: true }),
+          by: ph.ref(PersonInput, {
+            description: "Left out when the scheduler records it.",
+          }),
+          at: ph.DateTime({ required: true }),
+        },
+      }),
+      errors: [
+        NotSetUp,
+        WrongStatus,
+        DeliveryNotFound,
+        DeliveryFinal,
+        InvalidDelivery,
+        DeliveryNotApproved,
+      ],
+      reduce(state, input, { errors }) {
+        assertStatus(state, "PUBLISHING", "PUBLISHED");
+        const { channelId, status } = input;
+        const delivery = findDelivery(state, channelId);
+        if (isFinal(delivery)) {
+          throw new errors.DeliveryFinal(
+            `The delivery to ${channelId} is ${delivery.status}.`,
+          );
+        }
+        if (status === "NEEDS_APPROVAL") {
+          throw new errors.InvalidDelivery(
+            "Only a changed destination needs approval.",
+          );
+        }
+        if (!delivery.approved && status !== "SKIPPED") {
+          throw new errors.DeliveryNotApproved(
+            `The change to ${channelId} isn't approved.`,
+          );
+        }
+        if (status === "WAITING") assertMayWait(state, channelId);
+        delivery.status = status;
+        delivery.url = input.url ?? null;
+        delivery.error = input.error ?? null;
+        delivery.attempts = input.attempts;
+        delivery.at = input.at;
+        endRound(state, input.at);
+      },
+    }),
+
+    reopenDestination: global({
+      input: ph.input({
+        description:
+          "Changes the one text or media that a channel refused. Fields left out stay as they are.",
+        fields: {
+          channelId: ph.OID({ required: true }),
+          text: ph.String(),
+          mediaId: ph.OID(),
+          ...byAndAt,
+        },
+      }),
+      errors: [
+        NotSetUp,
+        WrongStatus,
+        DeliveryNotFound,
+        NotFailed,
+        MediaNotFound,
+        LinkNotFilled,
+      ],
+      reduce(state, input, { errors }) {
+        assertStatus(state, "PUBLISHING");
+        const delivery = findDelivery(state, input.channelId);
+        if (delivery.status !== "FAILED") {
+          throw new errors.NotFailed(
+            `The delivery to ${input.channelId} is ${delivery.status}.`,
+          );
+        }
+        const destination = findDestination(state, input.channelId);
+        const choice = chosen(state, input, destination);
+        assertLinkFilled(destination.role, choice.text ?? state.body);
+        Object.assign(destination, choice);
+
+        // The first change starts from the words that the post was approved
+        // with, a later one from those of the change before.
+        const approvals =
+          delivery.contributors.length === 0
+            ? withApprovals(state.contributors, currentReviews(state))
+            : withApprovals(delivery.contributors, delivery.reviews);
+        delivery.contributors = withChangeBy(approvals, input.by.id);
+        delivery.reviews = [];
+        delivery.approved = false;
+        delivery.status = "NEEDS_APPROVAL";
+        delivery.at = input.at;
+      },
+    }),
+
+    reviewDestination: global({
+      input: ph.input({
+        fields: {
+          channelId: ph.OID({ required: true }),
+          verdict: ph.ref(Verdict, { required: true }),
+          comment: ph.String(),
+          rules: ph.ref(ReviewRulesInput, { required: true }),
+          ...byAndAt,
+        },
+      }),
+      errors: [
+        NotSetUp,
+        WrongStatus,
+        DeliveryNotFound,
+        NothingToReview,
+        InvalidRules,
+        NotAReviewer,
+        CommentRequired,
+        OwnWords,
+      ],
+      reduce(state, input, { errors }) {
+        assertStatus(state, "PUBLISHING");
+        const delivery = findDelivery(state, input.channelId);
+        if (delivery.status !== "NEEDS_APPROVAL") {
+          throw new errors.NothingToReview(
+            `The delivery to ${input.channelId} is ${delivery.status}.`,
+          );
+        }
+        assertRequiredApprovals(input.rules.requiredApprovals);
+        const verdict = checkedVerdict(
+          input,
+          destinationApprovalState(delivery, input.rules),
+        );
+        delivery.reviews = [...delivery.reviews, verdict];
+        if (input.verdict === "REQUEST_CHANGES") {
+          takeBackApprovals(delivery.contributors, input.by.id);
+          delivery.status = "FAILED";
+          delivery.at = input.at;
+        } else if (destinationApprovalState(delivery, input.rules).approved) {
+          delivery.approved = true;
+          delivery.status = "QUEUED";
+          delivery.error = null;
+          delivery.at = input.at;
+        }
+      },
+    }),
+
+    takeOffBlog: global({
+      input: ph.input({ fields: byAndAt }),
+      errors: [NotSetUp, NotOnBlog],
+      reduce(state, input, { errors }) {
+        assertSetUp(state);
+        const onBlog = state.deliveries.some(
+          ({ channelId, status }) => channelId === "blog" && status === "SENT",
+        );
+        if (!onBlog || state.offBlogAt !== null) {
+          throw new errors.NotOnBlog("The post isn't on the blog.");
+        }
+        state.offBlogAt = input.at;
+        if (findDestination(state, "blog").role === "MAIN") {
+          for (const delivery of state.deliveries) {
+            if (delivery.status !== "WAITING") continue;
+            delivery.status = "SKIPPED";
+            delivery.at = input.at;
+          }
+        }
+        if (state.status === "PUBLISHING") endRound(state, input.at);
+      },
+    }),
+  }),
+});

@@ -1,0 +1,319 @@
+import { describe, expect, it } from "vitest";
+import {
+  AlreadyPublishing,
+  ApprovedTooLate,
+  DeliveriesMismatch,
+  DestinationNeeded,
+  InvalidDelivery,
+  InvalidRules,
+  LinkNotFilled,
+  NotApproved,
+  NotDue,
+  NotOnBlog,
+  NotScheduled,
+  TitleNeeded,
+} from "../errors.js";
+import {
+  actions,
+  ada,
+  applyTo,
+  approved,
+  AT,
+  blog,
+  bo,
+  cy,
+  edit,
+  expectRejected,
+  goTo,
+  inReview,
+  publishing,
+  record,
+  review,
+  rules,
+  schedule,
+  SLOT,
+  start,
+  stateOf,
+  takeOffBlog,
+  teaser,
+  time,
+  withdraw,
+} from "./helpers.js";
+
+const two = rules({ requiredApprovals: 2 });
+const ready = approved(schedule());
+const url = "https://daily.example/hello";
+const blogSent = record("blog", "SENT", { url });
+const deliveryOf = (document: typeof ready, channelId: string) =>
+  stateOf(document).deliveries.find((d) => d.channelId === channelId);
+
+describe("Post v1 start publishing", () => {
+  it("starts one delivery per destination and a new round", () => {
+    const state = stateOf(applyTo(ready, start()));
+    expect(state).toMatchObject({ status: "PUBLISHING", publishRound: 1 });
+    expect(state.deliveries).toStrictEqual(
+      [
+        { channelId: "blog", status: "QUEUED" },
+        { channelId: "x", status: "WAITING" },
+      ].map((delivery) => ({
+        ...delivery,
+        url: null,
+        error: null,
+        attempts: 0,
+        at: SLOT,
+        approved: true,
+        contributors: [],
+        reviews: [],
+      })),
+    );
+  });
+
+  it("happens once", () => {
+    expectRejected(publishing(), start(), AlreadyPublishing);
+    expectRejected(
+      publishing(blogSent, record("x", "SKIPPED")),
+      start(),
+      AlreadyPublishing,
+    );
+  });
+
+  it("needs an approved post", () => {
+    for (const document of [
+      inReview(schedule()),
+      applyTo(ready, edit({ title: "New" }, bo)),
+      applyTo(ready, withdraw()),
+    ]) {
+      expectRejected(document, start(), NotApproved);
+    }
+  });
+
+  it("checks the approval against the rules of this moment", () => {
+    for (const change of [
+      { requiredApprovals: 2 },
+      { reviewers: [ada.id, bo.id] },
+    ]) {
+      expectRejected(ready, start({ rules: rules(change) }), NotApproved);
+    }
+    const byAda = inReview(
+      review(ada, { rules: rules({ allowSelfApproval: true }) }),
+      schedule(),
+    );
+    expectRejected(byAda, start(), NotApproved);
+    for (const requiredApprovals of [0, 6]) {
+      expectRejected(
+        ready,
+        start({ rules: rules({ requiredApprovals }) }),
+        InvalidRules,
+      );
+    }
+  });
+
+  it("needs a schedule, and waits for its time", () => {
+    expectRejected(approved(), start(), NotScheduled);
+    expectRejected(ready, start({ at: time("11:59") }), NotDue);
+    // The same moment in every form the scalar accepts.
+    for (const at of ["2026-12-25T12:00:00Z", "2026-12-25T12:00:00.0Z"]) {
+      expect(stateOf(applyTo(ready, start({ at }))).status).toBe("PUBLISHING");
+    }
+    expectRejected(
+      approved(schedule("2026-12-25T12:00:00Z")),
+      start({ at: "2026-12-25T11:59:59.999Z" }),
+      NotDue,
+    );
+  });
+
+  it("refuses a post that was approved after its slot", () => {
+    const late = (at: string) => inReview(schedule(), review(cy, { at }));
+    const start2 = start({ at: time("12:10") });
+    expectRejected(late(time("12:05")), start2, ApprovedTooLate);
+    expectRejected(late("2026-12-25T12:00:00.001Z"), start2, ApprovedTooLate);
+    for (const at of [SLOT, "2026-12-25T12:00:00Z", time("11:59")]) {
+      expect(stateOf(applyTo(late(at), start2)).status).toBe("PUBLISHING");
+    }
+  });
+
+  it("takes the approval that completed the count, not an extra one", () => {
+    const post = inReview(
+      schedule(),
+      review(bo, { rules: two, at: time("11:00") }),
+      review(cy, { rules: two, at: time("12:05") }),
+    );
+    const at = time("12:10");
+    expectRejected(post, start({ rules: two, at }), ApprovedTooLate);
+    // Under one approval, Bo's was in time.
+    expect(stateOf(applyTo(post, start({ at }))).status).toBe("PUBLISHING");
+  });
+
+  it("needs exactly one delivery for each destination", () => {
+    const queued = (channelId: string) =>
+      ({ channelId, status: "QUEUED" }) as const;
+    for (const deliveries of [
+      [],
+      [queued("blog")],
+      [queued("blog"), queued("blog")],
+      [queued("blog"), queued("x"), queued("x")],
+      [queued("blog"), queued("other")],
+      [queued("blog"), queued("x"), queued("other")],
+    ]) {
+      expectRejected(ready, start({ deliveries }), DeliveriesMismatch);
+    }
+  });
+
+  it("starts a delivery as queued, waiting, or failed with an error", () => {
+    const blogAs = (delivery: object) =>
+      start({
+        deliveries: [
+          { channelId: "blog", status: "QUEUED", ...delivery },
+          { channelId: "x", status: "WAITING" },
+        ],
+      });
+    const failed = applyTo(
+      ready,
+      blogAs({ status: "FAILED", error: "The channel is off" }),
+    );
+    expect(deliveryOf(failed, "blog")).toMatchObject({
+      status: "FAILED",
+      error: "The channel is off",
+    });
+    for (const delivery of [
+      { status: "FAILED" },
+      { status: "FAILED", error: " " },
+      { status: "SENDING" },
+      { status: "SENT" },
+      { status: "UNCLEAR" },
+      { status: "NEEDS_ACTION" },
+      { status: "NEEDS_APPROVAL" },
+      { status: "SKIPPED" },
+      // Only a teaser or a copy has something to wait for.
+      { status: "WAITING" },
+    ]) {
+      expectRejected(ready, blogAs(delivery), InvalidDelivery);
+    }
+  });
+
+  it("never lets a post that stands on its own wait", () => {
+    const post = { ...teaser, role: "POST", text: "Hello" } as const;
+    const beside = inReview(goTo(blog, post), review(cy), schedule());
+    expectRejected(beside, start(), InvalidDelivery);
+    const queued = start({
+      deliveries: [
+        { channelId: "blog", status: "QUEUED" },
+        { channelId: "x", status: "QUEUED" },
+      ],
+    });
+    expectRejected(
+      applyTo(beside, queued),
+      record("x", "WAITING"),
+      InvalidDelivery,
+    );
+  });
+
+  it("refuses a post that was made incomplete after it was submitted", () => {
+    const remove = (channelId: string) =>
+      actions.removeDestination({ channelId, by: bo, at: AT });
+    // Without a destination nothing would ever end the round.
+    expectRejected(
+      applyTo(ready, remove("x"), remove("blog")),
+      start({ deliveries: [] }),
+      DestinationNeeded,
+    );
+    expectRejected(
+      applyTo(ready, edit({ title: "" }, bo), review(cy)),
+      start(),
+      TitleNeeded,
+    );
+    expectRejected(
+      applyTo(ready, edit({ body: "Read {link}" }, bo), review(cy)),
+      start(),
+      LinkNotFilled,
+    );
+  });
+});
+
+describe("Post v1 take off the blog", () => {
+  it("cancels what still waits for the blog, and ends the round", () => {
+    const sent = publishing(blogSent);
+    const state = stateOf(applyTo(sent, takeOffBlog));
+    expect(state).toMatchObject({
+      offBlogAt: SLOT,
+      status: "PUBLISHED",
+      publishedAt: SLOT,
+    });
+    expect(state.deliveries).toMatchObject([
+      { channelId: "blog", status: "SENT", url },
+      { channelId: "x", status: "SKIPPED" },
+    ]);
+  });
+
+  it("leaves other deliveries alone", () => {
+    const state = stateOf(
+      publishing(blogSent, record("x", "FAILED"), takeOffBlog),
+    );
+    expect(state.status).toBe("PUBLISHING");
+    expect(state.deliveries[1]?.status).toBe("FAILED");
+  });
+
+  it("leaves teasers and posts alone that don't wait for the blog", () => {
+    const main = { ...teaser, role: "MAIN", text: "Full" } as const;
+    const post = { ...teaser, role: "POST", text: "Hello" } as const;
+    const copy = { ...blog, role: "COPY" } as const;
+    const onX = { ...teaser, channelId: "bluesky" };
+    const elsewhere = inReview(
+      goTo(main, copy, onX),
+      review(cy),
+      schedule(),
+      start({
+        deliveries: [
+          { channelId: "x", status: "QUEUED" },
+          { channelId: "blog", status: "QUEUED" },
+          { channelId: "bluesky", status: "WAITING" },
+        ],
+      }),
+      blogSent,
+      takeOffBlog,
+    );
+    expect(deliveryOf(elsewhere, "bluesky")?.status).toBe("WAITING");
+    const beside = inReview(
+      goTo(blog, post, onX),
+      review(cy),
+      schedule(),
+      start({
+        deliveries: [
+          { channelId: "blog", status: "QUEUED" },
+          { channelId: "x", status: "QUEUED" },
+          { channelId: "bluesky", status: "WAITING" },
+        ],
+      }),
+      blogSent,
+      takeOffBlog,
+    );
+    expect(deliveryOf(beside, "x")?.status).toBe("QUEUED");
+    expect(deliveryOf(beside, "bluesky")?.status).toBe("SKIPPED");
+  });
+
+  it("keeps when the post was published", () => {
+    const state = stateOf(
+      publishing(
+        blogSent,
+        record("x", "SENT", { at: time("12:30") }),
+        actions.takeOffBlog({ by: bo, at: time("15:00") }),
+      ),
+    );
+    expect(state).toMatchObject({
+      status: "PUBLISHED",
+      publishedAt: time("12:30"),
+      offBlogAt: time("15:00"),
+    });
+  });
+
+  it("needs a post that is on the blog", () => {
+    for (const document of [
+      ready,
+      publishing(),
+      publishing(record("blog", "UNCLEAR")),
+      publishing(blogSent, takeOffBlog),
+    ]) {
+      expectRejected(document, takeOffBlog, NotOnBlog);
+    }
+  });
+});
