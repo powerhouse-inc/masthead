@@ -22,6 +22,7 @@ const destination = (
   delayMinutes,
   text: null,
   mediaId: null,
+  withoutMedia: false,
 });
 
 const delivery = (

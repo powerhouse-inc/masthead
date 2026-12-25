@@ -335,11 +335,14 @@ function mediaProblems(
     found.push(stop(why.code, why.message));
   } else if (isMissing) {
     const one = aNoun(needed.join(" or "));
-    // A file of the destination's own comes before the cover.
-    const fix = isChosen
-      ? `Choose ${one} for this channel.`
-      : "Set a cover, or choose one for this channel.";
-    found.push(stop("media-missing", `${module.name} needs ${one}. ${fix}`));
+    let message = `${module.name} needs ${one}. Set a cover, or choose one for this channel.`;
+    if (destination.withoutMedia) {
+      message = `${module.name} needs ${one}, and this channel is set to go without one. Choose one for this channel, or let it use the cover.`;
+    } else if (isChosen) {
+      // A file of the destination's own comes before the cover.
+      message = `${module.name} needs ${one}. Choose ${one} for this channel.`;
+    }
+    found.push(stop("media-missing", message));
   } else if (why && takesMedia(module)) {
     found.push({
       level: "note",
@@ -348,25 +351,6 @@ function mediaProblems(
     });
   }
   return found;
-}
-
-/**
- * How to take the media away from this destination, whose limit with media the
- * text is over. A destination without a file of its own gets the cover.
- */
-function withoutMedia(
-  post: State,
-  { mediaId }: Destination,
-  module: IntegrationModule,
-  noun: string,
-): string {
-  if (mediaId === null) {
-    return "remove the cover, which takes it off every channel";
-  }
-  const cover = post.media.find(({ id }) => id === post.coverId);
-  return cover && !misfit(cover, module)
-    ? `remove both the cover and this channel's own ${noun}`
-    : `leave the ${noun} out for this channel`;
 }
 
 function contentProblems(
@@ -414,9 +398,7 @@ function contentProblems(
   ) {
     const noun = nounOf(media);
     const isEnough = maxLength === undefined || length <= maxLength;
-    const other = isEnough
-      ? `, or ${withoutMedia(post, destination, module, noun)}`
-      : "";
+    const other = isEnough ? `, or leave the ${noun} out for this channel` : "";
     add(
       "too-long",
       `${name} takes ${inDigits(maxLengthWithMedia)} characters with ${aNoun(noun)}, and this text has ${inDigits(length)}. Shorten the text${other}.`,

@@ -86,8 +86,8 @@ function postText(document: PostDocument): string[] {
     `images ${media.map(({ id }) => id).join(" ")}`,
     ...media.map(({ id, alt }) => `media ${id} ${alt}`),
     ...destinations.map(
-      ({ channelId, role, text, mediaId }) =>
-        `${channelId} ${role} ${mediaId} ${text}`,
+      ({ channelId, role, text, mediaId, withoutMedia }) =>
+        `${channelId} ${role} ${mediaId} ${withoutMedia} ${text}`,
     ),
   ];
 }
@@ -95,10 +95,15 @@ function postText(document: PostDocument): string[] {
 /** What a place gets, or the post's own body and cover. */
 function outcome(
   document: PostDocument,
-  place: { text?: string | null; mediaId?: string | null } = {},
+  place: {
+    text?: string | null;
+    mediaId?: string | null;
+    withoutMedia?: boolean;
+  } = {},
 ) {
   const { body, coverId, media } = stateOf(document);
-  const picture = media.find(({ id }) => id === (place.mediaId ?? coverId));
+  const id = place.withoutMedia ? null : (place.mediaId ?? coverId);
+  const picture = media.find((one) => one.id === id);
   return { text: `text ${place.text ?? body}`, media: `media ${picture?.alt}` };
 }
 
@@ -344,6 +349,9 @@ class Run {
         channelId: "x",
         text: this.pick([word, null]),
         mediaId: this.anyMedia(),
+        // Set from the count, so the random run stays the same. With an image
+        // of its own it is refused, which is part of the play.
+        withoutMedia: [true, false][this.wordCount % 7],
         ...acted,
       }),
       actions.removeDestination({ channelId: "x", ...acted }),

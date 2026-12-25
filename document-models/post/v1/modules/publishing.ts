@@ -35,6 +35,7 @@ import {
   InvalidRules,
   LinkNotFilled,
   MediaNotFound,
+  MediaNotWanted,
   NotApproved,
   NotAReviewer,
   NotDue,
@@ -352,6 +353,7 @@ export const postPublishing = postModel.module("publishing", {
           channelId: ph.OID({ required: true }),
           text: ph.String(),
           mediaId: ph.OID(),
+          withoutMedia: ph.Boolean(),
           ...byAndAt,
         },
       }),
@@ -362,6 +364,7 @@ export const postPublishing = postModel.module("publishing", {
         DeliveryNotFound,
         NotFailed,
         MediaNotFound,
+        MediaNotWanted,
         TextNeeded.describe(
           "The destination's own text and the post's body would both be blank.",
         ),

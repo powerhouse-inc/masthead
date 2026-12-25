@@ -90,6 +90,7 @@ const destination = (
   role,
   text: null,
   mediaId: null,
+  withoutMedia: false,
   delayMinutes: 0,
   ...rest,
 });
@@ -276,6 +277,32 @@ const one = (channelId: string | null, code: string, message: string) => [
   { channelId, level: "stop", code, message },
 ];
 
+describe("a place without media", () => {
+  const state = { media: [image("m")], coverId: "m" };
+  const without = (channelId: string, role: Destination["role"]) =>
+    destination(channelId, role, { withoutMedia: true });
+
+  it("gets no image, although the post has a cover", () => {
+    const to = without("x", "POST");
+    expect(get([to], "x", state).media).toBeNull();
+    expect(check({ destinations: [to], ...state })).toStrictEqual([]);
+  });
+
+  it.each([
+    ["with a cover", state],
+    ["without one", {}],
+  ])("can't do without it where one is needed, %s", (_, rest) => {
+    const to = without("insta", "POST");
+    expect(check({ destinations: [main, to], ...rest })).toStrictEqual(
+      one(
+        "insta",
+        "media-missing",
+        "Instagram needs an image, and this channel is set to go without one. Choose one for this channel, or let it use the cover.",
+      ),
+    );
+  });
+});
+
 describe("problems", () => {
   it("finds none in a complete post", () => {
     expect(
@@ -388,37 +415,17 @@ describe("problems", () => {
       expect(found(1024, cover)).toStrictEqual([]);
       expect(found(1025, cover)).toStrictEqual(
         says(
-          `${start("an image")} Shorten the text, or remove the cover, which takes it off every channel.`,
+          `${start("an image")} Shorten the text, or leave the image out for this channel.`,
         ),
       );
+      expect(found(1025, cover, { withoutMedia: true })).toStrictEqual([]);
     });
 
-    it("offers to leave out a file that is the channel's alone", () => {
-      const rest = { media: [video("v")] };
+    it("offers the same for a file that is the channel's own", () => {
+      const rest = { media: [video("v"), image("m")], coverId: "m" };
       expect(found(1025, rest, { mediaId: "v" })).toStrictEqual(
         says(
           `${start("a video")} Shorten the text, or leave the video out for this channel.`,
-        ),
-      );
-    });
-
-    it("names both when the channel's own file stands before a cover", () => {
-      const rest = { media: [image("m"), image("own")], coverId: "m" };
-      expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
-        says(
-          `${start("an image")} Shorten the text, or remove both the cover and this channel's own image.`,
-        ),
-      );
-    });
-
-    it("needs only the own file gone if the cover wouldn't go out", () => {
-      const rest = {
-        media: [image("m", { bytes: 10 ** 9 }), image("own")],
-        coverId: "m",
-      };
-      expect(found(1025, rest, { mediaId: "own" })).toStrictEqual(
-        says(
-          `${start("an image")} Shorten the text, or leave the image out for this channel.`,
         ),
       );
     });
@@ -1091,6 +1098,15 @@ describe("compose and the fingerprint", () => {
       onFile(state, (media) => (media.seconds = (media.seconds ?? 0) + 1)),
     aiGenerated: (state) =>
       onFile(state, (media) => (media.aiGenerated = !media.aiGenerated)),
+    "no media at a place that got some": (state) => {
+      const all = composed(state);
+      const places = state.destinations.filter(
+        ({ channelId }) => all[channelId].media,
+      );
+      if (places.length === 0) return false;
+      pick(places).withoutMedia = true;
+      return true;
+    },
     "a place less": (state) => Boolean(state.destinations.pop()),
   };
 
