@@ -48,12 +48,15 @@ function useLive(items: readonly RunItem[], now: number): Live | null {
   }
   if (live || now >= shown.until) return live;
   const post = posts.find(({ id }) => id === shown.id);
-  return post ? { post, state: "sending", at: shown.at } : null;
+  return post ? { post, state: "sending", at: shown.at, item: null } : null;
 }
 
 /** For the browser's tab: how long, and what, and that it stays if it does. */
 function titleFor(items: readonly RunItem[], live: Live | null, now: number) {
-  if (live) return `00:00 ${titleOf(live.post)}`;
+  if (live) {
+    const held = live.state === "held" ? "Held up: " : "";
+    return `00:00 ${held}${titleOf(live.post)}`;
+  }
   const next = items.at(0);
   if (!next) return null;
   const held = next.isSure
@@ -75,7 +78,8 @@ export function RunProvider({ children }: { children: ReactNode }) {
   const live = useLive(all, now);
   const next = items.at(0);
   const isMoment =
-    (live !== null && live.state !== "late") ||
+    live?.state === "due" ||
+    live?.state === "sending" ||
     (next !== undefined && next.isSure && next.at - now < MINUTE);
 
   // The browser's tab counts down, too.

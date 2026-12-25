@@ -190,7 +190,7 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
         at === null
           ? "once the link is here"
           : at <= now
-            ? "too late already"
+            ? "after its time"
             : "until it is needed"
       }
       isLate={at !== null && at <= now}

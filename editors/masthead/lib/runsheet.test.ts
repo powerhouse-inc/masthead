@@ -140,11 +140,33 @@ describe("the run sheet", () => {
   });
 
   describe("at the moment itself", () => {
-    const live = (posts: typeof samples, now: number) => {
-      const found = liveNow(runSheet(posts, room), posts, now);
+    const live = (posts: typeof samples, now: number, from = room) => {
+      const found = liveNow(runSheet(posts, from), posts, now);
       return found && `${found.post.id} ${found.state}`;
     };
     const SLOT = Date.parse(at("10:00"));
+    const withoutX = withChannel(room, "x", {
+      connectionState: "DISCONNECTED",
+    });
+    /** To X alone, at ten. */
+    const short = (...more: Parameters<typeof buildPost>[1][]) =>
+      asDoc(
+        buildPost(
+          {
+            id: "short",
+            title: "Short",
+            author: "mika",
+            at: at("06:00"),
+            body: "Words.",
+            destinations: [goesTo.alone("x")],
+          },
+          steps.slot(at("10:00"), "noor", at("06:00")),
+          steps.submitted("mika", at("06:01")),
+          ...more,
+        ),
+      );
+    const approved = (clock: string) =>
+      steps.approved("noor", at(clock), room.rules);
 
     it("keeps an approved post until the server has looked at it", () => {
       expect(live(samples, SLOT - 1000)).toBeNull();
@@ -153,15 +175,59 @@ describe("the run sheet", () => {
       expect(live(samples, SLOT + 2 * MINUTE)).toBe("sewing late");
     });
 
+    it("promises nothing for a post whose channel can't get it", () => {
+      const post = short(approved("06:02"));
+      expect(live([post], SLOT)).toBe("short due");
+      expect(live([post], SLOT, withoutX)).toBe("short held");
+      expect(live([post], SLOT + HOUR, withoutX)).toBe("short held");
+      // Only one of the sewing post's four places is X.
+      expect(live(samples, SLOT, withoutX)).toBe("sewing held");
+      expect(live([post, ...samples], SLOT)).toBe("short due");
+      const noBluesky = withChannel(room, "bluesky", { enabled: false });
+      expect(live([...samples, post], SLOT, noBluesky)).toBe("short due");
+    });
+
     it("doesn't keep one that nobody approved: it stays here", () => {
       const four = Date.parse(at("16:00"));
       const others = samples.filter(({ id }) => id !== "sewing");
       expect(live(others, four + 1000)).toBeNull();
     });
 
+    it("doesn't keep one that was approved after its slot", () => {
+      expect(live([short(approved("10:00"))], SLOT + 5000)).toBe("short due");
+      const late = short(approved("10:01"));
+      expect(live([late], SLOT + 2 * MINUTE)).toBeNull();
+      expect(runSheet([late], room)).toEqual([]);
+    });
+
     it("keeps teasers that are due, too", () => {
       const now = Date.parse(at("09:25"));
       expect(live([teased(linked)], now)).toBe("teased due");
+    });
+
+    it("counts from when a place was sent again or its change approved", () => {
+      const again = (...more: Parameters<typeof buildPost>[1][]) =>
+        short(
+          approved("06:02"),
+          steps.started(at("10:00"), room.rules, room.moduleOf),
+          ...more,
+        );
+      const noon = Date.parse(at("12:00"));
+      const sent = again(
+        steps.delivered("x", "UNCLEAR", at("10:01")),
+        steps.delivered("x", "QUEUED", at("12:00")),
+      );
+      expect(live([sent], noon + 1000)).toBe("short due");
+      expect(live([sent], noon + 2 * MINUTE)).toBe("short late");
+      const changed = again(
+        steps.delivered("x", "FAILED", at("10:01"), { error: "Too long." }),
+        steps.changedPlace("mika", at("11:00"), "x", "Word."),
+        steps.approvedPlace("noor", at("12:00"), room.rules, "x"),
+      );
+      expect(live([changed], noon + 1000)).toBe("short due");
+      expect(liveNow(runSheet([changed], room), [changed], noon)?.at).toBe(
+        noon,
+      );
     });
 
     it("shows what is being sent before what is only due", () => {

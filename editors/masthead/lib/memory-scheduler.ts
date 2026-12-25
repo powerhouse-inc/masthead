@@ -5,15 +5,13 @@ import { firstDeliveries, releasable } from "../../../lib/deliveries.js";
 import type { Memory } from "./memory-newsroom.js";
 import { played, Refused, type PostStep } from "./memory-posts.js";
 import type { Channel, PostDoc } from "./newsroom.js";
+import { GRACE } from "./runsheet.js";
 import { isApproved } from "./standing.js";
-import { HOUR } from "./time.js";
 
 const { actions } = Post;
 
 /** So long a pretended send takes. */
 const SENDING = 1300;
-/** After a pause of the server a post still goes out, up to this late. */
-const GRACE = 2 * HOUR;
 
 /** Starts what is due, and sends to every place whose time has come. */
 export function lookForDue(memory: Memory) {

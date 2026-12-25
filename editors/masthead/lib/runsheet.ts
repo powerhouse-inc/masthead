@@ -2,8 +2,14 @@
 import { waitsForLink } from "../../../lib/deliveries.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { isApproved, placesOf, slotOf, stuckPlaces } from "./standing.js";
-import { MINUTE } from "./time.js";
+import {
+  isApproved,
+  missedSlotOf,
+  placesOf,
+  slotOf,
+  stuckPlaces,
+} from "./standing.js";
+import { HOUR, MINUTE } from "./time.js";
 
 export interface RunItem {
   /** Stays the same as long as the thing does. */
@@ -43,7 +49,7 @@ export function upcoming({ state }: PostDoc, room: Room): Upcoming[] {
   const places = placesOf(state);
   const main = places.find(({ role }) => role === "MAIN");
   if (PLANNED.has(state.status)) {
-    if (slot === null) return [];
+    if (slot === null || missedSlotOf(state, room.rules) !== null) return [];
     const byHand =
       main && room.moduleOf(main.channelId)?.delivery.kind === "handoff";
     return places.map((place) => ({
@@ -68,9 +74,10 @@ export function upcoming({ state }: PostDoc, room: Room): Upcoming[] {
       delivery?.status === "WAITING" || delivery?.status === "QUEUED";
     if (!waits || !delivery.approved) return [];
     const from = waitsForLink(place, room.moduleOf) ? linkedAt : started;
-    return [
-      { channelId, at: from === null ? null : from + delayMinutes * MINUTE },
-    ];
+    if (from === null) return [{ channelId, at: null }];
+    // Sent again, or changed and approved, it is due from then on.
+    const again = Date.parse(delivery.at);
+    return [{ channelId, at: Math.max(from + delayMinutes * MINUTE, again) }];
   });
 }
 
@@ -86,7 +93,7 @@ function itemsOf(post: PostDoc, room: Room): RunItem[] {
 
   const slot = slotOf(state);
   if (PLANNED.has(state.status)) {
-    if (slot === null) return [];
+    if (slot === null || places.length === 0) return [];
     const channels = places.map(({ channelId }) => channelId);
     const approved = isApproved(state, room.rules);
     return [
@@ -134,18 +141,25 @@ export const comingUp = (items: readonly RunItem[], now: number): RunItem[] =>
 export interface Live {
   post: PostDoc;
   /**
-   * `due`: its time has come, and the server looks every few seconds. `late`:
-   * it should have looked by now.
+   * `due`: its time has come, all of it goes out by itself, and the server
+   * looks every few seconds. `late`: the server should have looked by now.
+   * `held`: some of it can't go out, whether the server looks or not.
    */
-  state: "due" | "late" | "sending";
-  /** When it was due. */
+  state: "due" | "late" | "held" | "sending";
+  /** Since when it is due, or under way. */
   at: number;
+  /** What is due. Null while it is being sent. */
+  item: RunItem | null;
 }
 
 /** A send that hasn't ended by then is lost, not under way. */
 const LOST = 5 * MINUTE;
 /** The server looks every 15 seconds. */
 const LATE = 2 * MINUTE;
+/** After a pause of the server a post still goes out, up to this late. */
+export const GRACE = 2 * HOUR;
+
+export const isLate = (at: number, now: number): boolean => now - at >= LATE;
 
 /** The post that leaves at this moment, or should have by now. */
 export function liveNow(
@@ -157,10 +171,15 @@ export function liveNow(
     const sending = post.state.deliveries.find(
       ({ status, at }) => status === "SENDING" && now - Date.parse(at) < LOST,
     );
-    if (sending) return { post, state: "sending", at: Date.parse(sending.at) };
+    if (sending) {
+      const at = Date.parse(sending.at);
+      return { post, state: "sending", at, item: null };
+    }
   }
-  const due = items.find((item) => item.at <= now && item.isApproved);
-  if (due === undefined) return null;
-  const { post, at } = due;
-  return { post, state: now - at < LATE ? "due" : "late", at };
+  const due = items.filter((item) => item.at <= now && item.isApproved);
+  const item = due.find(({ isSure }) => isSure) ?? due.at(0);
+  if (item === undefined) return null;
+  const { post, at, isSure } = item;
+  const state = !isSure ? "held" : isLate(at, now) ? "late" : "due";
+  return { post, state, at, item };
 }

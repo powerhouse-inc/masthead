@@ -9,6 +9,7 @@ import {
   goesOut,
   isApproved,
   look,
+  missedSlotOf,
   standing,
   stuckPlaces,
   titleOf,
@@ -146,6 +147,37 @@ describe("where a post stands, in a few words", () => {
     expect(standing(post("sewing").state, { ...room, rules }).text).toBe(
       "Review it again",
     );
+  });
+});
+
+describe("a post that was approved after its slot", () => {
+  const late = (clock: string, ...more: Parameters<typeof buildPost>[1][]) =>
+    inReview(
+      "mika",
+      steps.slot("2027-01-11T10:00:00.000Z", "noor", AT),
+      steps.approved("noor", `2027-01-11T${clock}.000Z`, room.rules),
+      ...more,
+    ).state;
+
+  it("has missed it, also before the server has said so", () => {
+    const slot = Date.parse("2027-01-11T10:00:00.000Z");
+    const state = late("10:00:01");
+    expect(isApproved(state, room.rules)).toBe(true);
+    expect(missedSlotOf(state, room.rules)).toBe(slot);
+    expect(goesOut(state, room)).toBe(false);
+    expect(standing(state, room)).toEqual({
+      text: "Missed its slot",
+      urgent: true,
+    });
+    expect(look(state, room, slot)).toMatchObject({ tone: "held", red: true });
+    expect(missedSlotOf(late("10:00:00"), room.rules)).toBeNull();
+  });
+
+  it("goes out at a later slot", () => {
+    const later = "2027-01-12T10:00:00.000Z";
+    const state = late("10:00:01", steps.slot(later, "noor", AT));
+    expect(missedSlotOf(state, room.rules)).toBeNull();
+    expect(goesOut(state, room)).toBe(true);
   });
 });
 

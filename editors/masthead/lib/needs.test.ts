@@ -135,6 +135,44 @@ describe("what needs me", () => {
     );
   });
 
+  it("has a stuck channel until the server has looked at the slot", () => {
+    const { room, posts } = roomFor("noor");
+    const sewing = posts.filter(({ id }) => id === "sewing");
+    const off = withChannel(room, "blog", { enabled: false });
+    const slot = Date.parse(at(12, "10:00"));
+    expect(kinds(sewing, off, slot)).toEqual(["reconnect sewing"]);
+    expect(kinds(sewing, off, slot + HOUR)).toEqual(["reconnect sewing"]);
+    // Nobody has approved this one, so nothing of it goes anywhere.
+    const battery = posts.filter(({ id }) => id === "battery");
+    const noX = withChannel(room, "x", { enabled: false });
+    const four = Date.parse(at(12, "16:00"));
+    expect(kinds(battery, noX, four)).toEqual(["review battery"]);
+  });
+
+  it("has a post that was approved after its slot at once", () => {
+    const { room } = roomFor("noor");
+    const late = asDoc(
+      buildPost(
+        {
+          id: "late",
+          title: "L",
+          author: "mika",
+          at: at(11, "09:00"),
+          body: "B",
+          destinations: [goesTo.main("blog")],
+        },
+        steps.slot(at(12, "09:00"), "noor", at(11, "12:00")),
+        steps.submitted("mika", at(11, "12:00")),
+        steps.approved("noor", at(12, "09:01"), room.rules),
+      ),
+    );
+    const [need] = needsOf([late], room, SAMPLE_NOW);
+    expect(need).toMatchObject({
+      kind: "missed",
+      at: Date.parse(at(12, "09:00")),
+    });
+  });
+
   it("has a post that stricter rules have stopped", () => {
     const strict = (me: Parameters<typeof roomFor>[0]) => {
       const { room, posts } = roomFor(me);

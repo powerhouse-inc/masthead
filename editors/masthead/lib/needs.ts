@@ -4,7 +4,12 @@ import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { upcoming } from "./runsheet.js";
-import { channelTrouble, isApproved, slotOf } from "./standing.js";
+import {
+  channelTrouble,
+  isApproved,
+  missedSlotOf,
+  slotOf,
+} from "./standing.js";
 import { DAY, HOUR } from "./time.js";
 import { awaitsPlace, awaitsReviewBy, noWay } from "./waiting.js";
 
@@ -167,8 +172,12 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   ) {
     add("reapprove");
   }
-  if (state.missedAt && isOpen && (isMine || can(me.role, "schedule", false))) {
-    const missed = Date.parse(state.missedAt);
+  const missed = missedSlotOf(state, rules);
+  if (
+    missed !== null &&
+    isOpen &&
+    (isMine || can(me.role, "schedule", false))
+  ) {
     const need: Need = {
       key: `missed ${id}`,
       kind: "missed",
@@ -192,10 +201,14 @@ function aboutChannels(posts: readonly PostDoc[], room: Room, now: number) {
   const order = ({ at }: { at: number | null }) => at ?? Infinity;
   const stuck = places
     .filter(({ channelId }) => channelTrouble(channelId, room) !== null)
-    // What is long past isn't planned any more, and the server says so soon.
-    .filter(({ at, post }) => {
-      const isPast = at !== null && at <= now;
-      return !isPast || post.state.status === "PUBLISHING";
+    // Nothing of a post goes out if it isn't approved by its slot.
+    .filter(({ post: { state } }) => {
+      const isPast = (slotOf(state) ?? now) <= now;
+      return (
+        !isPast ||
+        state.status === "PUBLISHING" ||
+        isApproved(state, room.rules)
+      );
     })
     .sort((one, other) => order(one) - order(other));
   const channels = [...new Set(stuck.map(({ channelId }) => channelId))];

@@ -3,14 +3,13 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { layLine } from "../../lib/line.js";
 import { hrefOf } from "../../lib/place.js";
 import { routeOf } from "../../lib/route.js";
-import type { Room } from "../../lib/room.js";
 import type { Live, RunItem } from "../../lib/runsheet.js";
 import {
   approversOf,
   placesOf,
   standing,
+  stuckPlaces,
   titleOf,
-  whyStuck,
 } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
@@ -23,7 +22,7 @@ import {
   useWidth,
 } from "../../lib/use-width.js";
 import { Countdown } from "../../shell/Countdown.js";
-import { progressOf } from "../../shell/live.js";
+import { liveWords, progressOf, teaserWords } from "../../shell/live.js";
 import { useHeroShown } from "../../shell/hero-shown.js";
 import { Button, ChannelMark, LinkButton } from "../../ui/index.js";
 import { Hanging, HangingDown } from "./Hanging.js";
@@ -129,12 +128,10 @@ function Next({ item, left }: { item: RunItem; left: number }) {
         </a>
         <p>
           {kind === "teaser" ? (
-            <TeaserLine item={item} />
+            teaserWords(item, room)
           ) : (
             <PostLine item={item} needsMe={needsMe} />
-          )}{" "}
-          {item.isApproved &&
-            item.stuck.map((channelId) => whyStuck(channelId, room)).join(" ")}
+          )}
         </p>
         <div className="mt-3.5 flex flex-wrap gap-2">
           {needsMe ? (
@@ -180,41 +177,12 @@ function PostLine({
   );
 }
 
-function TeaserLine({
-  item: { channels, at, post, stuck },
-}: {
-  item: RunItem;
-}) {
-  const room = useRoom();
-  const going = channels.filter((channelId) => !stuck.includes(channelId));
-  if (going.length === 0) return null;
-  const names = joined(going.map(room.channelName));
-  const main = post.state.destinations.find(({ role }) => role === "MAIN");
-  const url = post.state.deliveries.find(
-    ({ channelId }) => channelId === main?.channelId,
-  )?.url;
-  return (
-    <>
-      {going.length === 1
-        ? `The teaser on ${names} goes`
-        : `The teasers on ${names} go`}{" "}
-      out at {room.times.clock(at)}
-      {url && `, with a link to ${url.replace("https://", "")}`}.
-    </>
-  );
-}
-
-/** What to say while the time of a post has come. */
-function liveWords({ state, at }: Live, { times }: Room): string {
-  if (state === "sending") return "Going out now. The text is locked.";
-  if (state === "due") return "Its time has come. It goes out any moment.";
-  return `It was due at ${times.clock(at)}, but the server hasn’t sent it yet. If the server is back within two hours of that time, it still goes out.`;
-}
-
 function LivePost({ live }: { live: Live }) {
   const room = useRoom();
+  const { now } = useRun();
   const { post } = live;
   const { state } = post;
+  const stuck = stuckPlaces(state, room);
   return (
     <>
       <Countdown left={0} steady />
@@ -222,7 +190,7 @@ function LivePost({ live }: { live: Live }) {
         <a className="mh-hero-title" href={hrefOf("post", post.id)}>
           {titleOf(post)}
         </a>
-        <p>{liveWords(live, room)}</p>
+        <p>{liveWords(live, room, now)}</p>
         <ul
           className="mt-3.5 flex flex-wrap gap-x-4.5 gap-y-2 font-semibold"
           aria-live="polite"
@@ -238,7 +206,13 @@ function LivePost({ live }: { live: Live }) {
                   moduleId={
                     room.channel(place.channelId)?.moduleId ?? place.channelId
                   }
-                  state={isSent ? "on" : "off"}
+                  state={
+                    stuck.includes(place.channelId)
+                      ? "trouble"
+                      : isSent
+                        ? "on"
+                        : "off"
+                  }
                 />
                 {progressOf(place, state, room)}
               </li>

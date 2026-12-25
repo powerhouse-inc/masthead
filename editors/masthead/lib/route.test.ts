@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPost } from "../dev/build-post.js";
+import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { SAMPLE_NOW } from "../dev/sample.js";
 import { roomFor, withChannel } from "../dev/testing.js";
 import { asDoc } from "./memory-posts.js";
@@ -33,14 +33,54 @@ describe("where a post goes, as a sentence", () => {
     );
   });
 
-  it("leaves out an approved post's places that won't get it", () => {
+  it("says of each place of an approved post if it gets it, and why not", () => {
     expect(route("tram")).toBe(
-      "Goes out at 10:00 on the blog. X follows at 10:30.",
+      "Goes out at 10:00 on the blog. X follows at 10:30. LinkedIn gets nothing until somebody signs in there again.",
     );
     const { state } = post("tram");
     const at = Date.parse(state.schedule!.slotAt);
     const noBlog = withChannel(room, "blog", { enabled: false });
-    expect(routeOf(state, at, noBlog)).toContain("Would go out at 10:00");
+    // Both teasers need the blog's link, and LinkedIn a sign-in as well.
+    expect(routeOf(state, at, noBlog)).toBe(
+      "Blog gets nothing until it is switched on. LinkedIn gets nothing until somebody signs in there again. X waits for the link from the blog.",
+    );
+  });
+
+  it("goes on without a main place that can't get it", () => {
+    const { state } = asDoc(
+      buildPost(
+        {
+          id: "p",
+          title: "A post",
+          author: "mika",
+          at: AT,
+          body: "Some words.",
+          destinations: [
+            goesTo.main("blog"),
+            { channelId: "discord", role: "COPY", delayMinutes: 0 },
+            { channelId: "bluesky", role: "POST", delayMinutes: 20 },
+            goesTo.teaser("x", 30),
+          ],
+        },
+        steps.submitted("mika", AT),
+        steps.approved("noor", AT, room.rules),
+      ),
+    );
+    const copies = {
+      ...room,
+      moduleOf: (id: string) => {
+        const module = room.moduleOf(id);
+        // A place that names no canonical address waits for no link.
+        return module && id === "discord"
+          ? { ...module, content: { ...module.content, canonical: false } }
+          : module;
+      },
+    };
+    const noon = Date.parse("2027-01-12T12:00:00.000Z");
+    const noBlog = withChannel(copies, "blog", { enabled: false });
+    expect(routeOf(state, noon, { ...noBlog, moduleOf: copies.moduleOf })).toBe(
+      "Goes out at 12:00 to Discord and to Bluesky at 12:20. Blog gets nothing until it is switched on. X waits for the link from the blog.",
+    );
   });
 
   it("says who publishes where Masthead can't", () => {

@@ -1,10 +1,12 @@
 /** Where a post stands: who has to read it, what holds it up, how it looks. */
 import {
   approvalState,
+  approvedTooLateAt,
   reviewsOfText,
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
+import { waitsForLink } from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
 import type {
   Destination,
@@ -13,7 +15,7 @@ import type {
   PublicationState,
 } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { DAY } from "./time.js";
+import { DAY, joined } from "./time.js";
 import { awaitsReviewBy, waitsFor } from "./waiting.js";
 
 export const titleOf = ({ state }: Pick<PostDoc, "state">): string =>
@@ -45,6 +47,21 @@ export const placesOf = ({ destinations }: PostState): Destination[] =>
 export const isApproved = (state: PostState, rules: ReviewRules): boolean =>
   state.status === "APPROVED" && approvalState(state, rules).approved;
 
+/**
+ * The slot that passed without it, or null. A post that was approved after its
+ * slot has missed it at once: the server only hasn't looked yet to say so.
+ */
+export function missedSlotOf(
+  state: PostState,
+  rules: ReviewRules,
+): number | null {
+  if (state.missedAt) return Date.parse(state.missedAt);
+  const slotAt = state.schedule?.slotAt;
+  if (state.status !== "APPROVED" || slotAt === undefined) return null;
+  const isLate = approvedTooLateAt(state, rules, slotAt) !== null;
+  return isLate ? Date.parse(slotAt) : null;
+}
+
 /** The ids of those whose approvals the post has. */
 export function approversOf(state: PostState): string[] {
   const direct = standingApprovals(reviewsOfText(state)).map(
@@ -72,7 +89,9 @@ export function stuckPlaces(state: PostState, room: Room): string[] {
 
 /** Whether all of it goes out by itself. Only then is it black. */
 export const goesOut = (state: PostState, room: Room): boolean =>
-  isApproved(state, room.rules) && stuckPlaces(state, room).length === 0;
+  isApproved(state, room.rules) &&
+  missedSlotOf(state, room.rules) === null &&
+  stuckPlaces(state, room).length === 0;
 
 /** What to do so that the channel can get something, or null if it can. */
 export function channelTrouble(channelId: string, room: Room): string | null {
@@ -99,6 +118,44 @@ export function whyStuck(channelId: string, room: Room): string | null {
       ? "somebody signs in there again"
       : "it is connected";
   return `${channel.name} gets nothing until ${until}.`;
+}
+
+/** Its name in the middle of a sentence. */
+export const inSentence = (channelId: string, room: Room): string => {
+  const name = room.channelName(channelId);
+  return name === "Blog" ? "the blog" : name;
+};
+
+/**
+ * The places that get nothing as things are, by themselves or because they wait
+ * for the link of a main place that gets nothing.
+ */
+export function heldPlaces(state: PostState, room: Room): string[] {
+  const stuck = stuckPlaces(state, room);
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  if (!main || !stuck.includes(main.channelId)) return stuck;
+  const waiting = placesOf(state)
+    .filter((place) => waitsForLink(place, room.moduleOf))
+    .map(({ channelId }) => channelId)
+    .filter((channelId) => !stuck.includes(channelId));
+  return [...stuck, ...waiting];
+}
+
+/** Why those get nothing, in sentences. */
+export function whyHeld(state: PostState, room: Room): string[] {
+  const stuck = stuckPlaces(state, room);
+  const waiting = heldPlaces(state, room)
+    .filter((channelId) => !stuck.includes(channelId))
+    .map(room.channelName);
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  return [
+    ...stuck.flatMap((channelId) => whyStuck(channelId, room) ?? []),
+    ...(main && waiting.length > 0
+      ? [
+          `${joined(waiting)} ${waiting.length > 1 ? "wait" : "waits"} for the link from ${inSentence(main.channelId, room)}.`,
+        ]
+      : []),
+  ];
 }
 
 // ── in a few words ────────────────────────────────────────────────────────
@@ -143,7 +200,9 @@ export function standing(state: PostState, room: Room): Standing {
   if (state.status === "PUBLISHED" || state.status === "ARCHIVED") {
     return calm(STATUS_NAMES[state.status]);
   }
-  if (state.missedAt) return urgent("Missed its slot");
+  if (missedSlotOf(state, room.rules) !== null) {
+    return urgent("Missed its slot");
+  }
   if (state.status === "CHANGES_REQUESTED") {
     return urgent(STATUS_NAMES.CHANGES_REQUESTED);
   }
@@ -192,7 +251,7 @@ export function look(state: PostState, room: Room, now: number): Look {
     return { ...plain, tone: "out", red: needsSomebody || isStuck };
   }
   const approved = isApproved(state, room.rules);
-  if (state.missedAt) {
+  if (missedSlotOf(state, room.rules) !== null) {
     return { ...plain, tone: approved ? "held" : "pencil", red: true };
   }
   if (approved)
