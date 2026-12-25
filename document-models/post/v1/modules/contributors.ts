@@ -3,7 +3,7 @@
  * decides from this whether the post is approved.
  */
 import { currentReviews, standingApprovals } from "../../approval.js";
-import { isBlank, type State } from "./checks.js";
+import { hasText, type State } from "./checks.js";
 
 type Contributors = State["contributors"];
 type Reviews = Parameters<typeof standingApprovals>[0];
@@ -36,14 +36,15 @@ export function withChangeBy(
 }
 
 /** Somebody who requests changes takes back what they approved before. */
-export function withoutApprovalsBy(
+export function takeBackApprovals(
   contributors: Contributors,
   reviewer: string,
-): Contributors {
-  return contributors.map(({ id, approvedBy }) => ({
-    id,
-    approvedBy: approvedBy.filter((approver) => approver !== reviewer),
-  }));
+) {
+  for (const contributor of contributors) {
+    contributor.approvedBy = contributor.approvedBy.filter(
+      (approver) => approver !== reviewer,
+    );
+  }
 }
 
 /** Combines two texts of one post: only who approved both counts. */
@@ -66,11 +67,6 @@ export function inBoth(
   );
   return [...kept, ...added];
 }
-
-/** Whether the body or a destination has any text. */
-export const hasText = (state: State) =>
-  !isBlank(state.body) ||
-  state.destinations.some((destination) => !isBlank(destination.text));
 
 /**
  * Call this after every change to something that gets published. It raises the

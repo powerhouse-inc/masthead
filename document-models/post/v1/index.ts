@@ -6,7 +6,8 @@
 import { postModel } from "./definition.js";
 import { postContent } from "./modules/content.js";
 import { postDestinations } from "./modules/destinations.js";
+import { postReview } from "./modules/review.js";
 
 export const postV1 = postModel.version({
-  modules: [postContent, postDestinations],
+  modules: [postContent, postDestinations, postReview],
 });

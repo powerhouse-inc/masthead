@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+import {
+  approvalState,
+  approvedAt,
+  destinationApprovalState,
+} from "../../approval.js";
+import { isAfter } from "../../times.js";
+import { ada, bo, cy, di, rules, stateOf, time, utils } from "./helpers.js";
+
+type Who = typeof ada;
+const approve = (reviewer: Who, clock = "09:00", contentRevision = 1) =>
+  ({
+    reviewer,
+    verdict: "APPROVE",
+    contentRevision,
+    at: time(clock),
+  }) as const;
+const refuse = (reviewer: Who) =>
+  ({ ...approve(reviewer), verdict: "REQUEST_CHANGES" }) as const;
+type Review = ReturnType<typeof approve> | ReturnType<typeof refuse>;
+
+const wrote = ({ id }: Who, ...approvers: Who[]) => ({
+  id,
+  approvedBy: approvers.map((approver) => approver.id),
+});
+/** A post at revision 1. */
+const post = (
+  contributors: ReturnType<typeof wrote>[],
+  ...reviews: Review[]
+) => ({
+  contentRevision: 1,
+  contributors,
+  reviews,
+});
+
+describe("approvalState", () => {
+  it("needs approvals by others for a sole author", () => {
+    expect(approvalState(post([wrote(ada)]), rules())).toStrictEqual({
+      approved: false,
+      count: 0,
+      missing: 1,
+      blocked: ["ada"],
+    });
+    expect(
+      approvalState(post([wrote(ada)], approve(bo)), rules()),
+    ).toStrictEqual({ approved: true, count: 1, missing: 0, blocked: ["ada"] });
+  });
+
+  it("counts one person once", () => {
+    const twice = post([wrote(ada)], approve(bo), approve(bo, "09:30"));
+    expect(approvalState(twice, rules({ requiredApprovals: 2 }))).toMatchObject(
+      { approved: false, count: 1, missing: 1 },
+    );
+    const before = post([wrote(ada, bo)], approve(bo));
+    expect(
+      approvalState(before, rules({ requiredApprovals: 2 })),
+    ).toMatchObject({ approved: false, missing: 1 });
+  });
+
+  it("ignores approvals of an older revision", () => {
+    const older = post([wrote(ada)], approve(bo, "09:00", 0));
+    expect(approvalState(older, rules())).toMatchObject({
+      approved: false,
+      count: 0,
+    });
+  });
+
+  it("lets only a reviewer's latest verdict count", () => {
+    expect(
+      approvalState(post([wrote(ada)], approve(bo), refuse(bo)), rules()),
+    ).toMatchObject({ approved: false, count: 0 });
+    expect(
+      approvalState(post([wrote(ada)], refuse(bo), approve(bo)), rules()),
+    ).toMatchObject({ approved: true, count: 1 });
+  });
+
+  it("counts only people who may review right now", () => {
+    const withoutBo = rules({ reviewers: ["ada", "cy"] });
+    expect(
+      approvalState(post([wrote(ada)], approve(bo)), withoutBo),
+    ).toMatchObject({ approved: false, count: 0, missing: 1 });
+    expect(
+      approvalState(post([wrote(ada, bo), wrote(cy)], approve(ada)), withoutBo),
+    ).toMatchObject({ approved: false, count: 1, missing: 1 });
+  });
+
+  it("lets two writers approve each other's words, never their own", () => {
+    const both = [wrote(ada), wrote(bo)];
+    expect(approvalState(post(both), rules())).toMatchObject({
+      missing: 1,
+      blocked: [],
+    });
+    expect(approvalState(post(both, approve(bo)), rules())).toStrictEqual({
+      approved: false,
+      count: 1,
+      missing: 1,
+      // Bo may give an approval again that Ada's words need.
+      blocked: [],
+    });
+    expect(
+      approvalState(post(both, approve(bo), approve(ada)), rules()),
+    ).toMatchObject({ approved: true, missing: 0 });
+  });
+
+  it("adds up approvals of the same words over revisions", () => {
+    const state = approvalState(
+      post([wrote(ada, cy), wrote(bo)], approve(di)),
+      rules({ requiredApprovals: 2 }),
+    );
+    // Ada's words are covered by Cy and Di, Bo's by Di alone.
+    expect(state).toStrictEqual({
+      approved: false,
+      count: 1,
+      missing: 1,
+      blocked: ["bo"],
+    });
+  });
+
+  it("reports the largest number anybody lacks", () => {
+    expect(
+      approvalState(
+        post([wrote(ada, cy), wrote(bo)]),
+        rules({ requiredApprovals: 3 }),
+      ).missing,
+    ).toBe(3);
+  });
+
+  it("blocks a contributor who may not review", () => {
+    expect(
+      approvalState(
+        post([wrote(ada), wrote(bo)]),
+        rules({ reviewers: ["bo", "cy"] }),
+      ).blocked,
+    ).toStrictEqual(["ada"]);
+  });
+
+  it("is a plain count where people may approve their own words", () => {
+    const own = rules({ allowSelfApproval: true });
+    expect(approvalState(post([wrote(ada)], approve(ada)), own)).toStrictEqual({
+      approved: true,
+      count: 1,
+      missing: 0,
+      blocked: [],
+    });
+    expect(approvalState(post([wrote(ada, bo, cy)]), own)).toMatchObject({
+      approved: false,
+      missing: 1,
+    });
+  });
+
+  it("doesn't approve a post that isn't set up", () => {
+    expect(
+      approvalState(stateOf(utils.createDocument()), rules()),
+    ).toStrictEqual({ approved: false, count: 0, missing: 1, blocked: [] });
+  });
+
+  it("applies the same rule to a changed destination", () => {
+    const delivery = { contributors: [wrote(ada, bo), wrote(cy)] };
+    expect(
+      destinationApprovalState({ ...delivery, reviews: [] }, rules()),
+    ).toMatchObject({ approved: false, blocked: ["cy"] });
+    expect(
+      destinationApprovalState(
+        { ...delivery, reviews: [approve(ada)] },
+        rules(),
+      ).approved,
+    ).toBe(true);
+  });
+});
+
+describe("approvedAt", () => {
+  const two = rules({ requiredApprovals: 2 });
+
+  it("is the moment of the approval that completed the count", () => {
+    const approvals = [
+      approve(bo, "09:10"),
+      approve(cy, "09:20"),
+      approve(di, "09:30"),
+    ];
+    expect(approvedAt(post([wrote(ada)], ...approvals), two)).toBe(
+      time("09:20"),
+    );
+    expect(approvedAt(post([wrote(ada)], ...approvals), rules())).toBe(
+      time("09:10"),
+    );
+    expect(approvedAt(post([wrote(ada)], approve(bo)), two)).toBeNull();
+  });
+
+  it("waits for the last words that were covered", () => {
+    const both = post(
+      [wrote(ada), wrote(bo)],
+      approve(bo, "09:10"),
+      approve(ada, "09:20"),
+      approve(cy, "09:30"),
+    );
+    expect(approvedAt(both, rules())).toBe(time("09:20"));
+  });
+
+  it("uses the later approval of somebody who approved again", () => {
+    const again = post(
+      [wrote(ada)],
+      approve(bo, "09:10"),
+      refuse(bo),
+      approve(bo, "09:40"),
+    );
+    expect(approvedAt(again, rules())).toBe(time("09:40"));
+  });
+});
+
+describe("isAfter", () => {
+  it("compares every form of time the scalar accepts", () => {
+    const same = [
+      "2026-12-25T09:00Z",
+      "2026-12-25T09:00:00Z",
+      "2026-12-25T09:00:00.0Z",
+      "2026-12-25T09:00:00.000Z",
+      "2026-12-25T09:00:00.000000Z",
+    ];
+    const later = [
+      "2026-12-25T09:00:00.0001Z",
+      "2026-12-25T09:00:00.05Z",
+      "2026-12-25T09:00:00.5Z",
+      "2026-12-25T09:00:01Z",
+      "2026-12-25T09:01Z",
+      "2026-12-26T00:00Z",
+      "2027-01-01T00:00Z",
+    ];
+    for (const one of same) {
+      for (const other of same) expect(isAfter(one, other)).toBe(false);
+      for (const other of later) {
+        expect(isAfter(other, one)).toBe(true);
+        expect(isAfter(one, other)).toBe(false);
+      }
+    }
+    for (const [index, one] of later.entries()) {
+      for (const other of later.slice(index + 1)) {
+        expect(isAfter(other, one)).toBe(true);
+      }
+    }
+  });
+});

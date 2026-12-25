@@ -107,3 +107,30 @@ export const teaser = {
 /** Sets where the post goes, by Ada. */
 export const goTo = (...destinations: DestinationInput[]) =>
   actions.setDestinations({ destinations, by: ada, at: AT });
+
+type Person = typeof ada;
+type ReviewInput = Parameters<typeof actions.review>[0];
+let reviews = 0;
+
+/** A verdict under a new id. */
+export const review = (by: Person, input: Partial<ReviewInput> = {}) =>
+  actions.review({
+    id: `review-${++reviews}`,
+    verdict: "APPROVE",
+    rules: rules(),
+    by,
+    at: AT,
+    ...input,
+  });
+export const requestChanges = (by: Person, input: Partial<ReviewInput> = {}) =>
+  review(by, { verdict: "REQUEST_CHANGES", comment: "Too long", ...input });
+
+export const submit = (by = ada) => actions.submit({ by, at: AT });
+export const withdraw = (by = ada) => actions.withdraw({ by, at: AT });
+
+/** A draft by Ada with text for the blog and X. */
+export const written = (...list: Action[]) =>
+  setUp(goTo(blog, teaser), edit({ body: "Text" }), ...list);
+export const inReview = (...list: Action[]) => written(submit(), ...list);
+/** Approved by Cy. */
+export const approved = (...list: Action[]) => inReview(review(cy), ...list);
