@@ -3,11 +3,17 @@
  * descriptions are listed here, so the browser can load it.
  */
 import { blog } from "./blog/module.js";
+import { mastodon } from "./mastodon/module.js";
 import { substack } from "./substack/module.js";
 import type { IntegrationModule } from "./types.js";
 import { webhook } from "./webhook/module.js";
 
-export const modules: readonly IntegrationModule[] = [blog, substack, webhook];
+export const modules: readonly IntegrationModule[] = [
+  blog,
+  substack,
+  mastodon,
+  webhook,
+];
 
 export function moduleById(id: string): IntegrationModule | undefined {
   return modules.find((module) => module.id === id);

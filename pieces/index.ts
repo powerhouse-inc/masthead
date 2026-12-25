@@ -7,6 +7,10 @@ export const pieces: PackagePiece[] = [
     name: "@froid1911/piece-masthead-webhook",
     entry: "dist/node/pieces/webhook/index.mjs",
   },
+  {
+    name: "@froid1911/piece-masthead-mastodon",
+    entry: "dist/node/pieces/mastodon/index.mjs",
+  },
 ];
 
 export default pieces;

@@ -5,6 +5,7 @@ describe("modules", () => {
     expect(modules.map(({ id }) => id)).toEqual([
       "blog",
       "substack",
+      "mastodon",
       "webhook",
     ]);
   });
