@@ -286,7 +286,6 @@ describe("edits", () => {
       contentRevision: before + 1,
     });
     for (const edit of [
-      () => actions.describeMedia("zip", mediaId, "An old press"),
       () => actions.setCover("zip", mediaId),
       () => actions.setCover("zip", null),
       () => actions.removeMedia("zip", mediaId),
@@ -304,12 +303,9 @@ describe("edits", () => {
     const mine = post("kettle").state.contentRevision;
     const theirs = { body: "Dario's new paragraph." };
     await value(atDesk(room, "dario").actions.editPost("kettle", theirs, mine));
-    // Noor hasn't seen it, and describes the image.
+    // Noor hasn't seen it, and takes the cover off.
     atDesk(room);
-    const [image] = post("kettle").state.media;
-    const revised = await value(
-      actions.describeMedia("kettle", image.id, "A kettle without screws"),
-    );
+    const revised = await value(actions.setCover("kettle", null));
     const next = revisionAfter(mine, revised, post("kettle"));
     if (next.ok) throw new Error("It would overwrite Dario’s paragraph.");
     expect(next.error).toMatchObject({
@@ -319,6 +315,38 @@ describe("edits", () => {
     // The words are those of any other conflict.
     const stale = actions.editPost("kettle", { body: "Noor's." }, mine);
     expect((await refusal(stale)).message).toBe(next.error.message);
+  });
+
+  it("of a description or a brief end in a conflict as well", async () => {
+    const room = sampleNewsroom();
+    const { post } = atDesk(room);
+    const dario = room.deskOf("dario").snapshot().actions;
+    const noor = room.snapshot().actions;
+    const { media, contentRevision, brief } = post("kettle").state;
+    const describe = (actions: typeof noor, alt: string) =>
+      actions.describeMedia("kettle", media[0].id, alt, contentRevision);
+    expect(await value(describe(dario, "Steam"))).toBe(contentRevision + 1);
+    expect(await refusal(describe(noor, "A kettle"))).toMatchObject({
+      code: "CONFLICT",
+      newer: { changedBy: "dario", state: { media: [{ alt: "Steam" }] } },
+    });
+    await value(dario.editBrief("kettle", "Dario's", brief));
+    expect(await refusal(noor.editBrief("kettle", "Noor's", brief))).toEqual(
+      expect.objectContaining({ code: "CONFLICT" }),
+    );
+  });
+
+  it("are remembered with whose words they are", async () => {
+    const room = sampleNewsroom();
+    const { post } = atDesk(room);
+    const { body, contentRevision } = post("kettle").state;
+    const dario = room.deskOf("dario").snapshot().actions;
+    const change = { body: `${body} Dario’s end.` };
+    await value(dario.editPost("kettle", change, contentRevision));
+    const { authors, changedBy } = post("kettle");
+    expect(changedBy).toBe("dario");
+    expect(authors.body?.at(-1)?.by).toBe("dario");
+    expect(new Set(authors.body?.map(({ by }) => by)).size).toBe(2);
   });
 
   it("say whether a changed place is approved now", async () => {
@@ -343,6 +371,24 @@ describe("edits", () => {
   });
 });
 
+describe("several desks", () => {
+  it("know who else has a post open, and each is offline by itself", async () => {
+    const noor = sampleNewsroom();
+    const dario = noor.deskOf("dario");
+    dario.snapshot().lookAt("kettle", true);
+    expect(noor.snapshot().here).toEqual([
+      { postId: "kettle", personId: "dario", isWriting: true },
+    ]);
+    expect(dario.snapshot().here).toEqual([]);
+    dario.snapshot().lookAt(null);
+    expect(noor.snapshot().here).toEqual([]);
+    dario.setOnline(false);
+    expect(noor.snapshot().online).toBe(true);
+    const comment = dario.snapshot().actions.comment("kettle", "Hm.");
+    expect((await refusal(comment)).code).toBe("OFFLINE");
+  });
+});
+
 describe("actions", () => {
   it("never throw, whatever they get", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -350,7 +396,7 @@ describe("actions", () => {
     const nothing = undefined as unknown as string;
     const never = { at: new Date(Number.NaN) };
     const broken: Promise<Answer<unknown>>[] = [
-      actions.editBrief("gone", "Hm."),
+      actions.editBrief("gone", "Hm.", ""),
       actions.approveDestination(desk().post("zip"), "x"),
       actions.approveDestination(desk().post("zip"), "nowhere"),
       actions.schedule("zip", never),

@@ -8,15 +8,16 @@ import {
 import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import { versionOf } from "./approved.js";
-import type { ApprovedVersion, PostDoc, PostState } from "./newsroom.js";
+import { authorsAfter } from "./authors.js";
+import type { PostDoc, PostState } from "./newsroom.js";
+import { wordsOf } from "./words.js";
 
 export type PostDocument = DocumentOf<typeof Post>;
 export type PublicationDocument = DocumentOf<typeof Publication>;
 
-export interface StoredPost {
+export type StoredPost = Pick<PostDoc, "approved" | "authors" | "changedBy"> & {
   document: PostDocument;
-  approved: ApprovedVersion | null;
-}
+};
 
 /** A rule of the document's says no. `message` is the declared error's name. */
 export class Refused extends Error {}
@@ -53,32 +54,53 @@ function approvedAfter({ approved }: StoredPost, state: PostState) {
 
 export type PostStep = Action | ((state: PostState) => Action);
 
+/** Whose words they are after the change, and who made it. */
+function writersAfter(stored: StoredPost, now: PostState, { input }: Action) {
+  const { authors, changedBy } = stored;
+  const before = stored.document.state.global;
+  const { by } = input as { by?: { id: string } };
+  if (!by) return { authors, changedBy };
+  const isChange =
+    now.contentRevision !== before.contentRevision ||
+    now.brief !== before.brief ||
+    now.destinations !== before.destinations;
+  return {
+    authors: isChange
+      ? authorsAfter(authors, wordsOf(before), wordsOf(now), by.id)
+      : authors,
+    changedBy: isChange ? by.id : changedBy,
+  };
+}
+
 export function played(stored: StoredPost, ...steps: PostStep[]): StoredPost {
   return steps.reduce((current, step) => {
     const action =
       typeof step === "function" ? step(current.document.state.global) : step;
     const document = applied(Post.reducer, current.document, action);
-    const approved = approvedAfter(current, document.state.global);
-    return { document, approved };
+    const now = document.state.global;
+    const approved = approvedAfter(current, now);
+    return { document, approved, ...writersAfter(current, now, action) };
   }, stored);
 }
 
 export function emptyPost(id?: string): StoredPost {
   const document = Post.utils.createDocument();
   if (id !== undefined) document.header.id = id;
-  return { document, approved: null };
+  return { document, approved: null, authors: {}, changedBy: null };
 }
 
 const docs = new WeakMap<StoredPost, PostDoc>();
 
 /** The post for the app: the same object as long as nothing changes in it. */
 export function asDoc(stored: StoredPost): PostDoc {
-  const { document, approved } = stored;
+  const { document, approved, authors, changedBy } = stored;
   const doc = docs.get(stored) ?? {
     id: document.header.id,
     revision: document.header.revision.global,
     state: document.state.global,
     approved,
+    authors,
+    changedBy,
   };
   docs.set(stored, doc);
   return doc;

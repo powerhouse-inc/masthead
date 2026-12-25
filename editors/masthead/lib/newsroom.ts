@@ -21,6 +21,7 @@ import type { Publication } from "../../../document-models/publication/index.js"
 import type { IntegrationModule } from "../../../integrations/types.js";
 import type { Role } from "../../../lib/roles.js";
 import type { Actions, Answering } from "./actions.js";
+import type { Authors } from "./authors.js";
 
 export type * from "./actions.js";
 
@@ -62,6 +63,13 @@ export interface PostDoc {
   state: PostState;
   /** Null as long as it was never approved. */
   approved: ApprovedVersion | null;
+  /**
+   * Whose words these are. Like `approved` it comes from the post's history: go
+   * through the changes with `authorsAfter`.
+   */
+  authors: Authors;
+  /** Who last changed something that an approval covers, or the brief. */
+  changedBy: string | null;
 }
 
 export interface Me {
@@ -88,6 +96,14 @@ export interface NewDrive {
   address: string;
 }
 
+/** Somebody else who has a post open. */
+export interface Presence {
+  postId: string;
+  personId: string;
+  /** They have changed something in the last moments. */
+  isWriting: boolean;
+}
+
 /** A publication that the person works in. */
 export interface Ready {
   status: "ready";
@@ -109,6 +125,13 @@ export interface Ready {
   loadMedia: (ref: string) => Answering<string>;
   /** Asks the server for its time again. The clock calls it after a jump. */
   syncTime: () => void;
+  /** Who else has a post open. Empty where the newsroom can't tell. */
+  here: readonly Presence[];
+  /**
+   * Tells the others which post one has open, and whether one is writing. Null
+   * once it is closed. Nothing depends on it, so it has no answer.
+   */
+  lookAt: (postId: string | null, isWriting?: boolean) => void;
   actions: Actions;
 }
 

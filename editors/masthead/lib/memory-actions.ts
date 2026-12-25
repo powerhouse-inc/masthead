@@ -155,8 +155,10 @@ export function writingActions(memory: Memory): WritingActions {
         ];
         return edited(postId, step, contentRevision);
       }),
-    editBrief: (postId, brief) =>
+    editBrief: (postId, brief, was) =>
       run(() => {
+        const post = memory.post(postId);
+        if (post.state.brief !== was) throw new Failed(conflictWith(post));
         change(memory, postId, "editPost", ({ by, at }) => [
           actions.editBrief({ brief, by, at }),
         ]);
@@ -199,8 +201,13 @@ export function writingActions(memory: Memory): WritingActions {
         memory.keepFile(ref, file);
         return { mediaId: id, ...done };
       }),
-    describeMedia: (postId, id, alt) =>
-      edit(postId, ({ by, at }) => actions.updateMedia({ id, alt, by, at })),
+    describeMedia: (postId, id, alt, contentRevision) =>
+      run(() => {
+        const step = ({ by, at }: Who) => [
+          actions.updateMedia({ id, alt, by, at }),
+        ];
+        return edited(postId, step, contentRevision);
+      }),
     removeMedia: (postId, id) =>
       edit(postId, ({ by, at }) => actions.removeMedia({ id, by, at })),
     setCover: (postId, mediaId) =>

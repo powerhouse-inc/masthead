@@ -1,0 +1,61 @@
+/**
+ * Who wrote which words. A post doesn't say it, but its history does: every
+ * change names who made it. So a newsroom goes through the changes and keeps
+ * this beside the text, and a screen adds what isn't saved yet.
+ */
+import { wordsFrom } from "./ink.js";
+import { fieldsOf, type Field, type Words } from "./words.js";
+
+/** So many characters in a row by the same person. */
+export interface Stretch {
+  by: string;
+  length: number;
+}
+
+/** For each text, whose it is from its first character to its last. */
+export type Authors = Readonly<Partial<Record<Field, readonly Stretch[]>>>;
+
+/** The stretches after a change: new words are of whoever made it. */
+export function writtenBy(
+  stretches: readonly Stretch[],
+  was: string,
+  text: string,
+  by: string,
+): Stretch[] {
+  const next: Stretch[] = [];
+  const add = (who: string, length: number) => {
+    const last = next.at(-1);
+    if (last?.by === who) last.length += length;
+    else if (length > 0) next.push({ by: who, length });
+  };
+  let [index, end] = [0, stretches.at(0)?.length ?? 0];
+  for (const { word, from } of wordsFrom(was, text)) {
+    if (from < 0) {
+      add(by, word.length);
+      continue;
+    }
+    // The words that were kept are in their old order.
+    while (from >= end && index < stretches.length - 1) {
+      end += stretches[++index].length;
+    }
+    add(stretches.at(index)?.by ?? by, word.length);
+  }
+  return next;
+}
+
+/** The authors after somebody has turned one text of a post into another. */
+export function authorsAfter(
+  authors: Authors,
+  was: Words,
+  now: Words,
+  by: string,
+): Authors {
+  const next: Partial<Record<Field, readonly Stretch[]>> = {};
+  for (const field of fieldsOf(now)) {
+    const [before = "", text = ""] = [was[field], now[field]];
+    const stretches = authors[field] ?? [];
+    next[field] =
+      before === text ? stretches : writtenBy(stretches, before, text, by);
+  }
+  return next;
+}

@@ -130,16 +130,9 @@ function longestRise(pairs: [a: number, b: number][]): [number, number][] {
   return run.reverse();
 }
 
-/**
- * The text in parts that are approved or new. `approved` is the text of the
- * last approval, or null if there was none.
- */
-export function ink(text: string, approved: string | null): Ink[] {
-  if (text === approved || approved === null) {
-    return text ? [{ text, fresh: approved === null, gone: "" }] : [];
-  }
-  const after = tokensOf(text);
-  const before = tokensOf(approved);
+/** The words of two texts, and for each new one which of the old it was. */
+function compared(old: string, text: string) {
+  const [before, after] = [tokensOf(old), tokensOf(text)];
   const numbers = new Map<string, number>();
   const numbered = (tokens: string[]) =>
     Int32Array.from(tokens, (token) => {
@@ -148,8 +141,32 @@ export function ink(text: string, approved: string | null): Ink[] {
       numbers.set(meaning, number);
       return number;
     });
-  const place = pairUp(numbered(before), numbered(after));
+  return { before, after, place: pairUp(numbered(before), numbered(after)) };
+}
 
+/** Each word of the text, and where it stood in the old one, or -1 if it is new. */
+export function wordsFrom(
+  old: string,
+  text: string,
+): { word: string; from: number }[] {
+  const { before, after, place } = compared(old, text);
+  let sum = 0;
+  const starts = before.map((word) => (sum += word.length) - word.length);
+  return after.map((word, index) => ({
+    word,
+    from: place[index] < 0 ? -1 : starts[place[index]],
+  }));
+}
+
+/**
+ * The text in parts that are approved or new. `approved` is the text of the
+ * last approval, or null if there was none.
+ */
+export function ink(text: string, approved: string | null): Ink[] {
+  if (text === approved || approved === null) {
+    return text ? [{ text, fresh: approved === null, gone: "" }] : [];
+  }
+  const { before, after, place } = compared(approved, text);
   const parts: Ink[] = [];
   /** The approved word after the last one that is still here. */
   let next = 0;

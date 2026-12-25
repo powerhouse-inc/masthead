@@ -35,6 +35,7 @@ import type {
   Me,
   Newsroom,
   PostDoc,
+  Presence,
   PublicationState,
   Ready,
 } from "./newsroom.js";
@@ -84,6 +85,8 @@ export interface Memory {
 
 export interface MemoryNewsroom extends Newsroom {
   snapshot(): Ready;
+  /** Another person at a desk of their own, in the same newsroom. */
+  deskOf(memberId: string): MemoryNewsroom;
   /** Lets time pass by itself. Ends with the returned function. */
   start(): () => void;
   /** Does all that the server does in its next few seconds. */
@@ -122,7 +125,7 @@ const LOOK = 15_000;
 const BEAT = 250;
 
 export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
-  let { publication, me: myId, offset = 0 } = options;
+  let { publication, offset = 0 } = options;
   const { modules, delay = 0, ideas = [] } = options;
   const files = new Map(options.images);
   // The server's clock doesn't care what somebody does to this device's.
@@ -130,15 +133,17 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   const stored = new Map(
     options.posts.map((post) => [post.document.header.id, post]),
   );
-  let online = true;
   let hasAi = ideas.length > 0;
   let asked = 0;
-  let current: Ready | null = null;
+  /** Goes up with every change, so each desk knows if its snapshot is old. */
+  let version = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
-    current = null;
+    version++;
     for (const listener of listeners) listener();
   };
+  /** Which post each desk has open. */
+  const open = new Map<object, Presence>();
 
   const state = () => publication.state.global;
   const channel = (id: string) =>
@@ -151,16 +156,10 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     return post;
   };
 
-  const memory: Memory = {
-    me() {
-      const member = state().members.find(({ id }) => id === myId);
-      if (!member) throw new Error(`${myId} isn't a member.`);
-      return { id: member.id, name: member.name, role: member.role };
-    },
+  const shared: Omit<Memory, "me" | "isOnline"> = {
     now: () => Math.round(start + performance.now()),
-    iso: () => new Date(memory.now()).toISOString(),
+    iso: () => new Date(shared.now()).toISOString(),
     wait: () => new Promise((resolve) => setTimeout(resolve, delay)),
-    isOnline: () => online,
     publication: () => ({
       id: publication.header.id,
       driveId: "drive",
@@ -208,77 +207,111 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
   };
-  const tick = () => {
-    finishSends(memory);
-    lookForDue(memory);
-  };
 
-  const actions = neverThrowing({
-    ...writingActions(memory),
-    ...reviewActions(memory),
-    ...planActions(memory),
-    ...deliveryActions(memory),
-    ...publicationActions(memory),
-    ...aiActions(memory),
-  });
+  function deskOf(memberId: string): MemoryNewsroom {
+    let myId = memberId;
+    let online = true;
+    let current: { version: number; ready: Ready } | null = null;
+    const desk = {};
 
-  return {
-    snapshot: () =>
-      (current ??= {
-        status: "ready",
-        publication: { id: publication.header.id, state: state() },
-        posts: memory.posts(),
-        me: memory.me(),
-        rules: memory.rules(),
-        offset,
-        online,
-        modules,
-        hasAi,
-        warning: null,
-        loadMedia: (ref) =>
-          answer(memory, () => {
-            const address = files.get(ref);
-            if (address === undefined) {
-              throw fail("FAILED", "This file couldn’t be loaded.");
-            }
-            return address;
-          }),
-        syncTime() {
-          const next = memory.now() - Date.now();
-          if (Math.abs(next - offset) < 1000) return;
-          offset = next;
-          changed();
-        },
-        actions,
-      }),
-    subscribe(onChange) {
-      listeners.add(onChange);
-      return () => listeners.delete(onChange);
-    },
-    start() {
-      const timers = [
-        setInterval(() => lookForDue(memory), LOOK),
-        setInterval(() => finishSends(memory), BEAT),
-      ];
-      return () => timers.forEach(clearInterval);
-    },
-    tick,
-    skip(milliseconds) {
-      start += milliseconds;
-      offset += milliseconds;
+    const memory: Memory = {
+      ...shared,
+      me() {
+        const member = state().members.find(({ id }) => id === myId);
+        if (!member) throw new Error(`${myId} isn't a member.`);
+        return { id: member.id, name: member.name, role: member.role };
+      },
+      isOnline: () => online,
+    };
+    const actions = neverThrowing({
+      ...writingActions(memory),
+      ...reviewActions(memory),
+      ...planActions(memory),
+      ...deliveryActions(memory),
+      ...publicationActions(memory),
+      ...aiActions(memory),
+    });
+    const loadMedia = (ref: string) =>
+      answer(memory, () => {
+        const address = files.get(ref);
+        if (address === undefined) {
+          throw fail("FAILED", "This file couldn’t be loaded.");
+        }
+        return address;
+      });
+    function syncTime() {
+      const next = memory.now() - Date.now();
+      if (Math.abs(next - offset) < 1000) return;
+      offset = next;
       changed();
-    },
-    become(memberId) {
-      myId = memberId;
+    }
+    function lookAt(postId: string | null, isWriting = false) {
+      const before = open.get(desk);
+      const isSame =
+        (before?.postId ?? null) === postId &&
+        (before?.isWriting ?? false) === isWriting;
+      if (isSame) return;
+      if (postId === null) open.delete(desk);
+      else open.set(desk, { postId, personId: myId, isWriting });
       changed();
-    },
-    setOnline(next) {
-      online = next;
-      changed();
-    },
-    setAi(next) {
-      hasAi = next;
-      changed();
-    },
-  };
+    }
+    const read = (): Ready => ({
+      status: "ready",
+      publication: { id: publication.header.id, state: state() },
+      posts: memory.posts(),
+      me: memory.me(),
+      rules: memory.rules(),
+      offset,
+      online,
+      modules,
+      hasAi,
+      warning: null,
+      loadMedia,
+      syncTime,
+      here: [...open].flatMap(([other, seen]) => (other === desk ? [] : seen)),
+      lookAt,
+      actions,
+    });
+
+    return {
+      deskOf,
+      snapshot() {
+        if (current?.version !== version) current = { version, ready: read() };
+        return current.ready;
+      },
+      subscribe(onChange) {
+        listeners.add(onChange);
+        return () => listeners.delete(onChange);
+      },
+      start() {
+        const timers = [
+          setInterval(() => lookForDue(memory), LOOK),
+          setInterval(() => finishSends(memory), BEAT),
+        ];
+        return () => timers.forEach(clearInterval);
+      },
+      tick() {
+        finishSends(memory);
+        lookForDue(memory);
+      },
+      skip(milliseconds) {
+        start += milliseconds;
+        offset += milliseconds;
+        changed();
+      },
+      become(id) {
+        myId = id;
+        changed();
+      },
+      setOnline(next) {
+        online = next;
+        changed();
+      },
+      setAi(next) {
+        hasAi = next;
+        changed();
+      },
+    };
+  }
+  return deskOf(options.me);
 }

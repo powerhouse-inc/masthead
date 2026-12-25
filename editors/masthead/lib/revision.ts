@@ -9,8 +9,8 @@ export const conflictWith = (newer: PostDoc): Refusal => ({
 });
 
 /**
- * Call this after `addMedia`, `describeMedia`, `removeMedia`, `setCover` and
- * `removeDestination`, which go through whatever somebody else has changed
+ * Call this after `addMedia`, `removeMedia`, `setCover` and `removeDestination`,
+ * which go through whatever somebody else has changed
  * meanwhile. `mine` is the revision of the text on the screen, and `newest` the
  * post as the snapshot has it now.
  *
