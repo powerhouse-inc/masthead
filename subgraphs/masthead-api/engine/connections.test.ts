@@ -1,0 +1,464 @@
+import type { DocumentOf } from "document-model";
+import { Post } from "../../../document-models/post/index.js";
+import { createDocument, unmark } from "../permissions/create.js";
+import {
+  findPublication,
+  groupsIn,
+  type DriveId,
+} from "../permissions/find.js";
+import { postPolicy } from "../permissions/policy.js";
+import { switchboard } from "../permissions/switchboard.js";
+import {
+  breakNextWrite,
+  createNewsroom,
+  PEOPLE,
+  refusal,
+  type TestApi,
+} from "../testing.js";
+import { needsReconnect } from "./connections.js";
+import { EngineDouble } from "./testing.js";
+
+const { admin, editor, author, reader, stranger } = PEOPLE;
+const FIELDS = [
+  { name: "address", value: "https://hooks.example/T0K3N" },
+  { name: "secret", value: "correct horse battery staple" },
+];
+
+let api: TestApi;
+let double: EngineDouble;
+let driveId: string;
+
+beforeEach(async () => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  double = new EngineDouble();
+  ({ api, driveId } = await createNewsroom({
+    graphqlManager: double.graphqlManager,
+  }));
+});
+afterEach(() => vi.restoreAllMocks());
+
+const run = <T = unknown>(name: string, args: object = {}, person?: string) =>
+  api.run<T>(name, { driveId, ...args }, person ?? admin);
+
+const addChannel = (moduleId = "webhook", more: object = {}) =>
+  run<string>("mastheadAddChannel", { moduleId, name: "Theirs", ...more });
+
+const channel = (id: string) =>
+  api.publication(driveId).channels.find((one) => one.id === id);
+
+const connect = (channelId: string, fields: object[] = FIELDS) =>
+  run<object>("mastheadConnect", { channelId, fields });
+
+/** A post that goes to the channel, and its state. */
+async function postTo(channelId: string, status: "SENDING", isOurs = true) {
+  const publication = await findPublication(driveId as DriveId);
+  if (!publication) throw new Error("There is no publication");
+  const at = new Date().toISOString();
+  const { state } = Post.reducer(
+    Post.utils.createDocument(),
+    Post.actions.setUp({
+      publicationId: publication.header.id,
+      driveId,
+      title: "Hello",
+      status: "DRAFT",
+      by: { id: admin },
+      at,
+    }),
+  );
+  const delivery = {
+    ...{ channelId, status, url: null, error: null, attempts: 1, at },
+    ...{ approved: true, contributors: [], reviews: [] },
+  };
+  const { key } = switchboard().host;
+  const id = await createDocument({
+    type: Post.documentModel.global.id,
+    listed: false,
+    policy: postPolicy(key, groupsIn(publication)),
+    global: { ...state.global, deliveries: [delivery] },
+    driveId,
+  });
+  if (!isOurs) await unmark(id);
+  const post = api
+    .documents(Post.documentModel.global.id, driveId)
+    .find(({ header }) => header.id === id) as DocumentOf<typeof Post>;
+  return post.state.global;
+}
+
+const NOTHING = {
+  account: null,
+  readers: null,
+  countedAt: null,
+  problem: null,
+  signIn: false,
+};
+
+describe("mastheadConnect", () => {
+  it("connects a channel, tries it, and says whose account it is", async () => {
+    const channelId = await addChannel();
+    expect(await connect(channelId)).toEqual({
+      ...NOTHING,
+      state: "CONNECTED",
+      account: "@ada",
+    });
+    expect(channel(channelId)).toMatchObject({
+      connectionState: "CONNECTED",
+      accountLabel: "@ada",
+    });
+  });
+
+  it("tells how many get a newsletter, and when that was", async () => {
+    const channelId = await addChannel("buttondown");
+    const label = "Tide letter (tide) · 1,284 readers";
+    double.account = () => Promise.resolve({ ok: true, label });
+    const before = Date.now();
+    const answer = await connect(channelId, [{ name: "apiKey", value: "k" }]);
+    expect(answer).toMatchObject({
+      state: "CONNECTED",
+      account: "Tide letter (tide)",
+      readers: 1284,
+    });
+    const { countedAt } = answer as { countedAt: string };
+    expect(Date.parse(countedAt)).toBeGreaterThanOrEqual(before);
+    // The number would grow old there.
+    expect(channel(channelId)?.accountLabel).toBe("Tide letter (tide)");
+  });
+
+  it("never looks connected if the check fails, and gives no number", async () => {
+    const channelId = await addChannel("buttondown");
+    const fields = [{ name: "apiKey", value: "k" }];
+    const label = "Tide letter (tide) · 1,284 readers";
+    double.account = () => Promise.resolve({ ok: true, label });
+    await connect(channelId, fields);
+    double.account = () =>
+      Promise.resolve({ ok: false, detail: "Buttondown refused this." });
+    expect(await connect(channelId, fields)).toEqual({
+      ...NOTHING,
+      state: "NEEDS_RECONNECT",
+      problem: "Buttondown refused this.",
+    });
+    // The new sign-in may be for another account.
+    expect(channel(channelId)).toMatchObject({
+      connectionState: "NEEDS_RECONNECT",
+      accountLabel: null,
+    });
+  });
+
+  it("waits for the person where there is a sign-in page", async () => {
+    const channelId = await addChannel("x");
+    const app = [
+      { name: "client_id", value: "app" },
+      { name: "client_secret", value: "s" },
+    ];
+    const waiting = { ...NOTHING, state: "NEEDS_RECONNECT", signIn: true };
+    expect(await connect(channelId, app)).toEqual(waiting);
+    const url = await run("mastheadStartSignIn", { channelId });
+    expect(url).toMatch(/^https:\/\/sign-in\.example/);
+    expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
+    // The app asks once the person is back.
+    expect(await run("mastheadCheckChannel", { channelId })).toMatchObject({
+      state: "CONNECTED",
+      account: "@ada",
+    });
+  });
+
+  it("leaves a channel as it is if the form is refused", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await expect(connect(channelId, [])).rejects.toMatchObject(
+      refusal("FIELD_MISSING", /Address/),
+    );
+    expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+  });
+
+  it("doesn't look connected after it broke off", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    double.before = (mutation) => {
+      if (mutation === "createSecret") throw new Error("the database is gone");
+    };
+    await expect(connect(channelId)).rejects.toMatchObject(
+      refusal("INTERNAL_SERVER_ERROR", /Try again/),
+    );
+    expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
+  });
+
+  it("is refused with the reason without workflows", async () => {
+    const channelId = await addChannel();
+    double.isOn = false;
+    for (const name of ["mastheadCheckChannel", "mastheadDisconnect"]) {
+      await expect(run(name, { channelId })).rejects.toMatchObject(
+        refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED=true/),
+      );
+    }
+    await expect(connect(channelId)).rejects.toMatchObject(
+      refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED=true/),
+    );
+  });
+
+  it("isn't for a hand-off, the blog or a channel that is gone", async () => {
+    const address = "https://daily.substack.com";
+    const handOff = await addChannel("substack", { address });
+    for (const channelId of [handOff, "blog"]) {
+      for (const [name, args] of [
+        ["mastheadConnect", { fields: FIELDS }],
+        ["mastheadDisconnect", {}],
+      ] as const) {
+        await expect(run(name, { channelId, ...args })).rejects.toMatchObject(
+          refusal("NO_CONNECTION_NEEDED", /no connection/),
+        );
+      }
+    }
+    expect(channel(handOff)?.connectionState).toBe("CONNECTED");
+    await expect(connect("gone")).rejects.toMatchObject(
+      refusal("CHANNEL_NOT_FOUND", /Reload/),
+    );
+  });
+});
+
+describe("all of it", () => {
+  const calls = (channelId: string): [string, object][] => [
+    ["mastheadConnect", { channelId, fields: FIELDS }],
+    ["mastheadStartSignIn", { channelId }],
+    ["mastheadCheckChannel", { channelId }],
+    ["mastheadDisconnect", { channelId }],
+  ];
+
+  it.each([
+    [editor, "FORBIDDEN"],
+    [author, "FORBIDDEN"],
+    [reader, "NOT_A_MEMBER"],
+    [stranger, "FORBIDDEN"],
+  ])("is for admins, not for %s", async (person, code) => {
+    const channelId = await addChannel();
+    const before = api.snapshot();
+    for (const [name, args] of calls(channelId)) {
+      await expect(run(name, args, person)).rejects.toMatchObject({
+        extensions: { code },
+      });
+    }
+    expect(api.snapshot()).toEqual(before);
+    expect(double.secrets.size).toBe(0);
+  });
+
+  it("works only on channels of the own publication", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const theirs = await api.create(stranger);
+    for (const [name, args] of calls(channelId)) {
+      await expect(
+        run(name, { ...args, driveId: theirs.driveId }, stranger),
+      ).rejects.toMatchObject(refusal("CHANNEL_NOT_FOUND", /Reload/));
+    }
+    expect(double.secrets.size).toBe(2);
+  });
+
+  it("puts no secret into an answer, a document or the log", async () => {
+    const channelId = await addChannel();
+    const answers: unknown[] = [];
+    for (const [name, args] of calls(channelId)) {
+      answers.push(
+        await run(name, args).catch((error: Error) => [
+          error.message,
+          Object.entries(error),
+        ]),
+      );
+    }
+    const log = vi.mocked(console.error).mock.calls;
+    const all = JSON.stringify([answers, api.snapshot(), log]);
+    expect(all).not.toMatch(/T0K3N|battery/);
+  });
+});
+
+describe("mastheadCheckChannel", () => {
+  it("keeps the name of an account whose sign-in has ended", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    double.account = () => Promise.resolve({ ok: false, detail: "Renew it." });
+    expect(await run("mastheadCheckChannel", { channelId })).toEqual({
+      ...NOTHING,
+      state: "NEEDS_RECONNECT",
+      problem: "Renew it.",
+    });
+    expect(channel(channelId)).toMatchObject({
+      connectionState: "NEEDS_RECONNECT",
+      accountLabel: "@ada",
+    });
+  });
+
+  it("writes nothing if nothing has changed", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const { publicationId } = await run<{ publicationId: string }>(
+      "mastheadMe",
+    );
+    const written: string[] = [];
+    api.beforeEveryWrite((id) => written.push(id));
+    await run("mastheadCheckChannel", { channelId });
+    expect(written).not.toContain(publicationId);
+  });
+});
+
+describe("mastheadDisconnect", () => {
+  it("leaves nothing behind", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    expect(await run("mastheadDisconnect", { channelId })).toBe(true);
+    expect(channel(channelId)).toMatchObject({
+      connectionState: "DISCONNECTED",
+      accountLabel: null,
+    });
+    expect(double.secrets.size).toBe(0);
+    expect(api.documents("powerhouse/connection")).toEqual([]);
+  });
+
+  it("is refused while a post of this channel is going out", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const sending = await postTo(channelId, "SENDING");
+    const call = () => run("mastheadDisconnect", { channelId });
+    await expect(call()).rejects.toMatchObject(refusal("SENDING", /its way/));
+    expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+    expect(double.secrets.size).toBe(2);
+
+    sending.deliveries[0].status = "UNCLEAR";
+    expect(await call()).toBe(true);
+  });
+
+  it("isn't held up by a post that somebody else has made", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await postTo(channelId, "SENDING", false);
+    expect(await run("mastheadDisconnect", { channelId })).toBe(true);
+  });
+
+  it("doesn't look connected after it broke off, and can be repeated", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    breakNextWrite(api);
+    await expect(
+      run("mastheadDisconnect", { channelId }),
+    ).rejects.toMatchObject(refusal("INTERNAL_SERVER_ERROR", /Try again/));
+    expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
+    await run("mastheadDisconnect", { channelId });
+    expect(channel(channelId)?.connectionState).toBe("DISCONNECTED");
+  });
+});
+
+describe("mastheadConnectForm", () => {
+  it("has what the piece asks for", async () => {
+    expect(await run("mastheadConnectForm", { moduleId: "webhook" })).toEqual({
+      description: expect.stringMatching(/ping/) as string,
+      redirectUri: null,
+      signIn: false,
+      fields: [
+        {
+          name: "address",
+          label: "Address",
+          description: expect.stringMatching(/https/) as string,
+          required: true,
+          secret: true,
+          type: "TEXT",
+          options: [],
+          defaultValue: null,
+        },
+        expect.objectContaining({ name: "secret", secret: true }),
+      ],
+    });
+  });
+
+  it("offers the choices", async () => {
+    const form = await run("mastheadConnectForm", { moduleId: "mastodon" });
+    const { fields } = form as { fields: { name: string }[] };
+    expect(fields.find(({ name }) => name === "visibility")).toMatchObject({
+      type: "CHOICE",
+      required: false,
+      secret: false,
+      defaultValue: "public",
+      options: [
+        { label: "Everyone", value: "public" },
+        { label: "Everyone, but not in public feeds", value: "unlisted" },
+        { label: "Followers only", value: "private" },
+      ],
+    });
+  });
+
+  it("shows the address to register with a developer app", async () => {
+    const form = await run("mastheadConnectForm", { moduleId: "x" });
+    expect(form).toMatchObject({
+      signIn: true,
+      redirectUri: double.callback,
+      fields: [
+        { name: "client_id", label: "Client ID", secret: false },
+        { name: "client_secret", label: "Client Secret", secret: true },
+        { name: "longPosts", type: "CHOICE" },
+      ],
+    });
+  });
+
+  it.each([
+    "webhook",
+    "mastodon",
+    "bluesky",
+    "telegram",
+    "discord",
+    "slack",
+    "x",
+    "linkedin",
+    "mailchimp",
+    "buttondown",
+  ])("works for %s", async (moduleId) => {
+    const form = await run("mastheadConnectForm", { moduleId });
+    const { fields } = form as { fields: { secret: boolean }[] };
+    expect(fields.some(({ secret }) => secret)).toBe(true);
+  });
+
+  it("says why there is none", async () => {
+    const ask = (moduleId: string, person?: string) =>
+      api.run("mastheadConnectForm", { moduleId }, person);
+    await expect(ask("webhook")).rejects.toMatchObject(
+      refusal("UNAUTHENTICATED", /Sign in/),
+    );
+    await expect(ask("blog", admin)).rejects.toMatchObject(
+      refusal("NO_CONNECTION_NEEDED", /no connection/),
+    );
+    double.isOn = false;
+    await expect(ask("webhook", admin)).rejects.toMatchObject(
+      refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED/),
+    );
+  });
+});
+
+describe("mastheadFeatures", () => {
+  it("says whether channels can be connected, and what is missing", async () => {
+    expect(await api.run("mastheadFeatures")).toMatchObject({
+      ready: true,
+      workflows: true,
+      workflowsMissing: null,
+    });
+    double.isOn = false;
+    expect(await api.run("mastheadFeatures")).toMatchObject({
+      // The blog and hand-offs work without.
+      ready: true,
+      workflows: false,
+      workflowsMissing: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
+    });
+  });
+});
+
+describe("a send that needs a new sign-in", () => {
+  it("marks the channel, for the publisher", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await needsReconnect(driveId as DriveId, channelId);
+    expect(channel(channelId)).toMatchObject({
+      connectionState: "NEEDS_RECONNECT",
+      accountLabel: "@ada",
+    });
+    // Somebody may have removed or disconnected it in the meantime.
+    await run("mastheadDisconnect", { channelId });
+    await needsReconnect(driveId as DriveId, channelId);
+    expect(channel(channelId)?.connectionState).toBe("DISCONNECTED");
+    await run("mastheadRemoveChannel", { id: channelId });
+    await needsReconnect(driveId as DriveId, channelId);
+  });
+});

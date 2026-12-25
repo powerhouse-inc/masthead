@@ -8,6 +8,8 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { channelEntries } from "./channels.js";
+import { connectionEntries } from "./engine/connections.js";
+import { createEngine } from "./engine/engine.js";
 import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
 import { withEnforcement } from "./permissions/enforcement.js";
@@ -33,6 +35,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...settingsEntries(schema),
       ...slotEntries(schema),
       ...channelEntries(schema),
+      ...connectionEntries(schema),
     ];
   }
 
@@ -42,7 +45,9 @@ export class MastheadApiSubgraph extends Subgraph {
       permissions: this.documentPermissionService,
     });
     // Not waited for: the Switchboard serves other things, too.
-    start().catch((error: unknown) => logFailure("The start failed", error));
+    start()
+      .then(() => createEngine(this).prepare())
+      .catch((error: unknown) => logFailure("The start failed", error));
     return Promise.resolve();
   }
 }

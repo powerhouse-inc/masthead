@@ -674,8 +674,8 @@ export async function createNewsroom(
 }
 
 /** A newsroom with a slot, a preset and a hand-off channel. */
-export async function furnished() {
-  const { api, driveId } = await createNewsroom();
+export async function furnished(options?: Parameters<typeof createTestApi>[0]) {
+  const { api, driveId } = await createNewsroom(options);
   const run = (name: string, args: object) =>
     api.run<string>(name, { driveId, ...args }, PEOPLE.admin);
   const channelId = await run("mastheadAddChannel", {

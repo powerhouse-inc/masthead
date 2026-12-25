@@ -130,7 +130,7 @@ export interface Filled {
  */
 export function filledIn(
   { fields }: Form,
-  entered: { name: string; value: string }[],
+  entered: readonly { name: string; value: string }[],
 ): Filled {
   const values = new Map(
     entered.map(({ name, value }) => [name, value.trim()]),

@@ -50,7 +50,7 @@ export interface Engine {
   /** Saves how to sign in to a channel, in place of what was there. */
   connect(
     channel: { id: string; moduleId: string },
-    fields: { name: string; value: string }[],
+    fields: readonly { name: string; value: string }[],
   ): Promise<{ connectionId: string; workflowId: string }>;
 
   /** For channels with a sign-in page: where to send the person. */
