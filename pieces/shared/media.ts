@@ -17,8 +17,9 @@ const MEGABYTE = 1024 * 1024;
 const OTHER_BRANDS = /^(?:avi[fs]|he[iv]|mif1|msf1|M4[AB] |3g|crx )/;
 
 /** The type of a file by its first bytes, whatever it claims to be. */
-function typeOf(bytes: Buffer): string | undefined {
-  const start = bytes.toString("latin1", 0, 12);
+async function typeOf(content: Blob): Promise<string | undefined> {
+  const bytes = await content.slice(0, 12).arrayBuffer();
+  const start = Buffer.from(bytes).toString("latin1");
   if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
   if (start.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
   if (/^GIF8[79]a/.test(start)) return "image/gif";
@@ -64,7 +65,7 @@ export async function fetchMedia(
   }
   if (item.bytes > maxBytes) throw tooBig();
 
-  const { status, bytes } = await (async () =>
+  const { status, content } = await (async () =>
     send(new URL(item.url), {
       method: "GET",
       timeoutMs: 60_000,
@@ -80,12 +81,12 @@ export async function fetchMedia(
       `The ${noun} couldn't be loaded from Masthead (status ${status}).`,
     );
   }
-  const type = typeOf(bytes);
+  const type = await typeOf(content);
   if (type !== item.mimeType) {
     throw refuse(
       `The ${noun} isn't ${claimed}, as it claims. Upload it again.`,
     );
   }
   const extension = EXTENSIONS[type] ?? subtype(type);
-  return new File([bytes], `${noun}.${extension}`, { type });
+  return new File([content], `${noun}.${extension}`, { type });
 }

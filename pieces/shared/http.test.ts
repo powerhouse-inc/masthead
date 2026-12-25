@@ -83,6 +83,24 @@ describe("request", () => {
     expect(second.body.toString()).toBe("a=1+2");
   });
 
+  it("sends a form that any server can read, whatever is in it", async () => {
+    await using platform = await startPlatform(() => ({}));
+    const form = new FormData();
+    form.set('a "name"', "Line 1\nLine 2 – Grüße 👋");
+    form.set("file", new File(["--x\r\n\0"], 'my "cat".bin'));
+    await request({ method: "POST", url: platform.address, form });
+
+    const [{ headers, body }] = platform.requests;
+    const read = await new Response(new Uint8Array(body), {
+      headers: { "content-type": headers["content-type"] ?? "" },
+    }).formData();
+    const [[name, text], [, file]] = [...read];
+    expect(name).toBe('a "name"');
+    expect(text).toBe("Line 1\r\nLine 2 – Grüße 👋");
+    expect((file as File).name).toBe('my "cat".bin');
+    await expect((file as File).text()).resolves.toBe("--x\r\n\0");
+  });
+
   it("sends a body as it is", async () => {
     await using platform = await startPlatform(() => ({}));
     await request({

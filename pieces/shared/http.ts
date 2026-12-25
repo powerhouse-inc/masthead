@@ -3,11 +3,15 @@
  * repeats it. Node's `fetch` isn't used, because it sends a POST a second time
  * when the server answers 421.
  */
+import { randomUUID } from "node:crypto";
 import http, {
   type IncomingHttpHeaders,
   type IncomingMessage,
 } from "node:http";
 import https from "node:https";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream } from "node:stream/web";
 import { PostRefused, RateLimited, SignInExpired } from "./errors.js";
 
 const MEGABYTE = 1024 * 1024;
@@ -60,18 +64,18 @@ function brokenOff({ hostname }: URL, error: unknown): Error {
 async function read(
   incoming: IncomingMessage,
   maxBytes: number,
-): Promise<Buffer<ArrayBuffer>> {
+): Promise<Blob> {
   const tooLarge = () =>
     new TooLarge(`The answer has more than ${maxBytes / MEGABYTE} MB.`);
   if (Number(incoming.headers["content-length"]) > maxBytes) throw tooLarge();
-  const chunks: Buffer[] = [];
+  const chunks: Buffer<ArrayBuffer>[] = [];
   let size = 0;
-  for await (const chunk of incoming as AsyncIterable<Buffer>) {
+  for await (const chunk of incoming as AsyncIterable<Buffer<ArrayBuffer>>) {
     size += chunk.length;
     if (size > maxBytes) throw tooLarge();
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  return new Blob(chunks);
 }
 
 /** One request, for `request` and `fetchMedia`. Pieces use those. */
@@ -80,14 +84,14 @@ export function send(
   options: {
     method: string;
     headers?: Record<string, string>;
-    body?: Uint8Array;
+    body?: Blob;
     timeoutMs: number;
     maxBytes: number;
   },
 ): Promise<{
   status: number;
   headers: IncomingHttpHeaders;
-  bytes: Buffer<ArrayBuffer>;
+  content: Blob;
 }> {
   const { method, headers, body, timeoutMs, maxBytes } = options;
   return new Promise((resolve, reject) => {
@@ -112,13 +116,20 @@ export function send(
     }, timeoutMs);
     outgoing.on("error", fail);
     outgoing.on("response", (incoming) => {
-      read(incoming, maxBytes).then((bytes) => {
+      read(incoming, maxBytes).then((content) => {
         const { statusCode = 0 } = incoming;
-        resolve({ status: statusCode, headers: incoming.headers, bytes });
+        resolve({ status: statusCode, headers: incoming.headers, content });
         end();
       }, fail);
     });
-    outgoing.end(body);
+    if (!body) {
+      outgoing.end();
+      return;
+    }
+    outgoing.setHeader("Content-Length", body.size);
+    // Its failures arrive as `outgoing`'s "error" too.
+    const bytes = Readable.fromWeb(body.stream() as ReadableStream);
+    pipeline(bytes, outgoing).catch(() => {});
   });
 }
 
@@ -148,6 +159,48 @@ export function httpsUrl(value: unknown): string | null {
   return URL.parse(value)?.protocol === "https:" ? value : null;
 }
 
+const LINE_BREAK = /\r\n|\r|\n/g;
+
+/**
+ * A form with files as one body. It refers to the files instead of copying
+ * them, as `new Response(form)` does: a video can have 100 MB.
+ */
+function multipart(form: FormData): Blob {
+  const boundary = `masthead-${randomUUID()}`;
+  const quoted = (text: string) =>
+    text.replace(LINE_BREAK, "%0D%0A").replaceAll('"', "%22");
+  const parts: BlobPart[] = [];
+  for (const [name, value] of form) {
+    parts.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${quoted(name)}"`,
+    );
+    if (typeof value === "string") {
+      parts.push(`\r\n\r\n${value.replace(LINE_BREAK, "\r\n")}\r\n`);
+    } else {
+      const type = value.type || "application/octet-stream";
+      parts.push(
+        `; filename="${quoted(value.name)}"\r\nContent-Type: ${type}\r\n\r\n`,
+        value,
+        "\r\n",
+      );
+    }
+  }
+  parts.push(`--${boundary}--\r\n`);
+  return new Blob(parts, { type: `multipart/form-data; boundary=${boundary}` });
+}
+
+function bodyOf({ json, form, body }: RequestOptions): Blob | undefined {
+  if (json !== undefined) {
+    return new Blob([JSON.stringify(json)], { type: "application/json" });
+  }
+  if (form instanceof FormData) return multipart(form);
+  if (form) {
+    const type = "application/x-www-form-urlencoded";
+    return new Blob([form.toString()], { type });
+  }
+  return body === undefined || body instanceof Blob ? body : new Blob([body]);
+}
+
 function parse(text: string): unknown {
   try {
     return JSON.parse(text);
@@ -162,32 +215,26 @@ function parse(text: string): unknown {
  * answer over 5 MB throws, and then nobody knows whether the request counted.
  */
 export async function request(options: RequestOptions): Promise<Answer> {
-  const { method, json, form, body, timeoutMs = 30_000 } = options;
+  const { method, timeoutMs = 30_000 } = options;
   const url = new URL(options.url);
   if (!isSafe(url)) {
     throw new PostRefused("The address must start with https://.");
   }
-  const content = json === undefined ? (form ?? body) : JSON.stringify(json);
-  // `Response` works out the bytes and the type of a form.
-  const encoded = content === undefined ? undefined : new Response(content);
-  const type =
-    json === undefined
-      ? encoded?.headers.get("content-type")
-      : "application/json";
-  const { status, headers, bytes } = await send(url, {
+  const body = bodyOf(options);
+  const { status, headers, content } = await send(url, {
     method,
     headers: {
       accept: "application/json",
       "accept-encoding": "identity",
       "user-agent": "Masthead",
-      ...(type ? { "content-type": type } : {}),
+      ...(body?.type ? { "content-type": body.type } : {}),
       ...options.headers,
     },
-    body: encoded && new Uint8Array(await encoded.arrayBuffer()),
+    body,
     timeoutMs,
     maxBytes: 5 * MEGABYTE,
   });
-  const text = bytes.toString();
+  const text = await content.text();
   return { status, headers, text, json: parse(text) };
 }
 
