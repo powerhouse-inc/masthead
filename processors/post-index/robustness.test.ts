@@ -341,7 +341,7 @@ describe("another drive than the noted one", () => {
       auth: { creator: KEY, grants: drivePolicy(KEY).grants },
     };
     const loaded: string[] = [];
-    const factory = await postIndexFactoryBuilder({
+    const factory = postIndexFactoryBuilder({
       relationalDb: database,
       host: { key: KEY, address: null },
       client: {},

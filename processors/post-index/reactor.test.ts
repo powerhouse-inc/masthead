@@ -72,7 +72,7 @@ async function register(replayState?: "collapse") {
     getReadModel: (name: string) =>
       name === "document-view" ? inner.documentView : inner.documentIndexer,
   } as unknown as IProcessorHostModule;
-  const factory = await postIndexFactoryBuilder(module);
+  const factory = postIndexFactoryBuilder(module);
   await inner.processorManager.registerFactory("masthead", async (header) => {
     const records = await factory(header, "switchboard");
     for (const record of records) {
