@@ -1,9 +1,10 @@
 /** The errors that posts declare, for people. */
 import type * as postErrors from "../../document-models/post/v1/errors.js";
+import type { Words } from "./errors.js";
 
 const GONE = "Reload the page.";
 
-export const POST_WORDS: Record<keyof typeof postErrors, string> = {
+export const POST_WORDS: Words & Record<keyof typeof postErrors, string> = {
   AlreadyPublishing: `This post is going out already. ${GONE}`,
   AlreadySetUp: `This post exists already. ${GONE}`,
   ApprovedTooLate:
@@ -35,6 +36,8 @@ export const POST_WORDS: Record<keyof typeof postErrors, string> = {
     "There is no link to put in place of {link}. Take {link} out of the text.",
   MainPlaceNeeded:
     "Teasers and copies point to a main place. Choose a main place, too.",
+  MediaNotWanted:
+    "A place either goes without an image or video, or has one of its own. Choose one of the two.",
   MediaIdUsed: "This file was removed before. Upload it again.",
   MediaNotFound: `This file isn't in the post any more. ${GONE}`,
   NotApproved:

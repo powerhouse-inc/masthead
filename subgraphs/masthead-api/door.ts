@@ -16,6 +16,7 @@ import {
   type Operation,
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
+import type { Publication } from "../../document-models/publication/index.js";
 import { rulesOf } from "../../lib/publication.js";
 import { keepApproved } from "./approved.js";
 import { note, takenBy } from "./claims.js";
@@ -42,7 +43,7 @@ import {
   type AtPost,
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
-import { requireChannels, requireReady } from "./ready.js";
+import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
 import { MastheadPostChange } from "./schema.js";
 import { rehearse } from "./writes.js";
 
@@ -97,9 +98,9 @@ async function send(call: Sending) {
 
 /** Whether it needs the publication to stand still, by its rules or its posts. */
 function dependsOnOthers(sent: unknown): boolean {
-  const { type, input } = Object(sent) as Partial<Action>;
+  const { type = "", input } = Object(sent) as Partial<Action>;
   return (
-    namesRules({ type } as Action) ||
+    namesRules({ type }) ||
     typeof (Object(input) as { slug?: unknown }).slug === "string"
   );
 }
@@ -182,12 +183,31 @@ async function play(
     post = rehearse(Post, post, [action]);
     const after = post.state.global;
     requireChannels(placesIn(action, after), publication);
+    requireWorthApproving(action, after, publication);
     if (after.slug && after.slug !== before.slug) {
       await takeAddress(after.slug, at, db);
     }
     states.push(after);
   }
   return states;
+}
+
+/**
+ * An approval says that this may go out. The post may have changed since it was
+ * submitted, and then whoever approves it has to see that it can't.
+ */
+function requireWorthApproving(
+  { type, input }: Action,
+  post: State,
+  publication: GlobalStateOf<typeof Publication>,
+): void {
+  const { verdict, channelId } = input as {
+    verdict?: string;
+    channelId: string;
+  };
+  if (!namesRules({ type }) || verdict !== "APPROVE") return;
+  if (type === "REVIEW") requireReady(post, publication);
+  else requirePlaceReady(post, publication, channelId);
 }
 
 /** The places that an action says something about. */
@@ -274,7 +294,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSend", {
     description:
-      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once. `CLOCK` comes with the server's `time` and the date `after` which an action has to be: date and sign them again then.",
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time` and the date `after` which an action has to be: date and sign them again then.",
     args: {
       postId: POST_ID,
       actions: ph.list(hostScalars.JSONObject({ required: true }), {

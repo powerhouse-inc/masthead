@@ -43,9 +43,20 @@ describe("the channels of a publication", () => {
 
   it("are on or off, and connected or not", () => {
     const channelOf = channelsOf({ channels });
-    expect(channelOf("blog")).toEqual({ enabled: true, connected: true });
-    expect(channelOf("off")).toEqual({ enabled: false, connected: true });
-    expect(channelOf("lost")).toEqual({ enabled: true, connected: false });
+    expect(channelOf("blog")).toMatchObject({ enabled: true, connected: true });
+    expect(channelOf("off")).toMatchObject({ enabled: false, connected: true });
+    expect(channelOf("lost")).toMatchObject({
+      enabled: true,
+      connected: false,
+    });
     expect(channelOf("gone")).toBeUndefined();
+  });
+
+  it("have settings, by which some take longer texts", () => {
+    const settings = [{ key: "longPosts", value: "yes" }];
+    const channelOf = channelsOf({
+      channels: [channel("x", "x", { settings })],
+    });
+    expect(channelOf("x")).toMatchObject({ settings });
   });
 });

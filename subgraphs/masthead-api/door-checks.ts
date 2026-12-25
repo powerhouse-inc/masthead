@@ -208,7 +208,9 @@ export const clockProblem = ({ now, after }: Moment) =>
 
 const NAMES_RULES = new Set(["REVIEW", "REVIEW_DESTINATION"]);
 
-export const namesRules = ({ type }: Action): boolean => NAMES_RULES.has(type);
+/** Whether it is a review, of the post or of one place. */
+export const namesRules = ({ type }: Pick<Action, "type">): boolean =>
+  NAMES_RULES.has(type);
 
 /** One form for the same rules, in whatever order the reviewers come. */
 const inOneForm = ({ reviewers, ...rest }: ReviewRules) =>

@@ -41,12 +41,12 @@ export const modulesOf =
     return channel && moduleById(channel.moduleId);
   };
 
-/** Whether each of its channels is on and connected. */
+/** Whether each of its channels is on and connected, and how it is set. */
 export const channelsOf =
   (publication: Channels): ChannelOf =>
   (channelId) => {
     const channel = channelIn(publication, channelId);
     if (!channel) return undefined;
-    const connected = channel.connectionState === "CONNECTED";
-    return { enabled: channel.enabled, connected };
+    const { enabled, connectionState, settings } = channel;
+    return { enabled, connected: connectionState === "CONNECTED", settings };
   };

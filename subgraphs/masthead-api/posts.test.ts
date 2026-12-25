@@ -84,6 +84,20 @@ describe("a new post", () => {
     expect(api.snapshot()).toEqual(before);
   });
 
+  it("isn't for somebody who is being removed at that moment", async () => {
+    const { api, driveId } = await createNewsroom();
+    const [removed, created] = await Promise.allSettled([
+      api.run("mastheadRemoveMember", { driveId, id: author }, admin),
+      creator(api, driveId)(),
+    ]);
+    expect(removed.status).toBe("fulfilled");
+    expect(created).toMatchObject({
+      status: "rejected",
+      reason: { extensions: { code: "FORBIDDEN" } },
+    });
+    expect(postsIn(api, driveId)).toEqual([]);
+  });
+
   it.each([
     [{ origin: "short" }, "INVALID_ORIGIN"],
     [{ destinations: [{ ...BLOG, channelId: "gone" }] }, "CHANNEL_NOT_FOUND"],

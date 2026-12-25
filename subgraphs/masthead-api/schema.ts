@@ -208,6 +208,10 @@ export const MastheadDestination = ph.object("MastheadDestination", {
     role: ph.ref(MastheadDestinationRole, { required: true }),
     text: ph.String(),
     mediaId: ph.OID(),
+    withoutMedia: ph.Boolean({
+      required: true,
+      description: "Whether it goes without the post's cover, too.",
+    }),
     delayMinutes: ph.Int({ required: true }),
   },
 });

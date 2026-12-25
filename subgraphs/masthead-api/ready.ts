@@ -2,7 +2,7 @@
 import type { GlobalStateOf } from "document-model";
 import type { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
-import { blocking, problems } from "../../lib/compose.js";
+import { blocking, problems, type Problem } from "../../lib/compose.js";
 import { channelsOf, modulesOf } from "../../lib/publication.js";
 import { ChannelNotFound } from "../../document-models/publication/v1/errors.js";
 import { problem, refusal } from "./errors.js";
@@ -34,6 +34,23 @@ export function requireChannels(
   }
 }
 
+/** What stands in the way of the post, or of one of its places. */
+function requireNone(
+  post: PostState,
+  publication: PublicationState,
+  isMeant: (found: Problem) => boolean,
+): void {
+  const found = blocking(
+    problems(post, modulesOf(publication), channelsOf(publication)),
+  ).filter(isMeant);
+  if (found.length === 0) return;
+  throw problem(
+    "PROBLEMS",
+    "The post isn't ready yet. Look at what is missing, and try again.",
+    { problems: found },
+  );
+}
+
 /** Refuses a post that couldn't go out as it is, and says all that is missing. */
 export function requireReady(
   post: PostState,
@@ -46,13 +63,13 @@ export function requireReady(
       "The post has no address yet. Give it one, such as our-first-day.",
     );
   }
-  const found = blocking(
-    problems(post, modulesOf(publication), channelsOf(publication)),
-  );
-  if (found.length === 0) return;
-  throw problem(
-    "PROBLEMS",
-    "The post isn't ready yet. Look at what is missing, and try again.",
-    { problems: found },
-  );
+  requireNone(post, publication, () => true);
 }
+
+/** The same for one place, while the others may be out already. */
+export const requirePlaceReady = (
+  post: PostState,
+  publication: PublicationState,
+  channelId: string,
+): void =>
+  requireNone(post, publication, (found) => found.channelId === channelId);

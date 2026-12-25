@@ -914,6 +914,80 @@ describe("what a post needs before others review it", () => {
   });
 });
 
+describe("an approval of a post that can't go out", () => {
+  it("is refused with what is missing, if it was changed during the review", async () => {
+    const postId = await submittedPost();
+    await reactor.send(postId, bo.id, [edit(bo, { body: "" })]);
+    const list = await signedBy(eli, postId, [review(eli)]);
+    const { problems } = await expectRefused(
+      postId,
+      () => send(postId, eli, list),
+      "PROBLEMS",
+    );
+    expect(problems).toMatchObject([
+      { channelId: "blog", level: "stop", code: "no-text" },
+    ]);
+    // Whoever reads it can still say so.
+    await reactor.send(postId, eli.id, [askForChanges(eli)]);
+  });
+
+  it("is refused if it has lost its address, or a channel is off", async () => {
+    const postId = await submittedPost();
+    await reactor.send(postId, bo.id, [edit(bo, { slug: null })]);
+    const list = await signedBy(eli, postId, [review(eli)]);
+    await expectRefused(
+      postId,
+      () => send(postId, eli, list),
+      "REFUSED",
+      /no address/,
+    );
+    const other = await submittedPost();
+    await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: false });
+    const late = await signedBy(eli, other, [review(eli)]);
+    await expectRefused(other, () => send(other, eli, late), "PROBLEMS");
+    await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: true });
+  });
+
+  it("is refused for what is wrong with the review itself first", async () => {
+    const postId = await room.post(eli.id);
+    await reactor.send(postId, eli.id, [
+      edit(eli, { title: "News", slug: slugs(), body: "Eli's" }),
+      goTo(eli, {}),
+      submit(eli),
+      edit(eli, { body: "" }),
+    ]);
+    const alone = await signedBy(eli, postId, [review(eli)]);
+    await expectRefused(postId, () => send(postId, eli, alone), "OWN_WORDS");
+  });
+
+  it("is about the one place only that was changed later", async () => {
+    const postId = await refusedPlace();
+    await reactor.send(postId, eli.id, [
+      actions.reopenDestination({
+        channelId: letter,
+        text: "New",
+        by: eli,
+        at,
+      }),
+    ]);
+    const turn = (id: string, enabled: boolean) =>
+      room.run("mastheadSetChannelEnabled", { id, enabled });
+    await turn(letter, false);
+    const list = await signedBy(cy, postId, [reviewPlace(cy)]);
+    const { problems } = await expectRefused(
+      postId,
+      () => send(postId, cy, list),
+      "PROBLEMS",
+    );
+    expect(problems).toMatchObject([{ channelId: letter }]);
+    await turn(letter, true);
+    // The blog has its post already.
+    await turn("blog", false);
+    await reactor.send(postId, cy.id, [reviewPlace(cy)]);
+    await turn("blog", true);
+  });
+});
+
 describe("a post's address", () => {
   it("belongs to one post of the publication", async () => {
     const slug = slugs();
@@ -1288,7 +1362,7 @@ describe("the version that was approved last", () => {
       title: "News",
       body: "Text",
       slug: text.slug,
-      destinations: [{ channelId: "blog", role: "MAIN" }],
+      destinations: [{ channelId: "blog", role: "MAIN", withoutMedia: false }],
       contentRevision: text.contentRevision,
       contentHash: fingerprint(text),
       contributors: [bo],
