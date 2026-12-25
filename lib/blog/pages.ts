@@ -3,7 +3,7 @@
  * another server but for an article's images.
  */
 import { sha256 } from "@noble/hashes/sha2.js";
-import { clean, escape, scriptJson } from "./escape.js";
+import { cleanLine, cleanText, escape, scriptJson } from "./escape.js";
 import {
   articleUrl,
   blogUrl,
@@ -37,19 +37,39 @@ const line = (locale: Locale) =>
   locale.ownWords ? "" : ' lang="en" dir="ltr"';
 
 const time = (date: Date, locale: Locale) =>
-  `<time datetime="${date.toISOString()}"${locale.ownWords ? "" : ` lang="${escape(locale.language)}"`}>${escape(locale.day(date))}</time>`;
+  `<time datetime="${date.toISOString()}"${locale.ownWords ? "" : ` lang="${escape(locale.dateLanguage)}"`}>${escape(locale.day(date))}</time>`;
 
 const byline = (author: string, locale: Locale) =>
   `<span${line(locale)}>${locale.words.by} <bdi>${escape(author)}</bdi></span>`;
 
 const titleOf = (article: Article, locale: Locale) =>
-  clean(article.title).trim() || locale.words.untitled;
+  article.title.trim() || locale.words.untitled;
 
 /** Titles that would fill the screen in the large size get a smaller one. */
 const size = (title: string, name: string) =>
   title.length > 80 ? `${name} long`.trim() : name;
 
 const classed = (name: string) => (name ? ` class="${name}"` : "");
+
+/** The blog with its lines cleaned, as pages and feeds show them. */
+export const tidyBlog = (blog: Blog): Blog => ({
+  ...blog,
+  name: cleanLine(blog.name),
+  tagline: cleanLine(blog.tagline),
+});
+
+/** The same for an article. Its slug stays: it is part of its address. */
+export const tidyArticle = (article: Article): Article => ({
+  ...article,
+  title: cleanLine(article.title),
+  excerpt: cleanLine(article.excerpt),
+  author: article.author === null ? null : cleanLine(article.author),
+  tags: article.tags.map(cleanLine),
+  cover: article.cover && {
+    ...article.cover,
+    alt: cleanLine(article.cover.alt),
+  },
+});
 
 /** The excerpt, or else the start of the text. */
 export function summaryOf(article: Article): string {
@@ -260,10 +280,12 @@ const chips = (blog: Blog, tags: string[], base: string, name: string) =>
         .join("")}</ul>`;
 
 export function articlePage(
-  blog: Blog,
-  article: Article,
+  given: Blog,
+  raw: Article,
   { base }: { base: string },
 ): string {
+  const blog = tidyBlog(given);
+  const article = tidyArticle(raw);
   const locale = localeOf(blog);
   const title = titleOf(article, locale);
   const cover = coverOf(article);
@@ -282,7 +304,7 @@ ${article.excerpt.trim() ? `<p class="standfirst" dir="auto">${escape(article.ex
   }</p>
 ${cover ? `<figure class="cover">${image(cover)}</figure>` : ""}
 <div class="prose" dir="auto">
-${prose(clean(article.html), locale)}</div>
+${prose(cleanText(article.html), locale)}</div>
 ${chips(blog, article.tags, base, "")}
 </article>`;
 
@@ -316,7 +338,7 @@ function entry(
   const date = time(article.publishedAt, locale);
 
   if (lead) {
-    return `<article class="lead">${cover ? image(cover) : ""}${heading}${text}<p class="by">${author}${date}</p></article>`;
+    return `<article class="${cover ? "lead covered" : "lead"}">${cover ? image(cover) : ""}${heading}${text}<p class="by">${author}${date}</p></article>`;
   }
   return `<article class="entry"><p class="when">${date}</p><div>${heading}${text}${author ? `<p class="by">${author}</p>` : ""}</div>${cover ? image(cover, "thumb") : ""}</article>`;
 }
@@ -326,11 +348,11 @@ function entry(
  * with, and `next` the source's own, as `Articles.list` returns it.
  */
 export function indexPage(
-  blog: Blog,
+  given: Blog,
   { items, next }: { items: Article[]; next: string | null },
   {
     base,
-    tag: topic,
+    tag: asked,
     after,
     tags = [],
   }: {
@@ -340,6 +362,8 @@ export function indexPage(
     tags?: { tag: string; count: number }[];
   },
 ): string {
+  const blog = tidyBlog(given);
+  const topic = asked === undefined ? undefined : cleanLine(asked);
   const locale = localeOf(blog);
   const { words } = locale;
   const own = english(locale);
@@ -357,7 +381,7 @@ export function indexPage(
     topic === undefined && after === undefined && tags.length > 0
       ? `<nav aria-label="${words.topics}"${own}>${chips(
           blog,
-          tags.map((one) => one.tag),
+          tags.map((one) => cleanLine(one.tag)),
           base,
           "topics",
         )}</nav>`
@@ -369,7 +393,7 @@ export function indexPage(
           .map((article, i) =>
             entry(
               blog,
-              article,
+              tidyArticle(article),
               locale,
               base,
               i === 0 && topic === undefined && after === undefined,
@@ -405,9 +429,10 @@ export function indexPage(
 
 /** For an address with nothing behind it. `blog` is null if there is none. */
 export function notFoundPage(
-  blog: Blog | null,
+  given: Blog | null,
   { base }: { base: string },
 ): string {
+  const blog = given && tidyBlog(given);
   const locale = localeOf(blog);
   const { words } = locale;
   return shell(blog, locale, base, {

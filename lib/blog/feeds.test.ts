@@ -129,6 +129,22 @@ describe("feed.json", () => {
   });
 });
 
+describe("the feeds", () => {
+  it("have no right-to-left overrides in titles and names", () => {
+    const flip = "\u202Ex";
+    const flipped = article({
+      title: flip,
+      excerpt: flip,
+      author: flip,
+      tags: [flip],
+      cover: { ...COVER, alt: flip },
+    });
+    const named = blog({ name: flip, tagline: flip });
+    expect(rssFeed(named, [flipped], options)).not.toContain("\u202E");
+    expect(jsonFeed(named, [flipped], options)).not.toContain("\u202E");
+  });
+});
+
 describe("sitemap.xml", () => {
   it("lists the index and the articles that are at home here", () => {
     const map = sitemap(

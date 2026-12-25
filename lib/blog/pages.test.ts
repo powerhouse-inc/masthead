@@ -123,15 +123,49 @@ describe("an article's page", () => {
     expect(footer.text).toContain("All articles");
   });
 
-  it("falls back to English and UTC for what it doesn't know", () => {
-    for (const language of ["zz", "not a language"]) {
-      const built = articlePage(
-        blog({ language, timezone: "Nowhere/City" }),
-        article(),
-        options,
-      );
-      expect(all(built, "html")[0].attrs.lang).toBe("en");
-      expect(all(built, "time")[0].text).toBe("January 12, 2027");
+  it.each([
+    ["zz", "zz"],
+    ["tlh", "tlh"],
+    ["not a language", "en"],
+  ])("writes dates and words in English for %s", (language, lang) => {
+    const built = articlePage(
+      blog({ language, timezone: "Nowhere/City" }),
+      article(),
+      options,
+    );
+    expect(all(built, "html")[0].attrs.lang).toBe(lang);
+    expect(all(built, "time")[0].text).toBe("January 12, 2027");
+    const { lang: own = lang } = all(built, "time")[0].attrs;
+    expect(own).toBe("en");
+    expect(all(built, "footer")[0].text).toContain("All articles");
+  });
+
+  it("has no right-to-left overrides in titles and names", () => {
+    const flip = (text: string) => `\u202E${text}\u202D`;
+    const flipped = article({
+      title: flip("t"),
+      excerpt: flip("e"),
+      author: flip("a"),
+      tags: [flip("g")],
+      cover: { ...COVER, alt: flip("c") },
+    });
+    const named = blog({ name: flip("n"), tagline: flip("l") });
+    for (const built of [
+      articlePage(named, flipped, options),
+      indexPage(
+        named,
+        { items: [flipped], next: null },
+        { ...options, tags: [{ tag: flip("g"), count: 1 }] },
+      ),
+      indexPage(
+        named,
+        { items: [], next: null },
+        { ...options, tag: flip("g") },
+      ),
+      notFoundPage(named, options),
+    ]) {
+      // Also not as part of an address, where it is only letters.
+      expect(built).not.toMatch(/[\u202D\u202E]/);
     }
   });
 
@@ -369,6 +403,12 @@ describe("the page for nothing", () => {
 describe("the headers", () => {
   const page = articlePage(blog(), article(), options);
   const sent = headers("page", page);
+
+  it("let a long word in a tag or name wrap", () => {
+    const style = all(page, "style")[0].text;
+    expect(style).toContain(".chips li,.byline>*{min-width:0;max-width:100%}");
+    expect(style).toContain(".chips a,.byline{overflow-wrap:anywhere}");
+  });
 
   it("allow the page's own style and no script", () => {
     const style = all(page, "style")[0].text;

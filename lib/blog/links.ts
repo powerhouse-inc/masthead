@@ -3,10 +3,10 @@
  * slash at the end, such as
  * `https://switchboard.example/api/@froid1911/masthead/blog`.
  */
-import { clean } from "./escape.js";
+import { cleanText } from "./escape.js";
 import type { Blog } from "./types.js";
 
-const part = (text: string) => encodeURIComponent(clean(text));
+const part = (text: string) => encodeURIComponent(cleanText(text));
 
 /** An address from outside, if it is a web address. */
 export function safeUrl(url: string | null | undefined): string | null {
@@ -29,7 +29,7 @@ function withQuery(address: string, query: Record<string, string | undefined>) {
   );
   if (given.length === 0) return address;
   const params = new URLSearchParams(
-    given.map(([key, value]) => [key, clean(value)]),
+    given.map(([key, value]) => [key, cleanText(value)]),
   );
   return `${address}?${params}`;
 }
@@ -64,8 +64,12 @@ export function sealCursor(blog: Blog, next: string | null): string | null {
     .replace(/=+$/, "");
 }
 
+/** No sealed cursor is as long as this. */
+export const LONGEST_CURSOR = 1000;
+
 /** The source's cursor again, or null if this isn't one of this blog's. */
 export function openCursor(blog: Blog, cursor: string): string | null {
+  if (cursor.length > LONGEST_CURSOR) return null;
   try {
     const binary = atob(cursor.replaceAll("-", "+").replaceAll("_", "/"));
     const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));

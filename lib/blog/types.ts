@@ -38,7 +38,12 @@ export interface Article {
 export interface Articles {
   /** Null also when the Blog module is off. */
   blog(slug: string): Promise<Blog | null>;
-  /** Newest first. `next` is the `after` of the following page. */
+  /**
+   * Newest first. `next` is the `after` of the following page. A cursor is not
+   * secret, and `after` is whatever a reader made of one: parse it strictly as a
+   * date and a slug, and only compare with them, never look them up. A slug or
+   * a tag with a NUL is "not found", before any query; the same goes for `one`.
+   */
   list(
     blog: Blog,
     options: { first: number; after?: string; tag?: string },

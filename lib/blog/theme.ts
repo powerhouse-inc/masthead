@@ -79,6 +79,8 @@ th{border-bottom:3px solid var(--ink);vertical-align:bottom}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none;font-size:.9375rem}
 .chips a{display:block;padding:5px 14px;border:1.5px solid var(--ink);border-radius:999px;text-decoration:none;line-height:1.3}
 .chips a:hover{background:var(--wash)}
+.chips li,.byline>*{min-width:0;max-width:100%}
+.chips a,.byline{overflow-wrap:anywhere}
 .prose+.chips{margin-top:48px}
 .topics{margin-bottom:48px}
 
@@ -92,7 +94,7 @@ th{border-bottom:3px solid var(--ink);vertical-align:bottom}
 .by{margin-top:8px;font-size:1rem}
 .thumb{grid-column:3;grid-row:1;width:148px;height:111px;object-fit:cover;font-size:.75rem;line-height:1.3;overflow:hidden}
 .lead{padding-bottom:56px}
-.lead img{width:100%;max-height:30rem;object-fit:cover;margin-bottom:28px}
+.lead img{width:100%;max-height:min(30rem,48vh);object-fit:cover;margin-bottom:28px}
 .lead h2{font-size:clamp(2.5rem,6.5vw,4.25rem);line-height:1.02;max-width:20em}
 .lead h2.long{font-size:clamp(2rem,4.5vw,3rem);line-height:1.08;max-width:26em}
 .lead .summary{font-size:1.375rem;line-height:1.45;margin-top:18px}
@@ -107,6 +109,14 @@ footer{padding-block:28px 40px;background:var(--wash);font-size:1rem}
 footer .wrap{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 28px}
 footer .name{font-size:1rem;margin-inline-end:auto}
 
+@media (min-width:54rem){
+.lead.covered{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);grid-template-rows:auto auto 1fr;column-gap:32px;align-items:start}
+.lead.covered>*{grid-column:1}
+.lead.covered img{grid-column:2;grid-row:1/span 3;aspect-ratio:4/3;max-height:none;margin:0}
+.lead.covered h2{font-size:clamp(2.25rem,4.4vw,3.25rem)}
+.lead.covered h2.long{font-size:2.25rem;line-height:1.1}
+.lead.covered .summary{font-size:1.1875rem}
+}
 @media (max-width:40rem){
 body{font-size:1.125rem}
 footer .name{flex-basis:100%}
@@ -131,6 +141,7 @@ pre{white-space:pre-wrap;border:1px solid #999}
 .prose a[href^="http"]::after{content:" (" attr(href) ")";font-size:.85em;overflow-wrap:anywhere}
 h1,h2,h3{break-after:avoid}
 img,pre,blockquote,tr,.entry{break-inside:avoid}
+.lead.covered{display:block}
 .cover img,.lead img{width:auto;max-height:9cm}
 }
 `;

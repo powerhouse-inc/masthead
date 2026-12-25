@@ -2,7 +2,7 @@
 import { escape, json } from "./escape.js";
 import { articleUrl, blogUrl, feedUrl, safeUrl } from "./links.js";
 import { localeOf } from "./locale.js";
-import { coverOf, image, summaryOf } from "./pages.js";
+import { coverOf, image, summaryOf, tidyArticle, tidyBlog } from "./pages.js";
 import type { Article, Blog } from "./types.js";
 
 const element = (name: string, text: string) =>
@@ -19,10 +19,12 @@ const latest = (articles: Article[]) =>
 
 /** RSS 2.0, with the full text of each article. */
 export function rssFeed(
-  blog: Blog,
-  articles: Article[],
+  given: Blog,
+  all: Article[],
   { base }: { base: string },
 ): string {
+  const blog = tidyBlog(given);
+  const articles = all.map(tidyArticle);
   const changed = latest(articles);
   const items = articles.map((article) => {
     const cover = coverOf(article);
@@ -62,10 +64,12 @@ export function rssFeed(
 
 /** JSON Feed 1.1. */
 export function jsonFeed(
-  blog: Blog,
-  articles: Article[],
+  given: Blog,
+  all: Article[],
   { base }: { base: string },
 ): string {
+  const blog = tidyBlog(given);
+  const articles = all.map(tidyArticle);
   return json({
     version: "https://jsonfeed.org/version/1.1",
     title: blog.name,

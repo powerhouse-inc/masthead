@@ -44,10 +44,10 @@ const GERMAN: typeof ENGLISH = {
 /** Languages and scripts written from the right. */
 const FROM_RIGHT = /^(ar|arc|ckb|dv|fa|he|ks|ps|sd|ug|ur|yi)$/;
 
-/** The publication's language if dates can be written in it, else English. */
+/** The publication's language, if it is written as one, else English. */
 function languageOf(tag: string): string {
   try {
-    return Intl.DateTimeFormat.supportedLocalesOf([tag])[0] ?? "en";
+    return Intl.getCanonicalLocales(tag)[0] ?? "en";
   } catch {
     return "en";
   }
@@ -65,12 +65,16 @@ function zoneOf(timeZone: string): string {
 export function localeOf(blog: Blog | null) {
   const language = languageOf(blog?.language ?? "en");
   const primary = language.split("-")[0];
-  const format = new Intl.DateTimeFormat(language, {
+  // The runtime would fill in a language of its own for one it doesn't know.
+  const dateLanguage =
+    Intl.DateTimeFormat.supportedLocalesOf([language])[0] ?? "en";
+  const format = new Intl.DateTimeFormat(dateLanguage, {
     dateStyle: "long",
     timeZone: zoneOf(blog?.timezone ?? "UTC"),
   });
   return {
     language,
+    dateLanguage,
     direction: FROM_RIGHT.test(primary) ? "rtl" : "ltr",
     words: primary === "de" ? GERMAN : ENGLISH,
     /** Whether the words are in the publication's language. */

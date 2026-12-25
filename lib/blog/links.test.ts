@@ -97,6 +97,12 @@ describe("a cursor", () => {
     }
   });
 
+  it("is not read when it is long", () => {
+    const sealed = sealCursor(blog(), "x".repeat(800))!;
+    expect(sealed.length).toBeGreaterThan(1000);
+    expect(openCursor(blog(), sealed)).toBeNull();
+  });
+
   it("is none when there is no more", () => {
     expect(sealCursor(blog(), null)).toBeNull();
   });
