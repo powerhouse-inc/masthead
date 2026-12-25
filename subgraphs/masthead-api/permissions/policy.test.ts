@@ -152,6 +152,8 @@ const image = {
   id: "m",
   ref: "attachment://v1:abc",
   kind: "IMAGE",
+  mimeType: "image/jpeg",
+  bytes: 1000,
   alt: "x",
   aiGenerated: false,
 } as const;
