@@ -158,11 +158,20 @@ export const WHOLE_INPUT: Required<PublishInput> = {
  * A sign-in with OAuth 2.0 as the engine hands it to a piece. The action and
  * the checks of the connection get the same.
  */
-export const oauthSignIn = (accessToken: string, scope: string) => ({
+export const oauthSignIn = (
+  accessToken: string,
+  scope: string,
+  tokenUrl = "https://platform.example/oauth/token",
+) => ({
   type: AppConnectionType.OAUTH2,
+  client_id: "app-1",
+  client_secret: "client-geheim-1234",
   access_token: accessToken,
+  refresh_token: "refresh-geheim-1234",
+  token_type: "Bearer",
+  token_url: tokenUrl,
   scope,
-  data: { access_token: accessToken, scope },
+  data: { access_token: accessToken, scope, token_type: "bearer" },
 });
 
 /**
