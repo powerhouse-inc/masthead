@@ -105,6 +105,35 @@ function plainText(tokens: readonly Token[]): string {
   return text.replace(/\n{3,}/g, "\n\n").trim();
 }
 
+/** How many texts `recent` keeps. */
+const KEPT = 8;
+
+/**
+ * Keeps the last results of a pure function of a text. A check before a review
+ * reads the same long text once for every channel.
+ */
+function recent<Result>(make: (text: string) => Result) {
+  const kept = new Map<string, Result>();
+  return (text: string): Result => {
+    let result = kept.get(text);
+    if (result === undefined) result = make(text);
+    // The one just asked for is now the last to go.
+    else kept.delete(text);
+    kept.set(text, result);
+    if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+    return result;
+  };
+}
+
+const rendered = recent((markdown) => {
+  const env = {};
+  const tokens = md.parse(cleanText(markdown), env);
+  return {
+    html: md.renderer.render(tokens, md.options, env),
+    text: plainText(tokens),
+  };
+});
+
 /**
  * `html` is safe to put in a page: raw HTML in the Markdown is escaped. `text`
  * is plain text and must be escaped like any other.
@@ -113,10 +142,32 @@ export function renderMarkdown(markdown: string): {
   html: string;
   text: string;
 } {
-  const env = {};
-  const tokens = md.parse(cleanText(markdown), env);
-  return {
-    html: md.renderer.render(tokens, md.options, env),
-    text: plainText(tokens),
-  };
+  return { ...rendered(markdown) };
+}
+
+const images = recent((markdown) => {
+  const allowed = md.validateLink;
+  const { linkify } = md.options;
+  md.validateLink = () => true;
+  // Bare addresses are no images, and finding them takes long.
+  md.options.linkify = false;
+  try {
+    const addresses = md
+      .parse(cleanText(markdown), {})
+      .flatMap(({ children }) => children ?? [])
+      .filter(({ type }) => type === "image")
+      .map((token) => md.normalizeLinkText(String(token.attrGet("src"))));
+    return [...new Set(addresses)];
+  } finally {
+    md.validateLink = allowed;
+    md.options.linkify = linkify;
+  }
+});
+
+/**
+ * The address of every image in the text, each once, also of those that
+ * `renderMarkdown` leaves as written because of their address.
+ */
+export function imagesIn(markdown: string): string[] {
+  return markdown.includes("![") ? [...images(markdown)] : [];
 }

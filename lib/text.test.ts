@@ -343,3 +343,20 @@ describe("countWithLink", () => {
     expect(count("No link")).toBe(7);
   });
 });
+
+it("counts plain Latin text without cutting it, with the same result", () => {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  const ranges = [
+    [0x20, 0x7e],
+    [0xa0, 0x2ff],
+    [0x2010, 0x2027],
+  ];
+  const all = ranges.flatMap(([from, to]) =>
+    Array.from({ length: to - from + 1 }, (_, at) =>
+      String.fromCodePoint(from + at),
+    ),
+  );
+  // Each beside each, as a grapheme is made of neighbours.
+  const text = all.flatMap((one) => all.map((two) => one + two)).join("\n");
+  expect(countGraphemes(text)).toBe([...segmenter.segment(text)].length);
+});

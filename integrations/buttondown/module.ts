@@ -19,6 +19,7 @@ export const buttondown: IntegrationModule = {
     returnsLink: "sometimes",
     canonical: true,
     audience: true,
+    bodyImages: "left-out",
     title: {
       max: SUBJECT_LENGTH,
       count: (title) => oneLine(title).length,

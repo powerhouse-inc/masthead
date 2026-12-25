@@ -91,6 +91,8 @@ export interface IntegrationModule {
     count: (text: string) => number;
     /** What `count` is given: the text made plain, unless this says otherwise. */
     counts?: "markdown";
+    /** For articles that go without the images in their text. */
+    bodyImages?: "left-out";
     /** Left out where the platform takes them as they are. */
     title?: TitleLimit;
     excerpt?: TextLimit;

@@ -1,7 +1,8 @@
 import type { SourceOf } from "document-model";
 import type { PostState } from "../document-models/post/v1/definition.js";
-import { moduleById } from "../integrations/registry.js";
+import { moduleById, modules } from "../integrations/registry.js";
 import { problems, type ChannelOf } from "./compose.js";
+import { renderMarkdown } from "./markdown.js";
 
 type State = SourceOf<typeof PostState>;
 type Destination = State["destinations"][number];
@@ -304,4 +305,119 @@ describe("a limit that depends on the connection", () => {
     const settings = [{ key: "longPosts", value: "yes" }];
     expect(withSettings(settings)).toStrictEqual([]);
   });
+});
+
+describe("images in the text", () => {
+  const copied = (list: string) => [
+    "note",
+    "image-copied",
+    `The text has images from other servers: ${list}. A copy of each will be used.`,
+  ];
+
+  it("are noted, each once, as copies will be used", () => {
+    const body =
+      "![a](https://a.de/1.png)\n\n[![b][two]](https://a.de)\n\n![a](https://a.de/1.png)\n\n[two]: https://b.de/2.png";
+    expect(found("blog", { body })).toStrictEqual([
+      copied("https://a.de/1.png, https://b.de/2.png"),
+    ]);
+  });
+
+  it("are noted in a place's own text too", () => {
+    const to: Destination = {
+      channelId: "blog",
+      role: "MAIN",
+      text: "![a](https://own.de/x.png)",
+      mediaId: null,
+      withoutMedia: false,
+      delayMinutes: 0,
+    };
+    expect(
+      problems(post([to]), moduleById, allOn).map(({ code }) => code),
+    ).toStrictEqual(["image-copied"]);
+  });
+
+  it.each([
+    "http://a.de/1.png",
+    "/pictures/1.png",
+    "1.png",
+    "//a.de/1.png",
+    "https://",
+    "data:image/png;base64,AAAA",
+    "attachment://v1:abc",
+    "javascript:alert",
+  ])("stop for %s", (address) => {
+    expect(found("blog", { body: `![a](${address})` })).toStrictEqual([
+      [
+        "stop",
+        "image-address",
+        `An image in the text has no https address: ${address}. Use one that starts with https://, or take the image out.`,
+      ],
+    ]);
+  });
+
+  it("show a long address only in part", () => {
+    const body = `![a](data:${a(500)})`;
+    expect(found("blog", { body })[0]?.[2]).toContain(
+      `data:${a(75)}…. Use one`,
+    );
+  });
+
+  it.each([
+    ["mailchimp", "Mailchimp"],
+    ["buttondown", "Buttondown"],
+  ])("are left out of an email by %s", (id, name) => {
+    const body = "![a](https://a.de/1.png)";
+    expect(found(id, { body })).toStrictEqual([
+      [
+        "note",
+        "image-left-out",
+        `${name} leaves images in the text out of the email and sends their descriptions: https://a.de/1.png. Write the descriptions so that they are enough.`,
+      ],
+    ]);
+  });
+
+  it.each([
+    "`![a](http://a.de/1.png)`",
+    "```\n![a](1.png)\n```",
+    "\\![a](1.png)",
+  ])("aren't what only looks like one: %j", (body) => {
+    expect(found("blog", { body })).toStrictEqual([]);
+  });
+
+  it("don't matter to a short place", () => {
+    expect(found("x", { body: "![a](1.png)" }, "POST")).toStrictEqual([]);
+  });
+
+  it("don't change how the text is shown afterwards", () => {
+    found("blog", { body: "![a](javascript:x)" });
+    expect(renderMarkdown("[a](javascript:x)").html).not.toContain("<a");
+  });
+});
+
+it("checks a text of 100,000 characters for 15 channels fast", () => {
+  const paragraph =
+    "Some **bold** news of the #harbour, with a [link](https://a.de/n) and ![a](https://a.de/1.png).\n\n";
+  const long = paragraph.repeat(1100).slice(0, 100_000);
+  const ids = modules.map(({ id }) => id).slice(0, 15);
+  const destinations = ids.map((id): Destination => ({
+    channelId: id,
+    role: id === "medium-import" ? "COPY" : moduleById(id)!.content.roles[0],
+    text: null,
+    mediaId: null,
+    withoutMedia: false,
+    delayMinutes: 0,
+  }));
+  let best = Infinity;
+  for (let run = 0; run < 5; run++) {
+    // Another text each time, so nothing is known from the run before.
+    const state = post(destinations, {
+      body: `${run} ${long}`,
+      tags: ["harbour", "sunrise"],
+    });
+    const from = performance.now();
+    problems(state, moduleById, allOn);
+    best = Math.min(best, performance.now() - from);
+  }
+  // Well under 100 ms on an idle computer; the rest is room for a busy one.
+  expect(best).toBeLessThan(300);
 });

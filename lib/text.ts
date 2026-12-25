@@ -9,7 +9,12 @@ const LINK = "{link}";
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 
+/** Latin letters and their punctuation, of which each is a grapheme of its own. */
+const SIMPLE = /^[\n\x20-\x7e\u00a0-\u02ff\u2010-\u2027]*$/;
+
 export function countGraphemes(text: string): number {
+  // Much faster, and a long text is counted for several channels at once.
+  if (SIMPLE.test(text)) return text.length;
   return [...GRAPHEMES.segment(text)].length;
 }
 

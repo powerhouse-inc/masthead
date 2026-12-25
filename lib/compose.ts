@@ -9,7 +9,7 @@ import { textAndMedia } from "../document-models/post/fingerprint.js";
 import type { PostState } from "../document-models/post/v1/definition.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
 import { waitsForLink, type ModuleOf } from "./deliveries.js";
-import { renderMarkdown } from "./markdown.js";
+import { imagesIn, renderMarkdown } from "./markdown.js";
 
 type State = SourceOf<typeof PostState>;
 type Destination = State["destinations"][number];
@@ -47,6 +47,9 @@ export type ProblemCode =
   | "link-missing"
   | "link-not-filled"
   | "link-not-clickable"
+  | "image-address"
+  | "image-copied"
+  | "image-left-out"
   | "media-missing"
   | "media-type"
   | "media-size"
@@ -457,6 +460,49 @@ function tagProblems(
   return found;
 }
 
+/** Short enough to be shown, as a data address may hold a whole file. */
+const shown = (address: string) =>
+  address.length > 80 ? `${address.slice(0, 80)}…` : address;
+
+const isHttps = (address: string) =>
+  /^https:\/\//i.test(address) && URL.canParse(address);
+
+/**
+ * What becomes of the images in an article. Those from other servers are copied
+ * into Masthead's media when the article is sealed.
+ */
+function imageProblems(
+  markdown: string,
+  { content, name }: IntegrationModule,
+): Finding[] {
+  if (content.shape !== "article") return [];
+  const images = imagesIn(markdown);
+  const found = images
+    .filter((address) => !isHttps(address))
+    .map((address) =>
+      stop(
+        "image-address",
+        `An image in the text has no https address: ${shown(address)}. Use one that starts with https://, or take the image out.`,
+      ),
+    );
+  const others = images.filter(isHttps);
+  if (others.length === 0) return found;
+  const list = others.map(shown).join(", ");
+  const note: Finding =
+    content.bodyImages === "left-out"
+      ? {
+          level: "note",
+          code: "image-left-out",
+          message: `${name} leaves images in the text out of the email and sends their descriptions: ${list}. Write the descriptions so that they are enough.`,
+        }
+      : {
+          level: "note",
+          code: "image-copied",
+          message: `The text has images from other servers: ${list}. A copy of each will be used.`,
+        };
+  return [...found, note];
+}
+
 function contentProblems(
   post: State,
   destination: Destination,
@@ -497,7 +543,10 @@ function contentProblems(
   }
   const { maxLengthWithMedia } = content;
   const maxLength = content.maxLengthFor?.(settings) ?? content.maxLength;
-  const length = content.count(content.counts === "markdown" ? markdown : text);
+  // Counted only against a limit, as a long text takes a while.
+  const isLimited = maxLength !== undefined || maxLengthWithMedia !== undefined;
+  const counted = content.counts === "markdown" ? markdown : text;
+  const length = isLimited ? content.count(counted) : 0;
   if (
     media &&
     maxLengthWithMedia !== undefined &&
@@ -548,6 +597,7 @@ function contentProblems(
     ...titleSigns(title, module),
     ...overLimit("excerpt", excerpt, destination, module, media),
     ...tagProblems(tags, text, module),
+    ...imageProblems(markdown, module),
     ...mediaProblems(post, destination, module, media),
   ];
 }

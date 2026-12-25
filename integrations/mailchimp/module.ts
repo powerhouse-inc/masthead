@@ -23,6 +23,7 @@ export const mailchimp: IntegrationModule = {
     // The email links to it, so a copy waits until the main post is online.
     canonical: true,
     audience: true,
+    bodyImages: "left-out",
     title: {
       max: SUBJECT_LENGTH,
       count: (title) => oneLine(title).length,
