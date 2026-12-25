@@ -1,0 +1,351 @@
+# The blog's API
+
+Every publication's blog can be read by another site, such as one built with Next.js. It is public, needs no sign-in and only reads.
+
+The address is `<switchboard>/graphql/masthead-blog`. The same queries work at `<switchboard>/graphql`.
+
+**The promise:** fields are added, and not changed or removed. A query that works today keeps working.
+
+A query about a blog that doesn't exist, or whose Blog module is off, answers `null`.
+
+## The publication
+
+```graphql
+query {
+  mastheadBlog(slug: "the-daily") {
+    slug
+    name
+    tagline
+    language
+    timezone
+    siteAddress
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "mastheadBlog": {
+      "slug": "the-daily",
+      "name": "The Daily",
+      "tagline": "News from the workshop",
+      "language": "en",
+      "timezone": "Europe/Berlin",
+      "siteAddress": "https://blog.example.com/{slug}"
+    }
+  }
+}
+```
+
+## Articles, newest first
+
+`first` is how many: 20 if left out, at most 50. For the following page, pass `next` as `after`; it is `null` on the last page. A cursor belongs to one blog, and is not something to make up or to keep for long. `tag` leaves only the articles with that tag.
+
+```graphql
+query {
+  mastheadArticles(blog: "the-daily", first: 2) {
+    items {
+      slug
+      title
+      publishedAt
+    }
+    next
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "mastheadArticles": {
+      "items": [
+        {
+          "slug": "fresh",
+          "title": "Fresh off the press",
+          "publishedAt": "2027-01-14T08:00:00.000Z"
+        },
+        {
+          "slug": "blue-pencil",
+          "title": "The blue pencil",
+          "publishedAt": "2027-01-12T23:30:00.000Z"
+        }
+      ],
+      "next": "WyJ0aGUtZGFpbHkiLCJibHVlLXBlbmNpbCJd"
+    }
+  }
+}
+```
+
+## One article
+
+```graphql
+query {
+  mastheadArticle(blog: "the-daily", slug: "blue-pencil") {
+    slug
+    title
+    excerpt
+    html
+    markdown
+    text
+    tags
+    cover {
+      url
+      alt
+      width
+      height
+      mimeType
+    }
+    author
+    publishedAt
+    updatedAt
+    canonicalUrl
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "mastheadArticle": {
+      "slug": "blue-pencil",
+      "title": "The blue pencil",
+      "excerpt": "Why blue never printed.",
+      "html": "<p>Print shops marked pages in <strong>blue</strong>.</p>\n",
+      "markdown": "Print shops marked pages in **blue**.",
+      "text": "Print shops marked pages in blue.",
+      "tags": ["printing"],
+      "cover": {
+        "url": "https://media.example/m/abc.jpg",
+        "alt": "A press",
+        "width": 1600,
+        "height": 900,
+        "mimeType": "image/jpeg"
+      },
+      "author": "Ada Lovelace",
+      "publishedAt": "2027-01-12T23:30:00.000Z",
+      "updatedAt": "2027-01-12T23:30:00.000Z",
+      "canonicalUrl": "https://blog.example.com/blue-pencil"
+    }
+  }
+}
+```
+
+- `html` is safe to put in a page: raw HTML in a post is escaped. Everything else is plain text, so escape it as usual.
+- `canonicalUrl` is the address to name as canonical. It is the main place's when the blog has a copy, and otherwise the article's own page: on your site, once the site's address is set.
+- `author` and `cover` can be `null`.
+
+## Tags
+
+```graphql
+query {
+  mastheadTags(blog: "the-daily") {
+    tag
+    count
+  }
+}
+```
+
+```json
+{
+  "data": {
+    "mastheadTags": [
+      { "tag": "news", "count": 25 },
+      { "tag": "printing", "count": 1 }
+    ]
+  }
+}
+```
+
+## A site with Next.js
+
+An admin sets the site's address in Masthead, such as `https://blog.example.com/{slug}`. From then on teasers, copies and feeds link to your site.
+
+When an article goes out or is taken down, Masthead calls your site. The header `X-Masthead-Signature` is `sha256=` and the HMAC-SHA-256 of the raw body in hexadecimal, made with a secret that only Masthead and your site know.
+
+The App Router example below needs three settings:
+
+```sh
+MASTHEAD_URL=https://switchboard.example.com/graphql/masthead-blog
+MASTHEAD_BLOG=the-daily
+MASTHEAD_SECRET=a-long-random-secret
+```
+
+The index is built with the site, so the Switchboard has to answer during `next build`. Keep a root `app/layout.tsx`, as every Next.js app has. To show pictures with `next/image` instead of `img`, allow the Switchboard in `images.remotePatterns`.
+
+`lib/masthead.ts`
+
+```ts
+const URL = process.env.MASTHEAD_URL!; // https://<switchboard>/graphql/masthead-blog
+export const BLOG = process.env.MASTHEAD_BLOG!; // the publication's slug
+
+export interface Article {
+  slug: string;
+  title: string;
+  excerpt: string;
+  html: string;
+  cover: { url: string; alt: string; width: number; height: number } | null;
+  author: string | null;
+  publishedAt: string;
+  canonicalUrl: string;
+}
+
+export async function masthead<T>(
+  query: string,
+  variables: Record<string, unknown> = {},
+): Promise<T> {
+  const response = await fetch(URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ query, variables: { blog: BLOG, ...variables } }),
+    // Kept until Masthead calls, and for an hour at most.
+    next: { revalidate: 3600 },
+  });
+  const { data, errors } = await response.json();
+  if (errors) throw new Error(errors[0].message);
+  return data as T;
+}
+```
+
+`app/page.tsx`
+
+```tsx
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { masthead, type Article } from "../lib/masthead";
+
+export default async function Index({
+  searchParams,
+}: {
+  searchParams: Promise<{ after?: string }>;
+}) {
+  const { after } = await searchParams;
+  const { mastheadArticles: page } = await masthead<{
+    mastheadArticles: {
+      items: Pick<Article, "slug" | "title" | "excerpt">[];
+      next: string | null;
+    } | null;
+  }>(
+    `query ($blog: String!, $after: String) {
+      mastheadArticles(blog: $blog, after: $after) {
+        items { slug title excerpt }
+        next
+      }
+    }`,
+    { after },
+  );
+  if (!page) notFound();
+
+  return (
+    <main>
+      {page.items.map((article) => (
+        <article key={article.slug}>
+          <h2>
+            <Link href={`/${article.slug}`}>{article.title}</Link>
+          </h2>
+          <p>{article.excerpt}</p>
+        </article>
+      ))}
+      {page.next && <Link href={`/?after=${page.next}`}>Older articles</Link>}
+    </main>
+  );
+}
+```
+
+`app/[slug]/page.tsx`
+
+```tsx
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { masthead, type Article } from "../../lib/masthead";
+
+type Props = { params: Promise<{ slug: string }> };
+
+async function get(params: Props["params"]) {
+  const { slug } = await params;
+  const { mastheadArticle } = await masthead<{
+    mastheadArticle: Article | null;
+  }>(
+    `query ($blog: String!, $slug: String!) {
+      mastheadArticle(blog: $blog, slug: $slug) {
+        slug title excerpt html author publishedAt canonicalUrl
+        cover { url alt width height }
+      }
+    }`,
+    { slug },
+  );
+  return mastheadArticle ?? notFound();
+}
+
+// Build each article's page on its first visit, and keep it.
+export function generateStaticParams() {
+  return [];
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const article = await get(params);
+  return {
+    title: article.title,
+    description: article.excerpt,
+    alternates: { canonical: article.canonicalUrl },
+    openGraph: {
+      type: "article",
+      images: article.cover ? [article.cover] : [],
+    },
+  };
+}
+
+export default async function Page({ params }: Props) {
+  const article = await get(params);
+  return (
+    <article>
+      <h1>{article.title}</h1>
+      <p>
+        {article.author}{" "}
+        <time dateTime={article.publishedAt}>
+          {new Date(article.publishedAt).toLocaleDateString("en", {
+            dateStyle: "long",
+          })}
+        </time>
+      </p>
+      {article.cover && (
+        <img
+          src={article.cover.url}
+          alt={article.cover.alt}
+          width={article.cover.width}
+          height={article.cover.height}
+        />
+      )}
+      {/* Masthead's HTML is safe: raw HTML in a post is escaped. */}
+      <div dangerouslySetInnerHTML={{ __html: article.html }} />
+    </article>
+  );
+}
+```
+
+`app/api/masthead/route.ts`
+
+```ts
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { revalidatePath } from "next/cache";
+
+/** Masthead calls this when an article goes out or is taken down. */
+export async function POST(request: Request) {
+  const secret = process.env.MASTHEAD_SECRET;
+  if (!secret) return new Response("No secret set", { status: 500 });
+
+  // The signature is of the bytes as they arrived, so read them unparsed.
+  const body = Buffer.from(await request.arrayBuffer());
+  const expected = Buffer.from(
+    `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`,
+  );
+  const given = Buffer.from(request.headers.get("x-masthead-signature") ?? "");
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) {
+    return new Response("Wrong signature", { status: 401 });
+  }
+
+  // Every page: the article, the index and any list the article is in.
+  revalidatePath("/", "layout");
+  return Response.json({ revalidated: true });
+}
+```
