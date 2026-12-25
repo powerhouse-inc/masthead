@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalState } from "../../approval.js";
+import { approvalState, destinationApprovalState } from "../../approval.js";
 import {
   CommentRequired,
   DeliveryFinal,
@@ -17,10 +17,12 @@ import {
   WrongStatus,
 } from "../errors.js";
 import {
+  actions,
   ada,
   addPhoto,
   applyTo,
   approved,
+  AT,
   bo,
   cy,
   di,
@@ -287,6 +289,63 @@ describe("Post v1 reopen a destination", () => {
         { id: "ada", approvedBy: [] },
         { id: "bo", approvedBy: [] },
       ],
+    });
+  });
+
+  it("waits for a reviewer who asked for changes when it is reopened unchanged", () => {
+    const refused = applyTo(reopened, requestX());
+    const text = "Short: {link}";
+    for (const same of [{}, { text, mediaId: null }]) {
+      const again = applyTo(refused, reopenX(bo, same));
+      const byAda = applyTo(again, reviewX(ada), reviewX(di));
+      expect(x(byAda)).toMatchObject({
+        status: "NEEDS_APPROVAL",
+        approved: false,
+      });
+      expect(destinationApprovalState(x(byAda), rules())).toMatchObject({
+        missing: 0,
+        changesRequestedBy: ["cy"],
+      });
+      expect(x(applyTo(byAda, reviewX(cy))).status).toBe("QUEUED");
+      // Not while Cy may not review.
+      const withoutCy = {
+        rules: rules({ reviewers: [ada.id, bo.id, di.id] }),
+      };
+      const others = applyTo(
+        again,
+        reviewX(ada, withoutCy),
+        reviewX(di, withoutCy),
+      );
+      expect(x(others).status).toBe("QUEUED");
+    }
+    const changed = applyTo(
+      refused,
+      reopenX(bo, { text: "New: {link}" }),
+      reviewX(ada),
+      reviewX(di),
+    );
+    expect(x(changed).status).toBe("QUEUED");
+  });
+
+  it("takes the post's own text or cover, given by name, as no change", () => {
+    const withCover = inReview(
+      addPhoto,
+      actions.setCover({ mediaId: "m1", by: ada, at: AT }),
+      goTo(blog, { ...teaser, text: null }),
+      review(cy),
+      schedule(),
+      start(),
+      record("x", "FAILED"),
+      reopenX(bo, {}),
+      requestX(),
+      reopenX(bo, { text: "Text", mediaId: "m1" }),
+      reviewX(ada),
+      reviewX(di),
+    );
+    expect(x(withCover).status).toBe("NEEDS_APPROVAL");
+    expect(destinationApprovalState(x(withCover), rules())).toMatchObject({
+      missing: 0,
+      changesRequestedBy: ["cy"],
     });
   });
 

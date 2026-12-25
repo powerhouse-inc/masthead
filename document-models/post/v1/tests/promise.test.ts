@@ -42,6 +42,10 @@ const team = [ada, bo, cy, di];
 const wordsIn = (text: string[]): string[] =>
   text.join(" ").match(/\b(ada|bo|cy|di)-\d+\b/g) ?? [];
 
+/** Whether a part of `after` is new. A place less changes no words. */
+const isChanged = (before: string[], after: string[]) =>
+  after.some((part) => !before.includes(part));
+
 /** Everything about the post that gets published, a line for each part. */
 function postText(document: PostDocument): string[] {
   const { title, body, media, coverId, destinations } = stateOf(document);
@@ -59,9 +63,9 @@ function postText(document: PostDocument): string[] {
 
 /** What goes to X. */
 function xText(document: PostDocument): string[] {
-  const { body, destinations, media } = stateOf(document);
+  const { body, coverId, destinations, media } = stateOf(document);
   const x = destinations.find(({ channelId }) => channelId === "x");
-  const picture = media.find(({ id }) => id === x?.mediaId);
+  const picture = media.find(({ id }) => id === (x?.mediaId ?? coverId));
   return [`text ${x?.text ?? body}`, `media ${picture?.alt}`];
 }
 
@@ -86,10 +90,17 @@ class Run {
   );
   rules: ReviewRules;
   approvals: Approval[] = [];
+  /**
+   * Who asked for changes to the post, or to X alone, as it is now, and hasn't
+   * approved it since.
+   */
+  requests = { post: new Set<string>(), x: new Set<string>() };
   /** X has a change that isn't approved. */
   pending = false;
   started = 0;
   released = 0;
+  /** How often nothing but a request held back the post, or X. */
+  held = { post: 0, x: 0 };
   private clock = 0;
   private wordCount = 2;
 
@@ -140,7 +151,8 @@ class Run {
     // Adds a word, or rewrites a part of what others wrote.
     const text = this.chance(0.7) ? `${body} ${word}` : `${word}`;
     const acted = { by, at: this.now() };
-    this.accepts(
+    const before = postText(this.document);
+    const accepted = this.accepts(
       this.pick([
         actions.editContent({ body: text, ...acted }),
         actions.editContent({ title: word, ...acted }),
@@ -162,13 +174,21 @@ class Run {
         }),
       ]),
     );
+    if (accepted && isChanged(before, postText(this.document))) {
+      this.requests.post.clear();
+    }
   }
 
   approve(by = this.pick(this.people)) {
     const { rules } = this;
     const accepted = this.accepts(review(by, { rules, at: this.now() }));
-    if (accepted) this.remember(by.id, "post", postText(this.document));
-    return accepted;
+    if (!accepted) return;
+    const text = postText(this.document);
+    this.remember(by.id, "post", text);
+    if (this.status() === "APPROVED") this.assertApproved("post", text);
+    else if (approvalState(stateOf(this.document), rules).missing === 0) {
+      this.held.post += 1;
+    }
   }
 
   requestChanges() {
@@ -176,6 +196,7 @@ class Run {
     const { rules } = this;
     if (this.accepts(requestChanges(by, { rules, at: this.now() }))) {
       this.approvals = this.approvals.filter((a) => a.reviewer !== by.id);
+      this.requests.post.add(by.id);
     }
   }
 
@@ -197,24 +218,35 @@ class Run {
     const waited = channelId === "x" && this.pending;
     if (!this.accepts(record(channelId, status, { at: this.now() }))) return;
     if (waited) expect(status).toBe("SKIPPED");
-    if (stateOf(this.document).deliveries.length === 0) this.pending = false;
+    // Nothing went out, and the post is a draft again.
+    if (stateOf(this.document).deliveries.length === 0) {
+      this.pending = false;
+      this.requests.x.clear();
+    }
   }
 
   reopen() {
     const by = this.pick(this.people);
     const word = `${by.id}-${++this.wordCount}`;
-    const old = xText(this.document)[0]?.slice("text ".length);
+    const before = xText(this.document);
+    const old = before[0]?.slice("text ".length);
     const accepted = this.accepts(
       actions.reopenDestination({
         channelId: "x",
-        text: this.pick([word, `${old} ${word}`, undefined]),
-        mediaId: this.pick([photo.id, null, undefined]),
+        // Sometimes nothing changes, for another try.
+        ...(this.chance(0.7) && {
+          text: this.pick([word, `${old} ${word}`, undefined]),
+          mediaId: this.pick([photo.id, null, undefined]),
+        }),
         by,
         at: this.now(),
       }),
     );
     if (!accepted) return;
     this.pending = true;
+    if (isChanged(before, xText(this.document))) this.requests.x.clear();
+    // If nothing goes out in the end, the draft counts as a new text.
+    this.requests.post.clear();
     // Approvals of the text before still hold for the words it had.
     for (const approval of this.approvals) {
       if (approval.place === "x") approval.text = [];
@@ -237,6 +269,7 @@ class Run {
     if (!accepted) return;
     const text = xText(this.document);
     if (verdict === "REQUEST_CHANGES") {
+      this.requests.x.add(by.id);
       const refused = wordsIn(text);
       for (const approval of this.approvals) {
         if (approval.reviewer !== by.id) continue;
@@ -246,15 +279,19 @@ class Run {
       return;
     }
     this.remember(by.id, "x", text);
-    if (this.delivery()?.status === "QUEUED") {
+    const x = this.delivery();
+    if (x?.status === "QUEUED") {
       this.pending = false;
       this.released += 1;
       this.assertApproved("x", text);
+    } else if (x && destinationApprovalState(x, rules).missing === 0) {
+      this.held.x += 1;
     }
   }
 
   private remember(reviewer: string, place: Approval["place"], text: string[]) {
     this.approvals.push({ reviewer, place, text, words: wordsIn(text) });
+    this.requests[place].delete(reviewer);
   }
 
   /** How many different people of `approvals` may review right now. */
@@ -266,7 +303,10 @@ class Run {
 
   /** The promise itself. */
   private assertApproved(place: Approval["place"], text: string[]) {
-    const { requiredApprovals, allowSelfApproval } = this.rules;
+    const { requiredApprovals, allowSelfApproval, reviewers } = this.rules;
+    // Nobody who may review still asks for changes to it.
+    const open = reviewers.filter((id) => this.requests[place].has(id));
+    expect(open, "open requests for changes").toStrictEqual([]);
     // Enough people approved exactly this text. A place may have gone since.
     const exact = this.approvals.filter(
       (approval) =>
@@ -296,8 +336,11 @@ class Run {
   proceed() {
     const status = this.status();
     if (status === "IN_REVIEW") this.approve();
-    else if (status === "APPROVED") this.startPublishing();
-    else if (status !== "PUBLISHING") this.submit();
+    else if (status === "APPROVED") {
+      // The rules of that moment count, not those of the approval.
+      if (this.chance(0.5)) this.changeRules();
+      this.startPublishing();
+    } else if (status !== "PUBLISHING") this.submit();
     else if (this.pending) this.reviewX("APPROVE");
     else if (this.delivery()?.status === "FAILED") this.reopen();
     else this.record("x", "FAILED");
@@ -340,7 +383,8 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
   it("publishes only words that the required others approved, in any order of actions", () => {
     let started = 0;
     let released = 0;
-    for (let seed = 1; seed <= 250; seed++) {
+    const held = { post: 0, x: 0 };
+    for (let seed = 1; seed <= 600; seed++) {
       const run = new Run(randomFrom(seed));
       for (let step = 0; step < 60; step++) {
         if (run.chance(0.1)) run.changeRules();
@@ -349,10 +393,14 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
       }
       started += run.started;
       released += run.released;
+      held.post += run.held.post;
+      held.x += run.held.x;
     }
     // The runs do get to the interesting part.
     expect(started).toBeGreaterThan(200);
     expect(released).toBeGreaterThan(50);
+    expect(held.post).toBeGreaterThan(50);
+    expect(held.x).toBeGreaterThan(0);
   });
 
   it("never locks out a team of two that needs one approval", () => {
@@ -386,6 +434,8 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
 
   it("never locks out a team when the rules get looser", () => {
     const loose = rules();
+    // Twice, since a writer's approval may have to wait for the others'.
+    const everyone = [...team, ...team];
     const act = { by: ada, at: timeAt(0) };
     const covered = { post: 0, x: 0 };
     let checked = 0;
@@ -402,7 +452,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
           if (destinationApprovalState(x, loose).count > 2) covered.x += 1;
           const all = tryAll(
             document,
-            team.map((by) => reviewX(by, { rules: loose })),
+            everyone.map((by) => reviewX(by, { rules: loose })),
           );
           const after = stateOf(all).deliveries.find(
             ({ channelId }) => channelId === "x",
@@ -421,7 +471,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
         }
         const all = tryAll(
           inReview,
-          team.map((by) => review(by, { rules: loose })),
+          everyone.map((by) => review(by, { rules: loose })),
         );
         expect(stateOf(all).status, `seed ${seed}`).toBe("APPROVED");
         checked += 1;

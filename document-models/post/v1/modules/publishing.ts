@@ -11,6 +11,7 @@ import {
   approvedAt,
   currentReviews,
   destinationApprovalState,
+  openRequests,
 } from "../../approval.js";
 import { isAfter } from "../../times.js";
 import { DeliveryStatus, postModel, Verdict } from "../definition.js";
@@ -54,7 +55,7 @@ import {
   withApprovals,
   withChangeBy,
 } from "./contributors.js";
-import { chosen, findDestination } from "./destinations.js";
+import { chosen, contentFor, findDestination } from "./destinations.js";
 import { byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
 import { checkedVerdict } from "./review.js";
 import { scheduleOf } from "./schedule.js";
@@ -300,7 +301,9 @@ export const postPublishing = postModel.module("publishing", {
         }
         const destination = findDestination(state, input.channelId);
         const choice = chosen(state, input, destination);
-        assertLinkFilled(destination.role, choice.text ?? state.body);
+        const before = contentFor(state, destination);
+        const after = contentFor(state, choice);
+        assertLinkFilled(destination.role, after.text);
         Object.assign(destination, choice);
 
         // A later change starts from the same people without crediting the
@@ -312,7 +315,11 @@ export const postPublishing = postModel.module("publishing", {
             : delivery.contributors,
           input.by.id,
         );
-        delivery.reviews = [];
+        // The same text once more doesn't answer those who want it changed.
+        delivery.reviews =
+          before.text === after.text && before.mediaId === after.mediaId
+            ? openRequests(delivery.reviews)
+            : [];
         delivery.approved = false;
         delivery.status = "NEEDS_APPROVAL";
         delivery.at = input.at;

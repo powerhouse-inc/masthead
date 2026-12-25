@@ -29,12 +29,14 @@ import {
   publishing,
   record,
   reopenX,
+  requestChanges,
   review,
   rules,
   schedule,
   SLOT,
   start,
   stateOf,
+  submit,
   takeOffBlog,
   teaser,
   time,
@@ -112,6 +114,20 @@ describe("Post v1 start publishing", () => {
         InvalidRules,
       );
     }
+  });
+
+  it("waits for a reviewer who asked for changes and may review again", () => {
+    const withoutBo = rules({ reviewers: [ada.id, cy.id] });
+    const asked = inReview(
+      requestChanges(bo),
+      submit(),
+      review(cy, { rules: withoutBo }),
+      schedule(),
+    );
+    expectRejected(asked, start(), NotApproved);
+    expect(stateOf(applyTo(asked, start({ rules: withoutBo }))).status).toBe(
+      "PUBLISHING",
+    );
   });
 
   it("needs a schedule, and waits for its time", () => {

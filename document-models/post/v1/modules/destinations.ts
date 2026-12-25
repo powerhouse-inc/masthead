@@ -60,6 +60,12 @@ export function chosen(
   };
 }
 
+/** What the destination gets: its own text and media, or the post's. */
+export const contentFor = (state: State, { text, mediaId }: Choice) => ({
+  text: text ?? state.body,
+  mediaId: mediaId ?? state.coverId,
+});
+
 /** A blank text is stored as null, so there is one way to have none. */
 const filled = (text: string | null) => (isBlank(text) ? null : text);
 

@@ -40,10 +40,17 @@ describe("approvalState", () => {
       count: 0,
       missing: 1,
       blocked: ["ada"],
+      changesRequestedBy: [],
     });
     expect(
       approvalState(post([wrote(ada)], approve(bo)), rules()),
-    ).toStrictEqual({ approved: true, count: 1, missing: 0, blocked: [] });
+    ).toStrictEqual({
+      approved: true,
+      count: 1,
+      missing: 0,
+      blocked: [],
+      changesRequestedBy: [],
+    });
   });
 
   it("counts one person once", () => {
@@ -96,6 +103,7 @@ describe("approvalState", () => {
       missing: 1,
       // Bo may give an approval again that Ada's words need.
       blocked: [],
+      changesRequestedBy: [],
     });
     expect(
       approvalState(post(both, approve(bo), approve(ada)), rules()),
@@ -113,6 +121,7 @@ describe("approvalState", () => {
       count: 1,
       missing: 1,
       blocked: ["bo"],
+      changesRequestedBy: [],
     });
   });
 
@@ -141,6 +150,7 @@ describe("approvalState", () => {
       count: 1,
       missing: 0,
       blocked: [],
+      changesRequestedBy: [],
     });
     expect(approvalState(post([wrote(ada, bo, cy)]), own)).toMatchObject({
       approved: false,
@@ -157,6 +167,7 @@ describe("approvalState", () => {
       count: 3,
       missing: 0,
       blocked: [],
+      changesRequestedBy: [],
     });
   });
 
@@ -170,7 +181,54 @@ describe("approvalState", () => {
   it("doesn't approve a post that isn't set up", () => {
     expect(
       approvalState(stateOf(utils.createDocument()), rules()),
-    ).toStrictEqual({ approved: false, count: 0, missing: 1, blocked: [] });
+    ).toStrictEqual({
+      approved: false,
+      count: 0,
+      missing: 1,
+      blocked: [],
+      changesRequestedBy: [],
+    });
+  });
+
+  it("doesn't approve while a reviewer asks for changes, and says who", () => {
+    const asked = post([wrote(ada)], approve(cy), refuse(bo), refuse(di));
+    for (const allowSelfApproval of [false, true]) {
+      const under = rules({ allowSelfApproval });
+      expect(approvalState(asked, under)).toStrictEqual({
+        approved: false,
+        count: 1,
+        missing: 0,
+        blocked: [],
+        changesRequestedBy: ["bo", "di"],
+      });
+      const later = post([wrote(ada)], ...asked.reviews, approve(bo));
+      expect(approvalState(later, under)).toMatchObject({
+        approved: false,
+        changesRequestedBy: ["di"],
+      });
+      expect(
+        approvalState(post([wrote(ada)], ...later.reviews, approve(di)), under),
+      ).toMatchObject({ approved: true, changesRequestedBy: [] });
+    }
+  });
+
+  it("names somebody who asks twice once, also before any approval", () => {
+    expect(
+      approvalState(post([wrote(ada)], refuse(bo), refuse(bo)), rules()),
+    ).toMatchObject({ missing: 1, changesRequestedBy: ["bo"] });
+  });
+
+  it("ignores a request about an older text, or by somebody who may not review now", () => {
+    const older = { ...refuse(bo), contentRevision: 0 };
+    expect(
+      approvalState(post([wrote(ada)], older, approve(cy)), rules()),
+    ).toMatchObject({ approved: true, changesRequestedBy: [] });
+    const asked = post([wrote(ada)], refuse(bo), approve(cy));
+    const withoutBo = rules({ reviewers: ["ada", "cy"] });
+    expect(approvalState(asked, withoutBo)).toMatchObject({
+      approved: true,
+      changesRequestedBy: [],
+    });
   });
 
   it("applies the same rule to a changed destination", () => {
@@ -184,6 +242,12 @@ describe("approvalState", () => {
         rules(),
       ).approved,
     ).toBe(true);
+    expect(
+      destinationApprovalState(
+        { ...delivery, reviews: [refuse(bo), approve(ada)] },
+        rules(),
+      ),
+    ).toMatchObject({ approved: false, changesRequestedBy: ["bo"] });
   });
 });
 
@@ -213,6 +277,14 @@ describe("approvedAt", () => {
       approve(cy, "09:30"),
     );
     expect(approvedAt(both, rules())).toBe(time("09:20"));
+  });
+
+  it("is null while a reviewer asks for changes", () => {
+    const asked = post([wrote(ada)], approve(cy, "09:10"), refuse(bo));
+    expect(approvedAt(asked, rules())).toBeNull();
+    expect(approvedAt(asked, rules({ reviewers: ["ada", "cy"] }))).toBe(
+      time("09:10"),
+    );
   });
 
   it("uses the later approval of somebody who approved again", () => {

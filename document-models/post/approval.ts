@@ -12,6 +12,7 @@ export interface ReviewRules {
 }
 
 export interface ApprovalState {
+  /** Nothing is missing, and nobody asks for changes. */
   approved: boolean;
   /** How many approvals count for the text as it is now. */
   count: number;
@@ -22,6 +23,11 @@ export interface ApprovalState {
    * nothing is missing.
    */
   blocked: string[];
+  /**
+   * The ids of the reviewers who asked for changes to the text as it is now.
+   * It isn't approved until they approve it themselves, or it is changed.
+   */
+  changesRequestedBy: string[];
 }
 
 interface Contributor {
@@ -54,28 +60,37 @@ export function currentReviews<R extends Review & { contentRevision: number }>({
   return reviews.filter((review) => review.contentRevision === contentRevision);
 }
 
-/** Each reviewer's latest verdict if it is an approval, in the order given. */
-export function standingApprovals<R extends Review>(
-  reviews: readonly R[],
-): R[] {
+/** Each reviewer's latest verdict, in the order given. */
+function latestVerdicts<R extends Review>(reviews: readonly R[]): R[] {
   return reviews.filter(
-    ({ reviewer, verdict }, index) =>
-      verdict === "APPROVE" &&
+    ({ reviewer }, index) =>
       !reviews
         .slice(index + 1)
         .some((later) => later.reviewer.id === reviewer.id),
   );
 }
 
-/** The approvals of `reviews` by people who may review right now. */
-function countingApprovals<R extends Review>(
+/** Each reviewer's latest verdict if it is an approval, in the order given. */
+export const standingApprovals = <R extends Review>(reviews: readonly R[]) =>
+  latestVerdicts(reviews).filter(({ verdict }) => verdict === "APPROVE");
+
+/** Each reviewer's latest verdict if it asks for changes. */
+export const openRequests = <R extends Review>(reviews: readonly R[]) =>
+  latestVerdicts(reviews).filter(
+    ({ verdict }) => verdict === "REQUEST_CHANGES",
+  );
+
+/** Those of `reviews` by people who may review right now. */
+const byReviewers = <R extends Review>(
   reviews: readonly R[],
   rules: ReviewRules,
-): R[] {
-  return standingApprovals(reviews).filter(({ reviewer }) =>
-    rules.reviewers.includes(reviewer.id),
-  );
-}
+) => reviews.filter(({ reviewer }) => rules.reviewers.includes(reviewer.id));
+
+/** The approvals of `reviews` that count under the rules. */
+const countingApprovals = <R extends Review>(
+  reviews: readonly R[],
+  rules: ReviewRules,
+) => byReviewers(standingApprovals(reviews), rules);
 
 /** How many more people have to approve this contributor's words. */
 function lacking(
@@ -123,7 +138,11 @@ function approvalOf<R extends Review>(
     missing === 0
       ? []
       : contributors.map(({ id }) => id).filter((id) => !mayApprove(id));
-  return { approved: missing === 0, count, missing, blocked };
+  const changesRequestedBy = byReviewers(openRequests(reviews), rules).map(
+    ({ reviewer }) => reviewer.id,
+  );
+  const approved = missing === 0 && changesRequestedBy.length === 0;
+  return { approved, count, missing, blocked, changesRequestedBy };
 }
 
 /**
@@ -132,6 +151,9 @@ function approvalOf<R extends Review>(
  * Unless the publication allows self-approval, enough others must have
  * approved the words of everyone who changed the post. So two people who both
  * wrote can approve each other's words, and nobody approves their own.
+ *
+ * Whoever asked for changes has to approve it themselves, unless the text was
+ * changed since or they may no longer review.
  */
 export function approvalState<R extends Review & { contentRevision: number }>(
   post: ReviewedPost<R>,
@@ -151,11 +173,16 @@ export function destinationApprovalState<R extends Review>(
   return approvalOf(delivery, rules);
 }
 
-/** When the post had the approvals it needs, or null if it doesn't have them. */
+/**
+ * When the post had the approvals it needs, or null if it isn't approved under
+ * the rules. It can become `APPROVED` later than that, for example once
+ * somebody takes back a request for changes.
+ */
 export function approvedAt<R extends Review & { contentRevision: number }>(
   post: ReviewedPost<R>,
   rules: ReviewRules,
 ): string | null {
+  if (approvalState(post, rules).changesRequestedBy.length > 0) return null;
   const { contributors } = post;
   const approvals = countingApprovals(currentReviews(post), rules);
   const completing = approvals.find(

@@ -278,6 +278,82 @@ describe("Post v1 review", () => {
   });
 });
 
+describe("Post v1 an open request for changes", () => {
+  it("holds a post that others approved, until its reviewer approves", () => {
+    const asked = inReview(
+      review(cy),
+      withdraw(),
+      submit(),
+      requestChanges(bo),
+      submit(),
+    );
+    const byAda = applyTo(asked, review(ada));
+    expect(statusOf(byAda)).toBe("IN_REVIEW");
+    expect(approvalState(stateOf(byAda), rules())).toMatchObject({
+      approved: false,
+      missing: 0,
+      changesRequestedBy: ["bo"],
+    });
+    expect(statusOf(applyTo(byAda, review(bo)))).toBe("APPROVED");
+  });
+
+  it("holds it where people may approve their own words, too", () => {
+    const asked = inReview(requestChanges(bo), submit());
+    const others = applyTo(
+      asked,
+      review(ada, { rules: own }),
+      review(cy, { rules: own }),
+    );
+    expect(statusOf(others)).toBe("IN_REVIEW");
+    expect(statusOf(applyTo(others, review(bo, { rules: own })))).toBe(
+      "APPROVED",
+    );
+  });
+
+  it("ends with the next edit, by anybody", () => {
+    const edited = inReview(
+      requestChanges(bo),
+      edit({ body: "Shorter" }),
+      submit(),
+    );
+    expect(statusOf(applyTo(edited, review(cy)))).toBe("APPROVED");
+  });
+
+  it("stays when a change touches no words", () => {
+    const less = inReview(
+      requestChanges(bo),
+      edit({ title: "Hello" }),
+      actions.removeDestination({ channelId: "x", by: ada, at: AT }),
+      submit(),
+      review(cy),
+    );
+    expect(statusOf(less)).toBe("IN_REVIEW");
+  });
+
+  it("doesn't count once its reviewer may no longer review", () => {
+    const asked = inReview(requestChanges(bo), submit());
+    const withoutBo = rules({ reviewers: [ada.id, cy.id] });
+    expect(statusOf(applyTo(asked, review(cy, { rules: withoutBo })))).toBe(
+      "APPROVED",
+    );
+  });
+
+  it("never locks out a team of two", () => {
+    const small = rules({ reviewers: [ada.id, bo.id] });
+    const approve = (by: typeof ada) => review(by, { rules: small });
+    // Both asked for changes, then nobody changed anything.
+    const asked = inReview(
+      requestChanges(ada),
+      submit(),
+      requestChanges(bo),
+      submit(),
+      approve(bo),
+    );
+    expect(statusOf(asked)).toBe("IN_REVIEW");
+    expect(statusOf(applyTo(asked, approve(ada)))).toBe("APPROVED");
+  });
+});
+
 describe("Post v1 withdraw", () => {
   it("takes a post out of review, or an approved one back, to a draft", () => {
     expect(statusOf(inReview(withdraw()))).toBe("DRAFT");
@@ -397,7 +473,13 @@ describe("Post v1 who approved whose words", () => {
   });
 
   it("takes back earlier approvals with a request for changes", () => {
-    const refused = approved(typo, requestChanges(cy), submit(), review(ada));
+    const refused = approved(
+      typo,
+      requestChanges(cy),
+      edit({ title: "Hello." }, bo),
+      submit(),
+      review(ada),
+    );
     expect(statusOf(refused)).toBe("IN_REVIEW");
     expect(stateOf(refused).contributors[0]?.approvedBy).toStrictEqual([]);
     expect(statusOf(applyTo(refused, review(di)))).toBe("APPROVED");
