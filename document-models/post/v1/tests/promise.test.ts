@@ -1,6 +1,10 @@
 import type { Action } from "document-model";
 import { describe, expect, it } from "vitest";
-import type { ReviewRules } from "../../approval.js";
+import {
+  approvalState,
+  destinationApprovalState,
+  type ReviewRules,
+} from "../../approval.js";
 import {
   actions,
   ada,
@@ -14,6 +18,7 @@ import {
   reducer,
   requestChanges,
   review,
+  reviewX,
   rules,
   setUp,
   start,
@@ -377,5 +382,53 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
       }
     }
     expect(checked).toBeGreaterThan(300);
+  });
+
+  it("never locks out a team when the rules get looser", () => {
+    const loose = rules();
+    const act = { by: ada, at: timeAt(0) };
+    const covered = { post: 0, x: 0 };
+    let checked = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const run = new Run(randomFrom(seed));
+      run.rules = rules({ requiredApprovals: 3 });
+      for (let step = 0; step < 40; step++) {
+        if (run.chance(0.7)) run.proceed();
+        else run.disturb();
+        const { document } = run;
+        const x = run.delivery();
+        if (x?.status === "NEEDS_APPROVAL") {
+          // More approvals than are needed now, so nobody's is decisive.
+          if (destinationApprovalState(x, loose).count > 2) covered.x += 1;
+          const all = tryAll(
+            document,
+            team.map((by) => reviewX(by, { rules: loose })),
+          );
+          const after = stateOf(all).deliveries.find(
+            ({ channelId }) => channelId === "x",
+          );
+          expect(after?.status, `seed ${seed}`).toBe("QUEUED");
+          checked += 1;
+          continue;
+        }
+        const inReview =
+          run.status() === "IN_REVIEW"
+            ? document
+            : tryAll(document, [actions.withdraw(act), actions.submit(act)]);
+        if (stateOf(inReview).status !== "IN_REVIEW") continue;
+        if (approvalState(stateOf(inReview), loose).count > 2) {
+          covered.post += 1;
+        }
+        const all = tryAll(
+          inReview,
+          team.map((by) => review(by, { rules: loose })),
+        );
+        expect(stateOf(all).status, `seed ${seed}`).toBe("APPROVED");
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(300);
+    expect(covered.post).toBeGreaterThan(0);
+    expect(covered.x).toBeGreaterThan(0);
   });
 });

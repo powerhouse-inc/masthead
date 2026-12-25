@@ -417,6 +417,37 @@ describe("Post v1 who approved whose words", () => {
     expect(statusOf(applyTo(post, review(ada)))).toBe("APPROVED");
   });
 
+  it("lets anybody go on once all words are covered", () => {
+    const people = [ada.id, bo.id, cy.id];
+    const three = rules({ requiredApprovals: 3, reviewers: people });
+    const one = rules({ reviewers: people });
+    // All three wrote and approved, which can't make three for anybody.
+    const covered = written(
+      edit({ title: "Hi" }, bo),
+      edit({ excerpt: "Short" }, cy),
+      submit(),
+      review(ada, { rules: three }),
+      review(bo, { rules: three }),
+      review(cy, { rules: three }),
+    );
+    expect(statusOf(covered)).toBe("IN_REVIEW");
+    // Then the rule goes down to one.
+    for (const by of [ada, bo, cy]) {
+      expect(statusOf(applyTo(covered, review(by, { rules: one })))).toBe(
+        "APPROVED",
+      );
+    }
+    expectRejected(covered, review(di, { rules: one }), NotAReviewer);
+  });
+
+  it("lets a sole author go on after a withdraw, on a colleague's approval", () => {
+    const again = approved(withdraw(), submit());
+    expect(statusOf(applyTo(again, review(ada)))).toBe("APPROVED");
+    // Not when the colleague may no longer review.
+    const withoutCy = rules({ reviewers: [ada.id, bo.id] });
+    expectRejected(again, review(ada, { rules: withoutCy }), OwnWords);
+  });
+
   it("isn't stuck when a post is edited after a withdraw or a return", () => {
     for (const step of [withdraw(), returnToReview]) {
       const post = inReview(review(bo), step, typo);

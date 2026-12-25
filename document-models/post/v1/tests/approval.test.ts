@@ -43,7 +43,7 @@ describe("approvalState", () => {
     });
     expect(
       approvalState(post([wrote(ada)], approve(bo)), rules()),
-    ).toStrictEqual({ approved: true, count: 1, missing: 0, blocked: ["ada"] });
+    ).toStrictEqual({ approved: true, count: 1, missing: 0, blocked: [] });
   });
 
   it("counts one person once", () => {
@@ -145,6 +145,18 @@ describe("approvalState", () => {
     expect(approvalState(post([wrote(ada, bo, cy)]), own)).toMatchObject({
       approved: false,
       missing: 1,
+    });
+  });
+
+  it("blocks nobody once all words are covered", () => {
+    const all = [wrote(ada), wrote(bo), wrote(cy)];
+    const approvals = [approve(ada), approve(bo), approve(cy)];
+    // Without this, each of them would help nobody, and none could go on.
+    expect(approvalState(post(all, ...approvals), rules())).toStrictEqual({
+      approved: true,
+      count: 3,
+      missing: 0,
+      blocked: [],
     });
   });
 

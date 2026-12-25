@@ -17,7 +17,10 @@ export interface ApprovalState {
   count: number;
   /** The largest number of approvals that any contributor still lacks. */
   missing: number;
-  /** The ids of the contributors whose approval would be refused. */
+  /**
+   * The ids of the contributors whose approval would be refused. Empty once
+   * nothing is missing.
+   */
   blocked: string[];
 }
 
@@ -114,9 +117,12 @@ function approvalOf<R extends Review>(
       contributors.some(
         (other) => other.id !== id && lacking(other, approvers, rules, id) > 0,
       ));
-  const blocked = contributors
-    .map(({ id }) => id)
-    .filter((id) => !mayApprove(id));
+  // Once all words are covered, anybody who may review can confirm it. The
+  // rules may have got looser since the last approval.
+  const blocked =
+    missing === 0
+      ? []
+      : contributors.map(({ id }) => id).filter((id) => !mayApprove(id));
   return { approved: missing === 0, count, missing, blocked };
 }
 

@@ -323,6 +323,28 @@ describe("Post v1 reopen a destination", () => {
     expect(x(applyTo(byAda, reviewX(bo))).status).toBe("QUEUED");
   });
 
+  it("lets anybody go on once all words are covered", () => {
+    const people = [ada.id, bo.id, cy.id];
+    const three = rules({ requiredApprovals: 3, reviewers: people });
+    const one = rules({ reviewers: people });
+    const covered = applyTo(
+      reopened,
+      requestX(cy),
+      reopenX(cy, { text: "Two: {link}" }),
+      requestX(bo),
+      reopenX(ada, { text: "Three: {link}" }),
+      reviewX(ada, { rules: three }),
+      reviewX(bo, { rules: three }),
+      reviewX(cy, { rules: three }),
+    );
+    expect(x(covered).status).toBe("NEEDS_APPROVAL");
+    for (const by of [ada, bo, cy]) {
+      const released = applyTo(covered, reviewX(by, { rules: one }));
+      expect(x(released).status).toBe("QUEUED");
+    }
+    expectRejected(covered, reviewX(di, { rules: one }), NotAReviewer);
+  });
+
   it("needs approval for every change of the round again after the next one", () => {
     const second = applyTo(
       reopened,
