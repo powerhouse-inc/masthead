@@ -1,0 +1,231 @@
+/**
+ * What a run of the workflow engine means for a post. A wrong "not sent" leads
+ * to a second post or a second newsletter, so a run counts as unclear unless it
+ * is known for certain what became of it.
+ *
+ * The engine reports a timeout, a crash and a refusal alike, as `FAILED`. What
+ * tells them apart is the error's name.
+ */
+
+export type SendResult =
+  | { kind: "sent"; url?: string }
+  /** It may still go out by itself. */
+  | { kind: "running" }
+  /** Safe to send again. */
+  | { kind: "not-sent"; reason: string }
+  /** The channel said no, so nothing was posted. */
+  | {
+      kind: "refused";
+      reason: string;
+      retryAfterMs?: number;
+      reconnect?: boolean;
+    }
+  /** Nobody knows. A person looks at the channel first. */
+  | { kind: "unclear"; reason: string };
+
+export interface Step {
+  status: string;
+  error?: string | null;
+  errorName?: string | null;
+  output?: unknown;
+}
+
+/** As both the engine's `fire` and its journal give it. */
+export interface Run {
+  status: string;
+  error?: string | null;
+  errorName?: string | null;
+  /** A channel's workflow has one step. None means that it isn't known. */
+  steps: Step[];
+}
+
+const LOOK = "Look at the channel before you send it again.";
+const NOTHING = "Nothing was sent.";
+
+const unclear = (what: string): SendResult => ({
+  kind: "unclear",
+  reason: what.includes(LOOK) ? what : `${what} ${LOOK}`,
+});
+const notSent = (why: string): SendResult => ({
+  kind: "not-sent",
+  reason: `${NOTHING} ${why}`,
+});
+
+// ── what the engine says before it hands the post to a piece ──────────────
+
+const NO_PIECE =
+  "This Switchboard lacks the part that posts to this channel. Ask whoever runs it to install Masthead again.";
+const NO_SECRET =
+  "The Switchboard can't read this channel's sign-in. Connect the channel again in the settings.";
+const NOT_ACCEPTED =
+  "The workflow engine didn't accept this post. Ask whoever runs this Switchboard to look at its log.";
+const STOPPING = "The Switchboard was stopping. Send it again.";
+const BUSY = "The Switchboard was too busy. Send it again.";
+const CALLED_OFF =
+  "The workflow engine called it off before it began. Send it again.";
+
+/**
+ * The engine's own errors that come before the piece gets the post, by name.
+ * Each was looked up in the code of 6.3.9. Our pieces throw none of them, and
+ * their texts may quote the post, so people get ours.
+ */
+const BEFORE_THE_PIECE = new Map([
+  ["UnknownBlockError", NO_PIECE],
+  ["PieceNotInstalledError", NO_PIECE],
+  ["PieceNotInstallableError", NO_PIECE],
+  ["SecretNotFoundError", NO_SECRET],
+  ["SecretDeletedError", NO_SECRET],
+  ["SecretOwnerMismatchError", NO_SECRET],
+  ["InvalidSecretRefError", NO_SECRET],
+  ["MasterKeyRequiredError", NO_SECRET],
+  ["MasterKeyMismatchError", NO_SECRET],
+  ["ConnectorMismatchError", NO_SECRET],
+  ["ConnectionNotBoundError", NO_SECRET],
+  ["UnresolvedReferenceError", NOT_ACCEPTED],
+  ["PropsValidationError", NOT_ACCEPTED],
+  ["PieceWorkerPoolBusyError", BUSY],
+  ["PieceWorkerSessionClosedError", STOPPING],
+  ["PieceWorkerDisposedError", STOPPING],
+  ["WorkflowRuntimeClosedError", STOPPING],
+]);
+
+/**
+ * How the engine closes a run that waited for its turn when the Switchboard
+ * stopped, and can't begin any more. Such a run has no error name.
+ */
+const NEVER_BEGAN =
+  /^The trigger payload was \w+ by the journal and cannot be run after a restart|^This run was admitted at \d+ boots and the reactor stopped each time before it started/;
+
+/** The engine renews a sign-in before it calls the piece. */
+const SIGN_IN_ENDED = new Set(["OAuthSignInRefused", "OAuthError"]);
+
+/** What to do if the engine says that it can't use the sign-in. */
+export function signInProblem(words: string): string | undefined {
+  if (/^This OAuth2 connection is not signed in/.test(words)) {
+    return "Nobody has signed in to this channel yet. Sign in in the settings.";
+  }
+  if (/^Refreshing the OAuth2 token failed/.test(words)) {
+    return "The sign-in of this channel has ended. Sign in again in the settings.";
+  }
+  return undefined;
+}
+
+// ── what our pieces say ───────────────────────────────────────────────────
+
+const RETRY_AFTER = /\s*retry after (\d+) s$/;
+
+function inWords(seconds: number): string {
+  const [amount, unit] =
+    seconds < 60
+      ? [seconds, "second"]
+      : seconds < 3600
+        ? [Math.ceil(seconds / 60), "minute"]
+        : [Math.ceil(seconds / 3600), "hour"];
+  return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+}
+
+/** What a failed step's error says, without the name that the engine adds. */
+function wordsOf({ error, errorName }: Step): string {
+  const text = error ?? "";
+  const prefix = `${errorName}: `;
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text;
+}
+
+function ofFailedStep(step: Step): SendResult {
+  const name = step.errorName ?? "";
+  const words = wordsOf(step);
+  switch (name) {
+    case "PostRefused":
+      return { kind: "refused", reason: words };
+    case "SignInExpired":
+      return { kind: "refused", reason: words, reconnect: true };
+    case "RateLimited": {
+      const seconds = Number(RETRY_AFTER.exec(words)?.[1] ?? 300);
+      return {
+        kind: "refused",
+        reason: `${words.replace(RETRY_AFTER, "")} Try again in ${inWords(seconds)}.`,
+        retryAfterMs: seconds * 1000,
+      };
+    }
+    case "PieceWorkerTimeoutError":
+      return unclear("The channel took too long to answer.");
+    case "PieceWorkerExitError":
+      return unclear("Sending broke off in the middle.");
+  }
+  const signIn = signInProblem(words);
+  if (signIn || SIGN_IN_ENDED.has(name)) {
+    const reason = `${NOTHING} ${signIn ?? "Sign in to this channel again in the settings."}`;
+    return { kind: "refused", reason, reconnect: true };
+  }
+  const before = BEFORE_THE_PIECE.get(name);
+  return before
+    ? notSent(before)
+    : unclear(words || "Something went wrong while sending.");
+}
+
+// ── the whole run ─────────────────────────────────────────────────────────
+
+/**
+ * The live link. The engine masks what looks like a secret in it, and then it
+ * leads nowhere.
+ */
+function linkIn(output: unknown): { url?: string } {
+  const { url } = Object(output) as { url?: unknown };
+  return typeof url === "string" &&
+    url.startsWith("https://") &&
+    !url.includes("[redacted:")
+    ? { url }
+    : {};
+}
+
+/**
+ * What a run says about its post. Its step comes first: that has its result
+ * already when the Switchboard stops before the run is closed.
+ */
+export function resultOf(run: Run): SendResult {
+  const step = run.steps.at(0);
+  if (step?.status === "SUCCEEDED") {
+    return { kind: "sent", ...linkIn(step.output) };
+  }
+  if (step?.status === "FAILED") return ofFailedStep(step);
+  if (step?.status === "INDETERMINATE") {
+    return unclear(wordsOf(step) || "Something went wrong while sending.");
+  }
+  if (step) return unclear("Something went wrong while sending.");
+
+  switch (run.status) {
+    case "SUCCEEDED":
+      return { kind: "sent" };
+    case "PENDING":
+    case "RUNNING":
+      return { kind: "running" };
+    case "CANCELLED":
+      return notSent(CALLED_OFF);
+    case "FAILED": {
+      const before = BEFORE_THE_PIECE.get(run.errorName ?? "");
+      if (before) return notSent(before);
+      if (NEVER_BEGAN.test(run.error ?? "")) return notSent(STOPPING);
+      if (/^Reactor stopped/.test(run.error ?? "")) {
+        return unclear("The Switchboard stopped while this was being sent.");
+      }
+    }
+  }
+  return unclear("Something went wrong while sending.");
+}
+
+/**
+ * What became of a delivery, from the results of all its runs, the newest
+ * first. Once nobody knew, a later "no" says only that the later try failed.
+ */
+export function outcomeOf(results: SendResult[]): SendResult | undefined {
+  const of = (kind: SendResult["kind"]) =>
+    results.find((result) => result.kind === kind);
+  const newest = results.at(0);
+  const known = of("sent") ?? of("running");
+  if (known || !of("unclear")) return known ?? newest;
+  if (newest?.kind !== "refused" && newest?.kind !== "not-sent") return newest;
+  return {
+    kind: "unclear",
+    reason: `An earlier try may have gone out. ${LOOK} The last try failed: ${newest.reason}`,
+  };
+}
