@@ -108,6 +108,7 @@ class Run {
   /** Those of `started` that began after their slot. */
   startedLater = 0;
   released = 0;
+  mainsSkipped = 0;
   /** How often nothing but a request held back the post, or X. */
   held = { post: 0, x: 0 };
   /** When the post became approved. */
@@ -166,6 +167,7 @@ class Run {
     // Adds a word, or rewrites a part of what others wrote.
     const text = this.chance(0.7) ? `${body} ${word}` : `${word}`;
     const acted = { by, at: this.now() };
+    const role = this.pick(["TEASER", "COPY"] as const);
     const before = postText(this.document);
     const accepted = this.accepts(
       this.pick([
@@ -185,7 +187,7 @@ class Run {
         actions.setDestinations({
           destinations: [
             { channelId: "blog", role: "MAIN", delayMinutes: 0 },
-            { channelId: "x", role: "TEASER", text: word, delayMinutes: 5 },
+            { channelId: "x", role, text: word, delayMinutes: 5 },
           ],
           ...acted,
         }),
@@ -229,7 +231,13 @@ class Run {
     const schedule = actions.schedule({ slotAt, by: ada, at });
     if (!this.accepts(schedule)) return;
     const deliveries = stateOf(this.document).destinations.map(
-      ({ channelId }) => ({ channelId, status: "QUEUED" as const }),
+      ({ channelId }) => ({
+        channelId,
+        status:
+          channelId === "x"
+            ? this.pick(["QUEUED", "WAITING"] as const)
+            : "QUEUED",
+      }),
     );
     if (!this.accepts(start({ deliveries, rules, at }))) return;
     this.started += 1;
@@ -240,15 +248,34 @@ class Run {
 
   /** Records a status for a channel. A pending change can only be skipped. */
   record(channelId: string, status: Parameters<typeof record>[1]) {
-    const waited = channelId === "x" && this.pending;
+    const pending = channelId === "x" && this.pending;
+    const before = this.delivery()?.status;
     if (!this.accepts(record(channelId, status, { at: this.now() }))) return;
-    if (waited) expect(status).toBe("SKIPPED");
+    if (pending) expect(status).toBe("SKIPPED");
+    if (channelId === "blog" && status === "SKIPPED" && before !== undefined) {
+      this.assertWithoutMain(before);
+    }
     // Nothing went out, and the post is a draft again.
     if (stateOf(this.document).deliveries.length === 0) {
       this.pending = false;
       this.requests.x.clear();
       this.forgetX();
     }
+  }
+
+  /** Without the main post, nothing waits for its link any more. */
+  private assertWithoutMain(before: string) {
+    this.mainsSkipped += 1;
+    const x = stateOf(this.document).destinations.find(
+      ({ channelId }) => channelId === "x",
+    );
+    const goesAlong =
+      x?.role === "TEASER"
+        ? !["SENDING", "UNCLEAR", "SENT"].includes(before)
+        : before === "WAITING";
+    // There is no delivery any more if everything was skipped.
+    const after = this.delivery()?.status ?? "SKIPPED";
+    expect(after).toBe(goesAlong ? "SKIPPED" : before);
   }
 
   reopen() {
@@ -429,6 +456,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     let started = 0;
     let startedLater = 0;
     let released = 0;
+    let mainsSkipped = 0;
     const held = { post: 0, x: 0 };
     for (let seed = 1; seed <= 600; seed++) {
       const run = new Run(randomFrom(seed));
@@ -440,6 +468,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
       started += run.started;
       startedLater += run.startedLater;
       released += run.released;
+      mainsSkipped += run.mainsSkipped;
       held.post += run.held.post;
       held.x += run.held.x;
     }
@@ -447,6 +476,7 @@ describe("Post v1 the promise", { timeout: 30_000 }, () => {
     expect(started).toBeGreaterThan(200);
     expect(startedLater).toBeGreaterThan(20);
     expect(released).toBeGreaterThan(50);
+    expect(mainsSkipped).toBeGreaterThan(50);
     expect(held.post).toBeGreaterThan(50);
     expect(held.x).toBeGreaterThan(0);
   });

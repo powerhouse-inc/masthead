@@ -104,6 +104,25 @@ function assertMayWait(state: State, channelId: string) {
   }
 }
 
+/**
+ * Skips what hasn't gone out and `needsMain`, once there is no main post for it
+ * to point to.
+ */
+function skipWithoutMain(
+  state: State,
+  at: string,
+  needsMain: (role: string, status: Delivery["status"]) => boolean,
+) {
+  for (const delivery of state.deliveries) {
+    const { role } = findDestination(state, delivery.channelId);
+    if (!NOT_SENT.includes(delivery.status)) continue;
+    if (!needsMain(role, delivery.status)) continue;
+    delivery.status = "SKIPPED";
+    delivery.error = null;
+    delivery.at = at;
+  }
+}
+
 /** Ends the round once every delivery is final. */
 function endRound(state: State, at: string) {
   if (!state.deliveries.every(isFinal)) return;
@@ -237,6 +256,8 @@ export const postPublishing = postModel.module("publishing", {
 
     recordDelivery: global({
       input: ph.input({
+        description:
+          "Skipping the main place also skips its teasers, and the copies that wait for its link.",
         fields: {
           channelId: ph.OID({ required: true }),
           status: ph.ref(DeliveryStatus, { required: true }),
@@ -282,6 +303,19 @@ export const postPublishing = postModel.module("publishing", {
         delivery.error = input.error ?? null;
         delivery.attempts = input.attempts;
         delivery.at = input.at;
+        if (
+          status === "SKIPPED" &&
+          findDestination(state, channelId).role === "MAIN"
+        ) {
+          // Its link will never come. A copy may not need it, and then goes out
+          // as it is.
+          skipWithoutMain(
+            state,
+            input.at,
+            (role, current) =>
+              role === "TEASER" || (role === "COPY" && current === "WAITING"),
+          );
+        }
         endRound(state, input.at);
       },
     }),
@@ -409,16 +443,8 @@ export const postPublishing = postModel.module("publishing", {
         }
         state.offBlogAt = input.at;
         if (findDestination(state, "blog").role === "MAIN") {
-          for (const delivery of state.deliveries) {
-            const { role } = findDestination(state, delivery.channelId);
-            // They would point to a page that is gone.
-            if (!pointsToMain(role) || !NOT_SENT.includes(delivery.status)) {
-              continue;
-            }
-            delivery.status = "SKIPPED";
-            delivery.error = null;
-            delivery.at = input.at;
-          }
+          // They would point to a page that is gone.
+          skipWithoutMain(state, input.at, pointsToMain);
         }
         if (state.status === "PUBLISHING") endRound(state, input.at);
       },

@@ -105,7 +105,9 @@ export function linkOverdue(
   const { destination, delivery } = mainOf(post);
   if (delivery === undefined || isWithdrawn(post, destination)) return [];
   const stuck =
-    ["NEEDS_ACTION", "UNCLEAR", "FAILED"].includes(delivery.status) ||
+    ["NEEDS_ACTION", "NEEDS_APPROVAL", "UNCLEAR", "FAILED"].includes(
+      delivery.status,
+    ) ||
     (delivery.status === "SENT" && !delivery.url);
   if (!stuck || now.getTime() < Date.parse(delivery.at) + LINK_DEADLINE) {
     return [];

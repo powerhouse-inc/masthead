@@ -115,7 +115,7 @@ describe("Post v1 deliveries", () => {
 
   it("goes back to a draft when everything was skipped", () => {
     const state = stateOf(
-      publishing(record("blog", "SKIPPED"), record("x", "SKIPPED")),
+      publishing(record("x", "SKIPPED"), record("blog", "SKIPPED")),
     );
     expect(state).toMatchObject({
       status: "DRAFT",
@@ -133,8 +133,8 @@ describe("Post v1 deliveries", () => {
 
   it("counts a second round up, which starts anew", () => {
     const again = publishing(
-      record("blog", "SKIPPED"),
       record("x", "SKIPPED"),
+      record("blog", "SKIPPED"),
       submit(),
       review(cy),
       schedule(),
@@ -180,6 +180,113 @@ describe("Post v1 deliveries", () => {
       record("x", "NEEDS_APPROVAL"),
       InvalidDelivery,
     );
+  });
+});
+
+describe("Post v1 a skipped main post", () => {
+  const skipBlog = record("blog", "SKIPPED", { at: time("12:40") });
+  /** The blog as the main place, X in the given role, and a plain post. */
+  const beside = (
+    role: "TEASER" | "COPY",
+    status: "WAITING" | "QUEUED" = "WAITING",
+  ) =>
+    inReview(
+      goTo(
+        blog,
+        { ...teaser, role },
+        { channelId: "news", role: "POST", text: "Hello", delayMinutes: 0 },
+      ),
+      review(cy),
+      schedule(),
+      start({
+        deliveries: [
+          { channelId: "blog", status: "QUEUED" },
+          { channelId: "x", status },
+          { channelId: "news", status: "QUEUED" },
+        ],
+      }),
+    );
+  const reopen = [
+    record("x", "FAILED", { error: "Too long" }),
+    reopenX(bo, { text: "Short: {link}" }),
+  ];
+
+  it("takes every teaser along that hasn't gone out", () => {
+    for (const steps of [
+      [],
+      [record("x", "QUEUED")],
+      [record("x", "FAILED", { error: "Too long" })],
+      [record("x", "NEEDS_ACTION")],
+      reopen,
+    ]) {
+      const post = applyTo(beside("TEASER"), ...steps, skipBlog);
+      expect(x(post)).toMatchObject({
+        status: "SKIPPED",
+        error: null,
+        at: time("12:40"),
+      });
+    }
+  });
+
+  it("takes only those copies along that wait for its link", () => {
+    expect(x(applyTo(beside("COPY"), skipBlog)).status).toBe("SKIPPED");
+    for (const steps of [
+      [],
+      [record("x", "FAILED", { error: "Too long" })],
+      [record("x", "NEEDS_ACTION")],
+      reopen,
+    ]) {
+      const before = applyTo(beside("COPY", "QUEUED"), ...steps);
+      expect(x(applyTo(before, skipBlog))).toStrictEqual(x(before));
+    }
+  });
+
+  it("keeps what may be out there", () => {
+    for (const role of ["TEASER", "COPY"] as const) {
+      for (const status of ["SENDING", "UNCLEAR", "SENT"] as const) {
+        const post = applyTo(beside(role), record("x", status), skipBlog);
+        expect(x(post).status).toBe(status);
+      }
+    }
+  });
+
+  it("leaves posts on their own alone", () => {
+    const news = (document: PostDocument) => stateOf(document).deliveries[2];
+    for (const status of ["QUEUED", "FAILED", "NEEDS_ACTION"] as const) {
+      const before = applyTo(beside("TEASER"), record("news", status));
+      expect(news(applyTo(before, skipBlog))).toStrictEqual(news(before));
+    }
+  });
+
+  it("publishes the post if something was sent, and else gives a draft", () => {
+    const sent = applyTo(beside("TEASER"), record("news", "SENT"), skipBlog);
+    expect(stateOf(sent)).toMatchObject({
+      status: "PUBLISHED",
+      publishedAt: time("12:40"),
+    });
+    expect(stateOf(publishing(skipBlog))).toMatchObject({
+      status: "DRAFT",
+      deliveries: [],
+    });
+    // The text that nobody approved needs approval in the draft, too.
+    const reopenedFirst = publishing(...reopen, skipBlog);
+    expect(statusOf(reopenedFirst)).toBe("DRAFT");
+    expect(approvalState(stateOf(reopenedFirst), rules()).approved).toBe(false);
+  });
+
+  it("happens only when the main post is skipped", () => {
+    const others = applyTo(
+      beside("TEASER"),
+      record("news", "SKIPPED"),
+      record("blog", "FAILED", { error: "Rate limit" }),
+    );
+    expect(x(others).status).toBe("WAITING");
+    const post = applyTo(beside("COPY"), record("x", "SKIPPED"));
+    expect(stateOf(post).deliveries.map(({ status }) => status)).toStrictEqual([
+      "QUEUED",
+      "SKIPPED",
+      "QUEUED",
+    ]);
   });
 });
 

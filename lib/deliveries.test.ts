@@ -279,7 +279,13 @@ describe("linkOverdue", () => {
       ],
     );
 
-  it.each<Delivery["status"]>(["NEEDS_ACTION", "UNCLEAR", "FAILED", "SENT"])(
+  it.each<Delivery["status"]>([
+    "NEEDS_ACTION",
+    "NEEDS_APPROVAL",
+    "UNCLEAR",
+    "FAILED",
+    "SENT",
+  ])(
     "names teasers and copies 24 hours after the main place got %s",
     (status) => {
       const state = waiting(
