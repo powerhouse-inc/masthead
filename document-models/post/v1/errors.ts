@@ -141,6 +141,11 @@ export const DuplicateComment = ph.error("DuplicateComment", {
   description: "A comment with the given id already exists.",
 });
 
+export const NotYourComment = ph.error("NotYourComment", {
+  description:
+    "Somebody else wrote the comment, so only an editor may remove it.",
+});
+
 export const CommentNotFound = ph.error("CommentNotFound", {
   description: "No comment has the given id.",
 });

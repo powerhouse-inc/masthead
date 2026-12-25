@@ -3,10 +3,12 @@ import {
   CommentNotFound,
   CommentRequired,
   DuplicateComment,
+  NotYourComment,
   WrongStatus,
 } from "../errors.js";
 import {
   actions,
+  apply,
   applyTo,
   approved,
   AT,
@@ -56,6 +58,35 @@ describe("Post v1 comments", () => {
       actions.removeComment({ id: "no", by: cy, at: AT }),
       CommentNotFound,
     );
+  });
+});
+
+describe("Post v1 one's own comment", () => {
+  const removeOwn = (id: string, by: typeof cy) =>
+    actions.removeOwnComment({ id, by, at: AT });
+
+  it("is removed by whoever wrote it, in any status", () => {
+    const action = removeOwn("c1", cy);
+    expect(action.type).toBe("REMOVE_OWN_COMMENT");
+    for (const document of [setUp(), approved(), published]) {
+      const removed = applyTo(document, comment("c1"), comment("c2"), action);
+      expect(stateOf(removed).comments.map(({ id }) => id)).toStrictEqual([
+        "c2",
+      ]);
+      expect(stateOf(removed).status).toBe(stateOf(document).status);
+    }
+  });
+
+  it("is refused for somebody else's, and for one that isn't there", () => {
+    const document = setUp(comment("c1"));
+    expectRejected(document, removeOwn("c1", bo), NotYourComment);
+    expectRejected(document, removeOwn("no", cy), CommentNotFound);
+    const next = apply(document, removeOwn("c1", bo));
+    expect(next.operations.global.at(-1)?.error).toBe(
+      "Somebody else wrote this comment.",
+    );
+    // An editor uses the other operation.
+    applyTo(document, actions.removeComment({ id: "c1", by: bo, at: AT }));
   });
 });
 

@@ -134,6 +134,7 @@ const table = {
   editBrief: [actions.editBrief({ brief: "New", ...act }), always],
   addComment: [actions.addComment({ id: "c2", text: "New", ...act }), always],
   removeComment: [actions.removeComment({ id: "c1", ...act }), always],
+  removeOwnComment: [actions.removeOwnComment({ id: "c1", ...act }), always],
   submit: [
     submit(),
     // An idea has no text yet: it is a draft as soon as it does.

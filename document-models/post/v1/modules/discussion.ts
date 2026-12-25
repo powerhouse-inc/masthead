@@ -7,10 +7,17 @@ import {
   DuplicateComment,
   InvalidId,
   NotSetUp,
+  NotYourComment,
   WrongStatus,
 } from "../errors.js";
-import { assertSetUp, assertStatus, isBlank } from "./checks.js";
+import { assertSetUp, assertStatus, isBlank, type State } from "./checks.js";
 import { assertIds, byAndAt } from "./inputs.js";
+
+function indexOfComment(state: State, id: string): number {
+  const index = state.comments.findIndex((comment) => comment.id === id);
+  if (index === -1) throw new CommentNotFound(`No comment has id ${id}.`);
+  return index;
+}
 
 export const postDiscussion = postModel.module("discussion", {
   operations: ({ global }) => ({
@@ -43,17 +50,30 @@ export const postDiscussion = postModel.module("discussion", {
 
     removeComment: global({
       input: ph.input({
+        description: "For editors, who may remove anybody's.",
         fields: { id: ph.OID({ required: true }), ...byAndAt },
       }),
       errors: [InvalidId, NotSetUp, CommentNotFound],
+      reduce(state, input) {
+        assertIds(input);
+        assertSetUp(state);
+        state.comments.splice(indexOfComment(state, input.id), 1);
+      },
+    }),
+
+    removeOwnComment: global({
+      input: ph.input({
+        description:
+          "For everybody. The reactor's policy can't tell whose a comment is, so this operation does.",
+        fields: { id: ph.OID({ required: true }), ...byAndAt },
+      }),
+      errors: [InvalidId, NotSetUp, CommentNotFound, NotYourComment],
       reduce(state, input, { errors }) {
         assertIds(input);
         assertSetUp(state);
-        const index = state.comments.findIndex(
-          (comment) => comment.id === input.id,
-        );
-        if (index === -1) {
-          throw new errors.CommentNotFound(`No comment has id ${input.id}.`);
+        const index = indexOfComment(state, input.id);
+        if (state.comments[index].author.id !== input.by.id) {
+          throw new errors.NotYourComment("Somebody else wrote this comment.");
         }
         state.comments.splice(index, 1);
       },
