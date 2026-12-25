@@ -83,6 +83,17 @@ When in doubt, throw `Unclear`. That costs a person one look at the channel.
 - **`publishAction`** keeps credentials and the post out of every message. It passes on a live address only if it is https, on a public name and without a credential in it, such as the webhook's own address; otherwise the address is `null`, and a person is asked for the link. Don't log anything.
 - If the platform knows an idempotency key, send `input.deliveryId` as that key.
 
+## Masthead's seal
+
+Whoever may read a workflow may start it, and anyone signed in can build a workflow of their own that names a channel's connection. They never see its secrets, and the connection runs only with the piece it belongs to, so they can't make it post somewhere else. But they could ask it to post something nobody approved. The seal stops that, and `publishAction` checks it for you, so a piece needs to do nothing.
+
+- When Masthead connects a channel, it gives the connection a key of its own, `mastheadSeal`, and keeps a copy to sign with. Every send carries a seal over the whole post — its id, role, text, links, media and the rest — and the time it was made.
+- `publishAction` refuses a post whose seal is missing, wrong or older than a few minutes: `PostRefused` on a first try, unclear on a repeat, because an earlier try may already have gone out. The reason says that Masthead hasn't approved it, and never names the key.
+- A connection without such a key, which somebody built for a workflow of their own, has no seal and posts as before.
+- The key never appears in a document, an answer, a label, a log line, an error or a run's input. It reaches the piece only as a secret of its connection, like any other.
+
+So the seal is a reason to keep a channel's piece ours: a ready-made piece wouldn't check it, and its connection could be used to post unapproved.
+
 ## Trying it
 
 `pnpm build` writes the bundles to `dist/node/pieces/`, and `pnpm vetra` offers them in Workflow Studio. **Test step** sends nothing there and shows an example. Running a workflow posts for real. The engine refuses private addresses. To load media from your own computer, start with `PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES=127.0.0.1,::1`.
