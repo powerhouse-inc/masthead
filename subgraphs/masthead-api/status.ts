@@ -12,42 +12,45 @@ import {
   requireMember,
 } from "./access.js";
 import { isAnswer } from "./errors.js";
+import { askToFound, mayFound } from "./founders.js";
 import { stateOf } from "./permissions/drive.js";
 import { enforcement, requireEnforcement } from "./permissions/enforcement.js";
 import { findPublication } from "./permissions/find.js";
 import { MastheadFeatures, MastheadMe } from "./schema.js";
-import { whyNotSetUp, writersWarning } from "./setup.js";
-import { CALL, type Call } from "./shared.js";
+import { writersWarning } from "./publications.js";
+import type { Call } from "./shared.js";
 
 const NOTHING = {
   member: null,
   publicationId: null,
-  maySetUp: false,
+  mayCreate: false,
   mayProtect: false,
   reason: null,
   warning: null,
 };
 
 /** Who the caller is here, or what they can do instead, and whom to ask. */
-async function whoAmI({ args, request, subgraph }: Call) {
+async function whoAmI({
+  args,
+  request,
+  subgraph,
+}: Omit<Call, "args"> & { args: { driveId?: string | null } }) {
   const answer = { ...NOTHING };
   try {
     await requireEnforcement();
-    const person = requireCaller(request, "work on this publication");
-    const driveId = await requireDrive(subgraph, request, args.driveId);
-    const isPublication = Boolean(await findPublication(driveId));
-    answer.mayProtect =
-      isPublication &&
-      mayProtect(person) &&
-      (await stateOf(driveId)) === "open";
-    if (!isPublication) {
-      const reason = await whyNotSetUp(driveId, person);
+    const person = requireCaller(request, "use Masthead");
+    answer.mayCreate = mayFound(person);
+    if (args.driveId == null) {
       return {
         ...answer,
-        maySetUp: reason === null,
-        reason: reason?.message ?? null,
+        reason: answer.mayCreate ? null : askToFound(person),
       };
     }
+    const driveId = await requireDrive(subgraph, request, args.driveId);
+    answer.mayProtect =
+      mayProtect(person) &&
+      (await findPublication(driveId)) !== undefined &&
+      (await stateOf(driveId)) === "open";
     const { actor, publication } = await requireMember(
       subgraph,
       request,
@@ -82,8 +85,8 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.query("mastheadMe", {
     description:
-      "Who the caller is in a drive's publication, or whether they may set one up.",
-    args: CALL,
+      "Who the caller is in a drive's publication, and whether they may create one.",
+    args: { driveId: ph.String() },
     type: ph.ref(MastheadMe, { required: true }),
     resolve: whoAmI,
   }),

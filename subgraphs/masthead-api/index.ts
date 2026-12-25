@@ -12,8 +12,8 @@ import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
 import { withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
+import { publicationEntries } from "./publications.js";
 import { settingsEntries } from "./settings.js";
-import { setUpEntries } from "./setup.js";
 import { slotEntries } from "./slots.js";
 import { start } from "./start.js";
 import { statusEntries } from "./status.js";
@@ -28,7 +28,7 @@ export class MastheadApiSubgraph extends Subgraph {
     const schema = withEnforcement(plain);
     return [
       ...statusEntries(plain),
-      ...setUpEntries(schema),
+      ...publicationEntries(schema),
       ...memberEntries(schema),
       ...settingsEntries(schema),
       ...slotEntries(schema),

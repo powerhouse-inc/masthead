@@ -151,9 +151,33 @@ export const WHOLE_INPUT: Required<PublishInput> = {
     },
   ],
   deliveryId: "delivery-1",
+  repeat: false,
 };
 
-/** Runs a piece's action as the engine does, with the fields of its `auth`. */
+/**
+ * A sign-in with OAuth 2.0 as the engine hands it to a piece. The action and
+ * the checks of the connection get the same.
+ */
+export const oauthSignIn = (
+  accessToken: string,
+  scope: string,
+  tokenUrl = "https://platform.example/oauth/token",
+) => ({
+  type: AppConnectionType.OAUTH2,
+  client_id: "app-1",
+  client_secret: "client-geheim-1234",
+  access_token: accessToken,
+  refresh_token: "refresh-geheim-1234",
+  token_type: "Bearer",
+  token_url: tokenUrl,
+  scope,
+  data: { access_token: accessToken, scope, token_type: "bearer" },
+});
+
+/**
+ * Runs a piece's action as the engine does, with the fields of its `auth` or
+ * with an `oauthSignIn`.
+ */
 export function runPublish(
   action: { run: (context: never) => Promise<unknown> },
   fields: Record<string, unknown>,
@@ -161,7 +185,10 @@ export function runPublish(
 ): Promise<Published> {
   const context = {
     ...createMockActionContext({ propsValue: { ...input } }),
-    auth: { type: AppConnectionType.CUSTOM_AUTH, props: fields },
+    auth:
+      fields.type === AppConnectionType.OAUTH2
+        ? fields
+        : { type: AppConnectionType.CUSTOM_AUTH, props: fields },
   };
   return action.run(context as never) as Promise<Published>;
 }
@@ -224,6 +251,13 @@ export function testsOfPublishing(piece: {
   secrets: string[];
   /** Whether the piece loads the files, or only passes their addresses on. */
   loadsMedia: boolean;
+  /**
+   * For a piece that only passes addresses on, and takes public ones only: the
+   * address of the image, in place of the test platform's.
+   */
+  mediaAddress?: string;
+  /** For a piece with a `lookUp`: with how many requests it looks. */
+  lookUps?: number;
   /** Whether the alt text of an image reaches the platform. */
   sendsAlt: Sends;
   /** Whether the address of the original reaches the platform. */
@@ -253,7 +287,7 @@ export function testsOfPublishing(piece: {
       }
       return reply;
     });
-    const url = `${platform.address}${MEDIA_PATH}`;
+    const url = piece.mediaAddress ?? `${platform.address}${MEDIA_PATH}`;
     const input = {
       ...WHOLE_INPUT,
       media: [{ ...WHOLE_INPUT.media[0], url, ...media }],
@@ -428,7 +462,7 @@ export function testsOfPublishing(piece: {
   ])("sends nothing at all when a file %s", async (_, answers) => {
     const { error, requests } = await attempt(answers);
     expect(error?.name).toBe("PostRefused");
-    expect(requests).toBe(0);
+    expect(requests).toBe(piece.lookUps ?? 0);
   });
 }
 

@@ -23,8 +23,9 @@ export const isAnswer = (error: unknown): error is GraphQLError =>
  * developers and may name an internal id.
  */
 const PLAIN: Record<keyof typeof publicationErrors, string> = {
-  AlreadySetUp: "This publication is already set up. Reload the page.",
-  NotSetUp: "This drive isn't a publication yet. Set it up first.",
+  AlreadySetUp: "This publication exists already. Reload the page.",
+  NotSetUp:
+    "This drive isn't a publication. Open the drive of one, or create a new one.",
   BlankName: "The name is missing. Enter one and try again.",
   InvalidSlug:
     "An address has up to 60 lowercase letters and digits, joined by single hyphens, such as the-daily. Change it and try again.",

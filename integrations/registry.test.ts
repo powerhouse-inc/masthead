@@ -11,6 +11,10 @@ describe("modules", () => {
       "telegram",
       "discord",
       "slack",
+      "x",
+      "linkedin",
+      "mailchimp",
+      "buttondown",
     ]);
   });
 

@@ -1,6 +1,7 @@
 /** What the API does once when the Switchboard starts. */
 import { publicationLock } from "./access.js";
 import { logFailure } from "./errors.js";
+import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
 import { enforcement, testPermissions } from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
@@ -38,6 +39,10 @@ export async function start(): Promise<void> {
   }
   await testPermissions();
   if (!(await isReady())) return;
+  const useless = uselessFounders();
+  if (useless > 0) {
+    logFailure(FOUNDERS, `${useless} of its entries aren't wallet addresses`);
+  }
   for (const publication of await findPublications()) {
     try {
       await check(publication);

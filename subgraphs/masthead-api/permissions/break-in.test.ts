@@ -1,7 +1,7 @@
 /**
  * How a stranger, or somebody who was removed, could get into a publication
- * past Masthead: through the drive, which the reactor doesn't guard, and through
- * the Switchboard, which signs whatever reaches it unsigned.
+ * past Masthead: through its drive, and through the Switchboard, which signs
+ * whatever reaches it unsigned.
  */
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import {
@@ -11,23 +11,21 @@ import {
   type Grant,
 } from "document-model";
 import { Publication } from "../../../document-models/publication/index.js";
-import { PEOPLE, refusal, SET_UP } from "../testing.js";
+import { PEOPLE, refusal } from "../testing.js";
 import {
   attempt,
   createTestReactor,
   type Newsroom,
+  type Person,
   type TestReactor,
 } from "../testing-reactor.js";
 import { checkHistory } from "./audit.js";
 import { createDocument } from "./create.js";
-import { findAll, findPublication, type DriveId } from "./find.js";
+import { findPublication } from "./find.js";
 import { peopleIn, reconcileMembers } from "./groups.js";
 import { publicKeyOf } from "./switchboard.js";
 
 const { admin: ada, editor: eli, stranger: sam } = PEOPLE;
-
-// Each test has a newsroom or two of its own.
-vi.setConfig({ testTimeout: 20_000 });
 
 let reactor: TestReactor;
 const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -39,13 +37,6 @@ afterAll(() => {
   log.mockRestore();
   return reactor.stop();
 });
-
-const setUp = (driveId: string, person: string) =>
-  reactor.run<{ publicationId: string; warning: string | null }>(
-    "mastheadSetUp",
-    { driveId, ...SET_UP },
-    person,
-  );
 
 /** The two unsigned actions that make somebody an admin. */
 const joinAdmins = (address: string) =>
@@ -67,14 +58,46 @@ async function expectOutside(room: Newsroom, person: string) {
   );
 }
 
-/** Links the documents as a job does that waited since the drive was open. */
-const linkLate = async (parentId: string, childId: string) =>
-  (await reactor.client.write.addRelationship(parentId, childId, "child"))
-    .readable;
+/** Links the documents, as only an admin of the Switchboard still could. */
+const linkLate = async (
+  parentId: string,
+  childId: string,
+  { write }: Person["client"] = reactor.client,
+) => (await write.addRelationship(parentId, childId, "child")).readable;
+
+const renameDrive = (name: string) =>
+  createAction("SET_DRIVE_NAME", { name }, undefined, undefined, "global");
+
+describe("a new drive", () => {
+  it("can't be hung under a stranger's, nor get their policy", async () => {
+    const { driveId } = await reactor.create(ada);
+    const mine = await reactor.addDrive(sam);
+    const { doors } = reactor;
+    await expect(doors.link(sam, mine, driveId)).rejects.toThrow("FORBIDDEN");
+    const planted = await reactor.addDrive(sam);
+    await expect(doors.link(sam, driveId, planted)).rejects.toThrow(
+      "FORBIDDEN",
+    );
+    const everyone: Grant = {
+      id: "mine",
+      description: "",
+      effect: "allow",
+      principal: { anyone: true },
+      capability: { can: "execute" },
+    };
+    await expect(
+      doors.send(
+        sam,
+        driveId,
+        initializeAuth({ version: 1, grants: [everyone] }),
+      ),
+    ).rejects.toThrow("FORBIDDEN");
+  });
+});
 
 describe("a drive that hangs under another one", () => {
   /** Nobody but Sam sees this drive, not even the Switchboard. */
-  async function hiddenDrive() {
+  async function hiddenDrive(): Promise<string> {
     const person = await reactor.person(sam);
     const { read, write } = person.client;
     const drive = await read.newDocument(driveDocumentType);
@@ -94,114 +117,44 @@ describe("a drive that hangs under another one", () => {
     await (
       await write.create(drive)
     ).readable;
-    return { id: drive.header.id, person };
+    return drive.header.id;
   }
 
-  it("can't be set up, and stays as it is", async () => {
-    const mine = await reactor.addDrive(sam);
-    const driveId = await reactor.addDrive(ada);
-    // The drive is new, so it is open.
-    await reactor.doors.link(sam, mine, driveId);
-    await expect(setUp(driveId, ada)).rejects.toMatchObject(
-      refusal("DRIVE_LINKED", /under another .*new drive/),
-    );
-    await expect(findPublication(driveId)).resolves.toBeUndefined();
-    await expect(
-      findAll({ type: "powerhouse/reactor-group", parentId: driveId }),
-    ).resolves.toEqual([]);
-    expect(reactor.permissions.owners.get(driveId)).toBe(ada);
-    await expect(
-      reactor.run("mastheadMe", { driveId }, ada),
-    ).resolves.toMatchObject({
-      maySetUp: false,
-      reason: expect.stringMatching(/under another/) as string,
-    });
-  });
-
-  it("can't either if the other one hides", async () => {
-    const { id, person } = await hiddenDrive();
-    const driveId = await reactor.addDrive(ada);
-    const linked = await person.client.write.addRelationship(
-      id,
-      driveId,
-      "child",
-    );
-    await linked.readable;
-    const { read } = reactor.client;
-    const seen = await read.getIncomingRelationships(driveId, "child");
-    expect(seen.results).toEqual([]);
-    await expect(setUp(driveId, ada)).rejects.toMatchObject(
-      refusal("DRIVE_LINKED", /publication there\.$/),
-    );
-  });
-
-  it("tells who put it there, if they signed that", async () => {
-    const mine = await reactor.addDrive(sam);
-    await reactor.doors.protect(sam, mine, true);
-    const driveId = await reactor.addDrive(ada);
-    const { write } = (await reactor.person(sam)).client;
-    await (
-      await write.addRelationship(mine, driveId, "child")
-    ).readable;
-    await expect(setUp(driveId, ada)).rejects.toMatchObject(
-      refusal("DRIVE_LINKED", new RegExp(`there\\. ${sam} put it there`)),
-    );
-  });
-
-  it("gives nobody a way in if it was linked at the last moment", async () => {
-    const room = await reactor.newsroom();
-    const mine = await reactor.addDrive(sam);
-    await linkLate(mine, room.driveId);
-    const { doors } = reactor;
-    await expect(
-      doors.send(sam, room.groups.admins, joinAdmins(sam)),
-    ).rejects.toThrow("FORBIDDEN");
-    await expect(
-      doors.send(sam, room.publicationId, joinList(sam)),
-    ).rejects.toThrow("FORBIDDEN");
-    const [grant] = (await reactor.client.read.get(room.groups.admins)).state
-      .auth.grants;
-    await expect(
-      doors.send(
-        sam,
-        room.groups.admins,
-        setGrant({ grant: { ...grant, principal: { address: sam } } }),
-      ),
-    ).rejects.toThrow("FORBIDDEN");
-    await expectOutside(room, sam);
-    // And nobody goes on working in it.
-    await expect(
-      room.run("mastheadUpdateSettings", { name: "New" }),
-    ).rejects.toMatchObject(refusal("DRIVE_LINKED", /new drive/));
-  });
-});
-
-describe("a drive to which somebody has given a policy", () => {
-  it("can't be set up: they could shut out Masthead with it", async () => {
-    const driveId = await reactor.addDrive(ada);
-    const mine: Grant = {
-      id: "mine",
-      description: "",
-      effect: "allow",
-      principal: { address: sam },
-      capability: { can: "execute" },
-    };
-    const others: Grant = {
-      ...mine,
-      id: "others",
-      principal: { anyone: true },
-      capability: { can: "read" },
-    };
-    await reactor.doors.send(
-      sam,
-      driveId,
-      initializeAuth({ version: 1, grants: [mine, others] }),
-    );
-    await expect(setUp(driveId, ada)).rejects.toMatchObject(
-      refusal("DRIVE_HAS_RULES", /new drive/),
-    );
-    expect(reactor.permissions.owners.get(driveId)).toBe(ada);
-  });
+  it.each([false, true])(
+    "gives nobody a way in, and nobody goes on working (hidden: %s)",
+    async (hides) => {
+      const room = await reactor.newsroom();
+      const mine = hides ? await hiddenDrive() : await reactor.addDrive(sam);
+      // However that happened.
+      const client = hides ? (await reactor.person(sam)).client : undefined;
+      await linkLate(mine, room.driveId, client);
+      const { read } = reactor.client;
+      const seen = await read.getIncomingRelationships(room.driveId, "child");
+      expect(seen.results).toHaveLength(hides ? 0 : 1);
+      const { doors } = reactor;
+      await expect(
+        doors.send(sam, room.groups.admins, joinAdmins(sam)),
+      ).rejects.toThrow("FORBIDDEN");
+      await expect(
+        doors.send(sam, room.publicationId, joinList(sam)),
+      ).rejects.toThrow("FORBIDDEN");
+      const [grant] = (await read.get(room.groups.admins)).state.auth.grants;
+      await expect(
+        doors.send(
+          sam,
+          room.groups.admins,
+          setGrant({ grant: { ...grant, principal: { address: sam } } }),
+        ),
+      ).rejects.toThrow("FORBIDDEN");
+      await expect(
+        doors.send(sam, room.driveId, renameDrive("Sam's")),
+      ).rejects.toThrow("FORBIDDEN");
+      await expectOutside(room, sam);
+      await expect(
+        room.run("mastheadUpdateSettings", { name: "New" }),
+      ).rejects.toMatchObject(refusal("DRIVE_LINKED", /Ask them to undo it/));
+    },
+  );
 });
 
 describe("somebody who was removed", () => {
@@ -262,9 +215,10 @@ describe("a right to write to the drive", () => {
     await reconcileMembers(room.publicationId);
     expect(permissions.grant(room.driveId, sam)).toBeUndefined();
     expect(permissions.grant(room.driveId, eli)).toBe("READ");
-    expect(
-      permissions.operations.get(room.driveId)?.get("ADD_FILE")?.size,
-    ).toBe(0);
+    // Only the Switchboard's own is left.
+    expect(permissions.operations.get(room.driveId)?.get("ADD_FILE")).toEqual(
+      new Set([reactor.key.toLowerCase()]),
+    );
   });
 });
 
@@ -275,12 +229,13 @@ describe("genuine documents of another publication", () => {
   });
 
   it("aren't taken for the publication of a drive they are put in", async () => {
-    const driveId = await reactor.addDrive(ada);
-    await linkLate(driveId, mine.publicationId);
-    const { publicationId } = await setUp(driveId, ada);
-    expect(publicationId).not.toBe(mine.publicationId);
-    await expect(findPublication(driveId)).resolves.toMatchObject({
-      header: { id: publicationId },
+    const theirs = await reactor.addDrive(ada);
+    await linkLate(theirs, mine.publicationId);
+    await expect(findPublication(theirs)).resolves.toBeUndefined();
+    const room = await reactor.newsroom();
+    await linkLate(room.driveId, (await reactor.newsroom()).publicationId);
+    await expect(findPublication(room.driveId)).resolves.toMatchObject({
+      header: { id: room.publicationId },
     });
   });
 
@@ -348,7 +303,7 @@ describe("genuine documents of another publication", () => {
       );
       await expect(
         room.run("mastheadUpdateSettings", { name: "New" }),
-      ).rejects.toMatchObject(refusal("DRIVE_LINKED", /new drive/));
+      ).rejects.toMatchObject(refusal("DRIVE_LINKED", /Ask them to undo it/));
       await expect(checkHistory(post, publicationId)).resolves.toMatchObject({
         ok: false,
         reason: expect.stringMatching(/Open its drive/) as string,
@@ -368,26 +323,6 @@ describe("genuine documents of another publication", () => {
       room.run("mastheadUpdateSettings", { name: "New" }),
     ).rejects.toMatchObject(refusal("DRIVE_LINKED", /changed past Masthead/));
   });
-});
-
-describe("a drive full of other things", () => {
-  it("still shows its publication", async () => {
-    const driveId: DriveId = await reactor.addDrive(ada);
-    // The reactor's search below a parent stops after a hundred.
-    for (let n = 0; n < 101; n++) {
-      const plain = await reactor.client.read.newDocument(driveDocumentType);
-      await (
-        await reactor.client.write.create(plain, driveId)
-      ).readable;
-    }
-    const { publicationId } = await setUp(driveId, ada);
-    await expect(findPublication(driveId)).resolves.toMatchObject({
-      header: { id: publicationId },
-    });
-    await expect(setUp(driveId, ada)).resolves.toMatchObject({ publicationId });
-    const all = await findAll({ type: driveDocumentType, parentId: driveId });
-    expect(all).toHaveLength(101);
-  }, 30_000);
 });
 
 it("uses attempts that work where nothing stands in their way", async () => {

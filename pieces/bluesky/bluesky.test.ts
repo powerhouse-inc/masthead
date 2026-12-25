@@ -149,6 +149,8 @@ describe("the Bluesky piece", () => {
     refusal: (reason: string) => ({ error: "InvalidRequest", message: reason }),
     secrets: [PASSWORD],
     loadsMedia: true,
+    // Signing in, and asking for the record.
+    lookUps: 2,
     sendsCanonical: "Bluesky has no field for the original of a post.",
   };
 
@@ -394,9 +396,57 @@ describe("the Bluesky piece", () => {
     ["two videos", [VIDEO, VIDEO]],
     ["an image and a video", [image, VIDEO]],
   ])("posts nothing with %s", async (_, media) => {
-    const { error, requests } = await send({ media });
+    const { error, routes } = await send({ media });
     expect(error?.name).toBe("PostRefused");
-    expect(requests).toEqual([]);
+    // Only the look at what an earlier try did.
+    expect(routes).toEqual([
+      "com.atproto.server.createSession",
+      "com.atproto.repo.getRecord",
+    ]);
+  });
+
+  const isThere = (request: Received) =>
+    route(request) === "com.atproto.repo.getRecord"
+      ? { json: { uri: URI, value: {} } }
+      : undefined;
+
+  it.each<[string, PublishInput["media"]]>([
+    ["there are too many files now", Array.from({ length: 5 }, () => image)],
+    ["a file no longer fits", [{ ...image, bytes: 5 }]],
+  ])("still says that it was posted when %s", async (_, media) => {
+    const { result } = await send({ media }, isThere);
+    expect(result).toEqual({ id: URI, url: LIVE });
+  });
+
+  it.each<[string, (request: Received) => Reply | undefined, object]>([
+    [
+      "the sign-in is refused",
+      (request) =>
+        route(request) === "com.atproto.server.createSession"
+          ? { status: 401, json: { message: "No" } }
+          : undefined,
+      {},
+    ],
+    [
+      "the server wants fewer requests",
+      (request) =>
+        route(request) === "com.atproto.repo.getRecord"
+          ? { status: 429 }
+          : undefined,
+      {},
+    ],
+    ["the password isn't one", () => undefined, { appPassword: "x" }],
+  ])("doesn't say refused about a repeat when %s", async (_, answers, more) => {
+    const first = await send({ media: [] }, answers, more);
+    expect(first.error?.name).not.toBe("Unclear");
+    const { error, body } = await send(
+      { media: [], repeat: true },
+      answers,
+      more,
+    );
+    expect(error?.name).toBe("Unclear");
+    expect(error?.message).toMatch(/earlier try/);
+    expect(body).toBeUndefined();
   });
 
   it("has a video processed first, then posts it", async () => {
@@ -410,7 +460,7 @@ describe("the Bluesky piece", () => {
     const media = [{ ...VIDEO, url: `${address}/m/1` }];
     await publish(address, { ...WHOLE_INPUT, media });
 
-    const requests = server.requests.slice(1);
+    const requests = server.requests.filter(({ path }) => path !== "/m/1");
     expect(requests.map(route)).toEqual([
       "com.atproto.server.createSession",
       "com.atproto.repo.getRecord",

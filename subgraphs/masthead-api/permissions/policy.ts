@@ -99,6 +99,22 @@ export const GROUP_OPERATIONS = [
   "REMOVE_MEMBER",
 ];
 
+/**
+ * What there is to do to a drive. Its listeners, triggers and sharing belong to
+ * each Connect, and nobody changes them on the Switchboard.
+ */
+export const DRIVE_OPERATIONS = [
+  "ADD_FILE",
+  "ADD_FOLDER",
+  "DELETE_NODE",
+  "UPDATE_FILE",
+  "UPDATE_NODE",
+  "COPY_NODE",
+  "MOVE_NODE",
+  "SET_DRIVE_NAME",
+  "SET_DRIVE_ICON",
+];
+
 // ── the policies ──────────────────────────────────────────────────────────
 
 const me = { attr: "subject.address" };
@@ -146,9 +162,12 @@ function server(serverKey: string, operations: string[]): Grant[] {
   ];
 }
 
-const readers = ({ admins, editors, authors }: Groups): Grant[] =>
+const readers = (
+  { admins, editors, authors }: Groups,
+  what: Grant["capability"] = { can: "read", scope: "global" },
+): Grant[] =>
   Object.entries({ admins, editors, authors }).map(([name, group]) =>
-    allow(`${name}-read`, { group }, { can: "read", scope: "global" }),
+    allow(`${name}-read`, { group }, what),
   );
 
 /** Settings, members, slots, presets and channels: members read them. */
@@ -193,6 +212,19 @@ export const postPolicy = (serverKey: string, groups: Groups): Policy => {
 export const groupPolicy = (serverKey: string): Policy => ({
   version: 1,
   grants: server(serverKey, GROUP_OPERATIONS),
+});
+
+/**
+ * The Switchboard changes a drive, members read it. The API's own drive has no
+ * members.
+ */
+export const drivePolicy = (serverKey: string, groups?: Groups): Policy => ({
+  version: 1,
+  grants: [
+    ...server(serverKey, DRIVE_OPERATIONS),
+    // All of it: Connect can't show a drive without its local part.
+    ...(groups ? readers(groups, { can: "read" }) : []),
+  ],
 });
 
 // ── reading a policy back ─────────────────────────────────────────────────

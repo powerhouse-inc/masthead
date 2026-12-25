@@ -8,7 +8,6 @@
 import {
   createAction,
   groupDocumentType,
-  type Action,
   type ActionOf,
   type PHBaseState,
   type PHDocument,
@@ -18,8 +17,8 @@ import { Publication } from "../../../document-models/publication/index.js";
 import type { Role } from "../../../lib/roles.js";
 import { logFailure, problem } from "../errors.js";
 import { datedAfter, rehearse, write } from "../writes.js";
-import { createDocument } from "./create.js";
-import { driveIsClosed, limitToReading } from "./drive.js";
+import { makeDocument, type Origin } from "./create.js";
+import { driveIsClosed, limitToReading, readersOf } from "./drive.js";
 import {
   driveOf,
   groupsIn,
@@ -27,7 +26,12 @@ import {
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
-import { GROUP_OF, groupPolicy, type Groups } from "./policy.js";
+import {
+  GROUP_OF,
+  groupPolicy,
+  type GroupName,
+  type Groups,
+} from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const { actions } = Publication;
@@ -41,28 +45,29 @@ const ROLES: Role[] = ["AUTHOR", "EDITOR", "ADMIN"];
 const changeGroup = (type: "ADD_MEMBER" | "REMOVE_MEMBER", address: string) =>
   createAction(type, { address }, undefined, undefined, "global");
 
-/** Creates a new publication's three groups, with its first admin in one. */
-export async function createGroups(
-  driveId: DriveId,
-  admin: string,
-): Promise<Groups> {
-  const create = (name: string, first: Action[]) =>
-    createDocument({
-      type: groupDocumentType,
-      listed: false,
-      policy: groupPolicy(switchboard().host.key),
-      // The description says which drive it is for: see `madeFor`.
-      global: { name, description: driveId, members: [] },
-      // By an operation, so that the reactor knows since when.
-      first,
-      driveId,
-    });
-  return {
-    admins: await create("Admins", [changeGroup("ADD_MEMBER", admin)]),
-    editors: await create("Editors", []),
-    authors: await create("Authors", []),
-  };
-}
+const NAMES: Record<GroupName, string> = {
+  admins: "Admins",
+  editors: "Editors",
+  authors: "Authors",
+};
+
+/** Makes one of the three groups of a drive, with its first members. */
+export const makeGroup = (
+  group: GroupName,
+  driveId: string,
+  origin: Origin,
+  members: string[] = [],
+): Promise<string> =>
+  makeDocument({
+    origin,
+    type: groupDocumentType,
+    policy: groupPolicy(switchboard().host.key),
+    // The description says which drive it is for: see `madeFor`.
+    global: { name: NAMES[group], description: driveId, members: [] },
+    // By an operation, so that the reactor knows since when.
+    first: members.map((address) => changeGroup("ADD_MEMBER", address)),
+    driveId,
+  });
 
 const readGroup = (groups: Groups, role: Role) =>
   switchboard().client.read.get<
@@ -103,13 +108,6 @@ async function moveTo(
 }
 
 // ── changing who is in ────────────────────────────────────────────────────
-
-/** Everyone who may open the drive, from the database and not from a cache. */
-async function grantsOn(driveId: DriveId): Promise<Set<string>> {
-  const grants =
-    await switchboard().permissions.getDocumentPermissions(driveId);
-  return new Set(grants.map(({ userAddress }) => userAddress));
-}
 
 export interface MemberChange {
   person: string;
@@ -169,7 +167,7 @@ export async function reconcileMembers(publicationId: string): Promise<void> {
   const { members } = publication.state.global;
   const isListed = (id: string) => members.some((member) => member.id === id);
   await limitToReading(driveId, isListed);
-  const grants = await grantsOn(driveId);
+  const grants = await readersOf(driveId);
   const inGroups = {
     AUTHOR: await peopleIn(groups, "AUTHOR"),
     EDITOR: await peopleIn(groups, "EDITOR"),

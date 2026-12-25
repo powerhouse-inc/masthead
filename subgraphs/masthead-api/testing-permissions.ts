@@ -71,6 +71,15 @@ export class Permissions extends DocumentPermissionService {
     );
   }
 
+  override async getDocumentProtection(documentId: string) {
+    await moment();
+    return {
+      documentId,
+      protected: this.protected.has(documentId),
+      ownerAddress: this.owners.get(documentId) ?? null,
+    };
+  }
+
   override async getDocumentPermissions(documentId: string) {
     await moment();
     const then = new Date(0);

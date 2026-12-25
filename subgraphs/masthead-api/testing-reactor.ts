@@ -44,7 +44,7 @@ import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
 import { postPolicy, SERVER_ONLY, type Groups } from "./permissions/policy.js";
 import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
-import { callerOf, PEOPLE, SET_UP } from "./testing.js";
+import { callerOf, NEW, PEOPLE, type Created } from "./testing.js";
 import { authorization, doorsOf, Permissions } from "./testing-permissions.js";
 
 export const ALL_FLAGS = {
@@ -211,13 +211,15 @@ export async function createTestReactor({
     documentPermissionService: permissions,
   } as unknown as SubgraphArgs;
   /** Makes the API work on this reactor. The last one started counts. */
-  const activate = () =>
+  const activate = () => {
+    process.env.MASTHEAD_FOUNDERS = "*";
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,
       authorization: rules,
       permissions,
     });
+  };
   activate();
   if (isTested) await testPermissions();
   const api = callerOf(new MastheadApiSubgraph(args), client);
@@ -252,7 +254,7 @@ export async function createTestReactor({
 
   // ── documents ───────────────────────────────────────────────────────────
 
-  /** A drive as the Switchboard creates it for its owner: open to everyone. */
+  /** Somebody's own drive, as the Switchboard creates it: open to everyone. */
   async function addDrive(owner?: string): Promise<DriveId> {
     const drive = await client.write.drives.create({
       global: { name: "Daily" },
@@ -265,12 +267,19 @@ export async function createTestReactor({
     return drive.documentId as DriveId;
   }
 
-  /** The API's own set-up, with an admin, an editor and two authors. */
+  /** A new publication, "The Daily" unless the arguments say otherwise. */
+  async function create(person: string, args: object = {}) {
+    const input = { origin: crypto.randomUUID(), ...NEW, ...args };
+    const name = "mastheadCreatePublication";
+    const { driveId, ...rest } = await api.run<Created>(name, input, person);
+    return { ...rest, driveId: driveId as DriveId };
+  }
+
+  /** A publication with an admin, an editor and two authors. */
   async function newsroom(): Promise<Newsroom> {
-    const driveId = await addDrive(PEOPLE.admin);
+    const { driveId } = await create(PEOPLE.admin);
     const run = (name: string, more: object) =>
       api.run(name, { driveId, ...more }, PEOPLE.admin);
-    await run("mastheadSetUp", SET_UP);
     for (const [id, name, role] of [
       [PEOPLE.editor, "Eli", "EDITOR"],
       [PEOPLE.author, "Bo", "AUTHOR"],
@@ -389,6 +398,7 @@ export async function createTestReactor({
     person,
     newPerson,
     addDrive,
+    create,
     newsroom,
     /** A new post by this author, for whichever publication the drive has. */
     newPost,

@@ -75,7 +75,30 @@
     {
       "id": "@froid1911/piece-masthead-slack",
       "name": "Slack"
+    },
+    {
+      "id": "@froid1911/piece-masthead-linkedin",
+      "name": "Linkedin"
+    },
+    {
+      "id": "@froid1911/piece-masthead-mailchimp",
+      "name": "Mailchimp"
+    },
+    {
+      "id": "@froid1911/piece-masthead-buttondown",
+      "name": "Buttondown"
+    },
+    {
+      "id": "@froid1911/piece-masthead-x",
+      "name": "X"
     }
   ],
-  "config": []
+  "config": [
+    {
+      "name": "MASTHEAD_FOUNDERS",
+      "type": "var",
+      "description": "Who may create a publication, besides the Switchboard's ADMINS: wallet addresses with commas between them, or * for everyone who is signed in. A publication spends the AI budget of the Switchboard's key.",
+      "required": false
+    }
+  ]
 }

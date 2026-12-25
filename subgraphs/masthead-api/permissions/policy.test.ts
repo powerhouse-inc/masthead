@@ -1,3 +1,7 @@
+import {
+  driveDocumentModelModule,
+  setDriveName,
+} from "@powerhousedao/shared/document-drive";
 import { createAction, decide, type Action } from "document-model";
 import {
   destinationFingerprint,
@@ -19,6 +23,7 @@ import {
 } from "../testing-reactor.js";
 import {
   DISCUSS,
+  DRIVE_OPERATIONS,
   EDIT_POSTS,
   GROUP_OPERATIONS,
   groupPolicy,
@@ -415,6 +420,89 @@ describe("the reactor lets nobody but the Switchboard", () => {
       await expect(
         write.undo(id).then((handle) => handle.readable),
       ).rejects.toThrow(/Authorization denied/);
+    }
+  });
+});
+
+describe("a publication's drive", () => {
+  const people = [...Object.values(PEOPLE), undefined];
+
+  it("has a list for each operation of its model", () => {
+    const { specifications } = driveDocumentModelModule.documentModel.global;
+    const operations = (specifications.at(-1)?.modules ?? []).flatMap(
+      (one) => one.operations,
+    );
+    const shared = operations.filter(({ scope }) => scope !== "local");
+    expect(new Set(shared.map(({ name }) => name))).toEqual(
+      new Set(DRIVE_OPERATIONS),
+    );
+  });
+
+  /** What a workflow of anybody's can ask, without the Switchboard's tables. */
+  it("can be changed by nobody, whoever asks the reactor alone", async () => {
+    const id = room.driveId;
+    const link = { sourceId: id, targetId: room.publicationId };
+    const attempts: [scope: string, type: string, input: unknown][] = [
+      ...DRIVE_OPERATIONS.map((type): [string, string, unknown] => [
+        "global",
+        type,
+        { id: "x", name: "x" },
+      ]),
+      ["global", "SET_NAME", "x"],
+      ["global", "SET_PREFERRED_EDITOR", "x"],
+      ["global", "UNDO", {}],
+      ["local", "SET_SHARING_TYPE", { type: "public" }],
+      ["local", "ADD_LISTENER", {}],
+      ["document", "DELETE_DOCUMENT", { documentId: id }],
+      ["document", "UPGRADE_DOCUMENT", { documentId: id }],
+      ["document", "ADD_RELATIONSHIP", { ...link, relationshipType: "child" }],
+      ["document", "REMOVE_RELATIONSHIP", link],
+      ["auth", "INITIALIZE_AUTH", { version: 1, grants: [] }],
+      ["auth", "SET_GRANT", {}],
+      ["auth", "REMOVE_GRANT", { id: "server" }],
+    ];
+    const candidates = attempts.map(([scope, type, input]) => ({
+      scope,
+      type,
+      input,
+    }));
+    for (const address of people) {
+      const { evaluations } = await reactor.client.write.evaluateActions(
+        id,
+        "main",
+        candidates,
+        { address },
+      );
+      expect(
+        evaluations.map(({ decision }, n) => [candidates[n].type, decision]),
+      ).toEqual(candidates.map(({ type }) => [type, "deny"]));
+    }
+    // It has no name of its own, and even the Switchboard can't give it one.
+    await expect(
+      attempt(reactor.client, id, [actions.setName("x")]),
+    ).resolves.toBe("denied");
+    // And one of them for real, signed by the person.
+    const { state } = await reactor.client.read.get(id);
+    for (const address of Object.values(PEOPLE)) {
+      const person = await reactor.person(address);
+      await expect(
+        person.attempt(id, [setDriveName({ name: "Mine" })]),
+      ).resolves.toBe("denied");
+    }
+    expect((await reactor.client.read.get(id)).state).toEqual(state);
+  });
+
+  it("shows members all of it, and the others not even its name", async () => {
+    for (const address of people) {
+      const { header, state } = await reactor.client.read.get(room.driveId, {
+        subject: { address },
+      });
+      const isMember = address !== undefined && address !== PEOPLE.stranger;
+      expect(JSON.stringify([header, state]).includes("The Daily")).toBe(
+        isMember,
+      );
+      // Connect can't show a drive without its local part.
+      expect("local" in state).toBe(isMember);
     }
   });
 });

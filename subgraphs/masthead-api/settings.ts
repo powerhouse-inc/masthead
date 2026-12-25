@@ -8,6 +8,7 @@ import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import { problem } from "./errors.js";
 import { withLock } from "./locks.js";
+import { renameDrive } from "./permissions/drive.js";
 import {
   actions,
   asMember,
@@ -17,7 +18,7 @@ import {
   checkedTimezone,
   DONE,
   SLUGS,
-  takenSlugs,
+  slugsById,
 } from "./shared.js";
 import { write } from "./writes.js";
 
@@ -39,7 +40,7 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
     },
     type: DONE,
     resolve: (call) =>
-      asMember(call, "manageSettings", async ({ publication }) => {
+      asMember(call, "manageSettings", async ({ drive, publication }) => {
         const { args, request } = call;
         const update = actions.updateSettings({
           name: args.name,
@@ -53,12 +54,14 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
         });
         const save = async () => {
           await write(request, Publication, publication, [update]);
+          if (args.name != null) await renameDrive(drive.id, args.name.trim());
           return true;
         };
         if (args.slug == null) return save();
         return withLock(SLUGS, async () => {
-          const taken = await takenSlugs(publication.header.id);
-          if (!taken.has(args.slug)) return save();
+          const slugs = await slugsById();
+          slugs.delete(publication.header.id);
+          if (![...slugs.values()].includes(args.slug ?? "")) return save();
           throw problem(
             "SLUG_TAKEN",
             "This address is taken on this Switchboard. Choose another one.",
