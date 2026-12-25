@@ -42,6 +42,8 @@ const changeMembers = (
     const { args, request, subgraph } = call;
     await reconcileMembers(publication.header.id);
     const member = await requireMember(subgraph, request, args.driveId);
+    // The repair may just have taken it away.
+    requireRole(member, "manageMembers");
     await changeMember(member.drive.id, member.publication, {
       ...build(member),
       by: member.actor.id,

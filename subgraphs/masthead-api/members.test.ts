@@ -1,3 +1,5 @@
+import { createAction, groupDocumentType } from "document-model";
+import { Publication } from "../../document-models/publication/index.js";
 import { createNewsroom, PEOPLE, refusal } from "./testing.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
@@ -19,6 +21,49 @@ describe("members", () => {
     await api.permissions.grantPermission(driveId, stranger, "WRITE", admin);
     await run("mastheadAddMember", SAM);
     expect(api.permissions.grant(driveId, stranger)).toBe("READ");
+  });
+
+  it("give it up when their role changes, too", async () => {
+    const { api, driveId, run } = await newsroom();
+    for (const level of ["WRITE", "ADMIN"] as const) {
+      await api.permissions.grantPermission(driveId, author, level, admin);
+      await run("mastheadSetMemberRole", { id: author, role: "EDITOR" });
+      expect(api.permissions.grant(driveId, author)).toBe("READ");
+      await run("mastheadSetMemberRole", { id: author, role: "AUTHOR" });
+    }
+  });
+
+  it("can't be changed by an admin whom the repair before it demotes", async () => {
+    const { api, driveId, run, ids } = await newsroom();
+    await run("mastheadSetMemberRole", { id: editor, role: "ADMIN" });
+    // Something to repair, and at that moment somebody else changes Ada's role.
+    await api.permissions.revokePermission(driveId, author);
+    const groups = api.documents(groupDocumentType, driveId);
+    const move = (name: string, type: string) => {
+      const group = groups.find(
+        ({ state }) =>
+          (state as { global?: { name?: string } }).global?.name === name,
+      );
+      const { id = "" } = group?.header ?? {};
+      const address = { address: admin };
+      return api.write(
+        id,
+        createAction(type, address, undefined, undefined, "global"),
+      );
+    };
+    const [{ header }] = api.documents("masthead/publication", driveId);
+    api.beforeNextWrite(async () => {
+      await move("Admins", "REMOVE_MEMBER");
+      await move("Authors", "ADD_MEMBER");
+      await api.write(
+        header.id,
+        Publication.actions.setMemberRole({ id: admin, role: "AUTHOR" }),
+      );
+    });
+    await expect(run("mastheadAddMember", SAM)).rejects.toMatchObject(
+      refusal("FORBIDDEN", /Only an admin/),
+    );
+    expect(ids()).toEqual([admin, editor]);
   });
 
   it("keep no right at all when they are removed", async () => {

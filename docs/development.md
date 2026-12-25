@@ -21,7 +21,7 @@ You need a wallet in your browser, such as MetaMask, and an internet connection.
    ```
 
 3. Open the address it prints for Vetra Studio. Press the Renown button at the bottom left, then **Connect**, and sign in with your wallet.
-4. Choose **Create New Drive**. It is yours, so you can set up a publication in it.
+4. Choose **Create New Drive**. It is yours, so you can set up a publication in it. From then on the drive belongs to Masthead: you can't share or delete it any more, and only an admin of the Switchboard can open it again.
 
 The settings are in the project already: the four flags in `connect.reactor.featureFlags` of `powerhouse.config.json`, and `auth` in `hosts/switchboard/host.js`.
 
@@ -60,7 +60,9 @@ Masthead tests at the start whether the permissions work, and refuses everything
 
 - **"Sign the Switchboard in"** also comes when an earlier sign-in has run out. Repeat step 1 and restart.
 - **"This drive has no owner"**: drives from the host file, such as `masthead`, belong to nobody. Create a drive of your own, or start with your address as the Switchboard's admin: `ADMINS=0x… pnpm vetra`.
-- **Don't delete `.ph/.keypair.json` alone.** Only the key that made the documents can change their members. To start afresh, stop Vetra and delete all of `.ph/`.
+- **"This drive hangs under another one"** or **"has rules of its own"**: somebody got to it while it was new and open. Create another one.
+- **Restart after changing a setting.** Masthead tests the permissions once, at the start, and remembers the answer.
+- **Don't delete `.ph/.keypair.json` alone.** Only the key that made the documents can change their members, and the drives belong to it. To start afresh, stop Vetra and delete all of `.ph/`.
 - **Coding agents** aren't signed in. Through `reactor-mcp` they can use drives that are open, and see nothing of a publication.
 
 ## Working with several people
@@ -80,9 +82,17 @@ REACTOR_AUTH_GROUPS=true
 REACTOR_AUTH_CONDITIONS=true
 ```
 
+Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory.
+
 ## Tests
 
 `pnpm test` needs none of this. Tests of the API start from one of two bases in `subgraphs/masthead-api/`:
 
 - `testing.ts`: a Switchboard in memory. Fast, and lets every write through. For what the API checks itself.
 - `testing-reactor.ts`: a real reactor with all permissions on, and people who sign with keys of their own. For what the reactor decides.
+
+Both decide on the Switchboard's grants with Powerhouse's own rules, from `testing-permissions.ts`. Its `doors` are what somebody can do past Masthead.
+
+A test that has to run with `SKIP_CREDENTIAL_VERIFICATION` sets `MASTHEAD_TESTS_TRUST_ANY_SIGN_IN=true` as well. Nothing else may.
+
+`pnpm build` also checks that the built package imports nothing that `package.json` doesn't list as a dependency or peer dependency.

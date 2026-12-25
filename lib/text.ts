@@ -73,6 +73,13 @@ function trimAddress(address: string): string {
   return address.slice(0, end);
 }
 
+/** Where whole addresses stand, also those without a public domain. */
+export const addressesIn = (text: string): Range[] =>
+  [...text.matchAll(ADDRESS)].map(({ index, 0: match }) => [
+    index,
+    index + trimAddress(match).length,
+  ]);
+
 /** Where a text may not be cut: its links and `{link}`, in order. */
 function unbreakable(text: string): Range[] {
   const ranges: Range[] = twitterText
@@ -81,10 +88,7 @@ function unbreakable(text: string): Range[] {
   for (const { index, 0: match } of text.matchAll(/\{link\}/g)) {
     ranges.push([index, index + match.length]);
   }
-  // Whole addresses, also those without a public domain, such as a local one.
-  for (const { index, 0: match } of text.matchAll(ADDRESS)) {
-    ranges.push([index, index + trimAddress(match).length]);
-  }
+  ranges.push(...addressesIn(text));
   ranges.sort(([a], [b]) => a - b);
 
   const merged: Range[] = [];

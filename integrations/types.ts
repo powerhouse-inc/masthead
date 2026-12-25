@@ -17,6 +17,8 @@ export type MediaRule =
       /** MIME types. */
       types: string[];
       maxBytes: number;
+      /** How long the alt text may be. */
+      maxAlt?: number;
       /** Width divided by height. */
       aspectRatio?: { min: number; max: number };
       /** For videos. */
@@ -34,6 +36,8 @@ export interface IntegrationModule {
     shape: "short" | "article";
     roles: SourceOf<typeof DestinationRole>[];
     maxLength?: number;
+    /** A shorter limit for a post that goes out with an image or a video. */
+    maxLengthWithMedia?: number;
     /**
      * The length as the platform counts it. It must weigh `{link}` as the link
      * that is filled in for it, not as its six characters: `countX` does, and
@@ -60,7 +64,10 @@ export interface IntegrationModule {
   setupUrl?: string;
 }
 
-/** What a module gets to send. */
+/**
+ * What a module gets to send, and the inputs of every piece's `publish` action
+ * in `pieces/shared/publish.ts`.
+ */
 export interface PublishInput {
   role: SourceOf<typeof DestinationRole>;
   title: string;
@@ -76,8 +83,13 @@ export interface PublishInput {
   media: {
     url: string;
     kind: SourceOf<typeof MediaKind>;
+    mimeType: string;
+    bytes: number;
     alt: string;
     aiGenerated: boolean;
+    /** In pixels, if known. */
+    width?: number;
+    height?: number;
   }[];
   deliveryId: string;
 }

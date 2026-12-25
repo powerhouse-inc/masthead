@@ -25,8 +25,10 @@ import {
 } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
 import {
+  deleteNode,
   driveDocumentModelModule,
   driveDocumentType,
+  type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
 import {
   decide,
@@ -46,6 +48,7 @@ import { createRequire } from "node:module";
 import { documentModels } from "../../document-models/document-models.js";
 import type { Publication } from "../../document-models/publication/index.js";
 import { MastheadApiSubgraph } from "./index.js";
+import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import {
   authorization,
@@ -76,6 +79,7 @@ export const SET_UP = {
   timezone: "Europe/Berlin",
   language: "en",
   yourName: "Ada",
+  handOverDrive: true,
 };
 
 /** Pages are short, so code that reads only the first one fails its test. */
@@ -116,7 +120,7 @@ class Store {
     if (parentId !== undefined) this.link(parentId, id);
   }
 
-  private link(parentId: string, id: string) {
+  link(parentId: string, id: string) {
     this.parents.set(id, (this.parents.get(id) ?? new Set()).add(parentId));
   }
 
@@ -167,6 +171,11 @@ class Store {
           .map((parent) => this.known(parent)),
         options: { cursor: "0", limit: parents.length },
       };
+    },
+    /** Nobody signs anything here, so there is nothing to tell from a log. */
+    getOperations: async () => {
+      await moment();
+      return { results: [] };
     },
     newDocument: async (type: string, options?: { name?: string }) => {
       await moment();
@@ -400,18 +409,25 @@ export function createTestApi({
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
   } as unknown as SubgraphArgs;
   const caller = callerOf(new MastheadApiSubgraph(args), store);
+  const host: { key: string; address: string | null } = {
+    key: SWITCHBOARD,
+    address: null,
+  };
+  const signIn = () => {
+    host.address = `0x${"0".repeat(40)}`;
+  };
+  if (signedIn) signIn();
   /** The last one that was created would count otherwise. */
   const introduceThis = () =>
     introduce({
-      host: {
-        key: SWITCHBOARD,
-        address: signedIn ? `0x${"0".repeat(40)}` : null,
-      },
+      host,
       client,
       authorization: rules,
       permissions: args.documentPermissionService,
     });
   introduceThis();
+  // What the start does. Each call waits for it.
+  void testPermissions();
 
   /** The API's own drive, and what is in it, belong to no test. */
   const isOwn = (id: string) =>
@@ -419,10 +435,15 @@ export function createTestApi({
       (one) => store.documents.get(one)?.header.name === "masthead-system",
     );
 
+  const filesOf = (driveId: string) =>
+    (store.documents.get(driveId) as DocumentDriveDocument).state.global.nodes;
+
   return {
     permissions,
     /** What people do past the API, as the Switchboard lets them. */
     doors: doorsOf(rules, permissions, client),
+    /** Signs the Switchboard in, as `ph login` does. */
+    signIn,
     /** Hides a document from the Switchboard, as its own policy can. */
     hide: (id: string) => store.hidden.add(id),
     mutations: caller.mutations,
@@ -444,6 +465,21 @@ export function createTestApi({
     /** Puts a document in a drive, past the API. */
     addDocument: (driveId: string, document: PHDocument) =>
       store.add(document, driveId),
+
+    /** Links two documents as a job does that waited since both were open. */
+    linkLate: (parentId: string, id: string) => store.link(parentId, id),
+    unlink: (parentId: string, id: string) =>
+      store.parents.get(id)?.delete(parentId),
+
+    /** The files that a drive lists. */
+    listed: (driveId: string) =>
+      filesOf(driveId).map(({ id, name }) => ({ id, name })),
+    unlist: async (driveId: string, id: string) => {
+      const undo = await store.write.execute(driveId, "main", [
+        deleteNode({ id }),
+      ]);
+      await undo.readable;
+    },
 
     /** Changes a document past the API, as someone with write on it could. */
     write: async (documentId: string, ...actions: Action[]) => {

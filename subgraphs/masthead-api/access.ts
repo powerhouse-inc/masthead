@@ -14,10 +14,11 @@ import { NotSetUp } from "../../document-models/publication/v1/errors.js";
 import { can, type Action, type Role } from "../../lib/roles.js";
 import { isAnswer, problem, refusal } from "./errors.js";
 import { withLock } from "./locks.js";
+import { linkedProblem, stateOf } from "./permissions/drive.js";
 import {
-  driveIsClosed,
   findPublication,
   groupsIn,
+  isIntact,
   type DriveId,
   type PublicationDocument,
 } from "./permissions/find.js";
@@ -101,31 +102,38 @@ export async function requireDrive(
   return driveId;
 }
 
-/** Whether the caller may protect the drive: its owner, or a Switchboard admin. */
-export async function mayProtect(
-  driveId: DriveId,
-  person: string,
-): Promise<boolean> {
-  const { authorization, permissions } = switchboard();
-  return (
-    authorization.isSupremeAdmin(person) ||
-    (await permissions.getDocumentOwner(driveId)) === person
-  );
-}
+/** Whether the person may protect a publication's drive again. */
+export const mayProtect = (person: string): boolean =>
+  switchboard().authorization.isSupremeAdmin(person);
 
-/** Refuses everything while the drive isn't protected. */
+/** Refuses everything while others than Masthead decide who gets in. */
 export async function requireClosed(
   driveId: DriveId,
   person: string,
 ): Promise<void> {
-  if (await driveIsClosed(driveId)) return;
+  const state = await stateOf(driveId);
+  if (state === "closed") return;
+  if (state === "linked") throw await linkedProblem(driveId, person);
   throw problem(
     "DRIVE_OPEN",
     `This drive isn't protected, so everyone can change it, and Masthead doesn't work in it. ${
-      (await mayProtect(driveId, person))
+      mayProtect(person)
         ? "Protect it first."
-        : "Ask the drive's owner to protect it."
+        : "Ask whoever runs this Switchboard to protect it."
     }`,
+  );
+}
+
+/** The drive's publication, if nobody could have changed it past Masthead. */
+export async function requirePublication(
+  driveId: DriveId,
+): Promise<PublicationDocument> {
+  const found = await findPublication(driveId);
+  if (!found) throw refusal(new NotSetUp());
+  if (await isIntact(found)) return found;
+  throw problem(
+    "DRIVE_LINKED",
+    "Parts of this publication were changed past Masthead, or hang under another drive as well, so whoever may change that one could change them. Create a new drive, and set up the publication there.",
   );
 }
 
@@ -140,8 +148,7 @@ export async function requireMember(
   const id = requireCaller(request, "work on this publication");
   const drive = { id: await requireDrive(subgraph, request, driveId) };
   await requireClosed(drive.id, id);
-  const found = await findPublication(drive.id);
-  if (!found) throw refusal(new NotSetUp());
+  const found = await requirePublication(drive.id);
   const publication = await readFor(request, Publication, found.header.id);
   const actor = publication?.state.global.members.find((one) => one.id === id);
   if (!publication || !actor) {

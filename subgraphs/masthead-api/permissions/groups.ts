@@ -19,10 +19,11 @@ import type { Role } from "../../../lib/roles.js";
 import { logFailure, problem } from "../errors.js";
 import { datedAfter, rehearse, write } from "../writes.js";
 import { createDocument } from "./create.js";
+import { driveIsClosed, limitToReading } from "./drive.js";
 import {
-  driveIsClosed,
   driveOf,
   groupsIn,
+  isIntact,
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
@@ -48,10 +49,10 @@ export async function createGroups(
   const create = (name: string, first: Action[]) =>
     createDocument({
       type: groupDocumentType,
-      name,
       listed: false,
       policy: groupPolicy(switchboard().host.key),
-      global: { name, description: "", members: [] },
+      // The description says which drive it is for: see `madeFor`.
+      global: { name, description: driveId, members: [] },
       // By an operation, so that the reactor knows since when.
       first,
       driveId,
@@ -103,13 +104,11 @@ async function moveTo(
 
 // ── changing who is in ────────────────────────────────────────────────────
 
-/** Everyone's grant on the drive, from the database and not from a cache. */
-async function grantsOn(driveId: DriveId) {
+/** Everyone who may open the drive, from the database and not from a cache. */
+async function grantsOn(driveId: DriveId): Promise<Set<string>> {
   const grants =
     await switchboard().permissions.getDocumentPermissions(driveId);
-  return new Map(
-    grants.map(({ userAddress, permission }) => [userAddress, permission]),
-  );
+  return new Set(grants.map(({ userAddress }) => userAddress));
 }
 
 export interface MemberChange {
@@ -134,15 +133,10 @@ export async function changeMember(
   // Its refusal, such as that of the last admin, must come before anything.
   rehearse(Publication, publication, [record]);
   const { client, permissions } = switchboard();
-  const { members } = publication.state.global;
   try {
-    if (role === null) {
-      // All of it: whoever may write to the drive could let themselves in.
-      await permissions.revokePermission(driveId, person);
-    } else if (!members.some(({ id }) => id === person)) {
-      // Replaces a right to write, which nobody but the Switchboard should have.
-      await permissions.grantPermission(driveId, person, "READ", by);
-    }
+    if (role === null) await permissions.revokePermission(driveId, person);
+    // Replaces a right to write, which nobody but the Switchboard should have.
+    else await permissions.grantPermission(driveId, person, "READ", by);
     await moveTo(groupsIn(publication), person, role);
     await write({ clients: client }, Publication, publication, [record]);
   } catch (error) {
@@ -158,21 +152,24 @@ export async function changeMember(
 }
 
 /**
- * Repairs a change of members that broke off, so that the three places agree.
- * It only takes away what they don't all give, and never gives anything: an
- * admin repeats the change, and it is as it should be.
+ * Repairs a change of members that broke off, so that the three places agree,
+ * and takes away every right to change the drive. It never gives anything, only
+ * takes away what the three don't all give: an admin repeats the change, and it
+ * is as it should be.
  */
 export async function reconcileMembers(publicationId: string): Promise<void> {
-  const { client, permissions } = switchboard();
+  const { client } = switchboard();
   const publication = await client.read.get(publicationId);
-  const driveId = await driveOf(publicationId);
-  if (!driveId || !Publication.utils.isDocumentOfType(publication)) return;
+  if (!Publication.utils.isDocumentOfType(publication)) return;
+  const driveId = driveOf(publication);
   // The grants on an open drive say nothing about who should have access.
-  if (!(await driveIsClosed(driveId))) return;
+  if (!(await driveIsClosed(driveId)) || !(await isIntact(publication))) return;
 
   const groups = groupsIn(publication);
-  const grants = await grantsOn(driveId);
   const { members } = publication.state.global;
+  const isListed = (id: string) => members.some((member) => member.id === id);
+  await limitToReading(driveId, isListed);
+  const grants = await grantsOn(driveId);
   const inGroups = {
     AUTHOR: await peopleIn(groups, "AUTHOR"),
     EDITOR: await peopleIn(groups, "EDITOR"),
@@ -185,7 +182,6 @@ export async function reconcileMembers(publicationId: string): Promise<void> {
   const people = new Set([
     ...members.map(({ id }) => id),
     ...ROLES.flatMap((role) => inGroups[role]),
-    ...[...grants].flatMap(([id, level]) => (level === "READ" ? [id] : [])),
   ]);
 
   const changes: ActionOf<typeof Publication>[] = [];
@@ -205,9 +201,6 @@ export async function reconcileMembers(publicationId: string): Promise<void> {
         "its only admin has no access to the drive any more",
       );
       continue;
-    }
-    if (!mayStay && grants.get(id) === "READ") {
-      await permissions.revokePermission(driveId, id);
     }
     await moveTo(groups, id, role);
     if (listed && !mayStay) changes.push(actions.removeMember({ id }));

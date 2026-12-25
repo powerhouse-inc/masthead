@@ -61,16 +61,8 @@ export const MastheadMe = ph.object("MastheadMe", {
   },
 });
 
-const warning = ph.String({
-  description: "Who else can change the drive, past Masthead's rules.",
-});
-
 export const MastheadSetUpResult = ph.object("MastheadSetUpResult", {
-  fields: { publicationId: ph.OID({ required: true }), warning },
-});
-
-export const MastheadProtection = ph.object("MastheadProtection", {
-  fields: { protected: ph.Boolean({ required: true }), warning },
+  fields: { publicationId: ph.OID({ required: true }) },
 });
 
 export const MastheadDestinationInput = ph.input("MastheadDestinationInput", {
