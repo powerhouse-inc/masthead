@@ -110,6 +110,8 @@ export function createClient(
   { fetch, key, log }: Pick<AiDeps, "fetch" | "key" | "log">,
   env: Environment = process.env,
 ) {
+  const isOpenRouter = () => serviceFrom(env).isOpenRouter;
+
   const send = (
     path: string,
     deadline: number,
@@ -175,7 +177,7 @@ export function createClient(
         },
       );
       if (typeof answer === "string") return withoutAnswer(answer);
-      const failure = failureOf(answer);
+      const failure = failureOf(answer, { isOpenRouter: isOpenRouter() });
       if (failure) return failure;
       const costUsd = costOf(answer.body);
       const said = Chat.safeParse(answer.body);
@@ -213,7 +215,10 @@ export function createClient(
         },
       );
       if (typeof answer === "string") return withoutAnswer(answer);
-      const failure = failureOf(answer, { failsFree: true });
+      const failure = failureOf(answer, {
+        isOpenRouter: isOpenRouter(),
+        failsFree: true,
+      });
       if (failure) return failure;
       const listed = Images.safeParse(answer.body).data?.data ?? [];
       const files = listed.flatMap((one) => {
@@ -255,7 +260,10 @@ export function createClient(
         },
       );
       if (typeof answer === "string") return withoutAnswer(answer);
-      const failure = failureOf(answer, { opensJob: true });
+      const failure = failureOf(answer, {
+        isOpenRouter: isOpenRouter(),
+        opensJob: true,
+      });
       if (failure) return failure;
       const started = Started.safeParse(answer.body);
       if (!started.success) return withoutAnswer("lost");

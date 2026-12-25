@@ -2,7 +2,7 @@
  * What a call usually costs, beside the most that it can cost: by the
  * publication's own calls, or else by what is documented.
  */
-import { DOCUMENTED } from "./documented.js";
+import { IMAGE_TOKENS } from "./documented.js";
 import type { Kit } from "./kit.js";
 import { maxPrice, type ModelOf, type OptionsOf } from "./models.js";
 import { fromMicros, toMicros } from "./money.js";
@@ -31,7 +31,7 @@ function documentedPrice(
       return usualImagePrice(
         model.prices,
         options as ImageOptions,
-        DOCUMENTED[model.id]?.imageTokens,
+        IMAGE_TOKENS[model.id]?.usual,
       );
     case "video":
       return videoPrice(model.skus, model.sizes, options as VideoOptions, {

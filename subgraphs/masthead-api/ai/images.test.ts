@@ -117,6 +117,7 @@ describe("makeImages", () => {
     };
     const failed = makeImages(kit, input);
     await expect(failed).rejects.toMatchObject(code("AI_NOT_SAVED"));
+    await expect(failed).rejects.toThrow(/made and paid for/);
     await expect(failed).rejects.not.toThrow(KEY);
     expect(await test.spends()).toMatchObject([{ usd: 0.04 }]);
     expect(test.lines.join()).not.toContain(KEY);
@@ -183,7 +184,7 @@ describe("makeImages", () => {
   it("names no resolution to the default model, which has no choice", async () => {
     test.settings.imageModel = null;
     // Enough for one image, but not for what others may cost at most.
-    test.settings.monthlyBudgetUsd = 0.06;
+    test.settings.monthlyBudgetUsd = 0.16;
     test.answer(image());
     await make({ shape: { min: 0.8, max: 1.91 } });
     expect(test.sent[0].body).toMatchObject({

@@ -66,7 +66,9 @@ const entry = (path: string, id: string) =>
 describe("offered", () => {
   it("has text models with zero retention and a price", async () => {
     // Not the batch variant, the router without a price, the one that makes
-    // images, nor the one that no provider runs without keeping anything.
+    // images, nor the one that no provider runs without keeping anything. And
+    // none whose cost has no limit: one searches by itself, one thinks beyond
+    // `max_tokens`, and one doesn't take `max_tokens` at all.
     expect(await ids("text")).toEqual([
       "anthropic/claude-sonnet-5.6",
       "openai/gpt-6.3-astra",
@@ -91,7 +93,7 @@ describe("offered", () => {
 
   it("starts with models whose providers keep nothing at all", async () => {
     const marks = async (kind: Kind) =>
-      (await modelsWith().offered(kind)).map((one) => one.keepsFlagged);
+      (await modelsWith().offered(kind)).map((one) => one.providerMayKeep);
     expect(await marks("text")).toEqual([false, true]);
     expect(await marks("image")).toEqual([false, false, true]);
   });
@@ -102,17 +104,21 @@ describe("offered", () => {
       resolutions: ["1K", "2K", "4K", "8K"],
       perCall: 1,
       takesImage: true,
-      keepsFlagged: true,
+      providerMayKeep: true,
     });
     expect(await model("video", "bytedance/seedance-2.6-flash")).toMatchObject({
       resolutions: ["720p", "1080p"],
       takesFirstFrame: true,
       hasAudioChoice: true,
     });
-    // -1 lets the model choose the length, and so the price.
-    expect(
-      (await model("video", "bytedance/seedance-2.6-flash")).seconds[0],
-    ).toBe(4);
+    // -1 lets the model choose the length, and so the price. Under 4 seconds,
+    // a provider may bill for more than was asked for.
+    for (const id of [
+      "bytedance/seedance-2.6-flash",
+      "x-ai/grok-imagine-video",
+    ]) {
+      expect((await model("video", id)).seconds[0]).toBe(4);
+    }
   });
 
   it("leaves out a model with a price that can't be read", async () => {
@@ -121,6 +127,68 @@ describe("offered", () => {
       completion: "0.00001",
     };
     expect(await ids("text")).not.toContain("anthropic/claude-sonnet-5.6");
+  });
+
+  it("leaves out a text model with a price that isn't known", async () => {
+    const sonnet = entry("/endpoints/zdr", "anthropic/claude-sonnet-5.6");
+    const pricing = sonnet.pricing as object;
+    sonnet.pricing = { ...pricing, moon_phase: "0" };
+    expect(await ids("text")).toContain("anthropic/claude-sonnet-5.6");
+    for (const wrong of [
+      { moon_phase: "0.5" },
+      { request: "soon" },
+      { overrides: [{ moon_phase: "0.5" }] },
+      { overrides: [{ min_words: 7, prompt: "0.1" }] },
+    ]) {
+      sonnet.pricing = { ...pricing, ...wrong };
+      expect(await ids("text")).not.toContain("anthropic/claude-sonnet-5.6");
+    }
+  });
+
+  it("leaves out by name what searches or thinks without a limit", async () => {
+    const names = [
+      "perplexity/sonar",
+      "openai/o9-deep-research",
+      "openai/gpt-7-search-preview",
+      "x-ai/grok-5",
+      "x-ai/grok-4.20-multi-agent",
+    ];
+    for (const id of names) {
+      lists = structuredClone(LISTS);
+      for (const path of ["/models", "/endpoints/zdr"]) {
+        const one = entry(path, "anthropic/claude-sonnet-5.6");
+        one[path === "/models" ? "id" : "model_id"] = id;
+      }
+      // Every provider of it needs the new name.
+      const { data } = lists["/endpoints/zdr"] as {
+        data: { model_id: string }[];
+      };
+      for (const one of data) {
+        if (one.model_id === "anthropic/claude-sonnet-5.6") one.model_id = id;
+      }
+      expect(await ids("text")).toEqual(["openai/gpt-6.3-astra"]);
+    }
+  });
+
+  it("goes on without an image model whose prices can't be read", async () => {
+    const path = "/images/models/krea/krea-2-medium/endpoints";
+    const page = lists[path];
+    delete lists[path];
+    const models = modelsWith();
+    const found = async () =>
+      (await models.offered("image")).map(({ id }) => id);
+    expect(await found()).toEqual([
+      "microsoft/mai-image-2.7",
+      "google/gemini-nano-banana-3",
+    ]);
+    chosen.imageModel = "krea/krea-2-medium";
+    await expect(models.chosen("image", "daily")).rejects.toMatchObject(
+      code("AI_NO_LIST"),
+    );
+    // It is tried again soon, and not only in an hour.
+    lists[path] = page;
+    at = new Date(at.getTime() + 60_000);
+    expect(await found()).toContain("krea/krea-2-medium");
   });
 
   it("leaves out a video model with a kind of price that isn't known", async () => {
@@ -243,12 +311,13 @@ describe("maxPrice", () => {
       const usual = await modelsWith().chosen("image", "daily");
       for (const from of [false, true]) {
         const usd = maxPrice("image", usual, { count: 1, from }) as number;
-        expect(usd).toBeGreaterThan(0.034);
-        expect(usd).toBeLessThan(0.07);
+        // Microsoft's limit of 4,096 tokens, not the list's 1,024.
+        expect(usd).toBeGreaterThan(4_096 * 0.000_034);
+        expect(usd).toBeLessThan(from ? 0.18 : 0.16);
       }
     });
 
-    it("is the maker's limit where that is lower than the list's", async () => {
+    it("is by the maker's limit, whatever the list says", async () => {
       entry("/endpoints/zdr", "microsoft/mai-image-2.7").max_completion_tokens =
         32_000;
       const mai = await model("image", "microsoft/mai-image-2.7");
@@ -334,6 +403,12 @@ describe("maxPrice", () => {
       expect(
         maxPrice("video", veo, { ...eight, resolution: "1080p", audio: true }),
       ).toBe(0.64);
+    });
+
+    it("counts at least five seconds", async () => {
+      const veo = await model("video", "google/veo-3.1-lite");
+      expect(maxPrice("video", veo, { ...clip, seconds: 4 })).toBe(0.25);
+      expect(maxPrice("video", veo, { ...clip, seconds: 6 })).toBe(0.3);
     });
 
     it("counts the sound of a model that always makes some", async () => {

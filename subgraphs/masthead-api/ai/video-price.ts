@@ -5,6 +5,16 @@
  * the price can't be worked out, and then the model isn't offered.
  */
 
+/**
+ * "Some providers also bill a minimum duration that isn't listed in
+ * `pricing_skus`, so a job shorter than that minimum is charged as if it ran
+ * for the minimum." So the highest price is for this many seconds at least,
+ * and videos under 4 seconds aren't offered.
+ * https://openrouter.ai/docs/api_reference/videos#how-video-is-priced, read on
+ * 2026-12-25
+ */
+const LEAST_BILLED_SECONDS = 5;
+
 export interface VideoOptions {
   seconds: number;
   resolution: string;
@@ -109,7 +119,10 @@ export function videoPrice(
   options: VideoOptions,
   { withRoom = true } = {},
 ): number | null {
-  const { seconds, aspectRatio, audio = true, firstFrame = false } = options;
+  const { aspectRatio, audio = true, firstFrame = false } = options;
+  const seconds = withRoom
+    ? Math.max(options.seconds, LEAST_BILLED_SECONDS)
+    : options.seconds;
   const resolution = options.resolution.toLowerCase();
   const all = Object.entries(skus).map(([name, usd]) => read(name, usd));
   if (all.includes(undefined)) return null;

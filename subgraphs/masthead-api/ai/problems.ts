@@ -54,13 +54,13 @@ export const refused = () =>
 export const tooLong = () =>
   problem(
     "AI_TOO_LONG",
-    "This is too long for AI. Take a shorter part of it and try again.",
+    "This is too long for AI. Take a shorter part of it, or say it in fewer words, and try again.",
   );
 
 export const notTaken = () =>
   problem(
     "AI_NOT_TAKEN",
-    "The AI model doesn't take this request. Choose another model in settings, or change what you ask for.",
+    "The AI model doesn't take this request. Ask for less or for something else, or choose another model in settings.",
   );
 
 export const tooBusy = () =>
@@ -90,7 +90,7 @@ export const unreadable = () =>
 export const cutOff = () =>
   problem(
     "AI_CUT_OFF",
-    "The AI model ran out of room before it was done. Take a shorter part of the text, or choose another model in settings.",
+    "The AI model ran out of room before it was done. Ask for a shorter text, or for a part of it, or choose another model in settings.",
   );
 
 export const noList = () =>
@@ -122,13 +122,13 @@ export const badInput = (message: string) => problem("AI_BAD_INPUT", message);
 export const noPublicationBudget = (budget: string) =>
   problem(
     "AI_BUDGET",
-    `What is left of this month's AI budget of ${budget} doesn't cover this. An admin can raise it in settings, or wait for the next month.`,
+    `What is left of this month's AI budget of ${budget} doesn't cover the most that this can cost. Ask for less, such as fewer images or a shorter video. An admin can also raise the budget in settings.`,
   );
 
 export const noServerBudget = () =>
   problem(
     "AI_BUDGET",
-    `What is left of the Switchboard's AI budget for this month doesn't cover this. Ask ${OPERATOR} to raise MASTHEAD_AI_MONTHLY_USD, or use a key of your own.`,
+    `What is left of the Switchboard's AI budget for this month doesn't cover the most that this can cost. Ask for less, or ask ${OPERATOR} to raise MASTHEAD_AI_MONTHLY_USD. A key of your own has a budget of its own.`,
   );
 
 export const tooManyCalls = (perHour: number) =>
@@ -146,13 +146,13 @@ export const noImage = () =>
 export const imageTooLarge = () =>
   problem(
     "AI_NO_IMAGE",
-    "The image is larger than 8 MB, which is the limit. Try again with a lower resolution.",
+    "The image was made and paid for, but it is larger than 8 MB, which is the limit. Try again with a lower resolution.",
   );
 
 export const notSaved = () =>
   problem(
     "AI_NOT_SAVED",
-    "The image was made, but it couldn't be saved. Ask whoever runs the Switchboard to check its storage, then try again.",
+    `The image was made and paid for, but it couldn't be saved. Ask ${OPERATOR} to check its storage before you make another one.`,
   );
 
 export const priceNotAccepted = (highest: string) =>
@@ -161,15 +161,25 @@ export const priceNotAccepted = (highest: string) =>
     `This video can cost up to ${highest}. Accept that price to make it.`,
   );
 
-/** What a job says that didn't work. */
+const MAYBE_CHARGED =
+  "It may have been charged all the same, so its highest price counts toward the budget.";
+
+/** What a video's job says when something didn't work. */
 export const VIDEO = {
   failed:
-    "The video couldn't be made. Try again, or change the prompt or the image.",
-  gone: "The video was made, but it can't be fetched any more. It has to be made again.",
+    "The video couldn't be made. Change the prompt or the image and try again.",
+  refused:
+    "The AI service refused this video because of its content rules. Change the prompt or the image and try again.",
+  /** After one of the two, if nobody says what it cost. */
+  maybeCharged: MAYBE_CHARGED,
+  gone: "The video was made and paid for, but it can't be fetched any more. It has to be made again.",
   unusable:
-    "The video was made, but the file can't be used. Try again, or choose another model in settings.",
+    "The video was made and paid for, but its file isn't an MP4 that can be used. Choose another model in settings.",
   tooLarge:
-    "The video was made, but it is larger than 100 MB, which is the limit. Make a shorter one, or one with a lower resolution.",
+    "The video was made and paid for, but it is larger than 100 MB, which is the limit. Make a shorter one, or one with a lower resolution.",
+  notSavedYet: `The video is made, but it couldn't be saved yet. It is tried again by itself. If this stays, ask ${OPERATOR} to check its storage.`,
+  notSaved: `The video was made and paid for, but it couldn't be saved after several tries. Ask ${OPERATOR} to check its storage, and to look for the video at openrouter.ai.`,
   unclear:
     "Nobody knows whether this video is being made, because the AI service gave no clear answer. Its highest price counts toward the budget. Check the account's activity at openrouter.ai before you try again.",
+  notStored: `This video was started, but the Switchboard couldn't keep track of it. Its highest price counts toward the budget. Ask ${OPERATOR} to look for it at openrouter.ai before you try again.`,
 } as const;

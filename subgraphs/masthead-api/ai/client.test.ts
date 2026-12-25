@@ -221,6 +221,21 @@ describe("chat", () => {
     },
   );
 
+  it.each([502, 503, 529])(
+    "answered %s by another service may have cost something",
+    async (status) => {
+      const env = {
+        MASTHEAD_AI_BASE_URL: "https://models.example.com/v1",
+        MASTHEAD_AI_API_KEY: "k",
+      };
+      const answer = json({ error: { code: status } }, status);
+      expect(await chat(clientWith(answer, env))).toMatchObject({
+        ok: false,
+        costUsd: null,
+      });
+    },
+  );
+
   it.each([408, 500, 504, 524])(
     "answered %s is unclear, and isn't tried again",
     async (status) => {

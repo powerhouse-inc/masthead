@@ -180,22 +180,37 @@ export const withoutAnswer = (why: NoAnswer): Failed =>
     : lost();
 
 /**
- * What a failure comes to, or null if the answer is none. OpenRouter doesn't
- * charge for a call that it answers with an error status, with two exceptions:
- * the statuses that leave it open, and any 5xx for a video, which may have
- * started. `failsFree` is for images, which are paid for as a whole or not at
- * all: there an error in an answer of 200 is free, too.
+ * What a failure comes to, or null if the answer is none.
+ *
+ * What it costs is OpenRouter's word, read on 2026-12-25. An error status is
+ * only sent before the first token: after it, "every failure is reported
+ * inside the response instead of in the status" (docs/api_reference/
+ * errors-and-debugging). And "when a response contains no output tokens and
+ * either has a blank finish reason or an error, you will not be charged"
+ * (docs/guides/features/zero-completion-insurance). So 502, 503 and 529 are
+ * free, but only from OpenRouter itself: another service, or something on the
+ * way that answers for it, never said so. Statuses that leave it open whether
+ * the call went on count as unknown all the same.
+ *
+ * `opensJob` is for a video, which may have started after any 5xx. `failsFree`
+ * is for images, which are paid for as a whole or not at all: there an error
+ * in an answer of 200 is free, too (docs/guides/overview/multimodal/
+ * image-generation#billing-and-cancellation).
  */
 export function failureOf(
   { status, body }: Answer,
-  { opensJob = false, failsFree = false } = {},
+  {
+    isOpenRouter,
+    opensJob = false,
+    failsFree = false,
+  }: { isOpenRouter: boolean; opensJob?: boolean; failsFree?: boolean },
 ): Failed | null {
   const failure = Failure.safeParse(body);
   if (status >= 200 && status < 300) {
     if (body === undefined) return lost();
     if (!failure.success) return null;
     const { code = 500, metadata } = failure.data.error;
-    const costUsd = costOf(body) ?? (failsFree ? 0 : null);
+    const costUsd = costOf(body) ?? (failsFree && isOpenRouter ? 0 : null);
     return {
       ok: false,
       costUsd,
@@ -205,10 +220,8 @@ export function failureOf(
           : meaning(code, metadata?.error_type, metadata?.limit_source),
     };
   }
-  const isFromService = failure.success;
-  if (isOpen(status) || (status >= 500 && (opensJob || !isFromService))) {
-    return lost();
-  }
+  const saysFree = isOpenRouter && failure.success && !opensJob;
+  if (isOpen(status) || (status >= 500 && !saysFree)) return lost();
   const metadata = failure.data?.error.metadata;
   return {
     ok: false,

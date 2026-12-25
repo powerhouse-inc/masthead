@@ -59,7 +59,7 @@ describe("usualPrice", () => {
 
   it("is the median of the publication's own calls once there are some", async () => {
     const mai = "microsoft/mai-image-2.7";
-    const most = 0.055296;
+    const most = 0.159744;
     await paid("image", mai, [0.03, most], [0.05, most], [0.036, most]);
     expect(await usualImages(mai, { count: 1 })).toBe(0.036);
     await paid("image", mai, [0.038, most]);
@@ -69,15 +69,15 @@ describe("usualPrice", () => {
   it("goes with how much is asked for", async () => {
     const mai = "microsoft/mai-image-2.7";
     // One image for 3 cents, and four for 12.
-    await paid("image", mai, [0.03, 0.055296], [0.12, 4 * 0.055296]);
+    await paid("image", mai, [0.03, 0.159744], [0.12, 4 * 0.159744]);
     expect(await usualImages(mai, { count: 1 })).toBe(0.03);
     expect(await usualImages(mai, { count: 3 })).toBeCloseTo(0.09, 5);
   });
 
   it("is never more than the highest price", async () => {
     const mai = "microsoft/mai-image-2.7";
-    await paid("image", mai, [0.2, 0.055296]);
-    expect(await usualImages(mai, { count: 1 })).toBe(0.055296);
+    await paid("image", mai, [0.2, 0.159744]);
+    expect(await usualImages(mai, { count: 1 })).toBe(0.159744);
   });
 
   it("is the median itself for a text", async () => {

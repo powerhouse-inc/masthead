@@ -3,6 +3,7 @@
  * say it; if they change, so must this.
  */
 import type { Environment } from "./deps.js";
+import { READ_ON } from "./documented.js";
 import { serviceFrom } from "./service.js";
 import type { Kind } from "./tables.js";
 
@@ -14,34 +15,51 @@ export interface PrivacyNote {
   readOn: string | null;
 }
 
-const KEEPS_NOTHING: PrivacyNote = {
-  text: "OpenRouter sends this only to providers that agree not to keep prompts. There is one exception: OpenRouter and some providers may keep what they flag as abuse.",
-  source: "https://openrouter.ai/docs/guides/features/zdr",
-  readOn: "2026-12-25",
-};
+const ZERO_RETENTION = "https://openrouter.ai/docs/guides/features/zdr";
+const VIDEOS =
+  "https://openrouter.ai/docs/guides/overview/multimodal/video-generation#zero-data-retention";
 
-/** For OpenRouter, by what is made. */
-export const PRIVACY: Readonly<Record<Kind, PrivacyNote>> = {
-  text: KEEPS_NOTHING,
-  image: KEEPS_NOTHING,
-  video: {
-    text: "There is no such promise for videos. The provider keeps the video for a while, so that it can be fetched, and may keep the prompt and the image, too. Providers that train on them are left out.",
-    source:
-      "https://openrouter.ai/docs/guides/overview/multimodal/video-generation#zero-data-retention",
-    readOn: "2026-12-25",
-  },
-};
+const ofOpenRouter = (text: string, source: string): PrivacyNote => ({
+  text,
+  source,
+  readOn: READ_ON,
+});
 
-/** The same, unless the server is set up to use another service. */
+/** "No routine storage of prompts or responses after processing". */
+export const KEEPS_NOTHING = ofOpenRouter(
+  "OpenRouter sends this only to providers that agree not to keep prompts and answers. The one exception is what is flagged as sexual abuse of children, where the law can require it.",
+  ZERO_RETENTION,
+);
+
+/**
+ * "OpenRouter or a provider may retain prompts and responses from any request,
+ * whether flagged or not, only to detect, investigate, and prevent abuse."
+ */
+export const MAY_KEEP = ofOpenRouter(
+  "A provider of this model may keep any request and its answer for a while, flagged or not, to look for abuse. It may not train on them. Other models keep nothing: an admin can choose one in settings.",
+  ZERO_RETENTION,
+);
+
+/** "The provider must retain the generated video output briefly". */
+export const VIDEO_IS_KEPT = ofOpenRouter(
+  "There is no such promise for videos. The provider keeps the video for a while, so that it can be fetched, and may keep the prompt and the image, too. Providers that train on them are left out.",
+  VIDEOS,
+);
+
+/** What holds for this model. */
 export function privacyOf(
   kind: Kind,
+  model: { providerMayKeep: boolean },
   env: Environment = process.env,
 ): PrivacyNote {
   const { address, isOpenRouter } = serviceFrom(env);
-  if (isOpenRouter) return PRIVACY[kind];
-  return {
-    text: `This goes to ${new URL(address).host}, the AI service that this Switchboard is set up to use. What it keeps is up to that service.`,
-    source: null,
-    readOn: null,
-  };
+  if (!isOpenRouter) {
+    return {
+      text: `This goes to ${new URL(address).host}, the AI service that this Switchboard is set up to use. What it keeps is up to that service.`,
+      source: null,
+      readOn: null,
+    };
+  }
+  if (kind === "video") return VIDEO_IS_KEPT;
+  return model.providerMayKeep ? MAY_KEEP : KEEPS_NOTHING;
 }
