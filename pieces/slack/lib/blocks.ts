@@ -3,7 +3,7 @@
  * `<!channel>` stay as they are, also beside a file.
  * https://docs.slack.dev/reference/block-kit/blocks/rich-text-block
  */
-import { linksIn } from "../../shared/links.js";
+import { linksIn } from "../../../lib/text.js";
 
 const BROADCAST = /(?<![\w@])@(channel|here|everyone)\b/g;
 

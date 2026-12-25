@@ -36,7 +36,8 @@ function endOf(address: string, before: string): number {
     }
     if (/^(?:`|\|\||[.,;:!?][*_~|`])/.test(address.slice(at))) return at;
   }
-  const closing = /(?:\*+|_+|~~)$/.exec(address);
+  // Each starts only where its run does, or a long one is read over and over.
+  const closing = /(?:(?<!\*)\*+|(?<!_)_+|~~)$/.exec(address);
   return closing && before.includes(closing[0])
     ? closing.index
     : address.length;
