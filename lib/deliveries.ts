@@ -22,8 +22,8 @@ const LINK_DEADLINE = 24 * 60 * MINUTE;
  * Teasers need the main post's link, and so do copies that name it as
  * canonical. A copy of unknown kind waits too, to be on the safe side.
  */
-function waitsForLink(
-  { channelId, role }: Destination,
+export function waitsForLink(
+  { channelId, role }: Pick<Destination, "channelId" | "role">,
   moduleOf: ModuleOf,
 ): boolean {
   if (!pointsToMain(role)) return false;
