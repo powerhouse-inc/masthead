@@ -94,7 +94,7 @@ const Key = ({ hasApproved }: { hasApproved: boolean }) => {
       ) : (
         <>
           All of it is <b className="font-semibold text-mh-pencil">blue</b>:
-          nobody has approved any of it yet.
+          none of it is approved now.
         </>
       )}
     </p>

@@ -86,6 +86,66 @@ describe("the version whose words are black", () => {
     expect(blackVersion(own, rules())).toBeNull();
   });
 
+  describe("whose approver took the approval back", () => {
+    const dario = rules({ reviewers: ["dario", "noor", "kim"] });
+    const again: Steps = [
+      steps.withdrawn("mika", at("10:10")),
+      steps.submitted("mika", at("10:20")),
+    ];
+    const sentBack = (id: string, clock: string): Steps => [
+      steps.sentBack(id, at(clock), dario, "No, shorter."),
+      steps.submitted("mika", at("10:50")),
+    ];
+    const body = (by: ReviewRules, ...more: Steps) =>
+      blackVersion(post(...more), by)?.body;
+
+    it("is none any more, if theirs was needed", () => {
+      const unchanged = [approvedBy("dario"), ...again];
+      expect(body(dario, ...unchanged)).toBe("Some words.");
+      const taken = [...unchanged, ...sentBack("dario", "10:40")];
+      expect(body(dario, ...taken)).toBeUndefined();
+      expect(body(dario, ...taken, changed)).toBeUndefined();
+    });
+
+    it("is none either if they asked after a change of the words", () => {
+      const taken = [
+        approvedBy("dario"),
+        steps.edited("mika", at("10:30"), { body: "Some more words." }),
+        ...sentBack("dario", "10:40"),
+      ];
+      expect(body(dario, ...taken)).toBeUndefined();
+    });
+
+    it("stays, if enough others have approved it", () => {
+      const two = rules({ ...dario, requiredApprovals: 2 });
+      const both = [approvedBy("dario", two), approvedBy("noor", two)];
+      const taken = [...both, ...again, ...sentBack("dario", "10:40")];
+      expect(body(dario, ...taken)).toBe("Some words.");
+      expect(body(two, ...taken)).toBeUndefined();
+    });
+
+    it("stays, if somebody else asks for changes", () => {
+      const other = [
+        approvedBy("dario"),
+        ...again,
+        ...sentBack("noor", "10:40"),
+      ];
+      expect(body(dario, ...other)).toBe("Some words.");
+    });
+
+    it("counts again once they have approved what is there now", () => {
+      const two = rules({ ...dario, requiredApprovals: 2 });
+      const back = [
+        approvedBy("dario", two),
+        approvedBy("noor", two),
+        steps.edited("mika", at("10:30"), { body: "Some more words." }),
+        ...sentBack("dario", "10:40"),
+      ];
+      expect(body(two, ...back)).toBeUndefined();
+      expect(body(two, ...back, approvedBy("dario", two))).toBe("Some words.");
+    });
+  });
+
   it("stays what it was once the post went out under the rules of its time", () => {
     const out = post(
       approvedBy("noor"),
