@@ -730,7 +730,8 @@ describe("what the module says of it", () => {
     const given = ["news", "a".repeat(65), ..."b c d e f g h i j".split(" ")];
     const input = { tags: given, text: "Some #News.", media: [] };
     const { record } = await send(input);
-    const { leftOut } = blueskyModule.content.tags!.lost(given, input.text);
+    const lost = blueskyModule.content.tags!.lost(given, input.text);
+    const leftOut = [...lost.tooLong, ...lost.tooMany];
     expect(leftOut).toStrictEqual(["a".repeat(65), "j"]);
     expect(record?.tags).toStrictEqual(
       given.filter((tag) => tag !== "news" && !leftOut.includes(tag)),

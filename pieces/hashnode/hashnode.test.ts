@@ -297,7 +297,8 @@ describe("what the module says of it", () => {
     const given = ["!!", ...Array.from({ length: 16 }, (_, at) => `t${at}`)];
     const { input } = await send({ tags: given });
     const sent = (input!.tags as { name: string }[]).map(({ name }) => name);
-    const { leftOut } = tags!.lost(given, "");
+    const { tooMany, noLetters } = tags!.lost(given, "");
+    const leftOut = [...noLetters, ...tooMany];
     expect(leftOut).toStrictEqual(["!!", "t15"]);
     expect(sent).toStrictEqual(given.filter((tag) => !leftOut.includes(tag)));
   });

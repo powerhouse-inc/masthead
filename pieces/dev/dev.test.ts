@@ -784,7 +784,9 @@ describe("what the module says of it", () => {
     const given = ["x".repeat(31), "b", "c", "d", "e"];
     const { article } = await send({ input: { tags: given } });
     expect(tags!.lost(given, "")).toStrictEqual({
-      leftOut: ["e"],
+      tooMany: ["e"],
+      tooLong: [],
+      noLetters: [],
       shortened: [given[0]],
     });
     expect(article.tags).toStrictEqual(["x".repeat(30), "b", "c", "d"]);

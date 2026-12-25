@@ -206,27 +206,49 @@ describe("tags that won't arrive", () => {
     [
       "dev",
       ["a", "b", "c", "d", "five", "!!", "A", " "],
-      "DEV won't get these tags: five, !!. It takes up to 4 tags. Put the ones that matter first.",
+      [
+        "DEV won't get this tag: five. It takes up to 4 tags. Put the ones that matter first.",
+        "DEV won't get this tag: !!. A tag there needs letters or digits. Change it, or leave it.",
+      ],
     ],
     [
       "hashnode",
       Array.from({ length: 16 }, (_, at) => `t${at}`),
-      "Hashnode won't get this tag: t15. It takes up to 15 tags. Put the ones that matter first.",
+      [
+        "Hashnode won't get this tag: t15. It takes up to 15 tags. Put the ones that matter first.",
+      ],
     ],
     [
       "medium",
       ["one", a(26), "three", "four"],
-      `Medium won't get these tags: ${a(26)}, four. It takes up to 3 tags, none over 25 characters. Put the ones that matter first.`,
+      [
+        "Medium won't get this tag: four. It takes up to 3 tags. Put the ones that matter first.",
+        `Medium won't get this tag: ${a(26)}. A tag there has up to 25 characters. Shorten it, or leave it.`,
+      ],
     ],
     [
       "bluesky",
       [a(65), "b", "c", "d", "e", "f", "g", "h", "i", "j"],
-      `Bluesky won't get these tags: ${a(65)}, j. It takes up to 8 tags, none over 64 characters. Put the ones that matter first.`,
+      [
+        "Bluesky won't get this tag: j. It takes up to 8 tags. Put the ones that matter first.",
+        `Bluesky won't get this tag: ${a(65)}. A tag there has up to 64 characters. Shorten it, or leave it.`,
+      ],
     ],
-  ])("are named for %s", (id, tags, message) => {
-    expect(found(id, { tags })).toStrictEqual([
-      ["note", "tags-left-out", message],
-    ]);
+  ])("are named for %s", (id, tags, messages) => {
+    expect(found(id, { tags })).toStrictEqual(
+      messages.map((message) => ["note", "tags-left-out", message]),
+    );
+  });
+
+  it.each(["dev", "hashnode"])("say what %s needs of a tag", (id) => {
+    expect(found(id, { tags: ["🚀", "--"] })[0]?.[2]).toMatch(
+      /these tags: 🚀, --\. A tag there needs letters or digits\. Change them, or leave them\./,
+    );
+  });
+
+  it("don't name what Bluesky gets in another case", () => {
+    const tags = ["News", "b", "c", "d", "e", "f", "g", "h", "news", "i"];
+    expect(found("bluesky", { tags })[0]?.[2]).toMatch(/this tag: i\./);
   });
 
   it("aren't those that Bluesky has in the text already", () => {
@@ -263,7 +285,7 @@ it("counts a Hashnode article as the Markdown that is sent", () => {
     [
       "stop",
       "too-long",
-      "Hashnode takes up to 90000 characters, and this text has 90001. Shorten it.",
+      "Hashnode takes up to 90,000 bytes, and this text has 90,001. Most letters take one, ü two and 漢 three. Shorten it.",
     ],
   ]);
 });
@@ -384,6 +406,24 @@ describe("images in the text", () => {
     expect(found("blog", { body })).toStrictEqual([]);
   });
 
+  it.each(["mailchimp", "buttondown"])(
+    "never stop %s, which leaves them out anyway",
+    (id) => {
+      const body = "![a](http://a.de/1.png) ![b](2.png)";
+      const codes = found(id, { body }).map(([level, code]) => [level, code]);
+      expect(codes).toStrictEqual([["note", "image-left-out"]]);
+    },
+  );
+
+  it("aren't what the page shows as part of an address", () => {
+    for (const body of [
+      "https://o.de/![a](https://a.de/1.png)",
+      "https://o.de/![a](1.png)",
+    ]) {
+      expect(found("blog", { body })).toStrictEqual([]);
+    }
+  });
+
   it("don't matter to a short place", () => {
     expect(found("x", { body: "![a](1.png)" }, "POST")).toStrictEqual([]);
   });
@@ -420,4 +460,10 @@ it("checks a text of 100,000 characters for 15 channels fast", () => {
   }
   // Well under 100 ms on an idle computer; the rest is room for a busy one.
   expect(best).toBeLessThan(300);
+});
+
+it("counts a Hashnode article as its piece writes it", () => {
+  const { count } = moduleById("hashnode")!.content;
+  expect(count("<b>")).toBe(6);
+  expect(count("`<b>` and\r\n\r\n```\r\n<i>\r\n```")).toBe(26);
 });

@@ -146,28 +146,35 @@ export function renderMarkdown(markdown: string): {
   return { ...rendered(markdown) };
 }
 
+export interface Image {
+  /** The address as the page uses it. */
+  src: string;
+  /** The same as a person reads it, for messages. */
+  shown: string;
+}
+
+/** Parsed as the page is, but that an image may have any address. */
 const images = recent((markdown) => {
-  const { linkify } = md.options;
   md.validateLink = () => true;
-  // Bare addresses are no images, and finding them takes long.
-  md.options.linkify = false;
   try {
-    const addresses = md
-      .parse(cleanText(markdown), {})
-      .flatMap(({ children }) => children ?? [])
-      .filter(({ type }) => type === "image")
-      .map((token) => md.normalizeLinkText(String(token.attrGet("src"))));
-    return [...new Set(addresses)];
+    const found = new Map<string, Image>();
+    for (const { children } of md.parse(cleanText(markdown), {})) {
+      for (const token of children ?? []) {
+        if (token.type !== "image") continue;
+        const src = String(token.attrGet("src"));
+        found.set(src, { src, shown: md.normalizeLinkText(src) });
+      }
+    }
+    return [...found.values()];
   } finally {
     md.validateLink = isAllowed;
-    md.options.linkify = linkify;
   }
 });
 
 /**
- * The address of every image in the text, each once, also of those that
+ * Every image in the text, each address once, also of those that
  * `renderMarkdown` leaves as written because of their address.
  */
-export function imagesIn(markdown: string): string[] {
+export function imagesIn(markdown: string): Image[] {
   return markdown.includes("![") ? [...images(markdown)] : [];
 }

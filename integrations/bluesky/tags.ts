@@ -1,5 +1,6 @@
 /** The hashtags and tags of a post, for the module and the piece. */
 import { countGraphemes, linksIn } from "../../lib/text.js";
+import type { LostTags } from "../types.js";
 import { MAX_TAGS, TAG_LENGTH } from "./limits.js";
 
 /**
@@ -43,8 +44,15 @@ const fits = (tag: string) => countGraphemes(cleaned(tag)) <= TAG_LENGTH;
 export const extraTags = (tags: readonly string[], text: string): string[] =>
   beside(tags, text).filter(fits).map(cleaned).slice(0, MAX_TAGS);
 
-export function lostTags(tags: readonly string[], text: string) {
+export function lostTags(tags: readonly string[], text: string): LostTags {
   const others = beside(tags, text);
-  const sent = new Set(others.filter(fits).slice(0, MAX_TAGS));
-  return { leftOut: others.filter((tag) => !sent.has(tag)), shortened: [] };
+  // Bluesky's tags don't differ by case.
+  const word = (tag: string) => cleaned(tag).toLowerCase();
+  const sent = new Set(extraTags(tags, text).map((tag) => tag.toLowerCase()));
+  return {
+    tooMany: others.filter((tag) => fits(tag) && !sent.has(word(tag))),
+    tooLong: others.filter((tag) => !fits(tag)),
+    noLetters: [],
+    shortened: [],
+  };
 }

@@ -1,5 +1,6 @@
 /** The tags as DEV takes them, for the module and the piece. */
 import { spellSigns } from "../../lib/text.js";
+import type { LostTags } from "../types.js";
 import { MAX_TAGS, TAG_LENGTH } from "./limits.js";
 
 /** A tag of DEV is one word of letters and digits. */
@@ -16,13 +17,17 @@ export const tagsOf = (tags: readonly string[]): string[] =>
     MAX_TAGS,
   );
 
-export function lostTags(tags: readonly string[]) {
+export function lostTags(tags: readonly string[]): LostTags {
   const sent = new Set(tagsOf(tags));
-  const given = tags.filter((tag) => tag.trim() !== "");
+  const words = tags
+    .filter((tag) => tag.trim() !== "")
+    .map((tag) => ({ tag, word: wordOf(tag) }));
+  const named = (which: (word: string) => boolean) =>
+    words.filter(({ word }) => which(word)).map(({ tag }) => tag);
   return {
-    leftOut: given.filter((tag) => !sent.has(cut(wordOf(tag)))),
-    shortened: given.filter(
-      (tag) => wordOf(tag).length > TAG_LENGTH && sent.has(cut(wordOf(tag))),
-    ),
+    tooMany: named((word) => word !== "" && !sent.has(cut(word))),
+    tooLong: [],
+    noLetters: named((word) => word === ""),
+    shortened: named((word) => word.length > TAG_LENGTH && sent.has(cut(word))),
   };
 }

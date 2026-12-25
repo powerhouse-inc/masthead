@@ -39,10 +39,17 @@ export interface TagRule {
   maxLength?: number;
   longer?: "shortened";
   /** The tags that won't arrive as written. `text` is what goes out. */
-  lost: (
-    tags: readonly string[],
-    text: string,
-  ) => { leftOut: string[]; shortened: string[] };
+  lost: (tags: readonly string[], text: string) => LostTags;
+}
+
+/** By what is the matter with them, as each asks for something else. */
+export interface LostTags {
+  /** Beyond the number that is used. */
+  tooMany: string[];
+  tooLong: string[];
+  /** Without a letter or digit, where a tag needs one. */
+  noLetters: string[];
+  shortened: string[];
 }
 
 /** What a module takes of images or of videos. */
@@ -91,6 +98,8 @@ export interface IntegrationModule {
     count: (text: string) => number;
     /** What `count` is given: the text made plain, unless this says otherwise. */
     counts?: "markdown";
+    /** What `count` counts, if not characters. */
+    unit?: "bytes";
     /** For articles that go without the images in their text. */
     bodyImages?: "left-out";
     /** Left out where the platform takes them as they are. */

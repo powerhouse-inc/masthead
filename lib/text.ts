@@ -92,7 +92,7 @@ function weighRun(run: string): number {
     }
   };
   for (const { index, 0: found } of run.matchAll(PLAIN_ADDRESS)) {
-    const [range] = addressesIn(found);
+    const range = addressesIn(found).at(0);
     if (!range || range[1] > MAX_ADDRESS) continue;
     rest(index);
     sum += LINK_WEIGHT;

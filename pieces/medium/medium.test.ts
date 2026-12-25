@@ -176,6 +176,9 @@ describe("what the module says of it", () => {
     const { post } = await send({ title: long, tags: given });
     expect(post).toMatchObject({ title: long, tags: given });
     expect(title!.count(long)).toBeGreaterThan(title!.max);
-    expect(tags!.lost(given, "").leftOut).toStrictEqual([given[1], "four"]);
+    expect(tags!.lost(given, "")).toMatchObject({
+      tooMany: ["four"],
+      tooLong: [given[1]],
+    });
   });
 });

@@ -1,5 +1,6 @@
 /** The tags as Hashnode takes them, for the module and the piece. */
 import { spellSigns } from "../../lib/text.js";
+import type { LostTags } from "../types.js";
 import { MAX_TAGS } from "./limits.js";
 
 /** Hashnode names a tag by its slug, and creates those it doesn't know. */
@@ -18,10 +19,13 @@ export function tagsOf(tags: readonly string[]) {
   return [...bySlug].slice(0, MAX_TAGS).map(([slug, name]) => ({ slug, name }));
 }
 
-export function lostTags(tags: readonly string[]) {
+export function lostTags(tags: readonly string[]): LostTags {
   const sent = new Set(tagsOf(tags).map(({ slug }) => slug));
+  const given = tags.filter((tag) => tag.trim() !== "");
   return {
-    leftOut: tags.filter((tag) => tag.trim() !== "" && !sent.has(slugOf(tag))),
+    tooMany: given.filter((tag) => slugOf(tag) && !sent.has(slugOf(tag))),
+    tooLong: [],
+    noLetters: given.filter((tag) => !slugOf(tag)),
     shortened: [],
   };
 }

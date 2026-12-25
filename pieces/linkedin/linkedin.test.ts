@@ -523,7 +523,7 @@ describe("what the module says of it", () => {
       excerpt: `Read more: ${link(4086)}`,
     });
     expect(error).toBeUndefined();
-    expect(post!.content).toMatchObject({
+    expect(post.content).toMatchObject({
       article: { title: "Read more…", description: "Read more…" },
     });
   });

@@ -289,15 +289,15 @@ describe("a place without media", () => {
   });
 
   it.each([
-    ["with a cover", state],
-    ["without one", {}],
-  ])("can't do without it where one is needed, %s", (_, rest) => {
+    ["with a cover", state, "let it use the cover"],
+    ["without one", {}, "set a cover and let this channel use it"],
+  ])("can't do without it where one is needed, %s", (_, rest, or) => {
     const to = without("insta", "POST");
     expect(check({ destinations: [main, to], ...rest })).toStrictEqual(
       one(
         "insta",
         "media-missing",
-        "Instagram needs an image, and this channel is set to go without one. Choose one for this channel, or let it use the cover.",
+        `Instagram needs an image, and this channel is set to go without one. Choose one for this channel, or ${or}.`,
       ),
     );
   });
@@ -440,7 +440,7 @@ describe("problems", () => {
       expect(found(4096, {})).toStrictEqual([]);
       expect(found(4097, {})).toStrictEqual(
         says(
-          "Telegram takes up to 4096 characters, and this text has 4097. Shorten it.",
+          "Telegram takes up to 4,096 characters, and this text has 4,097. Shorten it.",
         ),
       );
     });
@@ -455,7 +455,7 @@ describe("problems", () => {
     it("doesn't apply to a place without one", () => {
       expect(found(1025, cover, {}, x)).toStrictEqual(
         says(
-          "X takes up to 280 characters, and this text has 1025. Shorten it.",
+          "X takes up to 280 characters, and this text has 1,025. Shorten it.",
         ),
       );
     });

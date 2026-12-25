@@ -1,12 +1,15 @@
 /**
- * The Markdown of a post for a platform that would run some of it. The approved
+ * The Markdown of a post for a platform that would run some of it, for the
+ * pieces and for what counts the text as they send it. The approved
  * page shows HTML and templates as the text they are, so here they are written
  * in a way that stays text. markdown-it, which makes that page, says where code
  * and addresses are; those are left as they are.
  */
 import markdownit, { type Token } from "markdown-it";
-import { cleanText } from "../../lib/blog/escape.js";
-import { PostRefused } from "./errors.js";
+import { cleanText } from "./blog/escape.js";
+
+/** A post for which the rewriting can't be done. */
+export class Unwritable extends Error {}
 
 interface Options {
   /** Whether the platform runs Liquid templates, as DEV does. */
@@ -388,7 +391,7 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
         added = 0;
       }
       if (found < 0) {
-        throw new PostRefused(
+        throw new Unwritable(
           "Part of this text can't be sent to this platform as it is. Nothing was posted. Simplify the formatting and try again.",
         );
       }

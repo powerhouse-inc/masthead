@@ -358,7 +358,14 @@ function mediaProblems(
     const one = aNoun(needed.join(" or "));
     let message = `${module.name} needs ${one}. Set a cover, or choose one for this channel.`;
     if (destination.withoutMedia) {
-      message = `${module.name} needs ${one}, and this channel is set to go without one. Choose one for this channel, or let it use the cover.`;
+      const cover = post.media.find(({ id }) => id === post.coverId);
+      let other = ", or set a cover and let this channel use it";
+      if (cover) {
+        const isEnough =
+          needed.includes(nounOf(cover)) && !misfit(cover, module);
+        other = isEnough ? ", or let it use the cover" : "";
+      }
+      message = `${module.name} needs ${one}, and this channel is set to go without one. Choose one for this channel${other}.`;
     } else if (isChosen) {
       // A file of the destination's own comes before the cover.
       message = `${module.name} needs ${one}. Choose ${one} for this channel.`;
@@ -436,32 +443,45 @@ function tagProblems(
 ): Finding[] {
   const rule = content.tags;
   if (!rule || tags.length === 0) return [];
-  const { leftOut, shortened } = rule.lost(tags, text);
+  const lost = rule.lost(tags, text);
   const found: Finding[] = [];
-  const note = (code: ProblemCode, message: string) =>
-    found.push({ level: "note", code, message });
-  if (leftOut.length > 0) {
-    const these = leftOut.length > 1 ? "these tags" : "this tag";
-    const long =
-      rule.maxLength !== undefined && rule.longer !== "shortened"
-        ? `, none over ${rule.maxLength} characters`
-        : "";
-    note(
-      "tags-left-out",
-      `${name} won't get ${these}: ${leftOut.join(", ")}. It takes up to ${rule.max} tags${long}. Put the ones that matter first.`,
-    );
-  }
-  if (shortened.length > 0) {
-    note(
-      "tags-shortened",
-      `${name} shortens tags to ${rule.maxLength} characters: ${shortened.join(", ")}. Choose shorter ones, or leave it.`,
-    );
+  const leftOut = (
+    which: string[],
+    why: (it: string, them: string) => string,
+  ) => {
+    if (which.length === 0) return;
+    const many = which.length > 1;
+    const these = many ? "these tags" : "this tag";
+    const reason = why(many ? "them" : "it", many ? "them" : "it");
+    const message = `${name} won't get ${these}: ${which.join(", ")}. ${reason}`;
+    found.push({ level: "note", code: "tags-left-out", message });
+  };
+  leftOut(
+    lost.tooMany,
+    () => `It takes up to ${rule.max} tags. Put the ones that matter first.`,
+  );
+  leftOut(
+    lost.tooLong,
+    (it) =>
+      `A tag there has up to ${rule.maxLength} characters. Shorten ${it}, or leave ${it}.`,
+  );
+  leftOut(
+    lost.noLetters,
+    (it) =>
+      `A tag there needs letters or digits. Change ${it}, or leave ${it}.`,
+  );
+  if (lost.shortened.length > 0) {
+    found.push({
+      level: "note",
+      code: "tags-shortened",
+      message: `${name} shortens tags to ${rule.maxLength} characters: ${lost.shortened.join(", ")}. Choose shorter ones, or leave it.`,
+    });
   }
   return found;
 }
 
 /** Short enough to be shown, as a data address may hold a whole file. */
-const shown = (address: string) =>
+const shortAddress = (address: string) =>
   address.length > 80 ? `${address.slice(0, 80)}…` : address;
 
 const isHttps = (address: string) =>
@@ -477,30 +497,28 @@ function imageProblems(
 ): Finding[] {
   if (content.shape !== "article") return [];
   const images = imagesIn(markdown);
+  if (images.length === 0) return [];
+  const list = (which: typeof images) =>
+    which.map((image) => shortAddress(image.shown)).join(", ");
+  // Whatever their addresses are, they don't go out.
+  if (content.bodyImages === "left-out") {
+    const message = `${name} leaves images in the text out of the email and sends their descriptions: ${list(images)}. Write the descriptions so that they are enough.`;
+    return [{ level: "note", code: "image-left-out", message }];
+  }
   const found = images
-    .filter((address) => !isHttps(address))
-    .map((address) =>
+    .filter(({ src }) => !isHttps(src))
+    .map(({ shown }) =>
       stop(
         "image-address",
-        `An image in the text has no https address: ${shown(address)}. Use one that starts with https://, or take the image out.`,
+        `An image in the text has no https address: ${shortAddress(shown)}. Use one that starts with https://, or take the image out.`,
       ),
     );
-  const others = images.filter(isHttps);
-  if (others.length === 0) return found;
-  const list = others.map(shown).join(", ");
-  const note: Finding =
-    content.bodyImages === "left-out"
-      ? {
-          level: "note",
-          code: "image-left-out",
-          message: `${name} leaves images in the text out of the email and sends their descriptions: ${list}. Write the descriptions so that they are enough.`,
-        }
-      : {
-          level: "note",
-          code: "image-copied",
-          message: `The text has images from other servers: ${list}. A copy of each will be used.`,
-        };
-  return [...found, note];
+  const others = images.filter(({ src }) => isHttps(src));
+  if (others.length > 0) {
+    const message = `The text has images from other servers: ${list(others)}. A copy of each will be used.`;
+    found.push({ level: "note", code: "image-copied", message });
+  }
+  return found;
 }
 
 function contentProblems(
@@ -560,9 +578,14 @@ function contentProblems(
       `${name} takes ${inDigits(maxLengthWithMedia)} characters with ${aNoun(noun)}, and this text has ${inDigits(length)}. Shorten the text${other}.`,
     );
   } else if (maxLength !== undefined && length > maxLength) {
+    const unit = content.unit ?? "characters";
+    const why =
+      content.unit === "bytes"
+        ? " Most letters take one, ü two and 漢 three."
+        : "";
     add(
       "too-long",
-      `${name} takes up to ${maxLength} characters, and this text has ${length}. Shorten it.`,
+      `${name} takes up to ${inDigits(maxLength)} ${unit}, and this text has ${inDigits(length)}.${why} Shorten it.`,
     );
   }
   if (isTeaser && content.links === "clickable" && !markdown.includes(LINK)) {

@@ -1,3 +1,5 @@
+import { asText } from "../../lib/as-text.js";
+import { cleanText } from "../../lib/blog/escape.js";
 import { ourPiece } from "../piece.js";
 import type { IntegrationModule } from "../types.js";
 import { bytesOf, IMAGE, MAX_TAGS, MAX_TEXT_BYTES } from "./limits.js";
@@ -5,6 +7,20 @@ import { lostTags } from "./tags.js";
 
 /** As long as a link may well be. */
 const LINK = "x".repeat(200);
+
+/** The Markdown as it is sent. */
+function written(markdown: string): string {
+  // Only a `<` is ever rewritten, and finding the code takes a while.
+  if (!markdown.includes("<")) {
+    return cleanText(markdown).replace(/\r\n?/g, "\n");
+  }
+  try {
+    return asText(markdown);
+  } catch {
+    // The piece refuses it. Counted as if every `<` were rewritten.
+    return markdown.replaceAll("<", "&lt;");
+  }
+}
 
 export const hashnode: IntegrationModule = {
   id: "hashnode",
@@ -15,10 +31,10 @@ export const hashnode: IntegrationModule = {
     shape: "article",
     roles: ["MAIN", "COPY"],
     maxLength: MAX_TEXT_BYTES,
-    // Hashnode counts bytes: a letter such as ü takes two. A `<` is sent as
-    // `&lt;`, so that it isn't read as HTML.
-    count: (text) =>
-      bytesOf(text.replaceAll("{link}", LINK).replaceAll("<", "&lt;")),
+    // Hashnode counts bytes: a letter such as ü takes two. The Markdown is
+    // counted as the piece writes it.
+    count: (text) => bytesOf(written(text.replaceAll("{link}", LINK))),
+    unit: "bytes",
     counts: "markdown",
     tags: { max: MAX_TAGS, lost: lostTags },
     links: "clickable",
