@@ -5,6 +5,7 @@ import { isMarked } from "../lib/ink.js";
 import type { PostDoc } from "../lib/newsroom.js";
 import { capital, joined } from "../lib/time.js";
 import { useRoom } from "../lib/use-newsroom.js";
+import { useHost } from "../shell/host.js";
 import { ChannelMark, InkText, MediaView } from "../ui/index.js";
 
 export function PostTexts({
@@ -74,25 +75,31 @@ export function PostTexts({
   );
 }
 
-const Key = ({ hasApproved }: { hasApproved: boolean }) => (
-  <p className="col-span-full text-mh-xs text-mh-ink-soft">
-    {hasApproved ? (
-      <>
-        <b className="font-semibold text-mh-ink">Black</b> is approved.{" "}
-        <b className="font-semibold text-mh-pencil underline">
-          Blue and underlined
-        </b>{" "}
-        is new. <b className="font-semibold text-mh-red line-through">Red</b>{" "}
-        was taken out.
-      </>
-    ) : (
-      <>
-        All of it is <b className="font-semibold text-mh-pencil">blue</b>:
-        nobody has approved any of it yet.
-      </>
-    )}
-  </p>
-);
+const Key = ({ hasApproved }: { hasApproved: boolean }) => {
+  const { isDark } = useHost();
+  return (
+    <p className="col-span-full text-mh-xs text-mh-ink-soft">
+      {hasApproved ? (
+        <>
+          <b className="font-semibold text-mh-ink">
+            {isDark ? "White" : "Black"}
+          </b>{" "}
+          is approved.{" "}
+          <b className="font-semibold text-mh-pencil underline">
+            Blue and underlined
+          </b>{" "}
+          is new. <b className="font-semibold text-mh-red line-through">Red</b>{" "}
+          was taken out.
+        </>
+      ) : (
+        <>
+          All of it is <b className="font-semibold text-mh-pencil">blue</b>:
+          nobody has approved any of it yet.
+        </>
+      )}
+    </p>
+  );
+};
 
 function Place({
   place: { moduleId, name, role, text, approved, isLong },
