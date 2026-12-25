@@ -63,7 +63,10 @@ async function restOf(signIn: WordPressSignIn): Promise<URL> {
   if (!root) return new URL("?rest_route=/", site);
   if (root.host !== site.host) {
     // The same site in the other place, with its folder.
-    const folder = root.pathname.replace(/\/(?:wp-json\/?)?$/, "");
+    const folder = root.pathname
+      .replace(/\/wp-json\/?$/, "")
+      .replace(/\/index\.php$/, "")
+      .replace(/\/$/, "");
     throw new PostRefused(
       `This site has its REST address elsewhere. Enter ${root.origin}${folder} as the site's address.`,
     );
@@ -72,8 +75,11 @@ async function restOf(signIn: WordPressSignIn): Promise<URL> {
   root.protocol = site.protocol;
   if (root.searchParams.has("rest_route")) return root;
   // Some servers name `/wp-json/` and then don't serve it.
-  const probe = await request({ method: "GET", url: root, timeoutMs: 8000 });
-  return probe.status === 404 ? new URL("?rest_route=/", site) : root;
+  // If it can't be checked, the named address is taken as it is.
+  const named = await request({ method: "GET", url: root, timeoutMs: 8000 })
+    .then((probe) => probe.status)
+    .catch(() => undefined);
+  return named === 404 ? new URL("?rest_route=/", site) : root;
 }
 
 type Call = { route: string; query?: Record<string, string> } & Pick<

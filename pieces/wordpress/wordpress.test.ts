@@ -360,4 +360,27 @@ describe("the WordPress piece", () => {
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/It said: Bad title\.$/);
   });
+
+  it.each<[string, Reply]>([
+    ["gets no answer", "drop"],
+    ["is too large to read", { body: "x".repeat(6 * 1024 * 1024) }],
+  ])("goes on when the check of /wp-json/ %s", async (_, answered) => {
+    const answer = (request: Received) =>
+      request.path === "/wp-json/" ? answered : undefined;
+    const { result, paths } = await send({ answer });
+    expect(result).toBeDefined();
+    expect(paths.at(-1)).toBe("POST /wp-json/wp/v2/posts");
+  });
+
+  it.each([
+    "/blog/index.php/wp-json/",
+    "/blog/index.php?rest_route=/",
+    "/blog/wp-json/",
+  ])("advises the address of the site, not %s", async (path) => {
+    const link = `<https://elsewhere.example${path}>; rel="https://api.w.org/"`;
+    const answer = ({ method }: Received) =>
+      method === "HEAD" ? { headers: { link } } : undefined;
+    const { error } = await send({ answer });
+    expect(error?.message).toContain("Enter https://elsewhere.example/blog as");
+  });
 });
