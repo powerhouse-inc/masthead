@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { roomFor } from "../dev/testing.js";
-import { happenedTo, missedBecause } from "./happened.js";
+import { askedFor, happenedTo, missedBecause } from "./happened.js";
 
 const { room } = roomFor("dario");
 const at = (clock: string) => `2027-01-11T${clock}:00.000Z`;
@@ -97,6 +97,43 @@ describe("what somebody else did meanwhile", () => {
     ).toBe("It was put away meanwhile.");
     expect(happenedTo(post(submitted), room)).toBe(
       "It doesn’t need your answer any more.",
+    );
+  });
+});
+
+describe("why it is somebody's turn", () => {
+  const now = Date.parse(at("11:00"));
+  const says = (...more: Steps) => askedFor(post(...more), room, now);
+  const again: Steps = [
+    submitted,
+    approved("09:30"),
+    steps.withdrawn("mika", at("09:40")),
+    submitted,
+  ];
+
+  it("says who asks, and until when", () => {
+    expect(says(submitted)).toBe(
+      "Mika asks you to read it. It goes out today at 12:00 if it is approved by then.",
+    );
+    expect(says(...again)).toBe(
+      "All of it was approved before and hasn’t changed. Somebody has to confirm it. It goes out today at 12:00 if it is approved by then.",
+    );
+  });
+
+  it("is over once somebody has approved it", () => {
+    expect(says(...again, approved("10:00"))).toBeNull();
+    expect(says(submitted, sentBack)).toBeNull();
+  });
+
+  it("doesn't make somebody ask themselves", () => {
+    const rules = { ...room.rules, allowSelfApproval: true };
+    const own = post(
+      steps.edited("dario", at("08:30"), { body: "Mine." }),
+      submitted,
+    );
+    const state = { ...own, contributors: own.contributors.slice(1) };
+    expect(askedFor(state, { ...room, rules }, now)).toContain(
+      "You wrote it, and here you may approve your own words.",
     );
   });
 });

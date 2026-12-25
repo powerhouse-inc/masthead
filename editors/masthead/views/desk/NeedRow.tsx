@@ -95,7 +95,7 @@ export function NeedRow({ need }: { need: Need }) {
     case "review":
       return (
         <Frame {...until} {...about}>
-          <Review post={post} at={at} />
+          <Review post={post} />
         </Frame>
       );
     case "no-way":

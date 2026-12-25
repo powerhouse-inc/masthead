@@ -1,13 +1,11 @@
 /** What a person has to do about a post that isn't out yet. */
-import { approvalState } from "../../../../document-models/post/approval.js";
 import { can } from "../../../../lib/roles.js";
 import { freeSlots } from "../../lib/gaps.js";
-import { missedBecause } from "../../lib/happened.js";
+import { askedFor, missedBecause } from "../../lib/happened.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import type { Room } from "../../lib/room.js";
 import { titleOf } from "../../lib/standing.js";
-import { capital, joined } from "../../lib/time.js";
+import { capital } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
@@ -20,37 +18,14 @@ import { MoveMenu } from "./MoveMenu.js";
 import { ReviewHere } from "./ReviewHere.js";
 import { Do, Quote, Why } from "./Row.js";
 
-/** Why it is this person's turn. */
-function askedFor({ state }: PostDoc, room: Room): string {
-  const { missing, changesRequestedBy } = approvalState(state, room.rules);
-  if (changesRequestedBy.includes(room.me.id)) {
-    return "You asked for a change, and now it is back with you.";
-  }
-  if (state.returnReason) {
-    return `It was approved before, but it came back: ${state.returnReason}`;
-  }
-  if (missing === 0) {
-    return "All of it was approved before and hasn’t changed. Somebody has to confirm it.";
-  }
-  const writers = state.contributors
-    .filter(({ id }) => id !== room.me.id)
-    .map(({ id }) => room.shortName(id));
-  return `${capital(joined(writers))} ${writers.length > 1 ? "ask" : "asks"} you to read it.`;
-}
-
-export function Review({ post, at }: { post: PostDoc; at: number | null }) {
+export function Review({ post }: { post: PostDoc }) {
   const room = useRoom();
   const now = useMinute();
+  // While it is open here, somebody else may have answered.
+  const why = askedFor(post.state, room, now);
   return (
     <>
-      <Why>
-        {askedFor(post, room)}{" "}
-        {at === null
-          ? "It goes out once it has a slot."
-          : at <= now
-            ? "Its slot has just passed, so it needs a new one, too."
-            : `It goes out ${room.times.whenAt(at, now)} if it is approved by then.`}
-      </Why>
+      {why && <Why>{why}</Why>}
       <ReviewHere post={post} />
     </>
   );
