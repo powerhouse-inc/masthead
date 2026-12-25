@@ -354,10 +354,9 @@ function compareWaiting(
       expect(isEnough(rules.reviewers)).toBe(false);
       expect(wayOut(state, rules, channelId).length).toBeGreaterThan(0);
     } else {
-      const { needed, choice } = wait;
+      const { needed, ways, roughly } = wait;
       expect(names).not.toBeNull();
-      const { count, from } = choice ?? { count: 0, from: [] };
-      for (let round = 0; round < (choice ? 3 : 1); round++) {
+      for (const { count, from } of ways) {
         const some = from
           .map((id) => ({ id, order: dice.upTo(1000) }))
           .sort((one, other) => one.order - other.order)
@@ -365,7 +364,10 @@ function compareWaiting(
           .map(({ id }) => id);
         expect(isEnough([...needed, ...some]), names!).toBe(true);
       }
-      if (choice) expect(count).toBeLessThan(from.length);
+      if (ways.length === 0) {
+        const all = [...needed, ...(roughly?.from ?? [])];
+        expect(isEnough(all), names!).toBe(true);
+      }
       for (const id of needed) {
         const others = rules.reviewers.filter((other) => other !== id);
         expect(isEnough(others), `${names} without ${id}`).toBe(false);

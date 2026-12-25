@@ -125,6 +125,29 @@ describe("whom a post waits for", () => {
     expect(waitsFor(state, four(4))).toBe("Noor, Dario, Kim and Lou");
   });
 
+  it("is at least a number of them, if not any so many will do", () => {
+    // Two have approved Mika's words, and the other two have approved Wren's.
+    const state = {
+      ...inReview("mika"),
+      contributors: [
+        { id: "mika", approvedBy: ["noor", "dario"] },
+        { id: "wren", approvedBy: ["kim", "lou"] },
+      ],
+    };
+    expect(waitsFor(state, four(3))).toBe(
+      "at least two of Noor, Dario, Kim and Lou",
+    );
+  });
+
+  it("is a number of many", () => {
+    const many = Array.from({ length: 15 }, (_, index) => `p${index}`);
+    const state = inReview("noor", alsoBy("p0"));
+    const rules = { ...four(2).rules, reviewers: many };
+    expect(waitOf(state, rules)).toMatchObject({
+      ways: [{ count: 2, from: many.slice(1) }],
+    });
+  });
+
   it("counts the approvals that it has already", () => {
     const state = inReview("mika", steps.approved("noor", AT, rulesFor(3)));
     expect(waitsFor(state, four(3))).toBe("two of Dario, Kim and Lou");
@@ -135,11 +158,22 @@ describe("whom a post waits for", () => {
     expect(waitsFor(state, four(1, "noor dario"))).toBe("Noor and Dario");
   });
 
-  it("is those who wrote nothing, since one of them is enough", () => {
+  it("is somebody who wrote nothing, or both writers", () => {
     const state = inReview("noor", alsoBy("dario"));
-    expect(waitsFor(state, four())).toBe("Kim or Lou");
-    // Kim and Lou would do, but so would Kim, Noor and Dario.
-    expect(waitsFor(state, four(2))).toBe("three of Noor, Dario, Kim and Lou");
+    expect(waitsFor(state, four(1, "noor dario kim"))).toBe(
+      "Kim, or Noor and Dario",
+    );
+    expect(waitsFor(state, four())).toBe("Kim, Lou, or Noor and Dario");
+    const three = inReview("noor", alsoBy("dario"), alsoBy("lou"));
+    expect(waitsFor(three, four())).toBe("Kim, or two of Noor, Dario and Lou");
+  });
+
+  it("is a number of them, where all the ways would take too long", () => {
+    const state = inReview("noor", alsoBy("dario"));
+    // Kim and Lou would do, but so would either of them with Noor and Dario.
+    expect(waitsFor(state, four(2))).toBe(
+      "two or three of Noor, Dario, Kim and Lou",
+    );
   });
 
   it("is always whoever asked for changes, and others for what is missing", () => {

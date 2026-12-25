@@ -102,20 +102,70 @@ export const awaitsPlace = (
     (one) => one.channelId === channelId && one.status === "NEEDS_APPROVAL",
   ) && awaits(matterOf(state, channelId), id, rules);
 
+/** So many of these, whichever they are. */
+interface Way {
+  count: number;
+  from: string[];
+}
+
 export type Wait =
   | {
       /** Without any one of them it can't be approved. */
       needed: string[];
-      /** So many of these are needed as well, whichever they are. */
-      choice: { count: number; from: string[] } | null;
+      /** Each of these is enough beside them. Empty if they are enough. */
+      ways: Way[];
+      /** Instead of the ways, if there are too many to tell. */
+      roughly: { least: number; most: number; from: string[] } | null;
     }
   /** So many approvals are missing even if everybody gives theirs. */
   | { lacking: number };
 
-const anyOf = (ids: readonly string[]): Wait =>
-  ids.length === 1
-    ? { needed: [...ids], choice: null }
-    : { needed: [], choice: { count: 1, from: [...ids] } };
+/** More people than this are not combined with each other. */
+const FEW = 12;
+
+const bitsIn = (bits: number): number => {
+  let count = 0;
+  for (let left = bits; left > 0; left &= left - 1) count++;
+  return count;
+};
+
+/** All groups of these people that are enough, and not without any of them. */
+function smallestGroups(
+  people: readonly string[],
+  open: readonly { missing: number; helpers: ReadonlySet<string> }[],
+): string[][] {
+  const words = open.map(({ missing, helpers }) => ({
+    missing,
+    who: people.reduce(
+      (bits, id, index) => (helpers.has(id) ? bits | (1 << index) : bits),
+      0,
+    ),
+  }));
+  const isEnough = (group: number) =>
+    words.every(({ missing, who }) => bitsIn(group & who) >= missing);
+  const found: string[][] = [];
+  for (let group = 1; group < 1 << people.length; group++) {
+    if (!isEnough(group)) continue;
+    const members = people.filter((_, index) => group & (1 << index));
+    const isSmallest = people.every(
+      (_, index) => !(group & (1 << index)) || !isEnough(group ^ (1 << index)),
+    );
+    if (isSmallest) found.push(members);
+  }
+  return found;
+}
+
+const combinations = (from: number, count: number): number =>
+  count === 0 ? 1 : (combinations(from - 1, count - 1) * from) / count;
+
+/** Groups of one size as one way, if they are all that there are among these. */
+function wayOf(groups: readonly string[][], people: readonly string[]) {
+  const count = groups[0].length;
+  const from = people.filter((id) => groups.some((one) => one.includes(id)));
+  return combinations(from.length, count) === groups.length
+    ? { count, from }
+    : null;
+}
 
 function waitFor(matter: Matter, rules: ReviewRules): Wait {
   const all = rules.reviewers;
@@ -123,11 +173,15 @@ function waitFor(matter: Matter, rules: ReviewRules): Wait {
     approvalState(withApprovalOf(matter, ids), rules);
   if (!after(all).approved) return { lacking: after(all).missing };
   // Nothing is missing, and somebody has to confirm it: see `awaits`.
-  if (after([]).approved) return anyOf(all);
+  if (after([]).approved) {
+    return all.length === 1
+      ? { needed: [...all], ways: [], roughly: null }
+      : { needed: [], ways: [{ count: 1, from: [...all] }], roughly: null };
+  }
   const needed = all.filter(
     (id) => !after(all.filter((other) => other !== id)).approved,
   );
-  if (after(needed).approved) return { needed, choice: null };
+  if (after(needed).approved) return { needed, ways: [], roughly: null };
 
   const rest = withApprovalOf(matter, needed);
   const open = byWriter(rest)
@@ -136,29 +190,36 @@ function waitFor(matter: Matter, rules: ReviewRules): Wait {
       helpers: new Set(all.filter((id) => helps(words, id, rules))),
     }))
     .filter(({ missing }) => missing > 0);
-  const count = (id: string) =>
-    open.filter(({ helpers }) => helpers.has(id)).length;
-  const others = all.filter((id) => count(id) > 0);
-  // The smallest number that is enough whoever they are. Nobody in `others` is
-  // needed, so it is smaller than all of them.
-  for (let size = 1; size < others.length; size++) {
-    let from = others;
-    while (from.length > size) {
-      const useless = ({ helpers }: (typeof open)[number]) =>
-        from.filter((id) => !helpers.has(id));
-      const short = open.find((words) => {
-        return size - useless(words).length < words.missing;
-      });
-      if (!short) return { needed, choice: { count: size, from } };
-      const [worst] = useless(short).toSorted(
-        (one, other) => count(one) - count(other),
-      );
-      // Even if all of them help, there are too few.
-      if ((worst as string | undefined) === undefined) break;
-      from = from.filter((id) => id !== worst);
-    }
+  const others = all.filter((id) => open.some((one) => one.helpers.has(id)));
+  const least = Math.max(...open.map(({ missing }) => missing));
+  if (others.length > FEW) {
+    // Those who wrote none of it are enough by themselves.
+    const from = others.filter((id) =>
+      open.every((one) => one.helpers.has(id)),
+    );
+    return from.length > least
+      ? { needed, ways: [{ count: least, from }], roughly: null }
+      : {
+          needed,
+          ways: [],
+          roughly: { least, most: others.length, from: others },
+        };
   }
-  return { needed: [...needed, ...others], choice: null };
+  const groups = smallestGroups(others, open);
+  const sizes = [...new Set(groups.map((group) => group.length))].sort(
+    (one, other) => one - other,
+  );
+  const ways = sizes.flatMap((size) => {
+    const ofSize = groups.filter((group) => group.length === size);
+    const way = wayOf(ofSize, others);
+    return way ? [way] : ofSize.map((from) => ({ count: size, from }));
+  });
+  // In one sentence there is room for two, or for one beside those who are needed.
+  if (ways.length <= (needed.length > 0 ? 1 : 2)) {
+    return { needed, ways, roughly: null };
+  }
+  const most = sizes.at(-1) ?? least;
+  return { needed, ways: [], roughly: { least: sizes[0], most, from: others } };
 }
 
 export const waitOf = (
@@ -171,6 +232,12 @@ const OR = new Intl.ListFormat("en-GB", { type: "disjunction" });
 const COUNTS = ["no", "one", "two", "three", "four", "five"];
 const inWords = (count: number) => COUNTS[count] ?? String(count);
 
+/** `Noor or Kim`, `two of Noor, Kim and Lou`, or `Noor and Kim`. */
+function wayInWords({ count, from }: Way): string {
+  if (count === from.length) return joined(from);
+  return count === 1 ? OR.format(from) : `${inWords(count)} of ${joined(from)}`;
+}
+
 /** As in `Waits for Dario, and for Noor or Kim`. Null if nobody is enough. */
 export function waitsFor(
   state: PostState,
@@ -179,15 +246,30 @@ export function waitsFor(
 ): string | null {
   const wait = waitOf(state, rules, channelId);
   if ("lacking" in wait) return null;
-  const { needed, choice } = wait;
+  const { needed, ways, roughly } = wait;
   const all = joined(needed.map(shortName));
-  if (!choice) return all;
-  const names = choice.from.map(shortName);
-  const some =
-    choice.count === 1
-      ? OR.format(names)
-      : `${inWords(choice.count)} of ${joined(names)}`;
-  return needed.length > 0 ? `${all}, and for ${some}` : some;
+  const beside = (some: string) =>
+    needed.length > 0 ? `${all}, and for ${some}` : some;
+  if (roughly) {
+    const { least, most } = roughly;
+    const names = joined(roughly.from.map(shortName));
+    const number =
+      least === most
+        ? // Not any two: only some of them are enough.
+          `at least ${inWords(least)}`
+        : `${inWords(least)} ${most === least + 1 ? "or" : "to"} ${inWords(most)}`;
+    return beside(`${number} of ${names}`);
+  }
+  const named = ways.map(({ count, from }) => ({
+    count,
+    from: from.map(shortName),
+  }));
+  if (named.length === 0) return all;
+  const [first, second] = named;
+  if (named.length === 1) return beside(wayInWords(first));
+  // `Kim, Lou, or Noor and Dario`: one of them, or the others together.
+  const start = first.count === 1 ? first.from.join(", ") : wayInWords(first);
+  return `${start}, or ${wayInWords(second)}`;
 }
 
 /**
