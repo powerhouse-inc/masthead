@@ -43,6 +43,11 @@ export interface IntegrationModule {
     links: "clickable" | "plain";
     returnsLink: "always" | "sometimes" | "never";
     canonical: boolean;
+    /**
+     * It sends an email that can't be taken back. The app then shows how many
+     * people get it, from the connection's name, and asks once more.
+     */
+    audience?: true;
     image: MediaRule;
     video: MediaRule;
   };
