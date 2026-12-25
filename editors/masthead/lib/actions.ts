@@ -135,7 +135,10 @@ export interface ReviewActions {
   approve(read: PostDoc): Answering<"approved" | "waiting">;
   requestChanges(read: PostDoc, comment: string): Answering;
   /** The same for one place whose text was changed after publishing started. */
-  approveDestination(read: PostDoc, channelId: string): Answering;
+  approveDestination(
+    read: PostDoc,
+    channelId: string,
+  ): Answering<"approved" | "waiting">;
   requestDestinationChanges(
     read: PostDoc,
     channelId: string,

@@ -257,7 +257,11 @@ export function reviewActions(memory: Memory): ReviewActions {
     requestChanges: (read, comment) =>
       answer(memory, () => void judge(read, comment)),
     approveDestination: (read, channelId) =>
-      answer(memory, () => void judge(read, undefined, channelId)),
+      answer(memory, () => {
+        const { deliveries } = judge(read, undefined, channelId).state;
+        const place = deliveries.find((one) => one.channelId === channelId);
+        return place?.approved ? "approved" : "waiting";
+      }),
     requestDestinationChanges: (read, channelId, comment) =>
       answer(memory, () => void judge(read, comment, channelId)),
   };

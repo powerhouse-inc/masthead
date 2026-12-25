@@ -4,6 +4,7 @@ import { compose } from "../../../../lib/compose.js";
 import { waitsForLink } from "../../../../lib/deliveries.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
+import { sentAgainSays } from "../../lib/said.js";
 import { channelTrouble } from "../../lib/standing.js";
 import { capital, delayText, joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
@@ -68,7 +69,13 @@ export function Unclear({ post, channelId }: Row) {
           busy={isBusy}
           onClick={() =>
             void act(() => actions.sendAgain(post.id, channelId), {
-              done: `It is on its way to ${name} again.`,
+              done: (_, { posts }, now) =>
+                sentAgainSays(
+                  posts.find(({ id }) => id === post.id) ?? post,
+                  channelId,
+                  room,
+                  now,
+                ),
             })
           }
         >
@@ -119,7 +126,13 @@ export function Failed({ post, channelId }: Row) {
           busy={isBusy}
           onClick={() =>
             void act(() => actions.sendAgain(post.id, channelId), {
-              done: `It is on its way to ${name} again.`,
+              done: (_, { posts }, now) =>
+                sentAgainSays(
+                  posts.find(({ id }) => id === post.id) ?? post,
+                  channelId,
+                  room,
+                  now,
+                ),
             })
           }
         >

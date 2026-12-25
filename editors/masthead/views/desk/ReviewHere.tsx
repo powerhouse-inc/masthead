@@ -5,13 +5,8 @@ import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { happenedTo } from "../../lib/happened.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import { slotOf } from "../../lib/standing.js";
-import {
-  useAct,
-  useMinute,
-  useReady,
-  useRoom,
-} from "../../lib/use-newsroom.js";
+import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
+import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { PostTexts } from "../PostTexts.js";
@@ -155,31 +150,22 @@ function Approve({
   onEnd: () => void;
 }) {
   const { actions } = useReady();
-  const { times, channelName } = useRoom();
-  const now = useMinute();
+  const room = useRoom();
   const { act, isBusy } = useAct();
 
   async function approve() {
+    /** The post as it is now: its slot may have changed while it was read. */
+    const current = (posts: readonly PostDoc[]) =>
+      posts.find(({ id }) => id === read.id) ?? read;
     const answer =
       channelId !== undefined
         ? await act(() => actions.approveDestination(read, channelId), {
-            done: `Approved. It goes to ${channelName(channelId)} now.`,
+            done: (verdict, { posts }, now) =>
+              approvedPlaceSays(verdict, current(posts), channelId, room, now),
           })
         : await act(() => actions.approve(read), {
-            done(result, { posts }) {
-              if (result === "waiting") {
-                return "Approved. It still needs somebody else’s approval.";
-              }
-              // Its slot may have changed while it was being read.
-              const state = posts.find(({ id }) => id === read.id)?.state;
-              const at = state ? slotOf(state) : null;
-              if (at !== null) {
-                return `Approved. It goes out ${times.whenAt(at, now)}.`;
-              }
-              return state?.missedAt
-                ? "Approved, but its slot has passed. Choose a new one."
-                : "Approved. It still needs a slot.";
-            },
+            done: (verdict, { posts }, now) =>
+              approvedSays(verdict, current(posts), room, now),
           });
     if (answer.ok) onEnd();
   }

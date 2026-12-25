@@ -1,12 +1,13 @@
 /** Giving a post another slot, with a way back. */
 import { useCallback } from "react";
 import type { PostDoc, SlotChoice } from "./newsroom.js";
+import { plannedSays } from "./said.js";
 import { slotOf, titleOf } from "./standing.js";
 import { useAct, useMinute, useReady, useRoom } from "./use-newsroom.js";
 
 export function usePlan() {
   const { actions } = useReady();
-  const { times } = useRoom();
+  const room = useRoom();
   const now = useMinute();
   const { act, isBusy } = useAct();
 
@@ -25,10 +26,15 @@ export function usePlan() {
   const moveTo = useCallback(
     (post: PostDoc, slot: SlotChoice) =>
       act(() => actions.schedule(post.id, slot), {
-        done: `“${titleOf(post)}” goes out ${times.whenAt(slot.at.getTime(), now)}.`,
+        done: (_, { posts }, moment) =>
+          plannedSays(
+            posts.find(({ id }) => id === post.id) ?? post,
+            room,
+            moment,
+          ),
         undo: () => back(post),
       }),
-    [act, actions, back, now, times],
+    [act, actions, back, room],
   );
 
   const takeOff = useCallback(

@@ -1,0 +1,108 @@
+/**
+ * What the app says after somebody has done something. It says what becomes of
+ * the post, so it reads the post as it is after the change, never before.
+ */
+import type { PostDoc, PostState } from "./newsroom.js";
+import type { Room } from "./room.js";
+import { upcoming } from "./runsheet.js";
+import {
+  heldPlaces,
+  isApproved,
+  missedSlotOf,
+  slotOf,
+  titleOf,
+  whyHeld,
+  whyStuck,
+} from "./standing.js";
+import { waitsFor } from "./waiting.js";
+
+type Verdict = "approved" | "waiting";
+
+const stillWaits = (state: PostState, room: Room, channelId?: string) => {
+  const who = waitsFor(state, room, channelId);
+  return who === null
+    ? "Approved. Too few others can approve it as well."
+    : `Approved. It still waits for ${who}.`;
+};
+
+/** When an approved post goes out, and which of its places get nothing. */
+function goesOutAt(
+  state: PostState,
+  at: number,
+  what: string,
+  room: Room,
+  now: number,
+): string {
+  const isHeld = heldPlaces(state, room).length === state.destinations.length;
+  const goes = `${what} goes out ${room.times.whenAt(at, now)}.`;
+  return [...(isHeld ? [] : [goes]), ...whyHeld(state, room)].join(" ");
+}
+
+export function approvedSays(
+  verdict: Verdict,
+  { state }: PostDoc,
+  room: Room,
+  now: number,
+): string {
+  if (verdict === "waiting") return stillWaits(state, room);
+  if (missedSlotOf(state, room.rules) !== null) {
+    return "Approved, but its slot has passed. Choose a new one.";
+  }
+  const at = slotOf(state);
+  return at === null
+    ? "Approved. It still needs a slot."
+    : `Approved. ${goesOutAt(state, at, "It", room, now)}`;
+}
+
+/** After the post got a slot. */
+export function plannedSays(post: PostDoc, room: Room, now: number): string {
+  const { state } = post;
+  const title = `“${titleOf(post)}”`;
+  const at = slotOf(state) ?? now;
+  return isApproved(state, room.rules)
+    ? goesOutAt(state, at, title, room, now)
+    : `${title} has its slot ${room.times.whenAt(at, now)}. It goes out if it is approved by then.`;
+}
+
+/** Whether the place gets it at once, and if not, when or why not. */
+function placeOf(
+  post: PostDoc,
+  channelId: string,
+  room: Room,
+  now: number,
+): { isNow: boolean; says: string } {
+  const why = whyStuck(channelId, room);
+  if (why !== null) return { isNow: false, says: why };
+  const place = upcoming(post, room).find((one) => one.channelId === channelId);
+  const isNow = place === undefined || (place.at !== null && place.at <= now);
+  const when = isNow
+    ? "now"
+    : place.at === null
+      ? "once the link is here"
+      : room.times.whenAt(place.at, now);
+  return { isNow, says: `It goes to ${room.channelName(channelId)} ${when}.` };
+}
+
+/** After a verdict on one place whose text was changed on its way. */
+export const approvedPlaceSays = (
+  verdict: Verdict,
+  post: PostDoc,
+  channelId: string,
+  room: Room,
+  now: number,
+): string =>
+  verdict === "waiting"
+    ? stillWaits(post.state, room, channelId)
+    : `Approved. ${placeOf(post, channelId, room, now).says}`;
+
+export function sentAgainSays(
+  post: PostDoc,
+  channelId: string,
+  room: Room,
+  now: number,
+): string {
+  const { isNow, says } = placeOf(post, channelId, room, now);
+  return isNow
+    ? `It is on its way to ${room.channelName(channelId)} again.`
+    : says;
+}

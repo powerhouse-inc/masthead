@@ -93,8 +93,11 @@ export const useSecond = (): number => useTime(1000);
 export const useMinute = (): number => useTime(MINUTE);
 
 export interface ActOptions<T> {
-  /** What to say once it is done. `now` holds the change already. */
-  done?: string | ((value: T, now: Ready) => string);
+  /**
+   * What to say once it is done. `ready` holds the change already, and `now` is
+   * that moment to the millisecond.
+   */
+  done?: string | ((value: T, ready: Ready, now: number) => string);
   /** How to take it back. Leave it out where the documents have no way back. */
   undo?: (value: T) => Answering<unknown>;
   /** Shows the refusal where it belongs. Without it, a toast does. */
@@ -122,7 +125,7 @@ const BROKEN = {
  */
 export function useAct() {
   const { say } = useToaster();
-  const { latest } = useDesk();
+  const { latest, clock } = useDesk();
   const [isBusy, setBusy] = useState(false);
   const act = useCallback(
     async <T,>(
@@ -145,17 +148,18 @@ export function useAct() {
           if (ended.ok) say({ text: "Undone." });
           else refuse(ended.error);
         };
-        const now = latest();
+        const ready = latest();
         // Without a snapshot there is nobody left to tell.
-        if (now.status !== "ready") return answer;
+        if (ready.status !== "ready") return answer;
         say({
-          text: typeof done === "function" ? done(value, now) : done,
+          text:
+            typeof done === "function" ? done(value, ready, clock.now()) : done,
           undo: undo && (() => void takeBack(undo(value))),
         });
       }
       return answer;
     },
-    [say, latest],
+    [say, latest, clock],
   );
   return { act, isBusy };
 }
