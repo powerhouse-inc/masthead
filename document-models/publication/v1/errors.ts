@@ -5,6 +5,14 @@
  */
 import { ph } from "document-model";
 
+export {
+  DuplicateDestination,
+  InvalidDelay,
+  InvalidRules,
+  InvalidSlug,
+  TwoMainPlaces,
+} from "../../shared/errors.js";
+
 export const AlreadySetUp = ph.error("AlreadySetUp", {
   description: "The publication has been set up.",
 });
@@ -13,25 +21,12 @@ export const NotSetUp = ph.error("NotSetUp", {
   description: "The publication has not been set up.",
 });
 
-export const InvalidRules = ph.error("InvalidRules", {
-  description: "The required approvals are not a whole number from 1 to 5.",
-});
-
 export const BlankName = ph.error("BlankName", {
   description: "A name is blank.",
 });
 
-export const InvalidSlug = ph.error("InvalidSlug", {
-  description:
-    "A slug is not up to 60 lowercase letters and digits, joined by single hyphens.",
-});
-
 export const InvalidBudget = ph.error("InvalidBudget", {
   description: "The monthly budget is negative or not a finite number.",
-});
-
-export const InvalidDelay = ph.error("InvalidDelay", {
-  description: "A delay is not a whole number of minutes from 0 to 10080.",
 });
 
 export const DuplicateMember = ph.error("DuplicateMember", {
@@ -56,14 +51,6 @@ export const SlotNotFound = ph.error("SlotNotFound", {
 
 export const PresetNotFound = ph.error("PresetNotFound", {
   description: "No preset has the given id.",
-});
-
-export const TwoMainPlaces = ph.error("TwoMainPlaces", {
-  description: "A preset has more than one main place.",
-});
-
-export const DuplicateDestination = ph.error("DuplicateDestination", {
-  description: "A preset names a channel twice.",
 });
 
 export const ChannelNotFound = ph.error("ChannelNotFound", {

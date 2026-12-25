@@ -1,5 +1,6 @@
 /** Saved sets of destinations. */
 import { ph } from "document-model";
+import { assertDestinations } from "../../../shared/checks.js";
 import { DestinationRole, publicationModel } from "../definition.js";
 import {
   BlankName,
@@ -12,9 +13,6 @@ import {
 } from "../errors.js";
 import { checkedName } from "./checks.js";
 import { assertSetUp } from "./settings.js";
-
-/** 7 days. */
-const MAX_DELAY_MINUTES = 10080;
 
 export const DestinationInput = ph.input("DestinationInput", {
   fields: {
@@ -47,29 +45,11 @@ export const publicationPresets = publicationModel.module("presets", {
       reduce(state, input, { errors }) {
         assertSetUp(state);
         const name = checkedName(input.name);
-        const seen = new Set<string>();
-        for (const { channelId, delayMinutes } of input.destinations) {
-          if (
-            !Number.isInteger(delayMinutes) ||
-            delayMinutes < 0 ||
-            delayMinutes > MAX_DELAY_MINUTES
-          ) {
-            throw new errors.InvalidDelay(
-              `A delay can't be ${delayMinutes} minutes.`,
-            );
-          }
+        assertDestinations(input.destinations);
+        for (const { channelId } of input.destinations) {
           if (!state.channels.some((channel) => channel.id === channelId)) {
             throw new errors.ChannelNotFound(`No channel has id ${channelId}.`);
           }
-          if (seen.has(channelId)) {
-            throw new errors.DuplicateDestination(
-              `Channel ${channelId} is named twice.`,
-            );
-          }
-          seen.add(channelId);
-        }
-        if (input.destinations.filter((d) => d.role === "MAIN").length > 1) {
-          throw new errors.TwoMainPlaces("A post has one main place.");
         }
         const preset = {
           id: input.id,

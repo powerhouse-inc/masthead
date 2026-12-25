@@ -1,0 +1,56 @@
+/** Checks on values that the publication and the post both take. */
+import {
+  DuplicateDestination,
+  InvalidDelay,
+  InvalidRules,
+  InvalidSlug,
+  TwoMainPlaces,
+} from "./errors.js";
+
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/** 7 days. */
+const MAX_DELAY_MINUTES = 10080;
+
+/** A slug is part of public URLs. */
+export function checkedSlug(slug: string, maxLength: number): string {
+  if (slug.length > maxLength || !SLUG.test(slug)) {
+    throw new InvalidSlug(
+      `A slug is up to ${maxLength} lowercase letters and digits, joined by single hyphens.`,
+    );
+  }
+  return slug;
+}
+
+export function assertRequiredApprovals(count: number) {
+  if (!Number.isInteger(count) || count < 1 || count > 5) {
+    throw new InvalidRules(`Required approvals must be 1 to 5, not ${count}.`);
+  }
+}
+
+export function assertDelay(minutes: number) {
+  if (
+    !Number.isInteger(minutes) ||
+    minutes < 0 ||
+    minutes > MAX_DELAY_MINUTES
+  ) {
+    throw new InvalidDelay(`A delay can't be ${minutes} minutes.`);
+  }
+}
+
+/** Each channel once, at most one main place, and delays within limits. */
+export function assertDestinations(
+  destinations: { channelId: string; role: string; delayMinutes: number }[],
+) {
+  const seen = new Set<string>();
+  for (const { channelId, delayMinutes } of destinations) {
+    assertDelay(delayMinutes);
+    if (seen.has(channelId)) {
+      throw new DuplicateDestination(`Channel ${channelId} is named twice.`);
+    }
+    seen.add(channelId);
+  }
+  if (destinations.filter(({ role }) => role === "MAIN").length > 1) {
+    throw new TwoMainPlaces("A post has one main place.");
+  }
+}

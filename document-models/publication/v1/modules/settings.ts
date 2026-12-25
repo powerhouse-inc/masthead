@@ -1,5 +1,6 @@
 /** Setting a publication up, and its settings, review rules and AI choices. */
 import { ph } from "document-model";
+import { assertRequiredApprovals } from "../../../shared/checks.js";
 import { publicationModel } from "../definition.js";
 import {
   AlreadySetUp,
@@ -101,15 +102,10 @@ export const publicationSettings = publicationModel.module("settings", {
         },
       }),
       errors: [NotSetUp, InvalidRules],
-      reduce(state, input, { errors }) {
+      reduce(state, input) {
         assertSetUp(state);
-        const count = input.requiredApprovals;
-        if (!Number.isInteger(count) || count < 1 || count > 5) {
-          throw new errors.InvalidRules(
-            `Required approvals must be 1 to 5, not ${count}.`,
-          );
-        }
-        state.requiredApprovals = count;
+        assertRequiredApprovals(input.requiredApprovals);
+        state.requiredApprovals = input.requiredApprovals;
         state.allowSelfApproval = input.allowSelfApproval;
       },
     }),

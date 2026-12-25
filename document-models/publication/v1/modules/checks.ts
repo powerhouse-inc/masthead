@@ -1,7 +1,6 @@
 /** Checks on values that more than one operation takes. */
-import { BlankName, InvalidSlug } from "../errors.js";
-
-const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+import { checkedSlug as checkedSlugUpTo } from "../../../shared/checks.js";
+import { BlankName } from "../errors.js";
 
 /** The name as it is stored: trimmed, and not blank. */
 export function checkedName(name: string): string {
@@ -10,12 +9,5 @@ export function checkedName(name: string): string {
   return trimmed;
 }
 
-/** A slug is part of public URLs. */
-export function checkedSlug(slug: string): string {
-  if (slug.length > 60 || !SLUG.test(slug)) {
-    throw new InvalidSlug(
-      "A slug is up to 60 lowercase letters and digits, joined by single hyphens.",
-    );
-  }
-  return slug;
-}
+/** The publication's slug, up to 60 characters. */
+export const checkedSlug = (slug: string) => checkedSlugUpTo(slug, 60);
