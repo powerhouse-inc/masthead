@@ -139,13 +139,13 @@ Members need only read on the drive. Whoever has write on it can change document
 
 Before a send, the API inserts a row in its own `deliveries` table, unique on post and channel. No row, no send. Then:
 
-| Outcome                                                    | What happens                                                                               |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Accepted                                                   | `SENT`, with the link                                                                      |
-| Refused, and the module is sure nothing was posted       | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person            |
+| Outcome                                                         | What happens                                                                               |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Accepted                                                        | `SENT`, with the link                                                                      |
+| Refused, and the module is sure nothing was posted              | `FAILED`; a rate limit is tried again up to 5 times, the rest wait for a person            |
 | Unclear (timeout, dropped connection, 5xx, crash while sending) | `UNCLEAR`; never retried by itself. "Check the channel, then mark as posted or send again" |
-| Needs a person                                             | `NEEDS_ACTION`                                                                             |
-| Teaser without its link yet                                | `WAITING`                                                                                  |
+| Needs a person                                                  | `NEEDS_ACTION`                                                                             |
+| Teaser without its link yet                                     | `WAITING`                                                                                  |
 
 The table is the API's own, not a processor's, so a replay can't clear it. One channel failing never stops the others, except those waiting for its link. A module that posts in several steps says "nothing was posted" only up to its last step.
 
