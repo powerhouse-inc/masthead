@@ -1,0 +1,118 @@
+/**
+ * Which delivery of a post may go out now. Shared by the API and the browser
+ * app: pure, with the time passed in.
+ */
+import type { SourceOf } from "document-model";
+import type { PostState } from "../document-models/post/v1/definition.js";
+import { pointsToMain } from "../document-models/shared/checks.js";
+import type { IntegrationModule } from "../integrations/types.js";
+
+type State = SourceOf<typeof PostState>;
+type Destination = State["destinations"][number];
+type Delivery = State["deliveries"][number];
+
+/** The module of a channel. */
+export type ModuleOf = (channelId: string) => IntegrationModule | undefined;
+
+const BLOG = "blog";
+const MINUTE = 60_000;
+const LINK_DEADLINE = 24 * 60 * MINUTE;
+
+/**
+ * Teasers need the main post's link, and so do copies that name it as
+ * canonical. A copy of unknown kind waits too, to be on the safe side.
+ */
+function waitsForLink(
+  { channelId, role }: Destination,
+  moduleOf: ModuleOf,
+): boolean {
+  if (!pointsToMain(role)) return false;
+  return role === "TEASER" || (moduleOf(channelId)?.content.canonical ?? true);
+}
+
+/** The status of each delivery when publishing starts. */
+export function firstDeliveries(
+  destinations: readonly Destination[],
+  moduleOf: ModuleOf,
+): { channelId: string; status: "QUEUED" | "WAITING" }[] {
+  return destinations.map((destination) => ({
+    channelId: destination.channelId,
+    status: waitsForLink(destination, moduleOf) ? "WAITING" : "QUEUED",
+  }));
+}
+
+/** Whether the post's main place was the blog and it was taken off it. */
+function isWithdrawn(post: State, main: Destination | undefined): boolean {
+  return post.offBlogAt !== null && main?.channelId === BLOG;
+}
+
+/** Each destination whose delivery hasn't been tried or is to be tried again. */
+function pending(post: State) {
+  if (post.status !== "PUBLISHING") return [];
+  return post.destinations.flatMap((destination) => {
+    const delivery = post.deliveries.find(
+      (candidate) => candidate.channelId === destination.channelId,
+    );
+    return delivery?.status === "QUEUED" || delivery?.status === "WAITING"
+      ? [{ destination, delivery }]
+      : [];
+  });
+}
+
+function mainOf(post: State) {
+  const destination = post.destinations.find(({ role }) => role === "MAIN");
+  const delivery: Delivery | undefined = post.deliveries.find(
+    ({ channelId }) => channelId === destination?.channelId,
+  );
+  return { destination, delivery };
+}
+
+/**
+ * The channels to send to now, in the order of the destinations. This is the
+ * only gate before a send.
+ */
+export function releasable(
+  post: State,
+  moduleOf: ModuleOf,
+  now: Date,
+): string[] {
+  const main = mainOf(post);
+  // The state has no field for the start of publishing. Every delivery is
+  // recorded then and only later again, so the earliest record is the start,
+  // or later than it: nothing goes out early.
+  const start = Math.min(...post.deliveries.map(({ at }) => Date.parse(at)));
+
+  return pending(post).flatMap(({ destination, delivery }) => {
+    const { channelId, role, delayMinutes } = destination;
+    if (!delivery.approved) return [];
+    if (pointsToMain(role) && isWithdrawn(post, main.destination)) return [];
+    let from = start;
+    if (waitsForLink(destination, moduleOf)) {
+      if (main.delivery?.status !== "SENT" || !main.delivery.url) return [];
+      from = Date.parse(main.delivery.at);
+    }
+    return now.getTime() >= from + delayMinutes * MINUTE ? [channelId] : [];
+  });
+}
+
+/**
+ * The teasers and copies that have waited 24 hours for a link which the main
+ * place didn't give, so that a person can be asked.
+ */
+export function linkOverdue(
+  post: State,
+  moduleOf: ModuleOf,
+  now: Date,
+): string[] {
+  const { destination, delivery } = mainOf(post);
+  if (delivery === undefined || isWithdrawn(post, destination)) return [];
+  const stuck =
+    ["NEEDS_ACTION", "UNCLEAR", "FAILED"].includes(delivery.status) ||
+    (delivery.status === "SENT" && !delivery.url);
+  if (!stuck || now.getTime() < Date.parse(delivery.at) + LINK_DEADLINE) {
+    return [];
+  }
+  return pending(post)
+    .filter((entry) => waitsForLink(entry.destination, moduleOf))
+    .map((entry) => entry.destination.channelId);
+}
