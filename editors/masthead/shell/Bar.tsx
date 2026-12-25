@@ -1,0 +1,145 @@
+/** The bar on top, and the same places at the bottom of a phone. */
+import { useMemo, type ReactNode } from "react";
+import { needsOf } from "../lib/needs.js";
+import { hrefOf, type View } from "../lib/place.js";
+import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
+import { usePlace } from "../lib/use-place.js";
+import { Icon, IconButton, LinkButton } from "../ui/index.js";
+import type { IconName } from "../ui/icons.js";
+import { useHost } from "./host.js";
+import { PersonMenu } from "./PersonMenu.js";
+
+const PLACES: { view: View; label: string; icon: IconName }[] = [
+  { view: "desk", label: "Desk", icon: "desk" },
+  { view: "calendar", label: "Calendar", icon: "calendar" },
+  { view: "board", label: "Board", icon: "board" },
+  { view: "integrations", label: "Integrations", icon: "plug" },
+];
+
+function useNeedCount(): number {
+  const { posts } = useReady();
+  const room = useRoom();
+  const now = useMinute();
+  return useMemo(() => needsOf(posts, room, now).length, [posts, room, now]);
+}
+
+function PlaceLinks({ children }: { children: (place: Link) => ReactNode }) {
+  const { view } = usePlace();
+  const count = useNeedCount();
+  return PLACES.map((place) =>
+    children({
+      ...place,
+      isHere: view === place.view,
+      count: place.view === "desk" && count > 0 ? count : null,
+    }),
+  );
+}
+type Link = (typeof PLACES)[number] & { isHere: boolean; count: number | null };
+
+const Count = ({ count }: { count: number }) => (
+  <span className="mh-count">
+    <span aria-hidden="true">{count}</span>
+    <span className="sr-only">
+      {count === 1 ? "1 thing needs you" : `${count} things need you`}
+    </span>
+  </span>
+);
+
+const isMac = () => /Mac|iPhone|iPad/.test(navigator.userAgent);
+
+export function Bar({
+  onFind,
+  onShortcuts,
+}: {
+  onFind: () => void;
+  onShortcuts: () => void;
+}) {
+  const { publication } = useReady();
+  const { isDark, setDark } = useHost();
+  return (
+    <div className="mh-bar">
+      <a className="mh-name" href={hrefOf("desk")}>
+        {publication.state.name}
+      </a>
+      <nav className="mh-nav" aria-label="Main">
+        <PlaceLinks>
+          {({ view, label, isHere, count }) => (
+            <a
+              key={view}
+              href={hrefOf(view)}
+              aria-current={isHere ? "page" : undefined}
+            >
+              {label}
+              {count !== null && <Count count={count} />}
+            </a>
+          )}
+        </PlaceLinks>
+      </nav>
+      <div className="ml-auto flex items-center gap-2">
+        <button
+          type="button"
+          className="mh-find"
+          aria-label="Find a post or do something"
+          aria-haspopup="dialog"
+          onClick={onFind}
+        >
+          <Icon name="find" />
+          <span className="mh-mid:hidden!">Find or do</span>
+          <span className="mh-kbd mh-only-wide">
+            {isMac() ? "⌘ K" : "Ctrl K"}
+          </span>
+        </button>
+        <span className="mh-only-wide">
+          <LinkButton look="solid" icon="plus" href={hrefOf("new")}>
+            New post
+          </LinkButton>
+        </span>
+        <IconButton
+          icon={isDark ? "sun" : "moon"}
+          label={isDark ? "Use the light theme" : "Use the dark theme"}
+          onClick={() => setDark(!isDark)}
+        />
+        <PersonMenu onShortcuts={onShortcuts} />
+      </div>
+    </div>
+  );
+}
+
+export function TabBar() {
+  const { view } = usePlace();
+  return (
+    <nav className="mh-tabbar" aria-label="Main">
+      <PlaceLinks>
+        {(place) => {
+          const link = (
+            <a
+              key={place.view}
+              href={hrefOf(place.view)}
+              aria-current={place.isHere ? "page" : undefined}
+            >
+              <Icon name={place.icon} />
+              {place.label}
+              {place.count !== null && <Count count={place.count} />}
+            </a>
+          );
+          // New post stands in the middle, where a thumb finds it.
+          return place.view !== "board" ? (
+            link
+          ) : (
+            <NewLink key="new" isHere={view === "new"} after={link} />
+          );
+        }}
+      </PlaceLinks>
+    </nav>
+  );
+}
+
+const NewLink = ({ isHere, after }: { isHere: boolean; after: ReactNode }) => (
+  <>
+    <a href={hrefOf("new")} data-new aria-current={isHere ? "page" : undefined}>
+      <Icon name="plus" />
+      New post
+    </a>
+    {after}
+  </>
+);
