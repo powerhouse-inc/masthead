@@ -1,5 +1,6 @@
 import type { PublishInput } from "../../integrations/types.js";
 import {
+  errorOf,
   PNG,
   type Received,
   type Reply,
@@ -15,6 +16,7 @@ import { mediumAuth } from "./lib/auth.js";
 
 const TOKEN = "medium-4711-geheim";
 const LIVE = "https://medium.com/@anna/a-title-e6f36a";
+const STORY = { id: "11", url: LIVE, publishStatus: "public" };
 const IMAGE_URL = "https://cdn-images-1.medium.com/proxy/1*abc.png";
 
 const publish = (address: string, input: PublishInput) => {
@@ -27,7 +29,7 @@ const isPost = ({ method, path }: Received) =>
 
 function reply(request: Received): Reply {
   if (isPost(request)) {
-    return { status: 201, json: { data: { id: "11", url: LIVE } } };
+    return { status: 201, json: { data: STORY } };
   }
   if (request.path === "/v1/me") {
     const data = { id: "a1/b", username: "anna", name: "Anna Lee" };
@@ -139,4 +141,17 @@ describe("the Medium piece", () => {
     expect(error?.message).toMatch(/WEBP/);
     expect(requests).toHaveLength(0);
   });
+
+  it.each(["draft", "unlisted", undefined])(
+    "doesn't claim success or refusal for a story saved as %s",
+    async (publishStatus) => {
+      const data = { ...STORY, publishStatus };
+      await using server = await startPlatform((request) =>
+        isPost(request) ? { status: 201, json: { data } } : reply(request),
+      );
+      const input = { ...WHOLE_INPUT, media: [] };
+      const error = await errorOf(publish(server.address, input));
+      expect(error.name).toBe("Unclear");
+    },
+  );
 });

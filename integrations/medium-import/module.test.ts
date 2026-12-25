@@ -17,4 +17,10 @@ describe("the Medium import module", () => {
   it("says what a person does", () => {
     expect(mediumImport.notes.join(" ")).toMatch(/imports.*brings back/);
   });
+
+  it("says what to do after Import, and if it fails", () => {
+    const { delivery } = mediumImport;
+    const steps = delivery.kind === "handoff" ? delivery.steps.join(" ") : "";
+    expect(steps).toMatch(/See your story.*draft.*topics.*If the import fails/);
+  });
 });

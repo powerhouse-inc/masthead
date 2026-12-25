@@ -1,5 +1,6 @@
 import { IMAGE, MAX_TAGS } from "../../../../integrations/medium/limits.js";
 import { afterPosting, Unclear } from "../../../shared/errors.js";
+import { escapeHtml } from "../../../shared/html.js";
 import { checkAnswer, httpsUrl, request } from "../../../shared/http.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
@@ -11,13 +12,6 @@ import {
   userOf,
 } from "../api.js";
 import { mediumAuth } from "../auth.js";
-
-const escapeHtml = (text: string) =>
-  text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 
 /** Medium keeps a copy of the image and returns its address. */
 async function upload(signIn: MediumSignIn, file: File) {
@@ -76,11 +70,18 @@ export const mediumPublishAction = publishAction({
 
     return afterPosting(() => {
       const story = (
-        answer.json as { data?: { id?: unknown; url?: unknown } } | null
+        answer.json as {
+          data?: { id?: unknown; url?: unknown; publishStatus?: unknown };
+        } | null
       )?.data;
       if (typeof story?.id !== "string") {
         throw new Unclear(
           "Medium took the story, but its answer can't be read.",
+        );
+      }
+      if (story.publishStatus !== "public") {
+        throw new Unclear(
+          "Medium saved the story but may not have published it. Look at your stories on Medium.",
         );
       }
       return { id: story.id, url: httpsUrl(story.url) };

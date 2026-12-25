@@ -14,5 +14,6 @@ describe("the Medium module", () => {
 
   it("says that Medium gives out no new tokens", () => {
     expect(medium.notes.join(" ")).toMatch(/gives out no new ones/);
+    expect(medium.notes.join(" ")).toMatch(/Tables may not/);
   });
 });

@@ -24,6 +24,7 @@ export const medium: IntegrationModule = {
     "Medium no longer supports this way of posting, and may stop it at any time.",
     "Medium uses the first three tags, and none over 25 characters. A title over 100 characters is replaced by Medium's own in lists.",
     "Images can be JPEG, PNG or GIF, not WebP.",
+    "Tables may not survive: look at a story that has one.",
   ],
   setupUrl: "https://medium.com/me/settings",
 };

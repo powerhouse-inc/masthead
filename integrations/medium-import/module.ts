@@ -34,7 +34,8 @@ export const mediumImport: IntegrationModule = {
     steps: [
       "Open Medium's import page and sign in.",
       "Paste the address of the published post and press Import.",
-      "Compare the story with the post: text, images and tags. Then publish it on Medium.",
+      "Press See your story. It opens a draft: compare it with the post, add the topics by hand, then publish it.",
+      "If the import fails, write a new story and paste the title, text and images. Under More settings, Advanced settings, say that it was first published elsewhere and enter the post's address.",
       "Copy the story's link and paste it here.",
     ],
   },
