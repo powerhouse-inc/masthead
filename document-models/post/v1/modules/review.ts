@@ -49,7 +49,7 @@ export function checkedVerdict(
   { blocked }: ApprovalState,
 ) {
   if (!rules.reviewers.includes(by.id)) {
-    throw new NotAReviewer(`${by.name} may not review.`);
+    throw new NotAReviewer("You may not review.");
   }
   if (verdict === "REQUEST_CHANGES" && isBlank(comment)) {
     throw new CommentRequired("Say what should change.");
@@ -57,8 +57,13 @@ export function checkedVerdict(
   if (verdict === "APPROVE" && blocked.includes(by.id)) {
     throw new OwnWords("Somebody else has to approve your own words.");
   }
-  const reviewer = { id: by.id, name: by.name };
-  return { reviewer, verdict, comment: comment ?? null, contentHash, at };
+  return {
+    reviewer: { id: by.id },
+    verdict,
+    comment: comment ?? null,
+    contentHash,
+    at,
+  };
 }
 
 export const postReview = postModel.module("review", {

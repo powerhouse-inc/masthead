@@ -263,6 +263,11 @@ describe("Post v1 review", () => {
   it("refuses somebody who may not review", () => {
     const withoutBo = rules({ reviewers: [ada.id, cy.id] });
     expectRejected(inReview(), review(bo, { rules: withoutBo }), NotAReviewer);
+    expect(
+      apply(inReview(), review(bo, { rules: withoutBo })).operations.global.at(
+        -1,
+      )?.error,
+    ).toBe("You may not review.");
     expectRejected(
       inReview(),
       requestChanges(bo, { rules: withoutBo }),

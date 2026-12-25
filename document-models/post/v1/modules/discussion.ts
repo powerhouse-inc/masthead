@@ -34,7 +34,7 @@ export const postDiscussion = postModel.module("discussion", {
         }
         state.comments.push({
           id: input.id,
-          author: { id: input.by.id, name: input.by.name },
+          author: { id: input.by.id },
           text: input.text,
           at: input.at,
         });

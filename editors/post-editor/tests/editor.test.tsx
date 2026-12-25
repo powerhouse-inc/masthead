@@ -28,7 +28,7 @@ describe("Post editor", () => {
       driveId: "drive-1",
       title: "Hello",
       status: "DRAFT",
-      by: { id: "ada", name: "Ada" },
+      by: { id: "ada" },
       at: "2026-12-25T09:00:00.000Z",
     });
     const html = render(reducer(utils.createDocument(), setUp));

@@ -8,10 +8,10 @@ export const { actions, reducer, utils } = PostV1;
 
 export type PostDocument = ReturnType<typeof utils.createDocument>;
 
-export const ada = { id: "ada", name: "Ada" };
-export const bo = { id: "bo", name: "Bo" };
-export const cy = { id: "cy", name: "Cy" };
-export const di = { id: "di", name: "Di" };
+export const ada = { id: "ada" };
+export const bo = { id: "bo" };
+export const cy = { id: "cy" };
+export const di = { id: "di" };
 
 /** A time on the day the tests play on, such as "09:30". */
 export const time = (clock: string) => `2026-12-25T${clock}:00.000Z`;

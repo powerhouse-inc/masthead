@@ -51,10 +51,9 @@ export const DeliveryStatus = ph.enum("DeliveryStatus", {
 });
 
 export const Person = ph.object("Person", {
-  fields: {
-    id: ph.OID({ required: true }),
-    name: ph.String({ required: true }),
-  },
+  description:
+    "A member, or former member, of the publication, which holds their name.",
+  fields: { id: ph.OID({ required: true }) },
 });
 
 export const Media = ph.object("Media", {

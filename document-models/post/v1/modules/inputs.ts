@@ -3,10 +3,9 @@ import { ph } from "document-model";
 import { assertLowerCase } from "../../../shared/checks.js";
 
 export const PersonInput = ph.input("PersonInput", {
-  fields: {
-    id: ph.OID({ required: true }),
-    name: ph.String({ required: true }),
-  },
+  description:
+    "Whoever signs the action. Their name comes from the publication: here it would be whatever the sender writes.",
+  fields: { id: ph.OID({ required: true }) },
 });
 
 export const ReviewRulesInput = ph.input("ReviewRulesInput", {

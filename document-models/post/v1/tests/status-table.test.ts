@@ -241,7 +241,7 @@ describe("Post v1 every operation in every status", () => {
     (name, [step]) => {
       const { input, ...action } = actionOf(published, step);
       const wrong = [
-        ...(byNobody.includes(name) ? [] : [{ by: { id: "Bo", name: "Bo" } }]),
+        ...(byNobody.includes(name) ? [] : [{ by: { id: "Bo" } }]),
         ...(withRules.includes(name)
           ? [{ rules: rules({ reviewers: ["ada", "bO", "cy", "di"] }) }]
           : []),
@@ -258,8 +258,28 @@ describe("Post v1 every operation in every status", () => {
     },
   );
 
+  // A name in an action is whatever its sender writes.
+  it("never keeps a name", () => {
+    const name = "The editor";
+    const named = (person: typeof ada) => ({ ...person, name });
+    const document = applyTo(
+      utils.createDocument(),
+      actions.setUp({ ...setUpInput, by: named(ada) }),
+      actions.addComment({ id: "c1", text: "Hi", by: named(bo), at: AT }),
+      goTo(blog, teaser),
+      submit(),
+      review(cy, { by: named(cy) }),
+      schedule(),
+      start(),
+      record("x", "FAILED"),
+      reopenX(named(bo), { text: "New: {link}" }),
+      reviewX(named(cy), { verdict: "REQUEST_CHANGES", comment: "No" }),
+    );
+    expect(JSON.stringify(stateOf(document))).not.toContain(name);
+  });
+
   it("names the id that isn't in lower case", () => {
-    const next = apply(draft, submit({ ...bo, id: "0xAb" }));
+    const next = apply(draft, submit({ id: "0xAb" }));
     expect(next.operations.global.at(-1)?.error).toBe(
       "The id 0xAb must be in lower case.",
     );
