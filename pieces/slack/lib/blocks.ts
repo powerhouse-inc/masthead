@@ -3,7 +3,7 @@
  * `<!channel>` stay as they are, also beside a file.
  * https://docs.slack.dev/reference/block-kit/blocks/rich-text-block
  */
-import { addressesIn } from "../../../lib/text.js";
+import { linksIn } from "../../shared/links.js";
 
 const BROADCAST = /(?<![\w@])@(channel|here|everyone)\b/g;
 
@@ -25,7 +25,7 @@ function wordsOf(text: string, allowEveryone: boolean): Element[] {
 export function blocksOf(text: string, allowEveryone: boolean) {
   const elements: Element[] = [];
   let from = 0;
-  for (const [start, end] of addressesIn(text)) {
+  for (const [start, end] of linksIn(text)) {
     elements.push(...wordsOf(text.slice(from, start), allowEveryone), {
       type: "link",
       url: text.slice(start, end),

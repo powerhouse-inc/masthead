@@ -183,6 +183,11 @@ describe("the Slack piece", () => {
     },
   );
 
+  it("makes no link of an address without a host", async () => {
+    const text = "Type https://. and https://?q first";
+    expect(await blocksOf(text, false)).toEqual(rich(plain(text)));
+  });
+
   it("sends a text for notifications that mentions nobody", async () => {
     const { requests, methods, result } = await send(
       { text: "a <!channel> & @channel", media: [] },
@@ -272,6 +277,7 @@ describe("the Slack piece", () => {
     ["is_archived", "PostRefused"],
     ["msg_too_long", "PostRefused"],
     ["invalid_blocks", "PostRefused"],
+    ["msg_blocks_too_long", "PostRefused"],
     ["invalid_auth", "SignInExpired"],
     ["token_revoked", "SignInExpired"],
     ["ratelimited", "RateLimited"],

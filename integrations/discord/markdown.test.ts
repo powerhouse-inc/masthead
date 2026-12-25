@@ -19,6 +19,17 @@ describe("text for Discord", () => {
       "\\_see\\_ https://example.com/a_b_c?d=*e* now",
     ],
     ["{link}", "{link}"],
+    // Angle brackets would be taken by Discord, so it gets a pair to take.
+    ["<https://a.com/x_y>", "\\<<https://a.com/x_y>\\>"],
+    ["see <{link}>.", "see \\<<{link}>\\>."],
+    // What hangs on a link is set apart from it.
+    ["https://a.com)*bold*", "<https://a.com>)\\*bold\\*"],
+    ["https://a.com,_it_", "<https://a.com>,\\_it\\_"],
+    ["https://a.com`code`", "<https://a.com>\\`code\\`"],
+    ["**https://a.com**", "\\*\\*<https://a.com>\\*\\*"],
+    ["||https://a.com||", "\\|\\|<https://a.com>\\|\\|"],
+    // Brackets that the address opened are part of it.
+    ["https://a.com/A_(b)", "https://a.com/A_(b)"],
   ])("escapes %j", (text, result) => {
     expect(escaped(text)).toBe(result);
   });

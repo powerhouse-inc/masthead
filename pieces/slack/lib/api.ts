@@ -70,6 +70,7 @@ const ALSO_REFUSED = new Set([
   "invalid_blocks",
   "invalid_blocks_format",
   "messages_tab_disabled",
+  "msg_blocks_too_long",
   "msg_too_long",
   "no_text",
   "not_allowed_token_type",

@@ -1,7 +1,8 @@
 /** The record of a post: https://atproto.com/specs/record-key */
 import { createHash } from "node:crypto";
 import { MAX_TAGS, TAG_LENGTH } from "../../../integrations/bluesky/limits.js";
-import { addressesIn, countGraphemes } from "../../../lib/text.js";
+import { countGraphemes } from "../../../lib/text.js";
+import { linksIn } from "../../shared/links.js";
 
 /** The letters of a TID, in the order in which they sort. */
 const LETTERS = "234567abcdefghijklmnopqrstuvwxyz";
@@ -44,18 +45,13 @@ const facet = (
   features: [feature],
 });
 
-const hasHost = (address: string) =>
-  /^https?:\/\/[^/?#]/i.test(address) && URL.canParse(address);
-
 /**
  * What makes links and hashtags clickable. Their places are counted in bytes.
  * A mention gets none, so that nobody is notified by a post.
  * https://bsky.network/docs/advanced-guides/post-richtext
  */
 export function facetsOf(text: string) {
-  const addresses = addressesIn(text).filter(([from, to]) =>
-    hasHost(text.slice(from, to)),
-  );
+  const addresses = linksIn(text);
   const links = addresses.map(([from, to]) =>
     facet(text, from, to, {
       $type: "app.bsky.richtext.facet#link",
