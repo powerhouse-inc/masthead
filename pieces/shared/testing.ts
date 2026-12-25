@@ -2,7 +2,8 @@
  * For the tests of the pieces: a server that plays the platform, and the tests
  * that every piece must pass. Never import this from a piece.
  */
-import { createServer, type IncomingHttpHeaders } from "node:http";
+import http, { createServer, type IncomingHttpHeaders } from "node:http";
+import https from "node:https";
 import type { AddressInfo } from "node:net";
 import {
   AppConnectionType,
@@ -88,6 +89,25 @@ export async function startPlatform(
       await new Promise((resolve) => server.close(resolve));
     },
   };
+}
+
+/**
+ * Sends every `https` request to a test platform instead, for platforms whose
+ * address is fixed. The header `x-original-host` says where it was meant to go.
+ * Undo it with `vi.restoreAllMocks()`.
+ */
+export function redirectHttps(address: string): void {
+  vi.spyOn(https, "request").mockImplementation(((
+    url: URL,
+    options: http.RequestOptions,
+  ) => {
+    const outgoing = http.request(
+      new URL(url.pathname + url.search, address),
+      options,
+    );
+    outgoing.setHeader("x-original-host", url.host);
+    return outgoing;
+  }) as typeof https.request);
 }
 
 /** The error a promise ends with. Fails if it doesn't. */
