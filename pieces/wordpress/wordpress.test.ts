@@ -14,6 +14,7 @@ import { wordpressPublishAction } from "./lib/actions/publish.js";
 import { wordpressAuth } from "./lib/auth.js";
 
 const PASSWORD = "abcd EFGH 4711 ijkl mnop QRST";
+const BASIC = `Basic ${Buffer.from(`anna:${PASSWORD}`).toString("base64")}`;
 const LIVE = "https://blog.example.com/a-title/";
 
 const SEARCH = `GET /wp-json/wp/v2/posts?search=${encodeURIComponent(
@@ -45,6 +46,29 @@ const ME = {
   capabilities: { publish_posts: true, upload_files: true },
 };
 
+/**
+ * What WordPress 7.2 answers to somebody it doesn't know who asks for more than
+ * published posts: it checks the parameters before the sign-in.
+ */
+const NOT_SIGNED_IN: Reply = {
+  status: 400,
+  json: {
+    code: "rest_invalid_param",
+    message: "Invalid parameter(s): status",
+    data: {
+      status: 400,
+      params: { status: "Status is forbidden." },
+      details: {
+        status: {
+          code: "rest_forbidden_status",
+          message: "Status is forbidden.",
+          data: { status: 401 },
+        },
+      },
+    },
+  },
+};
+
 /** A site on which everything works, with its REST address in a header. */
 function site(root = "/wp-json/") {
   return (request: Received): Reply => {
@@ -55,7 +79,8 @@ function site(root = "/wp-json/") {
     }
     if (request.method === "GET" && request.path === root) return { json: {} };
     if (route === "/wp/v2/posts" && request.method === "GET") {
-      return { json: [] };
+      const isAnna = request.headers.authorization === BASIC;
+      return isAnna ? { json: [] } : NOT_SIGNED_IN;
     }
     if (isPost(request)) {
       return {
@@ -144,10 +169,9 @@ describe("the WordPress piece", () => {
       "POST /wp-json/wp/v2/tags",
       "POST /wp-json/wp/v2/posts",
     ]);
-    const basic = `Basic ${Buffer.from(`anna:${PASSWORD}`).toString("base64")}`;
     for (const [at, { headers }] of requests.entries()) {
       // Nothing to hide for finding the REST address.
-      expect(headers.authorization).toBe(at < 2 ? undefined : basic);
+      expect(headers.authorization).toBe(at < 2 ? undefined : BASIC);
     }
     const upload = requests[3].body.toString();
     expect(upload).toContain('name="file"; filename="image.png"');
@@ -445,5 +469,31 @@ describe("the WordPress piece", () => {
     });
     expect(error?.name).toBe("Unclear");
     expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+  });
+
+  describe.each([
+    ["a wrong password", { signInMore: { applicationPassword: "wrong" } }],
+    ["an unknown user", { signInMore: { username: "nobody" } }],
+    [
+      "a server that drops the sign-in",
+      {
+        answer: ({ headers }: Received) => {
+          delete headers.authorization;
+          return undefined;
+        },
+      },
+    ],
+  ])("with %s", (_, given) => {
+    it.each([
+      [false, "SignInExpired"],
+      [true, "Unclear"],
+    ])("advises about the sign-in, repeat %s", async (repeat, name) => {
+      const { error, paths } = await send({ ...given, input: { repeat } });
+      expect(error?.name).toBe(name);
+      expect(error?.message).toMatch(
+        /application password\..*Authorization header/,
+      );
+      expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+    });
   });
 });

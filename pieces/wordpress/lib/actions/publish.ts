@@ -2,7 +2,7 @@ import { IMAGE } from "../../../../integrations/wordpress/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, isCertain, Unclear } from "../../../shared/errors.js";
 import { escapeHtml } from "../../../shared/html.js";
-import { checkAnswer, httpsUrl } from "../../../shared/http.js";
+import { type Answer, checkAnswer, httpsUrl } from "../../../shared/http.js";
 import { markOf } from "../../../shared/mark.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { type Found, publishAction } from "../../../shared/publish.js";
@@ -58,6 +58,23 @@ async function remove(api: Connection, media: number): Promise<void> {
 }
 
 /**
+ * An answer to somebody who asks for more than published posts. WordPress
+ * checks that before the sign-in, so a wrong password is a 400 with the 401
+ * inside.
+ */
+function unwrapped(answer: Answer): Answer {
+  const inner = (
+    answer.json as {
+      data?: { details?: { status?: { data?: { status?: unknown } } } };
+    } | null
+  )?.data?.details?.status;
+  const status = inner?.data?.status;
+  return answer.status === 400 && typeof status === "number"
+    ? { ...answer, status, json: inner }
+    : answer;
+}
+
+/**
  * The post of an earlier try, which its mark finds. A post that isn't public is
  * there all the same, so no second one is made.
  */
@@ -70,7 +87,7 @@ async function postedAlready(api: Connection, mark: string) {
       context: "edit",
     },
   });
-  checkAnswer(answer, WORDPRESS);
+  checkAnswer(unwrapped(answer), WORDPRESS);
   if (!Array.isArray(answer.json)) {
     throw new Unclear("WordPress can't say whether this was posted already.");
   }
