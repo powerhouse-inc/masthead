@@ -6,6 +6,7 @@
  * writes both from it.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import { tablesIn } from "./table.js";
 
 export interface SealKeys {
   /** The channel's key, or nothing if it has none. */
@@ -16,35 +17,13 @@ export interface SealKeys {
   remove(channelId: string): Promise<void>;
 }
 
-interface Row {
-  channel_id: string;
-  seal_key: string;
-}
-interface Schema {
-  masthead_seal_keys: Row;
-}
-
 /** A store backed by the subgraph's own database. */
 export function relationalSealKeys(db: IRelationalDb): SealKeys {
-  let ready: Promise<IRelationalDb<Schema>> | undefined;
-  const table = () =>
-    (ready ??= (async () => {
-      const store = await db.createNamespace<Schema>("masthead");
-      await store.schema
-        .createTable("masthead_seal_keys")
-        .addColumn("channel_id", "varchar(255)", (column) =>
-          column.primaryKey(),
-        )
-        .addColumn("seal_key", "varchar(255)", (column) => column.notNull())
-        .ifNotExists()
-        .execute();
-      return store;
-    })());
-
+  const tables = tablesIn(db);
   return {
     async get(channelId) {
       const row = await (
-        await table()
+        await tables()
       )
         .selectFrom("masthead_seal_keys")
         .select("seal_key")
@@ -54,7 +33,7 @@ export function relationalSealKeys(db: IRelationalDb): SealKeys {
     },
     async set(channelId, key) {
       await (
-        await table()
+        await tables()
       )
         .insertInto("masthead_seal_keys")
         .values({ channel_id: channelId, seal_key: key })
@@ -65,7 +44,7 @@ export function relationalSealKeys(db: IRelationalDb): SealKeys {
     },
     async remove(channelId) {
       await (
-        await table()
+        await tables()
       )
         .deleteFrom("masthead_seal_keys")
         .where("channel_id", "=", channelId)
