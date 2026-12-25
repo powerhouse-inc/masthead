@@ -23,7 +23,7 @@ const LOOKS = [
   `GET /wp-json/wp/v2/posts?${STATES}&context=edit&orderby=id&order=asc&search=${encodeURIComponent(
     markOf("delivery-1").slice(5, -4),
   )}`,
-  `GET /wp-json/wp/v2/posts?${STATES}&context=edit&orderby=id&per_page=50&_fields=id%2Cstatus%2Clink%2Ccontent.raw`,
+  `GET /wp-json/wp/v2/posts?${STATES}&context=edit&orderby=id&per_page=50&_fields=id%2Cstatus%2Cpassword%2Clink%2Ccontent.raw`,
 ];
 
 const signIn = (address: string, more = {}) => ({
@@ -425,7 +425,7 @@ describe("the WordPress piece", () => {
   });
 
   const contentOf = (raw: string) => ({ content: { raw } });
-  const post = { id: 11, status: "publish", link: LIVE };
+  const post = { id: 11, status: "publish", password: "", link: LIVE };
   const MINE = { ...post, ...contentOf(`<p>a</p>${markOf("delivery-1")}`) };
   const OTHER = { ...post, id: 7, ...contentOf("x") };
 
@@ -445,7 +445,11 @@ describe("the WordPress piece", () => {
             words === null || (searchesText && content.raw.includes(words)),
         )
         .sort((one, other) => (one.id - other.id) * upwards);
-      return { json: posts.slice(0, Number(query.get("per_page") ?? 10)) };
+      const fields = query.get("_fields")?.split(",");
+      const wanted = posts.map(({ password, ...post }) =>
+        !fields || fields.includes("password") ? { ...post, password } : post,
+      );
+      return { json: wanted.slice(0, Number(query.get("per_page") ?? 10)) };
     };
 
   it.each([false, true])(
@@ -509,12 +513,20 @@ describe("the WordPress piece", () => {
     },
   );
 
-  it("makes no second one of a post that isn't public", async () => {
-    const answer = siteWith([{ ...MINE, status: "pending" }]);
-    const { error, paths } = await send({ answer });
-    expect(error?.name).toBe("Unclear");
-    expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
-  });
+  it.each([
+    [{ status: "pending" }, true],
+    [{ password: "secret" }, true],
+    [{ password: "secret" }, false],
+  ])(
+    "makes no second one of a post that isn't public: %o, search in texts %s",
+    async (more, searchesText) => {
+      const answer = siteWith([{ ...MINE, ...more }], { searchesText });
+      const { error, paths } = await send({ answer });
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).not.toContain("secret");
+      expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+    },
+  );
 
   it.each<[string, Reply]>([
     ["is refused", { status: 403, json: refusal("No") }],

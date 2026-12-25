@@ -77,6 +77,8 @@ function unwrapped(answer: Answer): Answer {
 interface Post {
   id?: unknown;
   status?: unknown;
+  /** What readers must enter. */
+  password?: unknown;
   link?: unknown;
   content?: { raw?: unknown };
 }
@@ -127,7 +129,7 @@ async function postedAlready(
     const newest = await postsOf(api, {
       orderby: "id",
       per_page: "50",
-      _fields: "id,status,link,content.raw",
+      _fields: "id,status,password,link,content.raw",
     }).catch((error: unknown) => {
       if (repeat) throw error;
       return [];
@@ -138,6 +140,11 @@ async function postedAlready(
   if (post.status !== "publish") {
     throw new Unclear(
       "WordPress has this post already, but hasn't published it. Look at your site's list of posts.",
+    );
+  }
+  if (post.password) {
+    throw new Unclear(
+      "WordPress has this post already, but not for everybody to read. Look at your site's list of posts.",
     );
   }
   return { id: String(post.id), url: httpsUrl(post.link) };
