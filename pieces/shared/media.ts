@@ -1,0 +1,91 @@
+/** Loads a post's images and videos for platforms that want the file itself. */
+import type { PublishInput } from "../../integrations/types.js";
+import { PostRefused } from "./errors.js";
+import { send, TooLarge } from "./http.js";
+
+export type MediaItem = PublishInput["media"][number];
+
+export interface MediaLimits {
+  /** MIME types. */
+  types: readonly string[];
+  maxBytes: number;
+}
+
+const MEGABYTE = 1024 * 1024;
+
+/** The brands of an MP4 container that isn't an MP4 video. */
+const OTHER_BRANDS = /^(?:avi[fs]|he[iv]|mif1|msf1|M4[AB] |3g|crx )/;
+
+/** The type of a file by its first bytes, whatever it claims to be. */
+function typeOf(bytes: Buffer): string | undefined {
+  const start = bytes.toString("latin1", 0, 12);
+  if (start.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (start.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (/^GIF8[79]a/.test(start)) return "image/gif";
+  if (/^RIFF[^]{4}WEBP/.test(start)) return "image/webp";
+  if (start.slice(4, 8) !== "ftyp") return undefined;
+  const brand = start.slice(8);
+  if (brand === "qt  ") return "video/quicktime";
+  return OTHER_BRANDS.test(brand) ? undefined : "video/mp4";
+}
+
+const EXTENSIONS: Partial<Record<string, string>> = {
+  "image/jpeg": "jpg",
+  "video/quicktime": "mov",
+};
+
+const subtype = (type: string) => type.slice(type.indexOf("/") + 1);
+
+/**
+ * Loads one file from Masthead's address. It refuses the post if the file is
+ * too big, isn't of the type it claims or that the platform takes, or can't be
+ * loaded. So call it for all files before the first request to the platform:
+ *
+ *     const files = await Promise.all(
+ *       input.media.map((item) => fetchMedia(item, LIMITS)),
+ *     );
+ */
+export async function fetchMedia(
+  item: MediaItem,
+  { types, maxBytes }: MediaLimits,
+): Promise<File> {
+  const noun = item.kind === "IMAGE" ? "image" : "video";
+  const refuse = (why: string) => new PostRefused(`${why} Nothing was posted.`);
+  const tooBig = () => {
+    const most = Math.floor((maxBytes * 10) / MEGABYTE) / 10;
+    return refuse(
+      `The ${noun} is larger than ${most} MB, the most this platform takes. Choose a smaller one.`,
+    );
+  };
+  const claimed = subtype(item.mimeType).toUpperCase();
+
+  if (!types.includes(item.mimeType)) {
+    throw refuse(`This platform doesn't take ${claimed}. Choose another file.`);
+  }
+  if (item.bytes > maxBytes) throw tooBig();
+
+  const { status, bytes } = await (async () =>
+    send(new URL(item.url), {
+      method: "GET",
+      timeoutMs: 60_000,
+      maxBytes,
+    }))().catch((error: unknown) => {
+    if (error instanceof TooLarge) throw tooBig();
+    throw refuse(
+      `The ${noun} couldn't be loaded from Masthead. ${(error as Error).message}`,
+    );
+  });
+  if (status !== 200) {
+    throw refuse(
+      `The ${noun} couldn't be loaded from Masthead (status ${status}).`,
+    );
+  }
+  const type = typeOf(bytes);
+  if (type !== item.mimeType) {
+    throw refuse(
+      `The ${noun} isn't ${claimed}, as it claims. Upload it again.`,
+    );
+  }
+  const extension = EXTENSIONS[type] ?? subtype(type);
+  return new File([bytes], `${noun}.${extension}`, { type });
+}
