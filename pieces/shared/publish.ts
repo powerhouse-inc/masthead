@@ -10,10 +10,11 @@ import {
   PropertyType,
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
-import { afterPosting, PostRefused } from "./errors.js";
+import { afterPosting, PostRefused, Unclear } from "./errors.js";
 import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
 import { httpsUrl } from "./http.js";
 import type { MediaItem } from "./media.js";
+import { checkSeal, SEAL_KEY, SEALED_CONTENT, type Sealed } from "./seal.js";
 
 export interface Published {
   /** What the platform calls the post. */
@@ -29,8 +30,11 @@ const ROLES: Record<PublishInput["role"], string> = {
   POST: "A post of its own",
 };
 
-// `satisfies` fails when a field is missing here or in `PublishInput`.
-const FIELDS = {
+/**
+ * Every input of a post. `satisfies` fails when a field is missing here or in
+ * `PublishInput`, which keeps the seal's field list honest.
+ */
+export const CONTENT_FIELDS = {
   role: Property.StaticDropdown({
     displayName: "What this is",
     required: true,
@@ -85,6 +89,23 @@ const FIELDS = {
     required: false,
   }),
 } satisfies Record<keyof PublishInput, unknown>;
+
+/**
+ * What a post takes, and on top the seal and the connection it is for. The seal
+ * isn't part of a post, so it stays out of `PublishInput` and `CONTENT_FIELDS`.
+ */
+const FIELDS = {
+  ...CONTENT_FIELDS,
+  seal: Property.ShortText({
+    displayName: "Masthead's seal",
+    description: "Set by Masthead. Leave it empty.",
+    required: false,
+  }),
+  sealConnectionId: Property.ShortText({
+    displayName: "The connection the seal is for",
+    required: false,
+  }),
+};
 
 /** What a look for an earlier try found, or undefined if there is nothing. */
 export type Found<Unfinished = never, Session = never> =
@@ -180,6 +201,43 @@ const contentOf = (fields: Record<string, unknown>): string[] => {
   );
 };
 
+/** The connection's own seal key, if Masthead gave it one. */
+function sealKeyOf(auth: unknown): string | undefined {
+  const props = (auth as { props?: Record<string, unknown> } | null)?.props;
+  const key = props?.[SEAL_KEY];
+  return typeof key === "string" && key !== "" ? key : undefined;
+}
+
+const NOT_APPROVED =
+  "Masthead hasn't approved this post, so it isn't sent. Send it from Masthead.";
+/** An earlier try with the same id may already have gone out. */
+const MAYBE_SENT =
+  "Masthead can't confirm this post, so it isn't sent again by itself. An earlier try may have gone out; look at the channel.";
+
+/**
+ * Refuses a post that Masthead's seal doesn't fit. A connection without a key,
+ * which somebody made for a workflow of their own, has no seal and is let
+ * through. On a repeat nothing says "refused", because an earlier try may have
+ * posted. The reason never names the key.
+ */
+function requireSeal(
+  key: string | undefined,
+  fields: Record<string, unknown>,
+  repeat: boolean,
+): void {
+  if (key === undefined) return;
+  // Read before the seal is checked, so bad input is refused the same way.
+  readInput(fields);
+  const connectionId = textOf(fields.sealConnectionId);
+  const content = Object.fromEntries(
+    SEALED_CONTENT.map((name) => [name, fields[name] ?? null]),
+  ) as Sealed;
+  const result = checkSeal(key, connectionId, content, fields.seal);
+  if (result === "ok") return;
+  if (repeat) throw new Unclear(MAYBE_SENT);
+  throw new PostRefused(NOT_APPROVED);
+}
+
 interface Given<Auth extends PieceAuthProperty> {
   auth: ActionContext<Auth>["auth"];
   input: PublishInput;
@@ -242,12 +300,17 @@ export function publishAction<
       Promise.resolve({ id: "example", url: "https://example.com/example" }),
     async run(context): Promise<Published> {
       const fields: Record<string, unknown> = context.propsValue;
+      const sealKey = sealKeyOf(context.auth);
       const hidden = {
-        secrets: secretsOf(propsOf(auth), context.auth),
+        secrets: [
+          ...secretsOf(propsOf(auth), context.auth),
+          ...(sealKey ? [sealKey] : []),
+        ],
         content: contentOf(fields),
         text: textOf(fields.text),
       };
       try {
+        requireSeal(sealKey, fields, isTrue(fields.repeat));
         const look = async () => {
           const input = readInput(fields);
           const auth = context.auth as ActionContext<Auth>["auth"];
