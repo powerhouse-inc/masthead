@@ -8,6 +8,7 @@ export const substack: IntegrationModule = {
   summary:
     "Get the post ready to paste into Substack, then bring back its link.",
   content: {
+    shape: "article",
     roles: ["MAIN", "COPY"],
     count: countGraphemes,
     links: "clickable",

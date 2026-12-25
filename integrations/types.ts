@@ -30,6 +30,8 @@ export interface IntegrationModule {
   category: "social" | "publishing" | "newsletter" | "community" | "automation";
   summary: string;
   content: {
+    /** Whether it gets a short social text or the whole post. */
+    shape: "short" | "article";
     roles: SourceOf<typeof DestinationRole>[];
     maxLength?: number;
     count: (text: string) => number;

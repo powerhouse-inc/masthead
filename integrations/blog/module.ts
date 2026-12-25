@@ -9,6 +9,7 @@ export const blog: IntegrationModule = {
   category: "publishing",
   summary: "Publish the full post on your publication's own blog.",
   content: {
+    shape: "article",
     roles: ["MAIN", "COPY"],
     count: countGraphemes,
     links: "clickable",
