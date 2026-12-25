@@ -4,6 +4,7 @@ import {
   InvalidDelay,
   InvalidRules,
   InvalidSlug,
+  MainPlaceNeeded,
   TwoMainPlaces,
 } from "./errors.js";
 
@@ -38,7 +39,10 @@ export function assertDelay(minutes: number) {
   }
 }
 
-/** Each channel once, at most one main place, and delays within limits. */
+/**
+ * Each channel once, delays within limits, and at most one main place, which
+ * teasers and copies need. A `POST` stands on its own.
+ */
 export function assertDestinations(
   destinations: { channelId: string; role: string; delayMinutes: number }[],
 ) {
@@ -50,7 +54,14 @@ export function assertDestinations(
     }
     seen.add(channelId);
   }
-  if (destinations.filter(({ role }) => role === "MAIN").length > 1) {
+  const mainPlaces = destinations.filter(({ role }) => role === "MAIN");
+  if (mainPlaces.length > 1) {
     throw new TwoMainPlaces("A post has one main place.");
+  }
+  if (
+    mainPlaces.length === 0 &&
+    destinations.some(({ role }) => role === "TEASER" || role === "COPY")
+  ) {
+    throw new MainPlaceNeeded("Teasers and copies need a main place.");
   }
 }

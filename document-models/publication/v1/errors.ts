@@ -10,6 +10,7 @@ export {
   InvalidDelay,
   InvalidRules,
   InvalidSlug,
+  MainPlaceNeeded,
   TwoMainPlaces,
 } from "../../shared/errors.js";
 

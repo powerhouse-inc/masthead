@@ -7,6 +7,7 @@ import {
   ChannelNotFound,
   DuplicateDestination,
   InvalidDelay,
+  MainPlaceNeeded,
   NotSetUp,
   PresetNotFound,
   TwoMainPlaces,
@@ -40,6 +41,7 @@ export const publicationPresets = publicationModel.module("presets", {
         ChannelNotFound,
         DuplicateDestination,
         TwoMainPlaces,
+        MainPlaceNeeded,
         InvalidDelay,
       ],
       reduce(state, input, { errors }) {

@@ -18,6 +18,10 @@ export const TwoMainPlaces = ph.error("TwoMainPlaces", {
   description: "There is more than one main place.",
 });
 
+export const MainPlaceNeeded = ph.error("MainPlaceNeeded", {
+  description: "A teaser or a copy needs a main place to point to.",
+});
+
 export const DuplicateDestination = ph.error("DuplicateDestination", {
   description: "A channel is named twice.",
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ChannelNotFound,
   DuplicateDestination,
+  MainPlaceNeeded,
   PresetNotFound,
   TwoMainPlaces,
 } from "../errors.js";
@@ -57,6 +58,37 @@ describe("Publication v1 presets", () => {
       }),
       TwoMainPlaces,
     );
+  });
+
+  it("accepts posts that stand on their own, with or without a main place", () => {
+    const post = { ...teaser, role: "POST" } as const;
+    const onBlog = { ...main, role: "POST" } as const;
+    for (const destinations of [
+      [onBlog, post],
+      [main, post],
+    ]) {
+      const save = actions.savePreset({ id: "p1", name: "P", destinations });
+      expect(
+        setUp(addX, save).state.global.presets[0]?.destinations,
+      ).toStrictEqual(destinations);
+    }
+  });
+
+  it("refuses a teaser or a copy without a main place", () => {
+    for (const role of ["TEASER", "COPY"] as const) {
+      expectRejected(
+        setUp(addX),
+        actions.savePreset({
+          id: "p1",
+          name: "No main place",
+          destinations: [
+            { ...main, role: "POST" },
+            { ...teaser, role },
+          ],
+        }),
+        MainPlaceNeeded,
+      );
+    }
   });
 
   it("refuses the same channel twice", () => {

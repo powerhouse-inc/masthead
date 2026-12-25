@@ -18,7 +18,7 @@ export const ConnectionState = ph.enum("ConnectionState", {
 });
 
 export const DestinationRole = ph.enum("DestinationRole", {
-  values: ["MAIN", "TEASER", "COPY"],
+  values: ["MAIN", "TEASER", "COPY", "POST"],
 });
 
 export const Member = ph.object("Member", {
