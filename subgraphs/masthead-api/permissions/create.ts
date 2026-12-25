@@ -220,6 +220,14 @@ export function grantsAgain({ grants }: Policy): Action[] {
  * too. But where single people have a right to an operation, nobody else may run
  * it, whatever they inherit. So everything that the policy lets the Switchboard
  * do is reserved for its key.
+ *
+ * All but one thing. Powerhouse's `deleteDocument` (6.3.9) names no operation
+ * and asks only for a right to write, which only an admin of the Switchboard can
+ * give. The policy could forbid it, but then those admins couldn't delete
+ * anything either: the reactor sees the same signature. Whoever deletes a
+ * document that way gains no right. A post is gone, and can't be published.
+ * Without one of its groups, a publication stands still, and without the
+ * publication, its drive is none any more. See `deleted.test.ts`.
  */
 async function closeBeforehand(
   documentId: string,
