@@ -134,3 +134,6 @@ export const written = (...list: Action[]) =>
 export const inReview = (...list: Action[]) => written(submit(), ...list);
 /** Approved by Cy. */
 export const approved = (...list: Action[]) => inReview(review(cy), ...list);
+
+export const schedule = (slotAt = SLOT, by = bo) =>
+  actions.schedule({ slotAt, slotId: "slot-1", by, at: AT });
