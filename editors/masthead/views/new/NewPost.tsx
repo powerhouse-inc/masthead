@@ -1,0 +1,190 @@
+/** New post: where it goes, how it starts, when it goes out. */
+import { useEffect, useId, useRef } from "react";
+import { slotTrouble, withPlaces, withPreset } from "../../lib/new-draft.js";
+import { hrefOf, type Place } from "../../lib/place.js";
+import { mainIn } from "../../lib/picking.js";
+import { useLetters } from "../../lib/use-letters.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useKeys } from "../../lib/use-shortcuts.js";
+import { Button, EmptyState, LinkButton } from "../../ui/index.js";
+import { NotReady } from "../picker/NotReady.js";
+import { PlacePicker } from "../picker/PlacePicker.js";
+import { IdeaLine } from "./IdeaLine.js";
+import { Presets, useCards, type PresetCard } from "./Presets.js";
+import { SavePreset } from "./SavePreset.js";
+import { Starts } from "./Starts.js";
+import { useDraft } from "./use-draft.js";
+import { WhenField } from "./WhenField.js";
+
+/** Another slot or another person starts anew. */
+export function NewPost({ place }: { place: Place }) {
+  const { me } = useReady();
+  return <Sheet key={`${me.id} ${place.id} ${place.detail}`} place={place} />;
+}
+
+function Sheet({ place }: { place: Place }) {
+  const room = useRoom();
+  const now = useMinute();
+  const hasKeys = useLetters();
+  const form = useId();
+  const part = useRef<HTMLDivElement>(null);
+  const idea = useRef<HTMLFormElement>(null);
+  const go = useRef<HTMLFormElement>(null);
+  const desk = useDraft(place);
+  const { draft, notes, isBack, change, isBusy, refused, others, free } = desk;
+  const cards = useCards(draft.own);
+  const { places } = draft;
+
+  // Enter starts at once, so the focus begins on what is chosen.
+  useEffect(() => {
+    const chosen =
+      part.current?.querySelector<HTMLElement>("input[data-card]:checked") ??
+      go.current?.querySelector<HTMLElement>("button");
+    chosen?.focus({ preventScroll: true });
+  }, []);
+
+  function choose({ preset, places: own }: PresetCard) {
+    change((before) =>
+      preset
+        ? withPreset(before, preset, room)
+        : withPlaces(before, [...own], room),
+    );
+  }
+  useKeys(part, (key) => {
+    if (key === "n") {
+      idea.current?.querySelector("input")?.focus();
+      return true;
+    }
+    const card = /^[1-9]$/.test(key) ? cards.at(Number(key) - 1) : undefined;
+    if (!card || card.why !== null) return false;
+    choose(card);
+    void desk.make();
+    return true;
+  });
+
+  const trouble = slotTrouble(draft.when, others, room, now);
+  const why =
+    places.length === 0
+      ? "Choose at least one place first."
+      : trouble?.stops
+        ? trouble.text
+        : null;
+  return (
+    <div ref={part} className="px-(--mh-gutter) pt-6 pb-10">
+      <header className="mb-7 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 mh-phone:mb-6!">
+        <h1 className="font-mh-head text-mh-h-xl leading-none">
+          Where does it go?
+        </h1>
+        <IdeaLine input={idea} hasKeys={hasKeys} />
+      </header>
+      {(isBack || notes.length > 0) && (
+        <div className="mb-6 grid justify-items-start gap-1" role="status">
+          {notes.map((note) => (
+            <p key={note} className="font-semibold">
+              {note}
+            </p>
+          ))}
+          {isBack && (
+            <p>
+              {draft.attempt.tries.length > 0
+                ? "Your last try may have worked. Try again: it never makes a second post."
+                : "This is where you left off."}{" "}
+              <button
+                type="button"
+                className="mh-link"
+                disabled={isBusy}
+                onClick={desk.startOver}
+              >
+                Start over
+              </button>
+            </p>
+          )}
+        </div>
+      )}
+      <form
+        id={form}
+        ref={go}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (why === null) void desk.make();
+        }}
+      />
+      <div className="mh-new">
+        <div className="min-w-0">
+          {cards.length > 0 && (
+            <Presets
+              cards={cards}
+              places={places}
+              form={form}
+              hasKeys={hasKeys}
+              onChoose={choose}
+            />
+          )}
+          {hasKeys && cards.length > 0 && (
+            <p className="mt-2.5 text-mh-sm text-mh-ink-soft mh-phone:hidden!">
+              Enter starts writing. A number starts with that preset.
+            </p>
+          )}
+          <SavePreset places={places} />
+        </div>
+        <section className="min-w-0" aria-labelledby={`${form}places`}>
+          <h2 id={`${form}places`} className="mh-label">
+            {mainIn(places)
+              ? "The full post goes here, the teasers link to it"
+              : places.length > 0
+                ? "Each post stands on its own"
+                : "Choose where it goes"}
+          </h2>
+          {room.publication.channels.length > 0 ? (
+            <PlacePicker
+              places={places}
+              onChange={(next) =>
+                change((before) => withPlaces(before, next, room))
+              }
+            />
+          ) : (
+            <EmptyState
+              action={
+                <LinkButton look="solid" href={hrefOf("integrations")}>
+                  Open integrations
+                </LinkButton>
+              }
+            >
+              There is no place to publish to yet. Connect one first.
+            </EmptyState>
+          )}
+          <NotReady places={places} />
+        </section>
+        <div className="grid min-w-0 gap-6">
+          <Starts draft={draft} form={form} onChange={change} />
+          <WhenField
+            draft={draft}
+            posts={others}
+            free={free}
+            onChange={(when) => change({ when })}
+          />
+          <div className="mh-go">
+            <span className="mh-start">
+              <Button
+                look="solid"
+                type="submit"
+                form={form}
+                busy={isBusy}
+                busyLabel="Starting"
+                why={why}
+              >
+                Start writing
+              </Button>
+            </span>
+            <p
+              role="alert"
+              className="font-semibold text-mh-red not-empty:mt-2"
+            >
+              {refused}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
