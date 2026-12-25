@@ -1,0 +1,109 @@
+/** What the caller of the API is told when something can't be done. */
+import {
+  rejectionGraphQLError,
+  type BaseSubgraph,
+  type SchemaBuilder,
+} from "@powerhousedao/reactor-api";
+import { GraphQLError } from "graphql";
+import type * as publicationErrors from "../../document-models/publication/v1/errors.js";
+
+/** A reason the caller can read, with a code for the app. */
+export const problem = (code: string, message: string) =>
+  new GraphQLError(message, { extensions: { code } });
+
+/**
+ * Whether an error is meant for the caller. Tells it by its name, because the
+ * Switchboard may have a copy of `graphql` of its own.
+ */
+export const isAnswer = (error: unknown): error is GraphQLError =>
+  error instanceof Error && error.name === "GraphQLError";
+
+/**
+ * The errors that documents declare, for people. A reducer's own message is for
+ * developers and may name an internal id.
+ */
+const PLAIN: Record<keyof typeof publicationErrors, string> = {
+  AlreadySetUp: "This publication is already set up. Reload the page.",
+  NotSetUp: "This drive isn't a publication yet. Set it up first.",
+  BlankName: "The name is missing. Enter one and try again.",
+  InvalidSlug:
+    "An address has up to 60 lowercase letters and digits, joined by single hyphens, such as the-daily. Change it and try again.",
+  InvalidRules: "Choose 1 to 5 approvals.",
+  InvalidBudget: "Enter a monthly budget of 0 or more.",
+  InvalidDelay: "Enter a delay of 0 minutes up to 7 days.",
+  DuplicateMember:
+    "This person is already a member. Change their role in the list of members.",
+  MemberNotFound: "This person isn't a member any more. Reload the page.",
+  LastAdmin: "A publication needs an admin. Make someone else an admin first.",
+  InvalidTime: "Choose a weekday, and a time from 00:00 to 23:59.",
+  SlotNotFound: "This slot doesn't exist any more. Reload the page.",
+  PresetNotFound: "This preset doesn't exist any more. Reload the page.",
+  ChannelNotFound: "This channel doesn't exist any more. Reload the page.",
+  TwoMainPlaces: "There can be one main place only. Choose which one it is.",
+  MainPlaceNeeded:
+    "Teasers and copies point to a main place. Choose a main place, too.",
+  DuplicateDestination:
+    "Each channel can be chosen once. Remove the extra one.",
+  ChannelModuleFixed:
+    "A channel can't move to another service. Add a new channel instead.",
+  BuiltInChannel:
+    "The blog is built in: there is one, and it can't be removed. You can switch it off.",
+};
+
+/** The refusal of a declared error, with its code and name. */
+export function refusal(error: {
+  name: string;
+  errorCode: string;
+  message: string;
+}): GraphQLError {
+  const plain = (PLAIN as Record<string, string | undefined>)[error.name];
+  return rejectionGraphQLError({
+    kind: "reducer-error",
+    name: error.name,
+    code: error.errorCode,
+    message: plain ?? error.message,
+  });
+}
+
+/** A failure for the log, without its stack. */
+export function logFailure(what: string, error: unknown) {
+  const reason = error instanceof Error ? error.message : String(error);
+  console.error(`[masthead] ${what}: ${reason}`);
+}
+
+type Resolve<TCall, TResult> = (call: TCall) => TResult | Promise<TResult>;
+
+/** Without its stack, which Apollo sends to the caller in development. */
+function withoutStack(error: GraphQLError): GraphQLError {
+  error.stack = error.message;
+  return error;
+}
+
+/** Passes on what is meant for the caller, and logs and hides the rest. */
+const plainly =
+  <TCall, TResult>(name: string, resolve: Resolve<TCall, TResult>) =>
+  async (call: TCall): Promise<TResult> => {
+    try {
+      return await resolve(call);
+    } catch (error) {
+      if (isAnswer(error)) throw withoutStack(error);
+      logFailure(`${name} failed`, error);
+      throw withoutStack(
+        problem(
+          "INTERNAL_SERVER_ERROR",
+          "Something went wrong on the Switchboard. Try again in a moment.",
+        ),
+      );
+    }
+  };
+
+/** The builders for the API's schema, whose queries and mutations fail plainly. */
+export const withPlainErrors = <TSubgraph extends BaseSubgraph>(
+  schema: SchemaBuilder<TSubgraph>,
+): SchemaBuilder<TSubgraph> => ({
+  ...schema,
+  query: (name, spec) =>
+    schema.query(name, { ...spec, resolve: plainly(name, spec.resolve) }),
+  mutation: (name, spec) =>
+    schema.mutation(name, { ...spec, resolve: plainly(name, spec.resolve) }),
+});
