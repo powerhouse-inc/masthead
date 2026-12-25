@@ -151,6 +151,11 @@ Frank's decision: the reactor's document permission system enforces the roles. E
 3. **The policy is part of a document's creation.** One added afterwards could be undercut by an action dated before it.
 4. **The history is checked before publishing,** and what goes out is a sealed copy in the API's own table. The blog, retries and later teasers use that copy, so a changed history can't change what is online.
 
+**What Masthead can't close itself.** On 6.3.9 the workflow engine runs on every signed-in person's behalf without asking what they may read. A workflow with the trigger `document-event` gets every change to every document, and a connection can be used by whoever knows its id. Both were shown on a local Switchboard.
+
+- **Sending without approval is closed here:** Masthead seals every delivery, and its pieces refuse one without a valid seal. Nobody else can read a connection's secrets.
+- **Reading along isn't:** whoever can create workflows on the Switchboard can read drafts, comments and settings. Until Powerhouse changes that, Masthead belongs only on a Switchboard where everybody who can create workflows may read them. The installation guide and the settings say so.
+
 **Needs:** Renown sign-in everywhere, also in development, so there are no guests. On the Switchboard `AUTH_ENABLED`, `DOCUMENT_PERMISSIONS_ENABLED` and the four `REACTOR_` flags for decisions, enforcement, groups and conditions, and a signed-in Switchboard (`ph login`). The same four flags in every Connect that syncs with it. On 6.3.9 such a Connect also has to keep its reactor on the main thread (`in-process`) or have none (`remote`): Powerhouse leaves the model of groups out of the shared worker, and without the groups Connect shows nothing of a publication. Credentials have to be checked, too: with `SKIP_CREDENTIAL_VERIFICATION` anybody could sign in as anybody. Masthead tests this at start, with one hidden document, and refuses to run without it, saying what is missing.
 
 ## Slots and the scheduler
