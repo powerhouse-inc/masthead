@@ -5,11 +5,12 @@ import {
   CommentNotFound,
   CommentRequired,
   DuplicateComment,
+  InvalidId,
   NotSetUp,
   WrongStatus,
 } from "../errors.js";
 import { assertSetUp, assertStatus, isBlank } from "./checks.js";
-import { byAndAt } from "./inputs.js";
+import { assertIds, byAndAt } from "./inputs.js";
 
 export const postDiscussion = postModel.module("discussion", {
   operations: ({ global }) => ({
@@ -21,8 +22,9 @@ export const postDiscussion = postModel.module("discussion", {
           ...byAndAt,
         },
       }),
-      errors: [NotSetUp, DuplicateComment, CommentRequired],
+      errors: [InvalidId, NotSetUp, DuplicateComment, CommentRequired],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertSetUp(state);
         if (state.comments.some((comment) => comment.id === input.id)) {
           throw new errors.DuplicateComment(`Comment ${input.id} exists.`);
@@ -43,8 +45,9 @@ export const postDiscussion = postModel.module("discussion", {
       input: ph.input({
         fields: { id: ph.OID({ required: true }), ...byAndAt },
       }),
-      errors: [NotSetUp, CommentNotFound],
+      errors: [InvalidId, NotSetUp, CommentNotFound],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertSetUp(state);
         const index = state.comments.findIndex(
           (comment) => comment.id === input.id,
@@ -58,8 +61,9 @@ export const postDiscussion = postModel.module("discussion", {
 
     archive: global({
       input: ph.input({ fields: byAndAt }),
-      errors: [NotSetUp, WrongStatus],
-      reduce(state) {
+      errors: [InvalidId, NotSetUp, WrongStatus],
+      reduce(state, input) {
+        assertIds(input);
         assertStatus(
           state,
           "IDEA",
@@ -77,8 +81,9 @@ export const postDiscussion = postModel.module("discussion", {
 
     restore: global({
       input: ph.input({ fields: byAndAt }),
-      errors: [NotSetUp, WrongStatus],
-      reduce(state) {
+      errors: [InvalidId, NotSetUp, WrongStatus],
+      reduce(state, input) {
+        assertIds(input);
         assertStatus(state, "ARCHIVED");
         state.status = state.publishedAt === null ? "DRAFT" : "PUBLISHED";
       },

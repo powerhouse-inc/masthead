@@ -6,13 +6,14 @@ import {
   AlreadySetUp,
   DuplicateMedia,
   Frozen,
+  InvalidId,
   InvalidSlug,
   MediaNotFound,
   NotSetUp,
 } from "../errors.js";
 import { assertNotFrozen, assertSetUp, type State } from "./checks.js";
 import { recordChange } from "./contributors.js";
-import { byAndAt } from "./inputs.js";
+import { assertIds, byAndAt } from "./inputs.js";
 
 /** The post's slug is part of its address on the blog. */
 const MAX_SLUG_LENGTH = 80;
@@ -46,8 +47,9 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [AlreadySetUp],
+      errors: [InvalidId, AlreadySetUp],
       reduce(state, input, { errors }) {
+        assertIds(input);
         if (state.publicationId !== null) {
           throw new errors.AlreadySetUp("The post has been set up.");
         }
@@ -79,8 +81,9 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [NotSetUp, Frozen, InvalidSlug],
+      errors: [InvalidId, NotSetUp, Frozen, InvalidSlug],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         const title = input.title ?? state.title;
         const excerpt = input.excerpt ?? state.excerpt;
@@ -109,8 +112,9 @@ export const postContent = postModel.module("content", {
       input: ph.input({
         fields: { brief: ph.String({ required: true }), ...byAndAt },
       }),
-      errors: [NotSetUp],
+      errors: [InvalidId, NotSetUp],
       reduce(state, input) {
+        assertIds(input);
         assertSetUp(state);
         state.brief = input.brief;
       },
@@ -130,8 +134,9 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [NotSetUp, Frozen, DuplicateMedia],
+      errors: [InvalidId, NotSetUp, Frozen, DuplicateMedia],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertNotFrozen(state);
         if (state.media.some((media) => media.id === input.id)) {
           throw new errors.DuplicateMedia(`Media ${input.id} exists.`);
@@ -158,8 +163,9 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [NotSetUp, Frozen, MediaNotFound],
+      errors: [InvalidId, NotSetUp, Frozen, MediaNotFound],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         const media = findMedia(state, input.id);
         if (media.alt === input.alt) return;
@@ -172,8 +178,9 @@ export const postContent = postModel.module("content", {
       input: ph.input({
         fields: { id: ph.OID({ required: true }), ...byAndAt },
       }),
-      errors: [NotSetUp, Frozen, MediaNotFound],
+      errors: [InvalidId, NotSetUp, Frozen, MediaNotFound],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         findMedia(state, input.id);
         state.media = state.media.filter((media) => media.id !== input.id);
@@ -192,8 +199,9 @@ export const postContent = postModel.module("content", {
           ...byAndAt,
         },
       }),
-      errors: [NotSetUp, Frozen, MediaNotFound],
+      errors: [InvalidId, NotSetUp, Frozen, MediaNotFound],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         const mediaId = input.mediaId ?? null;
         if (mediaId !== null) findMedia(state, mediaId);

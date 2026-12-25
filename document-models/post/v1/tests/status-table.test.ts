@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import * as errors from "../errors.js";
 import {
+  actionOf,
   actions,
   ada,
   addPhoto,
+  apply,
   applyTo,
   AT,
   bo,
@@ -20,6 +22,7 @@ import {
   requestChanges,
   review,
   reviewX,
+  rules,
   schedule,
   setUpInput,
   SLOT,
@@ -197,6 +200,11 @@ const table = {
   ],
 } satisfies Record<string, [Step, Record<Status, Outcome>]>;
 
+/** What the scheduler alone does, without anybody's name. */
+const byNobody = ["markMissed", "returnToReview", "startPublishing"];
+/** What takes the publication's rules, and with them the reviewers. */
+const withRules = ["review", "reviewDestination", "startPublishing"];
+
 /** What every document can do, whatever its model. */
 const platform = [
   "setName",
@@ -225,6 +233,36 @@ describe("Post v1 every operation in every status", () => {
       if (outcome === "ok") applyTo(documents[status], step);
       else expectRejected(documents[status], step, errors[outcome]);
     }
+  });
+
+  // Two spellings of one address would count as two people.
+  it.each(Object.entries(table))(
+    "%s needs ids in lower case",
+    (name, [step]) => {
+      const { input, ...action } = actionOf(published, step);
+      const wrong = [
+        ...(byNobody.includes(name) ? [] : [{ by: { id: "Bo", name: "Bo" } }]),
+        ...(withRules.includes(name)
+          ? [{ rules: rules({ reviewers: ["ada", "bO", "cy", "di"] }) }]
+          : []),
+      ];
+      for (const change of wrong) {
+        const changed = {
+          ...action,
+          input: { ...(input as object), ...change },
+        };
+        for (const document of Object.values(documents)) {
+          expectRejected(document, changed, errors.InvalidId);
+        }
+      }
+    },
+  );
+
+  it("names the id that isn't in lower case", () => {
+    const next = apply(draft, submit({ ...bo, id: "0xAb" }));
+    expect(next.operations.global.at(-1)?.error).toBe(
+      "The id 0xAb must be in lower case.",
+    );
   });
 
   it("keeps a post that was online as it was, in the archive", () => {

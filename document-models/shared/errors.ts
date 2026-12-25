@@ -1,6 +1,11 @@
 /** The errors that the publication and the post both declare. */
 import { ph } from "document-model";
 
+export const InvalidId = ph.error("InvalidId", {
+  description:
+    "A person's id isn't in lower case. Two spellings of one address would count as two people.",
+});
+
 export const InvalidRules = ph.error("InvalidRules", {
   description: "The required approvals are not a whole number from 1 to 5.",
 });

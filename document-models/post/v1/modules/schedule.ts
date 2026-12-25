@@ -1,9 +1,9 @@
 /** When the post goes out. A post may take a slot before it is approved. */
 import { ph } from "document-model";
 import { MissedReason, postModel } from "../definition.js";
-import { Frozen, NotScheduled, NotSetUp } from "../errors.js";
+import { Frozen, InvalidId, NotScheduled, NotSetUp } from "../errors.js";
 import { assertNotFrozen, type State } from "./checks.js";
-import { byAndAt } from "./inputs.js";
+import { assertIds, byAndAt } from "./inputs.js";
 
 /** The post's schedule, for a step that needs one. */
 export function scheduleOf(state: State): NonNullable<State["schedule"]> {
@@ -28,8 +28,9 @@ export const postSchedule = postModel.module("schedule", {
           ...byAndAt,
         },
       }),
-      errors: [NotSetUp, Frozen],
+      errors: [InvalidId, NotSetUp, Frozen],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         state.schedule = { slotAt: input.slotAt, slotId: input.slotId ?? null };
         state.missedAt = null;
@@ -39,8 +40,9 @@ export const postSchedule = postModel.module("schedule", {
 
     unschedule: global({
       input: ph.input({ fields: byAndAt }),
-      errors: [NotSetUp, Frozen, NotScheduled],
-      reduce(state) {
+      errors: [InvalidId, NotSetUp, Frozen, NotScheduled],
+      reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         scheduleOf(state);
         state.schedule = null;

@@ -2,6 +2,7 @@
 import {
   DuplicateDestination,
   InvalidDelay,
+  InvalidId,
   InvalidRules,
   InvalidSlug,
   MainPlaceNeeded,
@@ -21,6 +22,13 @@ export function checkedSlug(slug: string, maxLength: number): string {
     );
   }
   return slug;
+}
+
+/** Two spellings of one address must never count as two people. */
+export function assertLowerCase(id: string) {
+  if (id !== id.toLowerCase()) {
+    throw new InvalidId(`The id ${id} must be in lower case.`);
+  }
 }
 
 export function assertRequiredApprovals(count: number) {

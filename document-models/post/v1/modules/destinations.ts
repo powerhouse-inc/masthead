@@ -9,6 +9,7 @@ import {
   DuplicateDestination,
   Frozen,
   InvalidDelay,
+  InvalidId,
   MainPlaceNeeded,
   MediaNotFound,
   NotSetUp,
@@ -17,7 +18,7 @@ import {
 import { assertNotFrozen, isBlank, type State } from "./checks.js";
 import { findMedia } from "./content.js";
 import { recordChange } from "./contributors.js";
-import { byAndAt } from "./inputs.js";
+import { assertIds, byAndAt } from "./inputs.js";
 
 export const DestinationInput = ph.input("DestinationInput", {
   description:
@@ -108,6 +109,7 @@ export const postDestinations = postModel.module("destinations", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         Frozen,
         InvalidDelay,
@@ -117,6 +119,7 @@ export const postDestinations = postModel.module("destinations", {
         MediaNotFound,
       ],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         assertDestinations(input.destinations);
         const destinations = input.destinations.map((next) => {
@@ -168,6 +171,7 @@ export const postDestinations = postModel.module("destinations", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         Frozen,
         DestinationNotFound,
@@ -175,6 +179,7 @@ export const postDestinations = postModel.module("destinations", {
         MediaNotFound,
       ],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         const destination = findDestination(state, input.channelId);
         const delayMinutes = input.delayMinutes ?? destination.delayMinutes;
@@ -196,8 +201,15 @@ export const postDestinations = postModel.module("destinations", {
       input: ph.input({
         fields: { channelId: ph.OID({ required: true }), ...byAndAt },
       }),
-      errors: [NotSetUp, Frozen, DestinationNotFound, MainPlaceNeeded],
+      errors: [
+        InvalidId,
+        NotSetUp,
+        Frozen,
+        DestinationNotFound,
+        MainPlaceNeeded,
+      ],
       reduce(state, input) {
+        assertIds(input);
         assertNotFrozen(state);
         findDestination(state, input.channelId);
         const kept = state.destinations.filter(

@@ -9,6 +9,7 @@ import {
   CommentRequired,
   DestinationNeeded,
   DuplicateReview,
+  InvalidId,
   InvalidRules,
   LinkNotFilled,
   NotAReviewer,
@@ -26,7 +27,12 @@ import {
   isBlank,
 } from "./checks.js";
 import { takeBackApprovals } from "./contributors.js";
-import { byAndAt, type PersonInput, ReviewRulesInput } from "./inputs.js";
+import {
+  assertIds,
+  byAndAt,
+  type PersonInput,
+  ReviewRulesInput,
+} from "./inputs.js";
 
 interface VerdictInput {
   verdict: InputOf<typeof Verdict>;
@@ -60,6 +66,7 @@ export const postReview = postModel.module("review", {
     submit: global({
       input: ph.input({ fields: byAndAt }),
       errors: [
+        InvalidId,
         NotSetUp,
         WrongStatus,
         DestinationNeeded,
@@ -67,7 +74,8 @@ export const postReview = postModel.module("review", {
         TitleNeeded,
         LinkNotFilled,
       ],
-      reduce(state) {
+      reduce(state, input) {
+        assertIds(input);
         assertStatus(state, "IDEA", "DRAFT", "CHANGES_REQUESTED");
         assertComplete(state);
         state.status = "IN_REVIEW";
@@ -77,8 +85,9 @@ export const postReview = postModel.module("review", {
 
     withdraw: global({
       input: ph.input({ fields: byAndAt }),
-      errors: [NotSetUp, WrongStatus],
-      reduce(state) {
+      errors: [InvalidId, NotSetUp, WrongStatus],
+      reduce(state, input) {
+        assertIds(input);
         assertStatus(state, "IN_REVIEW", "APPROVED");
         state.status = "DRAFT";
         state.approvedAt = null;
@@ -100,6 +109,7 @@ export const postReview = postModel.module("review", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         WrongStatus,
         OtherText,
@@ -110,6 +120,7 @@ export const postReview = postModel.module("review", {
         OwnWords,
       ],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertStatus(state, "IN_REVIEW");
         assertSameText(input.contentHash, fingerprint(state));
         assertRequiredApprovals(input.rules.requiredApprovals);

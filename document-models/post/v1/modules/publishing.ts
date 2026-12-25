@@ -31,6 +31,7 @@ import {
   DeliveryNotFound,
   DestinationNeeded,
   InvalidDelivery,
+  InvalidId,
   InvalidRules,
   LinkNotFilled,
   MediaNotFound,
@@ -64,7 +65,7 @@ import {
   withChangeBy,
 } from "./contributors.js";
 import { chosen, findDestination, publishesSame } from "./destinations.js";
-import { byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
+import { assertIds, byAndAt, PersonInput, ReviewRulesInput } from "./inputs.js";
 import { checkedVerdict } from "./review.js";
 import { scheduleOf } from "./schedule.js";
 
@@ -177,6 +178,7 @@ export const postPublishing = postModel.module("publishing", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         AlreadyPublishing,
         OtherText,
@@ -193,6 +195,7 @@ export const postPublishing = postModel.module("publishing", {
         InvalidDelivery,
       ],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertSetUp(state);
         if (state.status === "PUBLISHING" || state.status === "PUBLISHED") {
           throw new errors.AlreadyPublishing(`The post is ${state.status}.`);
@@ -290,6 +293,7 @@ export const postPublishing = postModel.module("publishing", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         WrongStatus,
         DeliveryNotFound,
@@ -298,6 +302,7 @@ export const postPublishing = postModel.module("publishing", {
         DeliveryNotApproved,
       ],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertStatus(state, "PUBLISHING", "PUBLISHED");
         const { channelId, status } = input;
         const delivery = findDelivery(state, channelId);
@@ -351,6 +356,7 @@ export const postPublishing = postModel.module("publishing", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         WrongStatus,
         DeliveryNotFound,
@@ -362,6 +368,7 @@ export const postPublishing = postModel.module("publishing", {
         LinkNotFilled,
       ],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertStatus(state, "PUBLISHING");
         const delivery = findDelivery(state, input.channelId);
         if (delivery.status !== "FAILED") {
@@ -414,6 +421,7 @@ export const postPublishing = postModel.module("publishing", {
         },
       }),
       errors: [
+        InvalidId,
         NotSetUp,
         WrongStatus,
         DeliveryNotFound,
@@ -425,6 +433,7 @@ export const postPublishing = postModel.module("publishing", {
         OwnWords,
       ],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertStatus(state, "PUBLISHING");
         const delivery = findDelivery(state, input.channelId);
         if (delivery.status !== "NEEDS_APPROVAL") {
@@ -460,8 +469,9 @@ export const postPublishing = postModel.module("publishing", {
 
     takeOffBlog: global({
       input: ph.input({ fields: byAndAt }),
-      errors: [NotSetUp, NotOnBlog],
+      errors: [InvalidId, NotSetUp, NotOnBlog],
       reduce(state, input, { errors }) {
+        assertIds(input);
         assertSetUp(state);
         const onBlog = state.deliveries.some(
           ({ channelId, status }) => channelId === "blog" && status === "SENT",
