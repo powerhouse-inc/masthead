@@ -178,10 +178,9 @@ export function destinationApprovalState<R extends Review>(
  * the rules. It can become `APPROVED` later than that, for example once
  * somebody takes back a request for changes.
  */
-export function approvedAt<R extends Review & { contentRevision: number }>(
-  post: ReviewedPost<R>,
-  rules: ReviewRules,
-): string | null {
+export function countCompletedAt<
+  R extends Review & { contentRevision: number },
+>(post: ReviewedPost<R>, rules: ReviewRules): string | null {
   if (approvalState(post, rules).changesRequestedBy.length > 0) return null;
   const { contributors } = post;
   const approvals = countingApprovals(currentReviews(post), rules);

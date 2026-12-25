@@ -9,7 +9,7 @@ import {
 } from "../../../shared/checks.js";
 import {
   approvalState,
-  approvedAt,
+  countCompletedAt,
   currentReviews,
   destinationApprovalState,
   openRequests,
@@ -191,7 +191,7 @@ export const postPublishing = postModel.module("publishing", {
           throw new errors.AlreadyPublishing(`The post is ${state.status}.`);
         }
         assertRequiredApprovals(input.rules.requiredApprovals);
-        const completedAt = approvedAt(state, input.rules);
+        const completedAt = countCompletedAt(state, input.rules);
         if (
           state.status !== "APPROVED" ||
           state.approvedAt == null ||

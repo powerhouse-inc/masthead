@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approvalState,
-  approvedAt,
+  countCompletedAt,
   destinationApprovalState,
 } from "../../approval.js";
 import { isAfter } from "../../times.js";
@@ -251,7 +251,7 @@ describe("approvalState", () => {
   });
 });
 
-describe("approvedAt", () => {
+describe("countCompletedAt", () => {
   const two = rules({ requiredApprovals: 2 });
 
   it("is the moment of the approval that completed the count", () => {
@@ -260,13 +260,13 @@ describe("approvedAt", () => {
       approve(cy, "09:20"),
       approve(di, "09:30"),
     ];
-    expect(approvedAt(post([wrote(ada)], ...approvals), two)).toBe(
+    expect(countCompletedAt(post([wrote(ada)], ...approvals), two)).toBe(
       time("09:20"),
     );
-    expect(approvedAt(post([wrote(ada)], ...approvals), rules())).toBe(
+    expect(countCompletedAt(post([wrote(ada)], ...approvals), rules())).toBe(
       time("09:10"),
     );
-    expect(approvedAt(post([wrote(ada)], approve(bo)), two)).toBeNull();
+    expect(countCompletedAt(post([wrote(ada)], approve(bo)), two)).toBeNull();
   });
 
   it("waits for the last words that were covered", () => {
@@ -276,13 +276,13 @@ describe("approvedAt", () => {
       approve(ada, "09:20"),
       approve(cy, "09:30"),
     );
-    expect(approvedAt(both, rules())).toBe(time("09:20"));
+    expect(countCompletedAt(both, rules())).toBe(time("09:20"));
   });
 
   it("is null while a reviewer asks for changes", () => {
     const asked = post([wrote(ada)], approve(cy, "09:10"), refuse(bo));
-    expect(approvedAt(asked, rules())).toBeNull();
-    expect(approvedAt(asked, rules({ reviewers: ["ada", "cy"] }))).toBe(
+    expect(countCompletedAt(asked, rules())).toBeNull();
+    expect(countCompletedAt(asked, rules({ reviewers: ["ada", "cy"] }))).toBe(
       time("09:10"),
     );
   });
@@ -294,7 +294,7 @@ describe("approvedAt", () => {
       refuse(bo),
       approve(bo, "09:40"),
     );
-    expect(approvedAt(again, rules())).toBe(time("09:40"));
+    expect(countCompletedAt(again, rules())).toBe(time("09:40"));
   });
 });
 
