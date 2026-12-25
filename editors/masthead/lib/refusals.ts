@@ -55,6 +55,8 @@ const BY_NAME: Record<Declared, string> = {
   MainPlaceNeeded:
     "Teasers and copies point to a main place. Choose a main place, too.",
   MediaIdUsed: "This file was removed before. Upload it again.",
+  MediaNotWanted:
+    "This place goes out without an image. To give it one, allow images there first.",
   MediaNotFound: `This file isn’t in the post any more. ${GONE}`,
   MemberNotFound: `This person isn’t a member any more. ${GONE}`,
   NotApproved: "The post isn’t approved as it is now.",

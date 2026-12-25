@@ -43,5 +43,6 @@ export const stateFor = (places: readonly DestinationChoice[]): PostState => ({
     delayMinutes,
     text: null,
     mediaId: null,
+    withoutMedia: false,
   })),
 });
