@@ -43,13 +43,8 @@ import { createDocument } from "./permissions/create.js";
 import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
 import { postPolicy, SERVER_ONLY, type Groups } from "./permissions/policy.js";
 import { introduce } from "./permissions/switchboard.js";
-import {
-  authorization,
-  callerOf,
-  PEOPLE,
-  Permissions,
-  SET_UP,
-} from "./testing.js";
+import { callerOf, PEOPLE, SET_UP } from "./testing.js";
+import { authorization, doorsOf, Permissions } from "./testing-permissions.js";
 
 export const ALL_FLAGS = {
   documentDecisions: true,
@@ -199,19 +194,16 @@ export async function createTestReactor({
 
   // ── the API on it ───────────────────────────────────────────────────────
 
-  const parentOf = async (id: string) => {
-    const parents = await client.read.getIncomingRelationships(id, "child");
-    return parents.results.at(0)?.header.id;
-  };
+  const rules = authorization(
+    "DOCUMENT_PERMISSIONS",
+    admins,
+    permissions,
+    client.read,
+  );
   const args = {
     readClient: client.read,
     reactorClient: client,
-    authorizationService: authorization(
-      "DOCUMENT_PERMISSIONS",
-      admins,
-      permissions,
-      parentOf,
-    ),
+    authorizationService: rules,
     documentPermissionService: permissions,
   } as unknown as SubgraphArgs;
   /** Makes the API work on this reactor. The last one started counts. */
@@ -219,8 +211,8 @@ export async function createTestReactor({
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,
-      authorization: args.authorizationService,
-      permissions: args.documentPermissionService,
+      authorization: rules,
+      permissions,
     });
   activate();
   const api = callerOf(new MastheadApiSubgraph(args), client);
@@ -385,6 +377,8 @@ export async function createTestReactor({
     client,
     reactor,
     permissions,
+    /** What people do past the API, as the Switchboard lets them. */
+    doors: doorsOf(rules, permissions, client),
     signer,
     key: signer.app.key,
     run: api.run,

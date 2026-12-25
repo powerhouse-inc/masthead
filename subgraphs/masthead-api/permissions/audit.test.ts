@@ -3,7 +3,8 @@ import { removeGrant, setGrant, type Action, type Grant } from "document-model";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { withLock } from "../locks.js";
-import { PEOPLE, Permissions } from "../testing.js";
+import { PEOPLE } from "../testing.js";
+import { Permissions } from "../testing-permissions.js";
 import {
   attempt,
   createTestReactor,
