@@ -78,7 +78,9 @@ function reply(request: Received): Reply {
     case "DELETE /3.0/campaigns/c1":
       return { status: 204 };
     case "GET /3.0/campaigns/c1":
-      return { json: { id: "c1", status: "sent", long_archive_url: LIVE } };
+      return path.endsWith("?fields=status")
+        ? { json: { status: "save" } }
+        : { json: { id: "c1", long_archive_url: LIVE } };
     default:
       return { status: 404 };
   }
@@ -159,6 +161,7 @@ describe("the Mailchimp piece", () => {
     secrets: [KEY],
     loadsMedia: true,
     mediaAddress: COVER,
+    lookUps: 1,
     sendsAlt: true,
     sendsCanonical: true,
   });
@@ -166,9 +169,11 @@ describe("the Mailchimp piece", () => {
   it("prepares and checks everything, and sends as the last step", async () => {
     const { requests, done, campaign } = await send();
     expect(done).toEqual([
-      "GET /3.0/lists",
       "GET /3.0/campaigns",
+      "GET /3.0/lists",
       "POST /3.0/campaigns",
+      // Whether another run did the same at the same time.
+      "GET /3.0/campaigns",
       "PUT /3.0/campaigns/c1/content",
       "GET /3.0/campaigns/c1/send-checklist",
       "POST /3.0/campaigns/c1/actions/send",
@@ -219,6 +224,31 @@ describe("the Mailchimp piece", () => {
     );
   });
 
+  it("shows no picture from elsewhere, whatever way it is written", async () => {
+    const elsewhere = "https://elsewhere.example/x";
+    const { content } = await send(undefined, {
+      html: [
+        `<style>p { background: url(${elsewhere}) }</style>`,
+        `<p style="background-image:url('${elsewhere}')" class="a">One</p>`,
+        `<table background="${elsewhere}"><tr><td style="text-align:right">Two</td></tr></table>`,
+        `<video poster="${elsewhere}" src="${elsewhere}">Old browser</video>`,
+        `<picture><source srcset="${elsewhere}"><img src='${elsewhere}' alt='A > B'></picture>`,
+        `<svg><image href="${elsewhere}"/></svg><iframe src="${elsewhere}"></iframe>`,
+        `<p><a href="${elsewhere}">Three</a></p>`,
+      ].join("\n"),
+    });
+    // Only the link stays.
+    expect(content.html.split(elsewhere)).toHaveLength(2);
+    for (const kept of [
+      '<p class="a">One</p>',
+      '<td style="text-align:right">Two</td>',
+      "<em>A &gt; B</em>",
+      `<a href="${elsewhere}">Three</a>`,
+    ]) {
+      expect(content.html).toContain(kept);
+    }
+  });
+
   it("leaves the link out if there is none", async () => {
     const { content } = await send(undefined, {
       canonicalUrl: undefined,
@@ -261,7 +291,7 @@ describe("the Mailchimp piece", () => {
   it.each<[string, Record<string, unknown>]>([
     ["other people", { recipients: { list_id: "list2" } }],
     ["everybody", { recipients: { list_id: "list1" } }],
-    ["a title it changed", { settings: { title: "Cut" } }],
+    ["a title it cut short", { settings: { title: "A title nobody" } }],
   ])("sends nothing if Mailchimp made the campaign for %s", async (_, part) => {
     const { error, done, posts } = await send(
       (request) => {
@@ -337,33 +367,211 @@ describe("the Mailchimp piece", () => {
     expect(done.some((step) => step.startsWith("DELETE"))).toBe(false);
   });
 
-  const earlier = (status: string, title = TITLE) =>
+  const earlier = (status: string, title = TITLE, more = {}) =>
     at("GET /3.0/campaigns", {
       json: {
         campaigns: [
-          { id: "c0", status, settings: { title }, long_archive_url: LIVE },
+          {
+            id: "c0",
+            status,
+            settings: { title },
+            long_archive_url: LIVE,
+            ...more,
+          },
         ],
       },
     });
 
-  it.each(["sent", "sending", "archived"])(
+  it.each([
+    ["sent", {}],
+    ["sending", {}],
+    ["archived", { send_time: "2026-12-24T10:00:00+00:00" }],
+  ])(
     "returns the first email when it is asked twice: %s",
-    async (status) => {
-      const { result, done } = await send(earlier(status));
+    async (status, more) => {
+      const { result, done } = await send(earlier(status, TITLE, more));
       expect(result).toEqual({ id: "c0", url: LIVE });
-      expect(done).toEqual(["GET /3.0/lists", "GET /3.0/campaigns"]);
+      expect(done).toEqual(["GET /3.0/campaigns"]);
     },
   );
 
-  it.each(["schedule", "paused", "canceling", "canceled", "something new"])(
-    "leaves it to a person when somebody stepped in: %s",
-    async (status) => {
-      const { error, done } = await send(earlier(status));
+  // Each of these would refuse a new email. This one is with its readers.
+  it.each<[string, Partial<PublishInput>, object, Reply?]>([
+    ["the audience has another name", {}, { audience: "Old name" }],
+    ["the segment is gone", {}, { segment: "Divers" }],
+    ["audiences can't be read", {}, {}, { status: 403 }],
+    ["the title is too long now", { title: "x".repeat(151) }, {}],
+    [
+      "the cover no longer loads",
+      { media: [{ ...cover, url: "http://127.0.0.1:1/m/1" }] },
+      {},
+    ],
+  ])("still says that it was sent when %s", async (_, input, more, lists) => {
+    const { result } = await send(
+      (request) =>
+        earlier("sent")(request) ??
+        (lists && at("GET /3.0/lists", lists)(request)),
+      input,
+      more,
+    );
+    expect(result).toEqual({ id: "c0", url: LIVE });
+  });
+
+  it("doesn't say refused when a repeat can't look", async () => {
+    for (const status of [401, 429]) {
+      const cant = at("GET /3.0/campaigns", { status, json: refusal("No") });
+      const first = await send(cant);
+      expect(first.error?.name).toMatch(/SignInExpired|RateLimited/);
+      const { error, posts } = await send(cant, { repeat: true });
       expect(error?.name).toBe("Unclear");
-      expect(error?.message).toMatch(/changed in Mailchimp. Look there/);
-      expect(done.every((step) => step.startsWith("GET"))).toBe(true);
-    },
-  );
+      expect(posts).toBe(0);
+    }
+  });
+
+  describe("when another run sends the same email at the same time", () => {
+    /** A Mailchimp that remembers, and sends each campaign once. */
+    function remembering() {
+      type Kept = { id: string; status: string; create_time: string };
+      const kept: (Kept & Record<string, unknown>)[] = [];
+      let sent = 0;
+      const answers = (request: Received): Reply | undefined => {
+        const { method } = request;
+        const [path] = request.path.split("?");
+        if (`${method} ${path}` === "GET /3.0/campaigns") {
+          return { json: { campaigns: [...kept].reverse() } };
+        }
+        if (`${method} ${path}` === "POST /3.0/campaigns") {
+          const campaign = {
+            ...sentJson(request),
+            id: `c${kept.length + 1}`,
+            status: "save",
+            create_time: "2026-12-25T10:00:00+00:00",
+            long_archive_url: LIVE,
+          };
+          kept.push(campaign);
+          return { json: campaign };
+        }
+        const match = /^\/3\.0\/campaigns\/(c\d+)(.*)$/.exec(path);
+        if (!match) return undefined;
+        const [, id, rest] = match;
+        const at = kept.findIndex((campaign) => campaign.id === id);
+        if (at === -1) return { status: 404, json: refusal("Not found") };
+        if (method === "GET" && rest === "") return { json: kept[at] };
+        if (method === "GET") return { json: { is_ready: true } };
+        if (kept[at].status !== "save") {
+          return { status: 400, json: refusal("This campaign was changed") };
+        }
+        if (method === "DELETE") kept.splice(at, 1);
+        if (method === "POST") {
+          kept[at].status = "sending";
+          sent++;
+        }
+        if (method === "PATCH") Object.assign(kept[at], sentJson(request));
+        return method === "PATCH" ? { json: kept[at] } : { status: 204 };
+      };
+      return { answers, sent: () => sent };
+    }
+
+    /** Runs the same delivery twice, the second after so many requests. */
+    async function twice(after: number) {
+      const { answers, sent } = remembering();
+      let count = 0;
+      let second: Promise<unknown> = Promise.resolve();
+      const input = { ...WHOLE_INPUT, media: [] };
+      await using server = await startPlatform((request) => {
+        if (count++ === after) {
+          second = runPublish(mailchimpPublishAction, FIELDS, input);
+          second.catch(() => {});
+        }
+        return answers(request) ?? reply(request);
+      });
+      const first = publish(server.address, input);
+      const [one] = await Promise.allSettled([first]);
+      const [two] = await Promise.allSettled([second]);
+      return { outcomes: [one, two], sent: sent() };
+    }
+
+    it.each([0, 1, 2, 3, 4, 5, 6])(
+      "sends one and never says refused: %s requests apart",
+      async (after) => {
+        const { outcomes, sent } = await twice(after);
+        expect(sent).toBe(1);
+        for (const outcome of outcomes) {
+          if (outcome.status === "fulfilled") continue;
+          expect((outcome.reason as Error).name).toBe("Unclear");
+        }
+        expect(outcomes.some(({ status }) => status === "fulfilled")).toBe(
+          true,
+        );
+      },
+    );
+
+    it("stops if it can't tell which run was first", async () => {
+      let made = false;
+      const { error, posts } = await send((request) => {
+        if (request.method === "POST") made = true;
+        // Without the time at which this run's own campaign was made.
+        return made
+          ? earlier("save", TITLE, { create_time: "2026-12-25T10:00:00Z" })(
+              request,
+            )
+          : undefined;
+      });
+      expect(error?.name).toBe("Unclear");
+      expect(error?.message).toMatch(/Another run/);
+      expect(posts).toBe(0);
+    });
+
+    const goingOut = at("GET /3.0/campaigns/c1", {
+      json: { status: "sending" },
+    });
+
+    it.each([
+      "PUT /3.0/campaigns/c1/content",
+      "GET /3.0/campaigns/c1/send-checklist",
+      "POST /3.0/campaigns/c1/actions/send",
+    ])("deletes nothing that is going out, after %s", async (step) => {
+      for (const status of [
+        goingOut,
+        at("GET /3.0/campaigns/c1", "drop"),
+        at("GET /3.0/campaigns/c1", { status: 401 }),
+      ]) {
+        const { error, done } = await send(
+          (request) =>
+            at(step, { status: 400, json: refusal("Bad state") })(request) ??
+            status(request),
+        );
+        expect(error?.name).toBe("Unclear");
+        expect(error?.message).toMatch(/Look in Mailchimp.*Bad state/);
+        expect(done.some((each) => each.startsWith("DELETE"))).toBe(false);
+      }
+    });
+
+    it.each([
+      "This campaign is currently sent",
+      "Cannot send a campaign that is currently sending",
+      "The campaign has already been sent",
+    ])("reads that it was sent from Mailchimp's words: %s", async (words) => {
+      const { error } = await send(
+        at("POST /3.0/campaigns/c1/actions/send", {
+          status: 400,
+          json: refusal(words),
+        }),
+      );
+      expect(error?.name).toBe("Unclear");
+    });
+  });
+
+  it.each([
+    ...["schedule", "paused", "canceling", "canceled", "something new"],
+    // Without a time of sending, it may have been put away as a draft.
+    "archived",
+  ])("leaves it to a person when somebody stepped in: %s", async (status) => {
+    const { error, done } = await send(earlier(status));
+    expect(error?.name).toBe("Unclear");
+    expect(error?.message).toMatch(/changed in Mailchimp\. Look in Mailchimp/);
+    expect(done.every((step) => step.startsWith("GET"))).toBe(true);
+  });
 
   it.each([
     ["another delivery", "sent", TITLE.replace("delivery-1", "delivery-11")],
@@ -396,8 +604,8 @@ describe("the Mailchimp piece", () => {
     const { result, done, requests } = await send(leftOver());
     expect(result).toEqual({ id: "c0", url: LIVE });
     expect(done).toEqual([
-      "GET /3.0/lists",
       "GET /3.0/campaigns",
+      "GET /3.0/lists",
       "PATCH /3.0/campaigns/c0",
       "PUT /3.0/campaigns/c0/content",
       "GET /3.0/campaigns/c0/send-checklist",
@@ -421,7 +629,7 @@ describe("the Mailchimp piece", () => {
       leftOver(at(step, { status: 400, json: refusal("Bad state") })),
     );
     expect(error?.name).toBe("Unclear");
-    expect(error?.message).toMatch(/earlier try.*Look in Mailchimp.*Bad state/);
+    expect(error?.message).toMatch(/earlier try.*Look at.*Bad state/);
     expect(done.some((each) => each.startsWith("DELETE"))).toBe(false);
   });
 
@@ -455,20 +663,37 @@ describe("the Mailchimp piece", () => {
   });
 
   it("refuses a title that is too long for a subject", async () => {
-    const { error, requests } = await send(undefined, {
-      title: "x".repeat(151),
-    });
+    const { error, done } = await send(undefined, { title: "x".repeat(151) });
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/151 characters.*150/);
-    expect(requests).toEqual([]);
+    expect(done).toEqual(["GET /3.0/campaigns"]);
+  });
+
+  it("goes by the mark at the end of a title, not by its words", async () => {
+    const changed = "Fish &amp; &quot;chips&quot; (delivery-1)";
+    const { result, posts } = await send((request) =>
+      request.method === "POST" && request.path === "/3.0/campaigns"
+        ? {
+            json: {
+              id: "c1",
+              ...sentJson(request),
+              settings: { title: changed },
+            },
+          }
+        : undefined,
+    );
+    expect(result?.url).toBe(LIVE);
+    expect(posts).toBe(1);
+    const again = await send(earlier("sent", changed));
+    expect(again.result?.id).toBe("c0");
   });
 
   it("refuses a cover that readers couldn't load", async () => {
     const media = [{ ...cover, url: "http://127.0.0.1:1/m/1" }];
-    const { error, requests } = await send(undefined, { media });
+    const { error, done } = await send(undefined, { media });
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/public.*Nothing was posted/);
-    expect(requests).toEqual([]);
+    expect(done).toEqual(["GET /3.0/campaigns"]);
   });
 
   it("gives the address from before if it can't be read afterwards", async () => {
@@ -578,7 +803,7 @@ describe("the Mailchimp connection", () => {
 
 it("checks the type of the cover", async () => {
   const media = [{ ...cover, mimeType: "image/jpeg", bytes: JPEG.length }];
-  const { error, requests } = await send(undefined, { media });
+  const { error, done } = await send(undefined, { media });
   expect(error?.name).toBe("PostRefused");
-  expect(requests).toEqual([]);
+  expect(done).toEqual(["GET /3.0/campaigns"]);
 });

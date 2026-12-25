@@ -26,9 +26,11 @@ const MAILCHIMP: PlatformAnswers = {
   reason: ({ json }) => (json as { detail?: unknown } | null)?.detail,
   signInAdvice:
     "An API key stops working after a year. Make a new one in Mailchimp and enter it in the connection.",
-  // Such as a campaign that has been sent already.
+  // Such as "a campaign that is currently sending".
   mayBeOnline: ({ json }) =>
-    /already/i.test(String((json as { detail?: unknown } | null)?.detail)),
+    /already|currently sen[dt]/i.test(
+      String((json as { detail?: unknown } | null)?.detail),
+    ),
 };
 
 /** One request to Mailchimp. Throws unless Mailchimp accepted it. */

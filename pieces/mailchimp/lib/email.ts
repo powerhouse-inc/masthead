@@ -16,11 +16,29 @@ const escape = (text: string) =>
 export const withoutMergeTags = (text: string): string =>
   text.replaceAll("*|", "*\u200b|");
 
-/** Pictures from elsewhere become their description. */
-const withoutImages = (html: string) =>
-  html.replace(/<img\b[^>]*>/gi, (tag) => {
-    const alt = /\balt="([^"]*)"/i.exec(tag)?.[1];
-    return alt ? `<em>${alt}</em>` : "";
+/** With everything in it: styles, and what loads something by itself. */
+const LOADS =
+  /<(style|script|video|audio|svg|iframe|object)\b[^]*?<\/\1\s*>|<(?:link|source|embed)\b[^>]*>/gi;
+const TAG = /<[a-z](?:"[^"]*"|'[^']*'|[^'">])*>/gi;
+const ATTRIBUTE = /\s(background|style)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+/**
+ * Nothing from elsewhere: a picture becomes its description, and a style that
+ * names an address goes.
+ */
+const withoutPictures = (html: string) =>
+  html.replace(LOADS, "").replace(TAG, (tag) => {
+    if (/^<img\b/i.test(tag)) {
+      const [, , double, single = ""] =
+        /\balt\s*=\s*("([^"]*)"|'([^']*)')/i.exec(tag) ?? [];
+      const alt = (double || single).replace(/[<>]/g, (sign) => ESCAPES[sign]);
+      return alt ? `<em>${alt}</em>` : "";
+    }
+    return tag.replace(ATTRIBUTE, (attribute, name: string, value: string) =>
+      name.toLowerCase() === "style" && !/url|image|[&\\]/i.test(value)
+        ? attribute
+        : "",
+    );
   });
 
 /**
@@ -54,7 +72,7 @@ export function emailOf(
   const written = [
     `<h1>${escape(title.trim())}</h1>`,
     picture,
-    withoutImages(html),
+    withoutPictures(html),
     online && `<p><a href="${escape(online)}">Read it online</a></p>`,
   ];
   return {
