@@ -55,6 +55,10 @@
     {
       "id": "@froid1911/piece-masthead-mastodon",
       "name": "Mastodon"
+    },
+    {
+      "id": "@froid1911/piece-masthead-linkedin",
+      "name": "Linkedin"
     }
   ],
   "config": []

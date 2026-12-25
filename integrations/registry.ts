@@ -3,6 +3,7 @@
  * descriptions are listed here, so the browser can load it.
  */
 import { blog } from "./blog/module.js";
+import { linkedin } from "./linkedin/module.js";
 import { mastodon } from "./mastodon/module.js";
 import { substack } from "./substack/module.js";
 import type { IntegrationModule } from "./types.js";
@@ -13,6 +14,7 @@ export const modules: readonly IntegrationModule[] = [
   substack,
   mastodon,
   webhook,
+  linkedin,
 ];
 
 export function moduleById(id: string): IntegrationModule | undefined {
