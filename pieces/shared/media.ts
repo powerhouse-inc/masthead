@@ -51,7 +51,10 @@ export async function fetchMedia(
   { types, maxBytes }: MediaLimits,
 ): Promise<File> {
   const noun = item.kind === "IMAGE" ? "image" : "video";
-  const refuse = (why: string) => new PostRefused(`${why} Nothing was posted.`);
+  const refuse = (why: string) =>
+    new PostRefused(
+      /nothing was posted/i.test(why) ? why : `${why} Nothing was posted.`,
+    );
   const tooBig = () => {
     const most = Math.floor((maxBytes * 10) / MEGABYTE) / 10;
     return refuse(

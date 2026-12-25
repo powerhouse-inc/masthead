@@ -4,7 +4,7 @@
  * - https://docs.joinmastodon.org/methods/media/#v2
  * - https://docs.joinmastodon.org/api/rate-limits/
  */
-import { type PlatformAnswers, typedAddress } from "../../shared/http.js";
+import { type PlatformAnswers, serverAddress } from "../../shared/http.js";
 
 export interface MastodonSignIn {
   address: string;
@@ -29,7 +29,7 @@ export const MASTODON: PlatformAnswers = {
 /** The server, whatever page of it was pasted, and the header to sign in. */
 export function access({ address, accessToken }: MastodonSignIn) {
   return {
-    server: typedAddress(address).origin,
+    server: serverAddress(address),
     headers: { Authorization: `Bearer ${accessToken.trim()}` },
   };
 }

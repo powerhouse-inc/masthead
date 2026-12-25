@@ -114,6 +114,7 @@ describe("fetchMedia", () => {
       const error = await errorOf(fetchMedia(image(url), IMAGE));
       expect(error.name).toBe("PostRefused");
       expect(error.message).toMatch(/couldn't be loaded/);
+      expect(error.message.match(/othing was posted/g)).toHaveLength(1);
     }
   });
 });

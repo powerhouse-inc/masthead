@@ -69,8 +69,8 @@ function broken({ hostname }: URL, connected: boolean, error: unknown): Error {
   }
   return new PostRefused(
     code === "EGRESS_DENIED"
-      ? `Masthead may not connect to ${hostname}, because it is a private address. Nothing was sent. Use a public address.`
-      : `${hostname} can't be reached (${code}), so nothing was sent. Check the address, or try again later.`,
+      ? `Masthead may not connect to ${hostname}, because it is a private address. Nothing was posted. Use a public address.`
+      : `${hostname} can't be reached (${code}), so nothing was posted. Check the address, or try again later.`,
   );
 }
 
@@ -160,21 +160,31 @@ const isSafe = ({ protocol, hostname }: URL) =>
   (protocol === "http:" && ON_THIS_COMPUTER.test(hostname));
 
 /**
- * The address a person typed into a connection, with or without `https://`.
- * Refuses anything else, before a request is sent.
+ * The address a person typed into a connection, with its path. It must start
+ * with `https://`: without that, a secret address isn't recognized as one and
+ * could be shown. Refuses anything else before a request is sent.
  */
 export function typedAddress(typed: string): URL {
   const text = typed.trim();
-  const url = URL.parse(/^[a-z]+:\/\//i.test(text) ? text : `https://${text}`);
+  const url = /^https?:\/\//i.test(text) ? URL.parse(text) : null;
   if (!url || !isSafe(url)) {
     throw new PostRefused("Enter an address that starts with https://.");
   }
   return url;
 }
 
+/**
+ * The server of a public platform such as Mastodon, whatever page of it was
+ * typed, with or without `https://`. It has no path, so it holds no secret one.
+ */
+export function serverAddress(typed: string): string {
+  const text = typed.trim();
+  return typedAddress(text.includes("://") ? text : `https://${text}`).origin;
+}
+
 /** Names that only a home or an office network knows. */
 const LOCAL_NAME =
-  /(?:^|\.)(?:localhost|local|internal|intranet|lan|home|corp|home\.arpa)$/;
+  /(?:^|\.)(?:localhost|localdomain|local|internal|intranet|lan|home|corp|box|home\.arpa)$/;
 
 /**
  * The live address a platform gives, or null if people shouldn't be sent there:

@@ -6,6 +6,7 @@ import {
   checkAnswer,
   httpsUrl,
   request,
+  serverAddress,
   typedAddress,
 } from "./http.js";
 import { errorOf, startPlatform } from "./testing.js";
@@ -188,7 +189,7 @@ describe("request", () => {
     );
     expect(error.name).toBe("PostRefused");
     expect(error.message).toBe(
-      "127.0.0.1 can't be reached (ECONNREFUSED), so nothing was sent. Check the address, or try again later.",
+      "127.0.0.1 can't be reached (ECONNREFUSED), so nothing was posted. Check the address, or try again later.",
     );
   });
 
@@ -225,7 +226,7 @@ describe("request", () => {
       request({ method: "POST", url: "http://localhost/", json: {} }),
     );
     expect(isCertain(error)).toBe(certain);
-    if (certain) expect(error.message).toContain("othing was sent");
+    if (certain) expect(error.message).toContain("othing was posted");
   });
 
   it("sends nothing over http, except on this computer", async () => {
@@ -343,8 +344,7 @@ describe("checkAnswer", () => {
 
 describe("addresses", () => {
   it("reads what a person types", () => {
-    expect(typedAddress(" example.com ").href).toBe("https://example.com/");
-    expect(typedAddress("https://example.com/a?b=1").href).toBe(
+    expect(typedAddress(" https://Example.com/a?b=1 ").href).toBe(
       "https://example.com/a?b=1",
     );
     expect(typedAddress("http://localhost:4001/x").href).toBe(
@@ -352,12 +352,34 @@ describe("addresses", () => {
     );
   });
 
-  it.each(["", "http://example.com", "ftp://example.com", "https://", "a b"])(
-    "refuses %j, before anything is sent",
-    (typed) => {
-      expect(() => typedAddress(typed)).toThrow(/starts with https:\/\//);
-    },
-  );
+  it("reads the address of a server, with or without https://", () => {
+    for (const typed of [" example.com ", "https://Example.com/@anna?x#y"]) {
+      expect(serverAddress(typed)).toBe("https://example.com");
+    }
+    expect(serverAddress("http://localhost:4001/x")).toBe(
+      "http://localhost:4001",
+    );
+    for (const typed of ["", "http://example.com", "a b"]) {
+      expect(() => serverAddress(typed)).toThrow(/starts with https:\/\//);
+    }
+  });
+
+  // Without https:// a secret address couldn't be recognized later.
+  it.each([
+    "",
+    "http://example.com",
+    "ftp://example.com",
+    "https://",
+    "a b",
+    "example.com/hooks/1",
+    "example.com:8443/hooks/1",
+    "//example.com/hooks/1",
+    "https:/example.com/hooks/1",
+    "https:example.com/hooks/1",
+    "https:\\\\example.com\\hooks",
+  ])("refuses %j, before anything is sent", (typed) => {
+    expect(() => typedAddress(typed)).toThrow(/starts with https:\/\//);
+  });
 
   it.each([
     ["https://example.com/1", "https://example.com/1"],
@@ -384,6 +406,10 @@ describe("addresses", () => {
     "https://nas.local/1",
     "https://wiki.internal/1",
     "https://intranet/1",
+    "https://app.localdomain/1",
+    "https://nas.lan/1",
+    "https://fritz.box/1",
+    "https://nas.home.arpa/1",
     `https://ok.example/${"a".repeat(3000)}`,
     "",
     7,
