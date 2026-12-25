@@ -1,6 +1,4 @@
-import {
-  runProcessorMigrations,
-} from "@powerhousedao/shared/processors/testing";
+import { runProcessorMigrations } from "@powerhousedao/shared/processors/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { up } from "../../../processors/post-index/migrations.js";
 import { shareIndex } from "../../../processors/post-index/queries.js";

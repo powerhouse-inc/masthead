@@ -32,6 +32,11 @@ afterEach(async () => {
 
 const SLOT = "2027-01-04T09:00:00.000Z";
 const ids = async (index: Made) => (await index.posts()).map(({ id }) => id);
+/** A sweep from now on: one that runs already may have made its list. */
+const sweepAfresh = async (index: Made) => {
+  await index.processor.sweep();
+  await index.processor.sweep();
+};
 const waiting = (index: Made, table: "unplaced" | "again") =>
   index.store.selectFrom(table).select("id").execute();
 const sleep = (ms: number) => new Promise((go) => setTimeout(go, ms));
@@ -152,7 +157,7 @@ describe("a view that lags", () => {
     const index = await start();
     await stale(index);
 
-    await index.processor.sweep();
+    await sweepAfresh(index);
 
     expect(await schedule(index)).toBe(SLOT);
   });
@@ -175,7 +180,7 @@ describe("a sweep", () => {
     await index.store.deleteFrom("publications").execute();
     index.documents.delete("post-2");
 
-    await index.processor.sweep();
+    await sweepAfresh(index);
 
     expect(await ids(index)).toEqual(["post-1"]);
     expect(
@@ -186,7 +191,7 @@ describe("a sweep", () => {
   it("writes nothing when nothing differs", async () => {
     const index = await start();
     await index.add(newPost("post-1"));
-    await index.processor.sweep();
+    await sweepAfresh(index);
     const writes = vi.spyOn(index.store, "insertInto");
 
     await index.processor.sweep();
@@ -214,7 +219,7 @@ describe("a sweep", () => {
       new Error("The database is gone"),
     );
     await sleep(5);
-    await index.processor.sweep();
+    await sweepAfresh(index);
     expect(await lastSweep(index.store)).toEqual(first);
   });
 
@@ -237,7 +242,7 @@ describe("unplaced", () => {
   it("stays empty once the permissions are known", async () => {
     const index = await start();
     // The sweep of the start is over.
-    await index.processor.sweep();
+    await sweepAfresh(index);
     const read = vi.spyOn(index.reactor.documents, "getMany");
     const writes = vi.spyOn(index.store, "insertInto");
 
@@ -298,7 +303,7 @@ describe("another drive than the noted one", () => {
     const read = vi.spyOn(index.reactor.documents, "getMany");
 
     await index.processor.onOperations([index.created("post-1")]);
-    await index.processor.sweep();
+    await sweepAfresh(index);
 
     expect(read).not.toHaveBeenCalled();
     expect(await ids(index)).toEqual([]);
