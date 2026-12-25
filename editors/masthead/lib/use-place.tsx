@@ -22,8 +22,14 @@ export function usePlace(): Place {
  * `isInstead`, Back doesn't lead to the screen that one leaves.
  */
 export function goTo(href: string, isInstead = false) {
-  if (isInstead) window.location.replace(href);
-  else window.location.hash = href;
+  if (!isInstead) {
+    window.location.hash = href;
+    return;
+  }
+  // By itself, `replace` would start from a `<base>` that the page may have.
+  const next = new URL(window.location.href);
+  next.hash = href;
+  window.location.replace(next);
 }
 
 export const isCalm = () =>
