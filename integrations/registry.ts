@@ -3,6 +3,7 @@
  * descriptions are listed here, so the browser can load it.
  */
 import { blog } from "./blog/module.js";
+import { buttondown } from "./buttondown/module.js";
 import { linkedin } from "./linkedin/module.js";
 import { mailchimp } from "./mailchimp/module.js";
 import { mastodon } from "./mastodon/module.js";
@@ -17,6 +18,7 @@ export const modules: readonly IntegrationModule[] = [
   webhook,
   linkedin,
   mailchimp,
+  buttondown,
 ];
 
 export function moduleById(id: string): IntegrationModule | undefined {

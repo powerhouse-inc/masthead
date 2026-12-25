@@ -63,6 +63,10 @@
     {
       "id": "@froid1911/piece-masthead-mailchimp",
       "name": "Mailchimp"
+    },
+    {
+      "id": "@froid1911/piece-masthead-buttondown",
+      "name": "Buttondown"
     }
   ],
   "config": []

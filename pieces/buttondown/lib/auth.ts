@@ -1,0 +1,52 @@
+import { PieceAuth } from "@powerhousedao/pieces-framework";
+import { connectionChecks } from "../../shared/connection.js";
+import { withReaders } from "../../shared/readers.js";
+import {
+  type ButtondownSignIn,
+  call,
+  newsletterOf,
+  readersOf,
+  resultsOf,
+} from "./api.js";
+
+/** The check and the name together stay under the engine's 30 seconds. */
+const TIMEOUT = 10_000;
+
+const props = {
+  apiKey: PieceAuth.SecretText({
+    displayName: "API key",
+    description:
+      "In Buttondown, open API, then Keys, or go to https://buttondown.com/keys. Make a key called Masthead and give it write access to emails and to sending, and read access to subscribers and to newsletter settings. Your primary key works too, but may do everything.",
+    required: true,
+  }),
+};
+
+export const buttondownAuth = PieceAuth.CustomAuth({
+  description:
+    "Each post goes out as an email to all your subscribers, and an email can't be taken back. Connecting sends nothing.",
+  required: true,
+  props,
+  ...connectionChecks<ButtondownSignIn>({
+    props,
+    check: async (signIn) => {
+      const [emails] = await Promise.all([
+        // Before it sends, the piece looks for an email it sent already.
+        call(signIn, {
+          method: "GET",
+          path: "/emails?excluded_fields=body",
+          timeoutMs: TIMEOUT,
+        }),
+        newsletterOf(signIn, TIMEOUT),
+        readersOf(signIn, TIMEOUT),
+      ]);
+      resultsOf(emails);
+    },
+    account: async (signIn) => {
+      const [{ name }, count] = await Promise.all([
+        newsletterOf(signIn, TIMEOUT),
+        readersOf(signIn, TIMEOUT),
+      ]);
+      return withReaders(name, count);
+    },
+  }),
+});

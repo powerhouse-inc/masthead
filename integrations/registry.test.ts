@@ -9,6 +9,7 @@ describe("modules", () => {
       "webhook",
       "linkedin",
       "mailchimp",
+      "buttondown",
     ]);
   });
 
