@@ -39,19 +39,39 @@ export type ProblemCode =
   | "too-long"
   | "link-missing"
   | "link-not-filled"
+  | "link-not-clickable"
   | "media-missing"
   | "media-type"
   | "media-size"
   | "media-shape"
   | "media-length"
-  | "alt-missing";
+  | "alt-missing"
+  | "cover-left-out";
 
 export interface Problem {
   /** Null for a problem of the whole post. */
   channelId: string | null;
+  /**
+   * A "stop" stands in the way: SUBMIT is refused only by those. A "note" says
+   * what a person may not expect, and they may leave it as it is.
+   */
+  level: "stop" | "note";
   code: ProblemCode;
   message: string;
 }
+
+/** A problem of one channel, before its channel is named. */
+type Finding = Omit<Problem, "channelId">;
+
+const stop = (code: ProblemCode, message: string): Finding => ({
+  level: "stop",
+  code,
+  message,
+});
+
+/** The problems that stand in the way, without the notes. */
+export const blocking = (found: readonly Problem[]): Problem[] =>
+  found.filter(({ level }) => level === "stop");
 
 /** Whether a channel is on and connected. Undefined if it is gone. */
 export type ChannelOf = (
@@ -151,54 +171,79 @@ function sizeOf(bytes: number, round: (value: number) => number) {
   return `${round((bytes * 10) / size) / 10} ${name}`;
 }
 
+interface Misfit {
+  code: ProblemCode;
+  /** What to tell whoever chose the file, or needs one. */
+  message: string;
+  /** For a cover that is left out: why, and what to do about it. */
+  why: string;
+  instead: string;
+}
+
+const aNoun = (noun: string) => (noun === "video" ? `a ${noun}` : `an ${noun}`);
+
+const takesMedia = ({ content }: IntegrationModule) =>
+  content.image.use !== "none" || content.video.use !== "none";
+
 /** Why the module can't take this image or video, or null if it can. */
-function misfit(
-  media: Media,
-  { name, content }: IntegrationModule,
-): Pick<Problem, "code" | "message"> | null {
+function misfit(media: Media, module: IntegrationModule): Misfit | null {
+  const { name, content } = module;
   const noun = nounOf(media);
   const rule = media.kind === "IMAGE" ? content.image : content.video;
-  const unknown = (what: string) =>
-    `The ${what} of this ${noun} isn't known, so it can't be checked for ${name}. Upload it again or choose another.`;
+  const another = "Choose another one for this channel, or leave it.";
+  const unknown = (code: ProblemCode, what: string): Misfit => ({
+    code,
+    message: `The ${what} of this ${noun} isn't known, so it can't be checked for ${name}. Upload it again or choose another.`,
+    why: `its ${what} isn't known, so it can't be checked`,
+    instead: "Upload it again, or leave it.",
+  });
   if (rule.use === "none") {
+    if (!takesMedia(module)) {
+      const why = `${name} takes no images or videos`;
+      const message = `${why}. Remove the file chosen for this channel.`;
+      return { code: "media-type", message, why, instead: "" };
+    }
+    const why = `${name} takes no ${noun}s`;
+    const other = aNoun(noun === "image" ? "video" : "image");
     return {
       code: "media-type",
-      message: `${name} takes no ${noun}s. Choose another file for this channel.`,
+      message: `${why}. Choose another file for this channel.`,
+      why,
+      instead: `Choose ${other} for this channel, or leave it.`,
     };
   }
   if (!rule.types.includes(media.mimeType)) {
-    const types = OR.format(rule.types.map(typeName));
+    const takes = `${name} takes ${OR.format(rule.types.map(typeName))} ${noun}s`;
+    const is = typeName(media.mimeType);
     return {
       code: "media-type",
-      message: `${name} takes ${types} ${noun}s, and this one is ${typeName(media.mimeType)}. Convert it or choose another.`,
+      message: `${takes}, and this one is ${is}. Convert it or choose another.`,
+      why: `it is ${is}, and ${takes}`,
+      instead: another,
     };
   }
   if (media.bytes > rule.maxBytes) {
     const size = sizeOf(media.bytes, Math.ceil);
-    const limit = sizeOf(rule.maxBytes, Math.floor);
+    const takes = `${name} takes ${sizeOf(rule.maxBytes, Math.floor)} at most`;
     return {
       code: "media-size",
-      message: `This ${noun} is ${size}. ${name} takes ${limit} at most. Make it smaller or choose another.`,
+      message: `This ${noun} is ${size}. ${takes}. Make it smaller or choose another.`,
+      why: `it is ${size}, and ${takes}`,
+      instead: "Choose a smaller one for this channel, or leave it.",
     };
   }
   if (!hasShape(media, rule)) {
+    if (!media.width || !media.height) return unknown("media-shape", "size");
     const { min, max } = rule.aspectRatio!;
-    return {
-      code: "media-shape",
-      message:
-        media.width && media.height
-          ? `${name} takes ${noun}s with a width of ${min} to ${max} times the height. Crop this one or choose another.`
-          : unknown("size"),
-    };
+    const why = `${name} takes ${noun}s with a width of ${min} to ${max} times the height`;
+    const message = `${why}. Crop this one or choose another.`;
+    return { code: "media-shape", message, why, instead: another };
   }
   if (!hasLength(media, rule)) {
-    return {
-      code: "media-length",
-      message:
-        media.seconds == null
-          ? unknown("length")
-          : `${name} takes videos of ${secondsOf(rule)}. Trim this one or choose another.`,
-    };
+    if (media.seconds == null) return unknown("media-length", "length");
+    const why = `${name} takes videos of ${secondsOf(rule)}`;
+    const message = `${why}. Trim this one or choose another.`;
+    return { code: "media-length", message, why, instead: another };
   }
   return null;
 }
@@ -255,11 +300,11 @@ function mediaProblems(
   destination: Destination,
   module: IntegrationModule,
   sent: Media | null,
-): Pick<Problem, "code" | "message">[] {
-  const found: Pick<Problem, "code" | "message">[] = [];
+): Finding[] {
+  const found: Finding[] = [];
   if (sent && sent.alt.trim() === "") {
     const message = `Add alt text that describes the ${nounOf(sent)}.`;
-    found.push({ code: "alt-missing", message });
+    found.push(stop("alt-missing", message));
   }
   const { image, video } = module.content;
   const needed = [
@@ -268,18 +313,25 @@ function mediaProblems(
   ];
   const isMissing =
     needed.length > 0 && !(sent && needed.includes(nounOf(sent)));
-  // Why the file at hand won't do: said if it was chosen, or is the kind needed.
+  const isChosen = destination.mediaId !== null;
   const file = mediaOf(post, destination);
   const why = file && misfit(file, module);
-  if (
-    why &&
-    (destination.mediaId !== null ||
-      (isMissing && needed.includes(nounOf(file))))
-  ) {
-    found.push(why);
+  // Why the file at hand won't do: said if it was chosen, or is the kind needed.
+  if (why && (isChosen || (isMissing && needed.includes(nounOf(file))))) {
+    found.push(stop(why.code, why.message));
   } else if (isMissing) {
-    const message = `${module.name} needs an ${needed.join(" or ")}. Set a cover, or choose one for this channel.`;
-    found.push({ code: "media-missing", message });
+    const one = aNoun(needed.join(" or "));
+    // A file of the destination's own comes before the cover.
+    const fix = isChosen
+      ? `Choose ${one} for this channel.`
+      : "Set a cover, or choose one for this channel.";
+    found.push(stop("media-missing", `${module.name} needs ${one}. ${fix}`));
+  } else if (why && takesMedia(module)) {
+    found.push({
+      level: "note",
+      code: "cover-left-out",
+      message: `${module.name} goes out without the ${nounOf(file)}: ${why.why}. ${why.instead}`,
+    });
   }
   return found;
 }
@@ -288,13 +340,14 @@ function contentProblems(
   post: State,
   destination: Destination,
   module: IntegrationModule,
-): Pick<Problem, "code" | "message">[] {
-  const found: Pick<Problem, "code" | "message">[] = [];
+): Finding[] {
+  const found: Finding[] = [];
   const add = (code: ProblemCode, message: string) =>
-    found.push({ code, message });
+    found.push(stop(code, message));
   const { role } = destination;
   const { content, name } = module;
   const { text, markdown, media } = composeFor(post, destination, module);
+  const isTeaser = role === "TEASER";
 
   if (!content.roles.includes(role)) {
     add(
@@ -303,9 +356,14 @@ function contentProblems(
     );
   }
   if (text.replaceAll(LINK, "").trim() === "") {
+    // Such a teaser is drafted from the title.
+    const fromTitle =
+      isTeaser && content.shape === "short" && destination.text === null;
     add(
       "no-text",
-      "There is nothing to say here. Write the post's text, or a text for this channel.",
+      fromTitle && post.title.trim() === ""
+        ? "Add a title, or write a text for this channel."
+        : "There is nothing to say here. Write the post's text, or a text for this channel.",
     );
   }
   // The post refuses a main place or copy without a title, whatever its shape.
@@ -322,14 +380,20 @@ function contentProblems(
       `${name} takes up to ${maxLength} characters, and this text has ${length}. Shorten it.`,
     );
   }
-  if (
-    role === "TEASER" &&
-    content.links === "clickable" &&
-    !markdown.includes(LINK)
-  ) {
+  if (isTeaser && content.links === "clickable" && !markdown.includes(LINK)) {
     add(
       "link-missing",
       "Add {link} to the text, where the main post's link goes.",
+    );
+  }
+  if (
+    isTeaser &&
+    content.links === "plain" &&
+    destination.text?.includes(LINK)
+  ) {
+    add(
+      "link-not-clickable",
+      `A link can't be clicked on ${name}. Take {link} out of the text and say "link in bio", as is usual there.`,
     );
   }
   // As the post checks it, on the text before it is made plain.
@@ -346,8 +410,8 @@ function contentProblems(
 }
 
 /**
- * All that stands in the way of a review or of sending, in the order of the
- * destinations. Each message says what to do.
+ * All that stands in the way of a review or of sending, and notes beside it, in
+ * the order of the destinations. Each message says what to do.
  */
 export function problems(
   post: State,
@@ -356,7 +420,7 @@ export function problems(
 ): Problem[] {
   if (post.destinations.length === 0) {
     const message = "Choose where the post goes.";
-    return [{ channelId: null, code: "no-destination", message }];
+    return [{ channelId: null, ...stop("no-destination", message) }];
   }
   const needsLink = post.destinations.some((destination) =>
     waitsForLink(destination, moduleOf),
@@ -365,7 +429,7 @@ export function problems(
     const { channelId, role } = destination;
     const found: Problem[] = [];
     const add = (code: ProblemCode, message: string) =>
-      found.push({ channelId, code, message });
+      found.push({ channelId, ...stop(code, message) });
     const channel = channelOf(channelId);
     const module = moduleOf(channelId);
     if (!channel || !module) {

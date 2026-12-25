@@ -4,7 +4,7 @@ import { fingerprint } from "../document-models/post/fingerprint.js";
 import { blog } from "../integrations/blog/module.js";
 import { substack } from "../integrations/substack/module.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
-import { compose, problems, type ChannelOf } from "./compose.js";
+import { blocking, compose, problems, type ChannelOf } from "./compose.js";
 import type { ModuleOf } from "./deliveries.js";
 import { countX } from "./text.js";
 
@@ -273,7 +273,7 @@ describe("compose and media", () => {
 const check = (rest: Partial<State>, channelOf = allOn) =>
   problems(post(rest), moduleOf, channelOf);
 const one = (channelId: string | null, code: string, message: string) => [
-  { channelId, code, message },
+  { channelId, level: "stop", code, message },
 ];
 
 describe("problems", () => {
@@ -305,6 +305,7 @@ describe("problems", () => {
     const body = channelId === "blog" ? " " : "";
     expect(check({ destinations, body })).toContainEqual({
       channelId,
+      level: "stop",
       code: "no-text",
       message:
         "There is nothing to say here. Write the post's text, or a text for this channel.",
@@ -573,16 +574,184 @@ describe("problems", () => {
     ]);
   });
 
-  it("leaves an optional cover out without a word", () => {
-    const to = destination("substack", "COPY");
-    expect(
-      check({
-        destinations: [main, to],
-        media: [video("m")],
+  const leftOut = (module: IntegrationModule, file: Media) =>
+    problems(
+      post({
+        destinations: [destination("x", "POST")],
+        media: [file],
         coverId: "m",
       }),
-    ).toStrictEqual([]);
+      () => module,
+      allOn,
+    );
+  const tall: IntegrationModule = {
+    ...x,
+    name: "Bluesky",
+    content: {
+      ...x.content,
+      image: {
+        use: "optional",
+        types: ["image/jpeg", "image/png"],
+        maxBytes: MB,
+        aspectRatio: { min: 0.8, max: 1 },
+      },
+      video: {
+        use: "optional",
+        types: ["video/mp4"],
+        maxBytes: MB,
+        maxSeconds: 90,
+      },
+    },
+  };
+
+  it.each([
+    [
+      image("m", { bytes: 3.2 * MB }),
+      "Bluesky goes out without the image: it is 3.2 MB, and Bluesky takes 1 MB at most. Choose a smaller one for this channel, or leave it.",
+    ],
+    [
+      image("m", { mimeType: "image/gif" }),
+      "Bluesky goes out without the image: it is GIF, and Bluesky takes JPEG or PNG images. Choose another one for this channel, or leave it.",
+    ],
+    [
+      image("m", { width: 2000 }),
+      "Bluesky goes out without the image: Bluesky takes images with a width of 0.8 to 1 times the height. Choose another one for this channel, or leave it.",
+    ],
+    [
+      image("m", { height: null }),
+      "Bluesky goes out without the image: its size isn't known, so it can't be checked. Upload it again, or leave it.",
+    ],
+    [
+      video("m", { seconds: 100 }),
+      "Bluesky goes out without the video: Bluesky takes videos of up to 90 seconds. Choose another one for this channel, or leave it.",
+    ],
+    [
+      video("m", { seconds: null }),
+      "Bluesky goes out without the video: its length isn't known, so it can't be checked. Upload it again, or leave it.",
+    ],
+  ])("notes a cover that is left out", (file, message) => {
+    const found = leftOut(tall, file);
+    expect(found).toStrictEqual([
+      { channelId: "x", level: "note", code: "cover-left-out", message },
+    ]);
+    expect(blocking(found)).toStrictEqual([]);
   });
+
+  it.each([
+    ["substack", video("m"), "Substack takes no videos", "an image"],
+    ["x", image("m"), "X takes no images", "a video"],
+  ])("notes a cover of a kind %s doesn't take", (_, file, why, other) => {
+    const only: IntegrationModule = {
+      ...x,
+      content: { ...x.content, image: { use: "none" } },
+    };
+    const module = file.kind === "VIDEO" ? substack : only;
+    expect(leftOut(module, file).map((problem) => problem.message)).toContain(
+      `${module.name} goes out without the ${file.kind.toLowerCase()}: ${why}. Choose ${other} for this channel, or leave it.`,
+    );
+  });
+
+  it("says nothing of the cover where a place takes no media", () => {
+    expect(leftOut(slack, image("m"))).toStrictEqual([]);
+  });
+
+  it("keeps stops apart from notes", () => {
+    const found = check({
+      destinations: [main, destination("substack", "COPY")],
+      title: "",
+      media: [video("m")],
+      coverId: "m",
+    });
+    expect(found.map(({ level }) => level)).toStrictEqual([
+      "stop",
+      "stop",
+      "note",
+    ]);
+    expect(blocking(found)).toStrictEqual(found.slice(0, 2));
+  });
+
+  /** A place that needs a video and takes images. */
+  const reel: IntegrationModule = {
+    ...insta,
+    name: "Reels",
+    content: {
+      ...insta.content,
+      image: { ...insta.content.image, use: "optional" } as MediaRule,
+      video: { ...insta.content.video, use: "required" } as MediaRule,
+    },
+  };
+  const mediaMessages = (module: IntegrationModule, mediaId: string | null) =>
+    problems(
+      post({
+        destinations: [destination("x", "POST", { mediaId })],
+        media: [image("m")],
+      }),
+      () => module,
+      allOn,
+    ).map(({ message }) => message);
+
+  it("says a video, not an video", () => {
+    expect(mediaMessages(reel, null)).toStrictEqual([
+      "Reels needs a video. Set a cover, or choose one for this channel.",
+    ]);
+  });
+
+  it.each([
+    [reel, "Reels needs a video. Choose a video for this channel."],
+    [
+      { ...insta, content: { ...insta.content, image: reel.content.video } },
+      "Instagram needs an image. Choose an image for this channel.",
+    ],
+  ])("doesn't send to the cover past a chosen file", (module, message) => {
+    const file = module === reel ? image("m") : video("m");
+    const state = post({
+      destinations: [destination("x", "POST", { mediaId: "m" })],
+      media: [file],
+    });
+    expect(
+      problems(state, () => module, allOn).map((problem) => problem.message),
+    ).toStrictEqual([message]);
+  });
+
+  it("says to remove the file where a place takes no media", () => {
+    expect(mediaMessages(slack, "m")).toStrictEqual([
+      "Slack takes no images or videos. Remove the file chosen for this channel.",
+    ]);
+  });
+
+  it("refuses {link} in a teaser where links are plain", () => {
+    const own = destination("insta", "TEASER", { text: "Read {link}" });
+    expect(
+      check({ destinations: [main, own], media: [image("m")], coverId: "m" }),
+    ).toStrictEqual(
+      one(
+        "insta",
+        "link-not-clickable",
+        'A link can\'t be clicked on Instagram. Take {link} out of the text and say "link in bio", as is usual there.',
+      ),
+    );
+  });
+
+  it.each(["x", "insta"])(
+    "wants a title or a text for a teaser on %s",
+    (channelId) => {
+      const found = check({
+        destinations: [main, destination(channelId, "TEASER")],
+        title: " ",
+        media: [image("m")],
+        coverId: "m",
+      });
+      expect(
+        found.filter((problem) => problem.channelId === channelId),
+      ).toStrictEqual(
+        one(
+          channelId,
+          "no-text",
+          "Add a title, or write a text for this channel.",
+        ),
+      );
+    },
+  );
 
   it.each([
     [image("m", { alt: " " }), "image"],
