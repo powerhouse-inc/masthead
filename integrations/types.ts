@@ -1,0 +1,76 @@
+/**
+ * How an integration module describes itself. The gallery, connect form,
+ * composer, previews, AI limits and publisher all read it. It loads in the
+ * browser, so nothing here or in a `module.ts` imports server code or React.
+ */
+import type { SourceOf } from "document-model";
+import type {
+  DestinationRole,
+  MediaKind,
+} from "../document-models/post/v1/definition.js";
+
+/** What a module takes of images or of videos. */
+export type MediaRule =
+  | { use: "none" }
+  | {
+      use: "optional" | "required";
+      /** MIME types. */
+      types: string[];
+      maxBytes: number;
+      /** Width divided by height. */
+      aspectRatio?: { min: number; max: number };
+      /** For videos. */
+      minSeconds?: number;
+      maxSeconds?: number;
+    };
+
+export interface IntegrationModule {
+  id: string;
+  name: string;
+  category: "social" | "publishing" | "newsletter" | "community" | "automation";
+  summary: string;
+  content: {
+    roles: SourceOf<typeof DestinationRole>[];
+    maxLength?: number;
+    count: (text: string) => number;
+    links: "clickable" | "plain";
+    returnsLink: "always" | "sometimes" | "never";
+    canonical: boolean;
+    image: MediaRule;
+    video: MediaRule;
+  };
+  delivery:
+    | { kind: "blog" }
+    | { kind: "handoff"; openUrl: string; steps: string[] }
+    | {
+        kind: "piece";
+        pieceName: string;
+        pieceVersion: string;
+        actionName: string;
+      };
+  /** Cost, limits and requirements, shown before connecting. */
+  notes: string[];
+  setupUrl?: string;
+}
+
+/** What a module gets to send. */
+export interface PublishInput {
+  role: SourceOf<typeof DestinationRole>;
+  title: string;
+  /** The text of this destination, with its link filled in. */
+  text: string;
+  html: string;
+  markdown: string;
+  excerpt: string;
+  tags: string[];
+  /** The main post, for a teaser. */
+  link?: string;
+  canonicalUrl?: string;
+  media: {
+    url: string;
+    kind: SourceOf<typeof MediaKind>;
+    alt: string;
+    aiGenerated: boolean;
+  }[];
+  deliveryId: string;
+}
