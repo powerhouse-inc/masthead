@@ -14,6 +14,7 @@ import {
   isRemembered,
   madeFor,
   remember,
+  remembered,
 } from "./create.js";
 import { hangsOnlyUnder } from "./parents.js";
 import {
@@ -36,9 +37,17 @@ const TYPE = Publication.documentModel.global.id;
 /** What `remember` notes for every publication, once it is finished. */
 const FINISHED = "publications";
 
+/** And under this, the one of each drive. */
+const ofDrive = (driveId: string) => `publication-of:${driveId}`;
+
 /** The last step of making a publication. Without it, nobody ever finds it. */
-export const finish = (publicationId: string): Promise<void> =>
-  remember(publicationId, FINISHED);
+export async function finish(
+  publicationId: string,
+  driveId: string,
+): Promise<void> {
+  await remember(publicationId, ofDrive(driveId));
+  await remember(publicationId, FINISHED);
+}
 
 export const isFinished = (publicationId: string): Promise<boolean> =>
   isRemembered(publicationId, FINISHED);
@@ -57,19 +66,17 @@ export async function* findPublications(): AsyncGenerator<PublicationDocument> {
 }
 
 /**
- * What comes first in every drive of a publication: its three groups, and then
- * the publication. Nobody else could ever put anything in it, so there is no
- * need to look at its posts.
+ * The publication that a drive was made for, once it is finished. Not by a look
+ * at what hangs under the drive: with a new index of the links, their order is
+ * a matter of chance, and the publication may be behind any number of posts.
  */
-const FIRST = { cursor: "0", limit: 4 };
-
-/** The publication that a drive was made for, once it is finished. */
 export async function findPublication(
   driveId: DriveId,
 ): Promise<PublicationDocument | undefined> {
+  const id = await remembered(ofDrive(driveId));
+  if (id === undefined) return undefined;
   const { read } = switchboard().client;
-  const search = { type: TYPE, parentId: driveId };
-  const { results } = await read.find(search, undefined, FIRST);
+  const { results } = await read.find({ ids: [id], type: TYPE });
   for (const document of results) {
     if (
       Publication.utils.isDocumentOfType(document) &&

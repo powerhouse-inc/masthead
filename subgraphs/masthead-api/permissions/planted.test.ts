@@ -2,6 +2,7 @@
  * What strangers can put on the Switchboard to stand in Masthead's way: copies
  * of its documents, and documents that claim one of its ids as their slug.
  */
+import { PGlite } from "@electric-sql/pglite";
 import { createTestApi, PEOPLE } from "../testing.js";
 import {
   createTestReactor,
@@ -9,7 +10,11 @@ import {
   type Person,
   type TestReactor,
 } from "../testing-reactor.js";
-import { findPublications, type PublicationDocument } from "./find.js";
+import {
+  findPublication,
+  findPublications,
+  type PublicationDocument,
+} from "./find.js";
 import { introduced } from "./switchboard.js";
 
 const { admin: ada, stranger } = PEOPLE;
@@ -100,6 +105,29 @@ describe("many publications", () => {
     expect(new Set(idsOf(await found()))).toEqual(created);
     const slugs = (await found()).map(({ state }) => state.global.slug);
     expect(new Set(slugs).size).toBe(45);
+    reactor.activate();
+  });
+});
+
+describe("the publication of a drive", () => {
+  it("is found wherever a new index of the links puts it", async () => {
+    const database = new PGlite();
+    const other = await createTestReactor({ database });
+    const { driveId, publicationId, post } = await other.newsroom();
+    for (let n = 0; n < 5; n++) await post(ada);
+    // After a rebuild they all have one date, and a random id decides.
+    const { rows } = await database.query<{ table_schema: string }>(
+      `SELECT table_schema FROM information_schema.tables WHERE table_name = 'DocumentRelationship'`,
+    );
+    const table = `"${rows[0].table_schema}"."DocumentRelationship"`;
+    await database.query(
+      `UPDATE ${table} SET "createdAt" = '2026-01-01', "id" = CASE WHEN "targetId" = $1 THEN 'z' ELSE 'a' END || "id"`,
+      [publicationId],
+    );
+    await expect(findPublication(driveId)).resolves.toMatchObject({
+      header: { id: publicationId },
+    });
+    await other.stop();
     reactor.activate();
   });
 });

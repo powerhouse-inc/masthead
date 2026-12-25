@@ -166,13 +166,12 @@ async function make(
     preferredEditor: "masthead",
     driveId,
   });
-  // Before anything else, ever: `findPublication` counts on it.
   for (const id of Object.values(groups)) {
     await place(id, groupDocumentType, driveId, false);
   }
   await place(publicationId, PUBLICATION, driveId, true);
   await permissions.grantPermission(driveId, founder, "READ", host.key);
-  await finish(publicationId);
+  await finish(publicationId, driveId);
   return plan;
 }
 

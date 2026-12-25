@@ -162,14 +162,16 @@ class Store {
       return this.known(id).header.id;
     },
     find: async (
-      search: { parentId?: string; type?: string },
+      search: { ids?: string[]; parentId?: string; type?: string },
       _view?: unknown,
       paging?: { limit: number },
     ) => {
       await moment();
-      const { parentId, type } = search;
+      const { ids, parentId, type } = search;
       const isOfType = ({ header }: PHDocument) =>
         type === undefined || header.documentType === type;
+      if (ids)
+        return { results: (await this.read.getMany(ids)).filter(isOfType) };
       if (parentId !== undefined) {
         // As the reactor does: it takes the first so many children, whatever
         // their type, and doesn't say that there are more.
