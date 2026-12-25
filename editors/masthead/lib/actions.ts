@@ -87,12 +87,29 @@ export interface UploadOptions {
   signal?: AbortSignal;
 }
 
+/** What a change was applied to, and what came out: two `contentRevision`s. */
+export interface Revised {
+  madeOn: number;
+  /** The same as `madeOn` if no approved words have changed. */
+  contentRevision: number;
+}
+
 /**
- * Every change to what an approval covers ends in the new `contentRevision`, for
- * the next edit to name. Edits of texts name the one they were made on, and if
- * the text has changed since, they end in `CONFLICT`. Anything else that
- * happened to the post, such as a colleague's comment, doesn't stop them: the
- * newsroom sends them again by itself as long as the text is the same.
+ * `editPost`, `setDestinations` and `editDestination` name the `contentRevision`
+ * they were made on and end in the new one, for the next edit to name. If the
+ * text has changed since, they end in `CONFLICT`. Anything else that happened to
+ * the post, such as a colleague's comment, doesn't stop them: the newsroom sends
+ * them again by itself as long as the text is the same.
+ *
+ * `addMedia`, `describeMedia`, `removeMedia`, `setCover` and `removeDestination`
+ * name none, and go through whatever others have written meanwhile. So they end
+ * in `Revised`. Name the new revision in your next edit only if `madeOn` is the
+ * one you had. Otherwise somebody else has changed the text, and it is a
+ * conflict like any other. `revisionAfter` in `revision.ts` decides that.
+ *
+ * Send the changes of one person one after another. A file that arrives while
+ * an edit is on its way makes that edit a conflict with oneself. If `newer` has
+ * the same words as the text that the edit was made on, send it again.
  */
 export interface WritingActions {
   createPost(post: NewPost): Answering<CreatedPost>;
@@ -114,20 +131,20 @@ export interface WritingActions {
     change: Typed<ActionInput<"editDestination">>,
     contentRevision: number,
   ): Answering<number>;
-  removeDestination(postId: string, channelId: string): Answering<number>;
+  removeDestination(postId: string, channelId: string): Answering<Revised>;
   addMedia(
     postId: string,
     file: File,
     about: { alt: string; aiGenerated: boolean },
     options?: UploadOptions,
-  ): Answering<{ mediaId: string; contentRevision: number }>;
+  ): Answering<Revised & { mediaId: string }>;
   describeMedia(
     postId: string,
     mediaId: string,
     alt: string,
-  ): Answering<number>;
-  removeMedia(postId: string, mediaId: string): Answering<number>;
-  setCover(postId: string, mediaId: string | null): Answering<number>;
+  ): Answering<Revised>;
+  removeMedia(postId: string, mediaId: string): Answering<Revised>;
+  setCover(postId: string, mediaId: string | null): Answering<Revised>;
   submit(postId: string): Answering;
   withdraw(postId: string): Answering;
   /** Takes an approved post back and asks for a review at once. */

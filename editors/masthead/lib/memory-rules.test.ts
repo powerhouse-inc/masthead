@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import type { Answer } from "./newsroom.js";
+import { revisionAfter } from "./revision.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -271,16 +272,19 @@ describe("a new channel", () => {
 });
 
 describe("edits", () => {
-  it("end in the revision that the next one names, media included", async () => {
+  it("say what they were made on and what came out, media included", async () => {
     const { actions, post } = desk();
     const file = new File(["film"], "film.mp4", { type: "video/mp4" });
     const about = { alt: "A press", aiGenerated: false };
     const revision = () => post("zip").state.contentRevision;
     const before = revision();
     const added = await value(actions.addMedia("zip", file, about));
-    expect(added.contentRevision).toBe(revision());
-    expect(revision()).toBeGreaterThan(before);
     const { mediaId } = added;
+    expect(added).toEqual({
+      mediaId,
+      madeOn: before,
+      contentRevision: before + 1,
+    });
     for (const edit of [
       () => actions.describeMedia("zip", mediaId, "An old press"),
       () => actions.setCover("zip", mediaId),
@@ -288,10 +292,33 @@ describe("edits", () => {
       () => actions.removeMedia("zip", mediaId),
       () => actions.removeDestination("zip", "x"),
     ]) {
-      expect(await value(edit())).toBe(revision());
+      const madeOn = revision();
+      const revised = await value(edit());
+      expect(revised).toEqual({ madeOn, contentRevision: revision() });
     }
-    const last = revision();
-    await value(actions.editPost("zip", { title: "Zips" }, last));
+  });
+
+  it("never lose what a colleague has written meanwhile", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const mine = post("kettle").state.contentRevision;
+    const theirs = { body: "Dario's new paragraph." };
+    await value(atDesk(room, "dario").actions.editPost("kettle", theirs, mine));
+    // Noor hasn't seen it, and describes the image.
+    atDesk(room);
+    const [image] = post("kettle").state.media;
+    const revised = await value(
+      actions.describeMedia("kettle", image.id, "A kettle without screws"),
+    );
+    const next = revisionAfter(mine, revised, post("kettle"));
+    if (next.ok) throw new Error("It would overwrite Dario’s paragraph.");
+    expect(next.error).toMatchObject({
+      code: "CONFLICT",
+      newer: { state: { body: "Dario's new paragraph." } },
+    });
+    // The words are those of any other conflict.
+    const stale = actions.editPost("kettle", { body: "Noor's." }, mine);
+    expect((await refusal(stale)).message).toBe(next.error.message);
   });
 
   it("say whether a changed place is approved now", async () => {

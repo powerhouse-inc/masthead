@@ -21,10 +21,12 @@ import type {
   PostDoc,
   Refusal,
   RefusalCode,
+  Revised,
   ReviewActions,
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
+import { conflictWith } from "./revision.js";
 import { factsOf, upload } from "./memory-media.js";
 import { assertFree, scheduled } from "./memory-plan.js";
 
@@ -87,8 +89,7 @@ export function change(
     contentRevision !== undefined &&
     contentRevision !== post.state.contentRevision
   ) {
-    const message = "Somebody has changed this text at the same time.";
-    throw new Failed({ code: "CONFLICT", message, newer: post });
+    throw new Failed(conflictWith(post));
   }
   const who = { by: { id: me.id }, at: memory.iso(), post };
   return memory.save(postId, (stored) => played(stored, ...steps(who)));
@@ -96,12 +97,14 @@ export function change(
 
 export function writingActions(memory: Memory): WritingActions {
   const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
-  /** Whatever it was made on. Ends in the new revision all the same. */
+  /** Whatever the text is by now, which is why it says what it was. */
+  const revised = (postId: string, step: (who: Who) => PostStep): Revised => {
+    const madeOn = memory.post(postId).state.contentRevision;
+    const { state } = change(memory, postId, "editPost", (who) => [step(who)]);
+    return { madeOn, contentRevision: state.contentRevision };
+  };
   const edit = (postId: string, step: (who: Who) => PostStep) =>
-    run(() => {
-      const steps = (who: Who) => [step(who)];
-      return change(memory, postId, "editPost", steps).state.contentRevision;
-    });
+    run(() => revised(postId, step));
   type Who = Parameters<Parameters<typeof change>[3]>[0];
   const edited = (
     postId: string,
@@ -190,11 +193,11 @@ export function writingActions(memory: Memory): WritingActions {
         const id = generateId();
         const ref = `attachment://v1:${id}` as const;
         const media = { id, ref, ...(await factsOf(file)), ...about };
-        const { state } = change(memory, postId, "editPost", ({ by, at }) => [
+        const done = revised(postId, ({ by, at }) =>
           actions.addMedia({ ...media, by, at }),
-        ]);
+        );
         memory.keepFile(ref, file);
-        return { mediaId: id, contentRevision: state.contentRevision };
+        return { mediaId: id, ...done };
       }),
     describeMedia: (postId, id, alt) =>
       edit(postId, ({ by, at }) => actions.updateMedia({ id, alt, by, at })),
