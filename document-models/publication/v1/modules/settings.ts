@@ -1,7 +1,15 @@
 /** Setting a publication up, and its settings, review rules and AI choices. */
 import { ph } from "document-model";
 import { publicationModel } from "../definition.js";
-import { AlreadySetUp, InvalidRules, NotSetUp } from "../errors.js";
+import {
+  AlreadySetUp,
+  BlankName,
+  InvalidBudget,
+  InvalidRules,
+  InvalidSlug,
+  NotSetUp,
+} from "../errors.js";
+import { checkedName, checkedSlug } from "./checks.js";
 
 /** Every operation except `setUp` needs a publication that is set up. */
 export function assertSetUp(state: { name?: string | null }) {
@@ -30,18 +38,21 @@ export const publicationSettings = publicationModel.module("settings", {
           at: ph.DateTime({ required: true }),
         },
       }),
-      errors: [AlreadySetUp],
+      errors: [AlreadySetUp, BlankName, InvalidSlug],
       reduce(state, input, { errors }) {
         if (state.name !== null) {
           throw new errors.AlreadySetUp("The publication has been set up.");
         }
-        state.name = input.name;
-        state.slug = input.slug;
+        const name = checkedName(input.name);
+        const slug = checkedSlug(input.slug);
+        const ownerName = checkedName(input.owner.name);
+        state.name = name;
+        state.slug = slug;
         state.timezone = input.timezone;
         state.language = input.language;
         state.members.push({
           id: input.owner.id,
-          name: input.owner.name,
+          name: ownerName,
           role: "ADMIN",
           addedAt: input.at,
         });
@@ -68,12 +79,14 @@ export const publicationSettings = publicationModel.module("settings", {
           styleGuide: ph.String(),
         },
       }),
-      errors: [NotSetUp],
+      errors: [NotSetUp, BlankName, InvalidSlug],
       reduce(state, input) {
         assertSetUp(state);
-        if (input.name != null) state.name = input.name;
+        const name = input.name != null ? checkedName(input.name) : null;
+        const slug = input.slug != null ? checkedSlug(input.slug) : null;
+        if (name !== null) state.name = name;
         if (input.tagline != null) state.tagline = input.tagline;
-        if (input.slug != null) state.slug = input.slug;
+        if (slug !== null) state.slug = slug;
         if (input.language != null) state.language = input.language;
         if (input.timezone != null) state.timezone = input.timezone;
         if (input.styleGuide != null) state.styleGuide = input.styleGuide;
@@ -111,9 +124,13 @@ export const publicationSettings = publicationModel.module("settings", {
           monthlyBudgetUsd: ph.Float(),
         },
       }),
-      errors: [NotSetUp],
-      reduce(state, input) {
+      errors: [NotSetUp, InvalidBudget],
+      reduce(state, input, { errors }) {
         assertSetUp(state);
+        const budget = input.monthlyBudgetUsd;
+        if (budget != null && !(Number.isFinite(budget) && budget >= 0)) {
+          throw new errors.InvalidBudget(`A budget can't be ${budget}.`);
+        }
         if (input.textModel != null) state.textModel = input.textModel || null;
         if (input.imageModel != null) {
           state.imageModel = input.imageModel || null;
@@ -121,9 +138,7 @@ export const publicationSettings = publicationModel.module("settings", {
         if (input.videoModel != null) {
           state.videoModel = input.videoModel || null;
         }
-        if (input.monthlyBudgetUsd != null) {
-          state.monthlyBudgetUsd = input.monthlyBudgetUsd;
-        }
+        if (budget != null) state.monthlyBudgetUsd = budget;
       },
     }),
   }),

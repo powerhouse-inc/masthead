@@ -2,11 +2,13 @@
 import { ph } from "document-model";
 import { ConnectionState, publicationModel } from "../definition.js";
 import {
+  BlankName,
   BuiltInChannel,
   ChannelModuleFixed,
   ChannelNotFound,
   NotSetUp,
 } from "../errors.js";
+import { checkedName } from "./checks.js";
 import { assertSetUp } from "./settings.js";
 
 function findChannel<T extends { id: string }>(channels: T[], id: string): T {
@@ -38,23 +40,29 @@ export const publicationChannels = publicationModel.module("channels", {
           }),
         },
       }),
-      errors: [NotSetUp, ChannelModuleFixed],
+      errors: [NotSetUp, BlankName, ChannelModuleFixed, BuiltInChannel],
       reduce(state, input, { errors }) {
         assertSetUp(state);
-        const settings = (input.settings ?? []).map(({ key, value }) => ({
+        const name = checkedName(input.name);
+        // Left out, the settings stay as they are; an empty list clears them.
+        const settings = input.settings?.map(({ key, value }) => ({
           key,
           value,
         }));
         const channel = state.channels.find((other) => other.id === input.id);
         if (channel === undefined) {
+          // "blog" under its own id always exists, so this is a second one.
+          if (input.moduleId === "blog") {
+            throw new errors.BuiltInChannel("There is one Blog channel.");
+          }
           state.channels.push({
             id: input.id,
             moduleId: input.moduleId,
-            name: input.name,
+            name,
             enabled: true,
             connectionState: "DISCONNECTED",
             accountLabel: null,
-            settings,
+            settings: settings ?? [],
           });
           return;
         }
@@ -63,8 +71,8 @@ export const publicationChannels = publicationModel.module("channels", {
             `Channel ${input.id} is a ${channel.moduleId} channel.`,
           );
         }
-        channel.name = input.name;
-        channel.settings = settings;
+        channel.name = name;
+        if (settings !== undefined) channel.settings = settings;
       },
     }),
 
@@ -90,9 +98,12 @@ export const publicationChannels = publicationModel.module("channels", {
           accountLabel: ph.String(),
         },
       }),
-      errors: [NotSetUp, ChannelNotFound],
-      reduce(state, input) {
+      errors: [NotSetUp, ChannelNotFound, BuiltInChannel],
+      reduce(state, input, { errors }) {
         assertSetUp(state);
+        if (input.id === "blog") {
+          throw new errors.BuiltInChannel("The Blog needs no connection.");
+        }
         const channel = findChannel(state.channels, input.id);
         channel.connectionState = input.state;
         if (input.state === "DISCONNECTED") channel.accountLabel = null;

@@ -47,8 +47,21 @@ describe("Publication v1 channels", () => {
       enabled: false,
       connectionState: "CONNECTED",
       accountLabel: "@readers",
-      settings: [],
+      settings: [{ key: "chatId", value: "42" }],
     });
+  });
+
+  it("clears the settings only for an empty list", () => {
+    const document = setUp(
+      add,
+      actions.saveChannel({
+        id: "t1",
+        moduleId: "telegram",
+        name: "Readers",
+        settings: [],
+      }),
+    );
+    expect(channel(document)?.settings).toStrictEqual([]);
   });
 
   it("refuses to change a channel's module", () => {

@@ -2,11 +2,13 @@
 import { ph } from "document-model";
 import { publicationModel, Role } from "../definition.js";
 import {
+  BlankName,
   DuplicateMember,
   LastAdmin,
   MemberNotFound,
   NotSetUp,
 } from "../errors.js";
+import { checkedName } from "./checks.js";
 import { assertSetUp } from "./settings.js";
 
 function findMember<T extends { id: string }>(members: T[], id: string): T {
@@ -38,7 +40,7 @@ export const publicationMembers = publicationModel.module("members", {
           at: ph.DateTime({ required: true }),
         },
       }),
-      errors: [NotSetUp, DuplicateMember],
+      errors: [NotSetUp, DuplicateMember, BlankName],
       reduce(state, input, { errors }) {
         assertSetUp(state);
         if (state.members.some((member) => member.id === input.id)) {
@@ -46,7 +48,7 @@ export const publicationMembers = publicationModel.module("members", {
         }
         state.members.push({
           id: input.id,
-          name: input.name,
+          name: checkedName(input.name),
           role: input.role,
           addedAt: input.at,
         });
@@ -78,10 +80,10 @@ export const publicationMembers = publicationModel.module("members", {
           name: ph.String({ required: true }),
         },
       }),
-      errors: [NotSetUp, MemberNotFound],
+      errors: [NotSetUp, MemberNotFound, BlankName],
       reduce(state, input) {
         assertSetUp(state);
-        findMember(state.members, input.id).name = input.name;
+        findMember(state.members, input.id).name = checkedName(input.name);
       },
     }),
 

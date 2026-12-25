@@ -17,6 +17,23 @@ export const InvalidRules = ph.error("InvalidRules", {
   description: "The required approvals are not a whole number from 1 to 5.",
 });
 
+export const BlankName = ph.error("BlankName", {
+  description: "A name is blank.",
+});
+
+export const InvalidSlug = ph.error("InvalidSlug", {
+  description:
+    "A slug is not up to 60 lowercase letters and digits, joined by single hyphens.",
+});
+
+export const InvalidBudget = ph.error("InvalidBudget", {
+  description: "The monthly budget is negative or not a finite number.",
+});
+
+export const InvalidDelay = ph.error("InvalidDelay", {
+  description: "A delay is not a whole number of minutes from 0 to 10080.",
+});
+
 export const DuplicateMember = ph.error("DuplicateMember", {
   description: "A member with the given id already exists.",
 });
@@ -58,5 +75,6 @@ export const ChannelModuleFixed = ph.error("ChannelModuleFixed", {
 });
 
 export const BuiltInChannel = ph.error("BuiltInChannel", {
-  description: "The Blog channel is built in and can't be removed.",
+  description:
+    "The Blog channel is built in: there is one, and it can't be removed or disconnected.",
 });

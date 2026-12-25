@@ -2,13 +2,19 @@
 import { ph } from "document-model";
 import { DestinationRole, publicationModel } from "../definition.js";
 import {
+  BlankName,
   ChannelNotFound,
   DuplicateDestination,
+  InvalidDelay,
   NotSetUp,
   PresetNotFound,
   TwoMainPlaces,
 } from "../errors.js";
+import { checkedName } from "./checks.js";
 import { assertSetUp } from "./settings.js";
+
+/** 7 days. */
+const MAX_DELAY_MINUTES = 10080;
 
 export const DestinationInput = ph.input("DestinationInput", {
   fields: {
@@ -30,11 +36,28 @@ export const publicationPresets = publicationModel.module("presets", {
           }),
         },
       }),
-      errors: [NotSetUp, ChannelNotFound, DuplicateDestination, TwoMainPlaces],
+      errors: [
+        NotSetUp,
+        BlankName,
+        ChannelNotFound,
+        DuplicateDestination,
+        TwoMainPlaces,
+        InvalidDelay,
+      ],
       reduce(state, input, { errors }) {
         assertSetUp(state);
+        const name = checkedName(input.name);
         const seen = new Set<string>();
-        for (const { channelId } of input.destinations) {
+        for (const { channelId, delayMinutes } of input.destinations) {
+          if (
+            !Number.isInteger(delayMinutes) ||
+            delayMinutes < 0 ||
+            delayMinutes > MAX_DELAY_MINUTES
+          ) {
+            throw new errors.InvalidDelay(
+              `A delay can't be ${delayMinutes} minutes.`,
+            );
+          }
           if (!state.channels.some((channel) => channel.id === channelId)) {
             throw new errors.ChannelNotFound(`No channel has id ${channelId}.`);
           }
@@ -50,7 +73,7 @@ export const publicationPresets = publicationModel.module("presets", {
         }
         const preset = {
           id: input.id,
-          name: input.name,
+          name,
           destinations: input.destinations.map((destination) => ({
             channelId: destination.channelId,
             role: destination.role,
