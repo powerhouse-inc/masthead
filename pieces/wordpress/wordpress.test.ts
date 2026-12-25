@@ -9,6 +9,7 @@ import {
   testsOfPublishing,
   WHOLE_INPUT,
 } from "../shared/testing.js";
+import { isCertain } from "../shared/errors.js";
 import { markOf } from "../shared/mark.js";
 import { wordpressPublishAction } from "./lib/actions/publish.js";
 import { wordpressAuth } from "./lib/auth.js";
@@ -17,9 +18,13 @@ const PASSWORD = "abcd EFGH 4711 ijkl mnop QRST";
 const BASIC = `Basic ${Buffer.from(`anna:${PASSWORD}`).toString("base64")}`;
 const LIVE = "https://blog.example.com/a-title/";
 
-const SEARCH = `GET /wp-json/wp/v2/posts?search=${encodeURIComponent(
-  markOf("delivery-1").slice(5, -4),
-)}&status=publish%2Cfuture%2Cdraft%2Cpending%2Cprivate&context=edit`;
+const STATES = "status=publish%2Cfuture%2Cdraft%2Cpending%2Cprivate";
+const LOOKS = [
+  `GET /wp-json/wp/v2/posts?${STATES}&context=edit&search=${encodeURIComponent(
+    markOf("delivery-1").slice(5, -4),
+  )}`,
+  `GET /wp-json/wp/v2/posts?${STATES}&context=edit&orderby=id&per_page=50&_fields=id%2Cstatus%2Clink%2Ccontent.raw`,
+];
 
 const signIn = (address: string, more = {}) => ({
   address,
@@ -141,8 +146,8 @@ describe("the WordPress piece", () => {
     refusal,
     secrets: [PASSWORD],
     loadsMedia: true,
-    // The front page, its REST address and the search.
-    lookUps: 3,
+    // The front page, its REST address, the search and the newest posts.
+    lookUps: 4,
     sendsAlt: true,
     sendsCanonical: true,
   });
@@ -162,7 +167,7 @@ describe("the WordPress piece", () => {
     expect(paths).toEqual([
       "HEAD /",
       "GET /wp-json/",
-      SEARCH,
+      ...LOOKS,
       "POST /wp-json/wp/v2/media",
       "GET /wp-json/wp/v2/tags?search=harbour&per_page=100",
       "GET /wp-json/wp/v2/tags?search=sunrise&per_page=100",
@@ -173,7 +178,7 @@ describe("the WordPress piece", () => {
       // Nothing to hide for finding the REST address.
       expect(headers.authorization).toBe(at < 2 ? undefined : BASIC);
     }
-    const upload = requests[3].body.toString();
+    const upload = requests[4].body.toString();
     expect(upload).toContain('name="file"; filename="image.png"');
     expect(upload).toContain(
       `name="alt_text"\r\n\r\n${WHOLE_INPUT.media[0].alt}`,
@@ -419,37 +424,75 @@ describe("the WordPress piece", () => {
     expect(error?.message).toContain("Enter https://elsewhere.example/blog as");
   });
 
-  /** A site that has a post with this mark already. */
-  const holding =
-    (more: object = {}) =>
-    (request: Received): Reply | undefined =>
-      routeOf(request) === "/wp/v2/posts" && request.method === "GET"
-        ? {
-            json: [
-              { id: 7, status: "publish", link: LIVE, content: { raw: "x" } },
-              {
-                id: 11,
-                status: "publish",
-                link: LIVE,
-                content: { raw: `<p>a</p>${markOf("delivery-1")}` },
-                ...more,
-              },
-            ],
-          }
-        : undefined;
+  const contentOf = (raw: string) => ({ content: { raw } });
+  const post = { id: 11, status: "publish", link: LIVE };
+  const MINE = { ...post, ...contentOf(`<p>a</p>${markOf("delivery-1")}`) };
+  const OTHER = { ...post, id: 7, ...contentOf("x") };
+
+  /** A site with these posts that lists and searches them as WordPress does. */
+  const siteWith =
+    (all: (typeof MINE)[], { searchesText = true } = {}) =>
+    (request: Received): Reply | undefined => {
+      if (routeOf(request) !== "/wp/v2/posts" || request.method !== "GET") {
+        return undefined;
+      }
+      const { searchParams: query } = new URL(request.path, "http://localhost");
+      const words = query.get("search");
+      const upwards = query.get("order") === "asc" ? 1 : -1;
+      const posts = all
+        .filter(
+          ({ content }) =>
+            words === null || (searchesText && content.raw.includes(words)),
+        )
+        .sort((one, other) => (one.id - other.id) * upwards);
+      return { json: posts.slice(0, Number(query.get("per_page") ?? 10)) };
+    };
 
   it.each([false, true])(
     "sends nothing when the post is there already, repeat %s",
     async (repeat) => {
       const input = { repeat };
-      const { result, paths } = await send({ input, answer: holding() });
+      const answer = siteWith([OTHER, MINE]);
+      const { result, paths } = await send({ input, answer });
       expect(result).toEqual({ id: "11", url: LIVE });
       expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
     },
   );
 
+  const newer = Array.from({ length: 40 }, (_, at) => ({
+    ...OTHER,
+    id: 12 + at,
+  }));
+
+  it.each([false, true])(
+    "finds the post on a site that searches titles only, repeat %s",
+    async (repeat) => {
+      const answer = siteWith([MINE, ...newer], { searchesText: false });
+      const { result, paths } = await send({ input: { repeat }, answer });
+      expect(result).toEqual({ id: "11", url: LIVE });
+      expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+    },
+  );
+
+  it.each<[string, Reply]>([
+    ["is too large to read", { body: "x".repeat(6 * 1024 * 1024) }],
+    ["gets no answer", "drop"],
+  ])(
+    "goes on without the newest posts on a first try only, if it %s",
+    async (_, reply) => {
+      const answer = ({ path }: Received) =>
+        path.includes("per_page=50") ? reply : undefined;
+      const { result } = await send({ answer });
+      expect(result).toEqual({ id: "11", url: LIVE });
+      const { error, paths } = await send({ input: { repeat: true }, answer });
+      expect(error).toBeInstanceOf(Error);
+      expect(isCertain(error)).toBe(false);
+      expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);
+    },
+  );
+
   it("makes no second one of a post that isn't public", async () => {
-    const answer = holding({ status: "pending" });
+    const answer = siteWith([{ ...MINE, status: "pending" }]);
     const { error, paths } = await send({ answer });
     expect(error?.name).toBe("Unclear");
     expect(paths.filter((path) => path.startsWith("POST"))).toEqual([]);

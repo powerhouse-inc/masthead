@@ -74,34 +74,59 @@ function unwrapped(answer: Answer): Answer {
     : answer;
 }
 
-/**
- * The post of an earlier try, which its mark finds. A post that isn't public is
- * there all the same, so no second one is made.
- */
-async function postedAlready(api: Connection, mark: string) {
+interface Post {
+  id?: unknown;
+  status?: unknown;
+  link?: unknown;
+  content?: { raw?: unknown };
+}
+
+/** Posts of this site, whatever state they are in, with their text as saved. */
+async function postsOf(
+  api: Connection,
+  query: Record<string, string>,
+): Promise<Post[]> {
   const answer = await api("GET", {
     route: "wp/v2/posts",
     query: {
-      search: mark.slice("<!-- ".length, -" -->".length),
       status: "publish,future,draft,pending,private",
       context: "edit",
+      ...query,
     },
   });
   checkAnswer(unwrapped(answer), WORDPRESS);
   if (!Array.isArray(answer.json)) {
     throw new Unclear("WordPress can't say whether this was posted already.");
   }
-  const post = (
-    answer.json as {
-      id?: unknown;
-      status?: unknown;
-      link?: unknown;
-      content?: { raw?: unknown };
-    }[]
-  ).find(
-    ({ content }) =>
-      typeof content?.raw === "string" && content.raw.includes(mark),
-  );
+  return answer.json as Post[];
+}
+
+/**
+ * The post of an earlier try, which its mark finds. A post that isn't public is
+ * there all the same, so no second one is made.
+ */
+async function postedAlready(
+  api: Connection,
+  { deliveryId, repeat }: PublishInput,
+) {
+  const mark = markOf(deliveryId);
+  const isMine = ({ content }: Post) =>
+    typeof content?.raw === "string" && content.raw.includes(mark);
+  const search = mark.slice("<!-- ".length, -" -->".length);
+  let post = (await postsOf(api, { search })).find(isMine);
+  if (!post) {
+    // Some sites search titles only, so the newest posts are read as well. A
+    // first try can go without them: it has no earlier one to find.
+    const newest = await postsOf(api, {
+      orderby: "id",
+      per_page: "50",
+      _fields: "id,status,link,content.raw",
+    }).catch((error: unknown) => {
+      if (repeat) throw error;
+      return [];
+    });
+    post = newest.find(isMine);
+  }
   if (!post) return undefined;
   if (post.status !== "publish") {
     throw new Unclear(
@@ -117,7 +142,7 @@ export const wordpressPublishAction = publishAction({
   timeoutSeconds: 600,
   async lookUp({ auth, input }): Promise<Found<never, Connection>> {
     const api = await connect(auth.props);
-    const there = await postedAlready(api, markOf(input.deliveryId));
+    const there = await postedAlready(api, input);
     return there ? { published: there } : { session: api };
   },
   async publish({ auth, input, session }) {
