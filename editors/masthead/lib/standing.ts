@@ -15,8 +15,8 @@ import {
   whyRefused,
 } from "./places.js";
 import type { Room } from "./room.js";
-import { DAY } from "./time.js";
-import { awaitsReviewBy, waitsFor } from "./waiting.js";
+import { DAY, joined } from "./time.js";
+import { awaitsReviewBy, noWay, waitsFor } from "./waiting.js";
 
 export const titleOf = ({ state }: Pick<PostDoc, "state">): string =>
   state.title.trim() || "Untitled post";
@@ -134,6 +134,17 @@ export function standing(state: PostState, room: Room): Standing {
     if (stuck) return urgent(stuck);
   }
   return calm(STATUS_NAMES[state.status]);
+}
+
+/** Who has approved it, or who still has to do something. */
+export function turnOf(state: PostState, room: Room): string {
+  if (isApproved(state, room.rules)) {
+    return `Approved by ${joined(approversOf(state).map(room.shortName))}.`;
+  }
+  const stands = standing(state, room).text;
+  if (state.status !== "IN_REVIEW") return `Not approved yet. ${stands}.`;
+  const who = waitsFor(state, room);
+  return `Not approved yet. ${who === null ? noWay(state, room) : `It waits for ${who}.`}`;
 }
 
 // ── its look ──────────────────────────────────────────────────────────────

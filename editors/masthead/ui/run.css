@@ -270,6 +270,8 @@
     .mh-hero .mh-clock {
       --room: calc(100cqw - 2 * var(--mh-gutter));
       display: block;
+      /* As high as the largest size, or what is below would move. */
+      line-height: calc(var(--room) / 3.72 * 0.73);
     }
     .mh-hero-text {
       padding: 20px 0 22px;

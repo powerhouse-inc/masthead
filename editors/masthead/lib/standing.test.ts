@@ -13,6 +13,7 @@ import {
   missedSlotOf,
   standing,
   titleOf,
+  turnOf,
 } from "./standing.js";
 
 const { room, post } = roomFor("noor");
@@ -334,6 +335,31 @@ describe("a post that was approved after its slot", () => {
     const state = late("10:00:01", steps.slot(later, "noor", AT));
     expect(missedSlotOf(state, room.rules)).toBeNull();
     expect(goesOut(state, room)).toBe(true);
+  });
+});
+
+describe("whose turn it is, in a sentence", () => {
+  const says = (state: Parameters<typeof turnOf>[0], from = room) =>
+    turnOf(state, from);
+
+  it("names everybody who can answer, and who has", () => {
+    const { state } = inReview("mika");
+    expect(says(state)).toBe("Not approved yet. It waits for you or Dario.");
+    expect(says(state, roomFor("mika").room)).toBe(
+      "Not approved yet. It waits for Noor or Dario.",
+    );
+    expect(says(post("sewing").state)).toBe("Approved by Dario.");
+    expect(says(post("cafe").state)).toBe(
+      "Not approved yet. Changes asked for.",
+    );
+  });
+
+  it("says why nobody can", () => {
+    const { state } = inReview("noor");
+    const alone = roomWith({ reviewers: ["noor"] }, "noor");
+    expect(says(state, alone)).toContain(
+      "There is nobody left who can approve",
+    );
   });
 });
 

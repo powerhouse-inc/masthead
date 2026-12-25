@@ -76,7 +76,7 @@ export function Strip() {
               style={{ ...glideTo(first), maxWidth: rem(width - first) }}
             >
               <b>{titleOf(live.post)}</b>
-              <span>{liveLine(live, room)}</span>
+              <span>{liveLine(live, room, now)}</span>
             </a>
           </>
         ) : next ? (

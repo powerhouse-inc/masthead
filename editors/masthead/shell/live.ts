@@ -1,27 +1,35 @@
 /** How far a post and its places have got while it is going out. */
-import { waitsForLink } from "../../../lib/deliveries.js";
 import type { Destination, PostState } from "../lib/newsroom.js";
 import type { Room } from "../lib/room.js";
 import { routeOf } from "../lib/route.js";
-import { GRACE, isLate, type Live, type RunItem } from "../lib/runsheet.js";
+import {
+  GRACE,
+  isLate,
+  upcoming,
+  type Live,
+  type RunItem,
+} from "../lib/runsheet.js";
 import {
   heldPlaces,
   placeTrouble,
   placesOf,
+  refusalTrouble,
+  stuckPlaces,
   whyHeld,
   whyStuck,
 } from "../lib/places.js";
-import { joined, MINUTE } from "../lib/time.js";
+import { joined } from "../lib/time.js";
 
+/** Where one place of a post is, such as `X: at 10:25`. */
 export function progressOf(
   place: Destination,
   state: PostState,
   room: Room,
+  now: number,
 ): string {
-  const name = room.channelName(place.channelId);
-  const find = (id: string | undefined) =>
-    state.deliveries.find(({ channelId }) => channelId === id);
-  const delivery = find(place.channelId);
+  const { channelId } = place;
+  const name = room.channelName(channelId);
+  const delivery = state.deliveries.find((one) => one.channelId === channelId);
   switch (delivery?.status) {
     case "SENDING":
       return `${name}: sending`;
@@ -33,18 +41,22 @@ export function progressOf(
       return `${name}: nobody knows, look at it`;
     case "NEEDS_ACTION":
       return `${name}: paste it now`;
+    case "NEEDS_APPROVAL":
+      return `${name}: waits for an approval`;
     case "SKIPPED":
       return `${name}: left out`;
     case "WAITING":
     case "QUEUED": {
-      if (!waitsForLink(place, room.moduleOf)) return `${name}: next`;
-      const main = find(
-        state.destinations.find(({ role }) => role === "MAIN")?.channelId,
-      );
-      if (main?.status !== "SENT" || !main.url)
-        return `${name}: waits for the link`;
-      const at = Date.parse(main.at) + place.delayMinutes * MINUTE;
-      return `${name}: at ${room.times.clock(at)}`;
+      if (stuckPlaces(state, room).includes(channelId)) {
+        return `${name}: held up`;
+      }
+      const coming = upcoming({ state }, room);
+      const next = coming.find((one) => one.channelId === channelId);
+      if (!next) return `${name}: nothing to point to`;
+      if (next.at === null) return `${name}: waits for the link`;
+      return next.at <= now
+        ? `${name}: next`
+        : `${name}: at ${room.times.clock(next.at)}`;
     }
     default:
       return name;
@@ -52,17 +64,25 @@ export function progressOf(
 }
 
 /** What is going on, in one line. */
-export function liveLine({ post, state, at, item }: Live, room: Room): string {
+export function liveLine(
+  { post, state, at, item }: Live,
+  room: Room,
+  now: number,
+): string {
   if (state === "due") return "Going out any moment";
   if (state === "late") {
     return `Due at ${room.times.clock(at)}, and the server is late`;
   }
   const [stuck] = item?.stuck ?? [];
   if (state === "held") {
-    return placeTrouble(post.state, stuck, room) ?? "Held up";
+    return (
+      refusalTrouble(post.state, room) ??
+      placeTrouble(post.state, stuck, room) ??
+      "Held up"
+    );
   }
   return placesOf(post.state)
-    .map((place) => progressOf(place, post.state, room))
+    .map((place) => progressOf(place, post.state, room, now))
     .join(", ");
 }
 

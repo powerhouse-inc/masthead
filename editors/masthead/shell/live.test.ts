@@ -5,7 +5,7 @@ import { asDoc } from "../lib/memory-posts.js";
 import type { Room } from "../lib/room.js";
 import { liveNow, runSheet } from "../lib/runsheet.js";
 import { HOUR, MINUTE } from "../lib/time.js";
-import { liveLine, liveWords, teaserWords } from "./live.js";
+import { liveLine, liveWords, progressOf, teaserWords } from "./live.js";
 
 const { room, post } = roomFor("noor");
 const at = (time: string) => `2027-01-12T${time}:00.000Z`;
@@ -36,7 +36,7 @@ const onItsWay = planned(
 );
 const says = (doc: typeof onItsWay, now: number, from: Room = room) => {
   const live = liveNow(runSheet([doc], from), [doc], now);
-  return live && [liveWords(live, from, now), liveLine(live, from)];
+  return live && [liveWords(live, from, now), liveLine(live, from, now)];
 };
 const TEN = Date.parse(at("10:00"));
 
@@ -129,6 +129,52 @@ describe("what the band says of teasers", () => {
   });
 });
 
+describe("how far each place has got", () => {
+  const of = (doc: typeof onItsWay, time: string, from: Room = room) =>
+    doc.state.destinations.map((place) =>
+      progressOf(place, doc.state, from, Date.parse(at(time))),
+    );
+
+  it("says when a place gets it, from when it was sent again", () => {
+    expect(of(onItsWay, "10:05")).toEqual(["Blog: posted", "X: at 10:25"]);
+    const again = asDoc(
+      buildPost(
+        {
+          id: "p",
+          title: "A post",
+          author: "mika",
+          at: at("06:00"),
+          body: "Words.",
+          destinations: [
+            goesTo.main("blog"),
+            goesTo.teaser("x", 25, "A {link}"),
+          ],
+        },
+        steps.slot(at("10:00"), "noor", at("06:00")),
+        steps.submitted("mika", at("06:01")),
+        steps.approved("noor", at("06:02"), room.rules),
+        steps.started(at("10:00"), room.rules, room.moduleOf),
+        steps.delivered("blog", "SENT", at("10:00"), {
+          url: "https://putright.example/a-post",
+        }),
+        steps.delivered("x", "UNCLEAR", at("10:25")),
+        steps.delivered("x", "QUEUED", at("12:50")),
+      ),
+    );
+    expect(of(again, "12:50")).toEqual(["Blog: posted", "X: next"]);
+  });
+
+  it("says that a place is held up, or waits for the link", () => {
+    const off = withChannel(room, "x", { enabled: false });
+    expect(of(onItsWay, "10:05", off)[1]).toBe("X: held up");
+    const begun = planned(
+      "blog",
+      steps.started(at("10:00"), room.rules, room.moduleOf),
+    );
+    expect(of(begun, "10:00")).toEqual(["Blog: next", "X: waits for the link"]);
+  });
+});
+
 describe("a post that is being sent", () => {
   it("says how each place is doing", () => {
     const letter = post("letter41");
@@ -141,6 +187,6 @@ describe("a post that is being sent", () => {
     expect(liveWords(live, room, TEN)).toBe(
       "Going out now. The text is locked.",
     );
-    expect(liveLine(live, room)).toContain("Substack: paste it now");
+    expect(liveLine(live, room, TEN)).toContain("Substack: paste it now");
   });
 });

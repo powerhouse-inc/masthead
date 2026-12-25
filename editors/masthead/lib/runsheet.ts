@@ -71,7 +71,10 @@ export function strandedPlaces(
 }
 
 /** Every place that is still to get the post, and when. */
-export function upcoming({ state }: PostDoc, room: Room): Upcoming[] {
+export function upcoming(
+  { state }: Pick<PostDoc, "state">,
+  room: Room,
+): Upcoming[] {
   const slot = slotOf(state);
   const places = placesOf(state);
   const main = places.find(({ role }) => role === "MAIN");

@@ -5,11 +5,11 @@ import { hrefOf } from "../../lib/place.js";
 import { routeOf } from "../../lib/route.js";
 import type { Live, RunItem } from "../../lib/runsheet.js";
 import { placesOf, stuckPlaces } from "../../lib/places.js";
-import { approversOf, standing, titleOf } from "../../lib/standing.js";
+import { titleOf, turnOf } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useRun } from "../../lib/use-run.js";
-import { awaitsReviewBy, noWay } from "../../lib/waiting.js";
+import { awaitsReviewBy } from "../../lib/waiting.js";
 import {
   glideTo,
   useIsPhone,
@@ -125,7 +125,7 @@ function Next({ item, left }: { item: RunItem; left: number }) {
           {kind === "teaser" ? (
             teaserWords(item, room)
           ) : (
-            <PostLine item={item} needsMe={needsMe} />
+            <PostLine item={item} />
           )}
         </p>
         <div className="mt-3.5 flex flex-wrap gap-2">
@@ -146,28 +146,15 @@ function Next({ item, left }: { item: RunItem; left: number }) {
 }
 
 /** Where the next post goes, and whether it does. */
-function PostLine({
-  item: { post, at, isApproved },
-  needsMe,
-}: {
-  item: RunItem;
-  needsMe: boolean;
-}) {
+function PostLine({ item: { post, at } }: { item: RunItem }) {
   const room = useRoom();
   const now = useMinute();
-  const { times, shortName } = room;
+  const { times } = room;
   const isToday = times.day(at) === times.day(now);
-  const nobody =
-    post.state.status === "IN_REVIEW" ? noWay(post.state, room) : null;
-  const standsAt = isApproved
-    ? `Approved by ${joined(approversOf(post.state).map(shortName))}.`
-    : needsMe
-      ? "It needs your approval, or it stays here."
-      : `Not approved yet. ${nobody ?? `${standing(post.state, room).text}.`}`;
   return (
     <>
       {!isToday && `${capital(times.dayName(at, now))}. `}
-      {routeOf(post.state, at, room)} {standsAt}
+      {routeOf(post.state, at, room)} {turnOf(post.state, room)}
     </>
   );
 }
@@ -209,7 +196,7 @@ function LivePost({ live }: { live: Live }) {
                         : "off"
                   }
                 />
-                {progressOf(place, state, room)}
+                {progressOf(place, state, room, now)}
               </li>
             );
           })}
