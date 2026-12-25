@@ -30,12 +30,12 @@ Analytics, reply inboxes, threads and carousels, video editing, comments on a te
 
 ## Approaches considered
 
-| Approach                                                    | Trade-off                                                                                                                                                           |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **A. Masthead decides, the workflow engine sends (chosen)** | Roles and approval are enforced in Masthead's API. Sign-in, secrets, sending and its record come with the engine; the pieces are ours. Needs workflows turned on.   |
-| B. The browser writes post documents directly               | Less code and works offline, but anyone who can edit a post could mark it approved.                                                                                 |
-| C. People build the publishing workflows                    | Flexible, but every publication would have to build one before its first post, and approval would hold only if it was built right.                                  |
-| D. Masthead sends by itself                                 | No dependency on the engine, but its own credentials, OAuth and 19 adapters to write and maintain. The fallback if the engine can't be started from the background. |
+| Approach                                                    | Trade-off                                                                                                                                                                                            |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Masthead decides, the workflow engine sends (chosen)** | The reactor enforces the roles, Masthead's API the approval before anything goes out. Sign-in, secrets, sending and its record come with the engine; the pieces are ours. Needs workflows turned on. |
+| B. The browser writes post documents directly               | Less code and works offline, but the reactor accepts backdated actions, so an edit could slip under an approval.                                                                                     |
+| C. People build the publishing workflows                    | Flexible, but every publication would have to build one before its first post, and approval would hold only if it was built right.                                                                   |
+| D. Masthead sends by itself                                 | No dependency on the engine, but its own credentials, OAuth and 19 adapters to write and maintain. The fallback if the engine can't be started from the background.                                  |
 
 ## Shape
 
@@ -87,7 +87,7 @@ IDEA -> DRAFT -> IN_REVIEW -> APPROVED -> PUBLISHING -> PUBLISHED
 
 Rules in the reducers:
 
-- An approval is given on one `contentRevision`, once per reviewer. Editing an approved post sends it back to review, and the new words need approval.
+- An approval is given on one `contentRevision`, once per reviewer, and carries a hash of everything that would be published. For any other text it is refused. Editing an approved post sends it back to review, and the new words need approval.
 - Requesting changes needs a comment.
 - Nobody's approval counts for their own words. The post keeps, for everyone who changed it, which other people have approved their words since. It is approved when everyone's words have `requiredApprovals` approvals from others who may still review. So two people who both changed a post can approve each other's words. Asking for changes takes back one's earlier approvals. With self-approval allowed, approvals are simply counted. The API passes the publication's rules in, so the operation records which applied.
 - `startPublishing` is refused unless the post is approved at its current revision, and approved before its slot.
@@ -114,23 +114,34 @@ A teaser contains `{link}`. The composer shows where it lands and counts it at t
 
 ## Permissions
 
-The API writes as Switchboard, so it checks every call.
+Frank's decision: the reactor's document permission system enforces the roles. Each document carries its policy, and the reactor refuses a write that the policy doesn't allow, wherever it comes from.
 
-| Who                             | May                                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------ |
-| Drive write, no publication yet | Set it up, and become its admin                                                                  |
-| Drive read                      | Join as author                                                                                   |
-| Author                          | Create ideas and posts, edit, submit and withdraw their own, comment, use AI for text and images |
-| Editor                          | Edit any post, generate video, review, schedule, publish now, retry, take off the blog, archive  |
-| Admin                           | All of that, plus settings, slots, integrations and members                                      |
+| Who                                 | May                                                                                                                 |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| A drive's owner, no publication yet | Set it up, and become its admin                                                                                     |
+| Author                              | Edit, submit and withdraw their own posts, comment, remove their own comments, use AI for text and images           |
+| Editor                              | Edit any post, review, archive, remove any comment, schedule, publish now, retry, take off the blog, generate video |
+| Admin                               | All of that, plus settings, slots, integrations and members                                                         |
 
-Members need only read on the drive. Whoever has write on it can change documents directly and is trusted like an admin; the docs say so. With an open policy (local development) people pick a display name, as in Power Chat.
+- **Groups.** Each publication has three reactor groups, admins, editors and authors, in its own protected drive. Policies name only groups, never people.
+- **People sign for themselves** what is theirs to say: editing, submitting, reviewing, commenting, archiving. A condition binds the name in the action to the signer, and authors to their own posts. So an approval carries the signature of the person who gave it.
+- **The Switchboard signs** what needs an overview: creating posts, slots, schedule, publishing, members, channels. Its grant leaves out everything people sign, because it signs whatever reaches it unsigned.
+- Anything not listed is refused for everyone, undo and redo included.
+
+**What the reactor can't judge.** It judges an action by the date its sender wrote on it, so an edit could be slipped in under an older approval. Four things close that, tested on 6.3.9:
+
+1. **One door.** The app sends signed actions through a Masthead mutation. It accepts only the caller's own signature, a current date, and the publication's real rules, and passes the action on unchanged. The Switchboard's permission table keeps every other door shut: the drive is protected, and members can only read it.
+2. **An approval names its text.** It carries a hash of everything that would be published, and the reducer refuses it for any other text.
+3. **The policy is part of a document's creation.** One added afterwards could be undercut by an action dated before it.
+4. **The history is checked before publishing,** and what goes out is a sealed copy in the API's own table. The blog, retries and later teasers use that copy, so a changed history can't change what is online.
+
+**Needs:** Renown sign-in everywhere, also in development, so there are no guests. On the Switchboard `AUTH_ENABLED`, `DOCUMENT_PERMISSIONS_ENABLED` and the four `REACTOR_` flags for decisions, enforcement, groups and conditions, and a signed-in Switchboard (`ph login`). The same four flags in every Connect that syncs with it. Masthead tests this at start and refuses to run without it, saying what is missing.
 
 ## Slots and the scheduler
 
 - Slots become concrete times in the publication's time zone. A time skipped by the clock change moves to the next valid minute; a repeated one runs once, the first time.
 - A post may take a slot before it is approved. The calendar shows it as at risk.
-- The API checks every 15 seconds for due posts. It re-reads the post and the publication, checks that the approvals still satisfy today's rules and that every approver may still review, and only then starts publishing. If the rules got stricter, the post goes back to review and its editors see why.
+- The API checks every 15 seconds for due posts. It re-reads the post and the publication, checks the post's history, and that the approvals still satisfy today's rules and that every approver may still review, and only then starts publishing. If the rules got stricter, the post goes back to review and its editors see why.
 - After downtime a post still goes out up to 2 hours late. After that it is marked missed and needs a new slot. Approval must come before the slot: a post approved after it is missed, too.
 - "Publish now" is a schedule for this minute, through the same path.
 
@@ -282,7 +293,7 @@ It should feel like a newsroom on deadline: fast, dense where it helps, one bold
 
 ## Limits
 
-One Switchboard process, as in Power Chat: locks and AI limits are in memory. Without the engine, posts go only to the blog and to hand-offs, and the Integrations screen says why. Drafts are readable by everyone who can read the drive, and deleted text stays in a document's history.
+One Switchboard process, as in Power Chat: locks and AI limits are in memory. Without the engine, posts go only to the blog and to hand-offs, and the Integrations screen says why. Drafts are readable by every member, and deleted text stays in a document's history. What someone's Connect has synced stays there after they leave.
 
 ## Order of work
 
