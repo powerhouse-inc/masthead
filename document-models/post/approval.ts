@@ -5,6 +5,11 @@
  * The reactor places an action by the date its sender wrote on it, so an edit
  * can be slipped in before an approval that was already given. That is why an
  * approval names its text by a hash, and counts for nothing else.
+ *
+ * That isn't all a wrong date can do. It can still change who counts as the
+ * writer of a text, so that somebody approves their own words, and it can undo
+ * a request for changes. Nothing here can tell. So the API has to check the
+ * post's history before it publishes.
  */
 import {
   destinationFingerprint,
