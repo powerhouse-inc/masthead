@@ -153,7 +153,21 @@ export const WHOLE_INPUT: Required<PublishInput> = {
   deliveryId: "delivery-1",
 };
 
-/** Runs a piece's action as the engine does, with the fields of its `auth`. */
+/**
+ * A sign-in with OAuth 2.0 as the engine hands it to a piece. The action and
+ * the checks of the connection get the same.
+ */
+export const oauthSignIn = (accessToken: string, scope: string) => ({
+  type: AppConnectionType.OAUTH2,
+  access_token: accessToken,
+  scope,
+  data: { access_token: accessToken, scope },
+});
+
+/**
+ * Runs a piece's action as the engine does, with the fields of its `auth` or
+ * with an `oauthSignIn`.
+ */
 export function runPublish(
   action: { run: (context: never) => Promise<unknown> },
   fields: Record<string, unknown>,
@@ -161,7 +175,10 @@ export function runPublish(
 ): Promise<Published> {
   const context = {
     ...createMockActionContext({ propsValue: { ...input } }),
-    auth: { type: AppConnectionType.CUSTOM_AUTH, props: fields },
+    auth:
+      fields.type === AppConnectionType.OAUTH2
+        ? fields
+        : { type: AppConnectionType.CUSTOM_AUTH, props: fields },
   };
   return action.run(context as never) as Promise<Published>;
 }
