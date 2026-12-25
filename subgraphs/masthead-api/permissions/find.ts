@@ -6,8 +6,16 @@ import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import type { DocumentOf, PHDocument } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { isMarked, isOurs, madeFor } from "./create.js";
-import { hangsOnlyUnder, parentsOf } from "./parents.js";
+import { inPages } from "./by-id.js";
+import {
+  allRemembered,
+  isMarked,
+  isOurs,
+  isRemembered,
+  madeFor,
+  remember,
+} from "./create.js";
+import { hangsOnlyUnder } from "./parents.js";
 import {
   groupPolicy,
   groupsOf,
@@ -23,31 +31,29 @@ export type DriveId = Awaited<
   ReturnType<BaseSubgraph["resolveCanonicalDocumentId"]>
 >;
 
-/** Every document of a type on this Switchboard. */
-export async function findAll(type: string): Promise<PHDocument[]> {
-  const found: PHDocument[] = [];
-  let page = await switchboard().client.read.find({ type });
-  for (;;) {
-    found.push(...page.results);
-    if (!page.next) return found;
-    page = await page.next();
-  }
-}
-
 const TYPE = Publication.documentModel.global.id;
 
+/** What `remember` notes for every publication, once it is finished. */
+const FINISHED = "publications";
+
+/** The last step of making a publication. Without it, nobody ever finds it. */
+export const finish = (publicationId: string): Promise<void> =>
+  remember(publicationId, FINISHED);
+
+export const isFinished = (publicationId: string): Promise<boolean> =>
+  isRemembered(publicationId, FINISHED);
+
 /**
- * All publications on this Switchboard. Only those that this API has made and
- * finished: anybody can create a document that looks like one.
+ * All publications on this Switchboard, a few at a time. The permission tables
+ * name them, and not a search: anybody can create any number of documents that
+ * look like one, of any size, and those are never loaded.
  */
-export async function findPublications(): Promise<PublicationDocument[]> {
-  const found: PublicationDocument[] = [];
-  for (const document of await findAll(TYPE)) {
+export async function* findPublications(): AsyncGenerator<PublicationDocument> {
+  for await (const document of inPages(await allRemembered(FINISHED))) {
     if (Publication.utils.isDocumentOfType(document)) {
-      if (await isInPlace(document)) found.push(document);
+      if (await isInPlace(document)) yield document;
     }
   }
-  return found;
 }
 
 /**
@@ -82,7 +88,7 @@ async function isInPlace(publication: PublicationDocument): Promise<boolean> {
   if (!groups || !driveId) return false;
   const policy = publicationPolicy(switchboard().host.key, groups);
   if (!(await isOurs(publication, policy, driveId))) return false;
-  return (await parentsOf(publication.header.id)).ids.includes(driveId);
+  return isFinished(publication.header.id);
 }
 
 /** The drive of a publication that `findPublication` has found. */

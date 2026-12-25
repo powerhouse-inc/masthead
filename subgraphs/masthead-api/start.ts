@@ -43,7 +43,7 @@ export async function start(): Promise<void> {
   if (useless > 0) {
     logFailure(FOUNDERS, `${useless} of its entries aren't wallet addresses`);
   }
-  for (const publication of await findPublications()) {
+  for await (const publication of findPublications()) {
     try {
       await check(publication);
     } catch (error) {

@@ -18,7 +18,7 @@ import {
   type TestReactor,
 } from "../testing-reactor.js";
 import { createDocument, isMarked, isOurs, type Origin } from "./create.js";
-import { findAll, findPublication } from "./find.js";
+import { findPublication } from "./find.js";
 import { groupPolicy, postPolicy } from "./policy.js";
 
 const { actions } = Post;
@@ -179,7 +179,7 @@ describe("a new document", () => {
 
   it("is finished, and not made again, if only the last steps are missing", async () => {
     const { write } = reactor.client;
-    const groups = () => findAll(groupDocumentType);
+    const groups = () => reactor.findAll(groupDocumentType);
     const before = await groups();
     const origin = newOrigin();
     const link = vi.spyOn(write, "addRelationship");

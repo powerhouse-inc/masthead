@@ -20,8 +20,12 @@ import {
   unmark,
   type Origin,
 } from "./create.js";
-import { readersOf } from "./drive.js";
-import type { DriveId, PublicationDocument } from "./find.js";
+import {
+  finish,
+  isFinished,
+  type DriveId,
+  type PublicationDocument,
+} from "./find.js";
 import { makeGroup } from "./groups.js";
 import { ICON } from "./icon.js";
 import { parentsOf } from "./parents.js";
@@ -65,8 +69,8 @@ async function planFrom(seed: Origin): Promise<Plan> {
 }
 
 /**
- * Makes the publication, or finishes it. Nobody can open it before the very last
- * step. Run it for one publication at a time.
+ * Makes the publication, or finishes it. The API uses it for nothing before the
+ * very last step. Run it for one publication at a time.
  */
 export async function makePublication(
   input: NewPublication,
@@ -75,8 +79,11 @@ export async function makePublication(
   const note = `publication:${hash(`${input.founder} ${input.origin}`)}`;
   const begun = await planOf(note);
   if (begun) {
-    // It is finished. Whoever has left it since doesn't get in again by this.
-    if ((await readersOf(begun.driveId)).size > 0) return begun;
+    if (await isFinished(begun.publicationId)) {
+      // Whoever has left it since doesn't get in again by this.
+      if (await isWhole(begun)) return begun;
+      throw new NotOurs("Parts of it aren't Masthead's any more");
+    }
     try {
       return await make(begun, input);
     } catch (error) {
@@ -86,6 +93,20 @@ export async function makePublication(
     }
   }
   return make(await begin(note), input);
+}
+
+/** The ids of the three groups, the one with the notes last. */
+const groupsFrom = (seed: Origin): Promise<string[]> =>
+  Promise.all(
+    [partOf(seed, "authors"), partOf(seed, "editors"), seed].map((origin) =>
+      idOf(groupDocumentType, origin),
+    ),
+  );
+
+/** Whether a publication and all that belongs to it are still Masthead's. */
+async function isWhole({ seed, driveId, publicationId }: Plan) {
+  const parts = [driveId, publicationId, ...(await groupsFrom(seed))];
+  return (await Promise.all(parts.map(isMarked))).every(Boolean);
 }
 
 /** What an earlier call has begun, if its first group is complete. */
@@ -151,6 +172,7 @@ async function make(
   }
   await place(publicationId, PUBLICATION, driveId, true);
   await permissions.grantPermission(driveId, founder, "READ", host.key);
+  await finish(publicationId);
   return plan;
 }
 
@@ -174,17 +196,12 @@ async function discard(
   { seed, driveId, publicationId }: Plan,
   note: string,
 ): Promise<void> {
-  const group = (part: string) => idOf(groupDocumentType, partOf(seed, part));
-  for (const id of [
-    driveId,
-    publicationId,
-    await group("authors"),
-    await group("editors"),
-  ]) {
+  const [authors, editors, first] = await groupsFrom(seed);
+  for (const id of [driveId, publicationId, authors, editors]) {
     await discardDocument(id);
   }
   // It leads to the others, so it goes last.
-  await discardFirst(await idOf(groupDocumentType, seed), note);
+  await discardFirst(first, note);
 }
 
 /** Deletes the first group, and forgets that there was a beginning. */

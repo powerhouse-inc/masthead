@@ -263,6 +263,16 @@ describe("the same call again", () => {
     expect(api.permissions.grant(driveId, admin)).toBeUndefined();
   });
 
+  it("lets nobody in again whose right was taken away by hand", async () => {
+    const api = createTestApi();
+    const created = await api.create(admin, { origin });
+    // Nobody can open the drive now, as if it had never been finished.
+    await api.permissions.revokePermission(created.driveId, admin);
+    const check = isUntouched(api);
+    await expect(api.create(admin, { origin })).resolves.toEqual(created);
+    check();
+  });
+
   /** Runs a creation that stops at a step, before or after it takes effect. */
   async function stoppedAt(step: number, isDone: boolean) {
     const api = createTestApi();

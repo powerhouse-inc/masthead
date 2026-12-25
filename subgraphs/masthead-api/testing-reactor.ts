@@ -34,6 +34,7 @@ import type {
   DocumentOf,
   GlobalStateOf,
   Operation,
+  PHDocument,
 } from "document-model";
 import { Kysely } from "kysely";
 import { documentModels } from "../../document-models/document-models.js";
@@ -371,6 +372,12 @@ export async function createTestReactor({
     if (error) throw new Error(error.message);
   }
 
+  /** Every document of a type, whoever has made it. */
+  async function findAll(type: string): Promise<PHDocument[]> {
+    const all = { cursor: "0", limit: 1000 };
+    return (await client.read.find({ type }, undefined, all)).results;
+  }
+
   /** All rows of the log, also those that were replaced later. */
   const operations = async (
     documentId: string,
@@ -403,6 +410,7 @@ export async function createTestReactor({
     /** A new post by this author, for whichever publication the drive has. */
     newPost,
     readPost,
+    findAll,
     play,
     sync,
     operations,

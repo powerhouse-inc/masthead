@@ -10,7 +10,6 @@ import {
   type TestReactor,
 } from "../testing-reactor.js";
 import { enforcement, testPermissions } from "./enforcement.js";
-import { findAll } from "./find.js";
 import { systemDrive } from "./system-drive.js";
 
 describe("the settings", () => {
@@ -246,7 +245,7 @@ describe("the reactor", () => {
     const driveId = await systemDrive();
     expect(driveId).not.toBe(decoy.header.id);
     expect(permissions.protected.has(driveId)).toBe(true);
-    const [probe, ...others] = await findAll("masthead/post");
+    const [probe, ...others] = await reactor.findAll("masthead/post");
     expect(others).toEqual([]);
     expect(permissions.protected.has(probe.header.id)).toBe(true);
     // Not even its name, wherever somebody asks.

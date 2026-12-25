@@ -330,14 +330,34 @@ export async function remember(
   await permissions.grantPermission(documentId, note, "READ", host.key);
 }
 
-/** The id of the document that `remember` has noted for this. */
-export async function remembered(what: string): Promise<string | undefined> {
+/** The ids of all documents that `remember` has noted for this. */
+export async function allRemembered(what: string): Promise<string[]> {
   const { permissions, host } = switchboard();
   const own = host.key.toLowerCase();
   const noted = await permissions.getUserDocuments(noteFor(what));
   // Anybody can give anybody a right to a document of theirs.
-  return noted.find(({ grantedBy }) => grantedBy === own)?.documentId;
+  return noted
+    .filter(({ grantedBy }) => grantedBy === own)
+    .map(({ documentId }) => documentId);
 }
+
+/** Whether `remember` has noted this for the document. */
+export async function isRemembered(
+  documentId: string,
+  what: string,
+): Promise<boolean> {
+  const { permissions, host } = switchboard();
+  const own = host.key.toLowerCase();
+  const note = noteFor(what).toLowerCase();
+  const notes = await permissions.getDocumentPermissions(documentId);
+  return notes.some(
+    ({ userAddress, grantedBy }) => userAddress === note && grantedBy === own,
+  );
+}
+
+/** The id of the document that `remember` has noted for this. */
+export const remembered = async (what: string): Promise<string | undefined> =>
+  (await allRemembered(what)).at(0);
 
 export async function forget(documentId: string, what: string): Promise<void> {
   const { permissions } = switchboard();

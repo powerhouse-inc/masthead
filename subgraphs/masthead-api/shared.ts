@@ -88,13 +88,11 @@ export const SLUGS = "publication-slugs";
 
 /** The slug of each publication on this Switchboard, by its id. */
 export async function slugsById(): Promise<Map<string, string>> {
-  const publications = await findPublications();
-  return new Map(
-    publications.map(({ header, state }) => [
-      header.id,
-      state.global.slug ?? "",
-    ]),
-  );
+  const slugs = new Map<string, string>();
+  for await (const { header, state } of findPublications()) {
+    slugs.set(header.id, state.global.slug ?? "");
+  }
+  return slugs;
 }
 
 function slugFrom(name: string): string {
