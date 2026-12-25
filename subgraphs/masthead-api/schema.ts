@@ -5,12 +5,16 @@
 import { ph } from "document-model";
 
 export const MastheadFeatures = ph.object("MastheadFeatures", {
-  description: "What this Switchboard can do.",
+  description: "Whether Masthead can run on this Switchboard.",
   fields: {
-    checksIdentity: ph.Boolean({
+    ready: ph.Boolean({
       required: true,
       description:
-        "Whether people sign in. If not, the API believes the id they send.",
+        "Whether the Switchboard enforces who may do what. If not, everything is refused.",
+    }),
+    missing: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "What whoever runs the Switchboard has to do first.",
     }),
   },
 });
@@ -21,19 +25,6 @@ export const MastheadRole = ph.enum("MastheadRole", {
 
 export const MastheadDestinationRole = ph.enum("MastheadDestinationRole", {
   values: ["MAIN", "TEASER", "COPY", "POST"],
-});
-
-export const MastheadCaller = ph.input("MastheadCaller", {
-  description: "Who is calling.",
-  fields: {
-    id: ph.String({
-      description:
-        "Only for a Switchboard without sign-in. Elsewhere the signed-in address counts, and this is ignored.",
-    }),
-    name: ph.String({
-      description: "The name others see. Needed to set up or join.",
-    }),
-  },
 });
 
 export const MastheadMember = ph.object("MastheadMember", {
@@ -49,24 +40,37 @@ export const MastheadMe = ph.object("MastheadMe", {
     member: ph.ref(MastheadMember, {
       description: "The caller, if they are a member of the publication.",
     }),
+    publicationId: ph.OID({
+      description:
+        "The drive's publication, for its members. Any other in the drive isn't Masthead's.",
+    }),
     maySetUp: ph.Boolean({ required: true }),
-    mayJoin: ph.Boolean({ required: true }),
+    mayProtect: ph.Boolean({
+      required: true,
+      description:
+        "Whether the drive isn't protected, and the caller may change that.",
+    }),
     reason: ph.String({
       description:
-        "Why someone who isn't a member can neither set up nor join.",
+        "Why someone who isn't a member can't work here, and whom to ask.",
+    }),
+    warning: ph.String({
+      description:
+        "For admins: who else can change the drive, past Masthead's rules.",
     }),
   },
 });
 
+const warning = ph.String({
+  description: "Who else can change the drive, past Masthead's rules.",
+});
+
 export const MastheadSetUpResult = ph.object("MastheadSetUpResult", {
-  fields: {
-    publicationId: ph.OID({ required: true }),
-    openToEveryone: ph.Boolean({
-      required: true,
-      description: "Whether everyone can read and change the drive.",
-    }),
-    reason: ph.String({ description: "Why the drive is open to everyone." }),
-  },
+  fields: { publicationId: ph.OID({ required: true }), warning },
+});
+
+export const MastheadProtection = ph.object("MastheadProtection", {
+  fields: { protected: ph.Boolean({ required: true }), warning },
 });
 
 export const MastheadDestinationInput = ph.input("MastheadDestinationInput", {

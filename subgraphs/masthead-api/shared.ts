@@ -3,15 +3,12 @@ import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
 import { ph, type ActionOf } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import type { Action } from "../../lib/roles.js";
+import { requireRole, withMember, type Member } from "./access.js";
+import { problem } from "./errors.js";
 import {
   findPublications,
-  requireRole,
-  withMember,
-  type Member,
   type PublicationDocument,
-} from "./access.js";
-import { problem } from "./errors.js";
-import { MastheadCaller } from "./schema.js";
+} from "./permissions/find.js";
 import { write } from "./writes.js";
 
 export const { actions } = Publication;
@@ -20,21 +17,15 @@ export type PublicationAction = ActionOf<typeof Publication>;
 
 /** What every resolver here gets, whatever else it takes. */
 export interface Call {
-  args: {
-    driveId: string;
-    me?: { id?: string | null; name?: string | null } | null;
-  };
+  args: { driveId: string };
   request: Context;
   subgraph: BaseSubgraph;
 }
 
 export const now = () => new Date().toISOString();
 
-/** The arguments of every mutation. */
-export const CALL = {
-  driveId: ph.String({ required: true }),
-  me: ph.ref(MastheadCaller),
-};
+/** The argument that all but `mastheadFeatures` take: a drive's id or slug. */
+export const CALL = { driveId: ph.String({ required: true }) };
 
 export const DONE = ph.Boolean({ required: true });
 
@@ -46,7 +37,7 @@ export const asMember = <T>(
   needs: Action,
   task: (member: Member) => Promise<T>,
 ): Promise<T> =>
-  withMember(subgraph, request, args.driveId, args.me?.id, async (member) => {
+  withMember(subgraph, request, args.driveId, async (member) => {
     requireRole(member, needs);
     return task(member);
   });
@@ -95,11 +86,8 @@ const SLUG_LENGTH = 60;
 /** Held while a slug is compared with all others and then stored. */
 export const SLUGS = "publication-slugs";
 
-export async function takenSlugs(
-  read: Context["clients"]["read"],
-  exceptId?: string,
-) {
-  const others = (await findPublications(read)).filter(
+export async function takenSlugs(exceptId?: string) {
+  const others = (await findPublications()).filter(
     ({ header }) => header.id !== exceptId,
   );
   return new Set(others.map(({ state }) => state.global.slug));

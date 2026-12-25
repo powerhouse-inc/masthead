@@ -1,0 +1,90 @@
+/**
+ * What the API needs to know of the Switchboard it runs in, and gets from two
+ * sides: a processor is told the Switchboard's key and gets a client that works
+ * without a request, a subgraph gets the permission tables. Both hand them over
+ * with `introduce`.
+ */
+import type { IReactorClient } from "@powerhousedao/reactor";
+import type {
+  DocumentPermissionService,
+  IAuthorizationService,
+} from "@powerhousedao/reactor-api";
+import { base58Decode } from "@powerhousedao/shared/document-model";
+import type { ProcessorHostInfo } from "@powerhousedao/shared/processors";
+import { ECDH } from "node:crypto";
+
+export interface Switchboard {
+  /** Its `did:key`, and the address it is signed in with, as they are now. */
+  host: Pick<ProcessorHostInfo, "key" | "address">;
+  /** Reads and writes as the Switchboard, also outside a request. */
+  client: Pick<IReactorClient, "read" | "write">;
+  authorization: IAuthorizationService;
+  /** Only where the Switchboard decides access per document. */
+  permissions?: DocumentPermissionService;
+}
+
+interface Holder {
+  parts: Partial<Switchboard>;
+  waiting: (() => void)[];
+}
+
+/** Kept on `globalThis`: processors and subgraphs may be separate bundles. */
+const KEY = Symbol.for("masthead.switchboard");
+const global = globalThis as { [KEY]?: Holder };
+const holder = (global[KEY] ??= { parts: {}, waiting: [] });
+
+const complete = (parts: Partial<Switchboard>): parts is Switchboard =>
+  Boolean(parts.host && parts.client && parts.authorization);
+
+/** Hands over what the caller knows of the Switchboard. */
+export function introduce(parts: Partial<Switchboard>): void {
+  Object.assign(holder.parts, parts);
+  if (complete(holder.parts)) {
+    for (const go of holder.waiting.splice(0)) go();
+  }
+}
+
+/** What is known so far. */
+export const introduced = (): Partial<Switchboard> => holder.parts;
+
+/** Resolves once both sides have handed over what they know. */
+export const isIntroduced = (): Promise<void> =>
+  complete(holder.parts)
+    ? Promise.resolve()
+    : new Promise((go) => holder.waiting.push(go));
+
+/**
+ * The Switchboard, with its permission tables. `enforcement` has found both
+ * before anything else gets to run, so their absence is a mistake here.
+ */
+export function switchboard(): Switchboard & {
+  permissions: DocumentPermissionService;
+} {
+  const { parts } = holder;
+  if (!complete(parts) || !parts.permissions) {
+    throw new Error("The Switchboard's permissions aren't known here");
+  }
+  return { ...parts, permissions: parts.permissions };
+}
+
+/** The public key that a `did:key` spells, as a document's header holds it. */
+export function publicKeyOf(did: string): JsonWebKey {
+  const bytes = base58Decode(did.replace(/^did:key:z/, ""));
+  // Two bytes say that it is a P-256 key; a compressed point follows.
+  if (bytes?.length !== 35 || bytes[0] !== 0x80 || bytes[1] !== 0x24) {
+    throw new Error("The Switchboard's key isn't a P-256 key");
+  }
+  const point = ECDH.convertKey(
+    bytes.subarray(2),
+    "prime256v1",
+    undefined,
+    undefined,
+    "uncompressed",
+  ) as Buffer;
+  return {
+    kty: "EC",
+    crv: "P-256",
+    x: point.subarray(1, 33).toString("base64url"),
+    y: point.subarray(33).toString("base64url"),
+  };
+}

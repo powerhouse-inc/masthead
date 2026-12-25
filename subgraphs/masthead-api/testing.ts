@@ -1,7 +1,8 @@
 /**
  * A Switchboard in memory, for the tests of the API. The subgraph, its GraphQL
- * schema and the reducers are the real ones. Documents, grants and the policy
- * live in maps, and the caller is the last argument of `run`:
+ * schema, the reducers and what a policy lets people read are the real ones.
+ * Documents and grants live in maps, and the caller is the last argument of
+ * `run`:
  *
  *     const api = createTestApi();
  *     const driveId = api.addDrive({ owner: PEOPLE.admin });
@@ -11,24 +12,43 @@
  * `createNewsroom` goes one step further: a publication with a member in every
  * role. To make the permission service fail, spy on `api.permissions`; to make a
  * write fail or race with another one, use `api.beforeNextWrite`.
+ *
+ * It lets every write through, whoever signs it. What the reactor would refuse
+ * is a matter for the other base, `testing-reactor.ts`.
  */
 import type {
   AuthorizationPolicy,
   DocumentPermissionLevel,
   SubgraphArgs,
 } from "@powerhousedao/reactor-api";
-import { createSchema } from "@powerhousedao/reactor-api";
-import type {
-  Action,
-  DocumentModelModule,
-  GlobalStateOf,
-  PHDocument,
+import {
+  createSchema,
+  DocumentPermissionSnapshot,
+} from "@powerhousedao/reactor-api";
+import { documentModels as groupModels } from "@powerhousedao/reactor-group";
+import {
+  driveDocumentModelModule,
+  driveDocumentType,
+} from "@powerhousedao/shared/document-drive";
+import {
+  decide,
+  documentFromCreation,
+  headNewDocument,
+  referencedGroupIds,
+  type Action,
+  type AuthSubject,
+  type CreateDocumentAction,
+  type DocumentModelModule,
+  type GlobalStateOf,
+  type PHDocument,
+  type PHGroupState,
 } from "document-model";
 import type * as GraphQL from "graphql";
 import { createRequire } from "node:module";
 import { documentModels } from "../../document-models/document-models.js";
 import type { Publication } from "../../document-models/publication/index.js";
 import { MastheadApiSubgraph } from "./index.js";
+import { introduce, type Switchboard } from "./permissions/switchboard.js";
 
 /** The copy that built the schema. Vitest gives `import` another one. */
 const { getNamedType, graphql, isObjectType } = createRequire(import.meta.url)(
@@ -40,7 +60,7 @@ export const PEOPLE = {
   admin: `0x${"a1".repeat(20)}`,
   editor: `0x${"e2".repeat(20)}`,
   author: `0x${"b3".repeat(20)}`,
-  /** May read the drive, and hasn't joined. */
+  /** May open the drive, and isn't a member. */
   reader: `0x${"c4".repeat(20)}`,
   /** Signed in, with no access to the drive. */
   stranger: `0x${"d5".repeat(20)}`,
@@ -51,7 +71,7 @@ export const SET_UP = {
   name: "The Daily",
   timezone: "Europe/Berlin",
   language: "en",
-  me: { name: "Ada" },
+  yourName: "Ada",
 };
 
 const LEVELS: DocumentPermissionLevel[] = ["READ", "WRITE", "ADMIN"];
@@ -62,8 +82,14 @@ const PAGE = 2;
 /** Lets everything else that is waiting run first. */
 const moment = () => new Promise<void>((resolve) => setImmediate(resolve));
 
+const MODELS = [
+  driveDocumentModelModule,
+  ...groupModels,
+  ...documentModels,
+] as unknown as DocumentModelModule[];
+
 const modelFor = (type: string) => {
-  const model = (documentModels as unknown as DocumentModelModule[]).find(
+  const model = MODELS.find(
     ({ documentModel }) => documentModel.global.id === type,
   );
   if (!model) throw new Error(`No document model ${type}`);
@@ -89,9 +115,12 @@ class Store {
   }
 
   readonly read = {
-    get: async (id: string) => {
+    get: async (id: string, view?: { subject?: AuthSubject }) => {
       await moment();
-      return this.known(id);
+      const document = this.known(id);
+      if (!view?.subject || this.lets(document, view.subject)) return document;
+      const { auth, document: about } = document.state;
+      return { ...document, state: { auth, document: about } };
     },
     resolveIdOrSlug: async (id: string) => {
       await moment();
@@ -113,11 +142,16 @@ class Store {
       });
       return page(0);
     },
+    getIncomingRelationships: async (id: string) => {
+      await moment();
+      const parent = this.parents.get(id);
+      return { results: parent === undefined ? [] : [this.known(parent)] };
+    },
     newDocument: async (type: string, options?: { name?: string }) => {
       await moment();
-      const document = modelFor(type).utils.createDocument();
-      document.header.name = options?.name ?? "";
-      return document;
+      return headNewDocument(modelFor(type), options, "v2-required", {
+        "base-reducer": 3,
+      });
     },
   };
 
@@ -126,33 +160,116 @@ class Store {
       const { interrupt } = this;
       this.interrupt = undefined;
       await interrupt?.(id);
-      let document = this.written.get(id);
-      if (!document) throw new Error(`No document ${id}`);
-      const { reducer } = modelFor(document.header.documentType);
-      const outcomes: object[] = [];
-      for (const action of actions) {
-        const next = reducer(document, action);
-        const error = next.operations[action.scope]?.at(-1)?.error;
-        // As in a reactor: a rejected action changes nothing, and its outcome
-        // has the message only, without the declared error's name.
-        if (error) outcomes.push({ kind: "reducer-error", message: error });
-        else {
-          document = next;
-          outcomes.push({ kind: "applied" });
-        }
+      return this.run(id, actions);
+    },
+    executeBatch: async ({
+      jobs,
+    }: {
+      jobs: { documentId: string; actions: Action[] }[];
+    }) => {
+      const receipts: object[] = [];
+      for (const { documentId, actions } of jobs) {
+        const handle = await this.write.execute(documentId, "main", actions);
+        receipts.push(await handle.readable);
       }
-      this.written.set(id, document);
-      return this.handle(document, { result: { actions: outcomes } });
+      return {
+        readable: Promise.resolve(Object.fromEntries(receipts.entries())),
+      };
     },
-    drives: {
-      addFile: (driveId: string, document: PHDocument) => {
-        this.known(driveId);
-        this.written.set(document.header.id, document);
-        this.parents.set(document.header.id, driveId);
-        return Promise.resolve(this.handle(document, {}));
-      },
+    create: (document: PHDocument) => {
+      this.written.set(document.header.id, document);
+      return Promise.resolve(this.handle(document, []));
     },
+    addRelationship: (parentId: string, id: string) => {
+      this.parents.set(id, parentId);
+      return Promise.resolve(this.handle(this.known(parentId), []));
+    },
+    evaluateActions: (
+      id: string,
+      _branch: string,
+      candidates: { scope: string; type: string; input: unknown }[],
+      subject: AuthSubject,
+    ) =>
+      Promise.resolve({
+        evaluations: candidates.map(({ scope, type, input }) => ({
+          decision: this.decides(this.known(id), subject, {
+            verb: "execute",
+            scope,
+            operation: type,
+            input,
+          }),
+        })),
+      }),
   };
+
+  /** Applies the actions as a reactor does that lets everybody do anything. */
+  private run(id: string, actions: Action[]) {
+    const outcomes: object[] = [];
+    for (const action of actions) {
+      if (action.type === "CREATE_DOCUMENT") {
+        this.written.set(
+          id,
+          documentFromCreation(action as CreateDocumentAction),
+        );
+        outcomes.push({ kind: "applied" });
+        continue;
+      }
+      const document = this.written.get(id);
+      if (!document) throw new Error(`No document ${id}`);
+      if (action.type === "UPGRADE_DOCUMENT") {
+        const { initialState } = action.input as {
+          initialState: PHDocument["state"];
+        };
+        this.written.set(id, {
+          ...document,
+          state: initialState,
+          initialState,
+        });
+        outcomes.push({ kind: "applied" });
+        continue;
+      }
+      const { reducer } = modelFor(document.header.documentType);
+      const next = reducer(document, action);
+      const error = next.operations[action.scope]?.at(-1)?.error;
+      // As in a reactor: a rejected action changes nothing, and its outcome
+      // has the message only, without the declared error's name.
+      if (error) outcomes.push({ kind: "reducer-error", message: error });
+      else {
+        this.written.set(id, next);
+        outcomes.push({ kind: "applied" });
+      }
+    }
+    return this.handle(this.written.get(id) as PHDocument, outcomes);
+  }
+
+  private lets = (document: PHDocument, subject: AuthSubject) =>
+    this.decides(document, subject, { verb: "read", scope: "global" }) ===
+    "allow";
+
+  /** What the document's policy says, with the reactor's own evaluation. */
+  private decides(
+    document: PHDocument,
+    subject: AuthSubject,
+    request: {
+      verb: "read" | "execute";
+      scope: string;
+      operation?: string;
+      input?: unknown;
+    },
+  ) {
+    const { auth } = document.state;
+    const groups = Object.fromEntries(
+      referencedGroupIds(auth.grants).map((id) => [
+        id,
+        (this.known(id).state as unknown as { global: PHGroupState }).global,
+      ]),
+    );
+    const { global } = document.state as { global?: unknown };
+    return decide(auth, subject, request, groups, {
+      scopeState: global,
+      actionInput: request.input,
+    });
+  }
 
   private known(id: string): PHDocument {
     const document = this.documents.get(id);
@@ -160,18 +277,21 @@ class Store {
     return document;
   }
 
-  private handle(document: PHDocument, job: object) {
+  private handle(document: PHDocument, actions: object[]) {
     const { id } = document.header;
+    const allApplied = actions.every(
+      (outcome) => (outcome as { kind: string }).kind === "applied",
+    );
     const readable = moment().then(() => {
       this.documents.set(id, document);
-      return { job };
+      return { job: { result: { actions, allApplied } } };
     });
     return { documentId: id, readable };
   }
 }
 
 /** Protection and grants, with the methods of `DocumentPermissionService`. */
-class Permissions {
+export class Permissions {
   readonly protected = new Set<string>();
   readonly owners = new Map<string, string>();
   readonly grants = new Map<string, Map<string, DocumentPermissionLevel>>();
@@ -224,14 +344,34 @@ class Permissions {
   getDocumentOwner(id: string) {
     return Promise.resolve(this.owners.get(id) ?? null);
   }
+
+  /** Operations that single people may run, by document. */
+  readonly operations = new Map<string, Map<string, Set<string>>>();
+
+  loadPermissionSnapshots(ids: string[]) {
+    return Promise.resolve(
+      new Map(
+        ids.map((id) => [
+          id,
+          new DocumentPermissionSnapshot(
+            id,
+            this.protected.has(id),
+            this.owners.get(id) ?? null,
+            this.of(id),
+            this.operations.get(id) ?? new Map<string, Set<string>>(),
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 /** The rules of the Switchboard's three policies, over the fake permissions. */
-function authorization(
+export function authorization(
   policy: AuthorizationPolicy,
   admins: string[],
   permissions: Permissions,
-  parents: Map<string, string>,
+  parentOf: (id: string) => Promise<string | undefined>,
 ) {
   const isSupremeAdmin = (address?: string) =>
     policy === "OPEN" ||
@@ -248,14 +388,15 @@ function authorization(
     address !== undefined &&
     permissions.owners.get(id) === address.toLowerCase();
   const may =
-    (level: DocumentPermissionLevel) => (id: string, address?: string) => {
-      if (isSupremeAdmin(address)) return Promise.resolve(true);
-      if (policy !== "DOCUMENT_PERMISSIONS") return Promise.resolve(false);
-      const chain = [id, parents.get(id) ?? id];
-      return Promise.resolve(
+    (level: DocumentPermissionLevel) =>
+    async (id: string, address?: string): Promise<boolean> => {
+      if (isSupremeAdmin(address)) return true;
+      if (policy !== "DOCUMENT_PERMISSIONS") return false;
+      const chain = [id, (await parentOf(id)) ?? id];
+      return (
         !chain.some((one) => permissions.protected.has(one)) ||
-          owns(id, address) ||
-          chain.some((one) => reaches(one, level, address)),
+        owns(id, address) ||
+        chain.some((one) => reaches(one, level, address))
       );
     };
   return {
@@ -272,29 +413,11 @@ function authorization(
   };
 }
 
-export type TestApi = ReturnType<typeof createTestApi>;
-
-export function createTestApi({
-  policy = "DOCUMENT_PERMISSIONS",
-  admins = [],
-}: {
-  policy?: AuthorizationPolicy;
-  /** Who administers the Switchboard, as in `ADMINS`. */
-  admins?: string[];
-} = {}) {
-  const store = new Store();
-  const permissions = new Permissions();
-  const subgraph = new MastheadApiSubgraph({
-    readClient: store.read,
-    authorizationService: authorization(
-      policy,
-      admins,
-      permissions,
-      store.parents,
-    ),
-    documentPermissionService:
-      policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
-  } as unknown as SubgraphArgs);
+/** Calls the API of a subgraph as GraphQL would. Both test bases use it. */
+export function callerOf(
+  subgraph: MastheadApiSubgraph,
+  clients: { read: object; write: object },
+) {
   const schema = createSchema([], subgraph.resolvers, subgraph.typeDefs);
   const mutations = schema.getMutationType()?.getFields() ?? {};
   const queries = schema.getQueryType()?.getFields() ?? {};
@@ -308,29 +431,113 @@ export function createTestApi({
   const list = (items: string[]) =>
     items.length > 0 ? `(${items.join(", ")})` : "";
 
-  let drives = 0;
-
   return {
-    subgraph,
-    permissions,
     /** The names of every mutation the API has. */
     mutations: Object.keys(mutations),
+    /** The names of the arguments that a query or mutation takes. */
+    argumentsOf: (name: string) =>
+      (queries[name] ?? mutations[name]).args.map((arg) => arg.name),
 
-    /** A drive. It is protected if it has an owner, unless you say otherwise. */
+    /**
+     * Calls a query or mutation and returns its result, or throws the error the
+     * caller gets. `caller` is the signed-in address; without one, nobody is
+     * signed in.
+     */
+    run: async <T = unknown>(
+      name: string,
+      args: Record<string, unknown> = {},
+      caller?: string,
+    ): Promise<T> => {
+      const kind = name in mutations ? "mutation" : "query";
+      const field = { ...queries, ...mutations }[name];
+      const used = field.args.filter((arg) => args[arg.name] !== undefined);
+      const { data, errors } = await graphql({
+        schema,
+        source:
+          `${kind} ${list(used.map((arg) => `$${arg.name}: ${String(arg.type)}`))} ` +
+          `{ ${name} ${list(used.map((arg) => `${arg.name}: $${arg.name}`))} ` +
+          `${select(field.type)} }`,
+        variableValues: args,
+        contextValue: {
+          headers: {},
+          user: caller && {
+            address: caller,
+            chainId: 1,
+            networkId: "eip155",
+            appKey: "did:key:test",
+          },
+          clients: kind === "mutation" ? clients : { read: clients.read },
+        },
+      });
+      if (errors) throw errors[0];
+      return data?.[name] as T;
+    },
+  };
+}
+
+/** The key of the Switchboard in memory. Nobody signs with it. */
+const SWITCHBOARD = "did:key:zDnaej5Nuck99wEyTeGWpjz56MtYj4XLQW3X3DSDyPQUcjRXB";
+
+export type TestApi = ReturnType<typeof createTestApi>;
+
+export function createTestApi({
+  policy = "DOCUMENT_PERMISSIONS",
+  admins = [],
+  signedIn = true,
+}: {
+  policy?: AuthorizationPolicy;
+  /** Who administers the Switchboard, as in `ADMINS`. */
+  admins?: string[];
+  /** Whether somebody ran `ph login` on the Switchboard. */
+  signedIn?: boolean;
+} = {}) {
+  const store = new Store();
+  const permissions = new Permissions();
+  const args = {
+    readClient: store.read,
+    authorizationService: authorization(policy, admins, permissions, (id) =>
+      Promise.resolve(store.parents.get(id)),
+    ),
+    documentPermissionService:
+      policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
+  } as unknown as SubgraphArgs;
+  const caller = callerOf(new MastheadApiSubgraph(args), store);
+  /** The last one that was created would count otherwise. */
+  const introduceThis = () =>
+    introduce({
+      host: {
+        key: SWITCHBOARD,
+        address: signedIn ? `0x${"0".repeat(40)}` : null,
+      },
+      client: store as unknown as Switchboard["client"],
+      authorization: args.authorizationService,
+      permissions: args.documentPermissionService,
+    });
+  introduceThis();
+
+  /** The API's own drive, and what is in it, belong to no test. */
+  const isOwn = (id: string) =>
+    [id, store.parents.get(id)].some(
+      (one) =>
+        one !== undefined &&
+        store.documents.get(one)?.header.name === "masthead-system",
+    );
+
+  return {
+    permissions,
+    mutations: caller.mutations,
+    argumentsOf: caller.argumentsOf,
+
+    /** A drive as the Switchboard creates it: everyone can open it. */
     addDrive(options: { owner?: string; protected?: boolean } = {}): string {
-      const id = `drive-${++drives}`;
-      store.add({
-        header: { id, documentType: "powerhouse/document-drive" },
-        state: {},
-      } as PHDocument);
+      const drive = modelFor(driveDocumentType).utils.createDocument();
+      const { id } = drive.header;
+      store.add(drive);
       if (options.owner) {
-        // As the Switchboard does for whoever creates a drive.
         permissions.owners.set(id, options.owner);
         permissions.of(id).set(options.owner, "ADMIN");
       }
-      if (options.protected ?? options.owner !== undefined) {
-        permissions.protected.add(id);
-      }
+      if (options.protected) permissions.protected.add(id);
       return id;
     },
 
@@ -354,6 +561,7 @@ export function createTestApi({
       [...store.documents.values()].filter(
         ({ header }) =>
           header.documentType === type &&
+          !isOwn(header.id) &&
           (driveId === undefined || store.parents.get(header.id) === driveId),
       ),
 
@@ -369,60 +577,29 @@ export function createTestApi({
     },
 
     /** Everything a refused call must leave as it was. */
-    snapshot: () =>
-      structuredClone({
-        documents: [...store.documents.values()].map(({ header, state }) => [
-          header.id,
-          state,
-        ]),
-        protected: permissions.protected,
+    snapshot() {
+      const mine = <T>(map: Map<string, T>) =>
+        [...map].filter(([id]) => !isOwn(id));
+      return structuredClone({
+        documents: mine(store.documents).map(([id, { state }]) => [id, state]),
+        protected: [...permissions.protected].filter((id) => !isOwn(id)),
         owners: permissions.owners,
-        grants: permissions.grants,
-      }),
-
-    /**
-     * Calls a query or mutation as GraphQL would and returns its result, or
-     * throws the error the caller gets. `caller` is the signed-in address;
-     * without one, nobody is signed in.
-     */
-    async run<T = unknown>(
-      name: string,
-      args: Record<string, unknown> = {},
-      caller?: string,
-    ): Promise<T> {
-      const kind = name in mutations ? "mutation" : "query";
-      const field = { ...queries, ...mutations }[name];
-      const used = field.args.filter((arg) => args[arg.name] !== undefined);
-      const { data, errors } = await graphql({
-        schema,
-        source:
-          `${kind} ${list(used.map((arg) => `$${arg.name}: ${String(arg.type)}`))} ` +
-          `{ ${name} ${list(used.map((arg) => `${arg.name}: $${arg.name}`))} ` +
-          `${select(field.type)} }`,
-        variableValues: args,
-        contextValue: {
-          headers: {},
-          user: caller && {
-            address: caller,
-            chainId: 1,
-            networkId: "eip155",
-            appKey: "did:key:test",
-          },
-          clients:
-            kind === "mutation"
-              ? { read: store.read, write: store.write }
-              : { read: store.read },
-        },
+        grants: mine(permissions.grants),
       });
-      if (errors) throw errors[0];
-      return data?.[name] as T;
+    },
+
+    run: <T = unknown>(
+      ...call: Parameters<typeof caller.run<T>>
+    ): Promise<T> => {
+      introduceThis();
+      return caller.run<T>(...call);
     },
   };
 }
 
 /**
- * A private publication, "The Daily", with an admin, an editor and an author.
- * The reader may read the drive and hasn't joined.
+ * A publication, "The Daily", with an admin, an editor and an author. The
+ * reader may open the drive and isn't a member.
  */
 export async function createNewsroom() {
   const api = createTestApi();

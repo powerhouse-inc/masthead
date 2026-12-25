@@ -1,36 +1,32 @@
-/** Setting up a publication, finding out who one is in it, and joining it. */
+/** Making a drive a publication, and keeping that drive closed. */
 import type {
   BaseSubgraph,
-  Context,
   SchemaBuilder,
   SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import {
-  checksIdentity,
-  findPublication,
-  isOpenToEveryone,
-  isSetUp,
-  permissionsOf,
+  mayProtect,
   publicationLock,
   requireCaller,
-  requirePublication,
-  requireRead,
-  requireWrite,
-  resolveDrive,
-  type DriveId,
-  type Member,
-  type PublicationDocument,
+  requireClosed,
+  requireDrive,
 } from "./access.js";
-import { isAnswer, logFailure, problem } from "./errors.js";
+import { logFailure, problem } from "./errors.js";
 import { withLock } from "./locks.js";
+import { createDocument } from "./permissions/create.js";
 import {
-  MastheadFeatures,
-  MastheadMe,
-  MastheadMember,
-  MastheadSetUpResult,
-} from "./schema.js";
+  driveIsClosed,
+  findPublication,
+  isDrive,
+  writersOf,
+  type DriveId,
+} from "./permissions/find.js";
+import { createGroups, reconcileMembers } from "./permissions/groups.js";
+import { publicationPolicy } from "./permissions/policy.js";
+import { switchboard } from "./permissions/switchboard.js";
+import { MastheadProtection, MastheadSetUpResult } from "./schema.js";
 import {
   actions,
   CALL,
@@ -40,189 +36,111 @@ import {
   now,
   SLUGS,
   takenSlugs,
-  type Call,
 } from "./shared.js";
-import { rehearse, write } from "./writes.js";
+import { rehearse } from "./writes.js";
 
-/** The name of who sets up or joins. */
-function checkedOwnName(name: string | null | undefined): string {
-  const trimmed = name?.trim();
-  if (trimmed) return trimmed;
-  throw problem(
-    "BLANK_NAME",
-    "Enter your name, so the others know who you are.",
-  );
-}
+// ── the drive ─────────────────────────────────────────────────────────────
 
-// ── who can read the drive ────────────────────────────────────────────────
-
-/**
- * Closes an open drive to everyone but the person who sets it up. Returns why
- * not, if that isn't possible.
- */
-async function makePrivate(
-  subgraph: BaseSubgraph,
+/** Why the person can't make this drive a publication, or null if they can. */
+export async function whyNotSetUp(
   driveId: DriveId,
   person: string,
-): Promise<string | undefined> {
-  const permissions = permissionsOf(subgraph);
-  if (!permissions) return undefined;
-  if (!(await isOpenToEveryone(subgraph, driveId))) return undefined;
-  try {
-    const grants = await permissions.getDocumentPermissions(driveId);
-    // Everyone may write to an open drive. That alone must not let a stranger
-    // take over a drive that has an owner or an admin.
-    const manages = await subgraph.authorizationService.canManage(
-      driveId,
-      person,
-    );
-    const managed =
-      (await permissions.getDocumentOwner(driveId)) !== null ||
-      grants.some(({ permission }) => permission === "ADMIN");
-    if (managed && !manages) {
-      return "The drive belongs to someone else, and only its owner can protect it. Until then, everyone can read and change it.";
-    }
-    // First the grant: a protected drive that lets nobody in helps no one.
-    await permissions.grantPermission(driveId, person, "ADMIN", person);
-    await permissions.setDocumentProtection(driveId, true);
-    return undefined;
-  } catch (error) {
-    logFailure(`Drive ${driveId} couldn't be protected`, error);
-    return "The drive couldn't be protected, so everyone can read and change it. Ask whoever runs this Switchboard to protect it.";
+): Promise<{ code: string; message: string } | null> {
+  if (!(await isDrive(driveId))) {
+    return {
+      code: "NOT_A_DRIVE",
+      message:
+        "A publication needs a drive of its own. Open a drive and set it up there.",
+    };
   }
-}
-
-/** Whether everyone can read the drive, and why. */
-async function openness(
-  subgraph: BaseSubgraph,
-  driveId: DriveId,
-  why?: string,
-): Promise<{ openToEveryone: boolean; reason: string | null }> {
-  if (!(await isOpenToEveryone(subgraph, driveId))) {
-    return { openToEveryone: false, reason: null };
+  const { authorization, permissions } = switchboard();
+  const owner = await permissions.getDocumentOwner(driveId);
+  if (owner === person) return null;
+  if (owner !== null) {
+    return {
+      code: "FORBIDDEN",
+      message:
+        "This drive belongs to someone else. Ask its owner to set up the publication, or create a drive of your own.",
+    };
   }
+  // Otherwise a drive that people share would go to whoever comes first.
+  if (authorization.isSupremeAdmin(person)) return null;
   return {
-    openToEveryone: true,
-    reason: !checksIdentity(subgraph)
-      ? "This Switchboard doesn't check who people are, so everyone who reaches it can read and change the drive."
-      : (why ??
-        "The drive isn't protected, so everyone can read and change it. Ask whoever runs this Switchboard to protect it."),
+    code: "FORBIDDEN",
+    message:
+      "This drive has no owner, so only whoever runs this Switchboard can set it up. Create a drive of your own instead.",
   };
 }
 
-// ── setting up and joining ────────────────────────────────────────────────
-
-const DRIVE_TYPES = ["powerhouse/document-drive", "powerhouse/reactor-drive"];
-
-/** Adds a publication to the drive that isn't set up yet. */
-async function addBlank(
-  { clients }: Context,
-  driveId: DriveId,
-  name: string,
-): Promise<PublicationDocument> {
-  const type = Publication.documentModel.global.id;
-  const document = await clients.read.newDocument(type, { name });
-  if (!Publication.utils.isDocumentOfType(document)) {
-    throw new Error("The Switchboard made something else than a publication");
-  }
-  const added = await clients.write.drives.addFile(driveId, document);
-  await added.readable;
-  return document;
-}
-
-/** Creates the drive's publication, or finishes one that was left blank. */
-async function createPublication(
-  { request, subgraph }: Call,
-  driveId: DriveId,
-  blank: PublicationDocument | undefined,
-  input: Omit<Parameters<typeof actions.setUp>[0], "slug" | "at">,
-  isPrivate: boolean,
-) {
-  const { read } = request.clients;
-  const { header } = await read.get(driveId);
-  if (!DRIVE_TYPES.includes(header.documentType)) {
-    throw problem(
-      "NOT_A_DRIVE",
-      "A publication needs a drive of its own. Open a drive and set it up there.",
-    );
-  }
-  return withLock(SLUGS, async () => {
-    const slug = freeSlug(input.name, await takenSlugs(read, blank?.header.id));
-    const setUp = [actions.setUp({ ...input, slug, at: now() })];
-    // Refused input must not leave a protected drive or a blank document.
-    rehearse(Publication, blank ?? Publication.utils.createDocument(), setUp);
-
-    // Before anything is in the drive.
-    const why = isPrivate
-      ? await makePrivate(subgraph, driveId, input.owner.id)
-      : undefined;
-    const publication = blank ?? (await addBlank(request, driveId, input.name));
-    await write(request, Publication, publication, setUp);
-    return { publicationId: publication.header.id, why };
-  });
-}
-
-/** Why someone who can read the drive can't join by themselves, if so. */
-async function whyNotJoin(subgraph: BaseSubgraph, driveId: DriveId) {
-  // Members spend the AI budget, and a stranger can read an open drive.
-  return checksIdentity(subgraph) && (await isOpenToEveryone(subgraph, driveId))
-    ? "This drive is open to everyone, so nobody can join by themselves. Ask an admin of the publication to add you."
-    : null;
-}
-
-const toMember = ({ id, name, role }: Member["actor"]) => ({ id, name, role });
-
-/** Whether the caller is a member, may become one or may set up. */
-async function whoAmI({ args, request, subgraph }: Call) {
-  const nobody = { member: null, maySetUp: false, mayJoin: false };
+/** Closes the drive to everyone who has no grant, or refuses to go on. */
+async function protect(driveId: DriveId): Promise<void> {
   try {
-    const id = requireCaller(
-      subgraph,
-      request,
-      args.me?.id,
-      "work on this publication",
-    );
-    const driveId = await resolveDrive(subgraph, request, args.driveId);
-    await requireRead(subgraph, request, driveId);
-    const publication = await findPublication(request.clients.read, driveId);
-    if (!publication || !isSetUp(publication)) {
-      await requireWrite(subgraph, request, driveId);
-      return { ...nobody, maySetUp: true, reason: null };
-    }
-    const member = publication.state.global.members.find(
-      (one) => one.id === id,
-    );
-    if (member) return { ...nobody, member: toMember(member), reason: null };
-    const reason = await whyNotJoin(subgraph, driveId);
-    return { ...nobody, mayJoin: reason === null, reason };
+    await switchboard().permissions.setDocumentProtection(driveId, true);
+    if (await driveIsClosed(driveId)) return;
+    throw new Error("it is still open");
   } catch (error) {
-    if (!isAnswer(error)) throw error;
-    return { ...nobody, reason: error.message };
+    logFailure(`Drive ${driveId} couldn't be protected`, error);
+    throw problem(
+      "NOT_PROTECTED",
+      "The drive couldn't be protected, so nothing was changed in it. Try again in a moment.",
+    );
   }
+}
+
+/** Names those who can change the drive although only the Switchboard should. */
+export async function writersWarning(driveId: DriveId): Promise<string | null> {
+  const writers = await writersOf(driveId);
+  if (writers.length === 0) return null;
+  return `These people can change the drive past Masthead's rules: ${writers.join(", ")}. Ask the drive's owner to take back their right to write.`;
+}
+
+// ── setting up ────────────────────────────────────────────────────────────
+
+type SetUp = Parameters<typeof actions.setUp>[0];
+
+/**
+ * Creates the drive's publication, always as a new document. Nothing that is
+ * in the drive already is used: while it was open, anyone could put it there.
+ */
+async function createPublication(
+  driveId: DriveId,
+  input: Omit<SetUp, "slug" | "at">,
+): Promise<string> {
+  return withLock(SLUGS, async () => {
+    const slug = freeSlug(input.name, await takenSlugs());
+    // Refused input must not leave a protected drive or lone groups behind.
+    const { state } = rehearse(
+      Publication,
+      Publication.utils.createDocument(),
+      [actions.setUp({ ...input, slug, at: now() })],
+    );
+    await protect(driveId);
+    const { host, permissions } = switchboard();
+    // Not more than that, even for the drive's owner.
+    await permissions.grantPermission(
+      driveId,
+      input.owner.id,
+      "READ",
+      input.owner.id,
+    );
+    const groups = await createGroups(driveId, input.owner.id);
+    return createDocument({
+      type: Publication.documentModel.global.id,
+      name: input.name.trim(),
+      listed: true,
+      policy: publicationPolicy(host.key, groups),
+      global: state.global,
+      driveId,
+    });
+  });
 }
 
 export const setUpEntries = <TSubgraph extends BaseSubgraph>(
   schema: SchemaBuilder<TSubgraph>,
 ): SubgraphSchemaEntry<TSubgraph>[] => [
-  schema.query("mastheadFeatures", {
-    description: "What this Switchboard can do.",
-    type: ph.ref(MastheadFeatures, { required: true }),
-    resolve: ({ subgraph }) => ({
-      checksIdentity: checksIdentity(subgraph),
-    }),
-  }),
-
-  schema.query("mastheadMe", {
-    description:
-      "Who the caller is in a drive's publication, and whether they may join it or set one up.",
-    args: CALL,
-    type: ph.ref(MastheadMe, { required: true }),
-    resolve: whoAmI,
-  }),
-
   schema.mutation("mastheadSetUp", {
     description:
-      "Makes a drive a publication, with the caller as its admin. Returns the publication it has if there is one, and changes nothing then.",
+      "Protects a drive and makes it a publication, with the caller as its admin. For the drive's owner. Changes nothing if it is a publication already.",
     args: {
       ...CALL,
       name: ph.String({ required: true }),
@@ -234,75 +152,64 @@ export const setUpEntries = <TSubgraph extends BaseSubgraph>(
         required: true,
         description: "A language code, such as en or de-DE.",
       }),
-      private: ph.Boolean({
-        defaultValue: true,
-        description:
-          "Whether to protect an open drive, so that only its owner and the people added to it can open it.",
+      yourName: ph.String({
+        required: true,
+        description: "The name that the other members will see.",
       }),
     },
     type: ph.ref(MastheadSetUpResult, { required: true }),
-    resolve: async (call) => {
-      const { args, request, subgraph } = call;
-      const person = requireCaller(
-        subgraph,
-        request,
-        args.me?.id,
-        "set up a publication",
-      );
-      const driveId = await resolveDrive(subgraph, request, args.driveId);
+    resolve: async ({ args, request, subgraph }) => {
+      const person = requireCaller(request, "set up a publication");
+      const driveId = await requireDrive(subgraph, request, args.driveId);
       return withLock(publicationLock(driveId), async () => {
-        await requireWrite(subgraph, request, driveId);
-        const existing = await findPublication(request.clients.read, driveId);
-        if (existing && isSetUp(existing)) {
-          return {
-            publicationId: existing.header.id,
-            ...(await openness(subgraph, driveId)),
-          };
-        }
-        const { publicationId, why } = await createPublication(
-          call,
-          driveId,
-          existing,
-          {
+        const reason = await whyNotSetUp(driveId, person);
+        if (reason) throw problem(reason.code, reason.message);
+        const existing = await findPublication(driveId);
+        if (existing) await requireClosed(driveId, person);
+        const publicationId =
+          existing?.header.id ??
+          (await createPublication(driveId, {
             name: args.name,
             timezone: checkedTimezone(args.timezone),
             language: checkedLanguage(args.language),
-            owner: { id: person, name: checkedOwnName(args.me?.name) },
-          },
-          args.private !== false,
-        );
-        return { publicationId, ...(await openness(subgraph, driveId, why)) };
+            owner: { id: person, name: checkedOwnName(args.yourName) },
+          }));
+        return { publicationId, warning: await writersWarning(driveId) };
       });
     },
   }),
 
-  schema.mutation("mastheadJoin", {
+  schema.mutation("mastheadProtectDrive", {
     description:
-      "Makes the caller, who can read the drive, an author. Changes nothing for a member.",
+      "Protects a publication's drive again after somebody has opened it. For the drive's owner or an admin of the Switchboard.",
     args: CALL,
-    type: ph.ref(MastheadMember, { required: true }),
+    type: ph.ref(MastheadProtection, { required: true }),
     resolve: async ({ args, request, subgraph }) => {
-      const to = "join this publication";
-      const id = requireCaller(subgraph, request, args.me?.id, to);
-      const driveId = await resolveDrive(subgraph, request, args.driveId);
+      const person = requireCaller(request, "protect a drive");
+      const driveId = await requireDrive(subgraph, request, args.driveId);
       return withLock(publicationLock(driveId), async () => {
-        const publication = await requirePublication(
-          subgraph,
-          request,
-          driveId,
-        );
-        const { members } = publication.state.global;
-        const member = members.find((one) => one.id === id);
-        if (member) return toMember(member);
-        const reason = await whyNotJoin(subgraph, driveId);
-        if (reason) throw problem("JOIN_CLOSED", reason);
-        const name = checkedOwnName(args.me?.name);
-        const role = "AUTHOR";
-        await write(request, Publication, publication, [
-          actions.addMember({ id, name, role, at: now() }),
-        ]);
-        return { id, name, role } as const;
+        // An admin of the publication isn't enough. Whoever has opened the
+        // drive may have changed who that is.
+        if (!(await mayProtect(driveId, person))) {
+          throw problem(
+            "FORBIDDEN",
+            "Only the drive's owner, or whoever runs this Switchboard, can protect it. Ask one of them.",
+          );
+        }
+        await protect(driveId);
+        const publication = await findPublication(driveId);
+        if (publication) await reconcileMembers(publication.header.id);
+        return { protected: true, warning: await writersWarning(driveId) };
       });
     },
   }),
 ];
+
+function checkedOwnName(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed) return trimmed;
+  throw problem(
+    "BLANK_NAME",
+    "Enter your name, so the others know who you are.",
+  );
+}

@@ -1,27 +1,28 @@
 /**
- * Who is calling, and what they may do. The API writes documents as the
- * Switchboard itself, so nothing after these checks stops anyone: every
+ * Who is calling, and what they may do. The API writes some documents as the
+ * Switchboard itself, and then nothing after these checks stops anyone: every
  * resolver starts here.
  */
-import {
-  AuthorizationPolicy,
-  type BaseSubgraph,
-  type Context,
-  type DocumentPermissionService,
-} from "@powerhousedao/reactor-api";
-import type { DocumentOf } from "document-model";
+import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
+import type {
+  MaterializedDocumentModelModule,
+  PHBaseState,
+  PHDocument,
+} from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import { NotSetUp } from "../../document-models/publication/v1/errors.js";
 import { can, type Action, type Role } from "../../lib/roles.js";
 import { isAnswer, problem, refusal } from "./errors.js";
 import { withLock } from "./locks.js";
-
-export type PublicationDocument = DocumentOf<typeof Publication>;
-
-/** A drive's own id, never a slug: grants and locks go by it. */
-export type DriveId = Awaited<
-  ReturnType<BaseSubgraph["resolveCanonicalDocumentId"]>
->;
+import {
+  driveIsClosed,
+  findPublication,
+  groupsIn,
+  type DriveId,
+  type PublicationDocument,
+} from "./permissions/find.js";
+import { peopleIn } from "./permissions/groups.js";
+import { switchboard } from "./permissions/switchboard.js";
 
 /** A person at work on a publication. */
 export interface Member {
@@ -30,51 +31,38 @@ export interface Member {
   drive: { id: DriveId };
 }
 
-const ADDRESS = /^0x[0-9a-f]{40}$/i;
+const ADDRESS = /^0x[0-9a-f]{40}$/;
 
-export const isAddress = (id: string) => ADDRESS.test(id);
-
-/** One person has one id, however their wallet address is written. */
-export function personId(id: string): string {
-  const trimmed = id.trim();
-  return isAddress(trimmed) ? trimmed.toLowerCase() : trimmed;
+/** A wallet address in lower case, or nothing if it isn't one. */
+export function asAddress(typed: string): string | undefined {
+  const address = typed.trim().toLowerCase();
+  return ADDRESS.test(address) ? address : undefined;
 }
 
 // ── who is calling ────────────────────────────────────────────────────────
 
-/** Whether this Switchboard checks who people are. */
-export const checksIdentity = (subgraph: BaseSubgraph) =>
-  subgraph.authorizationService.config.policy !== AuthorizationPolicy.OPEN;
-
-/**
- * The caller's id: their signed-in address. The id they claim counts only on a
- * Switchboard without sign-in, as in local development.
- */
-export function callerId(
-  subgraph: BaseSubgraph,
-  request: Context,
-  claimed: string | null | undefined,
-): string | undefined {
-  if (request.user?.address) return personId(request.user.address);
-  if (checksIdentity(subgraph)) return undefined;
-  return personId(claimed ?? "") || undefined;
+/** The caller's address, which is their id everywhere, or a request to sign in. */
+export function requireCaller(request: Context, to: string): string {
+  const id = asAddress(request.user?.address ?? "");
+  if (id) return id;
+  throw problem("UNAUTHENTICATED", `Sign in to ${to}.`);
 }
 
-/** The caller's id, or a request to sign in, "to" do something. */
-export function requireCaller(
-  subgraph: BaseSubgraph,
-  request: Context,
-  claimed: string | null | undefined,
-  to: string,
-): string {
-  const id = callerId(subgraph, request, claimed);
-  if (id !== undefined) return id;
-  throw problem(
-    "UNAUTHENTICATED",
-    checksIdentity(subgraph)
-      ? `Sign in to ${to}.`
-      : `Choose a name to ${to}, so the others know who you are.`,
-  );
+/**
+ * Reads a document as the caller. The reactor leaves out what its policy
+ * doesn't let them see, and this gives nothing if that is the content. Without
+ * the `subject` a read would be the Switchboard's own, which sees everything:
+ * no other place in the API reads a document to show it.
+ */
+export async function readFor<TState extends PHBaseState>(
+  { clients, user }: Context,
+  model: MaterializedDocumentModelModule<TState>,
+  documentId: string,
+): Promise<PHDocument<TState> | undefined> {
+  const document = await clients.read.get(documentId, {
+    subject: { address: user?.address, key: user?.appKey },
+  });
+  return model.utils.isDocumentOfType(document) ? document : undefined;
 }
 
 // ── the drive ─────────────────────────────────────────────────────────────
@@ -91,120 +79,82 @@ async function allowed<T>(check: Promise<T>, message: string): Promise<T> {
   }
 }
 
-const CLOSED = "You can't open this drive. Ask its owner to share it with you.";
+/** Whom to ask, and what they need. An admin adds people by their address. */
+const askToBeAdded = ({ user }: Context) =>
+  `Ask an admin of the publication to add you${user ? `, and give them your address: ${user.address.toLowerCase()}` : ""}.`;
 
-/** The id of the drive that the caller names. This checks no access. */
-export const resolveDrive = (
+/**
+ * The id of the drive that the caller names, if they may open it. A drive that
+ * isn't there gets the same answer as one that is closed to them.
+ */
+export async function requireDrive(
   subgraph: BaseSubgraph,
   request: Context,
-  driveId: string,
-): Promise<DriveId> =>
-  allowed(subgraph.resolveCanonicalDocumentId(driveId, request), CLOSED);
-
-export async function requireRead(
-  subgraph: BaseSubgraph,
-  request: Context,
-  driveId: DriveId,
-): Promise<void> {
-  await allowed(subgraph.assertCanRead(driveId, request), CLOSED);
+  named: string,
+): Promise<DriveId> {
+  const message = `You can't open this drive. ${askToBeAdded(request)}`;
+  const driveId = await allowed(
+    subgraph.resolveCanonicalDocumentId(named, request),
+    message,
+  );
+  await allowed(subgraph.assertCanRead(driveId, request), message);
+  return driveId;
 }
 
-export async function requireWrite(
-  subgraph: BaseSubgraph,
-  request: Context,
+/** Whether the caller may protect the drive: its owner, or a Switchboard admin. */
+export async function mayProtect(
   driveId: DriveId,
-): Promise<void> {
-  await requireRead(subgraph, request, driveId);
-  await allowed(
-    subgraph.assertCanWrite(driveId, request),
-    "You can't change this drive. Ask its owner to set up the publication, or to let you change the drive.",
+  person: string,
+): Promise<boolean> {
+  const { authorization, permissions } = switchboard();
+  return (
+    authorization.isSupremeAdmin(person) ||
+    (await permissions.getDocumentOwner(driveId)) === person
   );
 }
 
-/** Whether people can read the drive without even signing in. */
-export const isOpenToEveryone = (subgraph: BaseSubgraph, driveId: DriveId) =>
-  subgraph.authorizationService.canRead(driveId, undefined);
-
-/** The drives' grants, where this Switchboard enforces them. */
-export const permissionsOf = (
-  subgraph: BaseSubgraph,
-): DocumentPermissionService | undefined =>
-  subgraph.authorizationService.config.policy ===
-  AuthorizationPolicy.DOCUMENT_PERMISSIONS
-    ? subgraph.documentPermissionService
-    : undefined;
-
-// ── the publication ───────────────────────────────────────────────────────
-
-/** Every publication in a drive, or on this Switchboard. For the API's eyes. */
-export async function findPublications(
-  read: Context["clients"]["read"],
-  driveId?: DriveId,
-): Promise<PublicationDocument[]> {
-  const found: PublicationDocument[] = [];
-  let page = await read.find({
-    type: Publication.documentModel.global.id,
-    parentId: driveId,
-  });
-  for (;;) {
-    found.push(...page.results.filter(Publication.utils.isDocumentOfType));
-    if (!page.next) return found;
-    page = await page.next();
-  }
-}
-
-/** The drive's publication: the oldest one, should there be a second. */
-export async function findPublication(
-  read: Context["clients"]["read"],
+/** Refuses everything while the drive isn't protected. */
+export async function requireClosed(
   driveId: DriveId,
-): Promise<PublicationDocument | undefined> {
-  const age = ({ header }: PublicationDocument) =>
-    `${header.createdAtUtcIso} ${header.id}`;
-  return (await findPublications(read, driveId)).sort((a, b) =>
-    age(a) < age(b) ? -1 : 1,
-  )[0];
-}
-
-export const isSetUp = (publication: PublicationDocument) =>
-  publication.state.global.name != null;
-
-/** The publication of a drive that the caller may read, if it is set up. */
-export async function requirePublication(
-  subgraph: BaseSubgraph,
-  request: Context,
-  driveId: DriveId,
-): Promise<PublicationDocument> {
-  await requireRead(subgraph, request, driveId);
-  const publication = await findPublication(request.clients.read, driveId);
-  if (publication && isSetUp(publication)) return publication;
-  throw refusal(new NotSetUp());
+  person: string,
+): Promise<void> {
+  if (await driveIsClosed(driveId)) return;
+  throw problem(
+    "DRIVE_OPEN",
+    `This drive isn't protected, so everyone can change it, and Masthead doesn't work in it. ${
+      (await mayProtect(driveId, person))
+        ? "Protect it first."
+        : "Ask the drive's owner to protect it."
+    }`,
+  );
 }
 
 // ── the member ────────────────────────────────────────────────────────────
 
-/**
- * The caller as a member of the drive's publication, or the reason they can't
- * work on it. `claimed` is the id they say they have, see {@link callerId}.
- */
+/** The caller as a member of the publication, or why they can't work on it. */
 export async function requireMember(
   subgraph: BaseSubgraph,
   request: Context,
   driveId: string,
-  claimed: string | null | undefined,
 ): Promise<Member> {
-  const id = requireCaller(
-    subgraph,
-    request,
-    claimed,
-    "work on this publication",
-  );
-  const drive = { id: await resolveDrive(subgraph, request, driveId) };
-  const publication = await requirePublication(subgraph, request, drive.id);
-  const actor = publication.state.global.members.find((one) => one.id === id);
-  if (!actor) {
+  const id = requireCaller(request, "work on this publication");
+  const drive = { id: await requireDrive(subgraph, request, driveId) };
+  await requireClosed(drive.id, id);
+  const found = await findPublication(drive.id);
+  if (!found) throw refusal(new NotSetUp());
+  const publication = await readFor(request, Publication, found.header.id);
+  const actor = publication?.state.global.members.find((one) => one.id === id);
+  if (!publication || !actor) {
     throw problem(
       "NOT_A_MEMBER",
-      "You aren't a member of this publication. Join it, or ask an admin to add you.",
+      `You aren't a member of this publication. ${askToBeAdded(request)}`,
+    );
+  }
+  // The reactor goes by the group, and the API must never allow more.
+  if (!(await peopleIn(groupsIn(found), actor.role)).includes(id)) {
+    throw problem(
+      "NOT_A_MEMBER",
+      "A change of your role didn't finish. Ask an admin of the publication to set it again.",
     );
   }
   return { actor, publication, drive };
@@ -232,12 +182,11 @@ export async function withMember<T>(
   subgraph: BaseSubgraph,
   request: Context,
   driveId: string,
-  claimed: string | null | undefined,
   task: (member: Member) => Promise<T>,
 ): Promise<T> {
-  requireCaller(subgraph, request, claimed, "work on this publication");
-  const id = await resolveDrive(subgraph, request, driveId);
+  requireCaller(request, "work on this publication");
+  const id = await requireDrive(subgraph, request, driveId);
   return withLock(publicationLock(id), async () =>
-    task(await requireMember(subgraph, request, driveId, claimed)),
+    task(await requireMember(subgraph, request, driveId)),
   );
 }

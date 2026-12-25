@@ -4,10 +4,17 @@ import type {
   ProcessorFilter,
 } from "@powerhousedao/reactor-browser";
 import type { PHDocumentHeader } from "document-model";
+import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { PostIndex } from "./processor.js";
 
-export const postIndexFactoryBuilder: ProcessorFactoryBuilder =
-  (module: IProcessorHostModule) => async (driveHeader: PHDocumentHeader) => {
+export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
+  module: IProcessorHostModule,
+) => {
+  // A subgraph isn't told the Switchboard's key, and has no client of its own
+  // outside a request. The API needs both.
+  introduce({ host: module.host, client: module.client });
+
+  return async (driveHeader: PHDocumentHeader) => {
     // Create a namespace for the processor and the provided drive id
     const namespace = PostIndex.getNamespace(driveHeader.id);
 
@@ -39,3 +46,4 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder =
       },
     ];
   };
+};

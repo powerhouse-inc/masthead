@@ -1,10 +1,12 @@
-import { breakNextWrite, createNewsroom, PEOPLE, refusal } from "./testing.js";
+import { createNewsroom, PEOPLE, refusal } from "./testing.js";
 
-const { admin, editor, author, stranger } = PEOPLE;
+const { admin, editor, author, reader, stranger } = PEOPLE;
 
 describe("members", () => {
   const newsroom = async () => {
     const { api, driveId } = await createNewsroom();
+    // Each change takes it away anyway: only members have access.
+    await api.permissions.revokePermission(driveId, reader);
     const run = (name: string, args: object, person: string = admin) =>
       api.run(name, { driveId, ...args }, person);
     const ids = () => api.publication(driveId).members.map(({ id }) => id);
@@ -12,88 +14,49 @@ describe("members", () => {
   };
   const SAM = { id: stranger, name: "Sam", role: "AUTHOR" };
 
-  it("get read access when added, and lose it when removed", async () => {
-    const { api, driveId, run, ids } = await newsroom();
-    await run("mastheadAddMember", {
-      ...SAM,
-      id: ` ${stranger.toUpperCase().replace("0X", "0x")} `,
-    });
-    expect(ids()).toContain(stranger);
+  it("give up a right to write when they are added", async () => {
+    const { api, driveId, run } = await newsroom();
+    await api.permissions.grantPermission(driveId, stranger, "WRITE", admin);
+    await run("mastheadAddMember", SAM);
     expect(api.permissions.grant(driveId, stranger)).toBe("READ");
-    await run("mastheadRemoveMember", { id: stranger });
-    expect(ids()).not.toContain(stranger);
-    expect(api.permissions.grant(driveId, stranger)).toBeUndefined();
-    await expect(
-      run("mastheadJoin", { me: { name: "Sam" } }, stranger),
-    ).rejects.toMatchObject(refusal("FORBIDDEN", /open this drive/));
   });
 
-  it.each(["WRITE", "ADMIN"] as const)(
-    "keep a %s grant when added and removed",
-    async (level) => {
-      const { api, driveId, run } = await newsroom();
-      await api.permissions.grantPermission(driveId, stranger, level, admin);
-      await run("mastheadAddMember", SAM);
-      expect(api.permissions.grant(driveId, stranger)).toBe(level);
-      await run("mastheadRemoveMember", { id: stranger });
-      expect(api.permissions.grant(driveId, stranger)).toBe(level);
-    },
-  );
-
-  it("aren't added when the drive can't be shared with them", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { api, run } = await newsroom();
-    vi.spyOn(api.permissions, "grantPermission").mockRejectedValueOnce(
-      new Error("database is gone"),
-    );
-    const before = api.snapshot();
-    await expect(run("mastheadAddMember", SAM)).rejects.toMatchObject(
-      refusal("ACCESS_UNCHANGED", /wasn't added/),
-    );
-    expect(api.snapshot()).toEqual(before);
-    error.mockRestore();
+  it("keep no right at all when they are removed", async () => {
+    const { api, driveId, run } = await newsroom();
+    await api.permissions.grantPermission(driveId, author, "ADMIN", admin);
+    await run("mastheadRemoveMember", { id: author });
+    expect(api.permissions.grant(driveId, author)).toBeUndefined();
   });
 
-  it("aren't removed when their access can't be taken back", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { api, run } = await newsroom();
-    vi.spyOn(api.permissions, "revokePermission").mockRejectedValueOnce(
-      new Error("database is gone"),
-    );
-    const before = api.snapshot();
-    await expect(
-      run("mastheadRemoveMember", { id: author }),
-    ).rejects.toMatchObject(refusal("ACCESS_UNCHANGED", /wasn't removed/));
-    expect(api.snapshot()).toEqual(before);
-    error.mockRestore();
-  });
-
-  it("lose the new access again when they can't be added", async () => {
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { api, run } = await newsroom();
-    const before = api.snapshot();
-    // The write fails after the grant.
-    const grant = api.permissions.grantPermission.bind(api.permissions);
-    vi.spyOn(api.permissions, "grantPermission").mockImplementationOnce(
-      async (...args) => {
-        await grant(...args);
-        breakNextWrite(api);
-      },
-    );
-    await expect(run("mastheadAddMember", SAM)).rejects.toMatchObject(
-      refusal("INTERNAL_SERVER_ERROR", /^Something went wrong.*Try again/),
-    );
-    expect(api.snapshot()).toEqual(before);
-    error.mockRestore();
+  it("are remembered by name when they are removed", async () => {
+    const { api, driveId, run, ids } = await newsroom();
+    await run("mastheadRemoveMember", { id: author });
+    expect(ids()).toEqual([admin, editor]);
+    expect(api.publication(driveId).formerMembers).toEqual([
+      { id: author, name: "Bo" },
+    ]);
   });
 
   it("are told apart by their wallet address", async () => {
     const { api, run } = await newsroom();
     const before = api.snapshot();
-    for (const id of ["sam", "0x123", ""]) {
-      await expect(
-        run("mastheadAddMember", { ...SAM, id }),
-      ).rejects.toMatchObject(refusal("INVALID_ADDRESS", /wallet address/));
+    for (const id of ["sam", "0x123", "", `${stranger}0`]) {
+      for (const name of [
+        "mastheadAddMember",
+        "mastheadSetMemberRole",
+        "mastheadRenameMember",
+        "mastheadRemoveMember",
+      ]) {
+        const { role } = SAM;
+        const args = Object.fromEntries(
+          Object.entries({ id, name: "Sam", role }).filter(([key]) =>
+            api.argumentsOf(name).includes(key),
+          ),
+        );
+        await expect(run(name, args)).rejects.toMatchObject(
+          refusal("INVALID_ADDRESS", /wallet address/),
+        );
+      }
     }
     await expect(
       run("mastheadAddMember", { ...SAM, id: author }),

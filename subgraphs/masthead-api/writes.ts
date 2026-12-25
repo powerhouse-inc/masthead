@@ -38,20 +38,37 @@ export function rehearse<TState extends PHBaseState>(
 }
 
 /**
+ * The actions, dated after everything in the document. The reactor goes by the
+ * dates and not by the order in which actions come, and somebody whose clock is
+ * fast may have signed a moment ahead.
+ */
+export function datedAfter(
+  { header }: PHDocument,
+  actions: Action[],
+): Action[] {
+  const last = Date.parse(header.lastModifiedAtUtcIso);
+  const first = Math.max(Date.now(), last + 1);
+  return actions.map((action, index) => ({
+    ...action,
+    timestampUtcMs: new Date(first + index).toISOString(),
+  }));
+}
+
+/**
  * Applies the actions, or none of them. Returns once a read sees the change.
  * Read the document and call this within one lock.
  */
 export async function write<TState extends PHBaseState>(
-  request: Context,
+  { clients }: Pick<Context, "clients">,
   model: MaterializedDocumentModelModule<TState>,
   document: PHDocument<TState>,
   actions: Action[],
 ): Promise<void> {
   rehearse(model, document, actions);
-  const handle = await request.clients.write.execute(
+  const handle = await clients.write.execute(
     document.header.id,
     "main",
-    actions,
+    datedAfter(document, actions),
   );
   const { job } = await handle.readable;
   if (job.result?.actions.some(({ kind }) => kind !== "applied")) {

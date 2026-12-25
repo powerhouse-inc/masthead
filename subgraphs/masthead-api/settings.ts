@@ -57,8 +57,7 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
         };
         if (args.slug == null) return save();
         return withLock(SLUGS, async () => {
-          const { read } = request.clients;
-          const taken = await takenSlugs(read, publication.header.id);
+          const taken = await takenSlugs(publication.header.id);
           if (!taken.has(args.slug)) return save();
           throw problem(
             "SLUG_TAKEN",

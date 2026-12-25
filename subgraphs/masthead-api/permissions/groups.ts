@@ -1,0 +1,222 @@
+/**
+ * Who is in a publication. Three places say so: a READ grant opens the drive, a
+ * group is what the reactor goes by, and the publication's list has the names
+ * and the roles for people and for the API.
+ *
+ * Everything that changes them runs while the publication's lock is held.
+ */
+import {
+  createAction,
+  groupDocumentType,
+  type Action,
+  type ActionOf,
+  type PHBaseState,
+  type PHDocument,
+  type PHGroupState,
+} from "document-model";
+import { Publication } from "../../../document-models/publication/index.js";
+import type { Role } from "../../../lib/roles.js";
+import { logFailure, problem } from "../errors.js";
+import { datedAfter, rehearse, write } from "../writes.js";
+import { createDocument } from "./create.js";
+import {
+  driveIsClosed,
+  driveOf,
+  groupsIn,
+  type DriveId,
+  type PublicationDocument,
+} from "./find.js";
+import { GROUP_OF, groupPolicy, type Groups } from "./policy.js";
+import { switchboard } from "./switchboard.js";
+
+const { actions } = Publication;
+
+/** From the one who may do least. */
+const ROLES: Role[] = ["AUTHOR", "EDITOR", "ADMIN"];
+
+// ── the groups ────────────────────────────────────────────────────────────
+
+/** The model of a group belongs to the Switchboard, not to this package. */
+const changeGroup = (type: "ADD_MEMBER" | "REMOVE_MEMBER", address: string) =>
+  createAction(type, { address }, undefined, undefined, "global");
+
+/** Creates a new publication's three groups, with its first admin in one. */
+export async function createGroups(
+  driveId: DriveId,
+  admin: string,
+): Promise<Groups> {
+  const create = (name: string, first: Action[]) =>
+    createDocument({
+      type: groupDocumentType,
+      name,
+      listed: false,
+      policy: groupPolicy(switchboard().host.key),
+      global: { name, description: "", members: [] },
+      // By an operation, so that the reactor knows since when.
+      first,
+      driveId,
+    });
+  return {
+    admins: await create("Admins", [changeGroup("ADD_MEMBER", admin)]),
+    editors: await create("Editors", []),
+    authors: await create("Authors", []),
+  };
+}
+
+const readGroup = (groups: Groups, role: Role) =>
+  switchboard().client.read.get<
+    PHDocument<PHBaseState & { global: PHGroupState }>
+  >(groups[GROUP_OF[role]]);
+
+/** Who is in the group of a role, in lower case. */
+export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
+  const { state } = await readGroup(groups, role);
+  return state.global.members.map((address) => address.toLowerCase());
+}
+
+/** Puts the person in the group of the role, and in no other; or in none. */
+async function moveTo(
+  groups: Groups,
+  person: string,
+  role: Role | null,
+): Promise<void> {
+  const change = async (of: Role, type: "ADD_MEMBER" | "REMOVE_MEMBER") => {
+    const group = await readGroup(groups, of);
+    const handle = await switchboard().client.write.execute(
+      group.header.id,
+      "main",
+      datedAfter(group, [changeGroup(type, person)]),
+    );
+    const { job } = await handle.readable;
+    if (!job.result?.allApplied) throw new Error(`${type} was refused`);
+  };
+  // Out before in: nobody has two roles, not even for a moment.
+  for (const other of ROLES) {
+    if (other !== role && (await peopleIn(groups, other)).includes(person)) {
+      await change(other, "REMOVE_MEMBER");
+    }
+  }
+  if (role && !(await peopleIn(groups, role)).includes(person)) {
+    await change(role, "ADD_MEMBER");
+  }
+}
+
+// ── changing who is in ────────────────────────────────────────────────────
+
+/** Everyone's grant on the drive, from the database and not from a cache. */
+async function grantsOn(driveId: DriveId) {
+  const grants =
+    await switchboard().permissions.getDocumentPermissions(driveId);
+  return new Map(
+    grants.map(({ userAddress, permission }) => [userAddress, permission]),
+  );
+}
+
+export interface MemberChange {
+  person: string;
+  /** Null for somebody who leaves. */
+  role: Role | null;
+  /** What the publication records. */
+  record: ActionOf<typeof Publication>;
+  by: string;
+}
+
+/**
+ * Changes someone's access and what the publication says about them. Access goes
+ * first when they leave, and the publication's list always comes last. If it
+ * breaks off, what is half done is taken back, and it can be done again.
+ */
+export async function changeMember(
+  driveId: DriveId,
+  publication: PublicationDocument,
+  { person, role, record, by }: MemberChange,
+): Promise<void> {
+  // Its refusal, such as that of the last admin, must come before anything.
+  rehearse(Publication, publication, [record]);
+  const { client, permissions } = switchboard();
+  const { members } = publication.state.global;
+  try {
+    if (role === null) {
+      // All of it: whoever may write to the drive could let themselves in.
+      await permissions.revokePermission(driveId, person);
+    } else if (!members.some(({ id }) => id === person)) {
+      // Replaces a right to write, which nobody but the Switchboard should have.
+      await permissions.grantPermission(driveId, person, "READ", by);
+    }
+    await moveTo(groupsIn(publication), person, role);
+    await write({ clients: client }, Publication, publication, [record]);
+  } catch (error) {
+    logFailure("A change of a publication's members broke off", error);
+    await reconcileMembers(publication.header.id).catch((again: unknown) =>
+      logFailure("It couldn't be cleaned up yet", again),
+    );
+    throw problem(
+      "INCOMPLETE",
+      "Not everything worked. Reload the page, check the list of members, and try again.",
+    );
+  }
+}
+
+/**
+ * Repairs a change of members that broke off, so that the three places agree.
+ * It only takes away what they don't all give, and never gives anything: an
+ * admin repeats the change, and it is as it should be.
+ */
+export async function reconcileMembers(publicationId: string): Promise<void> {
+  const { client, permissions } = switchboard();
+  const publication = await client.read.get(publicationId);
+  const driveId = await driveOf(publicationId);
+  if (!driveId || !Publication.utils.isDocumentOfType(publication)) return;
+  // The grants on an open drive say nothing about who should have access.
+  if (!(await driveIsClosed(driveId))) return;
+
+  const groups = groupsIn(publication);
+  const grants = await grantsOn(driveId);
+  const { members } = publication.state.global;
+  const inGroups = {
+    AUTHOR: await peopleIn(groups, "AUTHOR"),
+    EDITOR: await peopleIn(groups, "EDITOR"),
+    ADMIN: await peopleIn(groups, "ADMIN"),
+  };
+  const admins = members.filter(
+    ({ id, role }) =>
+      role === "ADMIN" && grants.has(id) && inGroups.ADMIN.includes(id),
+  );
+  const people = new Set([
+    ...members.map(({ id }) => id),
+    ...ROLES.flatMap((role) => inGroups[role]),
+    ...[...grants].flatMap(([id, level]) => (level === "READ" ? [id] : [])),
+  ]);
+
+  const changes: ActionOf<typeof Publication>[] = [];
+  for (const id of people) {
+    const listed = members.find((member) => member.id === id)?.role ?? null;
+    const held = ROLES.filter((role) => inGroups[role].includes(id));
+    const mayStay = listed !== null && grants.has(id);
+    // The most that the list and a group both give, if they give anything.
+    const role =
+      (mayStay &&
+        held.findLast((one) => ROLES.indexOf(one) <= ROLES.indexOf(listed))) ||
+      null;
+    if (mayStay && role === listed && held.length === 1) continue;
+    if (listed === "ADMIN" && !admins.some((admin) => admin.id !== id)) {
+      logFailure(
+        `Publication ${publicationId}`,
+        "its only admin has no access to the drive any more",
+      );
+      continue;
+    }
+    if (!mayStay && grants.get(id) === "READ") {
+      await permissions.revokePermission(driveId, id);
+    }
+    await moveTo(groups, id, role);
+    if (listed && !mayStay) changes.push(actions.removeMember({ id }));
+    // Without a group they can do nothing until an admin sets their role again.
+    else if (listed && (role ?? "AUTHOR") !== listed) {
+      changes.push(actions.setMemberRole({ id, role: role ?? "AUTHOR" }));
+    }
+  }
+  if (changes.length > 0) {
+    await write({ clients: client }, Publication, publication, changes);
+  }
+}

@@ -8,11 +8,15 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { channelEntries } from "./channels.js";
-import { withPlainErrors } from "./errors.js";
+import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
+import { withEnforcement } from "./permissions/enforcement.js";
+import { introduce } from "./permissions/switchboard.js";
 import { settingsEntries } from "./settings.js";
 import { setUpEntries } from "./setup.js";
 import { slotEntries } from "./slots.js";
+import { start } from "./start.js";
+import { statusEntries } from "./status.js";
 
 export class MastheadApiSubgraph extends Subgraph {
   static override readonly subgraphName = "masthead-api";
@@ -20,13 +24,25 @@ export class MastheadApiSubgraph extends Subgraph {
   static override getSchema(
     builder: SchemaBuilder<MastheadApiSubgraph>,
   ): readonly SubgraphSchemaEntry<MastheadApiSubgraph>[] {
-    const schema = withPlainErrors(builder);
+    const plain = withPlainErrors(builder);
+    const schema = withEnforcement(plain);
     return [
+      ...statusEntries(plain),
       ...setUpEntries(schema),
       ...memberEntries(schema),
       ...settingsEntries(schema),
       ...slotEntries(schema),
       ...channelEntries(schema),
     ];
+  }
+
+  override onSetup(): Promise<void> {
+    introduce({
+      authorization: this.authorizationService,
+      permissions: this.documentPermissionService,
+    });
+    // Not waited for: the Switchboard serves other things, too.
+    start().catch((error: unknown) => logFailure("The start failed", error));
+    return Promise.resolve();
   }
 }

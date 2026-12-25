@@ -9,17 +9,29 @@ import {
 
 const { admin, editor, reader, stranger } = PEOPLE;
 
-type SetUpResult = {
-  publicationId: string;
-  openToEveryone: boolean;
-  reason: string | null;
-};
+type SetUpResult = { publicationId: string; warning: string | null };
+
+/** A planted publication, or one that broke off. */
+const publicationOf = (person: string) =>
+  Publication.reducer(
+    Publication.utils.createDocument(),
+    Publication.actions.setUp({
+      name: "Planted",
+      timezone: "Europe/Berlin",
+      language: "en",
+      slug: "the-daily",
+      owner: { id: person, name: "Sam" },
+      at: "2026-12-25T09:00:00.000Z",
+    }),
+  );
 
 describe("mastheadSetUp", () => {
   const start = (
-    drive: Parameters<ReturnType<typeof createTestApi>["addDrive"]>[0] = {},
+    drive: Parameters<ReturnType<typeof createTestApi>["addDrive"]>[0] = {
+      owner: admin,
+    },
   ) => {
-    const api = createTestApi();
+    const api = createTestApi({ admins: [editor] });
     const driveId = api.addDrive(drive);
     const setUp = (person: string, args: object = {}) =>
       api.run<SetUpResult>(
@@ -31,7 +43,7 @@ describe("mastheadSetUp", () => {
   };
 
   it("makes the caller the admin and brings the blog", async () => {
-    const { api, driveId, setUp } = start({ owner: admin });
+    const { api, driveId, setUp } = start();
     await setUp(admin, { language: "de-de", name: " The Daily " });
     expect(api.publication(driveId)).toMatchObject({
       name: "The Daily",
@@ -43,45 +55,73 @@ describe("mastheadSetUp", () => {
     });
   });
 
-  it("gives one publication to two people at once", async () => {
-    const { api, driveId, setUp } = start({ owner: admin });
-    await api.permissions.grantPermission(driveId, editor, "WRITE", admin);
-    const [one, two] = await Promise.all([setUp(admin), setUp(editor)]);
-    expect(one.publicationId).toBe(two.publicationId);
+  it("gives one publication to two calls at once", async () => {
+    const { api, driveId, setUp } = start();
+    const [one, two] = await Promise.all([setUp(admin), setUp(admin)]);
+    expect(one).toEqual(two);
     expect(api.publication(driveId).members).toHaveLength(1);
   });
 
-  it("needs write on the drive", async () => {
-    const { api, driveId, setUp } = start({ owner: admin });
-    await api.permissions.grantPermission(driveId, reader, "READ", admin);
+  it("changes nothing the second time", async () => {
+    const { api, setUp } = start();
+    const first = await setUp(admin);
     const before = api.snapshot();
-    await expect(setUp(reader)).rejects.toMatchObject(
-      refusal("FORBIDDEN", /change this drive/),
-    );
-    await expect(setUp(stranger)).rejects.toMatchObject(
-      refusal("FORBIDDEN", /open this drive/),
-    );
+    await expect(setUp(admin, { name: "Other" })).resolves.toEqual(first);
     expect(api.snapshot()).toEqual(before);
   });
 
-  it("doesn't tell a drive that isn't there from one that is closed", async () => {
-    const { api, setUp } = start({ owner: admin });
-    const closed = await setUp(stranger).catch(String);
-    const missing = await api
-      .run("mastheadSetUp", { ...SET_UP, driveId: "nope" }, stranger)
-      .catch(String);
-    expect(missing).toBe(closed);
+  describe("is for the drive's owner", () => {
+    const refusedFor = async (
+      { api, setUp }: ReturnType<typeof start>,
+      person: string,
+      message: RegExp,
+    ) => {
+      const before = api.snapshot();
+      await expect(setUp(person)).rejects.toMatchObject(
+        refusal("FORBIDDEN", message),
+      );
+      expect(api.snapshot()).toEqual(before);
+    };
+
+    it("and nobody else, whatever they may do in the drive", async () => {
+      const room = start();
+      await refusedFor(room, stranger, /belongs to someone else/);
+      const { api, driveId } = room;
+      await api.permissions.grantPermission(driveId, reader, "ADMIN", admin);
+      await refusedFor(room, reader, /belongs to someone else/);
+      await refusedFor(room, editor, /belongs to someone else/);
+    });
+
+    it("or for the Switchboard's admin where it has none", async () => {
+      const room = start({});
+      await refusedFor(room, stranger, /has no owner/);
+      await expect(room.setUp(editor)).resolves.toMatchObject({
+        warning: null,
+      });
+      const { api, driveId } = room;
+      expect(api.permissions.grant(driveId, editor)).toBe("READ");
+    });
+
+    it("who learns nothing about a drive that is closed", async () => {
+      const { api, setUp } = start({ owner: admin, protected: true });
+      const closed = await setUp(stranger).catch(String);
+      const missing = await api
+        .run("mastheadSetUp", { ...SET_UP, driveId: "nope" }, stranger)
+        .catch(String);
+      expect(missing).toBe(closed);
+      expect(closed).toMatch(new RegExp(`your address: ${stranger}`));
+    });
   });
 
   it("works on a drive only", async () => {
-    const { api, driveId, setUp } = start({ owner: admin });
+    const { api, setUp } = start();
     const { publicationId } = await setUp(admin);
+    api.permissions.owners.set(publicationId, admin);
     const before = api.snapshot();
     await expect(
       api.run("mastheadSetUp", { ...SET_UP, driveId: publicationId }, admin),
     ).rejects.toMatchObject(refusal("NOT_A_DRIVE", /drive/));
     expect(api.snapshot()).toEqual(before);
-    expect(driveId).not.toBe(publicationId);
   });
 
   it.each([
@@ -91,10 +131,9 @@ describe("mastheadSetUp", () => {
     [{ language: "not a language" }, "UNKNOWN_LANGUAGE", /language/],
     [{ language: "" }, "UNKNOWN_LANGUAGE", /language/],
     [{ name: "  " }, "BLANK_NAME", /name/],
-    [{ me: { name: " " } }, "BLANK_NAME", /your name/i],
-    [{ me: undefined }, "BLANK_NAME", /your name/i],
+    [{ yourName: " " }, "BLANK_NAME", /your name/i],
   ])("refuses %o and changes nothing", async (args, code, message) => {
-    const { api, setUp } = start({ protected: false });
+    const { api, setUp } = start();
     const before = api.snapshot();
     await expect(setUp(admin, args)).rejects.toMatchObject(
       refusal(code, message),
@@ -154,276 +193,163 @@ describe("mastheadSetUp", () => {
     });
   });
 
-  describe("privacy", () => {
-    it("protects an open drive and lets its admin in", async () => {
-      const { api, driveId, setUp } = start({ protected: false });
-      await expect(setUp(admin)).resolves.toMatchObject({
-        openToEveryone: false,
-        reason: null,
-      });
-      expect(api.permissions.protected.has(driveId)).toBe(true);
-      expect(api.permissions.grant(driveId, admin)).toBe("ADMIN");
-      await expect(setUp(stranger)).rejects.toMatchObject(
-        refusal("FORBIDDEN", /open this drive/),
-      );
-    });
-
-    it("closes the drive before the publication is in it", async () => {
-      const { api, driveId, setUp } = start({ protected: false });
+  describe("the drive", () => {
+    it("is closed before anything is in it", async () => {
+      const { api, driveId, setUp } = start();
+      // Asked for the first time, the API creates its own drive.
+      await api.run("mastheadFeatures");
       const protect = vi.spyOn(api.permissions, "setDocumentProtection");
       protect.mockImplementationOnce((id) => {
+        expect(id).toBe(driveId);
         expect(api.documents("masthead/publication")).toEqual([]);
-        expect(api.permissions.grant(id, admin)).toBe("ADMIN");
+        expect(api.documents("powerhouse/reactor-group")).toEqual([]);
         api.permissions.protected.add(id);
         return Promise.resolve();
       });
       await setUp(admin);
-      expect(protect).toHaveBeenCalledExactlyOnceWith(driveId, true);
+      await expect(setUp(stranger)).rejects.toMatchObject(
+        refusal("FORBIDDEN", /can't open this drive/),
+      );
     });
 
-    it("leaves a protected drive as it is", async () => {
-      const { api, driveId, setUp } = start({ protected: true });
-      await api.permissions.grantPermission(driveId, editor, "WRITE", admin);
-      await expect(setUp(editor)).resolves.toMatchObject({
-        openToEveryone: false,
-      });
-      expect(api.permissions.grant(driveId, editor)).toBe("WRITE");
+    it("can be written to by the Switchboard alone, or it says who else", async () => {
+      const { api, driveId, setUp } = start();
+      await expect(setUp(admin)).resolves.toMatchObject({ warning: null });
+      expect(api.permissions.grant(driveId, admin)).toBe("READ");
+
+      const other = start();
+      const { permissions } = other.api;
+      await permissions.grantPermission(other.driveId, reader, "WRITE", admin);
+      permissions.operations.set(
+        other.driveId,
+        new Map([["ADD_FILE", new Set([stranger])]]),
+      );
+      const { warning } = await other.setUp(admin);
+      expect(warning).toMatch(new RegExp(`${reader}, ${stranger}`));
     });
 
-    it("leaves the drive open when asked to, and says so", async () => {
-      const { api, driveId, setUp } = start({ protected: false });
-      await expect(setUp(admin, { private: false })).resolves.toMatchObject({
-        openToEveryone: true,
-        reason: expect.stringMatching(/everyone/) as string,
-      });
-      expect(api.permissions.protected.has(driveId)).toBe(false);
-      expect(api.permissions.grant(driveId, admin)).toBeUndefined();
-    });
-
-    it.each(["grantPermission", "setDocumentProtection"] as const)(
-      "says that the drive is open when %s fails",
+    it.each(["setDocumentProtection", "grantPermission"] as const)(
+      "stays empty when %s fails",
       async (method) => {
         const error = vi.spyOn(console, "error").mockImplementation(() => {});
-        const { api, driveId, setUp } = start({ protected: false });
+        const { api, driveId, setUp } = start();
+        await api.run("mastheadFeatures");
         vi.spyOn(api.permissions, method).mockRejectedValueOnce(
           new Error("database is gone"),
         );
-        const result = await setUp(admin);
-        expect(result.openToEveryone).toBe(true);
-        expect(result.reason).toMatch(/couldn't be protected/);
-        expect(result.reason).not.toMatch(/database/);
-        expect(api.publication(driveId).name).toBe("The Daily");
+        await expect(setUp(admin)).rejects.toMatchObject({
+          message: expect.stringMatching(/Try again/) as string,
+        });
+        await expect(setUp(admin)).resolves.toBeTruthy();
+        expect(api.publication(driveId).members).toHaveLength(1);
         expect(error).toHaveBeenCalledOnce();
         error.mockRestore();
       },
     );
 
-    it("lets nobody take over someone else's open drive", async () => {
-      const { api, driveId, setUp } = start({ owner: admin, protected: false });
-      await expect(setUp(stranger)).resolves.toMatchObject({
-        openToEveryone: true,
-        reason: expect.stringMatching(/owner/) as string,
-      });
-      expect(api.permissions.protected.has(driveId)).toBe(false);
-      expect(api.permissions.grant(driveId, stranger)).toBeUndefined();
-    });
-
-    it("lets nobody take over a drive that has an admin", async () => {
-      const { api, driveId, setUp } = start({ protected: false });
-      await api.permissions.grantPermission(driveId, admin, "ADMIN", admin);
-      await setUp(stranger);
-      expect(api.permissions.protected.has(driveId)).toBe(false);
-      expect(api.permissions.grant(driveId, stranger)).toBeUndefined();
-    });
-
-    it("gives nothing to who finds an open publication", async () => {
-      const { api, driveId, setUp } = start({ protected: false });
-      await setUp(admin, { private: false });
+    it("stays empty when protecting it does nothing", async () => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { api, setUp } = start();
+      await api.run("mastheadFeatures");
       const before = api.snapshot();
-      await expect(setUp(stranger)).resolves.toMatchObject({
-        openToEveryone: true,
-      });
+      vi.spyOn(
+        api.permissions,
+        "setDocumentProtection",
+      ).mockResolvedValueOnce();
+      await expect(setUp(admin)).rejects.toMatchObject(
+        refusal("NOT_PROTECTED", /nothing was changed/),
+      );
       expect(api.snapshot()).toEqual(before);
-      expect(api.publication(driveId).members).toHaveLength(1);
-    });
-
-    it("says that a Switchboard without sign-in is open", async () => {
-      const api = createTestApi({ policy: "OPEN" });
-      const driveId = api.addDrive();
-      const me = { id: "ada", name: "Ada" };
-      await expect(
-        api.run("mastheadSetUp", { ...SET_UP, driveId, me }),
-      ).resolves.toMatchObject({
-        openToEveryone: true,
-        reason: expect.stringMatching(/doesn't check who people are/) as string,
-      });
-    });
-
-    it("works where only the Switchboard's admins get in", async () => {
-      const api = createTestApi({ policy: "ADMIN_ONLY", admins: [admin] });
-      const driveId = api.addDrive();
-      await expect(
-        api.run("mastheadSetUp", { ...SET_UP, driveId }, admin),
-      ).resolves.toMatchObject({ openToEveryone: false });
-      await expect(
-        api.run("mastheadJoin", { driveId, me: { name: "Sam" } }, stranger),
-      ).rejects.toMatchObject(refusal("FORBIDDEN", /open this drive/));
+      error.mockRestore();
     });
   });
 
-  it("finishes one that broke off before its set-up", async () => {
-    const { api, driveId, setUp } = start({ owner: admin });
-    const blank = Publication.utils.createDocument();
-    api.addDocument(driveId, blank);
+  it.each([
+    ["is blank", Publication.utils.createDocument()],
+    ["lists its author as admin", publicationOf(stranger)],
+  ])("uses no document that is there already and %s", async (_, planted) => {
+    const { api, driveId, setUp } = start();
+    api.addDocument(driveId, planted);
     const { publicationId } = await setUp(admin);
-    expect(publicationId).toBe(blank.header.id);
-    expect(api.publication(driveId).name).toBe("The Daily");
+    expect(publicationId).not.toBe(planted.header.id);
+    await expect(
+      api.run("mastheadMe", { driveId }, admin),
+    ).resolves.toMatchObject({ publicationId, member: { role: "ADMIN" } });
+    // Nobody can occupy a name with it either.
+    const created = api
+      .documents("masthead/publication", driveId)
+      .find(({ header }) => header.id === publicationId);
+    expect(created?.state).toMatchObject({ global: { slug: "the-daily" } });
+    await api.permissions.grantPermission(driveId, stranger, "READ", admin);
+    await expect(
+      api.run("mastheadUpdateSettings", { driveId, name: "Mine" }, stranger),
+    ).rejects.toMatchObject(refusal("NOT_A_MEMBER", /aren't a member/));
   });
 
-  it("goes by the oldest publication if there is a second one", async () => {
-    const { api, driveId, setUp } = start({ owner: admin });
-    const { publicationId } = await setUp(admin);
-    const second = Publication.reducer(
-      Publication.utils.createDocument(),
-      Publication.actions.setUp({
-        ...SET_UP,
-        slug: "second",
-        owner: { id: stranger, name: "Sam" },
-        at: "2026-12-25T09:00:00.000Z",
-      }),
-    );
-    second.header.createdAtUtcIso = "2999-01-01T00:00:00.000Z";
-    api.addDocument(driveId, second);
-    await expect(setUp(admin)).resolves.toMatchObject({ publicationId });
-    await api.run("mastheadUpdateSettings", { driveId, name: "New" }, admin);
-    expect(
-      api
-        .documents("masthead/publication", driveId)
-        .map(({ header, state }) => [
-          header.id === publicationId,
-          (state as typeof second.state).global.name,
-        ]),
-    ).toEqual([
-      [true, "New"],
-      [false, "The Daily"],
-    ]);
+  it("starts anew after it broke off", async () => {
+    const { api, driveId, setUp } = start();
+    await api.run("mastheadFeatures");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    api.beforeNextWrite(() => {
+      throw new Error("database is gone");
+    });
+    await expect(setUp(admin)).rejects.toThrow(/Try again/);
+    await setUp(admin);
+    expect(api.publication(driveId).members).toHaveLength(1);
+    error.mockRestore();
   });
 });
 
-describe("mastheadJoin", () => {
-  it("makes a reader an author, once", async () => {
+describe("mastheadProtectDrive", () => {
+  const opened = async () => {
     const { api, driveId } = await createNewsroom();
-    const join = (name: string) =>
-      api.run("mastheadJoin", { driveId, me: { name } }, reader);
-    const joined = { id: reader, name: "Rae", role: "AUTHOR" };
-    await expect(join("Rae")).resolves.toEqual(joined);
-    await expect(join("Other")).resolves.toEqual(joined);
-    expect(api.publication(driveId).members).toHaveLength(4);
-  });
+    await api.permissions.setDocumentProtection(driveId, false);
+    const protect = (person: string) =>
+      api.run("mastheadProtectDrive", { driveId }, person);
+    return { api, driveId, protect };
+  };
 
-  it("changes nothing for an admin", async () => {
-    const { api, driveId } = await createNewsroom();
-    await expect(
-      api.run("mastheadJoin", { driveId, me: { name: "Else" } }, admin),
-    ).resolves.toEqual({ id: admin, name: "Ada", role: "ADMIN" });
-  });
-
-  it("isn't for strangers on an open drive", async () => {
-    const api = createTestApi();
-    const driveId = api.addDrive();
-    const me = { name: "Sam" };
-    await api.run(
-      "mastheadSetUp",
-      { driveId, ...SET_UP, private: false },
-      admin,
+  it("takes more than being an admin in the publication", async () => {
+    const { api, driveId, protect } = await opened();
+    const [{ header }] = api.documents("masthead/publication", driveId);
+    await api.write(
+      header.id,
+      Publication.actions.setMemberRole({ id: editor, role: "ADMIN" }),
     );
-    const before = api.snapshot();
+    for (const person of [editor, stranger]) {
+      await expect(protect(person)).rejects.toMatchObject(
+        refusal("FORBIDDEN", /drive's owner/),
+      );
+    }
+    expect(api.permissions.protected.has(driveId)).toBe(false);
+  });
+
+  it("closes the drive, and names those who can still write to it", async () => {
+    const { api, driveId, protect } = await opened();
+    await api.permissions.grantPermission(driveId, stranger, "WRITE", admin);
+    await expect(protect(admin)).resolves.toEqual({
+      protected: true,
+      warning: expect.stringContaining(stranger) as string,
+    });
+    expect(api.permissions.protected.has(driveId)).toBe(true);
     await expect(
-      api.run("mastheadJoin", { driveId, me }, stranger),
-    ).rejects.toMatchObject(refusal("JOIN_CLOSED", /admin .*add you/));
-    expect(api.snapshot()).toEqual(before);
-    await api.run(
-      "mastheadAddMember",
-      { driveId, id: stranger, name: "Sam", role: "AUTHOR" },
-      admin,
+      api.run("mastheadMe", { driveId }, admin),
+    ).resolves.toMatchObject({
+      member: { role: "ADMIN" },
+      mayProtect: false,
+      warning: expect.stringContaining(stranger) as string,
+    });
+  });
+
+  it("says so when it fails", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { api, protect } = await opened();
+    vi.spyOn(api.permissions, "setDocumentProtection").mockRejectedValueOnce(
+      new Error("database is gone"),
     );
-    await expect(
-      api.run("mastheadJoin", { driveId, me }, stranger),
-    ).resolves.toMatchObject({ role: "AUTHOR" });
-  });
-
-  it("needs a publication", async () => {
-    const api = createTestApi();
-    const driveId = api.addDrive({ owner: admin });
-    await expect(
-      api.run("mastheadJoin", { driveId, me: { name: "Ada" } }, admin),
-    ).rejects.toMatchObject(refusal("NOT_SET_UP", /set it up/i));
-  });
-});
-
-describe("mastheadMe", () => {
-  const me = (
-    api: Awaited<ReturnType<typeof createNewsroom>>["api"],
-    driveId: string,
-    person?: string,
-  ) => api.run("mastheadMe", { driveId }, person);
-
-  it("tells members who they are", async () => {
-    const { api, driveId } = await createNewsroom();
-    await expect(me(api, driveId, editor)).resolves.toEqual({
-      member: { id: editor, name: "Eli", role: "EDITOR" },
-      maySetUp: false,
-      mayJoin: false,
-      reason: null,
-    });
-  });
-
-  it("tells the others what they may do, or why not", async () => {
-    const { api, driveId } = await createNewsroom();
-    await expect(me(api, driveId, reader)).resolves.toEqual({
-      member: null,
-      maySetUp: false,
-      mayJoin: true,
-      reason: null,
-    });
-    await expect(me(api, driveId, stranger)).resolves.toEqual({
-      member: null,
-      maySetUp: false,
-      mayJoin: false,
-      reason: expect.stringMatching(/can't open this drive/) as string,
-    });
-    await expect(me(api, driveId)).resolves.toMatchObject({
-      mayJoin: false,
-      reason: expect.stringMatching(/^Sign in/) as string,
-    });
-  });
-
-  it("tells who may set up", async () => {
-    const api = createTestApi();
-    const driveId = api.addDrive({ owner: admin });
-    await api.permissions.grantPermission(driveId, reader, "READ", admin);
-    await expect(me(api, driveId, admin)).resolves.toMatchObject({
-      maySetUp: true,
-      reason: null,
-    });
-    await expect(me(api, driveId, reader)).resolves.toMatchObject({
-      maySetUp: false,
-      mayJoin: false,
-      reason: expect.stringMatching(/change this drive/) as string,
-    });
-  });
-
-  it("says why nobody joins an open drive by themselves", async () => {
-    const api = createTestApi();
-    const driveId = api.addDrive();
-    await api.run(
-      "mastheadSetUp",
-      { driveId, ...SET_UP, private: false },
-      admin,
+    await expect(protect(admin)).rejects.toMatchObject(
+      refusal("NOT_PROTECTED", /Try again/),
     );
-    await expect(me(api, driveId, stranger)).resolves.toMatchObject({
-      mayJoin: false,
-      reason: expect.stringMatching(/add you/) as string,
-    });
+    error.mockRestore();
   });
 });

@@ -1,3 +1,4 @@
+import { Publication } from "../../document-models/publication/index.js";
 import {
   createNewsroom,
   createTestApi,
@@ -19,10 +20,7 @@ describe("who may do what", () => {
     { may: string[]; args?: (ids: Ids) => Record<string, unknown> }
   > = {
     mastheadSetUp: { may: [admin], args: () => SET_UP },
-    mastheadJoin: {
-      may: [admin, editor, author, reader],
-      args: () => ({ me: { name: "Rae" } }),
-    },
+    mastheadProtectDrive: { may: [admin] },
     mastheadUpdateSettings: { may: [admin], args: () => ({ tagline: "New" }) },
     mastheadSetReviewRules: {
       may: [admin],
@@ -116,14 +114,10 @@ describe("who may do what", () => {
       expect(api.snapshot()).toEqual(before);
     });
 
-    it("asks who isn't signed in to sign in, whoever they say they are", async () => {
+    it("asks who isn't signed in to sign in", async () => {
       const { api, driveId, ...ids } = await furnished();
       const before = api.snapshot();
-      const call = api.run(name, {
-        driveId,
-        ...args?.(ids),
-        me: { id: admin, name: "Ada" },
-      });
+      const call = api.run(name, { driveId, ...args?.(ids) });
       await expect(call).rejects.toMatchObject(
         refusal("UNAUTHENTICATED", /^Sign in to /),
       );
@@ -133,49 +127,61 @@ describe("who may do what", () => {
 });
 
 describe("who is calling", () => {
-  it("is the signed-in address, not the claimed one", async () => {
-    const { api, driveId } = await createNewsroom();
-    const me = { id: admin, name: "Ada" };
-    await expect(
-      api.run("mastheadUpdateSettings", { driveId, name: "Mine", me }, author),
-    ).rejects.toMatchObject(refusal("FORBIDDEN", /admin/));
-    await expect(
-      api.run("mastheadMe", { driveId, me }, author),
-    ).resolves.toMatchObject({ member: { id: author, role: "AUTHOR" } });
-  });
-
-  it("is the same in capitals", async () => {
+  it("is told by their address, however it is written", async () => {
     const { api, driveId } = await createNewsroom();
     const shouted = admin.toUpperCase().replace("0X", "0x");
     await api.run("mastheadUpdateSettings", { driveId, name: "B" }, shouted);
     expect(api.publication(driveId).name).toBe("B");
   });
 
-  it("is whoever they say on a Switchboard without sign-in", async () => {
-    const api = createTestApi({ policy: "OPEN" });
-    const driveId = api.addDrive();
-    const run = (name: string, args: object) =>
-      api.run(name, { driveId, ...args });
-    await run("mastheadSetUp", { ...SET_UP, me: { id: "ada", name: "Ada" } });
-    await run("mastheadJoin", { me: { id: "bo", name: "Bo" } });
-    expect(api.publication(driveId).members).toMatchObject([
-      { id: "ada", role: "ADMIN" },
-      { id: "bo", role: "AUTHOR" },
-    ]);
-    await expect(
-      run("mastheadUpdateSettings", { name: "Mine", me: { id: "bo" } }),
-    ).rejects.toMatchObject(refusal("FORBIDDEN", /admin/));
-    await expect(run("mastheadJoin", { me: { id: " " } })).rejects.toThrow(
-      /name/,
-    );
+  it("can't be claimed in any argument", async () => {
+    const { api } = await createNewsroom();
+    for (const name of [...api.mutations, "mastheadMe"]) {
+      expect(api.argumentsOf(name)).not.toContain("me");
+    }
   });
+});
 
-  it("is told by mastheadFeatures to matter or not", async () => {
-    await expect(createTestApi().run("mastheadFeatures")).resolves.toEqual({
-      checksIdentity: true,
-    });
+describe("a publication on a drive that is open", () => {
+  it("lets nobody do anything until its drive is protected again", async () => {
+    const { api, driveId } = await createNewsroom();
+    await api.permissions.setDocumentProtection(driveId, false);
+    const before = api.snapshot();
+    for (const [person, whom] of [
+      [admin, /Protect it first/],
+      [editor, /Ask the drive's owner/],
+      [stranger, /Ask the drive's owner/],
+    ] as const) {
+      const change = { driveId, name: "Mine" };
+      await expect(
+        api.run("mastheadRenameMember", { ...change, id: person }, person),
+      ).rejects.toMatchObject(refusal("DRIVE_OPEN", whom));
+    }
+    expect(api.snapshot()).toEqual(before);
+    await api.run("mastheadProtectDrive", { driveId }, admin);
+    await api.run("mastheadUpdateSettings", { driveId, name: "B" }, admin);
+  });
+});
+
+describe("what the API shows", () => {
+  it("is what the caller may read, not what the Switchboard may", async () => {
+    // Rae may open the drive, and is in the list, but in no group.
+    const { api, driveId } = await createNewsroom();
+    const [{ header }] = api.documents("masthead/publication", driveId);
+    await api.write(
+      header.id,
+      Publication.actions.addMember({
+        id: reader,
+        name: "Rae",
+        role: "ADMIN",
+        at: "2026-12-25T09:00:00.000Z",
+      }),
+    );
     await expect(
-      createTestApi({ policy: "OPEN" }).run("mastheadFeatures"),
-    ).resolves.toEqual({ checksIdentity: false });
+      api.run("mastheadChannelUse", { driveId, channelId: "blog" }, reader),
+    ).rejects.toMatchObject(refusal("NOT_A_MEMBER", /aren't a member/));
+    await expect(
+      api.run("mastheadMe", { driveId }, reader),
+    ).resolves.toMatchObject({ member: null, publicationId: null });
   });
 });

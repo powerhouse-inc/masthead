@@ -28,6 +28,7 @@ const PLAIN: Record<keyof typeof publicationErrors, string> = {
   BlankName: "The name is missing. Enter one and try again.",
   InvalidSlug:
     "An address has up to 60 lowercase letters and digits, joined by single hyphens, such as the-daily. Change it and try again.",
+  InvalidId: "This isn't a wallet address in lower case. Enter it again.",
   InvalidRules: "Choose 1 to 5 approvals.",
   InvalidBudget: "Enter a monthly budget of 0 or more.",
   InvalidDelay: "Enter a delay of 0 minutes up to 7 days.",

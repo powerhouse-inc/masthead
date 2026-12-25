@@ -165,12 +165,7 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
     args: { ...CALL, channelId: ph.OID({ required: true }) },
     type: ph.ref(MastheadChannelUse, { required: true }),
     resolve: async ({ args, request, subgraph }) => {
-      const member = await requireMember(
-        subgraph,
-        request,
-        args.driveId,
-        args.me?.id,
-      );
+      const member = await requireMember(subgraph, request, args.driveId);
       requireRole(member, "manageChannels");
       const { presets } = member.publication.state.global;
       const left = rehearse(Publication, member.publication, [
