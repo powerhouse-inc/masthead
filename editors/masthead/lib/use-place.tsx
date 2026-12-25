@@ -17,9 +17,13 @@ export function usePlace(): Place {
   return place;
 }
 
-/** For what isn't a link, such as the end of a form. Links use `hrefOf`. */
-export function goTo(href: string) {
-  window.location.hash = href;
+/**
+ * For what isn't a link, such as the end of a form. Links use `hrefOf`. With
+ * `isInstead`, Back doesn't lead to the screen that one leaves.
+ */
+export function goTo(href: string, isInstead = false) {
+  if (isInstead) window.location.replace(href);
+  else window.location.hash = href;
 }
 
 export const isCalm = () =>
