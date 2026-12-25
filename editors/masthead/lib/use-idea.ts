@@ -1,20 +1,16 @@
 /** One line that becomes an idea. It is kept until it has. */
 import { useCallback, useState } from "react";
-import { can } from "../../../../lib/roles.js";
-import {
-  createOnce,
-  freshAttempt,
-  type Attempt,
-} from "../../lib/create-once.js";
-import { forTheTab, keep, readKept } from "../../lib/kept.js";
-import type { Refusal } from "../../lib/newsroom.js";
+import { can } from "../../../lib/roles.js";
+import { createOnce, freshAttempt, type Attempt } from "./create-once.js";
+import { forTheTab, keep, readKept } from "./kept.js";
+import type { Refusal } from "./newsroom.js";
 import {
   useAct,
   useLatest,
   useReady,
   useRoom,
   wordsOf,
-} from "../../lib/use-newsroom.js";
+} from "./use-newsroom.js";
 
 interface Line {
   text: string;
@@ -34,12 +30,13 @@ const failedSays = (refusal: Refusal) =>
     ? "We couldn’t hear whether that worked. Try again: it is saved only once."
     : wordsOf(refusal);
 
-export function useIdea() {
+/** Each place where one can type an idea keeps its own. */
+export function useIdea(where: "page" | "palette") {
   const { publication, actions } = useReady();
   const { me } = useRoom();
   const latest = useLatest();
   const { act, isBusy } = useAct();
-  const key = `masthead:idea:${publication.id}:${me.id}`;
+  const key = `masthead:idea:${where}:${publication.id}:${me.id}`;
   const [line, setLine] = useState<Line>(
     () => readKept(forTheTab, key, isLine) ?? { text: "", attempt: null },
   );
@@ -76,7 +73,7 @@ export function useIdea() {
           (tried) => put({ text, attempt: { ...tried } }),
         ),
       {
-        done: `“${title}” is an idea now. You find it with Ctrl K and on the board.`,
+        done: `“${title}” is an idea now. You find it on the board.`,
         // Only editors may put a post away again.
         undo: can(me.role, "archive", false)
           ? ({ postId }) => actions.archive(postId)

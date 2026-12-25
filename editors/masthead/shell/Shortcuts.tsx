@@ -7,7 +7,8 @@ const ALWAYS = [
   ["Ctrl Z", "Take back what you just did, as long as Undo is offered"],
 ] as const;
 const LETTERS = [
-  ["N", "New post"],
+  ["N", "New post. Then Enter, or the number of a preset, to start"],
+  ["N N", "Write down an idea"],
   ["D", "Desk"],
   ["C", "Calendar"],
   ["B", "Board"],

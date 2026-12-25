@@ -2,7 +2,7 @@
 import type { RefObject } from "react";
 import { Button, Field } from "../../ui/index.js";
 import { useIsPhone } from "../../lib/use-width.js";
-import { useIdea } from "./use-idea.js";
+import { useIdea } from "../../lib/use-idea.js";
 
 export function IdeaLine({
   input,
@@ -12,7 +12,7 @@ export function IdeaLine({
   /** Whether N brings one here, so that it is said. */
   hasKeys: boolean;
 }) {
-  const { text, type, save, isBusy, refused } = useIdea();
+  const { text, type, save, isBusy, refused } = useIdea("page");
   const showsKey = !useIsPhone() && hasKeys;
   return (
     <form

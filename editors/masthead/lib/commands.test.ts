@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_NOW, sampleNewsroom, type Person } from "../dev/sample.js";
-import { commandsFor, findCommands, shortcutOf } from "./commands.js";
+import { commandsFor, findCommands, ideaIn, shortcutOf } from "./commands.js";
 import { roomOf } from "./room.js";
 
 const commands = (me: Person = "noor") => {
@@ -13,6 +13,26 @@ const commands = (me: Person = "noor") => {
 };
 const labels = (query: string, me?: Person) =>
   findCommands(commands(me), query).map(({ label }) => label);
+
+describe("an idea in the palette", () => {
+  it("is anything that somebody types, and comes last", () => {
+    expect(ideaIn("lint in pockets")).toEqual({
+      title: "lint in pockets",
+      isMeant: false,
+    });
+    expect(ideaIn(" ab ")).toBeNull();
+    expect(ideaIn("")).toBeNull();
+  });
+  it("comes first once somebody says that it is one", () => {
+    expect(ideaIn("idea: lint in pockets")).toEqual({
+      title: "lint in pockets",
+      isMeant: true,
+    });
+    expect(ideaIn("Idea  tea")).toEqual({ title: "tea", isMeant: true });
+    expect(ideaIn("idea: ")).toBeNull();
+    expect(ideaIn("ideal chairs")?.isMeant).toBe(false);
+  });
+});
 
 describe("what the palette offers", () => {
   it("starts with the ways to get around, then what comes next", () => {

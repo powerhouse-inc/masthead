@@ -17,6 +17,8 @@ export interface Command {
   /** Where it leads, or what it does. */
   href?: string;
   run?: () => void;
+  /** What it puts into the palette's line, to go on from there. */
+  fill?: string;
   /** Found by its name only, not listed from the start. */
   isExtra?: boolean;
 }
@@ -123,6 +125,22 @@ export function findCommands(
     .sort((one, other) => one.rank - other.rank)
     .map(({ command }) => command)
     .slice(0, MOST);
+}
+
+/** What starts a line in the palette that is meant as an idea. */
+export const IDEA = "idea: ";
+/** Shorter, it is still the start of a search. */
+const SHORTEST = 3;
+
+/** The idea in what somebody has typed, and whether they said that it is one. */
+export function ideaIn(
+  query: string,
+): { title: string; isMeant: boolean } | null {
+  const meant = /^\s*idea(?::|\s)\s*(.*)$/i.exec(query)?.at(1);
+  const title = (meant ?? query).trim();
+  if (meant !== undefined)
+    return title === "" ? null : { title, isMeant: true };
+  return title.length < SHORTEST ? null : { title, isMeant: false };
 }
 
 type Pressed = Pick<
