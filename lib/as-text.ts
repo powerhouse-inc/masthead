@@ -100,8 +100,18 @@ function unitAt(text: string, from: number): Unit {
   return { char: text[from], from, to: from + 1, plain: true };
 }
 
-const within = (ranges: Range[], at: number) =>
-  ranges.find(([start, end]) => at >= start && at < end);
+/**
+ * Which of the ranges stands at a place, the first of them in the list. Looked
+ * up once for each character, so it mustn't go through the list every time.
+ */
+function lookup(ranges: Range[]) {
+  const at = new Map<number, Range>();
+  for (let index = ranges.length - 1; index >= 0; index--) {
+    const [start, end] = ranges[index];
+    for (let place = start; place < end; place++) at.set(place, ranges[index]);
+  }
+  return (place: number) => at.get(place);
+}
 
 /** A span of three backticks or more, which DEV moves to its own line. */
 function shorterSpan(src: string, [start, end]: Range): Edit[] {
@@ -154,12 +164,13 @@ function addressEdits({ src, code, addresses, labels, alts }: Found) {
       edits.push({ from, to, text: `\`${address}\`` });
     }
   }
-  const taken = [...code, ...addresses, ...labels, ...alts];
+  const taken = lookup([...code, ...addresses, ...labels, ...alts]);
   for (const { index, raw: match } of parser.linkify.match(src) ?? []) {
-    if (!/^https?:/i.test(match) || within(taken, index)) continue;
+    if (!/^https?:/i.test(match) || taken(index)) continue;
     const address = /^[^\s<>`]*/
       .exec(src.slice(index))![0]
-      .replace(/[.,;:!?'")\]]+$/, "");
+      // It starts only where a run of them does, or a long one is slow.
+      .replace(/(?<![.,;:!?'")\]])[.,;:!?'")\]]+$/, "");
     const to = index + address.length;
     if (/\{[{%]/.test(address)) {
       edits.push({ from: index, to, text: `\`${address}\`` });
@@ -180,21 +191,37 @@ const IN_ADDRESS: Partial<Record<string, string>> = {
 /** The changes to one block's text, in its own positions. */
 function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
   const { src, addresses, alts } = into;
+  const inAlt = lookup(alts);
   // An alt text is plain to the platform, so its code is read as prose.
   const code = liquid
-    ? into.code.filter(([start]) => !within(alts, start))
+    ? into.code.filter(([start]) => !inAlt(start))
     : into.code;
+  const inCode = lookup(code);
+  const inAddress = lookup(addresses);
+  const codeStarts = new Set(code.map(([start]) => start));
+  /** Where the first white space from each address on stands. */
+  const spaces = new Map<Range, number>();
+  const firstSpace = (address: Range) => {
+    let found = spaces.get(address);
+    if (found === undefined) {
+      const after = /\s/g;
+      after.lastIndex = address[0];
+      spaces.set(address, (found = after.exec(src)?.index ?? src.length));
+    }
+    return found;
+  };
   const edits: Edit[] = liquid ? addressEdits(into) : [];
   const rewritten = edits.map(({ from, to }): Range => [from, to]);
   const change = ({ from }: Unit, { to }: Unit, text: string) =>
     edits.push({ from, to, text });
+  const inRewritten = lookup(rewritten);
   for (let at = 0; at < src.length;) {
-    const done = within(rewritten, at);
+    const done = inRewritten(at);
     if (done) {
       at = done[1];
       continue;
     }
-    const skip = within(code, at);
+    const skip = inCode(at);
     if (skip) {
       // In a cell, a `|` in code was written `\|`.
       if (liquid && isCell && src.slice(...skip).includes("|")) {
@@ -209,7 +236,7 @@ function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
     const unit = unitAt(src, at);
     at = unit.to;
     const { char } = unit;
-    const address = within(addresses, unit.from);
+    const address = inAddress(unit.from);
     if (address) {
       if (!liquid) continue;
       // Braces that would start a template are written encoded.
@@ -224,14 +251,14 @@ function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
         written &&
         unit.plain &&
         isTarget &&
-        !/\s/.test(src.slice(address[0], unit.from))
+        firstSpace(address) >= unit.from
       ) {
         change(unit, unit, written);
       }
       continue;
     }
     // DEV escapes an alt text itself, and would show the marks of code.
-    const isAlt = liquid && within(alts, unit.from) !== undefined;
+    const isAlt = liquid && inAlt(unit.from) !== undefined;
     if (isAlt && char === "`") {
       change(unit, unit, "");
       continue;
@@ -244,12 +271,10 @@ function proseEdits(into: Found, liquid: boolean, isCell: boolean) {
     if (char === "{" && (next?.char === "{" || next?.char === "%")) {
       const opener = `{${next.char}`;
       // The platform takes `{%` out of an alt text, so it can't be raw there.
-      const text = within(alts, unit.from)
-        ? `{\u200b${next.char}`
-        : raw(opener);
+      const text = inAlt(unit.from) ? `{\u200b${next.char}` : raw(opener);
       change(unit, next, text);
       at = next.to;
-    } else if (char === "{" && code.some(([start]) => start === at)) {
+    } else if (char === "{" && codeStarts.has(at)) {
       // The platform wraps code in `{% raw %}`, which must not follow a `{`.
       change(unit, unit, raw("{"));
     } else if (char === "`") {
@@ -343,14 +368,16 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
   // Cleaned as `renderMarkdown` does, so that both read the same lines.
   const source = cleanText(markdown).replace(/\r\n?/g, "\n");
   const lines = source.split("\n");
-  const starts = lines.reduce<number[]>(
-    (all, line) => [...all, all.at(-1)! + line.length + 1],
-    [0],
-  );
+  const starts = [0];
+  for (const line of lines) starts.push(starts.at(-1)! + line.length + 1);
   const whole: View = { text: source, at: (index) => index };
   const cells = cellView(source);
   const env = {};
-  const tokens = parser.parse(source, env);
+  // The blocks only: each one's text is read below, where it needs it.
+  const blocks: Token[] = [];
+  parser.block.parse(source, parser, env, blocks as never);
+  // As a full parse does: they stand for no part of the page.
+  const tokens = blocks.filter(({ type }) => type !== "reference_definition");
 
   const edits: Edit[] = [];
   /** Lines that belong to a block; others define a link's address. */
@@ -372,22 +399,32 @@ export function asText(markdown: string, { liquid = false }: Options = {}) {
       });
     }
     if (token.type !== "inline") continue;
+    // Without templates, only a `<` is ever rewritten.
+    if (!liquid && !token.content.includes("<")) continue;
 
     const isCell = index > 0 && /^t[hd]_open$/.test(tokens[index - 1].type);
     const view = isCell ? cells : whole;
     /** Where each character of the block's text is in the source. */
     const positions: number[] = [];
+    // The first place of the view that stands at the cursor or after it.
     let from = 0;
-    while (view.at(from) < cursor) from++;
+    for (let high = view.text.length; from < high;) {
+      const middle = (from + high) >> 1;
+      if (view.at(middle) < cursor) from = middle + 1;
+      else high = middle;
+    }
     for (const line of token.content.split("\n")) {
       // Of a tab, the parser can leave spaces at the start of a line, which
       // the source doesn't have. A later line may have them.
       const rest = line.trimStart();
       let found = view.text.indexOf(rest, from);
-      const exact = view.text.indexOf(line, from);
+      // Looked for only as far as that line goes, as the text may be long.
+      const end = view.text.indexOf("\n", found);
+      const upTo = view.text.slice(from, end < 0 ? view.text.length : end);
+      const exact = found < 0 ? -1 : upTo.indexOf(line);
       let added = line.length - rest.length;
-      if (exact >= 0 && !view.text.slice(found, exact).includes("\n")) {
-        found = exact;
+      if (exact >= 0) {
+        found = from + exact;
         added = 0;
       }
       if (found < 0) {

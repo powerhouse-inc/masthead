@@ -56,6 +56,8 @@ const SIGNS = [
   ...["\t", "\n", "\r\n", "\0", "\u00a0", "“", "。", "（", "👋", "ü", "a"],
   ...["{link}", "{{", "![", "](", "**", "~~", "||", "a.", "#a ", "@a@b "],
   ...["https://", "- ", "> ", "1. ", "a)", "(a", "&amp;", "-a", ".a"],
+  // Many short lines and blocks, with what Hashnode rewrites.
+  ...["<\n\n", "a <b>\n\n", "<\n", "| < |\n", "- <\n", "`<` <\n\n"],
 ];
 
 const on = () => ({ enabled: true, connected: true });
@@ -72,4 +74,19 @@ describe("problems stays fast", () => {
       expect(performance.now() - from).toBeLessThan(5_000);
     }
   });
+});
+
+it("counts an ordinary long article for Hashnode fast", () => {
+  const section =
+    "## A heading\n\nSome *news* from the harbour, where 3 < 4 and <b>old</b> signs stay.\n\n- one <i>\n- two\n\n```ts\nconst a: Array<string> = [];\n```\n\nA line with `<code>` and [a link](https://a.de/n).\n\n> Quoted <q>\n\n| a | b |\n|---|---|\n| < | 2 |\n\n";
+  const article = section.repeat(400).slice(0, 90_000);
+  const { count } = moduleById("hashnode")!.content;
+  let best = Infinity;
+  for (let run = 0; run < 5; run++) {
+    const from = performance.now();
+    count(`${run} ${article}`);
+    best = Math.min(best, performance.now() - from);
+  }
+  // About 50 ms at most on a quiet computer; the rest is room for a busy one.
+  expect(best).toBeLessThan(250);
 });
