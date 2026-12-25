@@ -1,0 +1,120 @@
+/** What others have changed in a post since one last looked. */
+import type { PostDoc } from "../../lib/newsroom.js";
+import { wordsFrom } from "../../lib/ink.js";
+import { isSaved, type Field, type Words } from "../../lib/words.js";
+
+type Changed =
+  | { what: "words"; field: Field }
+  | { what: "place"; channelId: string; now: "new" | "gone" | "changed" }
+  | { what: "file"; mediaId: string; now: "new" | "gone" }
+  | { what: "cover" };
+
+/** `by` is empty if nobody can tell who it was. */
+export type News = Changed & { by: readonly string[] };
+
+const keyOf = (news: Changed): string =>
+  news.what === "words"
+    ? news.field
+    : news.what === "place"
+      ? `place:${news.channelId}`
+      : news.what === "file"
+        ? `file:${news.mediaId}`
+        : "cover";
+
+/** Whose words are new in a text. If words are only gone, who changed it last. */
+function writersOf(field: Field, was: string, { state, ...post }: PostDoc) {
+  const text = wordsIn(state, field);
+  const stretches = post.authors[field] ?? [];
+  const writers = new Set<string>();
+  let [index, end, at] = [0, stretches.at(0)?.length ?? 0, 0];
+  for (const { word, from } of wordsFrom(was, text)) {
+    while (at >= end && index < stretches.length - 1) {
+      end += stretches[++index].length;
+    }
+    const writer = stretches.at(index)?.by;
+    if (from < 0 && writer !== undefined) writers.add(writer);
+    at += word.length;
+  }
+  if (writers.size === 0 && post.changedBy) writers.add(post.changedBy);
+  return [...writers];
+}
+
+function wordsIn(state: PostDoc["state"], field: Field): string {
+  const [kind, id] = field.split(/:(.*)/s);
+  if (kind === "text") {
+    return state.destinations.find((one) => one.channelId === id)?.text ?? "";
+  }
+  if (kind === "alt")
+    return state.media.find((one) => one.id === id)?.alt ?? "";
+  if (field === "tags") return state.tags.join(", ");
+  return String(state[field as "title" | "slug" | "body"] ?? "");
+}
+
+/**
+ * What differs in the newer post, beside what one has changed oneself: `known`
+ * are the words that the server had when one last heard of it, one's own
+ * included.
+ */
+export function newsBetween(
+  before: PostDoc,
+  after: PostDoc,
+  known: Words,
+  words: Words,
+  me: string,
+): News[] {
+  const news: News[] = [];
+  const steps = after.state.contentRevision - before.state.contentRevision;
+  // After several changes only the last one has a name.
+  const by = steps <= 1 && after.changedBy ? [after.changedBy] : [];
+  for (const [name, text] of Object.entries(words)) {
+    const field = name as Field;
+    const was = known[field];
+    if (was === undefined || isSaved(field, was, text)) continue;
+    news.push({ what: "words", field, by: writersOf(field, was, after) });
+  }
+  // One's own places and files are no news, but nobody else knows them so well.
+  if (steps <= 1 && after.changedBy === me) return news;
+
+  const [old, now] = [before.state, after.state];
+  for (const place of now.destinations) {
+    const { channelId, role, mediaId, delayMinutes } = place;
+    const was = old.destinations.find((one) => one.channelId === channelId);
+    const isSame =
+      was?.role === role &&
+      was.mediaId === mediaId &&
+      was.delayMinutes === delayMinutes;
+    if (isSame) continue;
+    const change = was ? "changed" : "new";
+    news.push({ what: "place", channelId, now: change, by });
+  }
+  for (const { channelId } of old.destinations) {
+    if (!now.destinations.some((one) => one.channelId === channelId)) {
+      news.push({ what: "place", channelId, now: "gone", by });
+    }
+  }
+  for (const { id } of now.media) {
+    if (!old.media.some((one) => one.id === id)) {
+      news.push({ what: "file", mediaId: id, now: "new", by });
+    }
+  }
+  for (const { id } of old.media) {
+    if (!now.media.some((one) => one.id === id)) {
+      news.push({ what: "file", mediaId: id, now: "gone", by });
+    }
+  }
+  if (old.coverId !== now.coverId) news.push({ what: "cover", by });
+  return news;
+}
+
+/** One line for each thing, with everybody who has changed it. */
+export function withNews(all: readonly News[], more: readonly News[]): News[] {
+  const byKey = new Map(all.map((news) => [keyOf(news), news]));
+  for (const news of more) {
+    const before = byKey.get(keyOf(news))?.by ?? [];
+    byKey.set(keyOf(news), {
+      ...news,
+      by: [...new Set([...before, ...news.by])],
+    });
+  }
+  return [...byKey.values()];
+}
