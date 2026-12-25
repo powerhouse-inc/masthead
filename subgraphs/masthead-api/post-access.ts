@@ -148,8 +148,8 @@ export async function postsOf(
   return found;
 }
 
-/** What a post is like after a change. */
-export async function changed({ request }: Asking, postId: string) {
+/** What a post is like now, for an answer. */
+export async function asItIs({ request }: Asking, postId: string) {
   const post = await readFor(request, Post, postId);
   if (!post) throw notFound();
   const { contentRevision, status } = post.state.global;
@@ -157,3 +157,10 @@ export async function changed({ request }: Asking, postId: string) {
   const { global: revision = 0 } = post.header.revision;
   return { postId, revision, contentRevision, status };
 }
+
+/** The same after a change that was made on this `contentRevision`. */
+export const changed = async (
+  asking: Asking,
+  postId: string,
+  madeOn: number,
+) => ({ ...(await asItIs(asking, postId)), madeOn });

@@ -23,7 +23,7 @@ import { groupsIn } from "./permissions/find.js";
 import { postPolicy } from "./permissions/policy.js";
 import { switchboard } from "./permissions/switchboard.js";
 import {
-  changed,
+  asItIs,
   POST_ID,
   postLock,
   requirePost,
@@ -166,8 +166,9 @@ function create(call: Asking & { args: NewPost }) {
       (await madeBefore(db, key, member.drive.id)) ??
       (await make(db, key, member, args));
     const withoutSlot = args.slot && (await takeSlot(call, postId, args.slot));
-    const { revision } = await changed(call, postId);
-    return { postId, revision, withoutSlot };
+    const post = await asItIs(call, postId);
+    // Nobody has had it open before.
+    return { ...post, madeOn: post.contentRevision, withoutSlot };
   });
 }
 

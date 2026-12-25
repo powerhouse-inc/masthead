@@ -21,6 +21,15 @@ export interface PostsDB {
     value: string;
     post_id: string;
   };
+  /** What the door was about to pass on, for whoever sends it again. */
+  sent: {
+    post_id: string;
+    /** A hash of the signatures, which nobody else can have. */
+    key: string;
+    made_on: number;
+    content_revision: number;
+    sent_at: string;
+  };
   /** Each version of a post that was approved: see `approved.ts`. */
   approved: {
     post_id: string;
@@ -74,6 +83,16 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
       "value",
       "post_id",
     ])
+    .execute();
+  await db.schema
+    .createTable("sent")
+    .ifNotExists()
+    .addColumn("post_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("key", "varchar(64)", (col) => col.notNull())
+    .addColumn("made_on", "integer", (col) => col.notNull())
+    .addColumn("content_revision", "integer", (col) => col.notNull())
+    .addColumn("sent_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("sent_key", ["post_id", "key"])
     .execute();
   await db.schema
     .createTable("approved")

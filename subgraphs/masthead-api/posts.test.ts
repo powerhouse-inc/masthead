@@ -43,12 +43,14 @@ describe("a new post", () => {
     const { api, driveId, channelId } = await furnished();
     const create = creator(api, driveId);
     const destinations = [BLOG, { channelId, role: "COPY", delayMinutes: 30 }];
-    const { postId, withoutSlot } = await create({
+    const { postId, ...answer } = await create({
       brief: "About the harbour",
       status: "IDEA",
       destinations,
     });
-    expect(withoutSlot).toBeNull();
+    expect(answer).toEqual({
+      ...{ revision: 0, madeOn: 1, contentRevision: 1, withoutSlot: null },
+    });
     const [post] = postsIn(api, driveId);
     expect(post.header).toMatchObject({ id: postId, name: "Post" });
     expect(post.state.global).toMatchObject({

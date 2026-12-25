@@ -13,7 +13,6 @@ import {
   ph,
   type Action,
   type GlobalStateOf,
-  type Operation,
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
@@ -30,11 +29,8 @@ import {
   requireSignatures,
   requireStorable,
   signatureProblem,
-  timeOf,
 } from "./door-checks.js";
 import { isAnswer, logFailure, problem } from "./errors.js";
-import { WRITE_POST } from "./permissions/policy.js";
-import { switchboard } from "./permissions/switchboard.js";
 import {
   changed,
   POST_ID,
@@ -45,6 +41,7 @@ import {
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
 import { MastheadPostChange } from "./schema.js";
+import { noteSent, sentBefore } from "./sent.js";
 import { rehearse } from "./writes.js";
 
 type State = GlobalStateOf<typeof Post>;
@@ -71,18 +68,20 @@ async function send(call: Sending) {
       after: header.lastModifiedAtUtcIso,
       slotAt: state.global.schedule?.slotAt ?? null,
     };
+    const db = await postTables(subgraph);
     if (!isCurrent(actions, moment)) {
-      const later = await sinceSent(actions, postId);
-      if (!later) throw clockProblem(moment);
+      const before = await sentBefore(db, postId, actions);
+      if (!before) throw clockProblem(moment);
       // All of it is in already, and only the answer got lost.
-      if (later.some(changesText)) requireRevision(at, expectedRevision);
-      return changed(call, postId);
+      return { ...(await changed(call, postId, before.madeOn)), ...before };
     }
     requireRules(actions, rulesOf(at.publication.state.global));
     requireRevision(at, expectedRevision);
     requireStorable(actions.map(({ input }) => input));
-    const db = await postTables(subgraph);
     const states = await play(actions, at, db);
+    const { contentRevision: madeOn } = state.global;
+    const { contentRevision } = states[states.length - 1];
+    await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
     await keepApproved(db, postId, [state.global]);
     await passOn(request.clients.write, postId, actions);
@@ -92,7 +91,7 @@ async function send(call: Sending) {
       // The actions are in, and that is what the caller asks for.
       logFailure(`Post ${postId}: its approved version isn't kept yet`, error);
     }
-    return changed(call, postId);
+    return changed(call, postId, madeOn);
   });
 }
 
@@ -104,51 +103,6 @@ function dependsOnOthers(sent: unknown): boolean {
     typeof (Object(input) as { slug?: unknown }).slug === "string"
   );
 }
-
-// ── sent twice ────────────────────────────────────────────────────────────
-
-/**
- * What came after these very actions, if all of them are in the post already.
- * Somebody on a slow connection sends the same thing again when no answer comes.
- */
-async function sinceSent(
-  actions: Action[],
-  postId: string,
-): Promise<Operation[] | undefined> {
-  const { read } = switchboard().client;
-  const dates = actions.map(({ timestampUtcMs }) => timestampUtcMs);
-  // With any other date it can't have got in.
-  if (dates.some((date) => timeOf(date) === undefined)) return undefined;
-  const [timestampFrom] = dates.toSorted();
-  const found: Operation[] = [];
-  let cursor: string | undefined = "";
-  while (cursor !== undefined) {
-    const page = await read.getOperations(
-      postId,
-      { scopes: ["global"] },
-      { timestampFrom },
-      { cursor, limit: 200 },
-    );
-    found.push(...page.results);
-    cursor = page.nextCursor;
-  }
-  const signatureOf = ({ context }: Action) =>
-    context?.signer?.signatures.at(-1)?.at(-1);
-  const isIn = (action: Action) =>
-    found.some(
-      ({ action: stored, error, deniedReason }) =>
-        stored.id === action.id &&
-        signatureOf(stored) === signatureOf(action) &&
-        !error &&
-        !deniedReason,
-    );
-  if (!actions.every(isIn)) return undefined;
-  const ids = new Set(actions.map(({ id }) => id));
-  return found.filter(({ action }) => !ids.has(action.id));
-}
-
-const TEXT_CHANGES = new Set([...WRITE_POST, "RECORD_DELIVERY"]);
-const changesText = ({ action }: Operation) => TEXT_CHANGES.has(action.type);
 
 // ── revision ──────────────────────────────────────────────────────────────
 
@@ -294,7 +248,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSend", {
     description:
-      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time` and the date `after` which an action has to be: date and sign them again then.",
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time` and the date `after` which an action has to be: date and sign them again then.",
     args: {
       postId: POST_ID,
       actions: ph.list(hostScalars.JSONObject({ required: true }), {

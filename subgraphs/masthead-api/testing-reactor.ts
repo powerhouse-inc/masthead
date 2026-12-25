@@ -161,6 +161,7 @@ export interface Person {
 export interface Changed {
   postId: string;
   revision: number;
+  madeOn: number;
   contentRevision: number;
   status: string;
 }

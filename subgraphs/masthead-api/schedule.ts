@@ -137,6 +137,9 @@ export async function take(
   await change(asking, at, action);
 }
 
+const changedFrom = (asking: Asking, { post }: AtPost) =>
+  changed(asking, post.header.id, post.state.global.contentRevision);
+
 /** Runs the task for an editor, while the post and its publication stand still. */
 const asEditor = (
   call: Asking & { args: { postId: string } },
@@ -145,7 +148,7 @@ const asEditor = (
   withPosts(call, [call.args.postId], "publication", async ([at]) => {
     requireRole(at, "schedule");
     await task(at);
-    return changed(call, at.post.header.id);
+    return changedFrom(call, at);
   });
 
 async function publishNow(asking: Asking, at: AtPost): Promise<void> {
@@ -178,7 +181,7 @@ async function swap(call: Swap) {
   return withPosts(call, [postA, postB], "publication", async ([a, b]) => {
     requireRole(a, "schedule");
     const both = () =>
-      Promise.all([changed(call, postA), changed(call, postB)]);
+      Promise.all([changedFrom(call, a), changedFrom(call, b)]);
     const [first, second] = [timeOf(a), timeOf(b)];
     if (postA === postB || (!first && !second)) {
       throw problem(

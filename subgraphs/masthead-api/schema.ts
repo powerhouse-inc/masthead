@@ -139,9 +139,15 @@ export const MastheadPostChange = ph.object("MastheadPostChange", {
       description:
         "`header.revision.global` of the document. Once a copy of it has got this far, it holds the change.",
     }),
+    madeOn: ph.Int({
+      required: true,
+      description:
+        "The `contentRevision` right before the change. If the caller had another one open, somebody has changed the text since, and theirs is still the one they have seen.",
+    }),
     contentRevision: ph.Int({
       required: true,
-      description: "Goes up only when something changes that gets published.",
+      description:
+        "The one right after the change. Goes up only when something changes that gets published.",
     }),
     status: ph.ref(MastheadPostStatus, { required: true }),
   },
@@ -169,6 +175,8 @@ export const MastheadCreatedPost = ph.object("MastheadCreatedPost", {
   fields: {
     postId: ph.OID({ required: true }),
     revision: ph.Int({ required: true }),
+    madeOn: ph.Int({ required: true, description: "As `contentRevision`." }),
+    contentRevision: ph.Int({ required: true }),
     withoutSlot: ph.ref(MastheadRefusal, {
       description:
         "Why the post is there and didn't get its time, such as SLOT_TAKEN.",

@@ -353,14 +353,13 @@ describe("publishing now", () => {
     await room.approve(postId);
     await room.run("mastheadPublishNow", { postId });
     const post = room.stateOf(postId);
-    await room.play(
+    await room.api.write(
       postId,
-      editor,
       actions.startPublishing({
         deliveries: [{ channelId: "blog", status: "QUEUED" }],
         contentHash: fingerprint(post),
         rules: room.rulesNow(),
-        at: "2026-01-01T00:00:00Z",
+        at: post.schedule?.slotAt ?? "",
       }),
     );
     expect(room.stateOf(postId).status).toBe("PUBLISHING");

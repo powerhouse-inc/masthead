@@ -194,6 +194,7 @@ describe("the door", () => {
     await expect(send(postId, bo, list)).resolves.toEqual({
       postId,
       revision: 2,
+      madeOn: 0,
       contentRevision: 1,
       status: "DRAFT",
     });
@@ -851,6 +852,83 @@ describe("the revision that an edit was made on", () => {
   });
 });
 
+describe("the revision that a change was applied to", () => {
+  const image = (id: string) =>
+    actions.addMedia({
+      ...{ id, ref: `attachment://v1:${"ab".repeat(32)}`, kind: "IMAGE" },
+      ...{ alt: "", mimeType: "image/png", bytes: 9, aiGenerated: false },
+      ...{ by: bo, at },
+    });
+  const describeIt = (by: { id: string }, alt: string) =>
+    actions.updateMedia({ id: "m", alt, by, at });
+
+  it("tells somebody that they haven't seen the text yet", async () => {
+    const postId = await writtenPost();
+    const { contentRevision: open } = await reactor.send(postId, bo.id, [
+      image("m"),
+    ]);
+    // Bo and Eli both have this one open. Bo saves a paragraph.
+    const saved = await reactor.send(
+      postId,
+      bo.id,
+      [edit(bo, { body: "Bo's paragraph" })],
+      { expectedRevision: open },
+    );
+    expect(saved).toMatchObject({ madeOn: open, contentRevision: open + 1 });
+    // Eli describes the image, which names no revision.
+    const described = await reactor.send(postId, eli.id, [
+      describeIt(eli, "A harbour"),
+    ]);
+    expect(described).toMatchObject({
+      madeOn: open + 1,
+      contentRevision: open + 2,
+    });
+    // As the app does it: hers is still the one she has seen.
+    const seen = described.madeOn === open ? described.contentRevision : open;
+    const list = await signedBy(eli, postId, [edit(eli, { body: "Eli's" })]);
+    await expectRefused(
+      postId,
+      () => send(postId, eli, list, { expectedRevision: seen }),
+      "CONFLICT",
+    );
+    await expect(stateOf(postId)).resolves.toMatchObject({
+      body: "Bo's paragraph",
+    });
+  });
+
+  it("goes along if nobody else was there", async () => {
+    const postId = await writtenPost();
+    let { contentRevision: seen } = await reactor.send(postId, bo.id, [
+      image("m"),
+    ]);
+    for (const step of [
+      describeIt(bo, "A harbour"),
+      edit(bo, { body: "More" }),
+      comment(bo),
+    ]) {
+      const answer = await reactor.send(postId, bo.id, [step]);
+      expect(answer.madeOn).toBe(seen);
+      seen = answer.contentRevision;
+    }
+  });
+
+  it("is told by whatever plans a post, too", async () => {
+    const postId = await approvedPost();
+    const { contentRevision } = await stateOf(postId);
+    const same = { madeOn: contentRevision, contentRevision };
+    const slotAt = new Date(Date.now() + 86_400_000).toISOString();
+    for (const [name, args] of [
+      ["mastheadSchedule", { postId, slotAt }],
+      ["mastheadUnschedule", { postId }],
+      ["mastheadPublishNow", { postId }],
+    ] as const) {
+      await expect(reactor.run(name, args, eli.id)).resolves.toMatchObject(
+        same,
+      );
+    }
+  });
+});
+
 describe("what a post needs before others review it", () => {
   it("is told, problem by problem", async () => {
     const postId = await newPost();
@@ -1268,21 +1346,27 @@ describe("somebody on a slow connection", () => {
     expect(comments).toHaveLength(1);
     // Also after somebody has said something in between.
     await reactor.send(postId, eli.id, [comment(eli)]);
-    await expect(send(postId, bo, list, expected)).resolves.toMatchObject({
-      contentRevision: contentRevision + 1,
-    });
+    const again = await send(postId, bo, list, expected);
+    expect(again).toEqual({ ...both[0], revision: both[0].revision + 1 });
   });
 
-  it("isn't told that all is well if the text has changed since", async () => {
+  it("gets the answer of the first time, though the text has changed since", async () => {
     const postId = await writtenPost();
-    const { contentRevision } = await stateOf(postId);
-    const list = await signedBy(bo, postId, [edit(bo, { body: "New" })]);
-    const expected = { expectedRevision: contentRevision };
+    const { contentRevision: open } = await stateOf(postId);
+    const list = await signedBy(bo, postId, [
+      edit(bo, { body: "New" }),
+      edit(bo, { title: "Newer" }),
+    ]);
+    const expected = { expectedRevision: open };
     await send(postId, bo, list, expected);
     await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    const { madeOn, contentRevision } = await send(postId, bo, list, expected);
+    expect([madeOn, contentRevision]).toEqual([open, open + 2]);
+    // So the next save finds out.
+    const next = await signedBy(bo, postId, [edit(bo, { body: "Next" })]);
     await expectRefused(
       postId,
-      () => send(postId, bo, list, expected),
+      () => send(postId, bo, next, { expectedRevision: contentRevision }),
       "CONFLICT",
     );
   });
