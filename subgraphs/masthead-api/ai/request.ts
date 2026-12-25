@@ -22,6 +22,8 @@ import {
 export type Outcome<T> = {
   /** Null if it isn't known. Then it has to count at its maximum. */
   costUsd: number | null;
+  /** Whether a web search ran, though none was asked for, and is paid for. */
+  searched?: boolean;
 } & ({ ok: true; value: T } | { ok: false; error: GraphQLError });
 
 export interface Answer {
@@ -129,6 +131,41 @@ export function costOf(body: unknown): number | null {
   // On a provider's key that OpenRouter holds, `cost` is only its own fee.
   const total = cost + (cost_details?.upstream_inference_cost ?? NaN);
   return isAmount(total) ? total : null;
+}
+
+const Tools = z.object({ web_search_requests: z.number() });
+const Searched = z.object({
+  usage: z
+    .object({
+      server_tool_use_details: Tools.optional().catch(undefined),
+      server_tool_use: Tools.optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+  choices: z
+    .array(
+      z.object({
+        message: z.object({
+          annotations: z.array(z.object({ type: z.string() })),
+        }),
+      }),
+    )
+    .optional()
+    .catch(undefined),
+});
+
+/** Whether an answer shows that a web search ran for it. */
+export function hasSearched(body: unknown): boolean {
+  const { usage, choices = [] } = Searched.safeParse(body).data ?? {};
+  const { server_tool_use_details, server_tool_use } = usage ?? {};
+  return (
+    [server_tool_use_details, server_tool_use].some(
+      (tools) => tools !== undefined && tools.web_search_requests > 0,
+    ) ||
+    choices.some(({ message }) =>
+      message.annotations.some(({ type }) => type === "url_citation"),
+    )
+  );
 }
 
 /** What to tell people about a failure with this status. */

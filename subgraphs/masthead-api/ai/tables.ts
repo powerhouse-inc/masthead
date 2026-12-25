@@ -1,6 +1,6 @@
 /**
  * What the AI functions have to remember: what was spent, the videos in the
- * making, and the models that cost more than they can. No text of a post, no prompt and no key is ever in here.
+ * making, and the calls that cost more than they can. No text of a post, no prompt and no key is ever in here.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 
@@ -36,6 +36,12 @@ export interface AiDB {
     assumed: boolean;
     /** Whether it worked and its cost is known, so that it tells what is usual. */
     typical: boolean;
+    /** Whether it counts at its maximum because nobody says what it cost. */
+    guessed: boolean;
+    /** What an admin says that it cost. Counts for the publication only. */
+    corrected_micros: number | string | null;
+    corrected_by: string | null;
+    corrected_at: string | null;
     created_at: string;
   };
   jobs: {
@@ -53,17 +59,21 @@ export interface AiDB {
     mime_type: string | null;
     bytes: number | null;
     seconds: number;
+    /** What its price depends on, as JSON. */
+    options: string;
     /** How often its file couldn't be saved. */
     tries: number;
     /** Not to be asked about before this. */
     poll_after: string;
     created_at: string;
   };
-  /** One row for each model that cost far more than its highest price. */
+  /** One row for each call that cost far more than its highest price. */
   too_dear: {
-    model: string;
+    id: string;
     kind: Kind;
-    /** Of the last such call. */
+    model: string;
+    publication_id: string;
+    own: boolean;
     actual_micros: number | string;
     max_micros: number | string;
     noted_at: string;
@@ -86,6 +96,10 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .addColumn("actual_micros", "bigint")
     .addColumn("assumed", "boolean", (col) => col.notNull())
     .addColumn("typical", "boolean", (col) => col.notNull())
+    .addColumn("guessed", "boolean", (col) => col.notNull())
+    .addColumn("corrected_micros", "bigint")
+    .addColumn("corrected_by", "varchar(255)")
+    .addColumn("corrected_at", "varchar(32)")
     .addColumn("created_at", "varchar(32)", (col) => col.notNull())
     .execute();
   await db.schema
@@ -121,6 +135,7 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .addColumn("mime_type", "varchar(64)")
     .addColumn("bytes", "integer")
     .addColumn("seconds", "integer", (col) => col.notNull())
+    .addColumn("options", "varchar(500)", (col) => col.notNull())
     .addColumn("tries", "integer", (col) => col.notNull())
     .addColumn("poll_after", "varchar(32)", (col) => col.notNull())
     .addColumn("created_at", "varchar(32)", (col) => col.notNull())
@@ -140,10 +155,19 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
   await db.schema
     .createTable("too_dear")
     .ifNotExists()
-    .addColumn("model", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("id", "varchar(64)", (col) => col.primaryKey())
     .addColumn("kind", "varchar(16)", (col) => col.notNull())
+    .addColumn("model", "varchar(255)", (col) => col.notNull())
+    .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("own", "boolean", (col) => col.notNull())
     .addColumn("actual_micros", "bigint", (col) => col.notNull())
     .addColumn("max_micros", "bigint", (col) => col.notNull())
     .addColumn("noted_at", "varchar(32)", (col) => col.notNull())
+    .execute();
+  await db.schema
+    .createIndex("too_dear_noted")
+    .ifNotExists()
+    .on("too_dear")
+    .columns(["kind", "noted_at"])
     .execute();
 }

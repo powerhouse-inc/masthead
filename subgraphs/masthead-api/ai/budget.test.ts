@@ -5,7 +5,6 @@ import {
   type Budget,
   type PaidCall,
 } from "./budget.js";
-import { createTooDear } from "./too-dear.js";
 import { AI_NAMESPACE, setUpAi, type AiDB } from "./tables.js";
 
 const code = (name: string) => ({ extensions: { code: name } });
@@ -40,16 +39,11 @@ const restart = () =>
       }),
     serverBudgetUsd,
     log: (line) => lines.push(line),
-    tooDear: createTooDear({
-      db,
-      now: () => at,
-      log: (line) => lines.push(line),
-    }),
   });
 
 beforeEach(async () => {
   await db.deleteFrom("spends").execute();
-  await db.deleteFrom("too_dear").execute();
+  await db.deleteFrom("jobs").execute();
   at = new Date("2026-12-25T12:00:00.000Z");
   monthlyBudgetUsd = 20;
   serverBudgetUsd = 50;
@@ -258,6 +252,123 @@ describe("a reservation", () => {
   });
 });
 
+describe("a failed video whose cost nobody knows", () => {
+  /** Reserved, and settled at its maximum, as `jobs.ts` does it. */
+  async function failed(max: number, state: "FAILED" | "UNCLEAR" = "FAILED") {
+    later(0.001);
+    const one = await budget.reserve("daily", "ada", max, false, VIDEO);
+    await one.settle(null);
+    await db
+      .insertInto("jobs")
+      .values({
+        id: `job-${one.id}`,
+        publication_id: "daily",
+        post_id: "post-1",
+        actor_id: "ada",
+        spend_id: one.id,
+        remote_id: "remote-1",
+        state,
+        message: null,
+        file_ref: null,
+        mime_type: null,
+        bytes: null,
+        seconds: 5,
+        options: "{}",
+        tries: 0,
+        poll_after: at.toISOString(),
+        created_at: at.toISOString(),
+      })
+      .execute();
+    return one.id;
+  }
+  const by = { publicationId: "daily", actorId: "eve" };
+
+  it("is listed, so that an admin can see it", async () => {
+    const first = await failed(0.5);
+    await failed(3, "UNCLEAR");
+    const second = await failed(0.7);
+    const known = await budget.reserve("daily", "ada", 1, false, VIDEO);
+    await known.settle(0.2);
+    const { failedVideos } = await budget.spending("daily");
+    expect(failedVideos).toEqual([
+      {
+        reservationId: second,
+        postId: "post-1",
+        countedUsd: 0.7,
+        correctedUsd: null,
+        createdAt: at.toISOString(),
+      },
+      expect.objectContaining({ reservationId: first, countedUsd: 0.5 }),
+    ]);
+    expect((await budget.spending("weekly")).failedVideos).toEqual([]);
+  });
+
+  it("is named when there isn't enough budget left", async () => {
+    monthlyBudgetUsd = 2;
+    await failed(0.5);
+    await failed(0.75);
+    const wrong = budget.reserve("daily", "ada", 1, false, IMAGE);
+    await expect(wrong).rejects.toThrow(
+      /\$1\.25 of it is for 2 failed videos, .*highest price.*An admin can correct/,
+    );
+    monthlyBudgetUsd = 100;
+    serverBudgetUsd = 1.5;
+    budget = restart();
+    await expect(
+      budget.reserve("daily", "ada", 1, false, IMAGE),
+    ).rejects.not.toThrow(/failed videos/);
+  });
+
+  it("can be corrected by an admin, with who and when in the row", async () => {
+    monthlyBudgetUsd = 1;
+    const id = await failed(0.9);
+    await budget.correct(id, 0.1, by);
+    expect(await budget.spending("daily")).toMatchObject({
+      usedUsd: 0.1,
+      failedVideos: [{ countedUsd: 0.9, correctedUsd: 0.1 }],
+    });
+    expect(
+      await db
+        .selectFrom("spends")
+        .select(["corrected_by", "corrected_at"])
+        .executeTakeFirst(),
+    ).toEqual({ corrected_by: "eve", corrected_at: at.toISOString() });
+    await budget.reserve("daily", "ada", 0.9, false, IMAGE);
+    // A slip can be corrected, too.
+    await budget.correct(id, 0, by);
+    expect((await budget.spending("daily")).usedUsd).toBe(0);
+  });
+
+  it("still counts in full toward the server's budget", async () => {
+    serverBudgetUsd = 1;
+    budget = restart();
+    await budget.correct(await failed(0.9), 0, by);
+    await expect(
+      budget.reserve("weekly", "bo", 0.2, false, IMAGE),
+    ).rejects.toThrow(/MASTHEAD_AI_MONTHLY_USD/);
+  });
+
+  it("is the only thing that can be corrected", async () => {
+    const wrong = code("AI_BAD_INPUT");
+    const id = await failed(0.5);
+    const unclear = await failed(0.5, "UNCLEAR");
+    const image = await budget.reserve("daily", "ada", 0.5, false, IMAGE);
+    await image.settle(null);
+    const known = await budget.reserve("daily", "ada", 0.5, false, VIDEO);
+    await known.settle(0.2);
+    for (const other of [unclear, image.id, known.id, "nothing"]) {
+      await expect(budget.correct(other, 0, by)).rejects.toMatchObject(wrong);
+    }
+    for (const usd of [-1, NaN, Infinity]) {
+      await expect(budget.correct(id, usd, by)).rejects.toMatchObject(wrong);
+    }
+    await expect(
+      budget.correct(id, 0, { publicationId: "weekly", actorId: "eve" }),
+    ).rejects.toMatchObject(wrong);
+    expect((await budget.spending("daily")).usedUsd).toBe(1.7);
+  });
+});
+
 describe("typical", () => {
   const spend = async (
     actual: number | null,
@@ -311,6 +422,7 @@ describe("spending", () => {
       reservedUsd: 0.5,
       limitUsd: 20,
       serverLimitReached: false,
+      failedVideos: [],
     });
     await budget.reserve("weekly", "bo", 0.25, false, IMAGE);
     expect((await budget.spending("daily")).serverLimitReached).toBe(true);

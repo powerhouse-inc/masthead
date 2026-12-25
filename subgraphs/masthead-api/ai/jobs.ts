@@ -9,6 +9,7 @@ import type { Reservation } from "./budget.js";
 import { DOWNLOAD_DEADLINE, SHORT_DEADLINE } from "./client.js";
 import { isMp4 } from "./files.js";
 import type { Kit } from "./kit.js";
+import type { OptionsOf } from "./models.js";
 import { VIDEO } from "./problems.js";
 import type { Outcome } from "./request.js";
 import type { AiDB } from "./tables.js";
@@ -106,7 +107,8 @@ export async function jobsOf(
 /** Stores a job, makes its request and stores what came of that. */
 export async function runJob(
   kit: Kit,
-  job: Pick<Job, "publication_id" | "post_id" | "actor_id" | "seconds">,
+  job: Pick<Job, "publication_id" | "post_id" | "actor_id">,
+  options: OptionsOf<"video">,
   reservation: Reservation,
   request: () => Promise<Outcome<string>>,
 ): Promise<VideoJob> {
@@ -120,6 +122,8 @@ export async function runJob(
     file_ref: null,
     mime_type: null,
     bytes: null,
+    seconds: options.seconds,
+    options: JSON.stringify(options),
     tries: 0,
     poll_after: isoIn(kit, START_MS),
     created_at: isoIn(kit, 0),
@@ -224,6 +228,26 @@ const wait = (kit: Kit, job: Job, ms: number) =>
     poll_after: isoIn(kit, ageOf(kit, job) > DAY ? HOUR : ms),
   });
 
+/** Counts what a video cost, and looks whether it could cost that much. */
+async function pay(
+  { budget, tooDear, models }: Kit,
+  job: Job,
+  costUsd: number | null,
+  isTypical: boolean,
+) {
+  const settled = await budget.open(job.spend_id).settle(costUsd, isTypical);
+  if (!settled || costUsd === null) return;
+  const { model, own, maxUsd } = settled;
+  const paid = { model, own, publicationId: job.publication_id };
+  await tooDear.check({ kind: "video", ...paid }, costUsd, maxUsd, () =>
+    models.priceNow(
+      "video",
+      model,
+      JSON.parse(job.options) as OptionsOf<"video">,
+    ),
+  );
+}
+
 /** Asks how a video is doing, and does what follows from it. */
 async function advance(kit: Kit, job: Job) {
   if (job.state === "STARTING" || job.remote_id === null) {
@@ -244,10 +268,11 @@ async function advance(kit: Kit, job: Job) {
   const access = await kit.client.access(job.publication_id).catch(() => null);
   const video =
     access && (await kit.client.videoState(access.key, job.remote_id));
-  const spend = kit.budget.open(job.spend_id);
+  const settle = (costUsd: number | null, isTypical: boolean) =>
+    pay(kit, job, costUsd, isTypical);
   switch (video?.state) {
     case "completed":
-      await spend.settle(video.costUsd);
+      await settle(video.costUsd, true);
       if (downloads >= DOWNLOADS_AT_ONCE) return wait(kit, job, POLL_MS);
       downloads++;
       try {
@@ -261,7 +286,7 @@ async function advance(kit: Kit, job: Job) {
     case "expired":
       // "A `failed` job without `usage.cost` may still have been charged":
       // https://openrouter.ai/docs/api_reference/videos#holds-and-charges
-      await spend.settle(video.costUsd, false);
+      await settle(video.costUsd, false);
       await change(kit, job, ["RUNNING"], {
         state: "FAILED",
         message: [

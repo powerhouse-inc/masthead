@@ -2,6 +2,8 @@
  * What is documented about models and isn't in OpenRouter's lists, but decides
  * what a call can cost. Each entry says where it is from, and `READ_ON` when.
  */
+import type { Kind } from "./tables.js";
+
 export const READ_ON = "2026-12-25";
 
 /**
@@ -75,4 +77,27 @@ export const IMAGE_TOKENS: Readonly<Partial<Record<string, ImageTokens>>> = {
       "https://ai.google.dev/gemini-api/docs/image-generation#limitations",
     ],
   },
+};
+
+/**
+ * What to use instead of a default that costs more than it can. All of them
+ * keep to their limit by the docs, or are paid by the image or the second.
+ */
+export const GOOD_MODELS: Readonly<Record<Kind, readonly string[]>> = {
+  text: [
+    "anthropic/claude-sonnet-5.6",
+    "anthropic/claude-haiku-5.5",
+    "google/gemini-3.8-flash",
+    "openai/gpt-6.3-astra",
+  ],
+  image: [
+    "microsoft/mai-image-2.7",
+    "microsoft/mai-image-2.7-flash",
+    "krea/krea-2-large",
+  ],
+  video: [
+    "bytedance/seedance-2.6-flash",
+    "google/veo-3.1-lite",
+    "alibaba/wan-3.0",
+  ],
 };

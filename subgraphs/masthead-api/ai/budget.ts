@@ -9,12 +9,12 @@ import { randomUUID } from "node:crypto";
 import type { AiDeps, Environment } from "./deps.js";
 import { formatUsd, fromMicros, isAmount, toMicros } from "./money.js";
 import {
+  notCorrectable,
   noPublicationBudget,
   noServerBudget,
   tooManyCalls,
 } from "./problems.js";
 import type { AiDB, PaidCall } from "./tables.js";
-import type { TooDear } from "./too-dear.js";
 
 export type { PaidCall } from "./tables.js";
 
@@ -36,14 +36,30 @@ export interface Reservation {
    * fails, the reservation stays open, and its maximum counts. `isTypical` is
    * false for a cost that says nothing about what such a call usually costs.
    */
-  settle: (actualUsd: number | null, isTypical?: boolean) => Promise<void>;
+  settle: (
+    actualUsd: number | null,
+    isTypical?: boolean,
+  ) => Promise<Settled | null>;
   /** For a call that surely cost nothing. */
-  release: () => Promise<void>;
-  /**
-   * Compares one of several calls with its own highest price. A model that
-   * costs far more isn't offered any more. It doesn't throw.
-   */
-  compare: (actualUsd: number, mostUsd: number) => Promise<unknown>;
+  release: () => Promise<Settled | null>;
+}
+
+/** What a reservation was for. Null if it was closed before, or can't be. */
+export interface Settled {
+  model: string;
+  own: boolean;
+  maxUsd: number;
+}
+
+/** A failed video that counts at its highest price: nobody says what it cost. */
+export interface FailedVideo {
+  /** For `correct`. */
+  reservationId: string;
+  postId: string;
+  countedUsd: number;
+  /** What an admin says that it cost. */
+  correctedUsd: number | null;
+  createdAt: string;
 }
 
 export interface Spending {
@@ -55,7 +71,11 @@ export interface Spending {
   limitUsd: number;
   /** Whether nothing more starts on the server's key this month. */
   serverLimitReached: boolean;
+  /** The newest first. */
+  failedVideos: FailedVideo[];
 }
+
+type Store = IRelationalDb<AiDB> | Transaction<AiDB>;
 
 export type Budget = ReturnType<typeof createBudget>;
 
@@ -78,10 +98,7 @@ export function createBudget({
   settings,
   serverBudgetUsd,
   log,
-  tooDear,
-}: Pick<AiDeps, "db" | "now" | "settings" | "serverBudgetUsd" | "log"> & {
-  tooDear: Pick<TooDear, "compare">;
-}) {
+}: Pick<AiDeps, "db" | "now" | "settings" | "serverBudgetUsd" | "log">) {
   /** What no limit can be read from allows nothing. */
   const limitOf = (usd: number) => (isAmount(usd) ? toMicros(usd) : 0);
   const serverLimit = limitOf(serverBudgetUsd);
@@ -92,7 +109,7 @@ export function createBudget({
   const monthOf = (at: Date) => at.toISOString().slice(0, 7);
 
   /** What a crash left open counts at its maximum for good, after a day. */
-  const closeOld = (store: IRelationalDb<AiDB> | Transaction<AiDB>, at: Date) =>
+  const closeOld = (store: Store, at: Date) =>
     store
       .updateTable("spends")
       .set((eb) => ({ actual_micros: eb.ref("max_micros"), assumed: true }))
@@ -100,32 +117,73 @@ export function createBudget({
       .where("created_at", "<", new Date(at.getTime() - DAY).toISOString())
       .execute();
 
-  /** The month's sums for a publication, or else for the server's key. */
-  async function sums(
-    store: IRelationalDb<AiDB> | Transaction<AiDB>,
-    month: string,
-    publicationId?: string,
-  ) {
+  /**
+   * The month's sums for a publication, or else for the server's key. What an
+   * admin corrects counts for the publication. The server's budget isn't
+   * theirs, so there the highest price stays.
+   */
+  async function sums(store: Store, month: string, publicationId?: string) {
     const all = store.selectFrom("spends").where("month", "=", month);
-    const row = await (
+    const [rows, used] =
       publicationId === undefined
-        ? all.where("own", "=", false)
-        : all.where("publication_id", "=", publicationId)
-    )
+        ? [all.where("own", "=", false), sql.ref("actual_micros")]
+        : [
+            all.where("publication_id", "=", publicationId),
+            sql`coalesce(corrected_micros, actual_micros)`,
+          ];
+    const row = await rows
       .select([
-        sql<string | null>`sum(actual_micros)`.as("used"),
+        sql<string | null>`sum(${used})`.as("used"),
         sql<
           string | null
         >`sum(case when actual_micros is null then max_micros end)`.as("open"),
       ])
       .executeTakeFirst();
-    const used = Number(row?.used ?? 0);
+    const settled = Number(row?.used ?? 0);
     const open = Number(row?.open ?? 0);
-    return { used, open, all: used + open };
+    return { used: settled, open, all: settled + open };
+  }
+
+  /** This month's failed videos whose cost nobody knows, the newest first. */
+  async function failedVideos(
+    store: Store,
+    month: string,
+    publicationId: string,
+  ): Promise<FailedVideo[]> {
+    const rows = await store
+      .selectFrom("spends")
+      .innerJoin("jobs", "jobs.spend_id", "spends.id")
+      .select([
+        "spends.id",
+        "jobs.post_id",
+        "spends.actual_micros",
+        "spends.corrected_micros",
+        "spends.created_at",
+      ])
+      .where("spends.publication_id", "=", publicationId)
+      .where("spends.month", "=", month)
+      .where("spends.guessed", "=", true)
+      .where("jobs.state", "=", "FAILED")
+      .orderBy("spends.created_at", "desc")
+      .execute();
+    return rows.map((row) => ({
+      reservationId: row.id,
+      postId: row.post_id,
+      countedUsd: fromMicros(Number(row.actual_micros)),
+      correctedUsd:
+        row.corrected_micros === null
+          ? null
+          : fromMicros(Number(row.corrected_micros)),
+      createdAt: row.created_at,
+    }));
   }
 
   /** Closes a reservation, unless its real cost is already known. */
-  async function close(id: string, micros: number | null, typical: boolean) {
+  async function close(
+    id: string,
+    micros: number | null,
+    typical: boolean,
+  ): Promise<Settled | null> {
     try {
       const row = await db
         .updateTable("spends")
@@ -133,21 +191,23 @@ export function createBudget({
           actual_micros: micros ?? eb.ref("max_micros"),
           assumed: false,
           typical,
+          guessed: micros === null,
         }))
         .where("id", "=", id)
         .where((eb) =>
           eb.or([eb("actual_micros", "is", null), eb("assumed", "=", true)]),
         )
-        .returning(["kind", "model", "max_micros"])
+        .returning(["model", "own", "max_micros"])
         .executeTakeFirst();
-      if (!row || micros === null) return;
+      if (!row) return null;
       const most = Number(row.max_micros);
-      const isFarMore = await tooDear.compare(row, micros, most);
-      if (micros > most && !isFarMore) {
+      if (micros !== null && micros > most) {
         log(`AI spend ${id} cost more than its highest price`);
       }
+      return { model: row.model, own: row.own, maxUsd: fromMicros(most) };
     } catch {
       log(`AI spend ${id} couldn't be closed, so its highest price counts`);
+      return null;
     }
   }
 
@@ -215,7 +275,14 @@ export function createBudget({
             counted < allowed && counted + max <= allowed;
           const mine = await sums(trx, month, publicationId);
           if (!fits(mine.all, limit)) {
-            throw noPublicationBudget(formatUsd(fromMicros(limit)));
+            const failed = await failedVideos(trx, month, publicationId);
+            const guessed = failed.filter((one) => one.correctedUsd === null);
+            throw noPublicationBudget(formatUsd(fromMicros(limit)), {
+              videos: guessed.length,
+              usd: formatUsd(
+                guessed.reduce((sum, { countedUsd }) => sum + countedUsd, 0),
+              ),
+            });
           }
           if (!own && !fits((await sums(trx, month)).all, serverLimit)) {
             throw noServerBudget();
@@ -234,20 +301,47 @@ export function createBudget({
               actual_micros: null,
               assumed: false,
               typical: false,
+              guessed: false,
+              corrected_micros: null,
+              corrected_by: null,
+              corrected_at: null,
               created_at: at.toISOString(),
             })
             .execute();
         });
-      return {
-        ...open(id),
-        maxUsd: fromMicros(max),
-        compare: (actualUsd, mostUsd) =>
-          tooDear.compare(
-            { kind, model },
-            toMicros(actualUsd),
-            toMicros(mostUsd),
-          ),
-      };
+      return { ...open(id), maxUsd: fromMicros(max) };
+    },
+
+    /**
+     * Says what a failed video really cost, if that isn't known otherwise. It
+     * counts for the publication's budget, and can be corrected again. The
+     * caller checks that the person is an admin of the publication.
+     */
+    async correct(
+      reservationId: string,
+      actualUsd: number,
+      { publicationId, actorId }: { publicationId: string; actorId: string },
+    ): Promise<void> {
+      if (!isAmount(actualUsd)) throw notCorrectable();
+      const row = await db
+        .updateTable("spends")
+        .set({
+          corrected_micros: toMicros(actualUsd),
+          corrected_by: actorId,
+          corrected_at: now().toISOString(),
+        })
+        .where("id", "=", reservationId)
+        .where("publication_id", "=", publicationId)
+        .where("guessed", "=", true)
+        .where("id", "in", (eb) =>
+          eb
+            .selectFrom("jobs")
+            .select("jobs.spend_id")
+            .where("jobs.state", "=", "FAILED"),
+        )
+        .returning("id")
+        .executeTakeFirst();
+      if (!row) throw notCorrectable();
     },
 
     /**
@@ -288,6 +382,7 @@ export function createBudget({
         reservedUsd: fromMicros(mine.open),
         limitUsd: fromMicros(await publicationLimit(publicationId)),
         serverLimitReached: server.all >= serverLimit,
+        failedVideos: await failedVideos(db, month, publicationId),
       };
     },
   };

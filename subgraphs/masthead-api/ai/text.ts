@@ -8,7 +8,7 @@ import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
-import { namesIn, newLinks, withoutAddresses } from "./links.js";
+import { linksOf, newLinks } from "./links.js";
 import { badInput, tooLong } from "./problems.js";
 
 export { teasers } from "./teasers.js";
@@ -27,18 +27,20 @@ const Line = Words.max(300);
 export interface Idea {
   title: string;
   brief: string;
+  /** Addresses in it that neither the theme nor an earlier title has. */
+  newLinks: string[];
 }
 
 export async function ideas(
   kit: Kit,
   input: Asker & { theme: string; recentTitles: string[]; count: number },
-): Promise<Idea[]> {
+): Promise<{ ideas: Idea[]; notes: string[] }> {
   const { theme, count } = input;
   if (!Number.isInteger(count) || count < 1 || count > MOST_IDEAS) {
     throw badInput(`Ask for 1 to ${MOST_IDEAS} ideas.`);
   }
   const recent = input.recentTitles.slice(0, MOST_TITLES);
-  const answer = await ask(kit, input, {
+  const { answer, notes } = await ask(kit, input, {
     rules: [
       "You suggest posts that this publication could write next. Each has a title of its own, and a brief of two or three sentences: what it is about, its angle, and what the writer has to find out.",
       "Don't repeat a title from the earlier titles, or the same post under another title.",
@@ -52,20 +54,16 @@ export async function ideas(
     }),
   });
   const known = new Set(recent.map((title) => title.trim().toLowerCase()));
-  // Once somebody takes an idea over, its brief counts as their own words, and
-  // nobody looks where an address in it is from.
-  const names = namesIn(theme, ...recent);
-  const hasWords = (text: string) => /[\p{L}\p{N}]/u.test(text);
-  return answer.ideas
+  const given = linksOf(theme, ...recent);
+  const found = answer.ideas
+    .filter(({ title }) => !known.has(title.toLowerCase()))
+    .slice(0, count)
     .map(({ title, brief }) => ({
-      title: withoutAddresses(title, names),
-      brief: withoutAddresses(brief, names),
-    }))
-    .filter(
-      ({ title, brief }) =>
-        hasWords(title) && hasWords(brief) && !known.has(title.toLowerCase()),
-    )
-    .slice(0, count);
+      title,
+      brief,
+      newLinks: newLinks([title, brief], given),
+    }));
+  return { ideas: found, notes };
 }
 
 /** Without `#`, empty ones and those that are there already. */
@@ -85,6 +83,8 @@ export interface Draft extends PostText {
   gaps: string[];
   /** Addresses in it that the brief doesn't have, for a person to check. */
   newLinks: string[];
+  /** Sentences to show beside the result. */
+  notes: string[];
 }
 
 export async function draft(
@@ -94,7 +94,7 @@ export async function draft(
   if (input.brief.trim() === "") {
     throw badInput("Write a brief first, so that AI knows what to draft.");
   }
-  const { title, text, excerpt, tags } = await ask(kit, input, {
+  const { answer, notes } = await ask(kit, input, {
     rules: [
       "You draft a post from a brief. The text is Markdown without the title, and up to about 1,000 words unless the brief says otherwise. The excerpt is one or two sentences that make people want to read on. There are up to five tags, each one or two words.",
     ],
@@ -109,13 +109,15 @@ export async function draft(
       tags: z.array(z.string()).default([]),
     }),
   });
+  const { title, text, excerpt, tags } = answer;
   return {
     title,
     text,
     excerpt,
     tags: cleanTags(tags),
     gaps: gapsIn(title, text, excerpt),
-    newLinks: newLinks([title, text, excerpt], [input.brief]),
+    newLinks: newLinks([title, text, excerpt], linksOf(input.brief)),
+    notes,
   };
 }
 
@@ -128,6 +130,8 @@ export interface Rewritten {
    * lead elsewhere than before, for a person to check.
    */
   newLinks: string[];
+  /** Sentences to show beside the result. */
+  notes: string[];
 }
 
 export async function rewrite(
@@ -144,7 +148,7 @@ export async function rewrite(
   ) {
     throw tooLong();
   }
-  const { text } = await ask(kit, input, {
+  const { answer, notes } = await ask(kit, input, {
     rules: [
       "You rewrite a text as its editor asks. Keep its meaning, its Markdown, its links and {link}, and change nothing that you weren't asked to change. Keep its language, too, unless you are asked for another.",
       ...(selection
@@ -159,6 +163,7 @@ export async function rewrite(
     maxTokens: 3_000 + Math.ceil((selection ?? input.text).length / 2),
     schema: z.object({ text: Words }),
   });
+  const { text } = answer;
   // The space around a selection belongs to the text, not to its words.
   const around = selection ?? "";
   const before = around.slice(0, around.length - around.trimStart().length);
@@ -166,7 +171,8 @@ export async function rewrite(
   return {
     text: `${before}${text}${after}`,
     gaps: gapsIn(text),
-    newLinks: newLinks([text], [input.text, instruction]),
+    newLinks: newLinks([text], linksOf(input.text, instruction)),
+    notes,
   };
 }
 
@@ -179,7 +185,7 @@ export interface Remark {
 export async function check(
   kit: Kit,
   input: Asker & { post: PostText },
-): Promise<{ remarks: Remark[] }> {
+): Promise<{ remarks: Remark[]; notes: string[] }> {
   const { title, excerpt, text } = input.post;
   if (text.trim() === "") throw badInput("There is no text to check yet.");
   const real = (remarks: Remark[]) =>
@@ -187,7 +193,7 @@ export async function check(
       const found = quoteIn(text, quote);
       return found === null ? [] : [{ quote: found, remark }];
     });
-  const answer = await ask(kit, input, {
+  const { answer, notes } = await ask(kit, input, {
     rules: [
       "You read a post before it is published and make remarks for its author and reviewer: where it breaks the style guide, is unclear, claims something without a source, contradicts itself or has mistakes. Say what is wrong and how to put it right, in a sentence or two. Make up to 15 remarks, the most important ones first, and none for the sake of it.",
       "Each remark is about a quote: a few words from the text, copied exactly.",
@@ -206,19 +212,19 @@ export async function check(
           }
         : null,
   });
-  return { remarks: real(answer.remarks) };
+  return { remarks: real(answer.remarks), notes };
 }
 
 /** A prompt for an image that fits the post. */
 export async function imagePrompt(
   kit: Kit,
   input: Asker & { post: PostText },
-): Promise<string> {
+): Promise<{ prompt: string; notes: string[] }> {
   const { title, excerpt, text } = input.post;
   if (`${title}${text}`.trim() === "") {
     throw badInput("Write the post first, or describe the image yourself.");
   }
-  const { prompt } = await ask(kit, input, {
+  const { answer, notes } = await ask(kit, input, {
     rules: [
       "You write a prompt for a model that makes images, for a picture to go with a post. Describe one scene in English, in up to 120 words: what is seen, the light, the mood and the style. No words, logos or real people in the picture, and nothing that would pass for a photo of an event that the post reports.",
     ],
@@ -228,5 +234,5 @@ export async function imagePrompt(
     maxTokens: 1_500,
     schema: z.object({ prompt: Words }),
   });
-  return prompt.slice(0, MAX_PROMPT_LENGTH);
+  return { prompt: answer.prompt.slice(0, MAX_PROMPT_LENGTH), notes };
 }

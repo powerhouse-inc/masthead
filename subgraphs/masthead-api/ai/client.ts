@@ -8,6 +8,7 @@ import { noList, refused } from "./problems.js";
 import {
   costOf,
   failureOf,
+  hasSearched,
   readJson,
   readUpTo,
   TooLarge,
@@ -33,6 +34,11 @@ const MAX_VIDEO_BYTES = 100 * MB;
 
 /** Text and images go only to providers that keep nothing. */
 const KEEP_NOTHING = { zdr: true, data_collection: "deny" } as const;
+/**
+ * An account can switch a web search on for all its requests. It would cost
+ * extra, and send parts of a post to somebody who promises nothing.
+ */
+const NO_SEARCH = [{ id: "web", enabled: false }] as const;
 /** No provider makes videos without keeping them for a while. */
 const NO_TRAINING = { data_collection: "deny" } as const;
 
@@ -173,6 +179,7 @@ export function createClient(
           messages,
           max_tokens: maxTokens,
           ...(effort && { reasoning: { effort } }),
+          plugins: NO_SEARCH,
           provider: KEEP_NOTHING,
         },
       );
@@ -180,16 +187,23 @@ export function createClient(
       const failure = failureOf(answer, { isOpenRouter: isOpenRouter() });
       if (failure) return failure;
       const costUsd = costOf(answer.body);
+      const searched = hasSearched(answer.body);
+      if (searched) {
+        log(
+          "AI text: a web search ran although this was asked for without one. Switch the web plugin off at openrouter.ai/settings/plugins, or let requests override it",
+        );
+      }
       const said = Chat.safeParse(answer.body);
-      if (!said.success) return { ...withoutAnswer("lost"), costUsd };
+      if (!said.success) return { ...withoutAnswer("lost"), costUsd, searched };
       const [{ finish_reason, message }] = said.data.choices;
       if (message.refusal || finish_reason === "content_filter") {
-        return { ok: false, costUsd, error: refused() };
+        return { ok: false, costUsd, searched, error: refused() };
       }
       return {
         ok: true,
         value: { text: message.content ?? "", cut: finish_reason === "length" },
         costUsd,
+        searched,
       };
     },
 

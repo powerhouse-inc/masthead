@@ -145,11 +145,12 @@ describe("makeImages", () => {
 
   it("drafts a prompt from the post if there is none", async () => {
     test.answer(says({ prompt: "Gulls over a pier" }, 0.01), image());
-    const { prompt } = await make({
+    const { prompt, notes } = await make({
       prompt: undefined,
       post: { title: "Harbour reopens", excerpt: "", text: "It is open." },
     });
     expect(prompt).toBe("Gulls over a pier");
+    expect(notes).toEqual([]);
     expect(test.sent[1].body.prompt).toBe("Gulls over a pier");
     expect(await test.spends()).toMatchObject([
       { kind: "image", usd: 0.04 },

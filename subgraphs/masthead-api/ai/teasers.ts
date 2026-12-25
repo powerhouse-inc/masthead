@@ -6,7 +6,7 @@ import { gapsIn } from "./answers.js";
 import { ask } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
-import { hasAddress, namesIn, withoutAddresses } from "./links.js";
+import { hasAddress, linksOf, newLinks } from "./links.js";
 import { badInput, unreadable } from "./problems.js";
 import type { Again } from "./prompts.js";
 
@@ -26,6 +26,8 @@ export interface Teaser {
   /** With `{link}`, or "link in bio" where a link can't be clicked. */
   text: string;
   gaps: string[];
+  /** Addresses in it that the post doesn't have, for a person to check. */
+  newLinks: string[];
 }
 
 type Content = IntegrationModule["content"];
@@ -69,7 +71,7 @@ function describe({ name, content }: IntegrationModule, number: number) {
 export async function teasers(
   kit: Kit,
   input: Asker & { post: PostText; channels: TeaserChannel[] },
-): Promise<Teaser[]> {
+): Promise<{ teasers: Teaser[]; notes: string[] }> {
   const { post, channels } = input;
   if (channels.length === 0 || channels.length > MOST_CHANNELS) {
     throw badInput(`Choose 1 to ${MOST_CHANNELS} channels for the teasers.`);
@@ -85,8 +87,7 @@ export async function teasers(
     }
   }
 
-  /** What a teaser may repeat, though it looks like an address. */
-  const names = namesIn(post.title, post.excerpt, post.text);
+  const given = linksOf(post.title, post.excerpt, post.text);
 
   /** The first text for each channel, by its number. */
   const byChannel = (list: { channel: number; text: string }[]) => {
@@ -118,7 +119,7 @@ export async function teasers(
       }
       const { maxLength, count } = module.content;
       const hook = hookOf(text);
-      if (hasAddress(text, names)) {
+      if (hasAddress(text) || newLinks([text], given).length > 0) {
         wrong.set(
           index + 1,
           "it had an address in it. Write no address, not even one from the material.",
@@ -159,7 +160,7 @@ export async function teasers(
     (sum, { module }) => sum + Math.min(module.content.maxLength ?? 600, 3_000),
     0,
   );
-  const answer = await ask(kit, input, {
+  const { answer, notes } = await ask(kit, input, {
     rules: [
       "You write teasers that bring people to a post. Each is for one channel and has a hook of its own: another thought from the post, not the same text cut shorter. Write as people do on that channel, in plain text without Markdown.",
       `These are the channels:\n${channels.map(({ module }, index) => describe(module, index + 1)).join("\n")}`,
@@ -180,13 +181,20 @@ export async function teasers(
 
   const found = byChannel(answer.teasers);
   if (found.size === 0) throw unreadable();
-  return channels.flatMap(({ id, module }, index) => {
-    const text = withoutAddresses(found.get(index + 1) ?? "", names);
-    // Nothing is left, or only the pointer to the post.
-    if (!/[\p{L}\p{N}]/u.test(hookOf(text))) return [];
-    const final = fitted(pointed(text, module.content), module.content);
-    return [{ channelId: id, text: final, gaps: gapsIn(final) }];
+  const made = channels.flatMap(({ id, module }, index) => {
+    const text = found.get(index + 1);
+    if (text === undefined) return [];
+    const final = fitted(text, module.content);
+    return [
+      {
+        channelId: id,
+        text: final,
+        gaps: gapsIn(final),
+        newLinks: newLinks([final], given),
+      },
+    ];
   });
+  return { teasers: made, notes };
 }
 
 type Written = z.output<typeof Written>;

@@ -2,8 +2,10 @@
  * The models that Masthead may use, and the one that a publication does use.
  */
 import type { Client } from "./client.js";
+import { defaultFor } from "./defaults.js";
 import type { AiDeps, Environment } from "./deps.js";
-import type { ModelOf } from "./max-price.js";
+import { GOOD_MODELS } from "./documented.js";
+import { maxPrice, type ModelOf, type OptionsOf } from "./max-price.js";
 import { MODEL_LISTS, type Loaded } from "./model-lists.js";
 import { modelTooDear, noList, notOffered } from "./problems.js";
 import type { Kind } from "./tables.js";
@@ -21,20 +23,6 @@ export {
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-const DEFAULTS: Record<Kind, { setting: string; model: string }> = {
-  text: { setting: "MASTHEAD_AI_MODEL", model: "anthropic/claude-sonnet-5.6" },
-  image: {
-    setting: "MASTHEAD_IMAGE_MODEL",
-    // As good as Google's, whose highest price is $1.99, and its provider
-    // keeps nothing. Most of the others with zero retention are behind.
-    model: "microsoft/mai-image-2.7",
-  },
-  video: {
-    setting: "MASTHEAD_VIDEO_MODEL",
-    model: "bytedance/seedance-2.6-flash",
-  },
-};
-
 type List = Loaded<ModelOf<Kind>>;
 
 export type Models = ReturnType<typeof createModels>;
@@ -44,28 +32,55 @@ export function createModels(
     now,
     settings,
     tooDear,
-  }: Pick<AiDeps, "now" | "settings"> & { tooDear: Pick<TooDear, "names"> },
+  }: Pick<AiDeps, "now" | "settings"> & {
+    tooDear: Pick<TooDear, "blockedFor">;
+  },
   client: Client,
   env: Environment = process.env,
 ) {
-  const cache = new Map<Kind, { until: number; list: Promise<List> }>();
+  interface Kept {
+    from: number;
+    until: number;
+    list: Promise<List>;
+  }
+  const cache = new Map<Kind, Kept>();
+  const reading = new Map<Kind, Promise<List>>();
 
-  /** The list as it was at most an hour ago, or a minute if it has holes. */
-  function listOf(kind: Kind): Promise<List> {
-    const time = now().getTime();
-    const kept = cache.get(kind);
-    if (kept && kept.until > time) return kept.list;
-    const list: Promise<List> = MODEL_LISTS[kind](client);
-    const fresh = { until: time + HOUR, list };
-    cache.set(kind, fresh);
+  const load = (kind: Kind): Promise<List> => MODEL_LISTS[kind](client);
+
+  /** Keeps a list for an hour, or for a minute if it has holes. */
+  function keep(kind: Kind, list: Promise<List>) {
+    const from = now().getTime();
+    const kept: Kept = { from, until: from + HOUR, list };
+    cache.set(kind, kept);
     list.then(
       ({ isWhole }) => {
-        if (!isWhole) fresh.until = time + MINUTE;
+        if (!isWhole) kept.until = from + MINUTE;
       },
       () => {
-        if (cache.get(kind) === fresh) cache.delete(kind);
+        if (cache.get(kind) === kept) cache.delete(kind);
       },
     );
+    return list;
+  }
+
+  function listOf(kind: Kind): Promise<List> {
+    const kept = cache.get(kind);
+    if (kept && kept.until > now().getTime()) return kept.list;
+    return keep(kind, load(kind));
+  }
+
+  /** The list as it is now. If it can't be read, the one that is kept stays. */
+  function readAgain(kind: Kind): Promise<List> {
+    const kept = cache.get(kind);
+    if (kept && kept.from > now().getTime() - MINUTE) return kept.list;
+    let list = reading.get(kind);
+    if (!list) {
+      list = load(kind)
+        .then((loaded) => keep(kind, Promise.resolve(loaded)))
+        .finally(() => reading.delete(kind));
+      reading.set(kind, list);
+    }
     return list;
   }
 
@@ -74,13 +89,16 @@ export function createModels(
    * and each part has the newest first, as OpenRouter lists them. Those that
    * cost more than their price list says are left out.
    */
-  async function offered<K extends Kind>(kind: K): Promise<ModelOf<K>[]> {
-    const [{ models }, left] = await Promise.all([
+  async function offered<K extends Kind>(
+    kind: K,
+    publicationId?: string,
+  ): Promise<ModelOf<K>[]> {
+    const [{ models }, blocked] = await Promise.all([
       listOf(kind),
-      tooDear.names(),
+      tooDear.blockedFor(kind, publicationId),
     ]);
     return models
-      .filter(({ id }) => !left.has(id))
+      .filter(({ id }) => !blocked.has(id))
       .toSorted(
         (a, b) => Number(a.providerMayKeep) - Number(b.providerMayKeep),
       ) as ModelOf<K>[];
@@ -98,18 +116,37 @@ export function createModels(
       publicationId: string,
     ): Promise<ModelOf<K>> {
       const own = (await settings(publicationId))[`${kind}Model`]?.trim();
-      const { setting, model } = DEFAULTS[kind];
-      const id = own || env[setting]?.trim() || model;
+      const id = own || defaultFor(kind, env);
       const { models, isWhole } = await listOf(kind);
       const found = models.find((one) => one.id === id);
-      if ((await tooDear.names()).has(id)) {
-        const others = await offered(kind);
-        const best = others.find((one) => one.id === model) ?? others.at(0);
-        throw modelTooDear(kind, id, { isDefault: !own, instead: best?.id });
+      const blocked = await tooDear.blockedFor(kind, publicationId);
+      if (blocked.has(id)) {
+        const others = [defaultFor(kind, env), ...GOOD_MODELS[kind]];
+        const usable = new Set(models.map((one) => one.id));
+        throw modelTooDear(
+          id,
+          others.find((one) => usable.has(one) && !blocked.has(one)),
+        );
       }
       if (found) return found as ModelOf<K>;
       // It may be the one whose prices couldn't be read just now.
       throw isWhole ? notOffered(kind, id, !own) : noList();
+    },
+
+    /**
+     * The most that a call can cost by the list as it is now, or null. Throws
+     * if the list can't be read.
+     */
+    async priceNow<K extends Kind>(
+      kind: K,
+      id: string,
+      options: OptionsOf<K>,
+    ): Promise<number | null> {
+      const { models, isWhole } = await readAgain(kind);
+      const model = models.find((one) => one.id === id);
+      if (model) return maxPrice(kind, model as ModelOf<K>, options);
+      if (!isWhole) throw noList();
+      return null;
     },
   };
 }

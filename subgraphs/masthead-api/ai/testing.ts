@@ -76,7 +76,12 @@ export async function createTestAi() {
     db,
     fetch: async (url, init = {}) => {
       const path = (url as string).replace("https://openrouter.ai/api/v1", "");
-      if (path in LISTS) return Response.json(LISTS[path]);
+      if (path in LISTS) {
+        const list = path in ai.lists ? ai.lists[path] : LISTS[path];
+        return list === undefined
+          ? new Response("", { status: 500 })
+          : Response.json(list);
+      }
       const body = init.body as string | undefined;
       const request = {
         method: init.method ?? "GET",
@@ -102,6 +107,8 @@ export async function createTestAi() {
   const ai = {
     deps,
     db,
+    /** Lists that say something else by now, or can't be read. */
+    lists: {} as Record<string, unknown>,
     /** What the service answers to a request, instead of the next in order. */
     route: undefined as ((sent: Sent) => Answer) | undefined,
     /** What was sent to the service, apart from the lists. */
@@ -153,6 +160,7 @@ export async function createTestAi() {
       state.now = new Date("2026-12-25T12:00:00.000Z");
       state.key = { key: KEY, own: false };
       ai.route = undefined;
+      ai.lists = {};
     },
     destroy: () => base.destroy(),
   };

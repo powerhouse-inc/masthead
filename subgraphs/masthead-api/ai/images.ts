@@ -4,16 +4,10 @@ import { randomUUID } from "node:crypto";
 import type { Asker, PostText } from "./deps.js";
 import { imageAddress, imageFacts, MAX_IMAGE_BYTES } from "./files.js";
 import type { Kit } from "./kit.js";
-import { meterOf } from "./meter.js";
-import { maxPrice, type ImageModel } from "./models.js";
+import { highestPrice, meterOf } from "./meter.js";
+import type { ImageModel } from "./models.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
-import {
-  badInput,
-  imageTooLarge,
-  noImage,
-  notSaved,
-  notTaken,
-} from "./problems.js";
+import { badInput, imageTooLarge, noImage, notSaved } from "./problems.js";
 import { imagePrompt } from "./text.js";
 import { usualPrice } from "./usual-price.js";
 
@@ -61,6 +55,8 @@ export interface MadeImages {
   prompt: string;
   /** Why there are fewer than were asked for. */
   problem: string | null;
+  /** Sentences to show beside the result. */
+  notes: string[];
 }
 
 const ratioOf = (shape: string) => {
@@ -124,9 +120,7 @@ export async function planImages(
   const resolution = resolutionFor(model, wish);
   const calls = callsFor(count, model.perCall).map((number) => {
     const options = { count: number, resolution, from: withImage };
-    const usd = maxPrice("image", model, options);
-    if (usd === null) throw notTaken();
-    return { number, usd };
+    return { options, usd: highestPrice("image", model, options) };
   });
   const maxUsd = calls.reduce((sum, { usd }) => sum + usd, 0);
   const usualUsd = await usualPrice(kit, publicationId, "image", model, {
@@ -183,24 +177,30 @@ export async function makeImages(
     access.own,
     { kind: "image", model: model.id },
   );
-  const meter = meterOf(reservation);
+  const meter = meterOf(kit, reservation, {
+    kind: "image",
+    model,
+    publicationId: publication.id,
+    own: access.own,
+  });
   let prompt = given;
+  let notes: string[] = [];
   let outcomes;
   try {
     if (prompt === "" && input.post) {
-      prompt = await imagePrompt(kit, {
+      ({ prompt, notes } = await imagePrompt(kit, {
         publication,
         actorId,
         post: input.post,
-      });
+      }));
     }
     outcomes = await Promise.all(
-      calls.map(({ number, usd }) =>
-        meter.pay(usd, () =>
+      calls.map(({ options }) =>
+        meter.pay(options, () =>
           kit.client.images(access.key, {
             model: model.id,
             prompt,
-            count: number,
+            count: options.count,
             resolution,
             aspectRatio,
             from: reference,
@@ -228,5 +228,5 @@ export async function makeImages(
     missing > 0
       ? `${missing} of ${count} images ${missing === 1 ? "is" : "are"} missing. ${reason.message}`
       : null;
-  return { images, prompt, problem };
+  return { images, prompt, problem, notes };
 }

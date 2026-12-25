@@ -305,6 +305,22 @@ describe("tick", () => {
     },
   );
 
+  it("shows a failed job in the settings, where it can be corrected", async () => {
+    test.answer(started, is("failed"));
+    await start();
+    await poll();
+    const { budget } = test.kit();
+    const { failedVideos } = await budget.spending("daily");
+    expect(failedVideos).toMatchObject([
+      { postId: "post-1", countedUsd: MOST, correctedUsd: null },
+    ]);
+    await budget.correct(failedVideos[0].reservationId, 0, {
+      publicationId: "daily",
+      actorId: "eve",
+    });
+    expect((await budget.spending("daily")).usedUsd).toBe(0);
+  });
+
   it("counts one that moderation blocked at its maximum, too", async () => {
     const error = "Generated video rejected by content moderation.";
     test.answer(started, is("failed", { error }));
@@ -334,18 +350,19 @@ describe("tick", () => {
     expect(await test.spends()).toMatchObject([{ usd: MOST }]);
   });
 
-  it("stops offering a model whose video cost far more than it can", async () => {
+  it("stops using a model whose video cost far more than it can", async () => {
+    test.state.key = { key: KEY, own: true };
     const dear = is("completed", { usage: { cost: 0.7 } });
     test.answer(started, dear, film);
     await start();
     await poll();
     expect(await state()).toBe("READY");
-    await expect(start()).rejects.toMatchObject(code("AI_MODEL_TOO_DEAR"));
-    expect(test.lines).toEqual([
-      expect.stringMatching(
-        /bytedance\/seedance-2\.6-flash .*\$0\.7\b.*\$0\.537422/,
-      ),
-    ]);
+    expect(test.lines.join()).toMatch(
+      /bytedance\/seedance-2\.6-flash cost \$0\.7 .*\$0\.537422/,
+    );
+    await expect(start()).rejects.toThrow(
+      /choose google\/veo-3\.1-lite in settings/,
+    );
   });
 
   it("goes on when an answer is missing", async () => {

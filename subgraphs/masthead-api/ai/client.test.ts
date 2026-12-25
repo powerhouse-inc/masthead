@@ -144,11 +144,13 @@ describe("chat", () => {
       ok: true,
       value: { text: "Hello", cut: false },
       costUsd: 0.0123,
+      searched: false,
     });
     expect(calls[0].body).toEqual({
       model: "anthropic/claude-sonnet-5.6",
       messages: [{ role: "user", content: TEXT }],
       max_tokens: 500,
+      plugins: [{ id: "web", enabled: false }],
       provider: { zdr: true, data_collection: "deny" },
     });
   });

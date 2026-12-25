@@ -118,26 +118,45 @@ export const notOffered = (
   );
 
 export const modelTooDear = (
-  kind: Kind,
   model: string,
-  { isDefault, instead }: { isDefault: boolean; instead: string | undefined },
+  instead: string | undefined,
 ): GraphQLError =>
   problem(
     "AI_MODEL_TOO_DEAR",
     [
-      `The model ${model} costs more than its price list says, so it isn't used for now.`,
+      `The model ${model} costs more than its price list says, so it isn't used for a week.`,
       instead
-        ? `An admin can choose ${instead} in settings instead${isDefault ? `, or ${OPERATOR} can set ${SETTING[kind]} to it` : ""}.`
-        : "No other model is offered. Try again in a week.",
+        ? `An admin can choose ${instead} in settings instead.`
+        : "An admin can choose another one in settings.",
     ].join(" "),
   );
 
 export const badInput = (message: string) => problem("AI_BAD_INPUT", message);
 
-export const noPublicationBudget = (budget: string) =>
+export const noPublicationBudget = (
+  budget: string,
+  failed: { videos: number; usd: string },
+) =>
   problem(
     "AI_BUDGET",
-    `What is left of this month's AI budget of ${budget} doesn't cover the most that this can cost. Ask for less, such as fewer images or a shorter video. An admin can also raise the budget in settings.`,
+    [
+      `What is left of this month's AI budget of ${budget} doesn't cover the most that this can cost. Ask for less, such as fewer images or a shorter video. An admin can also raise the budget in settings.`,
+      ...(failed.videos > 0
+        ? [
+            `${failed.usd} of it is for ${failed.videos} failed ${failed.videos === 1 ? "video" : "videos"}, counted at the highest price because nobody says what a failed video cost. An admin can correct that in settings.`,
+          ]
+        : []),
+    ].join(" "),
+  );
+
+/** Beside a result, for the person who asked. */
+export const SEARCHED =
+  "A web search ran for this although nobody asked for one, so parts of the text went to a search service and it cost more than usual.";
+
+export const notCorrectable = () =>
+  problem(
+    "AI_BAD_INPUT",
+    "This can't be corrected. Enter an amount of 0 or more, for a failed video of this publication whose cost isn't known.",
   );
 
 export const noServerBudget = () =>

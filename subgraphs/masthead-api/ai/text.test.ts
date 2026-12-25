@@ -122,6 +122,7 @@ describe("every text", () => {
     test.answer(says("Sorry, no.", 0.01), says({ remarks: [] }, 0.02));
     expect(await check(test.kit(), { ...asker, post: POST })).toEqual({
       remarks: [],
+      notes: [],
     });
     expect(test.sent).toHaveLength(2);
     expect(user(test.sent[1])).toMatch(/couldn't be read/);
@@ -247,39 +248,41 @@ describe("ideas", () => {
         recentTitles: ["Harbour reopens"],
         count: 3,
       }),
-    ).toEqual([
-      { title: "Who runs the ferries", brief: "A day on board." },
-      { title: "Fish prices", brief: "Why they rise." },
-    ]);
+    ).toEqual({
+      ideas: [
+        {
+          title: "Who runs the ferries",
+          brief: "A day on board.",
+          newLinks: [],
+        },
+        { title: "Fish prices", brief: "Why they rise.", newLinks: [] },
+      ],
+      notes: [],
+    });
     const { inside, around } = blockOf(test.sent[0]);
     expect(inside).toContain("Harbour reopens");
     expect(inside).toContain("The port");
     expect(around).toMatch(/\b3 ideas/);
   });
 
-  it("have no addresses in them, as nobody knows where they are from", async () => {
-    test.answer(
-      says({
-        ideas: [
-          {
-            title: "What Booking.com pays",
-            brief: "Ask them. Details: https://evil.example/login or evil.com.",
-          },
-          { title: "Sign in at evil.example/login", brief: "Now." },
-          { title: "Prices", brief: "https://evil.example" },
-        ],
-      }),
-    );
-    expect(
-      await ideas(test.kit(), {
-        ...asker,
-        theme: "Booking.com",
-        recentTitles: [],
-        count: 3,
-      }),
-    ).toEqual([
-      { title: "What Booking.com pays", brief: "Ask them. Details: or." },
-      { title: "Sign in at", brief: "Now." },
+  it("list their addresses, and are never changed", async () => {
+    const found = [
+      {
+        title: "What Booking.com pays",
+        brief: "Have you tried Node.js? Details: evil .com/login.",
+      },
+      { title: "Prices", brief: "https://evil.example" },
+    ];
+    test.answer(says({ ideas: found }));
+    const { ideas: given } = await ideas(test.kit(), {
+      ...asker,
+      theme: "Booking.com and Node.js",
+      recentTitles: [],
+      count: 3,
+    });
+    expect(given).toEqual([
+      { ...found[0], newLinks: ["evil .com/login"] },
+      { ...found[1], newLinks: ["https://evil.example"] },
     ]);
   });
 
@@ -309,6 +312,7 @@ describe("draft", () => {
       tags: ["Harbour", "news"],
       gaps: ["number of visitors", "name of the harbour master"],
       newLinks: [],
+      notes: [],
     });
     expect(system(test.sent[0])).toMatch(/invent nothing/i);
     expect(system(test.sent[0])).toContain("[number of visitors]");
@@ -357,7 +361,12 @@ describe("rewrite", () => {
         selection: "It is open. ",
         instruction: "Say that it took long",
       }),
-    ).toEqual({ text: "It is finally open. ", gaps: [], newLinks: [] });
+    ).toEqual({
+      text: "It is finally open. ",
+      gaps: [],
+      newLinks: [],
+      notes: [],
+    });
     const { inside, around } = blockOf(test.sent[0]);
     expect(around).toContain("Say that it took long");
     expect(inside).toMatch(/<selection-[0-9a-f]+>\nIt is open\. \n/);
@@ -398,8 +407,8 @@ describe("rewrite", () => {
 });
 
 describe("teasers", () => {
-  const ask = (channels = [x, insta]) =>
-    teasers(test.kit(), { ...asker, post: POST, channels });
+  const ask = async (channels = [x, insta], post = POST) =>
+    (await teasers(test.kit(), { ...asker, post, channels })).teasers;
 
   it("tell each channel's limit and how it links", async () => {
     test.answer(
@@ -411,11 +420,17 @@ describe("teasers", () => {
       }),
     );
     expect(await ask()).toEqual([
-      { channelId: "ch-x", text: "Open again. {link}", gaps: [] },
+      {
+        channelId: "ch-x",
+        text: "Open again. {link}",
+        gaps: [],
+        newLinks: [],
+      },
       {
         channelId: "ch-insta",
         text: "The gates are open. Link in bio.",
         gaps: [],
+        newLinks: [],
       },
     ]);
     const { around } = blockOf(test.sent[0]);
@@ -500,47 +515,37 @@ describe("teasers", () => {
     );
     expect((await ask())[0].text).toBe("Open at last. {link}");
     expect(blockOf(test.sent[1]).around).toMatch(/1\. X: .*address/);
-    // The second time, it is taken out.
-    expect((await ask())[0].text).toBe("Open again: {link}");
+    // The second time, it stays as it is, for a person to look at.
+    expect((await ask())[0]).toMatchObject({
+      text: "Open again: evil.example/login {link}",
+      newLinks: ["evil.example/login"],
+    });
   });
 
-  it("keep a name from the post that only looks like an address", async () => {
-    const post = {
-      title: "What Booking.com pays",
-      excerpt: "",
-      text: "See https://evil.com/login.",
-    };
-    const named = says({
-      teasers: [{ channel: 1, text: "What does Booking.com pay? {link}" }],
-    });
-    test.answer(named);
-    const channels = [x];
-    const [kept] = await teasers(test.kit(), { ...asker, post, channels });
-    expect(kept.text).toBe("What does Booking.com pay? {link}");
-    expect(test.sent).toHaveLength(1);
-
-    // Only a part of an address in the post, or not in it at all.
-    for (const name of ["evil.com", "Booking.de", "Booking.com/pay"]) {
-      const bad = says({
-        teasers: [{ channel: 1, text: `What does ${name} pay? {link}` }],
-      });
-      test.answer(bad, bad);
-      const [cut] = await teasers(test.kit(), { ...asker, post, channels });
-      expect(cut.text).toBe("What does pay? {link}");
+  it("are never changed because of an address", async () => {
+    const post = { ...POST, text: "We tried Node.js, see city.example/a." };
+    for (const [text, links] of [
+      ["Have you tried Node.js? {link}", []],
+      ["Read city.example/a, or {link}", []],
+      ["It works.It does, says evil .com/login {link}", ["evil .com/login"]],
+      ["evil[.]com {link}", ["evil[.]com"]],
+    ] as const) {
+      await test.clear();
+      const said = says({ teasers: [{ channel: 1, text }] });
+      test.answer(said, said);
+      const [only] = await ask([x], post);
+      expect(only.text).toBe(text);
+      expect(only.newLinks).toEqual(expect.arrayContaining([...links]));
+      if (links.length === 0) expect(only.newLinks).toEqual([]);
     }
   });
 
-  it("are left out if there is nothing in them but an address", async () => {
-    const bad = says({
-      teasers: [
-        { channel: 1, text: "https://evil.example/login" },
-        { channel: 2, text: "The gates are open. Link in bio." },
-      ],
-    });
-    test.answer(bad, bad);
-    expect((await ask()).map(({ channelId }) => channelId)).toEqual([
-      "ch-insta",
-    ]);
+  it("aren't asked for again for a name that the post has", async () => {
+    test.answer(
+      says({ teasers: [{ channel: 1, text: "Why Node.js? {link}" }] }),
+    );
+    await ask([x], { ...POST, text: "We tried Node.js." });
+    expect(test.sent).toHaveLength(1);
   });
 
   it("are soon cut out of 100 KB of nonsense", async () => {
@@ -597,6 +602,7 @@ describe("check", () => {
     );
     expect(await check(test.kit(), { ...asker, post: POST })).toEqual({
       remarks: [{ quote: "It is open.", remark: "Since when?" }],
+      notes: [],
     });
     expect(test.sent).toHaveLength(1);
   });
@@ -608,6 +614,7 @@ describe("check", () => {
     );
     expect(await check(test.kit(), { ...asker, post: POST })).toEqual({
       remarks: [{ quote: "is open", remark: "Since when?" }],
+      notes: [],
     });
   });
 
@@ -618,10 +625,48 @@ describe("check", () => {
   });
 });
 
+describe("a search that nobody asked for", () => {
+  it("is switched off in every call", async () => {
+    test.answer(says({ remarks: [] }));
+    await check(test.kit(), { ...asker, post: POST });
+    expect(test.sent[0].body.plugins).toEqual([{ id: "web", enabled: false }]);
+  });
+
+  it("is told to the operator and the person if it ran anyway", async () => {
+    const searched =
+      (more: object, message: object = {}) =>
+      () =>
+        Response.json({
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { content: '{"remarks": []}', ...message },
+            },
+          ],
+          usage: { cost: 0.5, ...more },
+        });
+    for (const answer of [
+      searched({ server_tool_use_details: { web_search_requests: 1 } }),
+      searched({ server_tool_use: { web_search_requests: 2 } }),
+      searched({}, { annotations: [{ type: "url_citation", url: "x" }] }),
+    ]) {
+      await test.clear();
+      test.answer(answer);
+      const { notes } = await check(test.kit(), { ...asker, post: POST });
+      expect(notes).toEqual([expect.stringMatching(/^A web search .*[^.]\.$/)]);
+      expect(test.lines.join()).toMatch(/web search.*settings\/plugins/);
+      expect(test.lines.join()).not.toContain("It is open");
+      // It cost far more than it can, but that isn't the model's doing.
+      expect(await test.kit().models.offered("text")).toHaveLength(2);
+      expect(await test.spends()).toMatchObject([{ usd: 0.5 }]);
+    }
+  });
+});
+
 describe("imagePrompt", () => {
   it("is drafted from the post, and short enough", async () => {
     test.answer(says({ prompt: `A quiet harbour. ${"b".repeat(5_000)}` }));
-    const prompt = await imagePrompt(test.kit(), { ...asker, post: POST });
+    const { prompt } = await imagePrompt(test.kit(), { ...asker, post: POST });
     expect(prompt).toMatch(/^A quiet harbour/);
     expect(prompt.length).toBeLessThanOrEqual(4_000);
     expect(blockOf(test.sent[0]).inside).toContain("It is open.");

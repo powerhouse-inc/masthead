@@ -63,10 +63,7 @@ export async function planVideo(
   }
   return {
     model,
-    seconds,
-    resolution,
-    aspectRatio: options.aspectRatio,
-    audio: model.hasAudioChoice ? audio : undefined,
+    options,
     maxUsd,
     usualUsd: await usualPrice(kit, publicationId, "video", model, options),
   };
@@ -88,12 +85,7 @@ export async function startVideo(
       `Shorten the prompt to ${MAX_PROMPT_LENGTH} characters or fewer.`,
     );
   }
-  const {
-    model,
-    maxUsd,
-    usualUsd: _,
-    ...plan
-  } = await planVideo(kit, publication.id, {
+  const { model, maxUsd, options } = await planVideo(kit, publication.id, {
     ...input,
     withImage: input.firstFrame !== undefined,
   });
@@ -119,14 +111,17 @@ export async function startVideo(
       publication_id: publication.id,
       post_id: postId,
       actor_id: actorId,
-      seconds: plan.seconds,
     },
+    options,
     reservation,
     () =>
       kit.client.startVideo(access.key, {
-        ...plan,
         model: model.id,
         prompt,
+        seconds: options.seconds,
+        resolution: options.resolution,
+        aspectRatio: options.aspectRatio,
+        audio: model.hasAudioChoice ? options.audio : undefined,
         firstFrame,
       }),
   );
