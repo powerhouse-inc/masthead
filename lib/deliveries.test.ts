@@ -300,9 +300,14 @@ describe("linkOverdue", () => {
     sent("blog"),
     delivery("blog", "QUEUED"),
     delivery("blog", "SENDING"),
-    delivery("blog", "SKIPPED"),
   ])("names none while the main place is $status", (main) => {
     expect(overdue(waiting(main), 2 * DAY)).toEqual([]);
+  });
+
+  it("names at once the queued copies that need a skipped main post's link", () => {
+    const state = waiting(delivery("blog", "SKIPPED"));
+    expect(overdue(state, 0)).toEqual(["canon"]);
+    expect(releasable(state, moduleOf, after(2 * DAY))).not.toContain("canon");
   });
 
   it("leaves out what no longer waits", () => {

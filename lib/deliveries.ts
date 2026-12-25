@@ -95,7 +95,9 @@ export function releasable(
 
 /**
  * The teasers and copies that have waited 24 hours for a link which the main
- * place didn't give, so that a person can be asked.
+ * place didn't give, so that a person can be asked. Once the main place is
+ * skipped, the queued copies that need its link are named at once: the link
+ * will never come.
  */
 export function linkOverdue(
   post: State,
@@ -104,6 +106,19 @@ export function linkOverdue(
 ): string[] {
   const { destination, delivery } = mainOf(post);
   if (delivery === undefined || isWithdrawn(post, destination)) return [];
+  const needLink = pending(post).filter((entry) =>
+    waitsForLink(entry.destination, moduleOf),
+  );
+  if (delivery.status === "SKIPPED") {
+    // Teasers, and copies that were still waiting, were skipped with it.
+    return needLink
+      .filter(
+        (entry) =>
+          entry.destination.role === "COPY" &&
+          entry.delivery.status === "QUEUED",
+      )
+      .map((entry) => entry.destination.channelId);
+  }
   const stuck =
     ["NEEDS_ACTION", "NEEDS_APPROVAL", "UNCLEAR", "FAILED"].includes(
       delivery.status,
@@ -112,7 +127,5 @@ export function linkOverdue(
   if (!stuck || now.getTime() < Date.parse(delivery.at) + LINK_DEADLINE) {
     return [];
   }
-  return pending(post)
-    .filter((entry) => waitsForLink(entry.destination, moduleOf))
-    .map((entry) => entry.destination.channelId);
+  return needLink.map((entry) => entry.destination.channelId);
 }
