@@ -144,10 +144,14 @@ function aboutTexts(post: PostDoc, room: Room, now: number): Ranked[] {
   });
   if (state.status === "PUBLISHING") {
     const times = upcoming(post, room);
-    return unfit.map((channelId) => {
-      const place = times.find((one) => one.channelId === channelId);
-      return tell(`${id} ${channelId}`, channelId, place?.at ?? null);
-    });
+    // Those get nothing, whatever their text. `no-link` tells of them.
+    const stranded = strandedPlaces(state, room, now);
+    return unfit
+      .filter((channelId) => !stranded.includes(channelId))
+      .map((channelId) => {
+        const place = times.find((one) => one.channelId === channelId);
+        return tell(`${id} ${channelId}`, channelId, place?.at ?? null);
+      });
   }
   if (!isApproved(state, room.rules)) return [];
   if (whyRefused(state, room) !== null) return [tell(id, null, slotOf(state))];

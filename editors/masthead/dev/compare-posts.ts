@@ -12,16 +12,18 @@ import { missedBecause } from "../lib/happened.js";
 import { ink } from "../lib/ink.js";
 import { asDoc, played, type StoredPost } from "../lib/memory-posts.js";
 import type { PostState } from "../lib/newsroom.js";
+import { whyUnfit } from "../lib/places.js";
 import type { Room } from "../lib/room.js";
 import { routeOf } from "../lib/route.js";
 import { liveNow, runSheet, upcoming } from "../lib/runsheet.js";
-import { approvedSays, plannedSays } from "../lib/said.js";
+import { approvedSays, plannedSays, sentAgainSays } from "../lib/said.js";
 import { goesOut, isApproved, look, standing } from "../lib/standing.js";
 import { MINUTE } from "../lib/time.js";
-import { liveWords } from "../shell/live.js";
+import { liveWords, progressOf, restWords } from "../shell/live.js";
 import { wordsIn, type RandomNewsroom } from "./random-newsroom.js";
 import {
   iso,
+  isPending,
   NEVER,
   stateOf,
   type RealServer,
@@ -40,6 +42,10 @@ export const seen = {
   withoutApprover: 0,
   unfitOnItsWay: 0,
   withoutModule: 0,
+  copyWithoutLink: 0,
+  noDescription: 0,
+  signInOnItsWay: 0,
+  offTheBlog: 0,
   writerMayNot: 0,
   severalWays: 0,
 };
@@ -89,6 +95,12 @@ export function comparePlanned(
     if (!begun) break;
     const result = sent.get(channelId);
     const name = room.channelName(channelId);
+    const isCopy = state.destinations.some(
+      (one) => one.channelId === channelId && one.role === "COPY",
+    );
+    if (isCopy && result === "never" && takes(state, channelId)) {
+      seen.copyWithoutLink++;
+    }
     const saysNo = new RegExp(
       `${name} gets nothing|${name} can’t get it|${name}[^.]* waits? for the link from`,
       "i",
@@ -142,12 +154,14 @@ export function comparePlanned(
 /** Each place of a post that is on its way, against the only gate there is. */
 export function compareSending(
   stored: StoredPost,
-  { due, takes, fits }: RealServer,
+  server: RealServer,
   room: Room,
   now: number,
 ) {
+  const { due, takes, fits } = server;
   const state = stateOf(stored);
   if (state.status !== "PUBLISHING") return;
+  comparePlaces(stored, server, room, now);
   const doc = asDoc(stored);
   const listed = upcoming(doc, room);
   const known = listed.filter((place) => place.at !== null);
@@ -177,6 +191,88 @@ export function compareSending(
     // Nothing is late that was queued only just now.
     if (now - last < MINUTE) expect(live.state).not.toBe("late");
   }
+}
+
+/** What is said of each place that is still to come, one by one. */
+function comparePlaces(
+  stored: StoredPost,
+  server: RealServer,
+  room: Room,
+  now: number,
+) {
+  const state = stateOf(stored);
+  const { due, takes, against, hopeless, isMended } = server;
+  const doc = asDoc(stored);
+  const lost = hopeless(state, now);
+  for (const place of state.destinations) {
+    const { channelId } = place;
+    if (!isPending(state, channelId)) continue;
+    const isOff = state.offBlogAt !== null && lost.includes(channelId);
+    const isNow = due(state, now).includes(channelId);
+    const real = !takes(state, channelId)
+      ? "held up"
+      : isOff
+        ? "nothing to point to"
+        : isNow
+          ? "next"
+          : due(state, NEVER).includes(channelId)
+            ? "at "
+            : "waits for the link";
+    const name = room.channelName(channelId);
+    expect(progressOf(place, state, room, now)).toContain(`${name}: ${real}`);
+    const again = sentAgainSays(doc, channelId, room, now);
+    expect(again.includes("on its way"), again).toBe(real === "next");
+    expect(again.includes("There is no link"), again).toBe(
+      lost.includes(channelId),
+    );
+    const channel = room.channel(channelId);
+    if (channel?.connectionState === "NEEDS_RECONNECT") seen.signInOnItsWay++;
+    if (isOff) seen.offTheBlog++;
+
+    const found = against(state, channelId);
+    if (found.length === 0) continue;
+    compareRest(stored, channelId, server, room, now);
+    if (found[0].code === "alt-missing") seen.noDescription++;
+    // With several, it names the first.
+    if (found.length > 1) continue;
+    const why = whyUnfit(state, channelId, room)!;
+    expect(why.includes("can be changed once"), why).toBe(
+      isMended(stored, channelId, now),
+    );
+  }
+}
+
+/** What is said of the others, beside a place that can't get it. */
+function compareRest(
+  stored: StoredPost,
+  channelId: string,
+  { sending }: RealServer,
+  room: Room,
+  now: number,
+) {
+  const state = stateOf(stored);
+  const later = sending(stored, now);
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const mainGoes = typeof later.get(main?.channelId ?? "") === "number";
+  const others = state.deliveries.filter(
+    (one) => one.channelId !== channelId && one.status !== "SKIPPED",
+  );
+  const isGoing = ({ channelId: id, status }: (typeof others)[number]) => {
+    if (status === "SENT") return id !== "blog" || state.offBlogAt === null;
+    if (!isPending(state, id)) return false;
+    const when = later.get(id);
+    return when === "once there is a link"
+      ? mainGoes
+      : typeof when === "number";
+  };
+  const failed = others.filter(({ status }) => status === "FAILED");
+  const going = others.filter(isGoing);
+  const rest = restWords(state, channelId, room) ?? "";
+  expect(rest.includes("on its way"), rest).toBe(going.length > 0);
+  expect(rest.includes("The rest"), rest).toBe(
+    going.length > 0 && going.length + failed.length === others.length,
+  );
+  expect(rest.includes("It failed on"), rest).toBe(failed.length > 0);
 }
 
 /** Black words, and whether what has changed is there to see. */

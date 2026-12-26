@@ -15,7 +15,7 @@ import {
 import type { DestinationChoice, PublicationState } from "../lib/newsroom.js";
 import { roomOf, type Room } from "../lib/room.js";
 import { rulesOf } from "../lib/standing.js";
-import { realServer, type RealServer } from "./real-server.js";
+import { isPending, realServer, type RealServer } from "./real-server.js";
 import { sampleNewsroom } from "./sample.js";
 
 const { actions } = Post;
@@ -23,6 +23,9 @@ const MINUTE = 60_000;
 
 /** Its channels and modules. Building the sample takes a while. */
 const base = sampleNewsroom().snapshot();
+const { channels: SAMPLE } = base.publication.state;
+/** Its copies name the main post as their original, so they need its link. */
+const DEV = { ...SAMPLE[0], id: "dev", moduleId: "dev", name: "DEV" };
 
 /** Numbers from 0 to 1 that look random (mulberry32). */
 function dice(seed: number) {
@@ -68,7 +71,17 @@ export interface RandomNewsroom {
 }
 
 /** Those that can be a main place come first. */
-const CHANNELS = ["blog", "substack", "x", "bluesky", "discord", "mastodon"];
+const CHANNELS = [
+  "blog",
+  "substack",
+  "x",
+  "bluesky",
+  "discord",
+  "mastodon",
+  "dev",
+];
+/** Descriptions of an image: a good one, none, and one that is too long. */
+const ALTS = ["An old press", "A press", "", "And so on. ".repeat(200)];
 const NAMES = ["Ada", "Ben", "Cleo", "Dov", "Eda", "Finn"];
 /** All words of a text that stand for somebody's writing. */
 export const wordsIn = (text: string) => text.match(/\bw\d+\b/g) ?? [];
@@ -88,9 +101,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
         index === 0 ? "ADMIN" : pick(["ADMIN", "EDITOR", "EDITOR", "AUTHOR"]),
       addedAt: "2027-01-01T08:00:00.000Z",
     })),
-    channels: base.publication.state.channels.filter(({ id }) =>
-      CHANNELS.includes(id),
-    ),
+    channels: [...SAMPLE, DEV].filter(({ id }) => CHANNELS.includes(id)),
   };
   const words = new Map<string, Word>();
   const iso = (time = now) => new Date(time).toISOString();
@@ -120,30 +131,55 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     return kept.join(" ");
   }
   function places(by: string): DestinationChoice[] {
-    const ids = some(CHANNELS, 0.4);
+    // Mostly on the blog, since the rest often points to it.
+    const ids = [...some(["blog"], 0.6), ...some(CHANNELS.slice(1), 0.4)];
     const main = chance(0.9)
       ? ids.slice(0, 1).find((id) => chance(0.05) || CHANNELS.indexOf(id) < 2)
       : undefined;
-    return ids.map((channelId) => {
+    const takesPart = (id: string) => id !== "dev" || main !== undefined;
+    const files = state().media;
+    return ids.filter(takesPart).map((channelId) => {
       const role =
         channelId === main
           ? "MAIN"
           : main === undefined
             ? "POST"
-            : pick(["TEASER", "TEASER", "COPY", "POST"] as const);
+            : channelId === "dev"
+              ? "COPY"
+              : pick(["TEASER", "TEASER", "COPY", "POST"] as const);
       const link = role === "TEASER" && chance(0.95) ? " {link}" : "";
       return {
         channelId,
         role,
         delayMinutes: channelId === main ? 0 : pick([0, 0, 5, 30]),
         ...(chance(0.5) ? { text: `${written(by)}${link}` } : {}),
+        ...(files.length > 0 && chance(0.2) ? { mediaId: pick(files).id } : {}),
       };
     });
   }
+  let images = 0;
+  /** An image, mostly with a description that fits everywhere. */
+  const image = (by: { id: string }) => {
+    const id = `image${images++}`;
+    return actions.addMedia({
+      id,
+      ref: `attachment://v1:${id}`,
+      kind: "IMAGE",
+      alt: chance(0.8) ? ALTS[0] : pick(ALTS),
+      mimeType: "image/png",
+      bytes: 180_000,
+      width: 1200,
+      height: 900,
+      aiGenerated: false,
+      by,
+      at: iso(),
+    });
+  };
 
   const author = { id: pick(publication.members).id };
-  let stored = played(
-    emptyPost(`post${seed}`),
+  let stored = emptyPost(`post${seed}`);
+  stored = played(
+    stored,
     actions.setUp({
       publicationId: "publication",
       driveId: "drive",
@@ -162,6 +198,10 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       by: author,
       at: iso(),
     }),
+    ...(chance(0.4) ? [image(author)] : []),
+    ...(images > 0 && chance(0.7)
+      ? [actions.setCover({ mediaId: "image0", by: author, at: iso() })]
+      : []),
   );
 
   // ── what can happen ─────────────────────────────────────────────────────
@@ -254,8 +294,18 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     const at = iso();
     const { title, body, destinations } = state();
     const place = destinations.length > 0 ? pick(destinations) : null;
-    const change = pick(["body", "body", "title", "place", "places", "fewer"]);
-    if (change === "title") {
+    const change = pick([
+      "body",
+      "body",
+      "title",
+      "place",
+      "places",
+      "fewer",
+      "file",
+    ]);
+    if (change === "file") {
+      changeFile(by);
+    } else if (change === "title") {
       play(actions.editContent({ title: reworded(title, by.id), by, at }));
     } else if (change === "places") {
       play(actions.setDestinations({ destinations: places(by.id), by, at }));
@@ -271,14 +321,34 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     }
   }
 
+  function changeFile(by: { id: string }) {
+    const { media, coverId } = state();
+    const at = iso();
+    if (media.length === 0) return play(image(by));
+    const { id } = pick(media);
+    const mediaId = coverId === null ? id : null;
+    play(
+      pick([
+        actions.updateMedia({ id, alt: pick(ALTS), by, at }),
+        actions.setCover({ mediaId, by, at }),
+        actions.removeMedia({ id, by, at }),
+      ]),
+    );
+  }
+
   /** What nobody checks once the post is submitted. */
   function spoil() {
-    const { destinations, title, author: writer } = state();
+    const { destinations, title, media, author: writer } = state();
     // Mostly the author, whose words the others are about to approve anyway.
     const by = {
       id: writer && chance(0.7) ? writer.id : pick(publication.members).id,
     };
     const at = iso();
+    if (media.length > 0 && chance(0.3)) {
+      const { id } = pick(media);
+      const alt = pick(ALTS.slice(2));
+      return play(actions.updateMedia({ id, alt, by, at }));
+    }
     if (destinations.length === 0 || chance(0.25)) {
       return play(
         actions.editContent({ title: chance(0.7) ? "" : title, by, at }),
@@ -306,8 +376,44 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     if (status === "FAILED" && chance(0.5)) {
       const link = chance(0.8) ? " {link}" : "";
       const text = `${written(by.id)}${link}`;
-      play(actions.reopenDestination({ channelId, text, by, at: iso() }));
+      const files = state().media;
+      const mediaId =
+        files.length > 0 && chance(0.3) ? pick(files).id : undefined;
+      const change = { channelId, text, mediaId };
+      play(actions.reopenDestination({ ...change, by, at: iso() }));
     } else record(channelId, pick(["SENT", "QUEUED", "QUEUED", "SKIPPED"]));
+  }
+
+  /**
+   * The post goes off the blog again. Nobody knows of one of the places that
+   * point to it whether it is there, and mostly it is sent again after that.
+   */
+  function takeOff() {
+    const off = () =>
+      play(actions.takeOffBlog({ by: member("takeOffBlog"), at: iso() }));
+    // Until those are due that follow after a while.
+    now += 30 * MINUTE;
+    const pointing = pointingToBlog().filter((id) =>
+      server().due(state(), now).includes(id),
+    );
+    if (pointing.length === 0) return off();
+    const unclear = pick(pointing);
+    record(unclear, "UNCLEAR");
+    off();
+    if (chance(0.9)) record(unclear, "QUEUED");
+  }
+  /** The places that still wait to point to a post that is on the blog. */
+  function pointingToBlog(): string[] {
+    const { destinations, deliveries, offBlogAt } = state();
+    const main = destinations.find(({ role }) => role === "MAIN");
+    const isThere = deliveries.some(
+      ({ channelId, status }) => channelId === "blog" && status === "SENT",
+    );
+    if (main?.channelId !== "blog" || !isThere || offBlogAt) return [];
+    return destinations
+      .filter(({ role }) => role === "TEASER" || role === "COPY")
+      .map(({ channelId }) => channelId)
+      .filter((id) => isPending(state(), id));
   }
 
   /** Settings change under a post that is on its way through. */
@@ -374,15 +480,22 @@ export function randomNewsroom(seed: number): RandomNewsroom {
   const send = () =>
     play(actions.submit({ by: member("submitPost"), at: iso() }));
 
+  /** What happens next for sure, since few get that far by chance. */
+  const next: (() => void)[] = [];
+  function toItsSlot() {
+    const { schedule } = state();
+    if (schedule) now = Math.max(now, Date.parse(schedule.slotAt));
+    look();
+  }
+
   function act() {
+    const sure = next.shift();
+    if (sure) return sure();
     const { status, schedule } = state();
     const isOut = status === "PUBLISHING" || status === "PUBLISHED";
     if (chance(0.08)) return settle();
     if (isOut) {
-      if (chance(0.03)) {
-        const by = member("takeOffBlog");
-        return play(actions.takeOffBlog({ by, at: iso() }));
-      }
+      if (chance(pointingToBlog().length > 0 ? 0.4 : 0.03)) return takeOff();
       return chance(0.35) ? look() : chance(0.5) ? judge() : deliver();
     }
     if (status === "IN_REVIEW" && chance(0.08)) return spoil();
@@ -419,7 +532,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     }
     plan();
     const main = state().destinations.find(({ role }) => role === "MAIN");
-    if (main && chance(0.35)) {
+    if (main && chance(0.45)) {
       publication = {
         ...publication,
         channels: publication.channels.map((channel) =>
@@ -434,6 +547,22 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       uninstall(channelId);
     }
     if (chance(0.6)) leave(chance(0.6));
+    const following = state().destinations.filter((place) => place !== main);
+    if (following.length > 0 && chance(0.3)) {
+      signOut(pick(following).channelId);
+    }
+    if (chance(0.4)) next.push(toItsSlot, takeOff);
+  }
+  /** Its service wants somebody to sign in again. */
+  function signOut(channelId: string) {
+    publication = {
+      ...publication,
+      channels: publication.channels.map((channel) =>
+        channel.id === channelId && channelId !== "blog"
+          ? { ...channel, connectionState: "NEEDS_RECONNECT" }
+          : channel,
+      ),
+    };
   }
   /** The channel stays, and nothing here knows how to post to it. */
   function uninstall(channelId: string) {

@@ -95,23 +95,26 @@ export interface Revised {
 }
 
 /**
- * `editPost`, `setDestinations`, `editDestination` and `describeMedia` name the
- * `contentRevision` they were made on and end in the new one, for the next edit to name. If the
- * text has changed since, they end in `CONFLICT`. Anything else that happened to
- * the post, such as a colleague's comment, doesn't stop them: the newsroom sends
- * them again by itself as long as the text is the same.
+ * `editPost`, `setDestinations`, `editDestination`, `removeDestination` and
+ * `describeMedia` name the `contentRevision` they were made on and end in the
+ * new one, for the next edit to name. If the text has changed since, they end in
+ * `CONFLICT`, and no teaser disappears that a colleague has just changed.
+ * Anything else that happened to the post, such as a colleague's comment,
+ * doesn't stop them: the newsroom sends them again by itself as long as the text
+ * is the same.
  *
  * A brief is no part of that text. So `editBrief` names the brief that it was
  * made from, and ends in `CONFLICT` if there is another by now.
  *
- * `addMedia`, `removeMedia`, `setCover` and `removeDestination` name none, and go through whatever others have written meanwhile. So they end
- * in `Revised`. Name the new revision in your next edit only if `madeOn` is the
- * one you had. Otherwise somebody else has changed the text, and it is a
- * conflict like any other. `revisionAfter` in `revision.ts` decides that.
+ * `addMedia`, `removeMedia` and `setCover` name none, and go through whatever
+ * others have written meanwhile. So they end in `Revised`. Name the new revision
+ * in your next edit only if `madeOn` is the one you had. Otherwise somebody else
+ * has changed the text, and it is a conflict like any other. `revisionAfter` in
+ * `revision.ts` decides that.
  *
  * Send the changes of one person one after another. A file that arrives while
- * an edit is on its way makes that edit a conflict with oneself. If `newer` has
- * the same words as the text that the edit was made on, send it again.
+ * an edit is on its way makes that edit a conflict with oneself, and so does an
+ * answer that got lost. `afterConflict` in `revision.ts` tells which it is.
  */
 export interface WritingActions {
   createPost(post: NewPost): Answering<CreatedPost>;
@@ -133,7 +136,11 @@ export interface WritingActions {
     change: Typed<ActionInput<"editDestination">>,
     contentRevision: number,
   ): Answering<number>;
-  removeDestination(postId: string, channelId: string): Answering<Revised>;
+  removeDestination(
+    postId: string,
+    channelId: string,
+    contentRevision: number,
+  ): Answering<number>;
   addMedia(
     postId: string,
     file: File,

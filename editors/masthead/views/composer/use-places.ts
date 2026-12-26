@@ -14,18 +14,15 @@ export function usePlaces(draft: Draft) {
   /** All places anew, made from those that the post has by then. */
   const set = (
     next: (places: PostDoc["state"]["destinations"]) => DestinationChoice[],
-    takesAway?: `text:${string}`,
   ) =>
-    draft.change(
-      (revision, { state }) =>
-        actions.setDestinations(postId, next(state.destinations), revision),
-      { takesAway },
+    draft.change((revision, { state }) =>
+      actions.setDestinations(postId, next(state.destinations), revision),
     );
+  /** Only with the text that is on the screen, never with a newer one. */
   const without = (channelId: string) =>
-    set(
-      (places) =>
-        places.filter((one) => one.channelId !== channelId).map(choiceOf),
-      `text:${channelId}`,
+    draft.change(
+      (revision) => actions.removeDestination(postId, channelId, revision),
+      { takesAway: `text:${channelId}` },
     );
   const put = (choice: DestinationChoice) =>
     set((places) => [

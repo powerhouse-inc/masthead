@@ -209,6 +209,55 @@ describe("an approved text that a place can't take", () => {
     expect(whyStuck({ ...out, title: "" }, "blog", room)).toBeNull();
   });
 
+  it("says what can't be changed any more, also after a refusal", () => {
+    const { state } = asDoc(
+      buildPost(
+        {
+          id: "p",
+          title: "A post",
+          author: "mika",
+          at: AT,
+          body: "Some words.",
+          image: " ",
+          destinations: [goesTo.main("blog"), goesTo.alone("x")],
+        },
+        steps.submitted("mika", AT),
+        steps.approved("noor", AT, room.rules),
+        steps.slot(AT, "noor", AT),
+        steps.started(AT, room.rules, room.moduleOf),
+      ),
+    );
+    const why = (change: Partial<typeof state>, channelId = "x") =>
+      whyStuck({ ...state, ...change }, channelId, room);
+    expect(why({})).toBe(
+      "X can’t get it like this. Its file has no description, and that can’t be changed any more. Leave X out, or send it with another file once X has refused it.",
+    );
+    const [image] = state.media;
+    const destinations = state.destinations.map((place) =>
+      place.channelId === "x" ? { ...place, channelId: "discord" } : place,
+    );
+    const deliveries = state.deliveries.map((one) =>
+      one.channelId === "x" ? { ...one, channelId: "discord" } : one,
+    );
+    const long = { media: [{ ...image, alt: "Words. ".repeat(400) }] };
+    expect(why({ ...long, destinations, deliveries }, "discord")).toBe(
+      "Discord can’t get it like this. The description of its file is too long, and that can’t be changed any more. Leave Discord out, or send it with another file once Discord has refused it.",
+    );
+    const fine = { media: [{ ...image, alt: "An old press" }] };
+    expect(why({ ...fine, title: "" }, "blog")).toBe(
+      "Blog can’t get it like this. It has no title, and that can’t be changed any more. Leave the blog out.",
+    );
+    // Another file can still be chosen for it.
+    const heavy = { media: [{ ...fine.media[0], bytes: 1e9 }] };
+    const chosen = state.destinations.map((place) => ({
+      ...place,
+      mediaId: image.id,
+    }));
+    expect(why({ ...heavy, destinations: chosen })).toMatch(
+      /The file is locked now, and can be changed once X has refused it\.$/,
+    );
+  });
+
   it("is the review's business until it is approved", () => {
     const waiting = { ...long, status: "IN_REVIEW" as const };
     expect(stuckPlaces(waiting, room)).toEqual([]);

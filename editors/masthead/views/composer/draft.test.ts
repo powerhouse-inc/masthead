@@ -10,18 +10,8 @@ afterEach(() => vi.useRealTimers());
 /** Takes a place out, as the page does it. */
 const takeOut = ({ draft, desk }: Pick<Writer, "draft" | "desk">, id: string) =>
   draft.change(
-    (revision, { state }) =>
-      desk.snapshot().actions.setDestinations(
-        draft.postId,
-        state.destinations
-          .filter(({ channelId }) => channelId !== id)
-          .map(({ channelId, role, delayMinutes }) => ({
-            channelId,
-            role,
-            delayMinutes,
-          })),
-        revision,
-      ),
+    (revision) =>
+      desk.snapshot().actions.removeDestination(draft.postId, id, revision),
     { takesAway: `text:${id}` },
   );
 

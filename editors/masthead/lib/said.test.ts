@@ -200,4 +200,29 @@ describe("what sending again says", () => {
       "Blog gets nothing until it is switched on.",
     );
   });
+
+  it("is that it never goes there, if the main post is off the blog", () => {
+    const gone = (channelId: string, from: Room = room) =>
+      sentAgainSays(
+        post(
+          slot("09:00"),
+          approved("08:00"),
+          steps.started(at("09:00"), room.rules, room.moduleOf),
+          steps.delivered("blog", "SENT", at("09:00"), {
+            url: "https://putright.example/a-post",
+          }),
+          steps.delivered("x", "UNCLEAR", at("09:01")),
+          steps.offBlog("noor", at("09:10")),
+          steps.delivered("x", "QUEUED", at("09:30")),
+        ),
+        channelId,
+        from,
+        NOW,
+      );
+    const never =
+      "There is no link to the main post, so X gets nothing. Leave X out.";
+    expect(gone("x")).toBe(never);
+    // Switched on again, it wouldn't get it either.
+    expect(gone("x", off("x"))).toBe(never);
+  });
 });

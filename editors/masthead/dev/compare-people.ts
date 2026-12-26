@@ -9,7 +9,6 @@ import {
   approvedTooLateAt,
 } from "../../../document-models/post/approval.js";
 import { Post } from "../../../document-models/post/index.js";
-import { linkOverdue } from "../../../lib/deliveries.js";
 import { can } from "../../../lib/roles.js";
 import {
   asDoc,
@@ -29,7 +28,7 @@ import {
 } from "../lib/waiting.js";
 import { seen } from "./compare-posts.js";
 import type { RandomNewsroom } from "./random-newsroom.js";
-import { after, iso, NEVER, stateOf, type RealServer } from "./real-server.js";
+import { after, iso, stateOf, type RealServer } from "./real-server.js";
 
 const { actions } = Post;
 
@@ -133,7 +132,7 @@ export function compareWaiting(
 /** The reasons for which a post stays here until somebody does something. */
 function heldUpBy(
   stored: StoredPost,
-  { rules, moduleOf, works, fits, started, due }: RealServer,
+  { rules, works, fits, started, hopeless }: RealServer,
   now: number,
 ): string[] {
   const state = stateOf(stored);
@@ -151,10 +150,13 @@ function heldUpBy(
     isYes &&
     state.schedule != null &&
     approvedTooLateAt(state, rules, state.schedule.slotAt) !== null;
-  const toCome = isYes ? destinations : pending;
+  const lost = hopeless(state, now);
+  // Neither another text nor a sign-in helps where no link will come.
+  const toCome = isYes
+    ? destinations
+    : pending.filter(({ channelId }) => !lost.includes(channelId));
   const main = destinations.find(({ role }) => role === "MAIN");
   const isOff = state.offBlogAt !== null && main?.channelId === "blog";
-  const willGo = due(state, NEVER);
   const OPEN = ["UNCLEAR", "FAILED", "NEEDS_ACTION", "NEEDS_APPROVAL"];
   const reasons: [string, boolean][] = [
     [status, status === "IN_REVIEW" || status === "CHANGES_REQUESTED"],
@@ -167,11 +169,8 @@ function heldUpBy(
       one.status,
       OPEN.includes(one.status),
     ]),
-    ["no link", linkOverdue(state, moduleOf, new Date(now)).length > 0],
-    [
-      "off the blog",
-      isOff && pending.some(({ channelId }) => !willGo.includes(channelId)),
-    ],
+    ["no link", !isOff && lost.length > 0],
+    ["off the blog", isOff && lost.length > 0],
     [
       "a channel",
       (status === "PUBLISHING" ||
@@ -186,7 +185,7 @@ function heldUpBy(
 function mayAnswer(
   need: Need,
   stored: StoredPost,
-  { rules }: RealServer,
+  { rules, hopeless }: RealServer,
   room: Room,
   now: number,
 ) {
@@ -201,8 +200,9 @@ function mayAnswer(
     case "review-place":
       return after(stored, verdict(by, need.channelId)) !== null;
     case "unfit":
-      // Locked, until the channel has refused it.
-      return may("editPost") || state.status === "PUBLISHING";
+      if (state.status !== "PUBLISHING") return may("editPost");
+      // Locked, until the channel has refused it. Without a link it never does.
+      return !hopeless(state, now).includes(need.channelId ?? "");
     case "changes":
     case "unfinished":
       return may("editPost");
