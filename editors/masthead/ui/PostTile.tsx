@@ -45,6 +45,7 @@ export function PostTile({ post, size = "m", children }: PostTileProps) {
     >
       <a
         className="mh-hl mh-tile-link"
+        dir="auto"
         href={hrefOf("post", post.id)}
         draggable={false}
         title={size === "s" ? `${title}. ${text}` : undefined}
@@ -53,14 +54,15 @@ export function PostTile({ post, size = "m", children }: PostTileProps) {
       </a>
       {size === "m" && <Route post={post} />}
       {children ?? <small data-urgent={urgent || undefined}>{text}</small>}
-      {movable.why === null && (
+      {(movable.why === null || movable.isPaused) && (
         <button
           type="button"
           data-stays
           className="mh-tile-move"
           aria-label={`Move “${title}”`}
           aria-pressed={movable.isHeld}
-          title="Move it (M)"
+          aria-disabled={movable.isPaused || undefined}
+          title={movable.why ?? "Move it (M)"}
           onClick={movable.pick}
         >
           <Icon name="move" />
@@ -127,7 +129,9 @@ export function FollowTile({
       title={`${what} of “${titleOf(post)}”`}
     >
       {size === "m" && <PostMarks post={post} only={channels} />}
-      <span className="mh-hl">{titleOf(post)}</span>
+      <span className="mh-hl" dir="auto">
+        {titleOf(post)}
+      </span>
       <small data-urgent={trouble ? true : undefined}>
         {clock && `${clock} `}
         {trouble ?? `${what}${STAGES[stage]}`}

@@ -106,6 +106,13 @@
       outline-offset: -2px;
     }
   }
+  .mh-tile-move[aria-disabled="true"] {
+    cursor: not-allowed;
+
+    & svg {
+      opacity: 0.45;
+    }
+  }
   @media (hover: none) {
     .mh-tile-move {
       opacity: 1;

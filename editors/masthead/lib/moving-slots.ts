@@ -28,6 +28,9 @@ const FROZEN: Partial<Record<PostState["status"], string>> = {
   ARCHIVED: "was put away. Take it back first, and then give it a slot.",
 };
 
+const OFFLINE =
+  "You are offline. You can move posts once the connection is back.";
+
 /** Why this person can't move the post at this moment, or null if they can. */
 export function whyFixed(
   post: PostDoc | undefined,
@@ -40,8 +43,7 @@ export function whyFixed(
   if (!can(me.role, "schedule", false)) {
     return "Editors and admins choose the slot.";
   }
-  if (!isOnline) return "You are offline. Move it once the connection is back.";
-  return null;
+  return isOnline ? null : OFFLINE;
 }
 
 export type SlotRules = Omit<MoveRules, "drop"> & {
@@ -193,6 +195,7 @@ export function slotRules(
         : `“${is}” has just taken this slot.`;
     },
     whyNot: (id) => whyFixed(byId.get(id), room, isOnline),
+    paused: isOnline ? null : OFFLINE,
     nowhere:
       "There is no slot to move it to. An admin sets the weekly slots in the settings.",
     startOf,

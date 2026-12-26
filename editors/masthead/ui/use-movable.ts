@@ -12,6 +12,8 @@ export interface Movable {
   isLanded: boolean;
   /** Why it has to stay, or null. */
   why: string | null;
+  /** Only for the moment, so its button stays and says why. */
+  isPaused: boolean;
   /** For a button: picks it up, or puts it back. */
   pick: () => void;
   /** For the thing itself. What is in it and has `data-stays` starts no drag. */
@@ -23,6 +25,7 @@ export function useMovable(id: string): Movable {
   const isHeld = useMover((now) => now.held()?.id === id);
   const isLanding = useMover((now) => now.landing(id) !== null);
   const isLanded = useMover((now) => now.landed()?.id === id);
+  const why = rules.whyNot(id);
   function pick() {
     if (isHeld) mover.cancel();
     else mover.pickUp(id, "choose");
@@ -45,7 +48,8 @@ export function useMovable(id: string): Movable {
     isHeld,
     isLanding,
     isLanded,
-    why: rules.whyNot(id),
+    why,
+    isPaused: why !== null && why === rules.paused,
     pick,
     props: {
       "data-movable": id,

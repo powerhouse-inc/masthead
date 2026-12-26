@@ -14,13 +14,14 @@ import { SPARE } from "./CalendarHead.js";
 const FEW = 12;
 
 function useHint(count: number): string {
-  const { posts } = useReady();
+  const { posts, online } = useReady();
   const { me } = useRoom();
   const hasLetters = useLetters();
   const isPhone = useIsPhone();
   if (posts.length === 0) return "There are no posts yet. Write the first one.";
   if (count === 0) return "Every post has a slot.";
   if (!can(me.role, "schedule", false)) return "An editor gives them a slot.";
+  if (!online) return "You are offline. You can move posts once you are back.";
   if (isPhone) return "Tap the arrows on a post, then a slot.";
   return hasLetters
     ? "Drag a post onto a slot, or press M on it."
