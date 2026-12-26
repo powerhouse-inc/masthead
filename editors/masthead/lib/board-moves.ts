@@ -3,11 +3,17 @@
  * and why it isn't possible. The documents decide; this asks the same functions
  * before the drop.
  */
-import { approvalState } from "../../../document-models/post/approval.js";
-import { blocking, problems } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
+import { archiveSays } from "./board-after.js";
+import {
+  isLastYes,
+  mayArchive,
+  whoReads,
+  whyNotReady,
+  whyNotReview,
+  whyStays,
+} from "./board-why.js";
 import { COLUMN_NAMES, columnOf, STEPS, type Column } from "./board.js";
-import { channelStateIn } from "./channel-state.js";
 import { freeSlots } from "./gaps.js";
 import type { Arrow, MoveRules, Target } from "./moving.js";
 import type { PostDoc, PostState } from "./newsroom.js";
@@ -17,7 +23,6 @@ import type { Room } from "./room.js";
 import { isLate } from "./runsheet.js";
 import { goesOut, isApproved, slotOf, titleOf } from "./standing.js";
 import { capital } from "./time.js";
-import { awaitsReviewBy, noWay, waitOf, waitsFor } from "./waiting.js";
 
 /** What a drop does. The screen carries it out. */
 export type BoardMove =
@@ -34,97 +39,6 @@ export type BoardMove =
   | { kind: "restore" };
 
 const isColumn = (key: string): key is Column => key in COLUMN_NAMES;
-const quoted = (post: PostDoc) => `“${titleOf(post)}”`;
-
-const isOwn = ({ author }: PostState, { me }: Room) => author?.id === me.id;
-const mayWork = (state: PostState, room: Room) =>
-  can(room.me.role, "submitPost", isOwn(state, room));
-const mayArchive = ({ me }: Room) => can(me.role, "archive", false);
-
-// ── who and what stays ────────────────────────────────────────────────────
-
-/** Why this person can do nothing with the post here, or null if they can. */
-function whyStays(
-  post: PostDoc | undefined,
-  room: Room,
-  isOnline: boolean,
-): string | null {
-  if (!post) return "This post isn’t there any more.";
-  if (!isOnline) return "You are offline. Move it once the connection is back.";
-  const { state } = post;
-  const title = quoted(post);
-  if (state.status === "PUBLISHING") {
-    return `${title} is going out, so nothing can move it now.`;
-  }
-  if (mayArchive(room)) return null;
-  if (state.status === "PUBLISHED") {
-    return `${title} is out. Only editors and admins can put it away.`;
-  }
-  if (state.status === "ARCHIVED") {
-    return `${title} was put away. Only editors and admins can bring it back.`;
-  }
-  if (mayWork(state, room)) return null;
-  const writer = state.author ? room.shortName(state.author.id) : "somebody";
-  return `This is ${writer}’s post. ${state.author ? writer : "They"} and the editors can move it.`;
-}
-
-/** What is still in the way of a review, or null if nothing is. */
-export function whyNotReady(state: PostState, room: Room): string | null {
-  const found = blocking(
-    problems(state, room.moduleOf, channelStateIn(room)),
-  ).map(({ channelId, code, message }) => {
-    const name = channelId === null ? "" : room.channelName(channelId);
-    // A missing title is the post's, wherever it was noticed.
-    const isNamed = code === "title-missing" || message.startsWith(name);
-    return isNamed ? message : `${name}: ${message}`;
-  });
-  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-  if (hasMain && !state.slug) found.push("Give the post an address.");
-  const [first, ...rest] = new Set(found);
-  if (first === undefined) return null;
-  const more = rest.length === 0 ? "" : ` And ${rest.length} more.`;
-  return `It isn’t ready for a review. ${first}${more}`;
-}
-
-/** Why this person can't answer a post in review, or null if they can. */
-function whyNotReview(state: PostState, room: Room): string | null {
-  const { me, rules } = room;
-  if (awaitsReviewBy(state, me.id, rules)) return null;
-  if (!can(me.role, "review", false)) {
-    return "Authors write. Editors and admins approve.";
-  }
-  const who = waitsFor(state, room);
-  const rest = who === null ? noWay(state, room) : `It waits for ${who}.`;
-  const mine = state.contributors.filter(({ id }) => id === me.id);
-  // Somebody may have approved the words of others and then changed some.
-  const lacksOthers =
-    mine.length > 0 &&
-    approvalState({ ...state, contributors: mine }, rules).missing > 0;
-  const why = lacksOthers
-    ? "You can’t approve your own words."
-    : "You have approved it already.";
-  return `${why} ${rest}`;
-}
-
-/** Whether the post is approved once this person says yes. */
-function isLastYes(state: PostState, { me, rules }: Room): boolean {
-  const wait = waitOf(state, rules);
-  if ("lacking" in wait || wait.roughly) return false;
-  const { needed, ways } = wait;
-  return ways.length === 0
-    ? needed.length === 1 && needed[0] === me.id
-    : needed.length === 0 &&
-        ways.some(({ count, from }) => count === 1 && from.includes(me.id));
-}
-
-const whoReads = (state: PostState, room: Room, end = ".") => {
-  const who = waitsFor(state, room);
-  return who === null
-    ? (noWay(state, room) ?? "")
-    : `It waits for ${who}${end}`;
-};
-
-// ── the rules ─────────────────────────────────────────────────────────────
 
 /** With the step that the post was at, to tell later what has happened. */
 interface Offer extends Target {
@@ -133,7 +47,7 @@ interface Offer extends Target {
 
 export type BoardRules = Omit<MoveRules, "drop"> & {
   /** What dropping it there would do. Null if that isn't possible. */
-  moveTo(id: string, key: string): BoardMove | null;
+  moveTo: (id: string, key: string) => BoardMove | null;
 };
 
 const VERBS: Record<Exclude<BoardMove["kind"], "stay">, string> = {
@@ -303,7 +217,7 @@ export function boardRules(
       ? ""
       : move.kind === "submit" && status === "CHANGES_REQUESTED"
         ? VERBS.resubmit
-        : VERBS[move.kind as keyof typeof VERBS];
+        : VERBS[move.kind];
     const then = says(post, move);
     return { key, verb, place, says: then, why: null, isHome, status };
   }
@@ -382,121 +296,5 @@ function hasMoved(state: PostState, was: unknown, { shortName }: Room): string {
       return "It has just gone out.";
     case "IDEA":
       return "This has just changed.";
-  }
-}
-
-function archiveSays(state: PostState, { times }: Room, now: number): string {
-  if (state.status === "PUBLISHED") {
-    return "It stays online, and is out of the way here.";
-  }
-  const at = slotOf(state);
-  const slot =
-    at === null
-      ? "Nothing goes out."
-      : at > now
-        ? `It loses its slot ${times.whenAt(at, now)}, and doesn’t go out.`
-        : "It doesn’t go out.";
-  return `${slot} Brought back, it is a draft.`;
-}
-
-// ── before and after ──────────────────────────────────────────────────────
-
-/** Another action that puts the post back exactly as it was. */
-export type WayBack = "withdraw" | "submit" | "restore" | "archive";
-
-export function wayBack(
-  { state }: PostDoc,
-  { kind }: BoardMove,
-  room: Room,
-): WayBack | null {
-  const { status, schedule } = state;
-  switch (kind) {
-    case "submit":
-      return status === "DRAFT" && !state.returnReason ? "withdraw" : null;
-    case "withdraw":
-      // The way back asks for all that the first way asked for.
-      return status === "IN_REVIEW" &&
-        !state.returnReason &&
-        whyNotReady(state, room) === null
-        ? "submit"
-        : null;
-    case "archive":
-      return status === "PUBLISHED" || (status === "DRAFT" && !schedule)
-        ? "restore"
-        : null;
-    case "restore":
-      return "archive";
-    default:
-      return null;
-  }
-}
-
-/**
- * Whether nobody has gone on with the post since it was moved. A comment is no
- * reason to refuse Undo.
- */
-export const isAsLeft = ({ state: left }: PostDoc, { state }: PostDoc) =>
-  state.status === left.status &&
-  state.contentRevision === left.contentRevision &&
-  state.reviews.length === left.reviews.length &&
-  state.schedule?.slotAt === left.schedule?.slotAt;
-
-export interface Question {
-  title: string;
-  says: string;
-  yes: string;
-}
-
-/** What to ask first, because it is lost for good. Null if nothing is. */
-export function sureOf(
-  post: PostDoc,
-  move: BoardMove,
-  room: Room,
-  now: number,
-): Question | null {
-  const { state } = post;
-  if (move.kind === "withdraw" && state.status === "APPROVED") {
-    const at = slotOf(state);
-    const when =
-      at !== null && at > now
-        ? ` Without one, it doesn’t go out ${room.times.whenAt(at, now)}.`
-        : "";
-    return {
-      title: "Take it back to drafts?",
-      says: `The approval of ${quoted(post)} is gone then, and it needs another review.${when}`,
-      yes: VERBS.withdraw,
-    };
-  }
-  if (move.kind !== "archive") return null;
-  const isSmall =
-    state.status === "PUBLISHED" ||
-    ((state.status === "DRAFT" || state.status === "IDEA") && !state.schedule);
-  if (isSmall) return null;
-  const review =
-    state.status === "APPROVED" || state.status === "IN_REVIEW"
-      ? " It needs a review again after that."
-      : "";
-  return {
-    title: "Put it away?",
-    says: `${quoted(post)}: ${archiveSays(state, room, now)}${review}`,
-    yes: VERBS.archive,
-  };
-}
-
-/** What to say once it is done. `post` is the one after the move. */
-export function movedSays(move: BoardMove, post: PostDoc, room: Room): string {
-  const title = quoted(post);
-  switch (move.kind) {
-    case "submit":
-    case "resubmit":
-      return `${title} is in review. ${whoReads(post.state, room)}`;
-    case "withdraw":
-      return `${title} is a draft again.`;
-    case "archive":
-      return `${title} is in the archive.`;
-    case "restore":
-      return `${title} is back in ${COLUMN_NAMES[columnOf(post.state)]}.`;
-    default:
-      return "";
   }
 }

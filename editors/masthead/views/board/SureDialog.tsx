@@ -1,6 +1,6 @@
 /** Asks before something is lost that Undo can't bring back. */
 import { useState } from "react";
-import { sureOf } from "../../lib/board-moves.js";
+import { sureOf } from "../../lib/board-after.js";
 import { COLUMN_NAMES, columnOf, type Column } from "../../lib/board.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";

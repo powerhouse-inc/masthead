@@ -2,14 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dice as diceOf } from "../dev/random-newsroom.js";
 import { sampleNewsroom, type Person } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
-import {
-  boardRules,
-  isAsLeft,
-  movedSays,
-  sureOf,
-  wayBack,
-  type BoardMove,
-} from "./board-moves.js";
+import { isAsLeft, movedSays, sureOf, wayBack } from "./board-after.js";
+import { boardRules, type BoardMove } from "./board-moves.js";
 import { columnOf, STEPS, type Column } from "./board.js";
 import type { MemoryNewsroom } from "./memory-newsroom.js";
 import { createMover, type Arrow } from "./moving.js";

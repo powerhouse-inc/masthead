@@ -1,14 +1,13 @@
 /** Moves posts from column to column: the one action that each move means. */
 import { useCallback, useMemo, useState } from "react";
 import {
-  boardRules,
   isAsLeft,
   movedSays,
   sureOf,
   wayBack,
-  type BoardMove,
   type WayBack,
-} from "../../lib/board-moves.js";
+} from "../../lib/board-after.js";
+import { boardRules, type BoardMove } from "../../lib/board-moves.js";
 import type { Column } from "../../lib/board.js";
 import type { MoveRules } from "../../lib/moving.js";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
