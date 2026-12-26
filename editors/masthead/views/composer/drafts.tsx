@@ -170,7 +170,8 @@ export const useDraftView = <D extends Draft | null>(
 export function useOlder(draft: Draft): {
   older: readonly Older[];
   takeIn: (one: Older) => void;
-  forget: (one: Older) => void;
+  /** Ends in the way back. */
+  forget: (one: Older) => () => void;
 } {
   const drafts = useContext(DraftsContext);
   const [older, setOlder] = useState<readonly Older[]>([]);
@@ -191,13 +192,17 @@ export function useOlder(draft: Draft): {
   }, [drafts, draft]);
   return useMemo(() => {
     const forget = (one: Older) => {
-      drafts?.forget(one.key);
+      const back = drafts?.forget(one.key);
       setOlder((all) => all.filter(({ key }) => key !== one.key));
+      return () => {
+        back?.();
+        setOlder((all) => [...all, one]);
+      };
     };
     return {
       older,
       forget,
-      takeIn: (one) => void draft.takeIn(one.kept).then(() => forget(one)),
+      takeIn: (one) => void draft.takeIn(one.kept).then(() => void forget(one)),
     };
   }, [drafts, draft, older]);
 }

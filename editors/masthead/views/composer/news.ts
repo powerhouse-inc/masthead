@@ -22,7 +22,11 @@ const keyOf = (news: Changed): string =>
         : "cover";
 
 /** Whose words are new in a text. If words are only gone, who changed it last. */
-function writersOf(field: Field, was: string, { state, ...post }: PostDoc) {
+export function writersOf(
+  field: Field,
+  was: string,
+  { state, ...post }: PostDoc,
+) {
   const text = wordsIn(state, field);
   const stretches = post.authors[field] ?? [];
   const writers = new Set<string>();
@@ -32,6 +36,7 @@ function writersOf(field: Field, was: string, { state, ...post }: PostDoc) {
       end += stretches[++index].length;
     }
     const writer = stretches.at(index)?.by;
+    // Only new words, each of which is one person's.
     if (from < 0 && writer !== undefined) writers.add(writer);
     at += word.length;
   }

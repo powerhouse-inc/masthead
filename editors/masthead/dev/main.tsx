@@ -1,6 +1,7 @@
 /**
  * The app with the sample, without Connect. The address says what to show:
  * `?state=empty&as=dario&theme=dark`. The palette switches while it runs.
+ * `?as=noor&with=dario` shows two people in one newsroom, side by side.
  */
 import { initTheme, useTheme } from "@powerhousedao/reactor-browser";
 import { StrictMode, useEffect, useMemo, useState } from "react";
@@ -20,6 +21,9 @@ const asked = new URLSearchParams(window.location.search);
 const askedState = STATES.find((state) => state === asked.get("state"));
 const people = Object.keys(PEOPLE) as (keyof typeof PEOPLE)[];
 const askedPerson = people.find((id) => id === asked.get("as")) ?? "noor";
+
+/** Somebody else beside them, at a desk in the same newsroom. */
+const askedOther = people.find((id) => id === asked.get("with"));
 
 const inMemory = (newsroom: Newsroom): newsroom is MemoryNewsroom =>
   "become" in newsroom;
@@ -97,7 +101,19 @@ function DevPage() {
       extras: toolsFor(newsroom, show),
     };
   }, [theme, setTheme, newsroom]);
-  return <App newsroom={newsroom} host={host} />;
+  const other = useMemo(
+    () =>
+      askedOther && inMemory(newsroom) ? newsroom.deskOf(askedOther) : null,
+    [newsroom],
+  );
+  if (!other) return <App newsroom={newsroom} host={host} />;
+  Object.assign(window, { other });
+  return (
+    <div className="grid h-full grid-cols-2 gap-1 bg-black">
+      <App newsroom={newsroom} host={host} />
+      <App newsroom={other} host={host} />
+    </div>
+  );
 }
 
 /** Where Connect keeps it, too. */

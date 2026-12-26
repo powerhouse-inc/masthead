@@ -15,7 +15,7 @@ export interface Screen {
 
 /** Loaded once somebody goes there. */
 const stand = (
-  name: "Calendar" | "Board" | "Integrations" | "NewPost" | "Post" | "Settings",
+  name: "Calendar" | "Board" | "Integrations" | "NewPost" | "Settings",
 ) => lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
 
 export const VIEWS: Record<View, Screen> = {
@@ -24,6 +24,11 @@ export const VIEWS: Record<View, Screen> = {
   board: { name: "Board", Component: stand("Board") },
   integrations: { name: "Integrations", Component: stand("Integrations") },
   new: { name: "New post", Component: stand("NewPost") },
-  post: { name: "Post", Component: stand("Post") },
+  post: {
+    name: "Post",
+    Component: lazy(async () => ({
+      default: (await import("./composer/Composer.js")).Composer,
+    })),
+  },
   settings: { name: "Settings", Component: stand("Settings") },
 };

@@ -54,6 +54,7 @@ It opens `http://localhost:5180/editors/masthead/dev/` with a sample publication
 The address says what to show, for example `?as=dario&theme=dark` or `?state=empty#/calendar`:
 
 - `as`: `noor` (admin), `dario` (editor), `mika` or `wren` (authors).
+- `with`: a second person beside the first, in the same newsroom, to see what happens when two write at once.
 - `state`: `sample`, `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `failed`.
 - `no-drive`: a new publication's drive doesn't open.
 - `primitives`: every button, field and menu on one page.

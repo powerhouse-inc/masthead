@@ -750,14 +750,22 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
       changed();
     },
 
-    /** Throws leftover words away. */
-    drop(field: Field, text?: string) {
+    /** Throws leftover words away. Ends in the way back. */
+    drop(field: Field, text?: string): () => void {
+      const before = leftovers;
       leftovers = leftovers.filter(
         (one) =>
           one.field !== field || (text !== undefined && one.text !== text),
       );
       keepNow();
       changed();
+      return () => {
+        for (const one of before) {
+          if (!leftovers.includes(one)) leave(one.field, one.why, one.text);
+        }
+        keepNow();
+        changed();
+      };
     },
 
     /** Stops. What isn't saved stays on the device. */

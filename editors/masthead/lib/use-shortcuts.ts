@@ -11,6 +11,12 @@ const TYPING = "input, textarea, select, [contenteditable]";
 const isTyping = (target: EventTarget | null) =>
   target instanceof Element && target.closest(TYPING) !== null;
 
+/** Ctrl+K on marked words makes a link of them, where a text takes links. */
+const wantsLink = (target: EventTarget | null) =>
+  target instanceof HTMLTextAreaElement &&
+  target.dataset.links !== undefined &&
+  target.selectionStart !== target.selectionEnd;
+
 interface Handlers {
   openPalette: () => void;
   /** Takes back what a toast still offers to. False if none does. */
@@ -43,6 +49,7 @@ export function useShortcuts(
       if (event.repeat) return;
       const meant = shortcutOf(event, isTyping(target), hasLetters());
       if (meant === null) return;
+      if (meant === "palette" && wantsLink(target)) return;
       // A dialog or a menu that is open has the keys to itself.
       if (
         app.current?.querySelector("dialog[open], [role=menu]:popover-open")

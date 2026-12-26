@@ -34,11 +34,17 @@ export function writtenBy(
       add(by, word.length);
       continue;
     }
-    // The words that were kept are in their old order.
-    while (from >= end && index < stretches.length - 1) {
-      end += stretches[++index].length;
+    // What was kept is in its old order, and may be of several people.
+    for (let at = 0; at < word.length;) {
+      while (from + at >= end && index < stretches.length - 1) {
+        end += stretches[++index].length;
+      }
+      const isLast = index >= stretches.length - 1;
+      const length = isLast ? word.length - at : end - from - at;
+      const part = Math.min(length, word.length - at);
+      add(stretches.at(index)?.by ?? by, part);
+      at += part;
     }
-    add(stretches.at(index)?.by ?? by, word.length);
   }
   return next;
 }

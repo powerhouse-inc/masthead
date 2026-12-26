@@ -4,16 +4,8 @@ import { NOT_YET, NOT_YET_TEXT } from "../lib/not-yet.js";
 import { ADDRESS_STAYS, addressOf, shortAddress } from "../lib/page-address.js";
 import { hrefOf, type Place } from "../lib/place.js";
 import { channelTrouble } from "../lib/places.js";
-import { missedSlotOf, slotOf, standing, titleOf } from "../lib/standing.js";
-import { capital } from "../lib/time.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
-import {
-  ChannelMark,
-  EmptyState,
-  LinkButton,
-  StatusMark,
-} from "../ui/index.js";
-import { PostTexts } from "./PostTexts.js";
+import { ChannelMark, EmptyState, LinkButton } from "../ui/index.js";
 
 export function Page({
   title,
@@ -152,47 +144,3 @@ const Line = ({
     </span>
   </li>
 );
-
-/** Read only until the composer comes. */
-export function Post({ place: { id } }: { place: Place }) {
-  const { posts } = useReady();
-  const room = useRoom();
-  const now = useMinute();
-  const post = posts.find((candidate) => candidate.id === id);
-  if (!post) {
-    return (
-      <Page title="This post isn’t here">
-        <EmptyState
-          action={
-            <LinkButton look="solid" href={hrefOf("desk")}>
-              Back to the desk
-            </LinkButton>
-          }
-        >
-          It may belong to another publication, or the link is incomplete.
-        </EmptyState>
-      </Page>
-    );
-  }
-  const at = slotOf(post.state);
-  const { text, urgent } = standing(post.state, room);
-  const isMissed = missedSlotOf(post.state, room.rules) !== null;
-  return (
-    <Page title={titleOf(post)}>
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <StatusMark status={isMissed ? "MISSED" : post.state.status} />
-        {urgent && <b className="font-semibold text-mh-red">{text}</b>}
-        <span className="text-mh-ink-soft">
-          {at === null ? "No slot" : capital(room.times.when(at, now))}
-        </span>
-      </p>
-      <div className="w-full max-w-240">
-        <PostTexts post={post} />
-      </div>
-      <Soon>
-        Here you will write: one tab per place, a preview that follows your
-        typing, and the review beside it.
-      </Soon>
-    </Page>
-  );
-}

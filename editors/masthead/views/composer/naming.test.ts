@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { roomFor } from "../../dev/testing.js";
+import { newsSays } from "./naming.js";
+
+const { room, post } = roomFor("noor");
+const { state } = post("kettle");
+const [{ id: image }] = state.media;
+
+describe("what others have changed", () => {
+  it("is said with their names, a sentence for each", () => {
+    expect(
+      newsSays(
+        [
+          { what: "words", field: "body", by: ["dario"] },
+          { what: "words", field: "text:x", by: ["dario"] },
+          { what: "place", channelId: "bluesky", now: "new", by: ["dario"] },
+          { what: "cover", by: [] },
+          { what: "words", field: "title", by: ["noor"] },
+        ],
+        room,
+        state,
+      ),
+    ).toBe(
+      "Dario changed the text and the text for X and added Bluesky. Somebody changed the cover. You, in another window, changed the title.",
+    );
+    expect(
+      newsSays(
+        [
+          { what: "file", mediaId: image, now: "new", by: ["mika"] },
+          { what: "place", channelId: "x", now: "gone", by: ["mika"] },
+        ],
+        room,
+        state,
+      ),
+    ).toBe("Mika added an image and took X out.");
+  });
+});

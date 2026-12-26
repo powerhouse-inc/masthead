@@ -1,0 +1,280 @@
+/** Where a post is written, checked, approved and planned. */
+import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
+import { can } from "../../../../lib/roles.js";
+import type { PostDoc } from "../../lib/newsroom.js";
+import { hrefOf, type Place } from "../../lib/place.js";
+import { placesOf } from "../../lib/places.js";
+import { slugFor } from "../../lib/slug.js";
+import { useReady, useRoom } from "../../lib/use-newsroom.js";
+import { idIn, isPlace, type Field } from "../../lib/words.js";
+import { EmptyState, LinkButton, Tabs } from "../../ui/index.js";
+import { Clashes } from "./Clashes.js";
+import { Details } from "./Details.js";
+import { isLocked, type Draft } from "./draft.js";
+import { useDraft, useDraftView } from "./drafts.js";
+import { Head } from "./Head.js";
+import { InkField } from "./InkField.js";
+import { Notices } from "./Notices.js";
+import { AddPlace, PlaceLine } from "./PlaceLine.js";
+import { Places, tabId } from "./Places.js";
+import { Problems } from "./Problems.js";
+import { TextPart } from "./TextPart.js";
+import { fieldOf } from "./typed.js";
+import { useAdvice } from "./use-advice.js";
+import { useColoring } from "./use-coloring.js";
+import { usePresence } from "./use-presence.js";
+
+export function Composer({ place }: { place: Place }) {
+  const { posts } = useReady();
+  const post = posts.find(({ id }) => id === place.id);
+  return post ? (
+    <Open key={post.id} post={post} tab={place.detail} />
+  ) : (
+    <div className="px-(--mh-gutter) pt-6 pb-20">
+      <EmptyState
+        title="This post isn’t here"
+        action={
+          <LinkButton look="solid" href={hrefOf("desk")}>
+            Back to the desk
+          </LinkButton>
+        }
+      >
+        It may belong to another publication, or the link is incomplete.
+      </EmptyState>
+    </div>
+  );
+}
+
+function Open({ post, tab }: { post: PostDoc; tab: string | null }) {
+  const draft = useDraft(post.id);
+  // It is there within a frame, so nothing says that it loads.
+  return draft && <Writing draft={draft} tab={tab} />;
+}
+
+/** The open tab, which the address follows, so a reload comes back to it. */
+function useTab(post: PostDoc, asked: string | null) {
+  const [chosen, setChosen] = useState(asked);
+  const [before, setBefore] = useState(asked);
+  if (asked !== before) {
+    setBefore(asked);
+    setChosen(asked);
+  }
+  const places = placesOf(post.state);
+  const open =
+    places.find(({ channelId }) => channelId === chosen) ?? places.at(0);
+  const choose = useCallback(
+    (channelId: string) => {
+      setChosen(channelId);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        hrefOf("post", post.id, channelId),
+      );
+    },
+    [post.id],
+  );
+  return [open ?? null, choose] as const;
+}
+
+type View = "text" | "preview" | "review";
+const PHONE_VIEWS = [
+  { id: "text", label: "Text" },
+  { id: "preview", label: "Preview" },
+  { id: "review", label: "Review" },
+] as const;
+
+function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
+  const view = useDraftView(draft);
+  const { post, words } = view;
+  const room = useRoom();
+  const [place, choose] = useTab(post, tab);
+  const [shown, setShown] = useState<View>("text");
+  const [whose, setWhose] = useState<string | null>(null);
+  const [, setCaret] = useState(0);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const advice = useAdvice(view, place?.channelId ?? null);
+  const coloring = useColoring(post);
+  usePresence(post.id, words);
+
+  const mayEdit = can(
+    room.me.role,
+    "editPost",
+    post.state.author?.id === room.me.id,
+  );
+  const locked = !mayEdit || isLocked(post.state);
+  const isFirst =
+    place === null || placesOf(post.state).at(0)?.channelId === place.channelId;
+
+  const show = (field: Field, by: readonly string[]) => {
+    if (isPlace(field)) choose(idIn(field));
+    setShown("text");
+    setWhose(by.find((id) => id !== room.me.id) ?? null);
+    if (field === "body" && place && fieldOf(place, words) !== "body") {
+      const main = post.state.destinations.find(
+        (one) => fieldOf(one, words) === "body",
+      );
+      if (main) choose(main.channelId);
+    }
+  };
+
+  return (
+    <div className="px-(--mh-gutter) pt-4 pb-20">
+      <Head draft={draft} post={post} saving={view.saving}>
+        {null}
+      </Head>
+      <Notices draft={draft} view={view} onShow={show} />
+      <Title
+        draft={draft}
+        view={view}
+        coloring={coloring("title")}
+        isLocked={locked}
+        whose={whose}
+        next={input}
+      />
+      <Problems found={advice.all} spot="title" />
+      <Places
+        post={advice.typed}
+        selected={place?.channelId ?? null}
+        onSelect={choose}
+        problems={advice.all}
+        lengths={advice.lengths}
+      >
+        {!locked && <AddPlace draft={draft} post={post} />}
+      </Places>
+      <div className="mh-views">
+        <Tabs
+          label="Show"
+          name="mh-cx-view"
+          tabs={PHONE_VIEWS}
+          selected={shown}
+          onSelect={setShown}
+        />
+      </div>
+      <div
+        className="mh-cols"
+        data-view={shown}
+        id="mh-cx-panel"
+        role="tabpanel"
+        aria-labelledby={place ? tabId(place.channelId) : undefined}
+      >
+        <section className="mh-cx-text min-w-0" aria-label="Text">
+          {place && (
+            <div className="mb-4 grid gap-2">
+              <PlaceLine
+                draft={draft}
+                post={post}
+                place={place}
+                mayEdit={!locked}
+              />
+              <Problems found={advice.here} spot="place" />
+            </div>
+          )}
+          {locked && <Locked post={post} mayEdit={mayEdit} />}
+          <TextPart
+            draft={draft}
+            view={view}
+            advice={advice}
+            place={place}
+            coloring={coloring}
+            isLocked={locked}
+            whose={whose}
+            onWhose={setWhose}
+            onCaret={setCaret}
+            onFiles={() => false}
+            input={input}
+          />
+          {isFirst && (
+            <Details
+              draft={draft}
+              view={view}
+              coloring={coloring}
+              isLocked={locked}
+              problems={advice.all}
+            />
+          )}
+        </section>
+        <div className="mh-side">
+          <section className="mh-cx-preview" aria-label="Preview" />
+          <aside className="mh-cx-review" aria-label="Review" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Title({
+  draft,
+  view,
+  coloring,
+  isLocked: locked,
+  whose,
+  next,
+}: {
+  draft: Draft;
+  view: ReturnType<Draft["view"]>;
+  coloring: Parameters<typeof InkField>[0]["coloring"];
+  isLocked: boolean;
+  whose: string | null;
+  /** Where Enter goes. */
+  next: RefObject<HTMLTextAreaElement | null>;
+}) {
+  const title = view.words.title ?? "";
+  const { state, approved } = view.post;
+  // Once somebody has read it, its address is no longer the title's shadow.
+  const follows = useMemo(
+    () => state.reviews.length === 0 && approved === null,
+    [state, approved],
+  );
+  const refusal = view.refused.get("title");
+  return (
+    <>
+      {view.clashes.has("title") && (
+        <div className="mt-4">
+          <Clashes draft={draft} view={view} field="title" />
+        </div>
+      )}
+      <h1 className="mh-cx-title">
+        <InkField
+          draft={draft}
+          field="title"
+          value={title}
+          shift={view.shifts.get("title")}
+          coloring={coloring}
+          label="Headline"
+          placeholder="Headline"
+          isLocked={locked}
+          isLine
+          whose={whose}
+          spellCheck
+          onEnter={() => next.current?.focus()}
+          onType={(typed) => {
+            const slug = view.words.slug ?? "";
+            if (follows && (slug === "" || slug === slugFor(title))) {
+              draft.write("slug", slugFor(typed));
+            }
+          }}
+        />
+      </h1>
+      {refusal && (
+        <p role="alert" className="mb-3 text-mh-sm font-semibold text-mh-red">
+          {refusal.message}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Locked({ post, mayEdit }: { post: PostDoc; mayEdit: boolean }) {
+  const room = useRoom();
+  const author = post.state.author?.id ?? "";
+  const { status } = post.state;
+  const why =
+    status === "ARCHIVED"
+      ? "Archived posts can’t be changed."
+      : status === "PUBLISHING" || status === "PUBLISHED"
+        ? "The text is locked, because it is going out or already out."
+        : !mayEdit
+          ? `Only ${room.shortName(author)} and editors can change this text.`
+          : null;
+  return why && <p className="mb-4 text-mh-ink-soft">{why}</p>;
+}

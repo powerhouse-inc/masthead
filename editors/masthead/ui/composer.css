@@ -1,0 +1,460 @@
+/* The Composer: text and colors in two layers, the line of places, columns. */
+@layer external-packages {
+  /* The colored text lies below the browser's own field, in the same cell. */
+  .mh-ed {
+    position: relative;
+    display: grid;
+    min-width: 0;
+
+    & > * {
+      grid-area: 1 / 1;
+      width: 100%;
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      font: inherit;
+      letter-spacing: inherit;
+      line-height: inherit;
+      text-align: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      word-break: normal;
+      tab-size: 4;
+    }
+    & textarea {
+      display: block;
+      height: 100%;
+      overflow: hidden;
+      background: none;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: var(--mh-ink);
+      resize: none;
+    }
+    /* The whole box shows the focus, or a line beside the text. */
+    & textarea:focus-visible {
+      outline: none;
+    }
+    & textarea::placeholder {
+      color: var(--mh-ink-soft);
+      -webkit-text-fill-color: var(--mh-ink-soft);
+      opacity: 1;
+    }
+    &[data-boxed] {
+      padding: 8px 11px;
+      border: 1.5px solid var(--mh-pencil-line);
+      border-radius: 3px;
+      background: var(--mh-paper);
+      line-height: 1.45;
+    }
+    &[data-boxed]:focus-within {
+      outline: 3px solid var(--mh-focus);
+      outline-offset: 2px;
+    }
+    &[data-boxed][data-wrong] {
+      border-color: var(--mh-red);
+    }
+    &[data-locked] textarea {
+      cursor: text;
+    }
+  }
+  .mh-mirror {
+    color: var(--mh-ink);
+    pointer-events: none;
+    user-select: none;
+
+    & div {
+      min-height: 1lh;
+    }
+    & .mh-new {
+      color: var(--mh-pencil);
+    }
+    /* Somebody else's, where several have written. */
+    & .mh-new[data-other] {
+      text-decoration: underline dotted 1.5px;
+      text-decoration-color: var(--mh-pencil-line);
+      text-underline-offset: 0.22em;
+      text-decoration-skip-ink: none;
+    }
+    & .mh-new[data-shown] {
+      background: var(--mh-wash-strong);
+      box-shadow: 0 0 0 2px var(--mh-wash-strong);
+      border-radius: 1px;
+    }
+    & .mh-over {
+      background: var(--mh-red-fill);
+      color: var(--mh-on-red);
+    }
+    & .mh-ph {
+      border-radius: 2px;
+      background: var(--mh-wash-strong);
+      box-shadow: 0 0 0 2px var(--mh-wash-strong);
+    }
+    & .mh-ph.mh-over {
+      background: var(--mh-red-fill);
+      box-shadow: none;
+    }
+    & .mh-cut {
+      position: relative;
+    }
+    & .mh-cut::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      bottom: -0.35em;
+      border: 4px solid transparent;
+      border-top: 0;
+      border-bottom: 6px solid var(--mh-red);
+    }
+  }
+  .mh,
+  .mh-float {
+    --mh-red-fill: light-dark(#cf1f0d, #ff8370);
+  }
+  /* What was blue turns black, from the first word to the last. */
+  .mh-mirror[data-inking] .mh-new {
+    animation: mh-ink 420ms both;
+  }
+  .mh-mirror[data-inking] div:nth-child(n + 2) .mh-new {
+    animation-delay: 90ms;
+  }
+  .mh-mirror[data-inking] div:nth-child(n + 4) .mh-new {
+    animation-delay: 180ms;
+  }
+  .mh-mirror[data-inking] div:nth-child(n + 8) .mh-new {
+    animation-delay: 300ms;
+  }
+  @keyframes mh-ink {
+    from {
+      color: var(--mh-pencil);
+    }
+    to {
+      color: var(--mh-ink);
+    }
+  }
+
+  .mh-cx-title {
+    max-width: 1000px;
+    margin: 6px 0 16px;
+    border-radius: 3px;
+    font: 400 var(--mh-h-xl) / 1.03 var(--mh-f-head);
+
+    &:focus-within {
+      box-shadow: 0 5px 0 -2px var(--mh-ink);
+    }
+  }
+  .mh-cx-body {
+    max-width: 68ch;
+    min-height: 220px;
+    border-radius: 2px;
+    font-size: 1.09375rem;
+    line-height: 1.6;
+
+    &:focus-within {
+      box-shadow: -12px 0 0 -9px var(--mh-ink);
+    }
+  }
+  .mh-ed.mh-cx-body[data-short] {
+    min-height: 130px;
+  }
+
+  /* ── the line of places ──────────────────────────────────────────────── */
+
+  .mh-places {
+    display: flex;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 3px solid var(--mh-ink);
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    & [role="tab"] {
+      position: relative;
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 10px;
+      min-height: 50px;
+      padding: 8px 16px 9px 9px;
+      border-radius: 12px 12px 0 0;
+      text-align: left;
+      scroll-margin-inline: 40px;
+    }
+    & [role="tab"]:hover {
+      background: var(--mh-wash);
+    }
+    & [role="tab"] .mh-mark {
+      width: 32px;
+      height: 32px;
+    }
+    & [role="tab"] b {
+      display: block;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    & [role="tab"] small {
+      display: block;
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    & [role="tab"] small[data-bad] {
+      color: var(--mh-red);
+      font-weight: 600;
+    }
+    & [role="tab"]:focus-visible {
+      outline-offset: -5px;
+    }
+    & [role="tab"][aria-selected="true"] {
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+
+      & small {
+        color: var(--mh-on-ink-soft);
+      }
+      & small[data-bad] {
+        color: var(--mh-red-on-ink);
+      }
+      & .mh-mark {
+        border-color: var(--mh-on-ink);
+        background: var(--mh-on-ink);
+        color: var(--mh-ink);
+      }
+      &:focus-visible {
+        outline-color: var(--mh-on-ink);
+      }
+    }
+  }
+  .mh-delay {
+    position: relative;
+    flex: 0 1 84px;
+    min-width: 14px;
+    height: 3px;
+    margin: 0 -9px 0 -8px;
+    background: var(--mh-ink);
+
+    &[data-same] {
+      flex-basis: 27px;
+    }
+    &[data-apart] {
+      flex-basis: 27px;
+      background: none;
+    }
+    & span {
+      position: absolute;
+      left: 8px;
+      right: 0;
+      bottom: 5px;
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+      line-height: 1;
+      text-align: center;
+      white-space: nowrap;
+    }
+  }
+
+  /* ── columns ─────────────────────────────────────────────────────────── */
+
+  .mh-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px 288px;
+    align-items: start;
+    gap: 32px;
+    margin-top: 16px;
+  }
+  .mh-side {
+    display: contents;
+  }
+  .mh-cx-preview,
+  .mh-cx-review {
+    position: sticky;
+    top: 7.75rem;
+    min-width: 0;
+  }
+  .mh-cx-frame {
+    max-height: calc(100dvh - 12rem);
+    overflow-y: auto;
+    border-radius: 4px;
+    scrollbar-width: thin;
+  }
+  .mh-only-narrow {
+    display: none;
+  }
+  .mh-views {
+    display: none;
+  }
+  @container mh (width <= 1280px) {
+    .mh-cols {
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    }
+    .mh-side {
+      display: grid;
+      gap: 24px;
+      position: sticky;
+      top: 7.75rem;
+      min-width: 0;
+      max-height: calc(100dvh - 8.5rem);
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .mh-cx-preview,
+    .mh-cx-review {
+      position: static;
+    }
+    .mh-cx-frame {
+      max-height: 26rem;
+    }
+    .mh-only-narrow {
+      display: revert;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-places {
+      margin-inline: calc(-1 * var(--mh-gutter));
+      padding-inline: var(--mh-gutter);
+    }
+    .mh-delay {
+      flex: 0 0 66px;
+
+      &[data-same],
+      &[data-apart] {
+        flex-basis: 27px;
+      }
+    }
+    .mh-views {
+      display: flex;
+      margin-top: 16px;
+
+      & > .mh-tabs {
+        display: flex;
+        width: 100%;
+      }
+      & > .mh-tabs > button {
+        flex: 1;
+        min-height: 2.75rem;
+      }
+    }
+    .mh-cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mh-side {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+    .mh-cx-frame {
+      max-height: none;
+      overflow: visible;
+    }
+    .mh-cols[data-view="text"] .mh-side,
+    .mh-cols[data-view="preview"] :is(.mh-cx-text, .mh-cx-review),
+    .mh-cols[data-view="review"] :is(.mh-cx-text, .mh-cx-preview) {
+      display: none;
+    }
+    .mh-cx-body {
+      font-size: 1.0625rem;
+    }
+  }
+
+  /* A choice in a line of text. */
+  .mh-pick {
+    min-height: 1.875rem;
+    padding: 2px 28px 2px 12px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 999px;
+    background: var(--mh-paper)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%232793c7' stroke-width='2'/%3E%3C/svg%3E")
+      no-repeat right 11px center;
+    color: var(--mh-ink);
+    font: inherit;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    appearance: none;
+
+    &:hover {
+      background-color: var(--mh-wash);
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-pick {
+      min-height: 2.625rem;
+    }
+  }
+
+  /* ── what a person should know ───────────────────────────────────────── */
+
+  .mh-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--mh-pencil-line);
+    background: var(--mh-wash);
+
+    & > p {
+      flex: 1 1 18rem;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    &[data-red] {
+      border-color: var(--mh-red);
+      background: var(--mh-red-wash);
+    }
+  }
+  .mh-meter {
+    flex: 1;
+    min-width: 90px;
+    max-width: 220px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--mh-wash-strong);
+
+    & i {
+      display: block;
+      height: 100%;
+      background: var(--mh-ink);
+    }
+    &[data-over] i {
+      background: var(--mh-red-fill);
+    }
+  }
+}
+@layer external-packages {
+  .mh-who {
+    min-height: 1.625rem;
+    padding: 2px 9px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 999px;
+    color: var(--mh-pencil);
+    font-weight: 600;
+
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &[aria-pressed="true"] {
+      background: var(--mh-wash-strong);
+      border-color: var(--mh-pencil);
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-who {
+      min-height: 2.25rem;
+      padding-inline: 12px;
+    }
+  }
+}
+@layer external-packages {
+  /* Somebody else is here. */
+  .mh-present {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--mh-pencil-line);
+  }
+}

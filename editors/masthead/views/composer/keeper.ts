@@ -77,7 +77,14 @@ export function createKeeper(options: KeeperOptions) {
       }
       return found.sort((one, two) => two.kept.at - one.kept.at);
     },
-    forget: (key: string) => storage.removeItem(key),
+    /** Throws it away. Ends in the way back. */
+    forget(key: string): () => void {
+      const before = storage.getItem(key);
+      storage.removeItem(key);
+      return () => {
+        if (before !== null) storage.setItem(key, before);
+      };
+    },
   };
 }
 
