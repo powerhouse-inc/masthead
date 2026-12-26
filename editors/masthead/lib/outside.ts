@@ -74,13 +74,17 @@ export function whyImagesWait({
 }: Pick<PostDoc, "outside">): string | null {
   const failed = outside.find(({ state }) => state === "FAILED");
   if (failed) {
-    return `The image from ${hostOf(failed.url)} can’t be had. ${failed.why ?? ""} Ask for changes: somebody has to take it out, or put in another one.`.replace(
+    return `The image from ${hostOf(failed.url)} can’t be had. ${failed.why ?? ""} Have it copied again, or ask for changes: somebody has to take it out, or put in another one.`.replace(
       /  +/g,
       " ",
     );
   }
   const waiting = outside.filter(({ state }) => state === "COPYING");
   if (waiting.length === 0) return null;
+  const stuck = waiting.find(({ why }) => why !== null);
+  if (stuck) {
+    return `The image from ${hostOf(stuck.url)} isn’t copied yet. ${stuck.why} Masthead tries again by itself.`;
+  }
   return waiting.length === 1
     ? `The image from ${hostOf(waiting[0].url)} is still being copied. That takes a moment.`
     : `${waiting.length} images are still being copied. That takes a moment.`;

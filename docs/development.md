@@ -76,7 +76,7 @@ On the dev page `newsroom` is there in the browser's console. Besides what the p
 - `newsroom.setPublishing(false)`: stop all publishing, as whoever runs the server can;
 - `newsroom.skip(milliseconds)`: set the clock ahead.
 
-An address with `gone` or `missing` in it is an image that Masthead can't copy, and one with `subscribers` in it a link that the server can't open.
+An address with `gone` or `missing` in it is an image that Masthead can't copy, one with `later` can be copied once somebody has it tried again, and `slow` takes several tries. One with `subscribers` in it is a link that the server can't open.
 
 ## If something is missing
 

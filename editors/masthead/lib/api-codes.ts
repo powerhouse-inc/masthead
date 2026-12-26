@@ -47,6 +47,10 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   ),
   RULES: busy("The review rules have just changed. Try again."),
   BUSY: busy(),
+  IMAGE_NOT_FOUND: refused(
+    "The post doesn’t show this image any more. Reload the page.",
+  ),
+  OUT_ALREADY: refused("This is out already. Paste its link."),
   INVALID_ORIGIN: invalid(
     `The app sent something that can’t be right. ${AGAIN}`,
   ),
@@ -63,6 +67,24 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   UNKNOWN_TIMEZONE: invalid("This time zone isn’t known. Choose another one."),
   UNKNOWN_MODULE: invalid(`This service isn’t known here. ${AGAIN}`),
   SLUG_TAKEN: invalid("Another publication has this address. Choose another."),
+  SLUG_USED_BEFORE: invalid(
+    "Another publication had this address before. Choose another.",
+  ),
+  SITE_ADDRESS: invalid("The site’s address can’t be right. Check it."),
+  ADDRESS_NOT_USED: invalid("This channel takes no address. Leave it out."),
+  HAND_OVER_NEEDED: refused(
+    "Masthead alone has to decide who may open the drive. Agree to that first.",
+  ),
+  DELETED: refused("This publication was deleted. Reload the page."),
+  CHANGED: refused(
+    "This channel’s connection was changed past Masthead. Disconnect it, and connect it again.",
+  ),
+  BLOCKED: busy(
+    "This couldn’t be done now. If it doesn’t work soon, ask whoever runs the Switchboard.",
+  ),
+  NOT_NOW: busy(
+    "The Switchboard can’t find a part of this now. If it doesn’t work soon, ask whoever runs it.",
+  ),
   DRIVE_OPEN: refused(
     "Others can change this publication’s drive, past its rules. Ask whoever runs the Switchboard.",
   ),

@@ -60,7 +60,7 @@ export function CopyView({
         ? `The image from ${host} can’t be had. ${image.why ?? ""}`
         : state === "broken"
           ? "The copy didn’t load, so you can’t see what you would approve. Reload the page."
-          : `Copying the image from ${host}`}
+          : `Copying the image from ${host}.${image.why === null ? "" : ` ${image.why} Masthead tries again by itself.`}`}
     </p>
   );
 }

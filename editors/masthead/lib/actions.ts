@@ -271,6 +271,12 @@ export interface WritingActions {
     mediaId: string | null,
     seenReviews?: number,
   ): Answering<Revised>;
+  /**
+   * Has Masthead try once more to copy an image from another server. For whoever
+   * may change the post, whatever its status. If there is a copy, nothing
+   * changes. Once it is `ok`, the image is `COPYING` or `COPIED`.
+   */
+  copyAgain(postId: string, url: string): Answering;
   submit(postId: string): Answering;
   /**
    * Also takes an approved post back, and its approval with it. `seen` is what

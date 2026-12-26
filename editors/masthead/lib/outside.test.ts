@@ -97,6 +97,41 @@ describe("images from other servers", () => {
     expect(post().outside).toEqual([]);
   });
 
+  it("can be copied again, by whoever may change the post", async () => {
+    const LATER = "https://pictures.example/later.png";
+    const { room, post, wren } = await inReview(LATER);
+    room.skip(5000);
+    room.tick();
+    expect(post().outside).toMatchObject([{ state: "FAILED" }]);
+    expect(whyImagesWait(post())).toMatch(/Have it copied again/);
+    const mika = room.deskOf("mika").snapshot().actions;
+    expect((await refusal(mika.copyAgain("battery", LATER))).code).toBe(
+      "FORBIDDEN",
+    );
+    expect((await refusal(wren.copyAgain("battery", FINE))).message).toMatch(
+      /doesn’t show this image/,
+    );
+    const { revision } = post();
+    await value(wren.copyAgain("battery", LATER));
+    expect(post()).toMatchObject({ revision, outside: [{ state: "COPYING" }] });
+    room.skip(5000);
+    room.tick();
+    expect(post().outside).toMatchObject([{ state: "COPIED", why: null }]);
+  });
+
+  it("say what is wrong while Masthead still tries", async () => {
+    const { room, post } = await inReview("https://pictures.example/slow.png");
+    expect(whyImagesWait(post())).toMatch(/That takes a moment/);
+    room.skip(3000);
+    room.tick();
+    expect(whyImagesWait(post())).toBe(
+      "The image from pictures.example isn’t copied yet. pictures.example doesn’t answer. Masthead tries again by itself.",
+    );
+    room.skip(20_000);
+    room.tick();
+    expect(whyImagesWait(post())).toBeNull();
+  });
+
   it("are something that a reviewer has to see", async () => {
     const { room, post } = await inReview(FINE);
     const { parts } = whatIsNew(post(), roomOf(room.snapshot()));

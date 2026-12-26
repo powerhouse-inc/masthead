@@ -297,6 +297,14 @@ export function writingActions(memory: Memory): WritingActions {
         };
         change(memory, postId, "submitPost", steps, seen);
       }),
+    copyAgain: (postId, url) =>
+      run(() => {
+        // Only whether they may: nothing of the post is changed.
+        change(memory, postId, "editPost", () => []);
+        if (!memory.copyAgain(postId, url)) {
+          throw fail("REFUSED", refusalOf({ code: "IMAGE_NOT_FOUND" }).message);
+        }
+      }),
     archive: (postId, seen) =>
       run(() => {
         const steps = ({ by, at, post }: Who) => {
