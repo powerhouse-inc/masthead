@@ -3,33 +3,72 @@
  * what another admin has set since. So it looks at the publication as it is at
  * the moment of the press.
  */
-import type { Answering, PublicationState, Snapshot } from "./newsroom.js";
+import type { Action } from "document-model";
+import { after } from "./after.js";
+import { verdictsChanged, type Line } from "./consequences.js";
+import type {
+  Answering,
+  PublicationState,
+  Ready,
+  Snapshot,
+} from "./newsroom.js";
 import { samePlaces } from "./presets.js";
 import { refusalOf } from "./refusals.js";
+import { roomOf } from "./room.js";
+
+const refused = (code: "REFUSED" | "CANCELLED", message: string) =>
+  ({ ok: false, error: { code, message } }) as const;
+
+export interface SettingBack {
+  /** Whether it is still as one has set it. */
+  isMine: (now: PublicationState) => boolean;
+  /** What to say if it isn't. */
+  stays: string;
+  /** Where it can touch approvals: the same change, to be tried first. */
+  step?: (now: PublicationState) => Action;
+  back: (now: PublicationState) => Answering<unknown>;
+}
 
 export function settingBack({
   latest,
   isMine,
   stays,
+  step,
+  isWanted,
   back,
-}: {
+}: SettingBack & {
   latest: () => Snapshot;
-  /** Whether it is still as one has set it. */
-  isMine: (now: PublicationState) => boolean;
-  /** What to say if it isn't. */
-  stays: string;
-  back: (now: PublicationState) => Answering<unknown>;
+  /** Names the posts whose approval it concerns, and asks. */
+  isWanted?: (lines: readonly Line[]) => Promise<boolean>;
 }): () => Answering<unknown> {
   return async () => {
-    const now = latest();
-    if (now.status !== "ready") {
-      return { ok: false, error: refusalOf({ code: "SIGNED_OUT" }) };
+    /** The posts that somebody has said yes to, and what becomes of them. */
+    let told = "";
+    for (;;) {
+      const now = latest();
+      if (now.status !== "ready") {
+        return { ok: false, error: refusalOf({ code: "SIGNED_OUT" }) };
+      }
+      const { state } = now.publication;
+      if (!isMine(state)) return refused("REFUSED", stays);
+      const lines = step ? verdictsAfter(now, step(state)) : [];
+      const says = JSON.stringify(
+        lines.map(({ post, text }) => [post.id, text]),
+      );
+      // A colleague can approve another post while one thinks.
+      if (lines.length === 0 || !isWanted || says === told) return back(state);
+      if (!(await isWanted(lines))) {
+        return refused("CANCELLED", "It stays as it is.");
+      }
+      told = says;
     }
-    const { state } = now.publication;
-    return isMine(state)
-      ? back(state)
-      : { ok: false, error: { code: "REFUSED", message: stays } };
   };
+}
+
+/** The posts whose approval, or whose reviewers, this would change. */
+export function verdictsAfter(ready: Ready, step: Action): Line[] {
+  const end = after(ready, step);
+  return end.ok ? verdictsChanged(ready.posts, roomOf(ready), end.room) : [];
 }
 
 export const RULES_STAY =

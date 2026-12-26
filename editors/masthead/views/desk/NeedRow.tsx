@@ -10,11 +10,12 @@ import { capital, span } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
-  useLatest,
   useReady,
   useRoom,
 } from "../../lib/use-newsroom.js";
-import { RULES_STAY, rulesBack, settingBack } from "../../lib/setting-back.js";
+import { changes } from "../../lib/after.js";
+import { useSettingBack } from "../use-setting-back.js";
+import { RULES_STAY, rulesBack } from "../../lib/setting-back.js";
 import { noWay, waitsFor } from "../../lib/waiting.js";
 import { restWords } from "../../shell/live.js";
 import { Button, LinkButton } from "../../ui/index.js";
@@ -268,7 +269,7 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
 function Alone() {
   const { actions } = useReady();
   const { publication } = useRoom();
-  const latest = useLatest();
+  const undoing = useSettingBack();
   const { act, isBusy } = useAct();
   const { requiredApprovals } = publication;
   const was = { requiredApprovals, allowSelfApproval: false };
@@ -287,10 +288,10 @@ function Alone() {
           onClick={() =>
             void act(() => actions.setReviewRules(made), {
               done: "You can approve your own posts now.",
-              undo: settingBack({
-                latest,
+              undo: undoing({
                 isMine: (now) => back(now) !== null,
                 stays: RULES_STAY,
+                step: (now) => changes.setReviewRules(back(now)!),
                 back: (now) => actions.setReviewRules(back(now)!),
               }),
             })

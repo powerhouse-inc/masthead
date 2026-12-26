@@ -13,6 +13,7 @@ import {
   wordsOf,
 } from "../../lib/use-newsroom.js";
 import { Avatar, Button, Field } from "../../ui/index.js";
+import { useSettingBack } from "../use-setting-back.js";
 import { AddMember } from "./AddMember.js";
 import { MemberDialog, type MemberChange } from "./MemberDialog.js";
 import { Part } from "./Part.js";
@@ -59,7 +60,7 @@ function MemberRow({
 }) {
   const ready = useReady();
   const room = useRoom();
-  const latest = useLatest();
+  const undoing = useSettingBack();
   const { act, isBusy } = useAct();
   const [asks, setAsks] = useState<MemberChange | null>(null);
   const [isRenaming, setRenaming] = useState(false);
@@ -77,10 +78,10 @@ function MemberRow({
     if (isMe || !isQuiet) return setAsks({ role: next });
     void act(() => ready.actions.setMemberRole(id, next), {
       done: `${name} is ${asRole(next)} now.`,
-      undo: settingBack({
-        latest,
+      undo: undoing({
         isMine: ({ members }) => roleIn(members, id) === next,
         stays: roleStays(name),
+        step: () => changes.setMemberRole({ id, role }),
         back: () => ready.actions.setMemberRole(id, role),
       }),
     });

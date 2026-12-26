@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
-import { sampleNewsroom } from "../dev/sample.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
+import { atDesk, done, value } from "../dev/testing.js";
+import { changes } from "./after.js";
+import type { Line } from "./consequences.js";
+import { seenIn, stepSeen } from "./revision.js";
 import { samePreset, rulesBack, settingBack } from "./setting-back.js";
 
 const ready = sampleNewsroom().snapshot();
@@ -81,5 +85,91 @@ describe("an Undo of a new preset", () => {
     expect(samePreset({ ...free, presets: [] }, preset)).toBe(false);
     const less = { ...preset, destinations: preset.destinations.slice(1) };
     expect(samePreset({ ...free, presets: [less] }, preset)).toBe(false);
+  });
+});
+
+describe("an Undo that touches approvals", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** People may approve their own words, and Noor goes back on it. */
+  async function rulesOnce() {
+    vi.useFakeTimers({ now: SAMPLE_NOW });
+    const newsroom = sampleNewsroom();
+    const { actions } = atDesk(newsroom);
+    const now = () => newsroom.snapshot();
+    for (const { id, state: post } of now().posts) {
+      // Nothing waits for a review but what the test puts there.
+      if (post.status === "IN_REVIEW")
+        await value(actions.withdraw(id, stepSeen(post)));
+    }
+    const [was, made] = [rules(1, false), rules(1, true)];
+    await value(actions.setReviewRules(made));
+    const asked: Line[][] = [];
+    const undo = (answer: () => Promise<boolean>) =>
+      settingBack({
+        latest: now,
+        isMine: ({ allowSelfApproval }) => allowSelfApproval,
+        stays: "",
+        step: () => changes.setReviewRules(was),
+        isWanted(lines) {
+          asked.push([...lines]);
+          return answer();
+        },
+        back: () => actions.setReviewRules(was),
+      })();
+    /** Noor writes something, and approves it alone. */
+    const approve = async (id: string) => {
+      const { state: old } = now().posts.find((one) => one.id === id)!;
+      const change = { excerpt: "By Noor" };
+      await value(actions.editPost(id, change, seenIn(old)));
+      await value(actions.submit(id));
+      const post = now().posts.find((one) => one.id === id)!;
+      await value(actions.approve(post));
+    };
+    const isAllowed = () => now().rules.allowSelfApproval;
+    return { asked, undo, approve, isAllowed, now };
+  }
+
+  it("goes straight on if no post is touched", async () => {
+    const { asked, undo, isAllowed } = await rulesOnce();
+    expect(await done(undo(() => Promise.resolve(false)))).toMatchObject({
+      ok: true,
+    });
+    expect(asked).toEqual([]);
+    expect(isAllowed()).toBe(false);
+  });
+
+  it("names the posts that got theirs since, and stays after a no", async () => {
+    const { asked, undo, approve, isAllowed } = await rulesOnce();
+    await approve("kettle");
+    const answer = await done(undo(() => Promise.resolve(false)));
+    expect(answer).toMatchObject({ error: { code: "CANCELLED" } });
+    expect(isAllowed()).toBe(true);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject([
+      {
+        post: { id: "kettle" },
+        text: expect.stringMatching(/^Isn’t approved/) as string,
+      },
+    ]);
+    await done(undo(() => Promise.resolve(true)));
+    expect(isAllowed()).toBe(false);
+  });
+
+  it("asks again if another one is approved while somebody thinks", async () => {
+    const { asked, undo, approve, isAllowed } = await rulesOnce();
+    await approve("kettle");
+    const answers: ((isWanted: boolean) => void)[] = [];
+    const undone = undo(() => new Promise((resolve) => answers.push(resolve)));
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await approve("battery");
+    answers[0](true);
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    expect(isAllowed()).toBe(true);
+    answers[1](true);
+    const answer = await done(undone);
+    expect(answer.ok).toBe(true);
+    expect(asked.map((lines) => lines.length)).toEqual([1, 2]);
+    expect(isAllowed()).toBe(false);
   });
 });
