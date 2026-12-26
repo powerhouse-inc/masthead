@@ -79,7 +79,7 @@ export function Week({ days, isLoaded }: PageProps) {
                         {times.clockName(spot.at)}
                       </small>
                     )}
-                    <SpotView spot={spot} isLoaded={isLoaded} />
+                    <SpotView spot={spot} isLoaded={isLoaded} isShort />
                   </Fragment>
                 ))}
               </div>

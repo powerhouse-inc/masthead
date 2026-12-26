@@ -7,20 +7,23 @@ import { FillSlot } from "./FillSlot.js";
 export function SpotView({
   spot,
   isLoaded,
+  isShort,
 }: {
   spot: Spot;
   /** Whether the posts of that time are there. Before, nobody knows. */
   isLoaded: boolean;
+  /** For the narrow columns of the week. */
+  isShort?: boolean;
 }) {
   const { at, slot, isPast, posts, missed, teasers } = spot;
   const isBare = posts.length + missed.length + teasers.length === 0;
   const content = (
     <>
       {posts.map((post) => (
-        <PostTile key={post.id} post={post} />
+        <PostTile key={post.id} post={post} isShort={isShort} />
       ))}
       {missed.map((post) => (
-        <PostTile key={`missed ${post.id}`} post={post} />
+        <PostTile key={`missed ${post.id}`} post={post} isShort={isShort} />
       ))}
       {teasers.map(({ post, channels }) => (
         <FollowTile
