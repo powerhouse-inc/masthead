@@ -194,7 +194,8 @@ missing, and nobody waits for that any more.
 place is due at the latest of its release, its `not_before` and its delivery's
 `at`. So a teaser counts from its main post's link and its delay, and a place that
 a person wants sent again counts from then. After that it goes only if a person
-says so. A place by hand is asked for at any time.
+says so. The claim keeps that time in `not_before`, so a crash doesn't make a place
+due anew. A place by hand is asked for at any time.
 
 A result that is `known` is written into the post (`meaningOf` in `results.ts`):
 

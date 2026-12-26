@@ -134,7 +134,7 @@ export function decisionOn(place: Place): Decision {
   }
   if (kind === "handoff") return { kind: "ask" };
   const off = kind === "piece" && !place.isOn.ok ? place.isOn.reason : null;
-  const due = dueSince(from, row, delivery);
+  const due = dueSince(from, place);
   if (now - due > GRACE) {
     const why =
       off === null ? undefined : `the workflow engine was off: ${off}`;
@@ -145,18 +145,25 @@ export function decisionOn(place: Place): Decision {
   return now - due > ENGINE_STARTS ? { kind: "wait", reason: off } : wait;
 }
 
-/** Its time, or when a person or the channel last wanted it to go. */
+/**
+ * Its time, or when a person or the channel last wanted it to go. Once it was
+ * claimed, the row has kept that, and the delivery's date is the claim's.
+ */
 const dueSince = (
   from: number | null,
-  { not_before }: Pick<Row, "not_before">,
-  { at }: Delivery,
-) => Math.max(from ?? 0, Date.parse(not_before ?? "") || 0, Date.parse(at));
+  { row, delivery, isTaken }: Omit<Place, "copy">,
+) =>
+  Math.max(
+    from ?? 0,
+    Date.parse(row.not_before ?? "") || 0,
+    isTaken ? 0 : Date.parse(delivery.at),
+  );
 
 /** The same if its copy can't be made ready, because something is broken. */
 export function whenBroken(place: Omit<Place, "copy">): Decision {
-  const { state, delivery, row, settings, now } = place;
+  const { state, delivery, settings, now } = place;
   const from = releaseTime(state, delivery.channelId, modulesOf(settings));
-  const waits = now - dueSince(from, row, delivery);
+  const waits = now - dueSince(from, place);
   if (from === null || waits <= ENGINE_STARTS) return wait;
   return waits > NO_ANSWER
     ? fail(`${NOTHING_POSTED} ${NOT_READY}`)
@@ -270,6 +277,8 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
         const claim = await ledger.change(row, {
           ...{ state: "claimed", token: crypto.randomUUID(), noted: false },
           ...{ claimed_at: iso(), copy_number: copy.number },
+          // For after a crash.
+          not_before: iso(next.due),
         });
         if (!claim) continue;
         claimed.push({

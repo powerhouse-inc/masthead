@@ -917,8 +917,12 @@ describe("after a long outage", () => {
 
 describe("a crash right before the hand-over", () => {
   /** The post says `SENDING`, and the row that nothing was handed over. */
-  async function claimed(to: Place[], channelId: string) {
-    const id = await world.post({ to });
+  async function claimed(
+    to: Place[],
+    channelId: string,
+    { id, time = "09:00" }: { id?: string; time?: string } = {},
+  ) {
+    id ??= await world.post({ to });
     const change = world.ledger.change.bind(world.ledger);
     const spy = vi.spyOn(world.ledger, "change");
     let isDead = false;
@@ -928,13 +932,38 @@ describe("a crash right before the hand-over", () => {
       }
       return isDead ? new Promise(() => {}) : change(row, next);
     });
-    world.clock("09:00");
+    world.clock(time);
     void world.publisher.look(id);
     await vi.waitFor(() => expect(isDead).toBe(true));
     spy.mockRestore();
     world.restart();
     return id;
   }
+
+  it("doesn't make it due anew", async () => {
+    world.engine.isOn = false;
+    const id = await world.post({ to: [[x, "POST"]] });
+    await world.at("09:00", id);
+    // The engine is back just in time, and then the process is killed.
+    world.engine.isOn = true;
+    await claimed([], x, { id, time: "10:55" });
+    expect(status(id)).toBe("SENDING");
+    await world.at("11:05", id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/due on 5 January at 10:00/) as string,
+    });
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("nor makes what a person wants late", async () => {
+    const id = await sent(REFUSED);
+    await world.at("13:00", id);
+    await world.says(id, x, "QUEUED");
+    await claimed([], x, { id, time: "13:01" });
+    await world.at("13:05", id);
+    expect(status(id)).toBe("SENT");
+  });
 
   it("leaves a teaser that is cancelled with its article", async () => {
     const id = await claimed(
