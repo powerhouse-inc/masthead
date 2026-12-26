@@ -1,6 +1,7 @@
 /** How each text of a post is joined, and when it can still be changed. */
 import type { PostState } from "../../lib/newsroom.js";
 import {
+  fieldsOf,
   isAlt,
   isPlace,
   isSaved,
@@ -8,6 +9,7 @@ import {
   wordsOf,
   type Field,
 } from "../../lib/words.js";
+import type { Kept } from "./draft-types.js";
 import { merge, type Joins, type Merged } from "./merge.js";
 
 export type Texts = Record<string, string>;
@@ -64,3 +66,20 @@ export function holds(text: string, words: string): boolean {
   }
   return false;
 }
+
+/** The texts that a device has kept and the post doesn't have. */
+export const stillNewIn = (
+  { mine, sent, leftovers }: Kept,
+  server: Texts,
+): Field[] => [
+  ...fieldsOf(mine).filter((field) => {
+    const theirs = at(server, field);
+    const last = sent[field];
+    const hasArrived =
+      last !== undefined &&
+      isSaved(field, last, theirs) &&
+      isSaved(field, mine[field], last);
+    return !isSaved(field, mine[field], theirs) && !hasArrived;
+  }),
+  ...leftovers.map(({ field }) => field),
+];

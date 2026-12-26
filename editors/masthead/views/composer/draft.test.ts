@@ -719,6 +719,29 @@ describe("Undo", () => {
   });
 });
 
+describe("a place that is to use the post’s text", () => {
+  it("gets its own back with an Undo, also once that is saved", async () => {
+    const { newsroom, noor, dario } = two();
+    const own = show(noor.draft).words["text:x"]!;
+    const back = noor.draft.replace("text:x", "", own);
+    await settled();
+    expect(show(dario.draft).words["text:x"]).toBe("");
+    back();
+    await settled();
+    expect(show(dario.draft).words["text:x"]).toBe(own);
+    // Dario has just changed it, and Noor's page hasn't drawn that yet.
+    dario.draft.write("text:x", "Dario’s for X {link}");
+    await settled();
+    noor.draft.replace("text:x", "", own);
+    expect(show(noor.draft).clashes.get("text:x")?.clashes).toMatchObject([
+      { mine: "", theirs: "Dario’s for X {link}" },
+    ]);
+    expect(stored(newsroom).state.destinations).toContainEqual(
+      expect.objectContaining({ text: "Dario’s for X {link}" }),
+    );
+  });
+});
+
 describe("Undo while the choice is being saved", () => {
   it("has the other version beside the text once it is overwritten", async () => {
     const { newsroom, noor, dario } = two(200);

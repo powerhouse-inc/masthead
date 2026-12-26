@@ -15,6 +15,7 @@ import {
   holds,
   isLocked,
   mergeField,
+  stillNewIn,
   textsOf,
   type Texts,
 } from "./fields.js";
@@ -135,8 +136,9 @@ export function createTexts(first: PostDoc, me: () => string) {
   }
 
   /**
-   * Takes back what made `made` of `was`, and leaves all that has come in
-   * since. `pieces` are to be in sight again.
+   * Takes back what made `made` of `was`: the old text with what it was made
+   * from, then all that others have written since, then what one has typed
+   * since oneself. `pieces` are to be in sight again.
    */
   function goBack(
     field: Field,
@@ -151,10 +153,12 @@ export function createTexts(first: PostDoc, me: () => string) {
       }
       return;
     }
-    const from = mergeField(field, made.base, at(base, field), was.base);
-    base[field] = from.text;
-    turn(field, made.text, was.text);
+    const now = momentOf(field);
+    // How it would be if one had typed nothing since.
+    const idle = mergeField(field, made.base, made.text, now.base).text;
+    [words[field], base[field]] = [was.text, was.base];
     join(field);
+    turn(field, idle, now.text);
     putBeside(field, pieces);
   }
 
@@ -371,27 +375,12 @@ export function createTexts(first: PostDoc, me: () => string) {
 
     /** Turns one text into another as it was seen. Ends in the way back. */
     replace(field: Field, text: string, seen: string): Back {
-      const from = at(base, field);
       this.write(field, text, seen);
-      return (texts) =>
-        texts.goBack(field, { text: seen, base: from }, { text, base: from }, [
-          seen,
-        ]);
+      return (texts) => void texts.write(field, seen, text);
     },
 
     /** The texts in it that the post doesn't have. */
-    stillNew: (kept: Kept): Field[] => [
-      ...fieldsOf(kept.mine).filter((field) => {
-        const theirs = at(server, field);
-        const [mine, last] = [kept.mine[field], kept.sent[field]];
-        const hasArrived =
-          last !== undefined &&
-          isSaved(field, last, theirs) &&
-          isSaved(field, mine, last);
-        return !isSaved(field, mine, theirs) && !hasArrived;
-      }),
-      ...kept.leftovers.map(({ field }) => field),
-    ],
+    stillNew: (kept: Kept): Field[] => stillNewIn(kept, server),
 
     /** Puts words of an earlier session back in, or beside the text. */
     takeIn(kept: Kept) {

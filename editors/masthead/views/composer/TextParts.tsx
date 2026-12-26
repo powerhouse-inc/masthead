@@ -113,12 +113,8 @@ export function Shared({
           type="button"
           className="mh-link"
           onClick={() => {
-            const before = view.words[own] ?? "";
-            draft.write(own, "");
-            say({
-              text: `${name} uses ${without} now.`,
-              undo: () => draft.write(own, before),
-            });
+            const undo = draft.replace(own, "", view.words[own] ?? "");
+            say({ text: `${name} uses ${without} now.`, undo });
           }}
         >
           Use {without} instead
@@ -143,7 +139,11 @@ export function Shared({
           className="mh-link"
           onClick={() => {
             const body = view.words.body ?? "";
-            draft.write(own, isShort ? renderMarkdown(body).text : body);
+            draft.write(
+              own,
+              isShort ? renderMarkdown(body).text : body,
+              view.words[own] ?? "",
+            );
           }}
           disabled={!view.words.body?.trim()}
         >
@@ -191,7 +191,8 @@ export function FromTitle({
             look="solid"
             onClick={() => {
               onWrite();
-              draft.write(`text:${channelId}`, text || "{link}");
+              const field: Field = `text:${channelId}`;
+              draft.write(field, text || "{link}", view.words[field] ?? "");
             }}
           >
             Write a text for {name}
