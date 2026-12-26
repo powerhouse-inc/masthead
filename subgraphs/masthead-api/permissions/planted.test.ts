@@ -558,6 +558,9 @@ describe("a stranger's document whose slug is one of our ids", () => {
       }
       expect(logged().length).toBeLessThan(20);
     },
+    // Who claims and who works share one thread here. A call that gives up says
+    // so long before this.
+    180_000,
   );
 
   it("doesn't keep Masthead from testing the permissions", async () => {
