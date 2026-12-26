@@ -2,7 +2,9 @@
 import {
   createContext,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -63,6 +65,12 @@ export function AskFirst({
   const now = useMinute();
   const at = slotOf(post.state);
   const close = () => setAsked(null);
+  /** If the question goes with its screen, that is a no as well. */
+  const open = useRef(asked);
+  useEffect(() => {
+    open.current = asked;
+  }, [asked]);
+  useEffect(() => () => open.current?.leave?.(), []);
   const leave = () => {
     asked?.leave?.();
     close();
