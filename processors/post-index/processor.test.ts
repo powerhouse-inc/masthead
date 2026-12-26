@@ -7,6 +7,7 @@ import {
   slotTaken,
   slugTaken,
 } from "./queries.js";
+import { listen } from "../../subgraphs/masthead-api/room/news.js";
 import {
   approval,
   AUTHOR,
@@ -50,10 +51,43 @@ async function room() {
   return made;
 }
 
+/** What the rooms of the API hear while something runs. */
+async function heardIn(task: () => Promise<unknown>) {
+  const heard: unknown[] = [];
+  const nothing = () => Promise.resolve();
+  listen({
+    ...{ before: nothing, after: () => undefined, begun: nothing },
+    ...{ made: () => undefined, together: (_id, _ids, run) => run() },
+    heard: (...what) => void heard.push(what),
+  });
+  await task();
+  return heard;
+}
+
 const due = async (when: string, limit = 10) =>
   (await duePosts(index!.store, when, limit)).map(({ id }) => id);
 
 describe("PostIndex", () => {
+  it("tells the rooms of what is done past the API, whatever it does itself", async () => {
+    const { processor } = await room();
+    const operation = (type: string, scope: string, input: object = {}) =>
+      ({
+        operation: { index: 4, action: { type, scope, input } },
+        context: { documentId: "post-1", scope, documentType: "masthead/post" },
+      }) as never;
+    const heard = await heardIn(() =>
+      processor.onOperations([
+        operation("ADD_COMMENT", "global"),
+        operation("CREATE_DOCUMENT", "document"),
+        operation("DELETE_DOCUMENT", "document", { documentId: "post-2" }),
+      ]),
+    );
+    expect(heard).toEqual([
+      ["post-1", 5],
+      ["post-2", null],
+    ]);
+  });
+
   it("writes a row for a new publication and post", async () => {
     const { add, posts, store } = await room();
 

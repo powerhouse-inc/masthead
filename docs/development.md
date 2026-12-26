@@ -120,6 +120,10 @@ MASTHEAD_FOUNDERS=0x…,0x…
 
 Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory.
 
+## How pages see changes
+
+`mastheadRoom` answers from one copy of each publication in memory (`subgraphs/masthead-api/room/`). It reads a document again only after somebody has told it of a change. So **everything that changes a post, a publication or a group goes through `write` or `apply` in `writes.ts`**, or calls `beforeChange` and `afterChange` of `room/news.ts` itself. What changes several documents at once is wrapped in `together`, so that no answer holds half of it. `MASTHEAD_ROUNDS=100 pnpm exec vitest run subgraphs/masthead-api/room/random-run.test.ts` looks for what was forgotten.
+
 ## Tests
 
 `pnpm test` needs none of this. Tests of the API start from one of two bases in `subgraphs/masthead-api/`:
@@ -128,6 +132,8 @@ Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody,
 - `testing-reactor.ts`: a real reactor with all permissions on, and people who sign with keys of their own. For what the reactor decides.
 
 Both decide on the Switchboard's grants with Powerhouse's own rules, from `testing-permissions.ts`. Its `doors` are what somebody can do past Masthead.
+
+`pnpm test:engine` and `pnpm test:page` start a real Switchboard, in a copy of the project and with nothing outside this computer. The second one lets two people work on a post, each with a page that knows nothing but `docs/page-api.md`. Run it after a change of that contract.
 
 A test that has to run with `SKIP_CREDENTIAL_VERIFICATION` sets `MASTHEAD_TESTS_TRUST_ANY_SIGN_IN=true` as well. Nothing else may.
 
