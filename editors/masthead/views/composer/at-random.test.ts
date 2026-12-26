@@ -379,7 +379,9 @@ function step(page: Page, count: () => string) {
         [...page.fields.values(), ...clashing].flatMap((t) => wordsIn(t)),
       );
       void draft.judge((read) => {
-        const unseen = textsIn(read)
+        // No approval covers the brief, so it can be read a moment late.
+        const { brief: _, ...covered } = wordsOf(read.state);
+        const unseen = Object.values(covered)
           .flatMap((text) => wordsIn(text))
           // What one types after the press is on one's screen, too.
           .filter((word) => !seen.has(word) && !page.own.has(word));

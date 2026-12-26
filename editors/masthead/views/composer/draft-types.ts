@@ -1,5 +1,12 @@
 /** What a draft is made of, and what a screen sees of it. */
-import type { PostDoc, PostState, Ready, Refusal } from "../../lib/newsroom.js";
+import type {
+  Answering,
+  PostDoc,
+  PostState,
+  Ready,
+  Refusal,
+  SeenWithPlaces,
+} from "../../lib/newsroom.js";
 import type { Field, Words } from "../../lib/words.js";
 import type { Merged } from "./merge.js";
 import type { News } from "./news.js";
@@ -59,9 +66,27 @@ export interface DraftView {
   refused: ReadonlyMap<Field, Refusal>;
   /** What others have changed, until one has read it. */
   news: readonly News[];
-  /** How often others have changed it since the draft is open. */
+  /** How often it has changed other than by typing since the draft is open. */
   foreign: number;
   leftovers: readonly Leftover[];
+}
+
+export interface ChangeOptions {
+  /** The text that goes with the change, such as that of a place. */
+  takesAway?: Field;
+  /** What it was on the screen, if that isn't what was drawn last. */
+  seen?: string;
+  /** The approval that the person knew of, if it was some time ago. */
+  approval?: string | null;
+}
+
+/** What an Undo needs of the draft that is open by then. */
+interface Again {
+  restore: (back: Back) => void;
+  change: <T>(
+    task: (on: SeenWithPlaces, post: PostDoc) => Answering<T>,
+    options: ChangeOptions,
+  ) => Answering<T>;
 }
 
 export interface DraftOptions {
@@ -74,5 +99,5 @@ export interface DraftOptions {
    * The draft that is open for the post once this one is closed, for an Undo
    * that somebody presses then. Null if there can't be one.
    */
-  again?: () => { restore: (back: Back) => void } | null;
+  again?: () => Again | null;
 }

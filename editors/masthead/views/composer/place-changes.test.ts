@@ -4,6 +4,7 @@ import { done, value } from "../../dev/testing.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
 import { roomOf } from "../../lib/room.js";
 import { createDraft } from "./draft.js";
+import { createDrafts } from "./open-drafts.js";
 import { addPlace, changeMain, takeOut } from "./place-changes.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
@@ -84,11 +85,84 @@ describe("a place that goes out and comes back", () => {
     expect(noor.draft.view().leftovers).toMatchObject([{ text: text.trim() }]);
   });
 
+  it("isn’t approved with a press from before it was on the screen again", async () => {
+    const newsroom = sampleNewsroom({ delay: 40 });
+    const noor = writer(newsroom, "noor");
+    const dario = writer(newsroom, "dario");
+    if (stored(newsroom).state.status !== "IN_REVIEW") {
+      await value(noor.actions.submit(POST));
+    }
+    const way = await value(takeOut(dario, "x"));
+    await settled();
+    dario.draft.read();
+    // The Undo is on its way, and the screen has no text for X yet.
+    const back = way!.go(null);
+    const pressed = dario.draft.judge((read) => dario.actions.approve(read));
+    await settled();
+    expect(await back).toMatchObject({ ok: true });
+    expect(await pressed).toMatchObject({ ok: false });
+    expect(stored(newsroom).state.status).toBe("IN_REVIEW");
+    // Now it is.
+    expect(
+      await done(dario.draft.judge((read) => dario.actions.approve(read))),
+    ).toMatchObject({ ok: true });
+  });
+
   it("has no way back out of an approved post", async () => {
     const newsroom = sampleNewsroom({ delay: 40 });
     await approve(newsroom);
     const noor = writer(newsroom, "noor");
     expect(await value(takeOut(noor, "x"))).toBeNull();
+  });
+});
+
+describe("a place that comes back after the post was closed and opened again", () => {
+  it("leaves the words on the device that are typed there now", async () => {
+    const newsroom = sampleNewsroom({ delay: 400 });
+    const desk = newsroom.deskOf("noor");
+    const items = new Map<string, string>();
+    const drafts = createDrafts({
+      newsroom: desk,
+      storage: {
+        get length() {
+          return items.size;
+        },
+        clear: () => items.clear(),
+        getItem: (key) => items.get(key) ?? null,
+        key: (index) => [...items.keys()][index] ?? null,
+        removeItem: (key) => void items.delete(key),
+        setItem: (key, text) => void items.set(key, text),
+      },
+      openPage: () => ({
+        session: "a",
+        isAlive: () => Promise.resolve(true),
+        end: () => undefined,
+      }),
+    });
+    drafts.open(POST);
+    const { actions } = desk.snapshot();
+    const room = roomOf(desk.snapshot());
+    const way = await value(
+      takeOut({ draft: drafts.get(POST)!, actions, room }, "x"),
+    );
+    void drafts.leave(POST);
+    await settled();
+    expect(drafts.get(POST)).toBeNull();
+    // An Undo, after which somebody types on before the answer is there.
+    drafts.open(POST);
+    const draft = drafts.get(POST)!;
+    const back = way!.go(null);
+    draft.write("excerpt", "Typed meanwhile");
+    for (let step = 0; step < 40; step++) {
+      await vi.advanceTimersByTimeAsync(50);
+      const { excerpt } = stored(newsroom).state;
+      const there = [excerpt, ...items.values()].join();
+      expect(there, `step ${step}`).toContain("Typed meanwhile");
+    }
+    await settled();
+    expect(await back).toMatchObject({ ok: true });
+    expect(placeOf(newsroom, "x")).toBeDefined();
+    expect(stored(newsroom).state.excerpt).toBe("Typed meanwhile");
   });
 });
 

@@ -20,6 +20,7 @@ import { revisionAfter } from "../../lib/revision.js";
 import { isSaved, wordsOf, type Field } from "../../lib/words.js";
 import {
   approvalOf,
+  type ChangeOptions,
   type DraftOptions,
   type DraftView,
   type Kept,
@@ -33,15 +34,6 @@ export * from "./draft-types.js";
 export { isLocked } from "./fields.js";
 
 export type Draft = ReturnType<typeof createDraft>;
-
-export interface ChangeOptions {
-  /** The text that goes with the change, such as that of a place. */
-  takesAway?: Field;
-  /** What it was on the screen, if that isn't what was drawn last. */
-  seen?: string;
-  /** The approval that the person knew of, if it was some time ago. */
-  approval?: string | null;
-}
 
 export function createDraft({ postId, ready, keep, again }: DraftOptions) {
   const now = ready();
@@ -146,6 +138,9 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
      * else is. After a conflict it is made again, on the newer post, unless
      * - it takes away a text that is no longer the one on the screen, or
      * - the post was approved meanwhile, and the change would take that back.
+     *
+     * An Undo can come once this draft is closed. Then the open one makes it, so
+     * that it waits for what is being saved there.
      */
     change<T>(
       task: (on: SeenWithPlaces, post: PostDoc) => Answering<T>,
@@ -154,6 +149,8 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
       const { takesAway, approval = approvalOf(seenNow().post.state) } =
         options;
       const { seen = takesAway && seenNow().words[takesAway] } = options;
+      const open = isClosed ? again?.() : null;
+      if (open) return open.change(task, { ...options, approval });
       // In a clash the screen has another version, which isn't in one's own.
       const before =
         takesAway &&

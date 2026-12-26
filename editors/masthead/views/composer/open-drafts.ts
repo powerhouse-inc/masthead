@@ -139,10 +139,14 @@ export function createDrafts({
     const { keeper } = run();
     // Left there by an Undo while nobody was signed in.
     const own = keeper.own(postId);
-    const draft = createDraft({
+    const draft: Draft = createDraft({
       postId,
       ready,
       keep(kept) {
+        // One that is closed must not put its texts in the place of those that
+        // are typed in the open one.
+        const open = drafts.get(postId);
+        if (open && open !== draft) return open.view().isKept;
         const isKept = keeper.keep(postId, kept);
         if (isKept) forgetTaken(postId);
         return isKept;
