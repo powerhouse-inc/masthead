@@ -154,10 +154,16 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
       const { takesAway, approval = approvalOf(seenNow().post.state) } =
         options;
       const { seen = takesAway && seenNow().words[takesAway] } = options;
-      const before = takesAway && wordsOf(seenNow().post.state)[takesAway];
+      // In a clash the screen has another version, which isn't in one's own.
+      const before =
+        takesAway &&
+        options.seen === undefined &&
+        !seenNow().clashes.has(takesAway)
+          ? wordsOf(seenNow().post.state)[takesAway]
+          : seen;
       return enqueue(async () => {
         /** What one had seen of it: on the screen, or as it is saved. */
-        const known = [seen, ...(takesAway && !options.seen ? [before] : [])];
+        const known = [seen, before];
         await saver.saveAll(true);
         for (let tries = 1; ; tries++) {
           const { state } = texts.post();

@@ -812,6 +812,26 @@ describe("what the second look at saving has found", () => {
     ]);
   });
 
+  it("doesn't take the other version of a clash out along with it", async () => {
+    const { newsroom, noor, dario } = two();
+    noor.desk.setOnline(false);
+    noor.draft.write("text:x", "Noor's own {link}");
+    await settled();
+    dario.draft.write("text:x", "Dario's, which is another {link}");
+    await settled();
+    noor.desk.setOnline(true);
+    await settled();
+    noor.draft.saw(noor.draft.view());
+    expect(show(noor.draft).clashes.has("text:x")).toBe(true);
+    const taken = takeOut(noor, "x");
+    await settled();
+    expect(await taken).toMatchObject({ ok: false });
+    const { destinations } = stored(newsroom).state;
+    expect(destinations.find((one) => one.channelId === "x")?.text).toBe(
+      "Dario's, which is another {link}",
+    );
+  });
+
   it("still takes none out that a colleague has just changed", async () => {
     const { noor, dario } = two();
     noor.draft.saw(noor.draft.view());

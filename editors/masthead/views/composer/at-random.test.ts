@@ -22,7 +22,7 @@ import { createDrafts, type Drafts } from "./open-drafts.js";
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
 
-const SEEDS = Number(process.env.SEEDS ?? 60);
+const SEEDS = Number(process.env.SEEDS ?? 200);
 const FROM = Number(process.env.FROM ?? 0);
 const POST = "kettle";
 const FIELDS: readonly Field[] = [
