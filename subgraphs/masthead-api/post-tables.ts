@@ -32,6 +32,14 @@ export interface PostsDB {
     content_revision: number;
     sent_at: string;
   };
+  /** The swaps that have begun and aren't over: see `schedule.ts`. */
+  swaps: {
+    post_a: string;
+    post_b: string;
+    /** The time that the first post had, as JSON. */
+    first: string;
+    second: string;
+  };
   /** Each version of a post that was approved: see `approved.ts`. */
   approved: {
     post_id: string;
@@ -96,6 +104,15 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("content_revision", "integer", (col) => col.notNull())
     .addColumn("sent_at", "varchar(32)", (col) => col.notNull())
     .addPrimaryKeyConstraint("sent_key", ["post_id", "key"])
+    .execute();
+  await db.schema
+    .createTable("swaps")
+    .ifNotExists()
+    .addColumn("post_a", "varchar(255)", (col) => col.notNull())
+    .addColumn("post_b", "varchar(255)", (col) => col.notNull())
+    .addColumn("first", "text", (col) => col.notNull())
+    .addColumn("second", "text", (col) => col.notNull())
+    .addPrimaryKeyConstraint("swaps_key", ["post_a", "post_b"])
     .execute();
   await db.schema
     .createTable("approved")

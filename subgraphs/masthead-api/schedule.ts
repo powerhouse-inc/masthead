@@ -184,15 +184,27 @@ interface Swap extends Asking {
   };
 }
 
-/** The times change hands together. If the second change fails, so does the first. */
+const given = (at: AtPost, time: Schedule) =>
+  time ? scheduled(time, at) : unscheduled(at);
+
+const isSame = (one: Schedule, other: Schedule) =>
+  one?.slotAt === other?.slotAt && one?.slotId === other?.slotId;
+
+/** Two posts and the times that they had when their swap began. */
+type Trade = [a: AtPost, b: AtPost, first: Schedule, second: Schedule];
+
+/**
+ * The times change hands together. If the second change fails, so does the
+ * first. What a crash leaves in between is noted, so that the same call can
+ * finish it.
+ */
 async function swap(call: Swap) {
   const { postA, postB, seen } = call.args;
   return withPosts(call, [postA, postB], "publication", async ([a, b]) => {
     requireRole(a, "schedule");
-    const both = () =>
-      Promise.all([changedFrom(call, a), changedFrom(call, b)]);
     const [first, second] = [timeOf(a), timeOf(b)];
-    if (postA === postB || (!first && !second)) {
+    const db = await postTables(call.subgraph);
+    if (postA === postB || !(first || second || seen?.a || seen?.b)) {
       throw problem(
         "INVALID",
         "Neither post has a time that the other one could get. Choose one first.",
@@ -201,39 +213,90 @@ async function swap(call: Swap) {
     if (seen) {
       const isFrom = (schedule: Schedule, time?: string | null) =>
         (schedule?.slotAt ?? null) === (time ? inOneForm(time) : null);
-      // Somebody has pressed twice, and it would trade them back.
-      if (isFrom(first, seen.b) && isFrom(second, seen.a)) return both();
-      if (!isFrom(first, seen.a) || !isFrom(second, seen.b)) {
-        throw problem(
-          "REFUSED",
-          "One of the posts has got another time meanwhile. Look at both again.",
-        );
+      const begun = await swapOf(db, postA, postB);
+      if (
+        begun &&
+        isFrom(begun.first, seen.a) &&
+        isFrom(begun.second, seen.b) &&
+        isSame(first, begun.second) &&
+        isSame(second, begun.second)
+      ) {
+        // Only the first change was made.
+        if (begun.first) await reserve(db, b, begun.first, [postA, postB]);
+        await change(call, b, given(b, begun.first));
       }
-    }
-    const given = (at: AtPost, time: Schedule) =>
-      time ? scheduled(time, at) : unscheduled(at);
-    const db = await postTables(call.subgraph);
-    for (const [at, time] of [
-      [a, second],
-      [b, first],
-    ] as const) {
-      rehearse(Post, at.post, [given(at, time)]);
-      if (time) await reserve(db, at, time, [postA, postB]);
-    }
-    await change(call, a, given(a, second));
-    try {
-      await change(call, b, given(b, first));
-    } catch (error) {
-      try {
-        const back = await requirePost(call, postA);
-        await change(call, back, given(back, first));
-      } catch (again) {
-        logFailure(`Posts ${postA} and ${postB} have the same time now`, again);
+      // Otherwise somebody has pressed twice, and it would trade them back.
+      else if (!isFrom(first, seen.b) || !isFrom(second, seen.a)) {
+        if (!isFrom(first, seen.a) || !isFrom(second, seen.b)) {
+          throw problem(
+            "REFUSED",
+            "One of the posts has got another time meanwhile. Look at both again.",
+          );
+        }
+        await trade(call, db, [a, b, first, second]);
       }
-      throw error;
-    }
-    return both();
+    } else await trade(call, db, [a, b, first, second]);
+    await db
+      .deleteFrom("swaps")
+      .where("post_a", "=", postA)
+      .where("post_b", "=", postB)
+      .execute();
+    return Promise.all([changedFrom(call, a), changedFrom(call, b)]);
   });
+}
+
+/** The swap of the two that has begun last, if it isn't over. */
+async function swapOf(db: PostTables, postA: string, postB: string) {
+  const row = await db
+    .selectFrom("swaps")
+    .select(["first", "second"])
+    .where("post_a", "=", postA)
+    .where("post_b", "=", postB)
+    .executeTakeFirst();
+  return (
+    row && {
+      first: JSON.parse(row.first) as Schedule,
+      second: JSON.parse(row.second) as Schedule,
+    }
+  );
+}
+
+async function trade(
+  call: Asking,
+  db: PostTables,
+  [a, b, first, second]: Trade,
+): Promise<void> {
+  const [postA, postB] = [a.post.header.id, b.post.header.id];
+  for (const [at, time] of [
+    [a, second],
+    [b, first],
+  ] as const) {
+    rehearse(Post, at.post, [given(at, time)]);
+    if (time) await reserve(db, at, time, [postA, postB]);
+  }
+  const times = {
+    first: JSON.stringify(first),
+    second: JSON.stringify(second),
+  };
+  await db
+    .insertInto("swaps")
+    .values({ post_a: postA, post_b: postB, ...times })
+    .onConflict((conflict) =>
+      conflict.columns(["post_a", "post_b"]).doUpdateSet(times),
+    )
+    .execute();
+  await change(call, a, given(a, second));
+  try {
+    await change(call, b, given(b, first));
+  } catch (error) {
+    try {
+      const back = await requirePost(call, postA);
+      await change(call, back, given(back, first));
+    } catch (again) {
+      logFailure(`Posts ${postA} and ${postB} have the same time now`, again);
+    }
+    throw error;
+  }
 }
 
 // ── GraphQL ───────────────────────────────────────────────────────────────

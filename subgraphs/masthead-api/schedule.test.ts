@@ -323,7 +323,8 @@ describe("publishing now", () => {
     expect(schedule?.slotId).toBeNull();
     const slotAt = Date.parse(schedule?.slotAt ?? "");
     expect(slotAt).toBeGreaterThanOrEqual(before);
-    expect(slotAt).toBeLessThanOrEqual(Date.now() + 5);
+    // The dates of new policies run ahead when many are made in a row.
+    expect(slotAt).toBeLessThanOrEqual(Date.now() + 500);
     expect(slotAt).toBeGreaterThan(Date.parse(approvedAt ?? ""));
     await room.run("mastheadPublishNow", { postId });
   });
@@ -430,6 +431,8 @@ describe("two posts that trade their times", () => {
   it("need a time to trade, and to be two", async () => {
     const { room, postA, swap } = await pair(null, null);
     await expectRefused(room, swap, "INVALID", /Neither/);
+    const seen = { a: null, b: null };
+    await expectRefused(room, () => swap({ seen }), "INVALID", /Neither/);
     await room.schedule(postA, FIRST);
     await expectRefused(room, () => swap({ postB: postA }), "INVALID");
     const elsewhere = await newsroom();
@@ -469,6 +472,80 @@ describe("two posts that trade their times", () => {
     expect(times()).toEqual([FIRST, SECOND]);
     await swap();
     expect(times()).toEqual([SECOND, FIRST]);
+  });
+
+  describe.each([
+    [FIRST, SECOND],
+    [FIRST, null],
+    [null, SECOND],
+  ])("from %s and %s, wherever it broke off,", (a, b) => {
+    const seen = { a, b };
+    /** The process is gone at this step of the call. */
+    async function cut(step: number, isDone: boolean) {
+      const both = await pair(a, b);
+      const { slotId } = both.room;
+      const goOn = both.room.api.stopAt(step, isDone);
+      const first = await both.swap({ seen }).catch(() => undefined);
+      goOn();
+      const slots = () =>
+        [both.postA, both.postB].map(
+          (id) => both.room.stateOf(id).schedule?.slotId ?? null,
+        );
+      return { ...both, first, slots, slotId };
+    }
+
+    it("have each other's once the same call comes again", async () => {
+      for (const [step, isDone] of [
+        [1, false],
+        [1, true],
+        [2, false],
+        [2, true],
+      ] as const) {
+        const { swap, times, slots, slotId, first } = await cut(step, isDone);
+        expect(first).toBeUndefined();
+        await swap({ seen });
+        expect(times()).toEqual([b, a]);
+        expect(slots()).toEqual([null, a && slotId]);
+        // And once more changes nothing.
+        await swap({ seen });
+        expect(times()).toEqual([b, a]);
+      }
+    });
+
+    it("are left alone if one has got another time since", async () => {
+      const { room, postB, swap, times } = await cut(1, true);
+      const other = monday(5);
+      await room.schedule(postB, other);
+      await expectRefused(room, () => swap({ seen }), "REFUSED", /meanwhile/);
+      expect(times()).toEqual([b, other]);
+    });
+  });
+
+  it("don't get a time that somebody else took when it broke off", async () => {
+    const { room, postB, swap, times } = await pair(FIRST, SECOND);
+    const seen = { a: FIRST, b: SECOND };
+    const goOn = room.api.stopAt(1, true);
+    await expect(swap({ seen })).rejects.toThrow();
+    goOn();
+    const third = await room.newPost();
+    await room.schedule(third, FIRST, room.slotId);
+    const { postId } = await expectRefused(
+      room,
+      () => swap({ seen }),
+      "SLOT_TAKEN",
+    );
+    expect(postId).toBe(third);
+    await room.schedule(postB, monday(3));
+    expect(times()).toEqual([SECOND, monday(3)]);
+  });
+
+  it("aren't taken for half traded if somebody has given them one time", async () => {
+    const { room, postA, swap, times } = await pair(null, SECOND);
+    await room.schedule(postA, FIRST);
+    const seen = { a: FIRST, b: SECOND };
+    await room.schedule(postA, SECOND);
+    await expectRefused(room, () => swap({ seen }), "REFUSED", /meanwhile/);
+    expect(times()).toEqual([SECOND, SECOND]);
   });
 
   it("don't trade back if somebody presses twice", async () => {
