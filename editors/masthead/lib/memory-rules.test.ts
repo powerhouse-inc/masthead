@@ -415,13 +415,116 @@ describe("channels", () => {
     expect(postIds).not.toContain("hinge");
   });
 
-  it("work again after a sign-in", async () => {
+  it("work again after a sign-in on the channel's own page", async () => {
     const { actions } = desk();
-    expect((await refusal(actions.testChannel("linkedin"))).message).toBe(
-      "LinkedIn needs a new sign-in.",
+    const before = await value(actions.testChannel("linkedin"));
+    expect(before).toMatchObject({ state: "NEEDS_RECONNECT" });
+    expect(before.problem).toMatch(/sign in/i);
+    const { address } = await value(actions.signInToChannel("linkedin"));
+    expect(address).toMatch(/^https:/);
+    // Nobody knows of it until somebody looks.
+    const after = await value(actions.testChannel("linkedin"));
+    expect(after).toMatchObject({ state: "CONNECTED", problem: null });
+  });
+});
+
+describe("connecting a channel", () => {
+  const TOKEN = "123456:a-token-nobody-may-see";
+  const keys = { botToken: TOKEN, chat: "@putright" };
+  const added = async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const id = await value(actions.addChannel("telegram", "Telegram"));
+    const channel = () =>
+      room.snapshot().publication.state.channels.find((one) => one.id === id);
+    return { room, actions, id, channel };
+  };
+
+  it("starts from the form of the piece", async () => {
+    const { actions } = desk();
+    const { fields, signIn } = await value(actions.connectForm("telegram"));
+    expect(signIn).toBe(false);
+    expect(fields.map(({ name, secret }) => [name, secret])).toEqual([
+      ["botToken", true],
+      ["chat", false],
+    ]);
+    const x = await value(actions.connectForm("x"));
+    expect(x.signIn).toBe(true);
+    expect(x.callbackAddress).toMatch(/^https:/);
+    expect(x.fields.map(({ name }) => name)).toContain("client_secret");
+  });
+
+  it("ends in the account, and keeps no key anywhere", async () => {
+    const { room, actions, id, channel } = await added();
+    const check = await value(actions.connectChannel(id, keys));
+    expect(check).toMatchObject({ state: "CONNECTED", signIn: false });
+    expect(check.account).toBeTruthy();
+    expect(channel()?.connectionState).toBe("CONNECTED");
+    expect(JSON.stringify([room.snapshot(), check])).not.toContain(TOKEN);
+  });
+
+  it("says which field is missing, and changes nothing", async () => {
+    const { actions, id, channel } = await added();
+    const { code, message } = await refusal(
+      actions.connectChannel(id, { ...keys, botToken: " " }),
     );
-    await value(actions.signInToChannel("linkedin"));
-    expect((await done(actions.testChannel("linkedin"))).ok).toBe(true);
+    expect(code).toBe("INVALID");
+    expect(message).toBe("Fill in what is missing: Bot token.");
+    expect(channel()?.connectionState).toBe("DISCONNECTED");
+  });
+
+  it("is an answer with a problem if the service says no", async () => {
+    const { actions, id, channel } = await added();
+    const wrong = { ...keys, botToken: "wrong" };
+    const check = await value(actions.connectChannel(id, wrong));
+    expect(check.state).toBe("NEEDS_RECONNECT");
+    expect(check.problem).toMatch(/^[A-Z].*\.$/);
+    expect(check.problem).not.toContain("wrong");
+    expect(channel()?.connectionState).toBe("NEEDS_RECONNECT");
+  });
+
+  it("goes on at the service where people sign in there", async () => {
+    const { actions } = desk();
+    const app = { client_id: "app", client_secret: "secret" };
+    const check = await value(actions.connectChannel("linkedin", app));
+    expect(check).toMatchObject({ state: "NEEDS_RECONNECT", signIn: true });
+    expect(check.problem).toBeNull();
+  });
+
+  it("counts the readers of a newsletter", async () => {
+    const { actions } = desk();
+    const id = await value(actions.addChannel("buttondown", "Letter"));
+    const check = await value(actions.connectChannel(id, { apiKey: "key" }));
+    expect(check.readers).toBeGreaterThan(0);
+    expect(check.countedAt).not.toBeNull();
+  });
+
+  it("isn't possible without workflows, but the blog and hand-offs are", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.setWorkflows(false);
+    expect(room.snapshot().workflowsMissing).toMatch(/^[A-Z].*\.$/);
+    const { code } = await refusal(actions.connectForm("telegram"));
+    expect(code).toBe("REFUSED");
+  });
+
+  it("isn't undone while a post is on its way there", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    // The sewing post goes out at ten, and to X half an hour later.
+    for (const time of ["10:00:01", "10:00:05", "10:31:00"]) {
+      const { offset } = room.snapshot();
+      const at = Date.parse(`2027-01-12T${time}Z`);
+      room.skip(at - Date.now() - offset);
+      room.tick();
+    }
+    const sending = atDesk(room)
+      .post("sewing")
+      .state.deliveries.find(({ channelId }) => channelId === "x");
+    expect(sending?.status).toBe("SENDING");
+    const { message } = await refusal(actions.disconnectChannel("x"));
+    expect(message).toMatch(/on its way/);
+    expect((await refusal(actions.removeChannel("x"))).message).toBe(message);
   });
 });
 

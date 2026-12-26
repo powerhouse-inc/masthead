@@ -3,7 +3,7 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
 import type { Role } from "../../../lib/roles.js";
-import type { PostDoc } from "./newsroom.js";
+import type { Channel, PostDoc } from "./newsroom.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -230,20 +230,26 @@ export interface PublicationActions {
   ): Answering<string>;
   renameChannel(channelId: string, name: string): Answering;
   setChannelEnabled(channelId: string, enabled: boolean): Answering;
+  /** What connecting such a channel takes, as its piece says. */
+  connectForm(moduleId: string): Answering<ConnectForm>;
   /**
-   * Checks the keys with the service, then keeps them. They never come back out
-   * of the server.
+   * Keeps the keys in place of those that were there, and tries them. They never
+   * come back out of the server. Every field of the form is given, also one that
+   * hasn't changed, since nobody can read the old ones again.
+   *
+   * A service that says no is an answer with a `problem`, not a refusal: the
+   * channel has the new keys all the same, and needs others.
    */
   connectChannel(
     channelId: string,
     keys: Readonly<Record<string, string>>,
   ): Answering<ChannelCheck>;
   /**
-   * For services with a sign-in of their own. Ends in the address to open. The
-   * channel is connected once the person comes back from there.
+   * For services with a sign-in of their own. Ends in the address to open. Once
+   * the person is back from there, `testChannel` finds out whether it worked.
    */
   signInToChannel(channelId: string): Answering<{ address: string }>;
-  /** Posts nothing. */
+  /** Tries the connection, and counts a newsletter's readers. Posts nothing. */
   testChannel(channelId: string): Answering<ChannelCheck>;
   /** Deletes the keys. The channel stays, and gets nothing. */
   disconnectChannel(channelId: string): Answering;
@@ -256,9 +262,43 @@ export interface PublicationActions {
   removeMember(memberId: string): Answering;
 }
 
+export interface ConnectField {
+  name: string;
+  label: string;
+  description: string | null;
+  required: boolean;
+  /** Typed once, stored encrypted and never shown again. */
+  secret: boolean;
+  type: "TEXT" | "LONG_TEXT" | "YES_NO" | "CHOICE";
+  options: readonly { label: string; value: string }[];
+  defaultValue: string | null;
+}
+
+export interface ConnectForm {
+  /** What to do at the service first. Steps are numbered `1. … 2. …`. */
+  description: string | null;
+  /** Whether the person signs in at the service after the form. */
+  signIn: boolean;
+  /**
+   * What to register there as the callback address. Null if there is nothing to
+   * register, or if the Switchboard doesn't know its own address.
+   */
+  callbackAddress: string | null;
+  fields: readonly ConnectField[];
+}
+
 export interface ChannelCheck {
+  state: Channel["connectionState"];
   /** Whose account it is, as the service says. */
   account: string | null;
+  /** How many people get the newsletter. Null for others, or if not known. */
+  readers: number | null;
+  /** ISO time, if the readers were counted. */
+  countedAt: string | null;
+  /** What is wrong, and what to do about it. Never quotes a key. */
+  problem: string | null;
+  /** The keys are kept, and the person has to sign in at the service next. */
+  signIn: boolean;
 }
 
 export interface ChannelUse {

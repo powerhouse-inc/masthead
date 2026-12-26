@@ -3,7 +3,9 @@ import {
   createMemoryNewsroom,
   type MemoryNewsroom,
 } from "../lib/memory-newsroom.js";
+import type { ConnectForm } from "../lib/newsroom.js";
 import { rulesOf } from "../lib/standing.js";
+import forms from "./connect-forms.json" with { type: "json" };
 import { sampleModules } from "./modules.js";
 import { samplePosts } from "./sample-posts.js";
 import {
@@ -47,6 +49,7 @@ const common = (delay: number) => ({
   modules: sampleModules,
   offset: SAMPLE_NOW - Date.now(),
   ideas: IDEAS,
+  forms: forms as Record<string, ConnectForm>,
   delay,
 });
 

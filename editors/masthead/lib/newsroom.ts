@@ -103,6 +103,17 @@ export interface Ready {
   modules: readonly IntegrationModule[];
   /** Whether the AI has a key. Without one nothing offers it. */
   hasAi: boolean;
+  /**
+   * Why no channel with a service behind it can be connected or get a post, and
+   * what to do about it. Null if they can. The blog, and what people publish by
+   * hand, work without.
+   */
+  workflowsMissing: string | null;
+  /**
+   * Whether people can create workflows of their own on this Switchboard. Those
+   * can read every draft, so admins have to be told.
+   */
+  workflowsNearby: boolean;
   /** For admins: who else can change the drive, past Masthead's rules. */
   warning: string | null;
   /** Ends in an address that an `<img>` or `<video>` can show. */

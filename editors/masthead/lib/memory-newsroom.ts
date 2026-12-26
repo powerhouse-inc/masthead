@@ -32,6 +32,7 @@ import type {
   Answer,
   Answering,
   Channel,
+  ConnectForm,
   Me,
   Newsroom,
   PostDoc,
@@ -55,6 +56,10 @@ export interface MemoryOptions {
   ideas?: readonly (readonly string[])[];
   /** Addresses of the images that the posts come with, by their `ref`. */
   images?: ReadonlyMap<string, string>;
+  /** What connecting takes, by module. */
+  forms?: Readonly<Record<string, ConnectForm>>;
+  /** Where the pretended services let people sign in. */
+  signInPage?: string;
 }
 
 /** What the files beside this one work with. */
@@ -80,6 +85,9 @@ export interface Memory {
   changePublication(...steps: Action[]): void;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
+  /** Why channels with a service behind them don't work, or null. */
+  workflowsMissing(): string | null;
+  signInPage(channelId: string): string;
 }
 
 export interface MemoryNewsroom extends Newsroom {
@@ -93,6 +101,7 @@ export interface MemoryNewsroom extends Newsroom {
   become(memberId: string): void;
   setOnline(online: boolean): void;
   setAi(hasAi: boolean): void;
+  setWorkflows(areOn: boolean): void;
 }
 
 /** What an action broke on is for developers, and people get an answer. */
@@ -116,6 +125,9 @@ function neverThrowing(actions: Actions): Actions {
   ) as unknown as Actions;
 }
 
+const NO_WORKFLOWS =
+  "Workflows are switched off on this Switchboard, and they are what sends posts to other services. Ask whoever runs it to switch them on.";
+
 /** So often the real server looks for what is due. */
 const LOOK = 15_000;
 /** So often the pretended channels answer. */
@@ -123,7 +135,8 @@ const BEAT = 250;
 
 export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   let { publication, me: myId, offset = 0 } = options;
-  const { modules, delay = 0, ideas = [] } = options;
+  const { modules, delay = 0, ideas = [], forms = {} } = options;
+  const { signInPage = "https://sign-in.example" } = options;
   const files = new Map(options.images);
   // The server's clock doesn't care what somebody does to this device's.
   let start = Date.now() + offset - performance.now();
@@ -132,6 +145,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   );
   let online = true;
   let hasAi = ideas.length > 0;
+  let workflows = true;
   let asked = 0;
   let current: Ready | null = null;
   const listeners = new Set<() => void>();
@@ -207,6 +221,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     },
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
+    workflowsMissing: () => (workflows ? null : NO_WORKFLOWS),
+    signInPage: (id) => `${signInPage}?channel=${encodeURIComponent(id)}`,
   };
   const tick = () => {
     finishSends(memory);
@@ -218,7 +234,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     ...reviewActions(memory),
     ...planActions(memory),
     ...deliveryActions(memory),
-    ...publicationActions(memory),
+    ...publicationActions(memory, forms),
     ...aiActions(memory),
   });
 
@@ -235,6 +251,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         modules,
         hasAi,
         warning: null,
+        workflowsMissing: memory.workflowsMissing(),
+        workflowsNearby: workflows,
         loadMedia: (ref) =>
           answer(memory, () => {
             const address = files.get(ref);
@@ -274,6 +292,10 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     },
     setOnline(next) {
       online = next;
+      changed();
+    },
+    setWorkflows(next) {
+      workflows = next;
       changed();
     },
     setAi(next) {
