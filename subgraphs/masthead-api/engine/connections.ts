@@ -138,7 +138,10 @@ async function honestly<T>(call: ChannelCall, task: Promise<T>): Promise<T> {
 }
 
 /** What the app shows of a check, also what it says of the readers. */
-function answerOf(state: State, { accountLabel = "", detail }: Check) {
+function answerOf(
+  state: State,
+  { accountLabel = "", detail, needsKeys = false }: Check,
+) {
   const readers = readersIn(accountLabel);
   return {
     state,
@@ -147,6 +150,7 @@ function answerOf(state: State, { accountLabel = "", detail }: Check) {
     countedAt: readers === null ? null : new Date().toISOString(),
     problem: detail ?? null,
     signIn: false,
+    needsKeys,
   };
 }
 

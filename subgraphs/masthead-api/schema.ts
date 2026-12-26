@@ -373,6 +373,11 @@ export const MastheadConnection = ph.object("MastheadConnection", {
       description:
         "Whether the person has to sign in now on the channel's own page. See mastheadStartSignIn.",
     }),
+    needsKeys: ph.Boolean({
+      required: true,
+      description:
+        "Whether only connecting again with keys helps, for example because Masthead has lost what it signs its posts with. Then a sign-in changes nothing.",
+    }),
   },
 });
 

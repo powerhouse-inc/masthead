@@ -97,6 +97,7 @@ const NOTHING = {
   countedAt: null,
   problem: null,
   signIn: false,
+  needsKeys: false,
 };
 
 describe("mastheadConnect", () => {
@@ -313,6 +314,7 @@ describe("mastheadCheckChannel", () => {
       ...NOTHING,
       state: "NEEDS_RECONNECT",
       problem: expect.stringMatching(/Connect the channel again/) as string,
+      needsKeys: true,
     });
     expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
   });
@@ -734,6 +736,77 @@ describe("a connection whose channel is gone", () => {
       expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
         /couldn't be checked: two documents/,
       );
+    });
+  });
+});
+
+describe("whether only connecting again with keys helps", () => {
+  const app = [
+    { name: "client_id", value: "app" },
+    { name: "client_secret", value: "s" },
+  ];
+  /** A channel that people sign in to on its own page. */
+  const signedIn = async () => {
+    const channelId = await addChannel("x");
+    await connect(channelId, app);
+    return channelId;
+  };
+  const check = (channelId: string) =>
+    run("mastheadCheckChannel", { channelId });
+
+  it("is so once Masthead has lost what it signs its posts with", async () => {
+    const channelId = await signedIn();
+    await sealKeys().remove(channelId);
+    expect(await check(channelId)).toEqual({
+      ...NOTHING,
+      state: "NEEDS_RECONNECT",
+      problem: expect.stringMatching(/lost its key/) as string,
+      needsKeys: true,
+    });
+  });
+
+  it("is so if connecting again broke off", async () => {
+    const channelId = await signedIn();
+    double.before = (mutation) => {
+      if (mutation === "createSecret") throw new Error("the database is gone");
+    };
+    await expect(connect(channelId, app)).rejects.toThrow();
+    double.before = () => undefined;
+    expect(await check(channelId)).toMatchObject({ needsKeys: true });
+  });
+
+  it.each([
+    [`No secret found for ref "secret://v1:${"0a".repeat(16)}"`],
+    [`Secret "secret://v1:${"0a".repeat(16)}" has been deleted`],
+    [
+      "The secrets master key is not the one this database's secrets were stored with. Set PH_WORKFLOWS_SECRETS_MASTER_KEY to that key; if it is lost, the stored secrets cannot be recovered.",
+    ],
+    [
+      "Refreshing the OAuth2 token failed; reconnect: The service refused (invalid_client)",
+    ],
+  ])("is so if the keys can't be used: %s", async (detail) => {
+    const channelId = await signedIn();
+    double.account = () => Promise.resolve({ ok: false, detail });
+    const answer = (await check(channelId)) as { problem: string };
+    expect(answer).toMatchObject({ state: "NEEDS_RECONNECT", needsKeys: true });
+    // In words for people, and without where the secret is.
+    expect(answer.problem).toMatch(/Connect the channel again/);
+    expect(answer.problem).not.toMatch(/secret:|master key/);
+  });
+
+  it.each([
+    ["This OAuth2 connection is not signed in yet"],
+    [
+      "Refreshing the OAuth2 token failed; reconnect: No longer valid (invalid_grant)",
+    ],
+    ["Refreshing the OAuth2 token failed; reconnect: fetch failed"],
+    ["Mastodon doesn't answer. Try again in a moment."],
+  ])("isn't so for what passes, or a sign-in mends: %s", async (detail) => {
+    const channelId = await signedIn();
+    double.account = () => Promise.resolve({ ok: false, detail });
+    expect(await check(channelId)).toMatchObject({
+      state: "NEEDS_RECONNECT",
+      needsKeys: false,
     });
   });
 });

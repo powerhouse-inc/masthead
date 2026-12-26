@@ -1232,10 +1232,10 @@ describe("whoever changes the brief", () => {
 
   it("says which one it was made from, and overwrites no other", async () => {
     const postId = await writtenPost();
-    const mine = await signedBy(bo, postId, [brief(bo, "Bo's")]);
     await reactor.send(postId, eli.id, [brief(eli, "Eli's ")], {
       seenBrief: "",
     });
+    const mine = await signedBy(bo, postId, [brief(bo, "Bo's")]);
     const more = await expectRefused(
       postId,
       () => send(postId, bo, mine, { seenBrief: "" }),
