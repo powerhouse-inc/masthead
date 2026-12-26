@@ -83,3 +83,20 @@ The app talks to a `Newsroom` (`editors/masthead/lib/newsroom.ts`). This page sa
 | `addMember`, `setMemberRole`, `renameMember`, `removeMember`          | `mastheadAddMember`, `mastheadSetMemberRole`, `mastheadRenameMember`, `mastheadRemoveMember`           |
 | `findIdeas`                                                           | `mastheadAiIdeas`                                                                                      |
 | `aiModels`, `aiSpending`, `correctVideo`, `saveAiKey`, `removeAiKey`  | `mastheadAiModels`, `mastheadAiBudget`, `mastheadAiCorrect`, `mastheadAiSetKey`, `mastheadAiRemoveKey` |
+
+## What comes with other branches
+
+Not in the schema yet. What stands here is what those branches have by now.
+
+### The blog
+
+**An address that another publication had before.** `mastheadUpdateSettings` with a `slug` can answer `SLUG_USED_BEFORE`: another publication on this Switchboard used to have it, and once an article is out here, old links to that one lead to this blog.
+
+1. Show the message, and ask the person whether they want the address all the same.
+2. If so, send the same call again with `takeOver: true`. Never send that without having asked.
+
+`SLUG_TAKEN` is something else: another publication has the address now, and nobody can take it over. `mastheadCreatePublication` chooses an address by itself, one that nobody has or had, so the page asks nothing there. Should it answer `SLUG_USED_BEFORE` one day, the same two steps count.
+
+**A site of the publication's own.** `mastheadSite` gives every member the addresses. To editors and admins, `lastCall` says what became of the last call to that site: `{ event at tries ok problem }`. `ok` is null while Masthead still tries, and `problem` says why the last try failed. Show it where the site is set, and where an article is taken off the blog: until the site has heard, it may still show the article. `refreshUrl` and `hasSecret` are for admins only.
+
+**A missing public address.** `mastheadFeatures` will say so if the Switchboard has no public address, which is `PUBLIC_URL` with https. Without one, links to the blog lead nowhere, and teasers of blog posts don't go out. Show it to admins, with what whoever runs the Switchboard has to do.
