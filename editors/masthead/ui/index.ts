@@ -2,6 +2,7 @@
 export { Avatar } from "./Avatar.js";
 export { Button, IconButton, LinkButton } from "./Button.js";
 export { ChannelMark } from "./ChannelMark.js";
+export { Checkbox } from "./Checkbox.js";
 export { Chip } from "./Chip.js";
 export { Dialog, SidePanel } from "./Dialog.js";
 export { DropZone } from "./DropZone.js";
@@ -16,6 +17,7 @@ export { Moving } from "./Moving.js";
 export { useTarget } from "./moving-context.js";
 export { PostCard, PostMarks, TeaserCard } from "./PostCard.js";
 export { FollowTile, PostTile, TileFrame } from "./PostTile.js";
+export { FORGET, SecretField } from "./SecretField.js";
 export { StatusMark } from "./StatusMark.js";
 export { Switch } from "./Switch.js";
 export { TabPanel, Tabs } from "./Tabs.js";

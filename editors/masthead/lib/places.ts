@@ -80,7 +80,8 @@ export function whyRefused(
 type Troubles = ReadonlyMap<string, Problem>;
 const known = new WeakMap<Room, WeakMap<PostState, Troubles>>();
 
-const isPending = ({ deliveries }: PostState, channelId: string) =>
+/** Whether the place still has to get a post that is on its way. */
+export const isPending = ({ deliveries }: PostState, channelId: string) =>
   deliveries.some(
     (one) =>
       one.channelId === channelId &&
@@ -194,7 +195,9 @@ export function channelTrouble(channelId: string, room: Room): string | null {
   if (!room.moduleOf(channelId)) return `${channel.name} isn’t available`;
   if (!channel.enabled) return `${channel.name} is switched off`;
   if (channel.connectionState === "NEEDS_RECONNECT") {
-    return `Sign in to ${channel.name}`;
+    return room.moduleOf(channelId)?.signIn
+      ? `Sign in to ${channel.name}`
+      : `Connect ${channel.name} again`;
   }
   if (channel.connectionState === "DISCONNECTED") {
     return `Connect ${channel.name}`;
@@ -230,7 +233,9 @@ export function whyStuck(
   const until = !channel.enabled
     ? "it is switched on"
     : channel.connectionState === "NEEDS_RECONNECT"
-      ? "somebody signs in there again"
+      ? room.moduleOf(channelId)?.signIn
+        ? "somebody signs in there again"
+        : "it is connected again"
       : "it is connected";
   return `${name} gets nothing until ${until}.`;
 }

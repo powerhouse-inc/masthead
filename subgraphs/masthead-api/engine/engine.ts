@@ -124,15 +124,15 @@ const notSent = (why: string): SendResult => ({
 });
 
 const UNFINISHED =
-  "The connection of this channel isn't complete. Connect it again in the settings.";
+  "The connection of this channel isn't complete. Connect it again under Integrations.";
 
 const NO_KEY =
-  "Masthead has lost its key for this channel, and sends nothing without it. Connect the channel again in the settings.";
+  "Masthead has lost its key for this channel, and sends nothing without it. Connect the channel again under Integrations.";
 
 const notConnected = () =>
   problem(
     "NOT_CONNECTED",
-    "This channel isn't connected. Connect it in the settings first.",
+    "This channel isn't connected. Connect it under Integrations first.",
   );
 
 const onItsWay = () =>
@@ -350,7 +350,7 @@ async function sendOnce(
   let result: SendResult;
   if (!workflow) {
     result = notSent(
-      "This channel isn't connected. Connect it in the settings.",
+      "This channel isn't connected. Connect it under Integrations.",
     );
   } else if (journal.isBusy) {
     result = notSent(

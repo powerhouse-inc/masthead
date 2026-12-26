@@ -73,14 +73,13 @@ async function account(auth: SlackSignIn) {
 const props = {
   botToken: PieceAuth.SecretText({
     displayName: "Bot token",
-    description:
-      "Open https://api.slack.com/apps and press Create New App. Choose Pick features, press Continue, enter a name such as Masthead, choose your workspace, press Continue until you can press Create, and press it (and Create Anyway, if Slack asks). Then, under OAuth & Permissions, add chat:write and files:write to the Bot Token Scopes, press Install to Workspace, and copy the bot token, which starts with xoxb-. Guide: https://docs.slack.dev/app-management/quickstart-app-settings",
+    description: "It starts with xoxb-. Treat it like a password.",
     required: true,
   }),
   channel: Property.ShortText({
     displayName: "Channel id",
     description:
-      "Open Slack in your browser and go to the channel. The id is the last part of the address, such as C0123ABCD in app.slack.com/client/E123ABC456/C0123ABCD. Then write /invite @ and your app's name in the channel.",
+      "The end of app.slack.com/client/E123ABC456/C0123ABCD, for example. If your app also has channels:read, or groups:read for a private channel, connecting checks that it is in the channel.",
     required: true,
   }),
   allowEveryone: Property.Checkbox({
@@ -94,7 +93,7 @@ const props = {
 
 export const slackAuth = PieceAuth.CustomAuth({
   description:
-    "Masthead posts through a Slack app of your own, which needs chat:write to post and files:write to send images and videos. If you also add channels:read (groups:read for a private channel), connecting checks that the app is in the channel.",
+    "Masthead posts through a Slack app of your own. That is free, and your workspace may want an admin to approve it. 1. Open https://api.slack.com/apps and press Create New App. 2. Choose Pick features and press Continue. Enter a name such as Masthead, choose your workspace, and press Continue until you can press Create. If Slack asks, press Create Anyway. 3. Open OAuth & Permissions. Under Bot Token Scopes, add chat:write, which lets it post, and files:write, for images and videos. 4. Press Install to Workspace. 5. Copy the bot token, which starts with xoxb-, into this form. 6. Open Slack in your browser and go to the channel. Copy the last part of the address, such as C0123ABCD, into this form. 7. In that channel, write /invite @ and your app's name.",
   required: true,
   props,
   ...connectionChecks<SlackSignIn>({ props, check, account }),

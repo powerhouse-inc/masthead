@@ -180,7 +180,7 @@ function Sheet({ place }: { place: Place }) {
           if (why === null) void desk.make();
         }}
       />
-      <div className="mh-new">
+      <div className="mh-newpost">
         <div className="min-w-0">
           {cards.length > 0 ? (
             <Presets

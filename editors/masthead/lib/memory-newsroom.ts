@@ -10,6 +10,7 @@ import type { IntegrationModule } from "../../../integrations/types.js";
 import type { ChannelOf } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
 import { slotTimes } from "../../../lib/slots.js";
+import { createAiServer, memoryAi, type SampleAi } from "./memory-ai.js";
 import {
   answer,
   fail,
@@ -23,15 +24,18 @@ import {
   emptyPost,
   played,
   type PublicationDocument,
+  type PostStep,
   type StoredPost,
 } from "./memory-posts.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
-import { aiActions, publicationActions } from "./memory-settings.js";
+import { channelSteps, type Broken } from "./memory-channels.js";
+import { publicationActions } from "./memory-settings.js";
 import type {
   Actions,
   Answer,
   Answering,
   Channel,
+  ConnectForm,
   Me,
   Newsroom,
   PostDoc,
@@ -56,6 +60,12 @@ export interface MemoryOptions {
   ideas?: readonly (readonly string[])[];
   /** Addresses of the images that the posts come with, by their `ref`. */
   images?: ReadonlyMap<string, string>;
+  /** What connecting takes, by module. */
+  forms?: Readonly<Record<string, ConnectForm>>;
+  /** The models on offer and what was spent. */
+  ai?: SampleAi;
+  /** Where the pretended services let people sign in. */
+  signInPage?: string;
 }
 
 /** What the files beside this one work with. */
@@ -85,9 +95,22 @@ export interface Memory {
   origins: Map<string, { postId: string; madeOn: number }>;
   /** Whether what was done just now is done, and nobody hears of it. */
   losesAnswer(): boolean;
+  /** The publication as these would leave it. Throws if it refuses one. */
+  tried(...steps: Action[]): PublicationState;
+  /** Changes it and posts together. If one refuses, nothing is changed. */
+  commit(
+    steps: readonly Action[],
+    onPosts: readonly { postId: string; step: PostStep }[],
+  ): void;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
+  /** Why channels with a service behind them don't work, or null. */
+  workflowsMissing(): string | null;
+  signInPage(channelId: string): string;
 }
+
+/** What is the same for whoever asks. */
+export type Server = Omit<Memory, "me" | "as" | "isOnline" | "losesAnswer">;
 
 export interface MemoryNewsroom extends Newsroom {
   snapshot(): Ready;
@@ -104,6 +127,11 @@ export interface MemoryNewsroom extends Newsroom {
   setAi(hasAi: boolean): void;
   /** The next action is done, but its answer gets lost on the way. */
   loseNextAnswer(): void;
+  setWorkflows(areOn: boolean): void;
+  /** The person has signed in on the page of a pretended service. */
+  finishSignIn(channelId: string): void;
+  /** Breaks a channel's connection. */
+  breakChannel(channelId: string, what: Broken): void;
 }
 
 /** What an action broke on is for developers, and people get an answer. */
@@ -127,6 +155,9 @@ function neverThrowing(actions: Actions): Actions {
   ) as unknown as Actions;
 }
 
+const NO_WORKFLOWS =
+  "Workflows are switched off on this Switchboard, and they are what sends posts to other services. Ask whoever runs it to switch them on.";
+
 /** So often the real server looks for what is due. */
 const LOOK = 15_000;
 /** So often the pretended channels answer. */
@@ -134,14 +165,15 @@ const BEAT = 250;
 
 export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   let { publication, offset = 0 } = options;
-  const { modules, delay = 0, ideas = [] } = options;
+  const { modules, delay = 0, ideas = [], forms = {} } = options;
+  const { signInPage = "https://sign-in.example" } = options;
   const files = new Map(options.images);
   // The server's clock doesn't care what somebody does to this device's.
   let start = Date.now() + offset - performance.now();
   const stored = new Map(
     options.posts.map((post) => [post.document.header.id, post]),
   );
-  let hasAi = ideas.length > 0;
+  let workflows = true;
   let asked = 0;
   /** Goes up with every change, so each desk knows if its snapshot is old. */
   let version = 0;
@@ -164,7 +196,13 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     return post;
   };
 
-  const shared: Omit<Memory, "me" | "as" | "isOnline" | "losesAnswer"> = {
+  const after = (steps: readonly Action[]) =>
+    steps.reduce(
+      (document, step) => applied(Publication.reducer, document, step),
+      publication,
+    );
+
+  const shared: Server = {
     now: () => Math.round(start + performance.now()),
     iso: () => new Date(shared.now()).toISOString(),
     wait: () => new Promise((resolve) => setTimeout(resolve, delay)),
@@ -206,17 +244,27 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       changed();
       return asDoc(post);
     },
-    changePublication(...steps) {
-      publication = steps.reduce(
-        (document, step) => applied(Publication.reducer, document, step),
-        publication,
+    changePublication: (...steps) => shared.commit(steps, []),
+    tried: (...steps) => after(steps).state.global,
+    commit(steps, onPosts) {
+      const next = after(steps);
+      const moved = onPosts.map(
+        ({ postId, step }) => [postId, played(find(postId), step)] as const,
       );
+      publication = next;
+      for (const [postId, post] of moved) stored.set(postId, post);
       changed();
     },
     origins: new Map(),
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
+    workflowsMissing: () => (workflows ? null : NO_WORKFLOWS),
+    signInPage: (id) => `${signInPage}?channel=${encodeURIComponent(id)}`,
   };
+
+  // One server for all desks: what one breaks or connects, the others see.
+  const channels = channelSteps(shared, forms);
+  const aiServer = createAiServer(ideas.length > 0, options.ai);
 
   function deskOf(memberId: string): MemoryNewsroom {
     let myId = memberId;
@@ -251,13 +299,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         return loses;
       },
     };
+    const ai = memoryAi(memory, changed, aiServer);
     const actions = neverThrowing({
       ...writingActions(memory),
       ...reviewActions(memory),
       ...planActions(memory),
       ...deliveryActions(memory),
-      ...publicationActions(memory),
-      ...aiActions(memory),
+      ...publicationActions(memory, channels),
+      ...ai.actions,
     });
     const loadMedia = (ref: string) =>
       answer(memory, () => {
@@ -293,8 +342,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       offset,
       online,
       modules,
-      hasAi,
+      hasAi: ai.state().key !== null,
+      // Not of whoever asked for the action that is being done.
+      ai: memory.as(myId, () => ai.state()),
       warning: null,
+      driveAddress: "https://switchboard.example/d/put-right",
+      blogAddress: `https://switchboard.example/blog/${state().slug}`,
+      workflowsMissing: memory.workflowsMissing(),
+      workflowsNearby: workflows,
       loadMedia,
       syncTime,
       here: [...open].flatMap(([other, seen]) => (other === desk ? [] : seen)),
@@ -336,8 +391,11 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         online = next;
         changed();
       },
-      setAi(next) {
-        hasAi = next;
+      setAi: (hasAi) => ai.setSwitchboardKey(hasAi),
+      finishSignIn: (id) => channels.finishSignIn(id),
+      breakChannel: (id, what) => channels.break(id, what),
+      setWorkflows(next) {
+        workflows = next;
         changed();
       },
       loseNextAnswer() {

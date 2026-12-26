@@ -62,6 +62,8 @@ The address says what to show, for example `?as=dario&theme=dark` or `?state=emp
 
 Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, type "jump" to see a post go out, or type "lose" to have the next thing done without an answer, as when a connection breaks. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
 
+Connecting a channel works there as well, with the real form of each piece and pretended services. Type `wrong` as a token or key to see one refused. The palette also switches the Switchboard's workflows off. When a piece changes its form, `pnpm exec vitest run -u editors/masthead/dev` writes it down again for the page.
+
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 
 Words that aren't saved are kept in the browser's `localStorage`, for each person and post. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.

@@ -7,6 +7,15 @@ import type { IntegrationModule } from "../types.js";
  * https://help.medium.com/hc/en-us/articles/214550207 (it dates the story as
  * the original and names the original as canonical).
  */
+/** Medium's own pages, which belong to nobody. */
+const NOBODYS = new Set(["", "m", "me", "p", "plans", "search", "tag"]);
+
+/** `medium.com/@name`, `medium.com/publication` or `name.medium.com`. */
+function isOwnPage({ hostname, pathname }: URL): boolean {
+  if (hostname === "medium.com") return !NOBODYS.has(pathname.split("/")[1]);
+  return /^(?!www\.)[\w-]+\.medium\.com$/.test(hostname);
+}
+
 export const mediumImport: IntegrationModule = {
   id: "medium-import",
   name: "Medium (import)",
@@ -31,6 +40,7 @@ export const mediumImport: IntegrationModule = {
   delivery: {
     kind: "handoff",
     openUrl: "https://medium.com/p/import",
+    ownPage: { fits: isOwnPage, example: "https://medium.com/@name" },
     steps: [
       "Open Medium's import page and sign in.",
       "Paste the address of the published post and press Import.",

@@ -127,14 +127,14 @@ export function Board({ place }: { place: Place }) {
   const moves = useBoardMoves(perRow);
   const { rules, opened, close } = moves;
   /** The card that somebody has used last. It is never behind "Show more". */
-  const [spot] = useState(() => spotFor(place));
+  const [spot] = useState(() => spotFor(place, room.me.id));
   const [touched, setTouched] = useState(spot?.id ?? null);
   const area = useRef<HTMLDivElement>(null);
   const [extra, setExtra] = useState<Extra>(spot?.extra ?? {});
   const onMore = useCallback((column: Column, count: number) => {
     setExtra((all) => ({ ...all, [column]: (all[column] ?? 0) + count }));
   }, []);
-  useComeBack(area, place, spot, { touched, extra });
+  useComeBack(room.me.id, area, place, spot, { touched, extra });
   // On a phone the columns lie below each other: it starts where one is needed.
   useStart(
     area,

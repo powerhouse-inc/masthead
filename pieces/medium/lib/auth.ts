@@ -6,14 +6,14 @@ const props = {
   token: PieceAuth.SecretText({
     displayName: "Integration token",
     description:
-      "A token you made before. It lets Masthead publish in your name. You can revoke it in the same place.",
+      "It lets Masthead publish in your name. You can revoke it in the same place.",
     required: true,
   }),
 };
 
 export const mediumAuth = PieceAuth.CustomAuth({
   description:
-    "Only for people who already have an integration token: Medium gives out no new ones. Yours is in your Medium settings, https://medium.com/me/settings, under Security and apps, then Integration tokens. Without a token, use “Medium (import)”.",
+    "Only for people who already have an integration token: Medium gives out no new ones. Without one, use “Medium (import)”. 1. Open https://medium.com/me/settings and choose Security and apps. 2. Open Integration tokens. 3. Copy the token that you made before into this form.",
   required: true,
   props,
   ...connectionChecks<MediumSignIn>({

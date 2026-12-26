@@ -87,13 +87,13 @@ const props = {
   apiKey: PieceAuth.SecretText({
     displayName: "API key",
     description:
-      "In Mailchimp, click your profile icon and choose Profile. Open Extras, then API keys, and press Create A Key. Copy the whole key, with the part at its end such as -us21. Mailchimp shows it only once.",
+      "It gives access to your whole Mailchimp account, because Mailchimp has no smaller permission. It stops working after a year; then make another one.",
     required: true,
   }),
   audience: Property.ShortText({
     displayName: "Audience",
     description:
-      "Its name, as you see it in Mailchimp under Audience. If two have the same name, enter the audience ID instead: More options, Audience settings.",
+      "If two have the same name, enter the audience ID instead: More options, Audience settings.",
     required: true,
   }),
   segment: Property.ShortText({
@@ -109,15 +109,14 @@ const props = {
   }),
   fromEmail: Property.ShortText({
     displayName: "Sender's email address",
-    description:
-      "Answers go there as well. Its domain must be verified in Mailchimp: profile icon, Account, Domains.",
+    description: "Answers go there as well.",
     required: true,
   }),
 };
 
 export const mailchimpAuth = PieceAuth.CustomAuth({
   description:
-    "Each post goes out as an email to this audience, and an email can't be taken back. Connecting sends nothing. The API key gives access to your whole Mailchimp account, because Mailchimp has no smaller permission, and it stops working after a year.",
+    "Each post goes out as an email to your audience, and an email can't be taken back. Connecting sends nothing. 1. In Mailchimp, click your profile icon and choose Profile. 2. Open Extras, then API keys, and press Create A Key. 3. Copy the whole key into this form, with the part at its end such as -us21. Mailchimp shows it only once. 4. Enter the name of your audience, as you see it in Mailchimp under Audience. 5. Enter who the email comes from. The domain of the address must be verified in Mailchimp: profile icon, Account, Domains. Addresses at Gmail and the like work without it.",
   required: true,
   props,
   ...connectionChecks<MailchimpSignIn>({

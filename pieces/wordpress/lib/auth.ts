@@ -38,14 +38,13 @@ async function checkRights(signIn: WordPressSignIn) {
 const props = {
   address: Property.ShortText({
     displayName: "Site address",
-    description:
-      "The front page of your site, starting with https://, such as https://example.com.",
+    description: "With https:// at the start.",
     required: true,
   }),
   username: Property.ShortText({
     displayName: "User name",
     description:
-      "The name you sign in to WordPress with. A user with the role Author is enough.",
+      "The name you sign in to WordPress with. Posts appear under this user.",
     required: true,
   }),
   applicationPassword: PieceAuth.SecretText({
@@ -64,7 +63,7 @@ const props = {
 
 export const wordpressAuth = PieceAuth.CustomAuth({
   description:
-    "You make an application password in WordPress. Sign in to your site's admin pages, open Users, then Profile, and scroll to Application Passwords. Enter Masthead as the name, press Add New Application Password and copy the password shown. It works only for sites on https.",
+    "Masthead publishes as a user of your site. That is free with your own WordPress site. On WordPress.com, it works only on plans that allow plugins. 1. Sign in to your site's admin pages as the user who is to publish. The role has to be Author or higher. 2. Open Users, then Profile, and scroll to Application Passwords. They work only for sites on https. 3. Enter Masthead as the name and press Add New Application Password. 4. Copy the password that is shown into this form. 5. Enter the address of your site's front page, such as https://example.com, and the name you sign in with.",
   required: true,
   props,
   ...connectionChecks<WordPressSignIn>({

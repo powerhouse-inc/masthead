@@ -1,5 +1,4 @@
 /** What the palette finds, and the shortcuts. */
-import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { hrefOf, type View } from "./place.js";
 import type { Room } from "./room.js";
@@ -36,6 +35,7 @@ const SCREENS: Screen[] = [
   { view: "calendar", label: "Open the calendar", shortcut: "C" },
   { view: "board", label: "Open the board", shortcut: "B" },
   { view: "integrations", label: "Open integrations", shortcut: "I" },
+  { view: "settings", label: "Open settings" },
 ];
 
 /** What is still to come first, by time, then what has no time, then the past. */
@@ -55,11 +55,6 @@ export function commandsFor(
     shortcut,
     href: hrefOf(view),
   }));
-  if (can(room.me.role, "manageSettings", false)) {
-    const label = "Open settings";
-    const href = hrefOf("settings");
-    screens.push({ key: "settings", label, shortcut: undefined, href });
-  }
   const found = posts
     .filter(({ state }) => state.status !== "ARCHIVED")
     .map((post) => ({ post, at: slotOf(post.state) }))

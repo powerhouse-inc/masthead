@@ -6,6 +6,13 @@ const Dot = ({ x, y, r = 1.6 }: { x: number; y: number; r?: number }) => (
   <circle cx={x} cy={y} r={r} fill="currentColor" stroke="none" />
 );
 
+const MEDIUM = (
+  <Drawing>
+    <circle cx="12" cy="12" r="7.5" />
+    <path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none" />
+  </Drawing>
+);
+
 /** By module. */
 const MARKS: Partial<Record<string, ReactNode>> = {
   blog: <Drawing d="M5 6.5h14M5 12h14M5 17.5h8" />,
@@ -19,12 +26,8 @@ const MARKS: Partial<Record<string, ReactNode>> = {
       <Dot x={14} y={11} r={1.2} />
     </Drawing>
   ),
-  medium: (
-    <Drawing>
-      <circle cx="12" cy="12" r="7.5" />
-      <path d="M12 4.5a7.5 7.5 0 0 1 0 15z" fill="currentColor" stroke="none" />
-    </Drawing>
-  ),
+  medium: MEDIUM,
+  "medium-import": MEDIUM,
   dev: <Drawing d="M9 7l-5 5 5 5M15 7l5 5-5 5" />,
   hashnode: <Drawing d="M9.5 5l-2 14M16.5 5l-2 14M5 9.5h14.5M4.5 14.5H19" />,
   x: <Drawing d="M6.5 5c5.5 4 5.5 10 0 14M17.5 5c-5.5 4-5.5 10 0 14" />,

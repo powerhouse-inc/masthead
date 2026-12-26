@@ -57,20 +57,20 @@ const props = {
   botToken: PieceAuth.SecretText({
     displayName: "Bot token",
     description:
-      "In Telegram, open a chat with @BotFather, send /newbot and follow the questions. BotFather then gives you the token, such as 123456:ABC-def. More: https://core.telegram.org/bots/features#creating-a-new-bot",
+      "From @BotFather, after /newbot. Whoever knows it can post as your bot, so treat it like a password.",
     required: true,
   }),
   chat: Property.ShortText({
     displayName: "Channel or group",
     description:
-      "Its name, such as @mychannel. A private one has a number instead, such as -1001234567890: add the bot, write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in your browser and look for “chat”, then “id”.",
+      "Such as @mychannel. A private one has a number instead: write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in a private window, and look for “chat”, then “id”: -1001234567890.",
     required: true,
   }),
 };
 
 export const telegramAuth = PieceAuth.CustomAuth({
   description:
-    "Masthead posts through a bot of your own. Make one with @BotFather. Then add it to your channel as an administrator that may post messages and needs no other right, or to your group as a member.",
+    "Masthead posts through a bot of your own. That is free and takes a few minutes. 1. In Telegram, open a chat with @BotFather, send /newbot and follow the questions. 2. BotFather then gives you a token, such as 123456:ABC-def. Copy it into this form. 3. Open your channel or group in Telegram and add the bot. In a channel, make it an administrator that may post messages and needs no other right. In a group, a member is enough. 4. Enter the name of the channel or group below, such as @mychannel.",
   required: true,
   props,
   ...connectionChecks<TelegramSignIn>({

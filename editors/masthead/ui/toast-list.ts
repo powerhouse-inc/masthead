@@ -93,7 +93,3 @@ export function nextUndo(shown: readonly Shown[], id: number): number | null {
     shown.slice(at + 1).find(has) ?? shown.slice(0, at).findLast(has);
   return next?.id ?? null;
 }
-
-/** Whether it is another person who is there now. Nobody is no other person. */
-export const isAnother = (before: string | null, now: string | null) =>
-  before !== null && now !== null && before !== now;

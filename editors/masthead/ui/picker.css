@@ -185,21 +185,6 @@
     }
   }
 
-  /* What else there is, for whoever looks for it. */
-  .mh-more {
-    & > summary {
-      width: fit-content;
-      padding: 8px 0;
-      color: var(--mh-ink-soft);
-      font-size: 0.84375rem;
-      cursor: pointer;
-    }
-    & > summary:hover {
-      color: var(--mh-ink);
-      text-decoration: underline;
-      text-underline-offset: 3px;
-    }
-  }
   .mh-more-list {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
@@ -318,9 +303,6 @@
     }
     .mh-place-role {
       margin: -11px 0;
-      padding: 11px 0;
-    }
-    .mh-more > summary {
       padding: 11px 0;
     }
     .mh-add {

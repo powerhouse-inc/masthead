@@ -4,7 +4,13 @@ import { SAMPLE_NOW, sampleModuleOf, sampleNewsroom } from "../dev/sample.js";
 import { roomFor, roomWith, withChannel } from "../dev/testing.js";
 import { asDoc } from "./memory-posts.js";
 import { roomOf } from "./room.js";
-import { heldPlaces, stuckPlaces, whyHeld, whyStuck } from "./places.js";
+import {
+  channelTrouble,
+  heldPlaces,
+  stuckPlaces,
+  whyHeld,
+  whyStuck,
+} from "./places.js";
 import {
   approversOf,
   goesOut,
@@ -80,6 +86,21 @@ describe("whether a post goes out by itself", () => {
 
   it("names who approved it", () => {
     expect(approversOf(post("sewing").state)).toEqual(["dario"]);
+  });
+});
+
+describe("a channel that has to be connected again", () => {
+  const broken = { connectionState: "NEEDS_RECONNECT" } as const;
+  const { room, post } = roomFor("noor");
+
+  it("isn't said to need a sign-in where nobody signs in", () => {
+    const x = withChannel(room, "x", broken);
+    expect(channelTrouble("x", x)).toBe("Sign in to X");
+    const discord = withChannel(room, "discord", broken);
+    expect(channelTrouble("discord", discord)).toBe("Connect Discord again");
+    expect(whyStuck(post("sewing").state, "discord", discord)).toBe(
+      "Discord gets nothing until it is connected again.",
+    );
   });
 });
 

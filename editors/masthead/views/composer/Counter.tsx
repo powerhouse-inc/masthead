@@ -18,7 +18,7 @@ export function Counter({ length }: { length: Length | undefined }) {
         {max !== null && unit === "characters" && " characters"}
       </b>
       {max !== null && (
-        <span className="mh-meter" data-over={isOver || undefined}>
+        <span className="mh-length" data-over={isOver || undefined}>
           <i style={{ width: `${Math.min(100, (count / max) * 100)}%` }} />
         </span>
       )}

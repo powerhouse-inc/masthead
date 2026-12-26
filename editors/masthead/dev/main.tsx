@@ -106,6 +106,21 @@ function toolsFor(newsroom: Newsroom, show: (state: State) => void): Command[] {
       isExtra: true,
       run: () => newsroom.setAi(!newsroom.snapshot().hasAi),
     },
+    {
+      key: "workflows",
+      label: "Switch the Switchboard’s workflows off, or on again",
+      hint: "Dev page",
+      isExtra: true,
+      run: () =>
+        newsroom.setWorkflows(newsroom.snapshot().workflowsMissing !== null),
+    },
+    {
+      key: "lost key",
+      label: "Lose Masthead’s key for X",
+      hint: "Dev page",
+      isExtra: true,
+      run: () => newsroom.breakChannel("x", "key"),
+    },
     ...others,
   ];
 }
@@ -119,7 +134,14 @@ function DevPage() {
   useEffect(() => {
     if (!inMemory(newsroom)) return;
     Object.assign(window, { newsroom });
-    return newsroom.start();
+    // From `sign-in.html`, the page of a pretended service.
+    const signIns = new BroadcastChannel("masthead-sign-in");
+    signIns.onmessage = ({ data }) => newsroom.finishSignIn(String(data));
+    const stop = newsroom.start();
+    return () => {
+      signIns.close();
+      stop();
+    };
   }, [newsroom]);
   const door = useMemo(() => withDoor(newsroom), [newsroom]);
   const host = useMemo<Host>(() => {

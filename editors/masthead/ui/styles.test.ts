@@ -60,6 +60,24 @@ describe("the app's own rules", () => {
     expect(shared.map(([name, files]) => [name, ...files])).toEqual([]);
   });
 
+  it("of one screen aren't named by another, where they mean something else", () => {
+    // Its pills are everybody's.
+    const shared = new Set(["ui/picker.css .mh-pick"]);
+    const screens = ["new", "picker", "board", "calendar", "composer", "parts"]
+      // The rest of the Composer are `previews.css` and `state.css`.
+      .map((name) => `ui/${name}.css`);
+    const clashes = screens.flatMap((home) => {
+      const own = read(home).matchAll(/^ {2}(\.mh-[\w-]+)(?: \{|,)$/gm);
+      return [...new Set([...own].map(([, name]) => name))].flatMap((name) =>
+        screens
+          .filter((file) => file !== home && !shared.has(`${home} ${name}`))
+          .filter((file) => new RegExp(`\\${name}(?![\\w-])`).test(read(file)))
+          .map((file) => `${name} of ${home} in ${file}`),
+      );
+    });
+    expect(clashes).toEqual([]);
+  });
+
   it("are in the layer for packages, so Connect's order holds", () => {
     for (const file of styles) {
       const code = read(file).replace(/\/\*[\s\S]*?\*\//g, "");

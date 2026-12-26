@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   arrive,
-  isAnother,
   lastUndo,
   MOST,
   nextUndo,
@@ -98,13 +97,6 @@ describe("what was said", () => {
     // The oldest makes room, though it isn't at the top.
     const more = withToast([...two, toast(3, { undo })], toast(4, { undo }), 4);
     expect(texts(more)).toEqual(["2", "3", "4"]);
-  });
-  it("is for somebody else only if both are known", () => {
-    expect(isAnother("noor", "dario")).toBe(true);
-    expect(isAnother("noor", "noor")).toBe(false);
-    // Signed out, or not there yet, is nobody.
-    expect(isAnother(null, "noor")).toBe(false);
-    expect(isAnother("noor", null)).toBe(false);
   });
   it("is taken back by the keys from the last one on", () => {
     let all = say([], "One is gone.", { undo });

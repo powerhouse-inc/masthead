@@ -45,7 +45,7 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
 import type { Role } from "../../../lib/roles.js";
-import type { Actions, Answering } from "./actions.js";
+import type { Actions, AiState, Answering } from "./actions.js";
 import type { Authors } from "./authors.js";
 
 export type * from "./actions.js";
@@ -144,6 +144,29 @@ export interface Ready {
   modules: readonly IntegrationModule[];
   /** Whether the AI has a key. Without one nothing offers it. */
   hasAi: boolean;
+  /** The same for the settings, with what is missing and whose key it is. */
+  ai: AiState;
+  /**
+   * Why no channel with a service behind it can be connected or get a post, and
+   * what to do about it. Null if they can. The blog, and what people publish by
+   * hand, work without.
+   */
+  workflowsMissing: string | null;
+  /**
+   * Whether people can create workflows of their own on this Switchboard. Those
+   * can read every draft, so admins have to be told.
+   */
+  workflowsNearby: boolean;
+  /**
+   * Where Connect gets the publication from. Whoever is added as a member needs
+   * it. Null if the Switchboard doesn't know its own address.
+   */
+  driveAddress: string | null;
+  /**
+   * Where readers find the blog: the built-in one, or the publication's own
+   * site. Null if the Switchboard doesn't know its own address.
+   */
+  blogAddress: string | null;
   /** For admins: who else can change the drive, past Masthead's rules. */
   warning: string | null;
   /**

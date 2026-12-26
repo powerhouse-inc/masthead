@@ -11,10 +11,13 @@ import {
 } from "react";
 import { STEPS, type Step } from "../../lib/board.js";
 import type { Place } from "../../lib/place.js";
+import { spotOf } from "../../lib/whose.js";
 import type { Extra } from "./BoardColumn.js";
 import { focusCard } from "./card-keys.js";
 
 interface Spot {
+  /** Who left it there. */
+  whose: string;
   search: string;
   /** The card that was used last, and how far below the top of the page. */
   id: string | null;
@@ -31,19 +34,20 @@ const cardOf = (area: Element, id: string | null) =>
   id === null ? null : area.querySelector(`[data-movable="${CSS.escape(id)}"]`);
 
 /** Where to go on, or null to start at the top. */
-export const spotFor = ({ from, search = "" }: Place): Spot | null =>
-  from === "post" && left?.search === search ? left : null;
+export const spotFor = (place: Place, personId: string): Spot | null =>
+  spotOf(left, place, personId);
 
 export function useComeBack(
+  personId: string,
   areaRef: RefObject<HTMLElement | null>,
   { search = "" }: Place,
   /** From `spotFor`, as the board opened. */
   spot: Spot | null,
   { touched, extra }: { touched: string | null; extra: Extra },
 ) {
-  const now = useRef({ search, touched, extra });
+  const now = useRef({ whose: personId, search, touched, extra });
   useLayoutEffect(() => {
-    now.current = { search, touched, extra };
+    now.current = { whose: personId, search, touched, extra };
   });
   useLayoutEffect(() => {
     const area = areaRef.current;
@@ -51,11 +55,11 @@ export function useComeBack(
     if (!area || !scroller) return;
     // It is all still there while it is taken away.
     return () => {
-      const { search: at, touched: id, extra: more } = now.current;
+      const { whose, search: at, touched: id, extra: more } = now.current;
       const card = cardOf(area, id);
       const offset = card?.getBoundingClientRect().top ?? 0;
       const { scrollTop } = scroller;
-      left = { search: at, id, offset, scrollTop, extra: more };
+      left = { whose, search: at, id, offset, scrollTop, extra: more };
     };
   }, [areaRef]);
 

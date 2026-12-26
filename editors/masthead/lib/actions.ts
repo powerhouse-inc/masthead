@@ -3,7 +3,12 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
 import type { Role } from "../../../lib/roles.js";
+import type { AiActions } from "./ai-actions.js";
+import type { ChannelCheck, ChannelUse, ConnectForm } from "./connecting.js";
 import type { PostDoc, PostState } from "./newsroom.js";
+
+export type * from "./ai-actions.js";
+export type * from "./connecting.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -290,8 +295,29 @@ export interface DeliveryActions {
   takeOffBlog(postId: string): Answering;
 }
 
+/** A planned post as the person saw it before a change of the slots. */
+export interface SeenPost {
+  postId: string;
+  at: Date;
+  /** Where it moves along to, or null if it can't and stays. */
+  to: Date | null;
+}
+
 /** For admins. */
 export interface PublicationActions {
+  /**
+   * Changes a slot, or settings with another time zone, and moves the planned
+   * posts along with their slots: all of it or nothing. `seen` is every post in
+   * a slot that the change concerns, as `slotChange` in `slot-moves.ts` lists
+   * them. If one of them isn't as the person saw it any more, or another one has
+   * come, it is `REFUSED` with its name.
+   */
+  replan(
+    change:
+      | { settings: SettingInput<"updateSettings"> }
+      | { slot: Saved<SettingInput<"saveSlot">> },
+    seen: readonly SeenPost[],
+  ): Answering;
   updateSettings(change: SettingInput<"updateSettings">): Answering;
   setReviewRules(rules: SettingInput<"setReviewRules">): Answering;
   setAiSettings(change: SettingInput<"setAiSettings">): Answering;
@@ -315,20 +341,26 @@ export interface PublicationActions {
   ): Answering<string>;
   renameChannel(channelId: string, name: string): Answering;
   setChannelEnabled(channelId: string, enabled: boolean): Answering;
+  /** What connecting such a channel takes, as its piece says. */
+  connectForm(moduleId: string): Answering<ConnectForm>;
   /**
-   * Checks the keys with the service, then keeps them. They never come back out
-   * of the server.
+   * Keeps the keys in place of those that were there, and tries them. They never
+   * come back out of the server. Every field of the form is given, also one that
+   * hasn't changed, since nobody can read the old ones again.
+   *
+   * A service that says no is an answer with a `problem`, not a refusal: the
+   * channel has the new keys all the same, and needs others.
    */
   connectChannel(
     channelId: string,
     keys: Readonly<Record<string, string>>,
   ): Answering<ChannelCheck>;
   /**
-   * For services with a sign-in of their own. Ends in the address to open. The
-   * channel is connected once the person comes back from there.
+   * For services with a sign-in of their own. Ends in the address to open. Once
+   * the person is back from there, `testChannel` finds out whether it worked.
    */
   signInToChannel(channelId: string): Answering<{ address: string }>;
-  /** Posts nothing. */
+  /** Tries the connection, and counts a newsletter's readers. Posts nothing. */
   testChannel(channelId: string): Answering<ChannelCheck>;
   /** Deletes the keys. The channel stays, and gets nothing. */
   disconnectChannel(channelId: string): Answering;
@@ -341,24 +373,7 @@ export interface PublicationActions {
   removeMember(memberId: string): Answering;
 }
 
-export interface ChannelCheck {
-  /** Whose account it is, as the service says. */
-  account: string | null;
-}
-
-export interface ChannelUse {
-  /** Presets that lose the channel, or go because they lose their main place. */
-  presets: readonly { id: string; name: string; disappears: boolean }[];
-  /** Posts that aren't finished and go there. */
-  postIds: readonly string[];
-}
-
 type Saved<T extends { id: string }> = Omit<T, "id"> & { id?: string };
-
-export interface AiActions {
-  /** Titles that fit the publication and that it hasn't had yet. */
-  findIdeas(slot: SlotChoice): Answering<readonly string[]>;
-}
 
 export type Actions = WritingActions &
   ReviewActions &

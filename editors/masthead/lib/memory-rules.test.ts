@@ -531,13 +531,157 @@ describe("channels", () => {
     expect(postIds).not.toContain("hinge");
   });
 
-  it("work again after a sign-in", async () => {
+  it("work again after a sign-in on the channel's own page", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const before = await value(actions.testChannel("linkedin"));
+    expect(before).toMatchObject({
+      state: "NEEDS_RECONNECT",
+      needsKeys: false,
+      account: "Noor Halvorsen",
+    });
+    expect(before.problem).toMatch(/has ended/);
+    const { address } = await value(actions.signInToChannel("linkedin"));
+    expect(address).toMatch(/^https:/);
+    // Whoever only opens the page hasn't signed in.
+    const away = await value(actions.testChannel("linkedin"));
+    expect(away.state).toBe("NEEDS_RECONNECT");
+    room.finishSignIn("linkedin");
+    const after = await value(actions.testChannel("linkedin"));
+    expect(after).toMatchObject({ state: "CONNECTED", problem: null });
+  });
+
+  it("need their keys again, not a sign-in, once Masthead has lost its own", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.breakChannel("x", "key");
+    const lost = await value(actions.testChannel("x"));
+    expect(lost).toMatchObject({ needsKeys: true, account: "@putright" });
+    expect(lost.problem).toMatch(/^Masthead has lost its key/);
+    await value(actions.signInToChannel("x"));
+    room.finishSignIn("x");
+    expect((await value(actions.testChannel("x"))).needsKeys).toBe(true);
+    const app = { client_id: "app", client_secret: "secret" };
+    await value(actions.connectChannel("x", app));
+    room.finishSignIn("x");
+    expect((await value(actions.testChannel("x"))).state).toBe("CONNECTED");
+  });
+
+  it("without a sign-in of their own need another key", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.breakChannel("discord", "sign-in");
+    const check = await value(actions.testChannel("discord"));
+    expect(check).toMatchObject({ needsKeys: true });
+    expect(check.problem).not.toMatch(/sign.?in/i);
+  });
+});
+
+describe("connecting a channel", () => {
+  const TOKEN = "123456:a-token-nobody-may-see";
+  const keys = { botToken: TOKEN, chat: "@putright" };
+  const added = async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const id = await value(actions.addChannel("telegram", "Telegram"));
+    const channel = () =>
+      room.snapshot().publication.state.channels.find((one) => one.id === id);
+    return { room, actions, id, channel };
+  };
+
+  it("starts from the form of the piece", async () => {
     const { actions } = desk();
-    expect((await refusal(actions.testChannel("linkedin"))).message).toBe(
-      "LinkedIn needs a new sign-in.",
+    const { fields, signIn } = await value(actions.connectForm("telegram"));
+    expect(signIn).toBe(false);
+    expect(fields.map(({ name, secret }) => [name, secret])).toEqual([
+      ["botToken", true],
+      ["chat", false],
+    ]);
+    const x = await value(actions.connectForm("x"));
+    expect(x.signIn).toBe(true);
+    expect(x.callbackAddress).toMatch(/^https:/);
+    expect(x.fields.map(({ name }) => name)).toContain("client_secret");
+  });
+
+  it("ends in the account, and keeps no key anywhere", async () => {
+    const { room, actions, id, channel } = await added();
+    const check = await value(actions.connectChannel(id, keys));
+    expect(check).toMatchObject({ state: "CONNECTED", signIn: false });
+    expect(check.account).toBeTruthy();
+    expect(channel()?.connectionState).toBe("CONNECTED");
+    expect(JSON.stringify([room.snapshot(), check])).not.toContain(TOKEN);
+  });
+
+  it("says which field is missing, and changes nothing", async () => {
+    const { actions, id, channel } = await added();
+    const { code, message } = await refusal(
+      actions.connectChannel(id, { ...keys, botToken: " " }),
     );
-    await value(actions.signInToChannel("linkedin"));
-    expect((await done(actions.testChannel("linkedin"))).ok).toBe(true);
+    expect(code).toBe("INVALID");
+    expect(message).toBe("Fill in what is missing: Bot token.");
+    expect(channel()?.connectionState).toBe("DISCONNECTED");
+  });
+
+  it("is an answer with a problem if the service says no", async () => {
+    const { actions, id, channel } = await added();
+    const wrong = { ...keys, botToken: "wrong" };
+    const check = await value(actions.connectChannel(id, wrong));
+    expect(check.state).toBe("NEEDS_RECONNECT");
+    expect(check.problem).toMatch(/^[A-Z].*\.$/);
+    expect(check.problem).not.toContain("wrong");
+    expect(channel()?.connectionState).toBe("NEEDS_RECONNECT");
+  });
+
+  it("goes on at the service where people sign in there", async () => {
+    const { actions } = desk();
+    const app = { client_id: "app", client_secret: "secret" };
+    const check = await value(actions.connectChannel("linkedin", app));
+    expect(check).toMatchObject({ state: "NEEDS_RECONNECT", signIn: true });
+    expect(check.problem).toBeNull();
+  });
+
+  it("counts the readers of a newsletter", async () => {
+    const { actions } = desk();
+    const id = await value(actions.addChannel("buttondown", "Letter"));
+    const check = await value(actions.connectChannel(id, { apiKey: "key" }));
+    expect(check.readers).toBeGreaterThan(0);
+    expect(check.countedAt).not.toBeNull();
+  });
+
+  it("isn't possible without workflows, but the blog and hand-offs are", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.setWorkflows(false);
+    expect(room.snapshot().workflowsMissing).toMatch(/^[A-Z].*\.$/);
+    for (const act of [
+      actions.connectForm("telegram"),
+      actions.testChannel("x"),
+      // The keys are in the engine, so nobody could delete them.
+      actions.disconnectChannel("x"),
+      actions.removeChannel("x"),
+    ]) {
+      expect((await refusal(act)).code).toBe("REFUSED");
+    }
+    await value(actions.removeChannel("substack"));
+  });
+
+  it("isn't undone while a post is on its way there", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    // The sewing post goes out at ten, and to X half an hour later.
+    for (const time of ["10:00:01", "10:00:05", "10:31:00"]) {
+      const { offset } = room.snapshot();
+      const at = Date.parse(`2027-01-12T${time}Z`);
+      room.skip(at - Date.now() - offset);
+      room.tick();
+    }
+    const sending = atDesk(room)
+      .post("sewing")
+      .state.deliveries.find(({ channelId }) => channelId === "x");
+    expect(sending?.status).toBe("SENDING");
+    const { message } = await refusal(actions.disconnectChannel("x"));
+    expect(message).toMatch(/on its way/);
+    expect((await refusal(actions.removeChannel("x"))).message).toBe(message);
   });
 });
 
@@ -585,5 +729,89 @@ describe("the server", () => {
     vi.setSystemTime(Date.now() - 600_000);
     room.snapshot().syncTime();
     expect(Date.now() + room.snapshot().offset).toBe(SAMPLE_NOW);
+  });
+});
+
+describe("the blog", () => {
+  it("has its full address, which follows the short one", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    expect(room.snapshot().blogAddress).toMatch(/^https:.*\/blog\/putright$/);
+    await value(actions.updateSettings({ slug: "put-left" }));
+    expect(room.snapshot().blogAddress).toMatch(/\/blog\/put-left$/);
+  });
+});
+
+describe("the AI in the settings", () => {
+  const KEY = "sk-or-nobody-may-see-this";
+
+  it("counts a failed video at what an admin says that it cost", async () => {
+    const { actions } = desk();
+    const before = await value(actions.aiSpending());
+    const [video] = before.failedVideos;
+    const after = await value(actions.correctVideo(video.id, 0.1));
+    expect(before.usedUsd - after.usedUsd).toBeCloseTo(video.countedUsd - 0.1);
+    expect(after.failedVideos[0].correctedUsd).toBe(0.1);
+    const more = actions.correctVideo(video.id, video.countedUsd + 1);
+    expect((await refusal(more)).code).toBe("INVALID");
+  });
+
+  it("runs on a key of its own, which never comes back", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.setAi(false);
+    expect(room.snapshot().ai).toMatchObject({ key: null });
+    expect(room.snapshot().hasAi).toBe(false);
+    expect((await refusal(actions.aiModels("text"))).message).toMatch(/key/);
+    await value(actions.saveAiKey(KEY));
+    expect(room.snapshot().ai).toMatchObject({
+      key: "PUBLICATION",
+      missing: null,
+    });
+    expect(room.snapshot().hasAi).toBe(true);
+    expect(JSON.stringify(room.snapshot())).not.toContain(KEY);
+    await value(actions.removeAiKey());
+    expect(room.snapshot().hasAi).toBe(false);
+  });
+
+  it("lists models and money for admins only", async () => {
+    for (const me of ["dario", "mika"] as const) {
+      const { actions } = atDesk(sampleNewsroom(), me);
+      for (const act of [
+        actions.aiModels("text"),
+        actions.aiSpending(),
+        actions.correctVideo("failed-1", 0),
+        actions.saveAiKey(KEY),
+        actions.removeAiKey(),
+      ]) {
+        expect((await refusal(act)).code).toBe("FORBIDDEN");
+      }
+    }
+  });
+
+  it("tells everybody what is used, of what they may use", () => {
+    const kinds = { noor: 3, dario: 3, mika: 2 } as const;
+    for (const me of ["noor", "dario", "mika"] as const) {
+      const room = sampleNewsroom();
+      room.become(me);
+      const { uses } = room.snapshot().ai;
+      // Authors have no videos, so nothing is said of them.
+      expect(Object.keys(uses)).toHaveLength(kinds[me]);
+      expect(uses.text).toMatchObject({ mayKeep: false, problem: null });
+    }
+  });
+
+  it("tells admins how many videos a change of the key costs", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const lost = () => {
+      const { videosLostOnNewKey, videosLostOnKeyRemoval } = room.snapshot().ai;
+      return [videosLostOnNewKey, videosLostOnKeyRemoval];
+    };
+    expect(lost()).toEqual([1, 0]);
+    await value(actions.saveAiKey(KEY));
+    expect(lost()).toEqual([1, 1]);
+    room.become("dario");
+    expect(lost()).toEqual([null, null]);
   });
 });

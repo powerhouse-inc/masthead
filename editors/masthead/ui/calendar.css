@@ -1,8 +1,5 @@
 /* The calendar: a table of the week, a list for phones, and the month. */
 @layer external-packages {
-  .mh-moving {
-    outline: none;
-  }
   .mh-calendar {
     padding: 24px var(--mh-gutter) 9rem;
   }

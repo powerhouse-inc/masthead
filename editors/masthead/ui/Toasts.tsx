@@ -12,7 +12,6 @@ import {
 import { useHold } from "./use-hold.js";
 import {
   arrive,
-  isAnother,
   lastUndo,
   nextUndo,
   type Said,
@@ -41,15 +40,9 @@ const SHOWN_FOR = 8000;
 /**
  * Says what has just happened, at the bottom left, the latest at the bottom. What
  * comes while the others are held goes on top.
- * It is meant for `person`, and goes when another one takes over.
+ * Give it a `key` of the person: nobody sees or takes back what another did.
  */
-export function ToastProvider({
-  person = null,
-  children,
-}: {
-  person?: string | null;
-  children: ReactNode;
-}) {
+export function ToastProvider({ children }: { children: ReactNode }) {
   const [said, setSaid] = useState<Said>({ shown: [], waiting: [] });
   const { shown } = said;
   /** Also between two drawings, for two things said at once. */
@@ -62,26 +55,17 @@ export function ToastProvider({
     current.current = next;
     setSaid(next);
   }, []);
-  /** The last one who was there. */
-  const last = useRef(person);
-  useLayoutEffect(() => {
-    if (person === null) return;
-    if (isAnother(last.current, person)) show({ shown: [], waiting: [] });
-    last.current = person;
-  }, [person, show]);
   useLayoutEffect(() => {
     const next = arrive(current.current, isHeld);
     if (next !== current.current) show(next);
   }, [said, isHeld, show]);
   const say = useCallback(
     (toast: Toast) => {
-      // What ends only now was begun by the one who was there before.
-      if (isAnother(person, last.current)) return;
       const { shown, waiting } = current.current;
       const next = { ...toast, id: ++count.current };
       show({ shown, waiting: [...waiting, next] });
     },
-    [show, person],
+    [show],
   );
   const close = useCallback(
     (id: number, isByKey = false) => {

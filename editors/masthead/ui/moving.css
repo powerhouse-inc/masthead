@@ -151,6 +151,9 @@
 
   /* ── places ─────────────────────────────────────────────────────────── */
 
+  .mh-moving {
+    outline: none;
+  }
   .mh-moving [data-target] {
     position: relative;
     scroll-margin: 10.5rem 0 8rem;

@@ -37,6 +37,7 @@ export const linkedin: IntegrationModule = {
     video: { use: "optional", ...VIDEO },
   },
   delivery: ourPiece("linkedin"),
+  signIn: true,
   notes: [
     "Free. You need a LinkedIn app of your own, which takes a few minutes, and every app belongs to a LinkedIn page. If you have none, make one first.",
     "A sign-in lasts 60 days. After that, open the connection and sign in again.",

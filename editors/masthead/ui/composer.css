@@ -443,7 +443,7 @@
       background: var(--mh-red-wash);
     }
   }
-  .mh-meter {
+  .mh-length {
     flex: 1;
     min-width: 90px;
     max-width: 220px;
