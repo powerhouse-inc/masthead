@@ -58,6 +58,9 @@ it waits for a network. The first line that doesn't hold ends it.
 |     | There was a copy of each outside image when it was approved | The same, and the images are copied for the next review                      |
 | 6   | Seal every place, `startPublishing`, a row for each place   | The next look finishes it                                                    |
 
+A post is held back until what holds it is over: it goes out, gets another time or
+none, or is archived.
+
 Before line 3, a swap of times that a crash has cut in half is finished
 (`swaps.ts`). If that isn't certain, both posts are held until a person has given
 them a time.

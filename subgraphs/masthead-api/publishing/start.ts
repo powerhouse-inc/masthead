@@ -60,11 +60,7 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     const state = post.state.global;
     const { schedule } = state;
     if (["PUBLISHED", "ARCHIVED"].includes(state.status)) return at;
-    if (!schedule) {
-      // Left over from a crash, or somebody took its time away.
-      await ledger.letGo(id);
-      return at;
-    }
+    if (!schedule) return at;
     const slotAt = Date.parse(schedule.slotAt);
     if (Date.now() < slotAt) return nothing(slotAt);
     const held = await ledger.held(id);

@@ -597,6 +597,42 @@ describe("mastheadDeliveries", () => {
   });
 });
 
+describe("a post that is held back", () => {
+  const held = async () => {
+    const all = await run<{ postId: string }[]>(
+      ...(["mastheadHeld", { driveId: world.driveId }, admin] as const),
+    );
+    return all.map(({ postId }) => postId);
+  };
+  const holdBack = async () => {
+    world.history.mockResolvedValue({ ok: false, reason: "Changed." });
+    const id = await sent([[x, "POST"]]);
+    expect(await held()).toContain(id);
+    return id;
+  };
+
+  it("isn't any more once it has another time, or none", async () => {
+    const id = await holdBack();
+    const slotAt = day("15:00");
+    await run("mastheadSchedule", { postId: id, slotAt });
+    expect(await held()).not.toContain(id);
+    const other = await holdBack();
+    await run("mastheadUnschedule", { postId: other });
+    expect(await held()).not.toContain(other);
+  });
+
+  it("nor once it is archived, also while the drive is open", async () => {
+    const id = await holdBack();
+    const { Post } = await import("../../../document-models/post/index.js");
+    const who = { by: { id: editor }, at: new Date().toISOString() };
+    await world.api.write(id, Post.actions.archive(who));
+    await world.api.permissions.setDocumentProtection(world.driveId, false);
+    await scheduler.wake(id);
+    expect(await world.ledger.held(id)).toBeUndefined();
+    await world.api.permissions.setDocumentProtection(world.driveId, true);
+  });
+});
+
 describe("who may", () => {
   it.each([
     "mastheadRetryDelivery",

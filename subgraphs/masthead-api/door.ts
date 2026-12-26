@@ -134,8 +134,9 @@ async function send(call: Sending) {
     }
     return changed(call, postId, madeOn);
   });
-  // An approved change to a place goes out at once.
-  if (answer.status === "PUBLISHING") wake(postId);
+  // An approved change to a place goes out at once, and nobody has to be told any
+  // more what holds back a post that was put away.
+  if (["PUBLISHING", "ARCHIVED"].includes(answer.status)) wake(postId);
   if (hasImages) copyImages(postId);
   return answer;
 }

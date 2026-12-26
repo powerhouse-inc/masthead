@@ -20,7 +20,7 @@ import {
   isPostOf,
   type DriveId,
 } from "../permissions/find.js";
-import { postLock } from "../post-access.js";
+import { postLock, type PostDocument } from "../post-access.js";
 import { createHandOver } from "./hand-over.js";
 import type { Row } from "./ledger.js";
 import { createRelease } from "./release.js";
@@ -57,6 +57,16 @@ export const engineState = (
     logFailure("The workflow engine doesn't say whether it runs", error);
     return { ok: false, reason: ENGINE_SILENT };
   });
+
+/** Whether anything of the post is to go out by now. */
+function isDue({ state }: PostDocument): boolean {
+  const { status, schedule } = state.global;
+  if (status === "PUBLISHED" || status === "ARCHIVED") return false;
+  return (
+    status === "PUBLISHING" ||
+    (schedule != null && Date.parse(schedule.slotAt) <= Date.now())
+  );
+}
 
 export type Publisher = ReturnType<typeof createPublisher>;
 
@@ -152,8 +162,10 @@ export function createPublisher(
   async function goOn(at: At, since: string, engineIs: IsOn): Promise<Step> {
     const isClosed =
       (await driveIsClosed(at.driveId)) && (await isIntact(at.publication));
-    if (!isClosed) await hold(at.post, OPEN, true);
     const { status } = at.post.state.global;
+    // Its time was taken away, or it is over: then nothing holds it back.
+    if (!isDue(at.post)) await ledger.letGo(at.post.header.id);
+    else if (!isClosed) await hold(at.post, OPEN, true);
     if (status !== "PUBLISHING" && isClosed) {
       const started = await startIfDue(at);
       if ("next" in started) return started;
