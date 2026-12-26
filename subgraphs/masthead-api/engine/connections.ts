@@ -9,7 +9,6 @@ import type {
   SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph, type GlobalStateOf } from "document-model";
-import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { ChannelNotFound } from "../../../document-models/publication/v1/errors.js";
 import {
@@ -22,13 +21,13 @@ import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
 import { enforcement } from "../permissions/enforcement.js";
 import {
-  findAll,
+  driveOf,
   findPublication,
-  isPostOf,
   type DriveId,
   type PublicationDocument,
 } from "../permissions/find.js";
 import { switchboard } from "../permissions/switchboard.js";
+import { roomFor } from "../room/rooms.js";
 import {
   MastheadConnection,
   MastheadConnectForm,
@@ -174,19 +173,14 @@ async function isPosting(
   publication: PublicationDocument,
   channelId: string,
 ): Promise<boolean> {
-  for (const post of await findAll(Post.documentModel.global.id)) {
-    if (
-      Post.utils.isDocumentOfType(post) &&
-      post.state.global.deliveries.some(
+  const room = await roomFor(driveOf(publication));
+  return room
+    .unfinished()
+    .some(({ state }) =>
+      state.deliveries.some(
         (one) => one.channelId === channelId && one.status === "SENDING",
-      ) &&
-      // Anybody can make a document that looks like one.
-      (await isPostOf(post, publication))
-    ) {
-      return true;
-    }
-  }
-  return false;
+      ),
+    );
 }
 
 /** Refuses while a post of the publication is going out on the channel. */

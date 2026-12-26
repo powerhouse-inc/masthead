@@ -12,6 +12,7 @@ import { publicationLock } from "../access.js";
 import { withLock } from "../locks.js";
 import { postPolicy } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
+import { hasPost } from "../room/news.js";
 import {
   breakNextWrite,
   createNewsroom,
@@ -85,6 +86,7 @@ async function postTo(channelId: string, status: "SENDING", isOurs = true) {
     driveId,
   });
   if (!isOurs) await unmark(id);
+  hasPost(driveId, id);
   const post = api
     .documents(Post.documentModel.global.id, driveId)
     .find(({ header }) => header.id === id) as DocumentOf<typeof Post>;

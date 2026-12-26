@@ -320,6 +320,28 @@ describe("mastheadRoom", () => {
     expect(posts.get(postId)?.state.comments).toHaveLength(1);
   });
 
+  it("never holds a change without those that came before it", async () => {
+    const postId = await post();
+    const copy = await first();
+    await reactor.send(postId, bo.id, [comment(bo)]);
+    const { read } = switchboard().client;
+    const { getMany } = read;
+    let isFirst = true;
+    vi.spyOn(read, "getMany").mockImplementation(async (ids, ...rest) => {
+      if (isFirst && ids.includes(postId)) {
+        isFirst = false;
+        // While the post is being read, and after the publication wasn't.
+        await room.run("mastheadUpdateSettings", { tagline: "Before" });
+        await reactor.send(postId, bo.id, [edit(bo, { title: "After" })]);
+      }
+      return getMany.call(read, ids, ...rest);
+    });
+    const now = await next(copy);
+    expect(isFirst).toBe(false);
+    expect(now.posts.get(postId)?.state.title).toBe("After");
+    expect(now.publication.state.tagline).toBe("Before");
+  });
+
   it("never holds half of what changes together", async () => {
     const [one, two] = [await post("One"), await post("Two")];
     let copy = await first();
