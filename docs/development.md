@@ -128,6 +128,12 @@ Masthead has no button for it. An administrator of the Switchboard deletes the p
 
 Masthead deletes finished documents by itself in this case and in one other: the connection of a channel that its publication certainly doesn't have any more. For everything else that you write: that something can't be found proves nothing. Ask `isDeleted` or `ifNotGone` in `permissions/by-id.ts`, or look for the note `NOT_IN_USE`, which a document has until it is finished.
 
+And what is found can be shown as it was a while ago. So before something goes because a document doesn't have it any more, call `requireCurrent` with that very document: it asks the log.
+
+## Which publication has an address
+
+`publicationAt` in `subgraphs/masthead-api/addresses.ts` says it, also for an address that a publication had before. Never compare the addresses in the publications themselves. `moveTo` changes one: it enters the new address first, and gives the old one up afterwards.
+
 ## Whether a post may go out
 
 `checkHistory` has three answers: yes, no with a `reason`, and `later`, when it couldn't read something. `later` says nothing of the post. Ask again after a while, and never hold a post for good because of it.

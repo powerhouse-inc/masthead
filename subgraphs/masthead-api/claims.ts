@@ -6,7 +6,7 @@
  */
 import type { GlobalStateOf } from "document-model";
 import type { Post } from "../../document-models/post/index.js";
-import { ifNotGone } from "./permissions/by-id.js";
+import { ifNotGone, requireCurrent } from "./permissions/by-id.js";
 import { isPost } from "./permissions/find.js";
 import type { PostsDB, PostTables } from "./post-tables.js";
 
@@ -53,6 +53,8 @@ export async function takenBy(
       if (counts(post.state.global)) return other;
       continue;
     }
+    // It may be shown as it was before it got this. Refuses then.
+    if (post) await requireCurrent(post);
     await db
       .deleteFrom("claims")
       .where("publication_id", "=", publicationId)

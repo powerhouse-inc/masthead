@@ -9,6 +9,7 @@ import {
 } from "@powerhousedao/workflow/document-models";
 import type { DocumentModelModule } from "document-model";
 import type { MockInstance } from "vitest";
+import { Post } from "../../../document-models/post/index.js";
 import { note, takenBy } from "../claims.js";
 import {
   deleteDocument,
@@ -328,6 +329,26 @@ describe("a post", () => {
       undefined,
     );
     await expect(rows()).resolves.toEqual([]);
+  });
+
+  it("keeps them while it is shown as it was before", async () => {
+    const { publicationId, post } = await reactor.newsroom();
+    const [one, other] = [await post(bo), await post(bo)];
+    const old = await reactor.readPost(one);
+    const at = new Date(Date.now() + 1000).toISOString();
+    const { editContent } = Post.actions;
+    const news = editContent({ slug: "news", by: { id: bo }, at });
+    await reactor.play(one, { ...news, timestampUtcMs: at });
+    const db = await postTables({ relationalDb: testDatabase });
+    const claim = { publicationId, kind: "slug", value: "news" } as const;
+    await note(db, { ...claim, postId: one });
+    const take = () => takenBy(db, { ...claim, postId: other });
+    await expect(take()).resolves.toBe(one);
+    const { read } = reactor.client;
+    const late = vi.spyOn(read, "getMany").mockResolvedValue([old] as never);
+    await expect(take()).rejects.toMatchObject(refusal("NOT_NOW", /Try again/));
+    late.mockRestore();
+    await expect(take()).resolves.toBe(one);
   });
 
   it("that is gone keeps them from nobody", async () => {

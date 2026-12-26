@@ -20,7 +20,12 @@ import {
 } from "../access.js";
 import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
-import { byId, ifNotGone, isDeleted } from "../permissions/by-id.js";
+import {
+  byId,
+  ifNotGone,
+  isDeleted,
+  requireCurrent,
+} from "../permissions/by-id.js";
 import { enforcement } from "../permissions/enforcement.js";
 import {
   documentsIn,
@@ -286,7 +291,12 @@ async function isGone({
     return false;
   }
   const { global } = found.state as Partial<typeof found.state>;
-  return Array.isArray(global?.channels) && !channelIn(found, channelId);
+  if (!Array.isArray(global?.channels) || channelIn(found, channelId)) {
+    return false;
+  }
+  // It may be shown as it was before it got the channel. Refuses then.
+  await requireCurrent(found);
+  return true;
 }
 
 const LOOK_AGAIN_MS = 5000;
@@ -325,7 +335,12 @@ export async function prepareChannels(host: Host): Promise<void> {
       "A connection without a channel is still there",
       whileMine(one.channelId, async () => {
         // A while has passed.
-        if (await isGone(one)) await engine.disconnect(one.channelId);
+        if (!(await isGone(one))) return;
+        await engine.disconnect(one.channelId);
+        logFailure(
+          `Channel ${one.channelId}`,
+          `it isn't there any more in publication ${one.publicationId}, or that was deleted, so its connection and secrets are deleted now as well`,
+        );
       }),
     );
   }

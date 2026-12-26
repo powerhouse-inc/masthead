@@ -45,4 +45,12 @@ If it lasts, look at the reactor's own messages in the log, and restart the Swit
 
 ## A publication that is gone from the list
 
-Masthead finds its publications by a right that nobody can use, `masthead:publications`. If somebody takes it away from a publication by hand, nobody finds that publication any more. Its documents stay. The log says so at each start, with what to put back into the table `DocumentPermission`. If another publication has got the same address in the meantime, change that one's first.
+Masthead finds its publications by a right that nobody can use, `masthead:publications`. If somebody takes it away from a publication by hand, nobody finds that publication any more. Its documents stay. The log says so at each start, with what to put back into the table `DocumentPermission`. If another publication has got the same address in the meantime, that one keeps it: see below.
+
+## Two publications with one address
+
+Each address belongs to one publication, by a table of Masthead's own. An address stays taken while its publication can't be found, and is free once the publication or its drive is deleted. Two can only share one if they did before the table, or if a publication came back into the list. Then the one that was entered first keeps the address, the admins of the other see a note in Masthead, and the log says:
+
+```
+[masthead] Publication …: publication … has its address "…" as well, and had it first. So the address leads there. An admin of this one has to choose another in its settings
+```

@@ -700,6 +700,40 @@ describe("a connection whose channel is gone", () => {
     ).toMatchObject({ state: "CONNECTED" });
   });
 
+  it("stays if the start sees its publication as it was before", async () => {
+    const { read } = switchboard().client;
+    const id = api.documents("masthead/publication")[0].header.id;
+    const [old] = await read.getMany([id]);
+    const channelId = await addChannel();
+    await connect(channelId);
+    const getMany = read.getMany.bind(read);
+    const late = vi
+      .spyOn(read, "getMany")
+      .mockImplementation((async (ids: string[], ...rest: []) =>
+        (await getMany(ids, ...rest)).map((one) =>
+          one.header.id === id ? old : one,
+        )) as never);
+    await prepareChannels(host());
+    late.mockRestore();
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
+      /earlier state/,
+    );
+    expect(await run("mastheadCheckChannel", { channelId })).toMatchObject({
+      state: "CONNECTED",
+    });
+  });
+
+  it("is named in the log when it is taken down", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await lose(channelId);
+    await prepareChannels(host());
+    expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
+      new RegExp(`${channelId}.*isn't there any more.*deleted`),
+    );
+  });
+
   it("is looked for among Masthead's own documents only", async () => {
     const channelId = await addChannel();
     await connect(channelId);
