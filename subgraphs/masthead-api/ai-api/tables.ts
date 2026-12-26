@@ -19,15 +19,18 @@ export interface ApiDB {
   requests: {
     publication_id: string;
     actor_id: string;
+    /** A hash of the id. The id itself opens the answer. */
     request_id: string;
     action: string;
     /** Of what was asked, so that the id isn't used for something else. */
     input_hash: string;
     state: "RUNNING" | "DONE" | "FAILED" | "GONE";
-    /** As JSON. Null unless DONE. */
+    /** Encrypted. Null unless DONE. */
     answer: string | null;
     error_code: string | null;
     error: string | null;
+    /** What else the error says, as JSON, such as a `postId`. */
+    error_more: string | null;
     created_at: string;
   };
   /** Images that were made. A video's maker is in its job. */
@@ -56,13 +59,14 @@ export async function setUpApi(db: IRelationalDb<ApiDB>): Promise<void> {
     .ifNotExists()
     .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
     .addColumn("actor_id", "varchar(255)", (col) => col.notNull())
-    .addColumn("request_id", "varchar(200)", (col) => col.notNull())
+    .addColumn("request_id", "varchar(64)", (col) => col.notNull())
     .addColumn("action", "varchar(16)", (col) => col.notNull())
     .addColumn("input_hash", "varchar(64)", (col) => col.notNull())
     .addColumn("state", "varchar(16)", (col) => col.notNull())
     .addColumn("answer", "text")
     .addColumn("error_code", "varchar(64)")
     .addColumn("error", "text")
+    .addColumn("error_more", "text")
     .addColumn("created_at", "varchar(32)", (col) => col.notNull())
     .addPrimaryKeyConstraint("requests_pkey", [
       "publication_id",

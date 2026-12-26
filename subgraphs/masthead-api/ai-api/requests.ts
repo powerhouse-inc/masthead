@@ -5,8 +5,9 @@
  * nobody knows whether it was charged.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import { createHash } from "node:crypto";
-import { isAnswer, problem } from "../errors.js";
+import { createHash, createHmac } from "node:crypto";
+import { GraphQLError } from "graphql";
+import { isAnswer } from "../errors.js";
 import {
   answerGone,
   badRequestId,
@@ -14,6 +15,7 @@ import {
   requestReused,
 } from "./problems.js";
 import type { Runtime } from "./runtime.js";
+import { openAnswer, sealAnswer } from "./secrets.js";
 import type { ApiDB } from "./tables.js";
 
 export type ActionName =
@@ -22,6 +24,7 @@ export type ActionName =
   | "rewrite"
   | "teasers"
   | "check"
+  | "imagePrompt"
   | "images"
   | "video";
 
@@ -41,7 +44,13 @@ export async function expireAnswers(
 ): Promise<void> {
   await db
     .updateTable("requests")
-    .set({ state: "GONE", answer: null, error_code: null, error: null })
+    .set({
+      state: "GONE",
+      answer: null,
+      error_code: null,
+      error: null,
+      error_more: null,
+    })
     .where("state", "in", ["DONE", "FAILED"])
     .where("created_at", "<", new Date(now.getTime() - DAY).toISOString())
     .execute();
@@ -50,13 +59,16 @@ export async function expireAnswers(
 const keyOf = ({ publicationId, actorId }: Owner, id: string) =>
   [publicationId, actorId, id].join("\n");
 
+/** How an id is stored. */
+const hashOf = (id: string) => createHash("sha256").update(id).digest("hex");
+
 const rowOf = (db: IRelationalDb<ApiDB>, owner: Owner, id: string) =>
   db
     .selectFrom("requests")
     .selectAll()
     .where("publication_id", "=", owner.publicationId)
     .where("actor_id", "=", owner.actorId)
-    .where("request_id", "=", id)
+    .where("request_id", "=", hashOf(id))
     .executeTakeFirst();
 
 /** Records how a running request ended. */
@@ -71,7 +83,7 @@ function close(
     .set(end)
     .where("publication_id", "=", publicationId)
     .where("actor_id", "=", actorId)
-    .where("request_id", "=", id)
+    .where("request_id", "=", hashOf(id))
     .where("state", "=", "RUNNING")
     .execute();
 }
@@ -79,13 +91,46 @@ function close(
 /** The code and words of a failure, as they are kept and given again. */
 function failureOf(error: unknown) {
   const code = isAnswer(error) ? error.extensions.code : undefined;
-  return typeof code === "string"
-    ? { error_code: code, error: (error as Error).message }
-    : {
-        error_code: "INTERNAL_SERVER_ERROR",
-        error:
-          "Something went wrong on the Switchboard. Try again in a moment.",
-      };
+  if (typeof code !== "string") {
+    return {
+      error_code: "INTERNAL_SERVER_ERROR",
+      error: "Something went wrong on the Switchboard. Try again in a moment.",
+      error_more: null,
+    };
+  }
+  const { extensions, message } = error as GraphQLError;
+  const { code: _, ...more } = extensions;
+  return {
+    error_code: code,
+    error: message,
+    error_more: Object.keys(more).length > 0 ? JSON.stringify(more) : null,
+  };
+}
+
+const again = ({ error, error_code, error_more }: ApiDB["requests"]) =>
+  new GraphQLError(error ?? "", {
+    extensions: {
+      ...(JSON.parse(error_more ?? "{}") as object),
+      code: error_code,
+    },
+  });
+
+/**
+ * Records how a request ended. A failure to do so is logged, and no more:
+ * what was paid for is given to the person all the same.
+ */
+async function keep(
+  { db, kit }: Runtime,
+  owner: Owner,
+  id: string,
+  end: () => Partial<ApiDB["requests"]>,
+) {
+  try {
+    await close(db, owner, id, end());
+  } catch {
+    // Without the database's words, which may quote what was to be stored.
+    kit.log("An AI answer couldn't be kept");
+  }
 }
 
 /**
@@ -93,16 +138,17 @@ function failureOf(error: unknown) {
  * was asked for.
  */
 export async function once<T>(
-  { db, now, running }: Runtime,
+  runtime: Runtime,
   owner: Owner,
   id: string,
   action: ActionName,
   input: object,
   make: () => Promise<T>,
 ): Promise<T> {
+  const { db, now, running } = runtime;
   if (!REQUEST_ID.test(id)) throw badRequestId();
   // Only the hash is kept: what was asked may hold a post.
-  const hash = createHash("sha256")
+  const hash = createHmac("sha256", id)
     .update(
       JSON.stringify([
         action,
@@ -126,13 +172,14 @@ export async function once<T>(
       .values({
         publication_id: owner.publicationId,
         actor_id: owner.actorId,
-        request_id: id,
+        request_id: hashOf(id),
         action,
         input_hash: hash,
         state: "RUNNING",
         answer: null,
         error_code: null,
         error: null,
+        error_more: null,
         created_at: now().toISOString(),
       })
       .onConflict((conflict) =>
@@ -147,13 +194,16 @@ export async function once<T>(
     try {
       answer = await make();
     } catch (error) {
-      await close(db, owner, id, { state: "FAILED", ...failureOf(error) });
+      await keep(runtime, owner, id, () => ({
+        state: "FAILED",
+        ...failureOf(error),
+      }));
       throw error;
     }
-    await close(db, owner, id, {
+    await keep(runtime, owner, id, () => ({
       state: "DONE",
-      answer: JSON.stringify(answer),
-    });
+      answer: sealAnswer(answer, id, keyOf(owner, "")),
+    }));
     return answer;
   }
 
@@ -162,12 +212,10 @@ export async function once<T>(
     const row = await rowOf(db, owner, id);
     if (!row || row.input_hash !== hash) throw requestReused();
     if (row.state === "DONE" && row.answer !== null) {
-      return JSON.parse(row.answer) as T;
+      return openAnswer(row.answer, id, keyOf(owner, "")) as T;
     }
     if (row.state === "GONE") throw answerGone();
-    if (row.state === "FAILED") {
-      throw problem(row.error_code ?? "", row.error ?? "");
-    }
+    if (row.state === "FAILED") throw again(row);
     const lost = requestLost();
     await close(db, owner, id, { state: "FAILED", ...failureOf(lost) });
     throw lost;
@@ -212,7 +260,7 @@ export async function keptAnswer(
     return {
       ...found,
       state: "DONE",
-      answer: JSON.parse(row.answer) as unknown,
+      answer: openAnswer(row.answer, id, keyOf(owner, "")),
     };
   }
   if (row.state === "FAILED") return failed(row.error_code, row.error);
