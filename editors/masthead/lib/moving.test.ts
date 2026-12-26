@@ -21,7 +21,7 @@ let told: string[];
 let refused: string[];
 let mover: Mover;
 
-const rules = (here = { ...there }): MoveRules => ({
+const rules = (here = { ...there }, shut = closed): MoveRules => ({
   nameOf: (id) => id.toUpperCase(),
   whyNot: (id) => (locked === id ? "It is locked." : null),
   startOf: () => ROW[0],
@@ -37,7 +37,7 @@ const rules = (here = { ...there }): MoveRules => ({
           verb: "Here",
           place: key,
           says: here[key] ? `Swaps with ${here[key]}.` : "Fine.",
-          why: closed === key ? "It is closed." : null,
+          why: shut === key ? "It is closed." : null,
           isHome: home === key,
         }
       : null,
@@ -168,6 +168,7 @@ describe("what others do meanwhile", () => {
     mover.pickUp("a", "drag");
     mover.aimAt("right");
     closed = "right";
+    mover.follow(rules());
     await mover.drop();
     expect(refused).toEqual(["It is closed."]);
   });
@@ -211,6 +212,7 @@ describe("an offer that changes under the hand", () => {
       id: "a",
       how: "choose",
       aim: "right",
+      pointed: null,
       news: "Bo has just come here.",
     });
     // Now that they have had the time to see it, it counts.
@@ -259,6 +261,21 @@ describe("an offer that changes under the hand", () => {
     await settled();
   });
 
+  it("needs no news where the reason says it all", async () => {
+    mover.pickUp("a", "choose");
+    mover.aimAt("right");
+    closed = "right";
+    mover.follow({ ...rules(), news: () => null });
+    expect(told.at(-1)).toBe("right. It is closed.");
+    expect(mover.held()?.news).toBeNull();
+    // Not even then does a drop go through that nobody could expect.
+    closed = null;
+    there = { right: "Bo" };
+    mover.follow({ ...rules(), news: () => null });
+    await mover.drop();
+    expect(dropped).toEqual([]);
+  });
+
   it("has words for a screen that brings none", () => {
     const { news: _, ...plain } = rules();
     mover.follow(plain);
@@ -268,6 +285,45 @@ describe("an offer that changes under the hand", () => {
     const { news: __, ...next } = rules();
     mover.follow(next);
     expect(mover.held()?.news).toBe("This has just changed.");
+  });
+});
+
+describe("a pointer over a place", () => {
+  it("shows what a click would do there, and chooses nothing", async () => {
+    mover.pickUp("a", "choose");
+    mover.aimAt("right");
+    const count = told.length;
+    mover.pointAt("left");
+    expect(mover.held()).toMatchObject({ aim: "right", pointed: "left" });
+    // Whoever hears it uses no pointer.
+    expect(told).toHaveLength(count);
+    mover.pointAt(null);
+    expect(mover.held()).toMatchObject({ aim: "right", pointed: null });
+    mover.pointAt("left");
+    void mover.drop();
+    expect(dropped).toEqual(["a right"]);
+    await settled();
+  });
+
+  it("gives way to the keys", () => {
+    mover.pickUp("a", "choose");
+    mover.pointAt("right");
+    mover.step("right");
+    expect(mover.held()).toMatchObject({ aim: "middle", pointed: null });
+  });
+
+  it("counts once it is clicked", async () => {
+    mover.pickUp("a", "choose");
+    mover.pointAt("right");
+    void mover.drop("right");
+    expect(dropped).toEqual(["a right"]);
+    await settled();
+  });
+
+  it("is the aim itself in a drag", () => {
+    mover.pickUp("a", "drag");
+    mover.pointAt("right");
+    expect(mover.held()).toMatchObject({ aim: null, pointed: null });
   });
 });
 

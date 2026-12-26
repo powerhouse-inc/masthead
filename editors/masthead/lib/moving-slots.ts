@@ -144,7 +144,10 @@ export function slotRules(
       says: says(post, at, move),
       why: null,
       isHome: move.kind === "stay",
-      other: move.kind === "swap" ? titleOf(move.other) : undefined,
+      other:
+        move.kind === "swap"
+          ? { id: move.other.id, name: titleOf(move.other) }
+          : undefined,
     };
   }
 
@@ -187,12 +190,16 @@ export function slotRules(
   return {
     nameOf,
     news(id, key, before) {
-      const was = before?.other;
-      const is = target(id, key)?.other;
-      if (is === was) return `“${nameOf(id)}” has just changed.`;
-      return is === undefined
-        ? `“${was}” has just left this slot.`
-        : `“${is}” has just taken this slot.`;
+      const now = target(id, key);
+      // Such as that the time has passed. What was there may be going out.
+      if (now === null || now.why !== null) return null;
+      const [was, is] = [before?.other, now.other];
+      if (before === null || before.why !== null || is?.id === was?.id) {
+        return "This has just changed.";
+      }
+      return is
+        ? `“${is.name}” has just taken this slot.`
+        : `“${was?.name}” has just left this slot.`;
     },
     whyNot: (id) => whyFixed(byId.get(id), room, isOnline),
     paused: isOnline ? null : OFFLINE,
