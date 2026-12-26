@@ -383,7 +383,12 @@
     .mh-filters {
       order: 1;
       flex: none;
+      gap: 6px;
       width: 100%;
+
+      & .mh-btn {
+        padding-inline: 11px 8px;
+      }
     }
     .mh-lookup {
       width: 100%;
@@ -440,6 +445,17 @@
     }
     .mh-tile[data-size="l"] .mh-hl {
       padding-right: 34px;
+    }
+  }
+  /* The numbers in the strip, on the narrowest phones. */
+  @container mh (width <= 360px) {
+    .mh-jump > button {
+      gap: 3px;
+    }
+    .mh-jump .mh-count {
+      min-width: 15px;
+      height: 15px;
+      padding: 0 3px;
     }
   }
 }
