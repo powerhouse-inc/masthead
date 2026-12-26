@@ -120,7 +120,23 @@ mutation LookAt(
 }
 ```
 
-**If a question fails:** without an answer from the Switchboard, `online` is false until the next one, and the copy stays on the screen. `UNAUTHENTICATED` leads to `signed-out`. Only `FORBIDDEN` and `NOT_A_MEMBER` lead to `not-a-member`; `NOT_READY` to `not-ready`; `DRIVE_OPEN`, `DRIVE_LINKED` and `NOT_SET_UP` to `failed`, with the message. After every other code the page stays `ready` and asks again.
+### If a question fails
+
+What it leads to depends on whether the page has a copy already. **Once it is `ready`, only being signed out or no longer being a member takes the copy away:** the texts that somebody is writing are lost with it. Every time a Switchboard starts, it answers with other failures for a while, and they say nothing about the person.
+
+| What comes back                                                                       | Before the first copy                    | Once `ready`                                                |
+| ------------------------------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------- |
+| `UNAUTHENTICATED`, or Connect has nobody signed in any more                           | `signed-out`                             | `signed-out`                                                |
+| `FORBIDDEN`, `NOT_A_MEMBER`                                                           | `not-a-member`                           | `not-a-member`                                              |
+| `NOT_READY`: it is starting, or lacks settings                                        | `not-ready`, with `mastheadFeatures`     | Stays `ready`, `online` is false                            |
+| `DRIVE_OPEN`, `DRIVE_LINKED`, `NOT_SET_UP`                                            | `failed`, with the message               | Stays `ready`, `online` is true. Actions end in the message |
+| No answer, or one that isn't from this API: no JSON, no `data` and no `errors`, a 401 | Stays `loading`, `failed` after a minute | Stays `ready`, `online` is false                            |
+| `GRAPHQL_VALIDATION_FAILED`: right after a start the API can be missing for a moment  | The same                                 | The same                                                    |
+| Every other code                                                                      | The same                                 | Stays `ready`, `online` is true                             |
+
+- **In every row but the first two the page asks again by itself,** at its usual pace and with the `mark` that it has, also while it shows `not-ready` or `failed`. The first copy that comes makes it `ready`, and `online` true. After a restart that is everything once, with `isAll`: the copy is replaced, and what people are writing stays.
+- **A 401 without a `code` in `extensions`** also comes when the Switchboard can't reach Renown, so it doesn't sign anybody out. Ask with a new token from Connect. Only Connect knows whether somebody is still signed in.
+- An action that meets a failure for which `online` is false counts as one without an answer: see "If no answer comes" below.
 
 ## Changing a post
 
@@ -335,7 +351,8 @@ Each error has a `code` in `extensions`, and a message for people that says what
 | `BUSY`                                                                                                                                                                      | `FAILED` with the message. Nothing has happened, and the same call can go again                                                          |
 | `INCOMPLETE`                                                                                                                                                                | `FAILED` with the message. Something has happened: ask for the copy. The same call again finishes it                                     |
 | `SENDING`, `NOT_CONNECTED`, `WORKFLOWS_OFF`, `NO_CONNECTION_NEEDED`, `NO_SIGN_IN_PAGE`, `NO_PUBLIC_ADDRESS`                                                                 | `REFUSED` with the message                                                                                                               |
-| `NOT_READY`, `DRIVE_OPEN`, `DRIVE_LINKED`, `NOT_SET_UP`, `NOT_PROTECTED`                                                                                                    | Asks for the copy, which leads to the right state                                                                                        |
+| `NOT_READY`                                                                                                                                                                 | Nothing has happened. Like no answer at all: `online` is false, and the same call goes again, for up to a minute. The page stays `ready` |
+| `DRIVE_OPEN`, `DRIVE_LINKED`, `NOT_SET_UP`, `NOT_PROTECTED`                                                                                                                 | `FAILED` with the message. Nothing has happened. A page that is `ready` stays so                                                         |
 | `BAD_ACTION`, `NOT_ALLOWED`, `SIGNATURE`, `INVALID_ORIGIN`, `BLANK_SETTING`, `DUPLICATE_SETTING`                                                                            | A mistake of the page's own. `FAILED` with the message, and to the console. After `SIGNATURE`, signing in again can help                 |
 | `INTERNAL_SERVER_ERROR`                                                                                                                                                     | `FAILED`                                                                                                                                 |
 | Any other, with `errorName`                                                                                                                                                 | `refusalOf({ name: errorName })`: a rule of the document                                                                                 |
@@ -345,19 +362,19 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 
 ## Promises of every newsroom
 
-| Promise                                                        | Kept by                                                                                           |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| An answer comes only after the snapshot holds the change       | `mastheadRoom`, asked once more after each change                                                 |
-| Once `ready`, it stays so through every passing failure        | The page. Nobody who is a member is ever told that they aren't, also not while their role changes |
-| Every action ends within a minute or so                        | `BUSY` after a minute; the page's own limit                                                       |
-| Refusals read as `refusalOf` has them                          | The table of errors                                                                               |
-| `OFFLINE` only while `online` is false                         | The page                                                                                          |
-| `SIGNED_OUT` only if the snapshot leaves `ready`               | `UNAUTHENTICATED`                                                                                 |
-| `revision` never goes back, nor in the `newer` of a `CONFLICT` | `mastheadRoom`, asked one at a time, for both                                                     |
-| A text is stored exactly as it was sent                        | `mastheadSend`                                                                                    |
-| What is wrong with one text is refused with that text          | `mastheadSend`, one call for each text                                                            |
-| `authors` covers the whole history                             | `authors` in `mastheadRoom`                                                                       |
-| Nobody takes back an approval that wasn't on their screen      | `seenReviews`                                                                                     |
+| Promise                                                        | Kept by                                                                                                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| An answer comes only after the snapshot holds the change       | `mastheadRoom`, asked once more after each change                                                                                                      |
+| Once `ready`, it stays so through every passing failure        | The page: see "If a question fails". Nobody who is a member is ever told that they aren't, also not while their role changes or the Switchboard starts |
+| Every action ends within a minute or so                        | `BUSY` after a minute; the page's own limit                                                                                                            |
+| Refusals read as `refusalOf` has them                          | The table of errors                                                                                                                                    |
+| `OFFLINE` only while `online` is false                         | The page                                                                                                                                               |
+| `SIGNED_OUT` only if the snapshot leaves `ready`               | `UNAUTHENTICATED`                                                                                                                                      |
+| `revision` never goes back, nor in the `newer` of a `CONFLICT` | `mastheadRoom`, asked one at a time, for both                                                                                                          |
+| A text is stored exactly as it was sent                        | `mastheadSend`                                                                                                                                         |
+| What is wrong with one text is refused with that text          | `mastheadSend`, one call for each text                                                                                                                 |
+| `authors` covers the whole history                             | `authors` in `mastheadRoom`                                                                                                                            |
+| Nobody takes back an approval that wasn't on their screen      | `seenReviews`                                                                                                                                          |
 
 ## `Snapshot`
 
@@ -365,10 +382,10 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `loading`        | The page, until the first answer                                                                                       |
 | `signed-out`     | Connect                                                                                                                |
-| `not-ready`      | `mastheadFeatures`: `ready`, `missing`                                                                                 |
+| `not-ready`      | `mastheadFeatures`: `ready`, `missing`. Only before the first copy                                                     |
 | `no-publication` | `mastheadMe` without a drive: `mayCreate`, `reason`. Then `mastheadCreatePublication`, with one `origin` for all tries |
 | `not-a-member`   | `mastheadMe`: `reason`. The address is the person's own                                                                |
-| `failed`         | The page                                                                                                               |
+| `failed`         | The page, only before the first copy                                                                                   |
 | `ready`          | `mastheadRoom`                                                                                                         |
 
 | Field of `Ready`     | From `mastheadRoom`                                                                                                                                                                                                    |
@@ -378,7 +395,7 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `me`                 | `me`                                                                                                                                                                                                                   |
 | `rules`              | `publication.rules`                                                                                                                                                                                                    |
 | `offset`, `syncTime` | `time`                                                                                                                                                                                                                 |
-| `online`             | Whether the last question got an answer                                                                                                                                                                                |
+| `online`             | False after a question that this API didn't answer, or answered with `NOT_READY`: see "If a question fails". True again with the next answer                                                                           |
 | `modules`            | Not from the API: `modules` in `integrations/registry.ts`                                                                                                                                                              |
 | `hasAi`              | `around.ai.key !== null`                                                                                                                                                                                               |
 | `ai`                 | `around.ai`. `uses` has `text`, `image` and `video`, each only if it isn't null. Right after a start it can say for a moment that it is looking                                                                        |
