@@ -3,6 +3,7 @@
  * the approved post, and from then on everything is made from the copy.
  */
 import type { GlobalStateOf } from "document-model";
+import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
 import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import { moduleById } from "../../../integrations/registry.js";
@@ -10,7 +11,7 @@ import type { PublishInput } from "../../../integrations/types.js";
 import { cleanLine, cleanText, escape } from "../../../lib/blog/escape.js";
 import { compose } from "../../../lib/compose.js";
 import { imagesIn, renderMarkdown, withImages } from "../../../lib/markdown.js";
-import type { FileRow } from "./ledger.js";
+import type { FileRow, SealedRow } from "./ledger.js";
 
 type PostState = GlobalStateOf<typeof Post>;
 type PublicationState = GlobalStateOf<typeof Publication>;
@@ -124,6 +125,20 @@ export function copyOf(
     },
   };
 }
+
+/** A copy as it is kept. */
+export const sealedRow = (
+  post: PostState,
+  postId: string,
+  channelId: string,
+  { round, number }: Pick<SealedRow, "round" | "number">,
+  copy: Copy,
+): SealedRow => ({
+  ...{ post_id: postId, channel_id: channelId, round, number },
+  content_hash: destinationFingerprint(post, channelId),
+  sealed_at: new Date().toISOString(),
+  copy: JSON.stringify(copy),
+});
 
 type File = Omit<FileRow, "data">;
 

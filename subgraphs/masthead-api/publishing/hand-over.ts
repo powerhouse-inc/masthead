@@ -1,0 +1,148 @@
+/**
+ * What happens to a delivery outside the locks: it is handed over, once, or the
+ * engine is asked what became of it.
+ */
+import { moduleById } from "../../../integrations/registry.js";
+import { AskLater } from "../engine/runtime.js";
+import { findPublication } from "../permissions/find.js";
+import type { Copy, inputOf } from "./copies.js";
+import type { Row } from "./ledger.js";
+import type { Known } from "./results.js";
+import {
+  iso,
+  NO_ANSWER,
+  SECOND,
+  type At,
+  type PublisherParts,
+} from "./step.js";
+import { NO_ANSWER_TEXT, NOTHING_POSTED, troubleOf } from "./words.js";
+
+export function createHandOver(parts: PublisherParts) {
+  const { ledger, engine } = parts;
+
+  /** Writes a result down. It must not be lost, so this tries again. */
+  async function know(row: Row, result: Known): Promise<boolean> {
+    for (let turn = 0; ; turn++) {
+      try {
+        const known = await ledger.change(row, {
+          ...{ state: "known", result: JSON.stringify(result) },
+          known_at: iso(),
+        });
+        return known !== undefined;
+      } catch (error) {
+        // The engine still has it, and is asked then.
+        if (turn === 3) throw error;
+        await parts.sleep(SECOND * 3 ** turn);
+      }
+    }
+  }
+
+  /** Hands a claimed delivery over, once. True if its result is known then. */
+  async function handOver(
+    { driveId, post, publication }: At,
+    claim: Row,
+    copy: Copy,
+    input: ReturnType<typeof inputOf>,
+  ): Promise<boolean> {
+    const { channel_id: channelId, delivery_id: deliveryId, unsure } = claim;
+    const isBlog = moduleById(copy.moduleId)?.delivery.kind === "blog";
+    // Somebody may have switched it off since.
+    const now = await findPublication(driveId);
+    const trouble = now
+      ? troubleOf(now.state.global, channelId)
+      : `The publication can't be found. ${NOTHING_POSTED}`;
+    if (trouble) return know(claim, { kind: "stopped", reason: trouble });
+    // The blog knows what it has, and asking it twice changes nothing.
+    if (unsure && !isBlog) {
+      const before = await askFor(claim, claim.claimed_at);
+      if (before?.kind === "sent") return know(claim, before);
+      if (before === undefined) return false;
+      const other = await otherAccount(claim);
+      if (other) return know(claim, { kind: "stopped", reason: other });
+    }
+    const handed = await ledger.change(claim, {
+      ...{ state: "handed", handed_at: iso(), sends: claim.sends + 1 },
+      account: isBlog ? null : ((await engine.accountOf(channelId)) ?? null),
+      connection: (await parts.connectionOf(channelId)) ?? null,
+    });
+    // Somebody else has it: another process, or it is settled.
+    if (!handed) return false;
+    const result = isBlog
+      ? await parts.blog().publish({
+          ...{ postId: post.header.id, copy },
+          publicationId: publication.header.id,
+          since: new Date(handed.handed_at!),
+        })
+      : await engine.send(channelId, deliveryId, {
+          ...input,
+          ...(unsure && { repeat: true }),
+        });
+    return result.kind === "running" ? false : know(handed, result);
+  }
+
+  /**
+   * What became of the last try. Undefined while it is on its way, or nobody
+   * can say.
+   */
+  async function askFor(
+    row: Row,
+    since: string | null,
+  ): Promise<Known | undefined> {
+    try {
+      const { channel_id, delivery_id } = row;
+      const result = await engine.outcome(
+        ...([channel_id, delivery_id] as const),
+        new Date(since ?? 0),
+      );
+      return result.kind === "running" ? undefined : result;
+    } catch (error) {
+      if (error instanceof AskLater) return undefined;
+      throw error;
+    }
+  }
+
+  /** Asks about a delivery that was handed over, maybe by another process. */
+  async function ask(row: Row): Promise<boolean> {
+    const copies = await ledger.copiesOf(row.post_id, row.round);
+    const sealed = copies.find(
+      ({ channel_id, number }) =>
+        channel_id === row.channel_id && number === row.copy_number,
+    );
+    const copy = sealed && (JSON.parse(sealed.copy) as Copy);
+    let result: Known | undefined;
+    if (copy && moduleById(copy.moduleId)?.delivery.kind === "blog") {
+      const answer = await parts.blog().publish({
+        ...{ postId: row.post_id, publicationId: row.publication_id, copy },
+        since: new Date(row.handed_at ?? 0),
+      });
+      result = answer.kind === "running" ? undefined : answer;
+    } else {
+      result = await askFor(row, row.claimed_at);
+    }
+    if (result) return know(row, result);
+    if (Date.now() - Date.parse(row.handed_at ?? "") < NO_ANSWER) return false;
+    return know(row, { kind: "unclear", reason: NO_ANSWER_TEXT });
+  }
+
+  /** Why a repeat would go somewhere else than the try before, if it would. */
+  async function otherAccount(row: Row): Promise<string | undefined> {
+    const { channel_id: channelId, account: before } = row;
+    const connection = (await parts.connectionOf(channelId)) ?? null;
+    let account = await engine.accountOf(channelId);
+    if (account === undefined && before !== null) {
+      // A name can be old or missing until the connection is tried.
+      await engine.check(channelId).catch(() => {});
+      account = await engine.accountOf(channelId);
+    }
+    const isSame =
+      before === null || account === undefined
+        ? before === null && row.connection === connection
+        : before === account;
+    if (isSame) return undefined;
+    return before === null || account === undefined
+      ? "Masthead can't tell whether this channel still posts to the same account, so it doesn't send the post again. Mark it as posted, or leave this place out."
+      : `The first try went to ${before}, and this channel posts to ${account} now. So Masthead doesn't send the post again. Mark it as posted, leave this place out, or connect the channel to ${before} again.`;
+  }
+
+  return { handOver, ask };
+}

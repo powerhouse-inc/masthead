@@ -49,9 +49,9 @@ import { rehearse, write } from "../writes.js";
 import { inputOf, isComplete, LinkLeft, type Copy } from "./copies.js";
 import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
-import { isAwaited } from "./publisher.js";
 import type { Known } from "./results.js";
 import { ledgerOf, mediaBaseOf, requireTurnedOn, wake } from "./runtime.js";
+import { isAwaited } from "./settle.js";
 
 const { actions } = Post;
 type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
