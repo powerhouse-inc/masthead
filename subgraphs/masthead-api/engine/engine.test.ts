@@ -935,6 +935,38 @@ describe("when the journal has lost a try", () => {
     expect(double.sent).toHaveLength(1);
   });
 
+  it("at the very moment in which the engine fails, the new run still counts", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    refuse();
+    await engine.send(channelId, deliveryId, POST);
+    // The post goes out, the old run is pruned, and the engine throws.
+    double.piece = () => {
+      double.runs.pop();
+      return Promise.reject(new Unclear("No answer."));
+    };
+    const { WorkflowRuntimeMutations } =
+      double.graphqlManager.getSubgraphByName("workflow-runtime")!
+        .resolvers as { WorkflowRuntimeMutations: Record<string, unknown> };
+    const fire = WorkflowRuntimeMutations.fire as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    vi.spyOn(double.graphqlManager, "getSubgraphByName").mockReturnValue({
+      resolvers: {
+        WorkflowRuntimeMutations: {
+          ...WorkflowRuntimeMutations,
+          fire: async (...args: unknown[]) => {
+            await fire(...args);
+            throw new Error("the database is gone");
+          },
+        },
+      },
+    } as never);
+    const result = await engine.send(channelId, deliveryId, repeat);
+    expect(double.sent).toHaveLength(2);
+    expect(result).toMatchObject({ kind: "unclear" });
+  });
+
   it("nothing is lost by a new version of Masthead", async () => {
     const { channelId, workflowId } = await connected();
     const [refused, sent] = [newId("delivery"), newId("delivery")];

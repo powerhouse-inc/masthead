@@ -371,7 +371,7 @@ async function fire(
   input: PublishInput,
   { runs: earlier }: Journal,
   /** How many runs were begun for the delivery until now. */
-  begun: number,
+  before: number,
 ): Promise<SendResult> {
   const reason = await obstacle(host, channelId, workflow);
   if (reason) return notSent(reason);
@@ -380,7 +380,7 @@ async function fire(
   if (!key) return notSent(NO_KEY);
   const { deliveryId, repeat: isRepeat } = input;
   const workflowId = workflow.header.id;
-  await tries().began(channelId, deliveryId, begun + 1);
+  await tries().began(channelId, deliveryId, before + 1);
   try {
     const payload = sealed(key, workflow, input);
     const run = await tell<Run>(host, "fire", { workflowId, payload });
@@ -390,8 +390,10 @@ async function fire(
     // It may have begun all the same, and only the journal knows. This throws
     // if that can't be read either.
     const { runs } = await lookUp(host, workflowId, deliveryId);
-    if (runs.length > earlier.length) return resultOf(runs[0]);
-    await tries().began(channelId, deliveryId, begun);
+    // Not by their number: an old one may be pruned at the same moment.
+    const begun = runs.find(({ id }) => !earlier.some((one) => one.id === id));
+    if (begun) return resultOf(begun);
+    await tries().began(channelId, deliveryId, before);
     return notSent(
       "The workflow engine didn't start. Send it again in a moment.",
     );

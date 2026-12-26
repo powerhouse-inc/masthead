@@ -79,7 +79,7 @@ const isGoing = ({ status, startedAt }: RunRecord) =>
 
 export interface Journal {
   /** The runs that were started for the delivery, the newest first. */
-  runs: Run[];
+  runs: (Run & { id: string })[];
   /** Whether anything is still going out on this workflow. */
   isBusy: boolean;
 }
