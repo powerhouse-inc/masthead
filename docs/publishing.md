@@ -24,6 +24,7 @@ This page is what its tests and its review go by.
 | `media` (own table)      | The files of sealed copies, under names that nobody can guess         |
 | `held` (own table)       | Posts that aren't sent, and why, for admins                           |
 | The engine's journal     | What became of a send that nobody waited for                          |
+| `masthead_blog` (own)    | Where readers find what is out: see [The blog](#the-blog)             |
 
 The two orders that everything else rests on:
 
@@ -147,7 +148,7 @@ have seen it:
 | `FAILED`                            | Send it again                         | `QUEUED`         | `ready`: a new id after "refused", else the same       |
 | `UNCLEAR`                           | Looked, it isn't there: send it again | `QUEUED`         | `ready`, same id, `unsure`: goes with `repeat`         |
 | `UNCLEAR`, `NEEDS_ACTION`, `FAILED` | It is there                           | `SENT`           | `known`: sent                                          |
-| all but `SENDING`, `SENT`           | Leave it out                          | `SKIPPED`        | -                                                      |
+| all but `SENDING`, `SENT`           | Leave it out                          | `SKIPPED`        | - (the blog: `off_at`)                                 |
 | `FAILED`                            | Change its text (through the door)    | `NEEDS_APPROVAL` | -                                                      |
 | `NEEDS_APPROVAL`                    | Approve the change (through the door) | `QUEUED`         | `ready`, new id; its new text is sealed before it goes |
 | the blog's `SENT`                   | Take it off the blog                  | -                | `off_at`; what waits for it is `SKIPPED`               |
@@ -196,37 +197,82 @@ With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and
 | Admins             | `mastheadHeld`, and `held` in `mastheadDeliveries`                       | Posts whose history or place isn't sound    |
 | Everybody          | `mastheadFeatures.publishing` and `publishingTroubles`                   | What whoever runs the Switchboard has to do |
 
-## The blog, and the files
+## The blog
 
-`blog.ts` has the place for the blog: `setBlogPlace({ publish })`. The publisher
-asks `publish(article)` whether the article answers at its address, with the
-sealed copy. The answers are those of a send:
+The code is in `subgraphs/masthead-api/blog/`. Nothing is sent anywhere. The
+publisher asks the blog's place, `place.ts`, whether the article answers at its
+address, as often as it takes and after every restart. It answers like a channel:
 
-- "sent" with the article's `url`, from `articleUrl`;
-- "running" while it doesn't answer yet. It is asked again every 15 seconds, and
-  after an hour the delivery is `UNCLEAR`;
-- "refused" with a reason once a person has to look. `article.since` says when it
-  was first asked.
+- "sent" with the article's address, from `articleUrl`;
+- "running" while it doesn't show yet, for 10 minutes at most;
+- "unclear" after that. The article is out then, and a person decides;
+- "refused" if the blog is off, or the article was taken off it.
 
-It is asked again after every restart, so asking twice must change nothing. Until
-somebody sets a place, the blog says that it isn't running.
+**What readers see** is decided in one place, `isOut` in `shelf.ts`, and only from
+the ledger. An article is out if all of this holds:
 
-**What is on the blog** is in the ledger, and needs no document: the row of the
-channel `blog` with a `known` result of the kind "sent" and no `off_at`, and the
-sealed copy with the row's `copy_number`. `off_at` is written before the document
-says so, so an article is gone at once, also if a crash comes in between.
+- its row of the channel `blog` has no `off_at`. That is written before the
+  document says so, so an article is gone at once, also if a crash comes between;
+- the row is `handed`, or `known` as "sent" or "unclear", or `unsure`;
+- the place has noted this sealed copy in the table `articles`.
 
-**Files** are served at `mediaBaseOf(subgraph)`/`<name>`, which has no route yet.
-`ledger.file(name)` gives the row: `mime_type`, `bytes`, and either `data` in
-base64 or, in `source`, `ref:` and the attachment's reference. Names are looked up
-only once a post has started. The texts of a copy have placeholders for these
-addresses: `inputOf(copy, link, mediaBase)` fills them in, for the blog as for a
-channel.
+So a site of one's own can ask for an article before it counts as sent, and an
+article that is sent once more never disappears meanwhile, and keeps its date.
+
+| Table (`masthead_blog`) | What it says                                                            |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `articles`              | Which sealed copy is a post's article, and when it first went out       |
+| `files`                 | The names under which readers get an article's files                    |
+| `sites`                 | The address of a site of one's own, what to call there, and the secret  |
+| `calls`                 | The calls to it, for 30 days. `articles.told` is what it has heard last |
+
+**The publication** is shown as it was sealed with the newest article: its name,
+tagline, language and time zone. Its document only says where the blog is and
+whether it is on. Before the first article is out, there is no blog. If it gets
+another address, the old one leads there for as long as no other publication has
+it.
+
+**Old and new pages:** a page may be kept for a minute (`max-age=60`) by whatever
+stands between the Switchboard and its readers. The Switchboard itself never
+answers with an article that was taken down.
+
+### Files
+
+`GET media/<name>` serves them, whole or in parts, and never holds one in memory.
+Each file has two kinds of names, and neither leads to the other:
+
+- **Channels** get the name in the ledger. It works from when a channel is handed
+  the post, for whoever publishes by hand from the start of the publishing, and
+  then for good: what is on a platform or in a mailbox may show it from here.
+- **Readers of the blog** get another one, made from it with a hash
+  (`nameForReaders`). It works exactly as long as the article is out.
+
+So taking an article down ends its pictures, and no other post or channel loses
+one. A file's address can be kept for a year, since its content never changes. A
+cache outside may therefore still have a picture of an article that is gone.
+
+### A site of one's own
+
+`mastheadSetSite` sets it. From then on `articleUrl` gives the site's addresses.
+
+- **Calls** (`calls.ts`) go out when an article is published, changed or removed,
+  and when the blog itself changes. Three tries, after 10 seconds and a minute,
+  and nobody waits for them. What there is to say is worked out from what the site
+  heard last, so after a crash the next start says it.
+- **The look:** once the site was called, the place loads the article's address
+  there every 15 seconds. Teasers wait for that, and nothing else does: readers of
+  the built-in pages and of the API have the article already.
+- **After 10 minutes** the delivery is `UNCLEAR`. A person sends it again, says
+  that it is there (for sites that let only browsers in), or leaves it out, which
+  takes it down. If an admin takes the site's address away, "send it again" uses
+  the built-in page.
 
 ## The tests
 
 - `random-run.test.ts` plays many posts, results, people and crashes at random and
   checks the four sentences. `MASTHEAD_ROUNDS` and `MASTHEAD_SEED` make it longer
   or another one. If it fails, it prints the seed and the whole story.
+- `../blog/random-run.test.ts` compares everything a reader can get with what was
+  sealed, and tries to get at the rest.
 - `reactor.test.ts` goes from the door to the channels on a real reactor.
 - `pnpm test:engine` does it on a real Switchboard, with kills and outages.

@@ -20,6 +20,12 @@ After a restore, Masthead has forgotten what went out since the backup, and nobo
 
 `MASTHEAD_PUBLISHING` is on if it isn't set, or is `on`, `true`, `yes` or `1`. Anything else counts as off, also a misspelt `off`.
 
+## The blog's address
+
+- **`PUBLIC_URL` has to be the Switchboard's public address, with https.** Every link to the blog, its pictures and those of channels starts with it. Without it they start with `http://localhost`: articles are out, but teasers don't link to them, and channels can't load a picture.
+- **Readers need these paths**, below `/api/@froid1911/masthead`: `blog/` and `media/`. A site of one's own needs `/graphql/masthead-blog`. See [`blog-api.md`](blog-api.md) for a Switchboard that refuses strangers.
+- **A cache in front** may keep pages for a minute and files for a year, as their headers say. Whoever takes an article down and needs its pictures gone from such a cache has to empty it.
+
 ## The clock
 
 Keep it right, with NTP. If it was ahead and is put back, posts that were changed meanwhile can't change again until it has caught up. If somebody is added, removed or gets another role by then, that goes for all posts of the publication. Masthead says until when, and nothing is lost.
