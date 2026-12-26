@@ -11,6 +11,7 @@ import { modulesOf, rulesOf } from "../../../lib/publication.js";
 import { logFailure } from "../errors.js";
 import {
   copyOf,
+  ForeignImage,
   inputOf,
   isComplete,
   LinkLeft,
@@ -47,6 +48,7 @@ import {
 } from "./step.js";
 import {
   ANOTHER_TEXT,
+  FOREIGN_IMAGE,
   LOST_COPY,
   OTHER_COPY,
   NO_ANSWER_TEXT,
@@ -138,6 +140,7 @@ export function decisionOn(place: Place): Decision {
   try {
     input = inputOf(copy, isPointing ? link : undefined, place.mediaBase);
   } catch (error) {
+    if (error instanceof ForeignImage) return fail(FOREIGN_IMAGE);
     if (!(error instanceof LinkLeft)) throw error;
     return fail(NO_LINK_COMES);
   }

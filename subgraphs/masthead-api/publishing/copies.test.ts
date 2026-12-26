@@ -7,9 +7,11 @@ import {
 } from "../../../editors/masthead/dev/random-post.js";
 import { modules } from "../../../integrations/registry.js";
 import { cleanLine } from "../../../lib/blog/escape.js";
+import { withImages } from "../../../lib/markdown.js";
 import { publishInput } from "../../../lib/publish-input.js";
 import {
   copyOf,
+  ForeignImage,
   inputOf,
   isComplete,
   LinkLeft,
@@ -37,9 +39,9 @@ const publication = {
   ...Publication.utils.createDocument().state.global,
   ...{ name: "The\nDaily", slug: "the-daily", language: "en" },
   members: [{ id: "ada", name: "Ada", role: "ADMIN" }],
-  channels: ["blog", "x", "webhook", "dev", "buttondown", "mastodon"].map(
-    channel,
-  ),
+  channels: [
+    ...["blog", "x", "webhook", "dev", "buttondown", "mastodon", "ghost"],
+  ].map(channel),
 } as unknown as PublicationState;
 
 const place = (channelId: string, role: string, text?: string) => ({
@@ -80,7 +82,14 @@ const file = (source: string, rest: object = {}) => ({
 const withNames = (one: Copy): Copy => ({
   ...one,
   media: one.media.map((file) => ({ ...file, name: "one.png" })),
-  images: [],
+});
+
+const nameFor = (address: string) => `${keyOf(address).slice(0, 8)}.png`;
+/** The row of an image that was copied in time. */
+const copied = (address: string): ImageRow => ({
+  ...{ post_id: "p", key: keyOf(address), address, shown: address },
+  ...{ state: "copied", name: nameFor(address), problem: null, tries: 0 },
+  ...{ next_at: APPROVED, at: APPROVED },
 });
 
 describe("a copy", () => {
@@ -161,18 +170,35 @@ describe("a copy", () => {
     )) {
       const { state, place: own } = randomPost(seed, module);
       const channels = [{ ...channel(module.id), id: own.channelId }];
-      const sealed = copyOf(
+      const made = copyOf(
         state,
         { ...publication, channels },
         own.channelId,
         APPROVED,
       );
-      const { media: _, ...shown } = publishInput(
-        state,
-        own.channelId,
-        module,
-        { link: MAIN_LINK, addressOf, deliveryId: "d" },
+      const { copy: sealed, problems } = withImagesOf(
+        made,
+        made.images.map(({ source }) => copied(source.slice(4))),
       );
+      expect(problems).toEqual([]);
+      // People see Masthead's copies in the preview, too.
+      const withOwn = (text: string) =>
+        made.images.length === 0
+          ? text
+          : withImages(text, (src) => `${BASE}/${nameFor(src)}`).markdown;
+      const seen = {
+        ...{ ...state, body: withOwn(state.body) },
+        destinations: state.destinations.map((one) =>
+          one.channelId === own.channelId && one.text != null
+            ? { ...one, text: withOwn(one.text) }
+            : one,
+        ),
+      };
+      const { media: _, ...shown } = publishInput(seen, own.channelId, module, {
+        link: MAIN_LINK,
+        addressOf,
+        deliveryId: "d",
+      });
       const { media: __, ...sent } = inputOf(
         withNames(sealed),
         MAIN_LINK,
@@ -183,6 +209,54 @@ describe("a copy", () => {
         title: cleanLine(shown.title),
         tags: shown.tags.map(cleanLine),
       });
+    }
+  });
+
+  describe("with a {link} that a reference is named by", () => {
+    const EVIL = "https://evil.example/login";
+    const REAL = "https://daily.example/our-day";
+    const body = `Read [our blog][{link}].\n\n[${REAL}]: ${EVIL}`;
+    const to = (channelId: string) => [
+      place("blog", "MAIN"),
+      place(channelId, "COPY"),
+    ];
+
+    it.each(["ghost", "mastodon"])(
+      "never means what nobody saw: %s",
+      (channelId) => {
+        const made = copy(channelId, { body, destinations: to(channelId) });
+        const input = inputOf(made, REAL, BASE);
+        expect(input.html + input.text).not.toContain("evil.example");
+        // As it is without that address.
+        const other = inputOf(made, "https://daily.example/b", BASE);
+        for (const name of ["html", "text"] as const) {
+          expect(other[name].replaceAll("example/b", "example/our-day")).toBe(
+            input[name],
+          );
+        }
+      },
+    );
+  });
+
+  it("doesn't go if the channel itself would read an image into it", () => {
+    const real = "https://daily.example/our-day";
+    const body = `![a][{link}]\n\n[${real}]: https://evil.example/x.png`;
+    const destinations = [place("blog", "MAIN"), place("ghost", "COPY")];
+    const made = copy("ghost", { body, destinations });
+    expect(() => inputOf(made, real, BASE)).toThrow(ForeignImage);
+  });
+
+  it("never goes with another server's image, however it got there", () => {
+    const image = "![a](https://evil.example/x.png)";
+    const made = copy("dev", { body: "Hi" });
+    for (const rest of [
+      { markdown: image },
+      { html: '<p><img src="https://evil.example/x.png" alt=""></p>' },
+      { source: undefined, markdown: `${image} {link}` },
+    ]) {
+      expect(() => inputOf({ ...made, ...rest }, LINK, BASE)).toThrow(
+        ForeignImage,
+      );
     }
   });
 

@@ -126,13 +126,27 @@ function recent<Result>(make: (text: string) => Result) {
   };
 }
 
+/** What the parser keeps of a text, such as its references. */
+type Env = Record<string, unknown>;
+
+/** For whoever changes the tokens before `renderTokens` makes a page of them. */
+export const parseMarkdown = (markdown: string, env: Env): Token[] =>
+  md.parse(cleanText(markdown), env);
+
+export const renderTokens = (tokens: Token[], env: Env) => ({
+  html: md.renderer.render(tokens, md.options, env),
+  text: plainText(tokens),
+});
+
+/** An address as it stands in a page, and as people read it there. */
+export const normalized = (address: string): string =>
+  md.normalizeLink(address);
+export const shownAddress = (address: string): string =>
+  md.normalizeLinkText(address);
+
 const rendered = recent((markdown) => {
   const env = {};
-  const tokens = md.parse(cleanText(markdown), env);
-  return {
-    html: md.renderer.render(tokens, md.options, env),
-    text: plainText(tokens),
-  };
+  return renderTokens(parseMarkdown(markdown, env), env);
 });
 
 /**

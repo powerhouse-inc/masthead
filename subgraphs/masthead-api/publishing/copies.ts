@@ -8,9 +8,12 @@ import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
-import type { PublishInput } from "../../../integrations/types.js";
+import type {
+  IntegrationModule,
+  PublishInput,
+} from "../../../integrations/types.js";
 import { cleanLine, cleanText } from "../../../lib/blog/escape.js";
-import { renderMarkdown, withImages } from "../../../lib/markdown.js";
+import { imagesIn, renderMarkdown, withImages } from "../../../lib/markdown.js";
 import { publishInput } from "../../../lib/publish-input.js";
 import type { Wanted } from "./files.js";
 import { imagesFrom, isSeen } from "./images.js";
@@ -233,6 +236,31 @@ export class LinkLeft extends Error {
   override name = "LinkLeft";
 }
 
+/** A copy that would show an image which isn't Masthead's. It doesn't go. */
+export class ForeignImage extends Error {
+  override name = "ForeignImage";
+}
+
+const IMAGE = /<img\s[^>]*?src="([^"]*)"/g;
+
+/**
+ * Whoever runs another server can change its images after the approval. Where a
+ * channel leaves images out of the text, its piece takes them out.
+ */
+function requireOwnImages(
+  { html, markdown }: Pick<PublishInput, "html" | "markdown">,
+  { content }: IntegrationModule,
+  mediaBase: string,
+): void {
+  if (content.shape !== "article" || content.bodyImages === "left-out") return;
+  const shown = [
+    ...Array.from(html.matchAll(IMAGE), ([, src]) => src),
+    ...imagesIn(markdown).map(({ src }) => src),
+  ];
+  if (shown.every((src) => src.startsWith(`${mediaBase}/`))) return;
+  throw new ForeignImage("There is an image that Masthead has no copy of.");
+}
+
 const hasLink = (text: string) => text.includes(LINK);
 
 /** Whether the text needs the main post's link to go out. */
@@ -258,8 +286,8 @@ function postOf(copy: Copy, isArticle: boolean): State {
 
 /**
  * A copy as it leaves, with the main post's link and its files' addresses. The
- * link goes into what the text was made from, as in the preview: both have it
- * from `publishInput`.
+ * text is made anew from what it was made from, as in the preview: both have it
+ * from `publishInput`, where no link can change what the text means.
  */
 export function inputOf(
   copy: Copy,
@@ -300,5 +328,6 @@ export function inputOf(
   if ([...all, ...media.map(({ alt }) => alt)].some(hasLink)) {
     throw new LinkLeft("There is no link to put in place of {link}.");
   }
+  if (module) requireOwnImages(input, module, mediaBase);
   return input;
 }

@@ -46,7 +46,13 @@ import {
 } from "../schema.js";
 import { CALL, now } from "../shared.js";
 import { rehearse, write } from "../writes.js";
-import { inputOf, isComplete, LinkLeft, type Copy } from "./copies.js";
+import {
+  ForeignImage,
+  inputOf,
+  isComplete,
+  LinkLeft,
+  type Copy,
+} from "./copies.js";
 import { dueOf } from "./due.js";
 import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
@@ -436,7 +442,9 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         })),
       };
     } catch (error) {
-      if (error instanceof LinkLeft) return null;
+      if (error instanceof LinkLeft || error instanceof ForeignImage) {
+        return null;
+      }
       throw error;
     }
   };

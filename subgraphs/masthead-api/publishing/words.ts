@@ -43,6 +43,8 @@ export const STOPPING =
   "The Switchboard stopped before this was sent. It goes out after the start, if that is within two hours of its time. Otherwise Masthead asks you first.";
 export const NO_LINK_COMES =
   "The main post has no link that could be put in place of {link}. Leave this place out.";
+export const FOREIGN_IMAGE =
+  "The text would show an image from another server that nobody has approved. Nothing was posted. Change the text of this place, and have it reviewed, or leave the place out.";
 export const NOT_PUBLIC =
   "This Switchboard has no public https address, so nobody can load the images. Whoever runs it has to set PUBLIC_URL.";
 export const NOT_APPROVED_NOW =
