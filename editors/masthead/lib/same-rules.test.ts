@@ -16,6 +16,7 @@ import {
   seenOnBoard,
 } from "../dev/compare-board.js";
 import { compareCalendar, seenInCalendar } from "../dev/compare-calendar.js";
+import { compareComposer, seenInComposer } from "../dev/compare-composer.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
 import { compareReplan, replans } from "../dev/compare-replans.js";
 import {
@@ -51,6 +52,7 @@ describe("what the app says of a post is what the rules make of it", () => {
           compareCalendar(stored, server, room, now);
           compareBoard(stored, server, room, now);
           compareAsked(stored, server, room, now);
+          compareComposer(stored, server, room, now);
           // Much of it depends on who looks, so one more does.
           const other = members[step % members.length].id;
           compareBoard(stored, server, newsroom.roomOf(other), now);
@@ -73,6 +75,7 @@ describe("what the app says of a post is what the rules make of it", () => {
       ...changed,
       ...seenInCalendar,
       ...seenOnBoard,
+      ...seenInComposer,
     })) {
       expect(count, what).toBeGreaterThanOrEqual(5);
     }
