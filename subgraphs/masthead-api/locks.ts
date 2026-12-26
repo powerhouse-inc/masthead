@@ -2,8 +2,29 @@
  * One after another, for things that must not overlap, such as reading a
  * document and writing it back. The locks are in memory, so they hold within
  * one Switchboard process, which is all Masthead runs on.
+ *
+ * A key is never taken away from a task, however long it takes. What the reactor
+ * hasn't answered can still come through, dated before whatever others would
+ * have changed by then, and it would undo what they were told is done.
  */
+import { logFailure, problem } from "./errors.js";
+
 const KEY = Symbol.for("masthead.lines");
+
+/** Whoever has waited that long gets an answer, and their task never runs. */
+const PATIENCE_MS = 60_000;
+
+/** Longer than any honest write: the reactor gives one up after four times 30 s. */
+const LONGEST_MS = 150_000;
+
+const busy = () =>
+  problem(
+    "BUSY",
+    "The Switchboard is still busy with an earlier change here, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs it to start it again.",
+  );
+
+const STUCK =
+  "the reactor hasn't answered for minutes, so nobody else can change this until it does, or the Switchboard starts again";
 
 /** Those who stand in line for a key. */
 interface Line {
@@ -43,14 +64,31 @@ async function inLine<T>(
   const start = Promise.resolve();
   const line = lines.get(key) ?? { alone: start, all: start, length: 0 };
   lines.set(key, line);
-  const run = (shares ? line.alone : line.all).then(task);
+  const { promise: gone, reject: go } = Promise.withResolvers<never>();
+  let hasGone = false;
+  const patience = setTimeout(() => {
+    hasGone = true;
+    go(busy());
+  }, PATIENCE_MS);
+  const run = (shares ? line.alone : line.all).then(async () => {
+    clearTimeout(patience);
+    // Its caller has the answer already that nothing was changed.
+    if (hasGone) return gone;
+    const watch = setTimeout(() => logFailure(key, STUCK), LONGEST_MS);
+    try {
+      return await task();
+    } finally {
+      clearTimeout(watch);
+    }
+  });
   // Whoever is next goes on also after a task that failed.
-  line.all = Promise.allSettled([line.all, run]);
-  if (!shares) line.alone = line.all;
+  const over = Promise.allSettled([line.all, run]);
+  line.all = over;
+  if (!shares) line.alone = over;
   line.length++;
-  try {
-    return await run;
-  } finally {
+  // Not when the caller goes: the key is held until the task is over.
+  void over.then(() => {
     if (--line.length === 0) lines.delete(key);
-  }
+  });
+  return Promise.race([run, gone]);
 }

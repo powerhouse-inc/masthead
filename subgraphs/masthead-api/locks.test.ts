@@ -1,4 +1,5 @@
 import { withLock, withShared } from "./locks.js";
+import { refusal } from "./testing.js";
 
 const later = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -76,5 +77,72 @@ describe("withShared", () => {
     await expect(failed).rejects.toThrow("no");
     await Promise.all([beside, alone]);
     expect(seen.join(" ")).toBe("a( )a b( )b");
+  });
+});
+
+describe("a task that doesn't end", () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    log.mockClear();
+  });
+  afterAll(() => log.mockRestore());
+
+  /** Holds the key until it is told not to. */
+  function hold(key: string) {
+    let release = () => {};
+    const over = withLock(
+      key,
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    return { over, release: () => release() };
+  }
+
+  it("keeps its key, and those who wait learn what to do", async () => {
+    const { over, release } = hold("stuck");
+    const seen: string[] = [];
+    const waiting = [withLock, withShared].map((wait) =>
+      wait("stuck", async () => void seen.push("early")).catch(
+        (error: unknown) => error,
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    for (const answer of await Promise.all(waiting)) {
+      expect(answer).toMatchObject(
+        refusal(
+          "BUSY",
+          /still busy .*Try again in a minute\. .*start it again\./,
+        ),
+      );
+    }
+    // Nobody gets in beside it, however late.
+    const next = withLock("stuck", async () => void seen.push("next"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(seen).toEqual([]);
+    release();
+    await Promise.all([over, next]);
+    // Those who have gone don't come after all.
+    expect(seen).toEqual(["next"]);
+  });
+
+  it("is in the log once, by its key", async () => {
+    const { over, release } = hold("post:1");
+    await vi.advanceTimersByTimeAsync(149_000);
+    expect(log).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(log.mock.calls).toEqual([
+      [expect.stringMatching(/post:1: .*hasn't answered.*starts again/)],
+    ]);
+    release();
+    await over;
+  });
+
+  it("isn't meant if many wait for each other, and each is quick", async () => {
+    const quick = () => new Promise<void>((go) => setTimeout(go, 1000));
+    const all = Array.from({ length: 50 }, () => withLock("busy", quick));
+    await vi.advanceTimersByTimeAsync(50_000);
+    await Promise.all(all);
+    expect(log).not.toHaveBeenCalled();
   });
 });
