@@ -110,6 +110,8 @@ class Outside {
     /** Nothing goes wrong. */
     private readonly isCalm: boolean,
     private readonly isSwitchedOff: (channelId: string) => boolean,
+    /** Told of each run that begins. */
+    private readonly begins: (run: Run) => void,
   ) {}
 
   available = () =>
@@ -169,6 +171,7 @@ class Outside {
           this.fails("a repeat to another account");
         }
         this.runs.push(run);
+        this.begins(run);
         run.answer = (result) =>
           result === "ask later"
             ? reject(new AskLater("nobody can say"))
@@ -424,6 +427,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       !api
         .publication(driveId)
         .channels.some((channel) => channel.id === id && channel.enabled),
+    ({ channelId, input }) => checkTime(channelId, input),
   );
   for (const id of channels) {
     outside.accounts.set(id, `@${nameOf(id)}`);
@@ -459,7 +463,6 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   // Its answer may take long, so it doesn't count as under way.
   engine.send = async (...args) => {
     await life.gate(() => Promise.resolve())();
-    checkTime(args[0], args[2]);
     // Its own steps have gates, so what it waits for ends with the process.
     const result = await outside.send(...args);
     return life.gate(() => Promise.resolve(result))();
@@ -904,7 +907,12 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   async function somethingEnds(): Promise<void> {
     const running = outside.running();
     const waiting = outside.line.splice(upTo(outside.line.length), 1).at(0);
-    if (waiting && chance(60)) return waiting.go();
+    if (waiting && chance(60)) {
+      // In an emergency, an admin switches the channel off.
+      if (chance(20)) await world.enable(waiting.channelId, false);
+      if (chance(20)) pass(150);
+      return waiting.go();
+    }
     if (waiting) outside.line.push(waiting);
     if (running.length > 0) outside.finish(pick(running));
   }
