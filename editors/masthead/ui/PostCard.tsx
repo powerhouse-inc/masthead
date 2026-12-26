@@ -57,7 +57,9 @@ export function PostCard({ post, at }: { post: PostDoc; at: number | null }) {
       <small>
         {at === null ? "No slot" : capital(room.times.when(at, now))}
       </small>
-      <span className="mh-hl">{titleOf(post)}</span>
+      <span className="mh-hl" dir="auto">
+        {titleOf(post)}
+      </span>
       <span className="mh-post-foot">
         <PostMarks post={post} />
         <small data-urgent={urgent || undefined}>{text}</small>
@@ -82,7 +84,9 @@ export function TeaserCard({ item }: { item: RunItem }) {
       data-red={trouble ? true : undefined}
     >
       <small>{capital(room.times.when(item.at, now))}</small>
-      <span className="mh-hl">{titleOf(item.post)}</span>
+      <span className="mh-hl" dir="auto">
+        {titleOf(item.post)}
+      </span>
       <span className="mh-post-foot">
         <PostMarks post={item.post} only={item.channels} />
         <small data-urgent={trouble ? true : undefined}>

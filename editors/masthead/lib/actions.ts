@@ -3,7 +3,7 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
 import type { Role } from "../../../lib/roles.js";
-import type { PostDoc } from "./newsroom.js";
+import type { PostDoc, PostState } from "./newsroom.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -73,6 +73,12 @@ export interface SlotChoice {
   slotId?: string;
 }
 
+/** The times of two posts as a person had them before them. Null for none. */
+export interface SeenSlots {
+  at: Date | null;
+  otherAt: Date | null;
+}
+
 export interface CreatedPost {
   postId: string;
   /** Why the post is there and has no slot, for example because it was taken. */
@@ -93,6 +99,13 @@ export interface UploadOptions {
 export interface Seen {
   /** The text. */
   contentRevision: number;
+  /** How many reviews there were, of whatever kind. */
+  seenReviews: number;
+}
+
+/** Where a post was when somebody saw it: `stepSeen` in `revision.ts`. */
+export interface SeenStep {
+  status: PostState["status"];
   /** How many reviews there were, of whatever kind. */
   seenReviews: number;
 }
@@ -182,13 +195,19 @@ export interface WritingActions {
     seenReviews?: number,
   ): Answering<Revised>;
   submit(postId: string): Answering;
-  withdraw(postId: string, seenReviews?: number): Answering;
+  /**
+   * Also takes an approved post back, and its approval with it. With `seen`, it
+   * ends in `REFUSED` if the post is at another step by now, or has another
+   * review, so nobody throws away an approval that has just come in.
+   */
+  withdraw(postId: string, seen?: SeenStep): Answering;
   /**
    * Takes an approved post back and asks for a review at once. Pressed twice, or
    * after somebody has approved it again, the second one has to change nothing.
    */
-  resubmit(postId: string, seenReviews: number): Answering;
-  archive(postId: string): Answering;
+  resubmit(postId: string, seen: SeenStep): Answering;
+  /** `seen` as in `withdraw`. */
+  archive(postId: string, seen?: SeenStep): Answering;
   restore(postId: string): Answering;
   comment(postId: string, text: string): Answering;
   removeComment(postId: string, commentId: string): Answering;
@@ -217,8 +236,16 @@ export interface ReviewActions {
 export interface PlanActions {
   schedule(postId: string, slot: SlotChoice): Answering;
   unschedule(postId: string): Answering;
-  /** Two posts trade their times, both or neither. If one has none, it gets one. */
-  swapSlots(postId: string, otherId: string): Answering;
+  /**
+   * Two posts trade their times, both or neither. If the first has none, the
+   * other is left without one. With `seen`, it ends in `REFUSED` if one of them
+   * has another time by now, so nobody gets a slot that nobody chose.
+   *
+   * What they trade is the time. A slot may have been changed since it was
+   * given, so whoever carries this out names the slot that `slotAt` finds there
+   * now, or none.
+   */
+  swapSlots(postId: string, otherId: string, seen?: SeenSlots): Answering;
   /**
    * `REFUSED` with the words of `whyNotNow` in `now.ts`, which the page asks
    * before it offers this. A newsroom decides by the same check.

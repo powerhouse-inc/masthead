@@ -75,7 +75,7 @@ export function Strip() {
               href={hrefOf("post", live.post.id)}
               style={{ ...glideTo(first), maxWidth: rem(width - first) }}
             >
-              <b>{titleOf(live.post)}</b>
+              <b dir="auto">{titleOf(live.post)}</b>
               <span>{liveLine(live, room, now)}</span>
             </a>
           </>
@@ -167,7 +167,7 @@ function StripItem({
       href={hrefOf("post", post.id)}
       style={{ ...glideTo(x), width: rem(width) }}
     >
-      <b>
+      <b dir="auto">
         {kind === "teaser"
           ? `${joined(channels.map(channelName))}: ${title}`
           : title}

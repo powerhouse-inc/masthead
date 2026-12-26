@@ -6,6 +6,7 @@ import {
   useMemo,
   useState,
   useSyncExternalStore,
+  type Context,
   type ReactNode,
 } from "react";
 import { useToaster } from "../ui/Toasts.js";
@@ -21,21 +22,34 @@ import type {
 import { roomOf, type Room } from "./room.js";
 import { MINUTE } from "./time.js";
 
+/**
+ * Three contexts, since posts change all the time, and names, rules and the
+ * clock hardly ever. What reads only those isn't drawn again for each post.
+ */
 interface Desk {
   ready: Ready;
-  room: Room;
-  clock: Clock;
   /** What there is at this moment, not when the view was drawn. */
   latest: () => Snapshot;
 }
 
 const DeskContext = createContext<Desk | null>(null);
+const RoomContext = createContext<Room | null>(null);
+const ClockContext = createContext<Clock | null>(null);
 
 export const useSnapshot = (newsroom: Newsroom): Snapshot =>
   useSyncExternalStore(
     useCallback((onChange) => newsroom.subscribe(onChange), [newsroom]),
     () => newsroom.snapshot(),
   );
+
+/** The same object as long as nothing in it has changed. For small ones. */
+function useSteady<T>(value: T): T {
+  const [kept, setKept] = useState(value);
+  if (kept === value) return value;
+  if (JSON.stringify(kept) === JSON.stringify(value)) return kept;
+  setKept(value);
+  return value;
+}
 
 export function ReadyProvider({
   newsroom,
@@ -46,10 +60,13 @@ export function ReadyProvider({
   ready: Ready;
   children: ReactNode;
 }) {
-  const { publication, me, rules, modules, offset } = ready;
+  const { publication, modules, offset } = ready;
+  const { id, state } = publication;
+  const me = useSteady(ready.me);
+  const rules = useSteady(ready.rules);
   const room = useMemo(
-    () => roomOf({ publication, me, rules, modules }),
-    [publication, me, rules, modules],
+    () => roomOf({ publication: { id, state }, me, rules, modules }),
+    [id, state, me, rules, modules],
   );
   const latest = useCallback(() => newsroom.snapshot(), [newsroom]);
   const clock = useMemo(
@@ -60,27 +77,36 @@ export function ReadyProvider({
       }),
     [offset, latest],
   );
-  const desk = useMemo(
-    () => ({ ready, room, clock, latest }),
-    [ready, room, clock, latest],
+  const desk = useMemo(() => ({ ready, latest }), [ready, latest]);
+  return (
+    <ClockContext value={clock}>
+      <RoomContext value={room}>
+        <DeskContext value={desk}>{children}</DeskContext>
+      </RoomContext>
+    </ClockContext>
   );
-  return <DeskContext value={desk}>{children}</DeskContext>;
 }
 
-function useDesk(): Desk {
-  const desk = useContext(DeskContext);
-  if (!desk) throw new Error("This part of the app needs a <ReadyProvider>.");
-  return desk;
+function useProvided<T>(context: Context<T | null>): T {
+  const provided = useContext(context);
+  if (!provided) {
+    throw new Error("This part of the app needs a <ReadyProvider>.");
+  }
+  return provided;
 }
+const useDesk = () => useProvided(DeskContext);
 
 /** The posts, the publication, who one is, and `actions`. */
 export const useReady = (): Ready => useDesk().ready;
 
+/** What there is at this moment, for what goes on after the screen was drawn. */
+export const useLatest = (): (() => Snapshot) => useDesk().latest;
+
 /** Names, times and rules, for sentences. */
-export const useRoom = (): Room => useDesk().room;
+export const useRoom = (): Room => useProvided(RoomContext);
 
 function useTime(step: number): number {
-  const { clock } = useDesk();
+  const clock = useProvided(ClockContext);
   return useSyncExternalStore(
     clock.subscribe,
     () => Math.floor(clock.now() / step) * step,
@@ -100,6 +126,8 @@ export interface ActOptions<T> {
   done?: string | ((value: T, ready: Ready, now: number) => string);
   /** How to take it back. Leave it out where the documents have no way back. */
   undo?: (value: T) => Answering<unknown>;
+  /** What to say after that, instead of `Undone.` `ready` holds it already. */
+  undone?: (ready: Ready) => string;
   /** Shows the refusal where it belongs. Without it, a toast does. */
   refused?: (refusal: Refusal) => void;
 }
@@ -125,12 +153,13 @@ const BROKEN = {
  */
 export function useAct() {
   const { say } = useToaster();
-  const { latest, clock } = useDesk();
+  const { latest } = useDesk();
+  const clock = useProvided(ClockContext);
   const [isBusy, setBusy] = useState(false);
   const act = useCallback(
     async <T,>(
       task: () => Answering<T>,
-      { done, undo, refused }: ActOptions<T> = {},
+      { done, undo, undone, refused }: ActOptions<T> = {},
     ): Promise<Answer<T>> => {
       const refuse = (refusal: Refusal) =>
         say({ text: wordsOf(refusal), isRefusal: true });
@@ -145,8 +174,10 @@ export function useAct() {
       if (done !== undefined) {
         const takeBack = async (back: Answering<unknown>) => {
           const ended = await back;
-          if (ended.ok) say({ text: "Undone." });
-          else refuse(ended.error);
+          const now = latest();
+          if (!ended.ok) refuse(ended.error);
+          else if (undone && now.status === "ready") say({ text: undone(now) });
+          else say({ text: "Undone." });
         };
         const ready = latest();
         // Without a snapshot there is nobody left to tell.

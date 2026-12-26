@@ -83,6 +83,18 @@ export function slotTimes(
     .map(([at, { slotId }]) => ({ slotId, at: new Date(at) }));
 }
 
+/**
+ * The slot that falls on this very time, or undefined. A post keeps its time when
+ * a slot is changed or removed, or the zone is. So whoever gives that time to a
+ * post, as a swap and Undo do, has to ask for its slot again.
+ */
+export const slotAt = (
+  slots: readonly SlotRule[],
+  timezone: string,
+  at: Date,
+): string | undefined =>
+  slotTimes(slots, timezone, at, new Date(at.getTime() + 1)).at(0)?.slotId;
+
 /** The next `count` slot times that aren't taken, up to 26 weeks ahead. */
 export function nextFreeSlots(
   slots: readonly SlotRule[],

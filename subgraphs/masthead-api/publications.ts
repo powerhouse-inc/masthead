@@ -16,6 +16,7 @@ import {
   requirePublication,
 } from "./access.js";
 import { problem, refusal } from "./errors.js";
+import { requireRoom, requireStorable } from "./door-checks.js";
 import { askToFound, mayFound } from "./founders.js";
 import { withLock } from "./locks.js";
 import { closeAgain, writersOf } from "./permissions/drive.js";
@@ -27,6 +28,7 @@ import {
   actions,
   CALL,
   checkedLanguage,
+  checkedOrigin,
   checkedTimezone,
   DONE,
   freeSlug,
@@ -96,6 +98,8 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
         owner: { id: founder, name: checkedOwnName(args.me.name) },
       };
       const origin = checkedOrigin(args.origin);
+      requireStorable(args);
+      requireRoom([{ type: "SET_UP", ...args }]);
       return withLock(SLUGS, async () => {
         const slugs = await slugsById();
         const slug = freeSlug(input.name, new Set(slugs.values()));
@@ -154,14 +158,5 @@ function checkedOwnName(name: string): string {
   throw problem(
     "BLANK_NAME",
     "Enter your name, so the others know who you are.",
-  );
-}
-
-/** Too short, and somebody could send the same one twice by chance. */
-function checkedOrigin(origin: string): string {
-  if (origin.length >= 16 && origin.length <= 200) return origin;
-  throw problem(
-    "INVALID_ORIGIN",
-    "The app has to send something random with each new publication, 16 to 200 characters long. Reload the page and try again.",
   );
 }

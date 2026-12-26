@@ -19,6 +19,7 @@ import {
   Tooltip,
   useToaster,
 } from "../ui/index.js";
+import { MovingDemo } from "./MovingDemo.js";
 import { loadFonts } from "../ui/fonts.js";
 import type { StatusName } from "../ui/StatusMark.js";
 import { ToastProvider } from "../ui/Toasts.js";
@@ -157,6 +158,9 @@ function Everything() {
         >
           Show a refusal
         </Button>
+      </Section>
+      <Section name="Moving">
+        <MovingDemo />
       </Section>
       <Section name="Empty state">
         <EmptyState

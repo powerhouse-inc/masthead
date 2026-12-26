@@ -24,10 +24,11 @@ import type {
   Revised,
   ReviewActions,
   Seen,
+  SeenStep,
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
-import { conflictWith } from "./revision.js";
+import { conflictWith, stepSeen } from "./revision.js";
 import { factsOf, upload } from "./memory-media.js";
 import { assertFree, scheduled } from "./memory-plan.js";
 
@@ -96,6 +97,14 @@ export function change(
   }
   const who = { by: { id: me.id }, at: memory.iso(), post };
   return memory.save(postId, (stored) => played(stored, ...steps(who)));
+}
+
+/** That it is still where the person saw it, if they say so. */
+function assertStep({ state }: PostDoc, seen: SeenStep = stepSeen(state)) {
+  const { status, seenReviews } = stepSeen(state);
+  if (status !== seen.status || seenReviews !== seen.seenReviews) {
+    throw new Refused("WrongStatus");
+  }
 }
 
 export function writingActions(memory: Memory): WritingActions {
@@ -235,24 +244,27 @@ export function writingActions(memory: Memory): WritingActions {
           return [actions.submit({ by, at })];
         });
       }),
-    resubmit: (postId, seenReviews) =>
+    resubmit: (postId, seen) =>
       run(() => {
-        const steps = ({ by, at, post }: Who) => {
+        change(memory, postId, "submitPost", ({ by, at, post }) => {
+          assertStep(post, seen);
           assertReady(memory, post);
           return [actions.withdraw({ by, at }), actions.submit({ by, at })];
-        };
-        change(memory, postId, "submitPost", steps, { seenReviews });
+        });
       }),
-    withdraw: (postId, seenReviews) =>
+    withdraw: (postId, seen) =>
       run(() => {
-        const steps = ({ by, at }: Who) => [actions.withdraw({ by, at })];
-        change(memory, postId, "submitPost", steps, { seenReviews });
+        change(memory, postId, "submitPost", ({ by, at, post }) => {
+          assertStep(post, seen);
+          return [actions.withdraw({ by, at })];
+        });
       }),
-    archive: (postId) =>
+    archive: (postId, seen) =>
       run(() => {
-        change(memory, postId, "archive", ({ by, at }) => [
-          actions.archive({ by, at }),
-        ]);
+        change(memory, postId, "archive", ({ by, at, post }) => {
+          assertStep(post, seen);
+          return [actions.archive({ by, at })];
+        });
       }),
     restore: (postId) =>
       run(() => {

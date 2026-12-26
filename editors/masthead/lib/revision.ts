@@ -1,5 +1,13 @@
 /** Which `contentRevision` an editor may name next. */
-import type { Answer, PostDoc, Refusal, Revised, Seen } from "./newsroom.js";
+import type {
+  Answer,
+  PostDoc,
+  PostState,
+  Refusal,
+  Revised,
+  Seen,
+  SeenStep,
+} from "./newsroom.js";
 
 /** What every newsroom answers if the text isn't any more what was changed. */
 export const conflictWith = (newer: PostDoc): Refusal => ({
@@ -37,6 +45,12 @@ export const isReviewSince = (
 ): boolean =>
   state.contentRevision === contentRevision &&
   state.reviews.length !== seenReviews;
+
+/** What to name when somebody takes a post back or puts it away. */
+export const stepSeen = ({ status, reviews }: PostState): SeenStep => ({
+  status,
+  seenReviews: reviews.length,
+});
 
 /**
  * With whom a `CONFLICT` is. It can be with oneself: another change of one's own

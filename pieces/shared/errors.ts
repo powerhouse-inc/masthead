@@ -26,6 +26,14 @@ export class PostRefused extends PieceError {
   override name = "PostRefused";
 }
 
+/**
+ * Masthead's seal doesn't fit, so nobody was contacted. The platform refused
+ * nothing, and the post may go out later with a new seal.
+ */
+export class NotApproved extends PieceError {
+  override name = "NotApproved";
+}
+
 /** The connection must be renewed. */
 export class SignInExpired extends PieceError {
   override name = "SignInExpired";

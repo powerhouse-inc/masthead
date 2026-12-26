@@ -4,7 +4,7 @@ import { approvalState } from "./of-state.js";
 import { isAfter } from "../../../document-models/post/times.js";
 import type { PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { whyRefused } from "./places.js";
+import { heldPlaces, whyHeld, whyRefused } from "./places.js";
 import { isApproved, slotOf } from "./standing.js";
 import { capital, joined } from "./time.js";
 import { awaitsReviewBy } from "./waiting.js";
@@ -59,7 +59,7 @@ export function askedFor(
   room: Room,
   now: number,
 ): string | null {
-  const { me, rules, shortName, times } = room;
+  const { me, rules, shortName } = room;
   if (!awaitsReviewBy(state, me.id, rules)) return null;
   const { missing, changesRequestedBy } = approvalState(state, rules);
   const writers = state.contributors
@@ -74,14 +74,32 @@ export function askedFor(
         : writers.length === 0
           ? "You wrote it, and here you may approve your own words."
           : `${joined(writers)} ${writers.length > 1 ? "ask" : "asks"} you to read it.`;
-  const at = slotOf(state);
-  const when =
-    at === null
+  return `${why} ${onceApproved(state, room, now)}`;
+}
+
+/** What comes of an approval: when it goes out, and what gets nothing. */
+function onceApproved(state: PostState, room: Room, now: number): string {
+  const then: PostState = { ...state, status: "APPROVED" };
+  return [planOf(then, room, now), ...whyHeld(then, room)].join(" ");
+}
+
+function planOf(then: PostState, room: Room, now: number): string {
+  const at = slotOf(then);
+  if (at !== null && at <= now) {
+    return "Its slot has just passed, so it needs a new one, too.";
+  }
+  const when = at === null ? null : room.times.whenAt(at, now);
+  if (heldPlaces(then, room).length < then.destinations.length) {
+    return when === null
       ? "It goes out once it has a slot."
-      : at <= now
-        ? "Its slot has just passed, so it needs a new one, too."
-        : `It goes out ${times.whenAt(at, now)} if it is approved by then.`;
-  return `${why} ${when}`;
+      : `It goes out ${when} if it is approved by then.`;
+  }
+  const slot = when === null ? "It has no slot yet" : `Its slot is ${when}`;
+  // Then the reason says by itself that nothing goes out.
+  if (whyRefused(then, room) !== null) return `${slot}.`;
+  return when === null
+    ? `${slot}, and nothing of it would go out as things are.`
+    : `${slot}, but nothing of it goes out as things are.`;
 }
 
 /** For somebody who had it open: what others did that ends their turn. */

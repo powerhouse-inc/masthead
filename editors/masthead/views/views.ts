@@ -14,21 +14,27 @@ export interface Screen {
 }
 
 /** Loaded once somebody goes there. */
-const stand = (
-  name: "Calendar" | "Board" | "Integrations" | "NewPost" | "Settings",
-) => lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
+const stand = (name: "Integrations" | "NewPost" | "Settings") =>
+  lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
+
+const Calendar = lazy(async () => ({
+  default: (await import("./calendar/Calendar.js")).Calendar,
+}));
+
+const Board = lazy(async () => ({
+  default: (await import("./board/Board.js")).Board,
+}));
+
+const Composer = lazy(async () => ({
+  default: (await import("./composer/Composer.js")).Composer,
+}));
 
 export const VIEWS: Record<View, Screen> = {
   desk: { name: "Desk", Component: Desk },
-  calendar: { name: "Calendar", Component: stand("Calendar") },
-  board: { name: "Board", Component: stand("Board") },
+  calendar: { name: "Calendar", Component: Calendar },
+  board: { name: "Board", Component: Board },
   integrations: { name: "Integrations", Component: stand("Integrations") },
   new: { name: "New post", Component: stand("NewPost") },
-  post: {
-    name: "Post",
-    Component: lazy(async () => ({
-      default: (await import("./composer/Composer.js")).Composer,
-    })),
-  },
+  post: { name: "Post", Component: Composer },
   settings: { name: "Settings", Component: stand("Settings") },
 };

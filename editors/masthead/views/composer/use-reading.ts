@@ -145,7 +145,9 @@ function lead(page: HTMLElement, { part, units }: Stop) {
     block: height > room * 0.5 ? "start" : "center",
     behavior: isCalm() ? "auto" : "smooth",
   });
-  const color = getComputedStyle(first.frame).getPropertyValue("--mh-lit");
+  const color = getComputedStyle(first.frame).getPropertyValue(
+    "--mh-wash-strong",
+  );
   for (const { element } of spots) {
     element.animate(
       [{ backgroundColor: color }, { backgroundColor: "transparent" }],

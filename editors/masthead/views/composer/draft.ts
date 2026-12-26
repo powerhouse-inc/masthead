@@ -193,10 +193,8 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
       return onceSaved(async () => {
         const now = texts.post().state;
         const isSame = now.status === status && now.approvedAt === approvedAt;
-        const answer = isSame ? await task() : null;
-        const isLate = answer && !answer.ok && "newer" in answer.error;
-        return answer && !isLate
-          ? answer
+        return isSame
+          ? task()
           : refusal("Somebody was faster. Look where the post is now.");
       });
     },

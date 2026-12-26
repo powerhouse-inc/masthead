@@ -1,3 +1,4 @@
+import { Post } from "../../document-models/post/index.js";
 import { checkedSettings } from "./channels.js";
 import { createNewsroom, furnished, PEOPLE, refusal } from "./testing.js";
 
@@ -113,6 +114,7 @@ describe("channels", () => {
         { id: presetId, name: "Everywhere", disappears: false },
         { id: soloId, name: "Letter only", disappears: true },
       ],
+      postIds: [],
     });
     expect(api.snapshot()).toEqual(before);
     await expect(use(editor)).rejects.toMatchObject(
@@ -120,6 +122,44 @@ describe("channels", () => {
     );
     await expect(use(admin, "gone")).rejects.toMatchObject({
       extensions: { code: "CHANNEL_NOT_FOUND" },
+    });
+  });
+
+  it("say which posts go there and aren't finished", async () => {
+    const { api, driveId, channelId } = await furnished();
+    const newPost = async (places: string[]) => {
+      const destinations = places.map((id, index) => ({
+        channelId: id,
+        role: index === 0 ? "MAIN" : "COPY",
+        delayMinutes: 0,
+      }));
+      const args = { driveId, title: "News", status: "DRAFT", destinations };
+      const { postId } = await api.run<{ postId: string }>(
+        "mastheadCreatePost",
+        { ...args, origin: crypto.randomUUID() },
+        editor,
+      );
+      return postId;
+    };
+    const ids = [
+      await newPost(["blog", channelId]),
+      await newPost(["blog"]),
+      await newPost([channelId]),
+      await newPost([channelId]),
+    ];
+    const who = { by: { id: editor }, at: new Date().toISOString() };
+    await api.write(ids[3], Post.actions.archive(who));
+    const use = (id: string) =>
+      api.run<{ postIds: string[] }>(
+        "mastheadChannelUse",
+        { driveId, channelId: id },
+        admin,
+      );
+    await expect(use(channelId)).resolves.toMatchObject({
+      postIds: [ids[0], ids[2]],
+    });
+    await expect(use("blog")).rejects.toMatchObject({
+      extensions: { code: "BUILT_IN_CHANNEL" },
     });
   });
 });

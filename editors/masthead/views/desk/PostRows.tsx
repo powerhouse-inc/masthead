@@ -3,6 +3,7 @@ import { can } from "../../../../lib/roles.js";
 import { freeSlots } from "../../lib/gaps.js";
 import { askedFor, missedBecause } from "../../lib/happened.js";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { stepSeen } from "../../lib/revision.js";
 import { hrefOf } from "../../lib/place.js";
 import { whyRefused } from "../../lib/places.js";
 import { titleOf } from "../../lib/standing.js";
@@ -48,12 +49,9 @@ export function Reapprove({ post }: { post: PostDoc }) {
           busy={isBusy}
           busyLabel="Sending"
           onClick={() =>
-            void act(
-              () => actions.resubmit(post.id, post.state.reviews.length),
-              {
-                done: `“${titleOf(post)}” is in review again.`,
-              },
-            )
+            void act(() => actions.resubmit(post.id, stepSeen(post.state)), {
+              done: `“${titleOf(post)}” is in review again.`,
+            })
           }
         >
           Send it to review again

@@ -3,7 +3,12 @@ import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import type { Answer } from "./newsroom.js";
-import { afterConflict, isReviewSince, revisionAfter } from "./revision.js";
+import {
+  afterConflict,
+  isReviewSince,
+  revisionAfter,
+  stepSeen,
+} from "./revision.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -154,7 +159,9 @@ describe("asking for a review again", () => {
         allowSelfApproval: false,
       }),
     );
-    await value(atDesk(room).actions.resubmit("bulb", 1));
+    const admin = atDesk(room);
+    const seen = stepSeen(admin.post("bulb").state);
+    await value(admin.actions.resubmit("bulb", seen));
     const { actions, post } = atDesk(room, "dario");
     expect(post("bulb").state.status).toBe("IN_REVIEW");
     // Noor had approved it, and that still counts for the same text.
@@ -184,8 +191,6 @@ describe("a review that somebody hasn't seen", () => {
       () => actions.removeMedia("kettle", "kettle-cover", on),
       () => actions.setCover("kettle", null, seenReviews),
       () => actions.addMedia("kettle", film(), about, { seenReviews }),
-      () => actions.withdraw("kettle", seenReviews),
-      () => actions.resubmit("kettle", seenReviews),
     ]) {
       const refused = await refusal(change());
       expect(refused).toMatchObject({ code: "CONFLICT" });
@@ -197,6 +202,32 @@ describe("a review that somebody hasn't seen", () => {
     expect(isReviewSince(now, post("kettle"))).toBe(false);
     await value(actions.editPost("kettle", { title: "Mine" }, now));
     expect(post("kettle").state.status).toBe("IN_REVIEW");
+  });
+});
+
+describe("a step that somebody was faster with", () => {
+  it("throws nothing away that they haven't seen", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    await value(
+      actions.setReviewRules({ requiredApprovals: 2, allowSelfApproval: true }),
+    );
+    // The first of two approvals: it stays in review, and has a review more.
+    const seen = stepSeen(post("kettle").state);
+    await value(atDesk(room, "dario").actions.approve(post("kettle")));
+    expect(post("kettle").state.status).toBe("IN_REVIEW");
+    atDesk(room);
+    for (const step of [
+      () => actions.withdraw("kettle", seen),
+      () => actions.resubmit("kettle", seen),
+      () => actions.archive("kettle", seen),
+    ]) {
+      expect(await refusal(step())).toMatchObject({
+        code: "REFUSED",
+        message: "Somebody was faster, and the post is past this step.",
+      });
+    }
+    await value(actions.withdraw("kettle", stepSeen(post("kettle").state)));
   });
 });
 

@@ -1,5 +1,6 @@
 /** The steps of a post, each saved first and said afterwards. */
 import type { Answer, PostDoc } from "../../lib/newsroom.js";
+import { stepSeen } from "../../lib/revision.js";
 import { approvedSays, plannedSays } from "../../lib/said.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import type { Draft } from "./draft.js";
@@ -14,9 +15,10 @@ export function useSteps(draft: Draft) {
   const latest = (posts: readonly PostDoc[]) =>
     posts.find(({ id }) => id === postId) ?? draft.view().post;
 
-  const { status, schedule, reviews } = draft.view().post.state;
+  const { state } = draft.view().post;
+  const { status, schedule } = state;
   /** So that nobody takes back an approval that isn't on their screen. */
-  const seenReviews = reviews.length;
+  const seen = stepSeen(state);
   const wasApproved = status === "APPROVED";
   /** Whether restoring it brings all of it back. */
   const losesNothing =
@@ -30,13 +32,13 @@ export function useSteps(draft: Draft) {
         done: "It is in review now.",
       }),
     withdraw: () =>
-      act(() => draft.step(() => actions.withdraw(postId, seenReviews)), {
+      act(() => draft.step(() => actions.withdraw(postId, seen)), {
         done: "Back in draft.",
         // Its approval doesn't come back with it.
         undo: wasApproved ? undefined : () => actions.submit(postId),
       }),
     resubmit: () =>
-      act(() => draft.step(() => actions.resubmit(postId, seenReviews)), {
+      act(() => draft.step(() => actions.resubmit(postId, seen)), {
         done: "It is in review again.",
       }),
     approve: () =>
@@ -51,7 +53,7 @@ export function useSteps(draft: Draft) {
         done: (_, { posts }, now) => plannedSays(latest(posts), room, now),
       }),
     archive: () =>
-      act(() => draft.step(() => actions.archive(postId)), {
+      act(() => draft.step(() => actions.archive(postId, seen)), {
         done: "Archived.",
         undo: losesNothing ? () => actions.restore(postId) : undefined,
       }),

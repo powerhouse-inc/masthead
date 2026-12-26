@@ -144,6 +144,16 @@ export interface Ready {
   hasAi: boolean;
   /** For admins: who else can change the drive, past Masthead's rules. */
   warning: string | null;
+  /**
+   * Left out if `posts` has every post there is. Otherwise what went out before
+   * `since` may be missing, and only that: everything that is still to come, or
+   * needs somebody, is always there.
+   */
+  older?: {
+    since: number;
+    /** After it, `posts` has everything from that moment on. */
+    load: (from: number) => Answering;
+  };
   /** Ends in an address that an `<img>` or `<video>` can show. */
   loadMedia: (ref: string) => Answering<string>;
   /** Asks the server for its time again. The clock calls it after a jump. */

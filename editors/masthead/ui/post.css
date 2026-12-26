@@ -90,6 +90,10 @@
   a.mh-post[data-tone="ink"]:hover {
     box-shadow: 0 0 0 3px var(--mh-pencil-line);
   }
+  /* Arabic and Hebrew reach higher and lower. */
+  .mh-hl:dir(rtl) {
+    line-height: 1.35;
+  }
   .mh-post-foot {
     display: flex;
     align-items: center;

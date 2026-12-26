@@ -11,6 +11,7 @@ export function AskForm({
   isGone,
   text,
   send: sendIt,
+  autoFocus = true,
   onCancel,
   onEnd,
 }: {
@@ -22,6 +23,8 @@ export function AskForm({
   text?: [comment: string, setComment: (comment: string) => void];
   /** Another way to send it back, such as after saving first. */
   send?: (words: string) => Answering;
+  /** Off where the text above it comes first. */
+  autoFocus?: boolean;
   onCancel: () => void;
   onEnd: () => void;
 }) {
@@ -58,6 +61,7 @@ export function AskForm({
   async function keep() {
     const answer = await act(() => actions.comment(read.id, words), {
       done: "Your words are a comment on the post now.",
+      refused: (refusal) => setError(wordsOf(refusal)),
     });
     if (!answer.ok) return;
     setComment("");
@@ -72,7 +76,7 @@ export function AskForm({
         placeholder="Say what and why. Everybody who wrote it sees it on their desk."
         value={comment}
         error={error}
-        autoFocus
+        autoFocus={autoFocus}
         // What was typed after it was sent would go with the form.
         readOnly={isBusy}
         onChange={(event) => setComment(event.target.value)}
@@ -85,7 +89,12 @@ export function AskForm({
                 Keep it as a comment
               </Button>
             )}
-            <Button onClick={onEnd}>
+            <Button
+              onClick={() => {
+                setComment("");
+                onEnd();
+              }}
+            >
               {words === "" ? "Close" : "Throw it away"}
             </Button>
           </>

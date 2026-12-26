@@ -529,7 +529,9 @@ describe("a verdict", () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       return actions.comment("kettle", "Again?");
     });
-    const pressed = noor.draft.step(() => actions.resubmit("kettle", 0));
+    const pressed = noor.draft.step(() =>
+      actions.resubmit("kettle", { status: "IN_REVIEW", seenReviews: 0 }),
+    );
     const approved = dario.draft.judge((post) =>
       dario.desk.snapshot().actions.approve(post),
     );

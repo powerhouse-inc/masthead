@@ -41,7 +41,7 @@ export const Tile = ({
 }) => (
   <button
     type="button"
-    className="mh-tile"
+    className="mh-file"
     aria-pressed={isOn}
     title={label}
     onClick={() => {

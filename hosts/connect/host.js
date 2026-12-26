@@ -58,15 +58,17 @@ export default {
   },
 
   // Standalone Connect runs its OWN reactor (reactorClient derived from the
-  // backends below — a lone `worker` backend → the worker reactor, PGlite in
-  // a SharedWorker). The default drive lives in the tab's reactor. The
-  // cli/desktop compounds re-point this same drive at the switchboard instead
-  // — see those hosts. `protocol` is single-sourced from the connect.reactor
+  // backends below — a lone `in-process` backend → the reactor on the main
+  // thread). The default drive lives in the tab's reactor. The cli/desktop
+  // compounds re-point this same drive at the switchboard instead — see those
+  // hosts. Not `worker`, the scaffold's default: Powerhouse 6.3.9 leaves the
+  // model of groups out of the shared worker, and without the groups nobody
+  // can read a publication there (docs/development.md). `protocol` is single-sourced from the connect.reactor
   // block both this host and the switchboard read, so they cannot diverge.
   reactor: {
     protocol: config.connect?.reactor ?? {},
     backends: {
-      main: { kind: "worker" },
+      main: { kind: "in-process" },
     },
     drives: [{ slug: "powerhouse", name: "masthead" }],
   },

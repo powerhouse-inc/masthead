@@ -6,8 +6,15 @@ import { imageAddress, imageFacts, MAX_IMAGE_BYTES } from "./files.js";
 import type { Kit } from "./kit.js";
 import { highestPrice, meterOf } from "./meter.js";
 import type { ImageModel } from "./models.js";
+import { covers, formatUsd } from "./money.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
-import { badInput, imageTooLarge, noImage, notSaved } from "./problems.js";
+import {
+  badInput,
+  imageTooLarge,
+  noImage,
+  notSaved,
+  priceNotAccepted,
+} from "./problems.js";
 import { imagePrompt } from "./text.js";
 import { usualPrice } from "./usual-price.js";
 
@@ -38,6 +45,8 @@ export interface ImageInput extends Asker, Omit<ImageChoices, "withImage"> {
   post?: PostText;
   /** An image to start from. */
   from?: Blob;
+  /** What the person agreed to pay, if they were asked. */
+  acceptedMaxUsd?: number;
 }
 
 /** What a post keeps of an image, apart from its alt text. */
@@ -167,6 +176,11 @@ export async function makeImages(
     publication.id,
     { ...input, withImage: from !== undefined },
   );
+  // Here, because this is the price that is reserved.
+  const { acceptedMaxUsd } = input;
+  if (acceptedMaxUsd !== undefined && !covers(acceptedMaxUsd, maxUsd)) {
+    throw priceNotAccepted(formatUsd(maxUsd), "images");
+  }
   const reference = from && (await imageAddress(from));
 
   const access = await kit.client.access(publication.id);

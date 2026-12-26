@@ -1,0 +1,465 @@
+/* Posts that can be moved, the places they go to, and what is said meanwhile. */
+@layer external-packages {
+  /* ── a post as a thing ──────────────────────────────────────────────── */
+
+  .mh-tile {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 9px;
+    user-select: none;
+    transition:
+      box-shadow var(--mh-quick),
+      opacity var(--mh-quick);
+
+    & .mh-hl {
+      font-size: 1rem;
+      -webkit-line-clamp: 4;
+    }
+    &[data-soon] {
+      padding-left: 19px;
+    }
+    /* The whole of it opens the post. */
+    & .mh-tile-link {
+      color: inherit;
+      text-decoration: none;
+    }
+    & .mh-tile-link::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    & .mh-tile-link:focus-visible {
+      outline: none;
+    }
+    &:has(.mh-tile-link:focus-visible) {
+      outline: 3px solid var(--mh-focus);
+      outline-offset: 2px;
+    }
+    & > small {
+      margin-top: auto;
+    }
+    &:hover {
+      box-shadow: 0 0 0 3px var(--mh-wash-strong);
+    }
+    &[data-tone="ink"]:hover {
+      box-shadow: 0 0 0 3px var(--mh-pencil-line);
+    }
+    &[data-movable-now] {
+      cursor: grab;
+    }
+    &[data-held],
+    &[data-landing] {
+      opacity: 0.4;
+    }
+    &[data-landing] {
+      cursor: progress;
+    }
+    &[data-landed] {
+      animation: mh-land 900ms;
+    }
+  }
+  .mh-tile[data-size="s"] {
+    gap: 1px;
+    padding: 5px 7px;
+
+    & .mh-hl {
+      font-size: 0.9375rem;
+      -webkit-line-clamp: 2;
+    }
+    &[data-soon] {
+      padding-left: 17px;
+    }
+  }
+  .mh-tile-follows {
+    flex: none;
+    user-select: auto;
+
+    & .mh-hl {
+      font-size: 0.9375rem;
+      -webkit-line-clamp: 2;
+    }
+  }
+
+  .mh-tile-move {
+    position: absolute;
+    right: 3px;
+    top: 3px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: inherit;
+    opacity: 0;
+
+    & svg {
+      width: 15px;
+      height: 15px;
+    }
+    .mh-tile:hover > &,
+    .mh-tile:focus-within > &,
+    [data-held] > & {
+      opacity: 1;
+    }
+    &:focus-visible {
+      outline-color: currentColor;
+      outline-offset: -2px;
+    }
+  }
+  .mh-tile-move[aria-disabled="true"] {
+    cursor: not-allowed;
+
+    & svg {
+      opacity: 0.45;
+    }
+  }
+  @media (hover: none) {
+    .mh-tile-move {
+      opacity: 1;
+    }
+  }
+
+  /* Its way: the first places, then the others with their times. */
+  .mh-route {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .mh-route-then {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+
+    & small {
+      white-space: nowrap;
+    }
+  }
+  .mh-route[data-short] {
+    column-gap: 5px;
+
+    & .mh-marks {
+      gap: 2px;
+    }
+    & .mh-route-then {
+      gap: 3px;
+    }
+  }
+  .mh-route-more {
+    font-weight: 600;
+  }
+
+  /* ── places ─────────────────────────────────────────────────────────── */
+
+  .mh-moving [data-target] {
+    position: relative;
+    scroll-margin: 10.5rem 0 8rem;
+  }
+  /* The marks lie around a place, so nothing moves when they come. */
+  .mh-moving [data-open] {
+    border-radius: 3px;
+    outline: 2px dashed var(--mh-pencil-line);
+    outline-offset: 1px;
+  }
+  .mh-moving [data-aim][data-open],
+  .mh-moving [data-aim][data-home].mh-spot,
+  .mh-moving [data-taking] {
+    border-radius: 3px;
+    outline: 4px solid var(--mh-ink);
+    outline-offset: 0;
+    z-index: 1;
+  }
+  .mh-moving [data-pointed][data-open]:not([data-aim]) {
+    outline: 3px solid var(--mh-pencil-line);
+    outline-offset: 0;
+    z-index: 1;
+  }
+  .mh-moving [data-aim][data-shut] {
+    border-radius: 3px;
+    outline: 2px solid var(--mh-red);
+    outline-offset: 1px;
+    cursor: not-allowed;
+  }
+  .mh-moving [data-taking] {
+    animation: mh-breathe 900ms infinite alternate ease-in-out;
+  }
+
+  .mh-press,
+  .mh-verb-rail {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+  }
+  .mh-verb-rail {
+    pointer-events: none;
+  }
+  .mh-press {
+    border-radius: 3px;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline-offset: 2px;
+    }
+  }
+  /* A tag on the mark at the lower end, so that it covers as little as possible.
+     If that end is out of sight, it stays above the bar. */
+  .mh-verb {
+    position: sticky;
+    top: 8rem;
+    bottom: 7rem;
+    margin: 0 6px -11px 0;
+    padding: 3px 8px 4px;
+    border-radius: 999px;
+    background: var(--mh-slab);
+    color: var(--mh-on-slab);
+    font-weight: 600;
+    font-size: 0.78125rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+
+    [data-aim] > .mh-verb-rail > &,
+    [data-aim] > .mh-press > & {
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+    }
+  }
+  /* Its own buttons wait until the move is over. */
+  .mh-moving[data-moving] .mh-tile:not([data-held]) .mh-tile-move,
+  .mh-moving[data-moving] .mh-dock .mh-link {
+    visibility: hidden;
+  }
+
+  /* ── under the pointer ──────────────────────────────────────────────── */
+
+  .mh-ghosts {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .mh-ghost {
+    position: absolute;
+    left: 0;
+    top: 0;
+    flex: none;
+    box-shadow: var(--mh-lift);
+    opacity: 1;
+
+    & .mh-tile-move,
+    /* Those are the times of the place it comes from. */
+    & .mh-route-then small {
+      display: none;
+    }
+  }
+  .mh-app[data-dragging] * {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  /* ── the bar ────────────────────────────────────────────────────────── */
+
+  .mh-movebar {
+    position: absolute;
+    left: 50%;
+    bottom: 20px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 10px 20px;
+    width: max-content;
+    max-width: min(760px, calc(100% - 24px));
+    padding: 12px 14px 12px 22px;
+    border-radius: 26px;
+    background: var(--mh-ink);
+    color: var(--mh-on-ink);
+    box-shadow: var(--mh-lift);
+    font-size: 0.84375rem;
+    line-height: 1.35;
+    transform: translateX(-50%);
+    animation: mh-fade 120ms;
+
+    &[data-how="drag"] {
+      padding-right: 22px;
+      pointer-events: none;
+    }
+    & .mh-hl {
+      overflow: hidden;
+      font-size: 1.0625rem;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    & :focus-visible {
+      outline-color: var(--mh-on-ink);
+    }
+    & .mh-btn {
+      border-color: var(--mh-on-ink-soft);
+      color: var(--mh-on-ink);
+    }
+    & .mh-btn:hover {
+      border-color: var(--mh-on-ink);
+      background: none;
+    }
+    & .mh-btn[data-main] {
+      border-color: var(--mh-on-ink);
+      background: var(--mh-on-ink);
+      color: var(--mh-ink);
+    }
+  }
+  .mh-movebar .mh-btn[data-main][aria-disabled="true"] {
+    border-color: var(--mh-on-ink-soft);
+    background: none;
+    color: var(--mh-on-ink-soft);
+  }
+  .mh-movebar-text {
+    min-width: 0;
+  }
+  .mh-movebar-news {
+    color: var(--mh-red-on-ink);
+    font-weight: 600;
+  }
+  .mh-movebar-keys {
+    color: var(--mh-on-ink-soft);
+  }
+  .mh-movebar-buttons {
+    display: flex;
+    flex: none;
+    gap: 8px;
+  }
+  /* The places, where the bar lists them. */
+  .mh-movebar[data-listed] {
+    flex-direction: column;
+    align-items: stretch;
+    width: min(460px, calc(100% - 24px));
+    max-height: calc(100% - 9rem);
+    padding: 16px;
+    border-radius: 20px;
+  }
+  .mh-choices {
+    display: grid;
+    gap: 4px;
+    min-height: 0;
+    margin-inline: -8px;
+    overflow-y: auto;
+
+    & button {
+      display: grid;
+      grid-template-columns: 15px minmax(0, 1fr);
+      gap: 10px;
+      width: 100%;
+      min-height: 44px;
+      padding: 8px 10px 9px;
+      border: 1.5px solid var(--mh-on-ink-soft);
+      border-radius: 12px;
+      text-align: left;
+    }
+    & button[aria-disabled="true"] {
+      min-height: 0;
+      padding-block: 5px;
+      border-color: transparent;
+      color: var(--mh-on-ink-soft);
+    }
+    & button:focus-visible {
+      outline-offset: -2px;
+    }
+    & b {
+      font-weight: 600;
+    }
+    & small {
+      display: block;
+      font-size: 0.8125rem;
+      line-height: 1.3;
+    }
+    & .mh-glyph {
+      margin-top: 2px;
+      color: inherit;
+    }
+  }
+  .mh-choice-verb {
+    float: right;
+    margin-left: 10px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+  /* A toast has its place at the bottom left, so the bar goes to the right. */
+  .mh-app:has(.mh-toast) .mh-movebar {
+    left: auto;
+    right: var(--mh-gutter);
+    max-width: min(760px, calc(100% - 560px - 2 * var(--mh-gutter) - 20px));
+    transform: none;
+  }
+  @media (hover: none) {
+    .mh-movebar-keys {
+      display: none;
+    }
+  }
+
+  @container mh (width <= 1280px) {
+    .mh-app:has(.mh-toast) .mh-movebar {
+      left: 50%;
+      right: auto;
+      bottom: 6.5rem;
+      max-width: min(760px, calc(100% - 24px));
+      transform: translateX(-50%);
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-tile-move {
+      right: 0;
+      top: 0;
+      width: 44px;
+      height: 44px;
+      opacity: 1;
+    }
+    .mh-tile[data-movable-now] .mh-hl {
+      padding-right: 34px;
+    }
+    .mh-movebar {
+      flex-direction: column;
+      align-items: stretch;
+      bottom: 4.875rem;
+      width: calc(100% - 24px);
+      padding: 14px 16px;
+      border-radius: 20px;
+    }
+    .mh-movebar-keys {
+      display: none;
+    }
+    .mh-movebar-buttons > .mh-btn {
+      flex: 1;
+    }
+    .mh-app:has(.mh-toast) .mh-movebar {
+      bottom: 9.5rem;
+    }
+    .mh-moving [data-target] {
+      scroll-margin: 8rem 0 16rem;
+    }
+    .mh-verb {
+      top: 7.5rem;
+      bottom: 13rem;
+    }
+  }
+
+  @keyframes mh-land {
+    0% {
+      box-shadow: 0 0 0 9px var(--mh-slab);
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+  @keyframes mh-breathe {
+    from {
+      outline-color: var(--mh-ink);
+    }
+    to {
+      outline-color: var(--mh-pencil-line);
+    }
+  }
+}

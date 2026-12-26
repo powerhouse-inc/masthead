@@ -75,6 +75,7 @@
     /* blue pencil: not approved */
     --mh-pencil: light-dark(#00608d, #8cd3f7);
     --mh-pencil-line: light-dark(#2793c7, #5aa9ce);
+    --mh-pencil-on-ink: light-dark(#8cd3f7, #00608d);
 
     /* red pencil: needs a person */
     --mh-red: light-dark(#cf1f0d, #ff8370);
@@ -177,6 +178,9 @@
     height: 100%;
   }
   .mh-scroll {
+    /* Also what is only read out stays in here. Otherwise the page around the
+       app gets as long as the screen, and scrolls as well. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden auto;

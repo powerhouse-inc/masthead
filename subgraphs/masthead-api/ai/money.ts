@@ -14,6 +14,10 @@ export const fromMicros = (micros: number): number => micros / MICROS;
 export const isAmount = (usd: unknown): usd is number =>
   typeof usd === "number" && Number.isFinite(usd) && usd >= 0;
 
+/** Whether a price that somebody accepted covers the highest one. */
+export const covers = (acceptedUsd: number, maxUsd: number): boolean =>
+  isAmount(acceptedUsd) && toMicros(acceptedUsd) >= toMicros(maxUsd);
+
 /** For people, rounded up to the cent, as in `$0.51`. */
 export const formatUsd = (usd: number): string =>
   `$${(Math.ceil(toMicros(usd) / 10_000) / 100).toFixed(2)}`;
