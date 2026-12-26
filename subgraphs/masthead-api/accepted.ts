@@ -33,7 +33,7 @@ export async function ownTables(): Promise<PostTables> {
   const relationalDb = holder[KEY];
   // A guess would let something be refused later that was let in.
   if (!relationalDb)
-    throw new Error("Nobody has said where the API keeps its tables");
+    throw new Error("Nobody has said where dates and addresses are kept");
   return postTables({ relationalDb });
 }
 
