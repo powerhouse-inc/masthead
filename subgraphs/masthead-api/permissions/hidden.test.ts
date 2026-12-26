@@ -29,10 +29,6 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const { admin: ada, author: bo } = PEOPLE;
 
-interface Refusal {
-  extensions: { code: string };
-}
-
 let database: PGlite;
 let reactor: TestReactor;
 let log: MockInstance<typeof console.error>;
@@ -105,11 +101,7 @@ describe("a finished publication", () => {
       await without(
         hidden.map((part) => ids[part]),
         async () => {
-          const again = await reactor
-            .create(ada, { origin })
-            .catch(({ extensions }: Refusal) => extensions.code);
-          // Either will do, but nothing else.
-          expect([made, "NOT_NOW"]).toContainEqual(again);
+          await expect(reactor.create(ada, { origin })).resolves.toEqual(made);
           await start();
         },
       );

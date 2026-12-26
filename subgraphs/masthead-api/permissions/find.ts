@@ -62,12 +62,17 @@ const FINISHED = "publications";
 /** And under this, the one of each drive. */
 const ofDrive = (driveId: string) => `publication-of:${driveId}`;
 
-/** The last step of making a publication. Without it, nobody ever finds it. */
+/**
+ * The last step of making a publication. Without it, nobody ever finds it. What
+ * lets it be thrown away, which `beforeLast` takes back, has to be gone by then.
+ */
 export async function finish(
   publicationId: string,
   driveId: string,
+  beforeLast: () => Promise<void>,
 ): Promise<void> {
   await remember(publicationId, ofDrive(driveId));
+  await beforeLast();
   await remember(publicationId, FINISHED);
 }
 

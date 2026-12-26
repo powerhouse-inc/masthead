@@ -266,6 +266,21 @@ describe("the same call again", () => {
     expect(api.permissions.grant(driveId, admin)).toBeUndefined();
   });
 
+  it("lets nobody in again who has left, though it doesn't look finished", async () => {
+    const api = createTestApi();
+    const created = await api.create(admin, { origin });
+    const { driveId, publicationId } = created;
+    const eli = { driveId, id: editor, name: "Eli", role: "ADMIN" };
+    await api.run("mastheadAddMember", eli, admin);
+    await api.run("mastheadRemoveMember", { driveId, id: admin }, editor);
+    // An admin of the Switchboard has tidied up.
+    const { permissions } = api;
+    await permissions.revokePermission(publicationId, "masthead:publications");
+    await expect(api.create(admin, { origin })).resolves.toEqual(created);
+    expect(permissions.grant(driveId, admin)).toBeUndefined();
+    expect(permissions.grant(driveId, editor)).toBe("READ");
+  });
+
   it("lets nobody in again whose right was taken away by hand", async () => {
     const api = createTestApi();
     const created = await api.create(admin, { origin });

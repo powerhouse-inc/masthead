@@ -37,11 +37,13 @@ const rules = {
   reviewers: [PEOPLE.admin, bo.id, cy.id, di.id],
 };
 
+let database: PGlite;
 let reactor: TestReactor;
 let room: Newsroom;
 const log = vi.spyOn(console, "error").mockImplementation(() => {});
 beforeAll(async () => {
-  reactor = await createTestReactor();
+  database = new PGlite();
+  reactor = await createTestReactor({ database });
   room = await reactor.newsroom();
   await room.run("mastheadAddMember", { ...cy, name: "Cy", role: "EDITOR" });
   await room.run("mastheadAddMember", { ...di, name: "Di", role: "EDITOR" });
@@ -529,16 +531,13 @@ describe("a post that isn't what it seems", () => {
   });
 
   it("is found when its creation has left out the first grants", async () => {
-    const { write: send } = reactor.client;
-    const executeBatch = send.executeBatch.bind(send);
-    // Without them, the reactor doesn't look at the policy for old dates.
-    const spy = vi
-      .spyOn(send, "executeBatch")
-      .mockImplementationOnce(({ jobs }) =>
-        executeBatch({ jobs: jobs.slice(0, 1) }),
-      );
     const postId = await room.post(ada.id);
-    spy.mockRestore();
+    // Without them, the reactor doesn't look at the policy for old dates. No
+    // creation ends like that any more, so they are taken out of the log here.
+    await database.query(
+      `delete from reactor."Operation" where "documentId" = $1 and scope = 'auth'`,
+      [postId],
+    );
     await expect(reactor.operations(postId, "auth")).resolves.toEqual([]);
     await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
       REFUSED,

@@ -19,7 +19,7 @@ import { afterAccepted } from "../accepted.js";
 import { logFailure, problem } from "../errors.js";
 import { datedAfter, rehearse, write } from "../writes.js";
 import { existing } from "./by-id.js";
-import { makeDocument, type Origin } from "./create.js";
+import type { NewDocument, Origin } from "./create.js";
 import { driveIsClosed, limitToReading, readersOf } from "./drive.js";
 import {
   driveOf,
@@ -50,23 +50,22 @@ const NAMES: Record<GroupName, string> = {
   authors: "Authors",
 };
 
-/** Makes one of the three groups of a drive, with its first members. */
-export const makeGroup = (
+/** One of the three groups of a drive, with its first members, to be made. */
+export const newGroup = (
   group: GroupName,
   driveId: string,
   origin: Origin,
   members: string[] = [],
-): Promise<string> =>
-  makeDocument({
-    origin,
-    type: groupDocumentType,
-    policy: policyOf(groupDocumentType, switchboard().host.key),
-    // The description says which drive it is for: see `madeFor`.
-    global: { name: NAMES[group], description: driveId, members: [] },
-    // By an operation, so that the reactor knows since when.
-    first: members.map((address) => changeGroup("ADD_MEMBER", address)),
-    driveId,
-  });
+): NewDocument => ({
+  origin,
+  type: groupDocumentType,
+  policy: policyOf(groupDocumentType, switchboard().host.key),
+  // The description says which drive it is for: see `madeFor`.
+  global: { name: NAMES[group], description: driveId, members: [] },
+  // By an operation, so that the reactor knows since when.
+  first: members.map((address) => changeGroup("ADD_MEMBER", address)),
+  driveId,
+});
 
 const readGroup = (groups: Groups, role: Role) =>
   existing<PHDocument<PHBaseState & { global: PHGroupState }>>(

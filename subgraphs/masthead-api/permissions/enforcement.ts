@@ -211,6 +211,7 @@ async function createProbe(): Promise<string> {
     policy: policyOf(Post.documentModel.global.id, key, groups),
     global: { ...global, driveId },
     driveId,
+    isTest: true,
   });
   await remember(probeId, PROBE);
   return probeId;

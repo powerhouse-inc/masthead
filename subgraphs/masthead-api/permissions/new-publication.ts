@@ -9,18 +9,19 @@ import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
 import { logFailure, problem } from "../errors.js";
 import { write } from "../writes.js";
-import { erase, existing, ifNotGone, isDeleted } from "./by-id.js";
+import { byId, erase, existing, isDeleted } from "./by-id.js";
 import {
   forget,
   idOf,
   isMarked,
   isRemembered,
-  makeDocument,
+  makeDocuments,
   NOT_IN_USE,
   NotOurs,
   place,
   remember,
   remembered,
+  requireGrants,
   unmark,
   type Origin,
 } from "./create.js";
@@ -31,9 +32,9 @@ import {
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
-import { makeGroup } from "./groups.js";
+import { newGroup } from "./groups.js";
 import { ICON } from "./icon.js";
-import { policyOf } from "./policy.js";
+import { policyOf, type GroupName, type Groups } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const PUBLICATION = Publication.documentModel.global.id;
@@ -51,26 +52,59 @@ export interface NewPublication {
 
 /** The ids of a publication, all known from the start. */
 interface Plan {
-  /** The first group's origin. All others come from it. */
-  seed: Origin;
+  seed: string;
   driveId: DriveId;
   publicationId: string;
+  groups: Groups;
+  /** What each of these ids is made of. */
+  origins: Record<"drive" | "publication" | GroupName, Origin>;
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
-const partOf = ({ nonce, createdAtUtcIso }: Origin, part: string): Origin => ({
-  nonce: hash(`${nonce} ${part}`),
-  createdAtUtcIso,
-});
+/**
+ * What all ids of a publication come from. It is a secret: whoever knows what an
+ * id is made of can make a document with it. A document's header says that of
+ * its own id, and must not tell it of the others. So no document has the seed.
+ * It is in the permission tables, where `remember` notes it as if it were a
+ * document's id.
+ */
+const newSeed = () => `masthead-seed:${crypto.randomUUID()}:${Date.now()}`;
 
-async function planFrom(seed: Origin): Promise<Plan> {
+async function planFrom(seed: string): Promise<Plan> {
+  const createdAtUtcIso = new Date(Number(seed.split(":")[2])).toISOString();
+  const from = (part: string): Origin => ({
+    nonce: hash(`${seed} ${part}`),
+    createdAtUtcIso,
+  });
+  const origins = {
+    drive: from("drive"),
+    publication: from("publication"),
+    admins: from("admins"),
+    editors: from("editors"),
+    authors: from("authors"),
+  };
   return {
     seed,
-    driveId: (await idOf(driveDocumentType, partOf(seed, "drive"))) as DriveId,
-    publicationId: await idOf(PUBLICATION, partOf(seed, "publication")),
+    driveId: (await idOf(driveDocumentType, origins.drive)) as DriveId,
+    publicationId: await idOf(PUBLICATION, origins.publication),
+    groups: {
+      admins: await idOf(groupDocumentType, origins.admins),
+      editors: await idOf(groupDocumentType, origins.editors),
+      authors: await idOf(groupDocumentType, origins.authors),
+    },
+    origins,
   };
 }
+
+const partsOf = ({ driveId, publicationId, groups }: Plan): string[] => [
+  driveId,
+  publicationId,
+  ...Object.values(groups),
+];
+
+/** So often in one call, if somebody disturbs it. */
+const TRIES = 3;
 
 /**
  * Makes the publication, or finishes it. The API uses it for nothing before the
@@ -81,22 +115,23 @@ export async function makePublication(
 ): Promise<Pick<Plan, "driveId" | "publicationId">> {
   // With the founder's address, so that nobody can finish somebody else's.
   const note = `publication:${hash(`${input.founder} ${input.origin}`)}`;
-  const begun = await planOf(note);
-  if (begun) {
+  for (let tries = 1; ; tries++) {
+    const plan = await planFrom(
+      (await remembered(note)) ?? (await begin(note)),
+    );
     const isOver =
-      (await isFinished(begun.publicationId)) &&
-      (await isDeleted(begun.driveId));
+      (await isFinished(plan.publicationId)) && (await isDeleted(plan.driveId));
     if (!isOver) {
       try {
-        return await makeOrCheck(begun, input);
+        return await makeOrCheck(plan, input);
       } catch (error) {
-        if (!(error instanceof NotOurs)) throw error;
-        await requireUnfinished(await idOf(groupDocumentType, begun.seed));
+        if (!(error instanceof NotOurs) || tries === TRIES) throw error;
+        // Without this note it was finished once, whatever looks wrong now.
+        if (!(await isRemembered(plan.seed, NOT_IN_USE))) throw error;
       }
     }
-    await discard(begun, note);
+    await discard(plan, note);
   }
-  return make(await begin(note), input);
 }
 
 /** Finishes the publication, or makes sure that a finished one can be used. */
@@ -109,49 +144,17 @@ async function makeOrCheck(plan: Plan, input: NewPublication): Promise<Plan> {
     );
   }
   // Whoever has left it since doesn't get in again by this.
-  if (await isWhole(plan)) return plan;
+  const marks = await Promise.all(partsOf(plan).map(isMarked));
+  if (marks.every(Boolean)) return plan;
   throw new NotOurs("Parts of it aren't Masthead's any more");
 }
 
-/** The ids of the three groups, the one with the notes last. */
-const groupsFrom = (seed: Origin): Promise<string[]> =>
-  Promise.all(
-    [partOf(seed, "authors"), partOf(seed, "editors"), seed].map((origin) =>
-      idOf(groupDocumentType, origin),
-    ),
-  );
-
-/** Whether a publication and all that belongs to it are still Masthead's. */
-async function isWhole({ seed, driveId, publicationId }: Plan) {
-  const parts = [driveId, publicationId, ...(await groupsFrom(seed))];
-  return (await Promise.all(parts.map(isMarked))).every(Boolean);
-}
-
-/** What an earlier call has begun, if its first group is complete. */
-async function planOf(note: string): Promise<Plan | undefined> {
-  const id = await remembered(note);
-  if (!id) return undefined;
-  if (await isMarked(id)) {
-    const first = await ifNotGone(id);
-    if (first) {
-      const { createdAtUtcIso, sig } = first.header;
-      return planFrom({ nonce: sig.nonce, createdAtUtcIso });
-    }
-  } else await requireUnfinished(id);
-  await discardFirst(id, note);
-  return undefined;
-}
-
-async function begin(note: string): Promise<Plan> {
-  const seed = {
-    nonce: crypto.randomUUID(),
-    createdAtUtcIso: new Date().toISOString(),
-  };
-  // First of all, so that whatever breaks off is found again.
-  const id = await idOf(groupDocumentType, seed);
-  await remember(id, NOT_IN_USE);
-  await remember(id, note);
-  return planFrom(seed);
+async function begin(note: string): Promise<string> {
+  const seed = newSeed();
+  // First of all, so that whatever breaks off is found again, and may go.
+  await remember(seed, NOT_IN_USE);
+  await remember(seed, note);
+  return seed;
 }
 
 /** Each step does nothing if it is done already. */
@@ -160,82 +163,68 @@ async function make(
   { founder, setUp, slugFor }: NewPublication,
 ): Promise<Plan> {
   const { client, host, permissions } = switchboard();
-  const { seed, driveId, publicationId } = plan;
-  const groups = {
-    admins: await makeGroup("admins", driveId, seed, [founder]),
-    editors: await makeGroup("editors", driveId, partOf(seed, "editors")),
-    authors: await makeGroup("authors", driveId, partOf(seed, "authors")),
-  };
-  await makeDocument({
-    origin: partOf(seed, "publication"),
-    type: PUBLICATION,
-    policy: policyOf(PUBLICATION, host.key, groups),
-    global: setUp(driveId),
-    driveId,
-  });
-  // It may be from an earlier call, with another name. Until it is finished, its
-  // slug is anybody's.
+  const { seed, driveId, publicationId, groups, origins } = plan;
+  // It may be from an earlier call, with another name.
+  const known = (await isMarked(publicationId))
+    ? await byId<PublicationDocument>(publicationId)
+    : undefined;
+  const global = known?.state.global ?? setUp(driveId);
+  await makeDocuments([
+    newGroup("admins", driveId, origins.admins, [founder]),
+    newGroup("editors", driveId, origins.editors),
+    newGroup("authors", driveId, origins.authors),
+    {
+      origin: origins.publication,
+      type: PUBLICATION,
+      policy: policyOf(PUBLICATION, host.key, groups),
+      global,
+      driveId,
+    },
+    {
+      origin: origins.drive,
+      type: driveDocumentType,
+      policy: policyOf(driveDocumentType, host.key, groups),
+      global: { name: global.name ?? "", icon: ICON, nodes: [] },
+      preferredEditor: "masthead",
+      driveId,
+    },
+  ]);
   const publication = await existing<PublicationDocument>(publicationId);
-  const { global } = publication.state;
-  const name = global.name ?? "";
-  const slug = slugFor(name, global.slug ?? "");
-  if (slug !== global.slug) {
-    const update = Publication.actions.updateSettings({ slug });
+  const { name, slug, members } = publication.state.global;
+  // Until it is finished, its slug is anybody's.
+  const free = slugFor(name ?? "", slug ?? "");
+  if (free !== slug) {
+    const update = Publication.actions.updateSettings({ slug: free });
     await write({ clients: client }, Publication, publication, [update]);
   }
-  await makeDocument({
-    origin: partOf(seed, "drive"),
-    type: driveDocumentType,
-    policy: policyOf(driveDocumentType, host.key, groups),
-    global: { name, icon: ICON, nodes: [] },
-    preferredEditor: "masthead",
-    driveId,
-  });
   for (const id of Object.values(groups)) {
     await place(id, groupDocumentType, driveId, false);
   }
   await place(publicationId, PUBLICATION, driveId, true);
-  await permissions.grantPermission(driveId, founder, "READ", host.key);
-  await forget(groups.admins, NOT_IN_USE);
-  await finish(publicationId, driveId);
+  // Not if they have left it: it was finished then, and has lost its note.
+  if (members.some(({ id }) => id === founder)) {
+    await permissions.grantPermission(driveId, founder, "READ", host.key);
+  }
+  await requireGrants(partsOf(plan));
+  await finish(publicationId, driveId, () => forget(seed, NOT_IN_USE));
   return plan;
-}
-
-/**
- * Lets only that go on to be deleted which nobody has ever used. The publication
- * with this first group was finished once if the note is gone, whatever else
- * looks wrong.
- */
-async function requireUnfinished(first: string): Promise<void> {
-  if (await isRemembered(first, NOT_IN_USE)) return;
-  throw new NotOurs(`${first} isn't Masthead's any more`);
 }
 
 // ── what can't be finished ────────────────────────────────────────────────
 
 /**
- * Deletes what was made, if a crash came in the middle of a document's creation.
- * The id is used up then, and the others name it.
+ * Deletes what was made, if it can't be finished: a crash came in the middle of
+ * a document's creation, or somebody has disturbed it. Also what is left of a
+ * publication whose drive was deleted.
  */
-async function discard(
-  { seed, driveId, publicationId }: Plan,
-  note: string,
-): Promise<void> {
-  const [authors, editors, first] = await groupsFrom(seed);
-  for (const id of [driveId, publicationId, authors, editors]) {
-    await discardDocument(id);
-  }
-  // It leads to the others, so it goes last.
-  await discardFirst(first, note);
+async function discard(plan: Plan, note: string): Promise<void> {
+  for (const id of partsOf(plan)) await discardDocument(id);
+  // It leads to them, so it goes last.
+  await forget(plan.seed, note);
+  await forget(plan.seed, NOT_IN_USE);
 }
 
-/** Deletes the first group, and forgets that there was a beginning. */
-async function discardFirst(id: string, note: string): Promise<void> {
-  await discardDocument(id);
-  await forget(id, note);
-  await forget(id, NOT_IN_USE);
-}
-
+/** Nobody else can have made a document with such an id: see `newSeed`. */
 async function discardDocument(id: string): Promise<void> {
   const { write } = switchboard().client;
   // Before it is gone, so that nobody looks for it in vain after a crash here.

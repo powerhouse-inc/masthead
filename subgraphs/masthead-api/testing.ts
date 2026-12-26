@@ -130,6 +130,8 @@ const modelFor = (type: string) => {
 class Store {
   /** What the next write builds on. */
   private readonly written = new Map<string, PHDocument>();
+  /** How many operations each has in each scope. */
+  private readonly revisions = new Map<string, Record<string, number>>();
   /** What reads see, a moment after the write. */
   readonly documents = new Map<string, PHDocument>();
   private readonly deleted = new Map<string, PHDocument>();
@@ -275,16 +277,14 @@ class Store {
     executeBatch: async ({
       jobs,
     }: {
-      jobs: { documentId: string; actions: Action[] }[];
+      jobs: { key: string; documentId: string; actions: Action[] }[];
     }) => {
-      const receipts: object[] = [];
-      for (const { documentId, actions } of jobs) {
+      const receipts: Record<string, object> = {};
+      for (const { key, documentId, actions } of jobs) {
         const handle = await this.write.execute(documentId, "main", actions);
-        receipts.push(await handle.readable);
+        receipts[key] = await handle.readable;
       }
-      return {
-        readable: Promise.resolve(Object.fromEntries(receipts.entries())),
-      };
+      return { readable: Promise.resolve(receipts) };
     },
     isDocumentIdTaken: async (id: string) => {
       await moment();
@@ -371,7 +371,15 @@ class Store {
         outcomes.push({ kind: "applied" });
       }
     }
-    return this.handle(this.written.get(id) as PHDocument, outcomes);
+    const document = this.written.get(id) as PHDocument;
+    const revision = { ...this.revisions.get(id) };
+    for (const { scope } of actions) {
+      revision[scope] = (revision[scope] ?? 0) + 1;
+    }
+    this.revisions.set(id, revision);
+    const counted = { ...document, header: { ...document.header, revision } };
+    this.written.set(id, counted);
+    return this.handle(counted, outcomes);
   }
 
   /** Without the content, if its policy doesn't let them read that. */
@@ -433,7 +441,7 @@ class Store {
     );
     const readable = moment().then(() => {
       this.publish(document);
-      return { job: { result: { actions, allApplied } } };
+      return { documentId: id, job: { result: { actions, allApplied } } };
     });
     return { documentId: id, readable };
   }

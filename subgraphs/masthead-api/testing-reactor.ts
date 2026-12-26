@@ -24,20 +24,25 @@ import {
 } from "@powerhousedao/reactor";
 import type { SubgraphArgs } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
-import { driveDocumentModelModule } from "@powerhousedao/shared/document-drive";
+import {
+  driveDocumentModelModule,
+  driveDocumentType,
+} from "@powerhousedao/shared/document-drive";
 import {
   MemoryKeyStorage,
   RenownCryptoBuilder,
   RenownCryptoSigner,
 } from "@renown/sdk/node";
-import type {
-  Action,
-  DocumentModelModule,
-  DocumentOf,
-  GlobalStateOf,
-  Operation,
-  PHDocument,
-  UpgradeManifest,
+import {
+  creationActions,
+  type Action,
+  type DocumentModelModule,
+  type DocumentOf,
+  type GlobalStateOf,
+  type Grant,
+  type Operation,
+  type PHDocument,
+  type UpgradeManifest,
 } from "document-model";
 import { Kysely } from "kysely";
 import { documentModels } from "../../document-models/document-models.js";
@@ -160,6 +165,39 @@ export interface Person {
     actions: Action[],
     branch?: string,
   ) => Promise<Outcome>;
+}
+
+/**
+ * A drive of this person's, open to everyone unless `grants` says otherwise,
+ * with any slug that they like: `createDocument` refuses one that is a
+ * document's id, and `executeBatch` doesn't look. With `own`, they choose its id
+ * as well, as whoever made a document once did.
+ */
+export async function claimSlug(
+  { client: { read, write } }: Person,
+  slug: string,
+  { own, grants }: { own?: string; grants?: Grant[] } = {},
+): Promise<string> {
+  const document = await read.newDocument(driveDocumentType);
+  const { header, state } = document;
+  header.slug = slug;
+  if (own !== undefined) {
+    header.id = own;
+    header.protocolVersions = { "base-reducer": 1 };
+  }
+  if (grants) state.auth = { ...state.auth, version: 1, grants };
+  const job = {
+    key: "0",
+    documentId: header.id,
+    scope: "document",
+    branch: "main",
+    actions: creationActions(document, header.protocolVersions ?? {}),
+    dependsOn: [],
+  };
+  await (
+    await write.executeBatch({ jobs: [job] })
+  ).readable;
+  return header.id;
 }
 
 /** What a post is like after a change through the API. */

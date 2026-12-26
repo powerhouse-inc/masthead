@@ -61,6 +61,15 @@ export async function isDeleted(id: string): Promise<boolean> {
 }
 
 /**
+ * How many operations the document has in each scope. By the reactor's own look:
+ * with some of its flags off, its client hides our documents from everyone.
+ */
+export const operationsIn = async (
+  id: string,
+): Promise<Record<string, number>> =>
+  (await switchboard().view.get(id, { scopes: ["document"] })).header.revision;
+
+/**
  * The document, or nothing if there certainly is none: it was deleted, or never
  * made. For whatever deletes or replaces something because a document is gone:
  * one that only can't be found at the moment is refused here.

@@ -37,13 +37,17 @@ const legible = (id: string) => JSON.stringify(id.slice(0, 80)).slice(1, -1);
 
 /**
  * The claim that made the reactor refuse an id, if the id is that of a document
- * of ours. Any other slug is its owner's, also one that is the id of somebody
- * else's document.
+ * of ours, or of the one that is being made. Any other slug is its owner's, also
+ * one that is the id of somebody else's document.
  */
-async function claimIn(error: unknown): Promise<Claim | undefined> {
+async function claimIn(
+  error: unknown,
+  unfinished?: string,
+): Promise<Claim | undefined> {
   const message = error instanceof Error ? error.message : "";
   const [, id, rest] = AMBIGUOUS.exec(message) ?? [];
-  if (!id || !rest || !(await isMarked(id))) return undefined;
+  if (!id || !rest) return undefined;
+  if (id !== unfinished && !(await isMarked(id))) return undefined;
   return { id, by: legible(rest.replace(/"\. Please use [^"]*$/, "")) };
 }
 
@@ -61,27 +65,36 @@ type Stage = "written" | "readable";
  * Does something that takes an id or a slug, with an id of ours: a write up to
  * the point where the reactor has accepted it, or a read, for which `needs` is
  * "readable". If somebody claims the id, it is freed, and this is done again.
+ * `unfinished` is the id of a document that Masthead is just making, which has no
+ * mark yet.
  */
 export async function withOwnId<T>(
   task: () => Promise<T>,
   needs: Stage = "written",
+  unfinished?: string,
 ): Promise<T> {
   try {
     return await task();
   } catch (error) {
-    const claim = await claimIn(error);
+    const claim = await claimIn(error, unfinished);
     if (!claim) throw error;
     // The others that wait for the same find it done.
-    return withLock(`own-id:${claim.id}`, () => insist(task, needs));
+    return withLock(`own-id:${claim.id}`, () =>
+      insist(task, needs, unfinished),
+    );
   }
 }
 
-async function insist<T>(task: () => Promise<T>, needs: Stage): Promise<T> {
+async function insist<T>(
+  task: () => Promise<T>,
+  needs: Stage,
+  unfinished?: string,
+): Promise<T> {
   for (let tries = 0; ; tries++) {
     try {
       return await task();
     } catch (error) {
-      const claim = await claimIn(error);
+      const claim = await claimIn(error, unfinished);
       if (!claim) throw error;
       if (tries === TRIES) {
         throw problem(
