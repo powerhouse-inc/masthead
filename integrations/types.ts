@@ -116,16 +116,34 @@ export interface IntegrationModule {
     audience?: true;
     image: MediaRule;
     video: MediaRule;
+    /** It is told which images and videos were made with AI, to say so. */
+    marksAi?: true;
   };
   delivery:
     | { kind: "blog" }
-    | { kind: "handoff"; openUrl: string; steps: string[] }
+    | {
+        kind: "handoff";
+        openUrl: string;
+        steps: string[];
+        /**
+         * For a platform where all pages are on its own site: which of them can
+         * be somebody's own, and one for people to see what is meant.
+         */
+        ownPage?: { fits: (address: URL) => boolean; example: string };
+      }
     | {
         kind: "piece";
         pieceName: string;
         pieceVersion: string;
         actionName: string;
       };
+  /**
+   * People sign in on the platform's own page, as its piece asks. Everywhere
+   * else they paste a key.
+   */
+  signIn?: true;
+  /** What trying the connection costs, where the platform charges for it. */
+  testCost?: string;
   /** Cost, limits and requirements, shown before connecting. */
   notes: string[];
   setupUrl?: string;

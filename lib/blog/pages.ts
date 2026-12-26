@@ -13,6 +13,7 @@ import {
   tagUrl,
 } from "./links.js";
 import { localeOf } from "./locale.js";
+import { prose } from "./prose.js";
 import { ICON, STYLE } from "./theme.js";
 import type { Article, Blog } from "./types.js";
 
@@ -109,30 +110,6 @@ export const image = (cover: Cover, className?: string) =>
     width: cover.width,
     height: cover.height,
   });
-
-/**
- * The article's HTML, fit for a page: headings start below the title and skip no
- * level, and wide tables and code can be scrolled by keyboard. Only tags that
- * `renderMarkdown` wrote are touched: it escapes every `<` of the text.
- */
-function prose(html: string, locale: Locale): string {
-  const open: number[] = [];
-  return html
-    .replace(/<(\/?)h([1-6])>/g, (_match, end: string, level: string) => {
-      if (end) return `</h${Math.min(open.length + 1, 6)}>`;
-      while (open.length > 0 && open[open.length - 1] >= Number(level)) {
-        open.pop();
-      }
-      open.push(Number(level));
-      return `<h${Math.min(open.length + 1, 6)}>`;
-    })
-    .replaceAll(
-      "<table>",
-      `<div class="scroll" role="region" aria-label="${locale.words.table}" tabindex="0"><table>`,
-    )
-    .replaceAll("</table>", "</table></div>")
-    .replaceAll("<pre>", '<pre tabindex="0">');
-}
 
 interface Head {
   title: string;
@@ -304,7 +281,7 @@ ${article.excerpt.trim() ? `<p class="standfirst" dir="auto">${escape(article.ex
   }</p>
 ${cover ? `<figure class="cover">${image(cover)}</figure>` : ""}
 <div class="prose" dir="auto">
-${prose(cleanText(article.html), locale)}</div>
+${prose(cleanText(article.html), locale.words.table)}</div>
 ${chips(blog, article.tags, base, "")}
 </article>`;
 

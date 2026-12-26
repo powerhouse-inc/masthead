@@ -1,0 +1,52 @@
+/* The line that says whether the words are saved, beside what scrolls. */
+@layer external-packages {
+  .mh-state {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px 16px;
+    min-height: 2.5rem;
+    max-height: 45%;
+    padding: 6px var(--mh-gutter);
+    overflow-y: auto;
+    border-top: 1.5px solid var(--mh-ink);
+    background: var(--mh-paper);
+    font-size: 0.84375rem;
+    line-height: 1.35;
+
+    &[data-asks] {
+      flex-wrap: wrap;
+      border-top: 3px solid var(--mh-red);
+      background: var(--mh-red-wash);
+    }
+    & .mh-status {
+      flex: none;
+    }
+  }
+  .mh-app:has(.mh-state) .mh-side {
+    max-height: calc(100dvh - 11.5rem);
+  }
+  /* The line knows its height. Toasts stand above it. */
+  .mh-app:has(.mh-state) .mh-toasts {
+    bottom: calc(var(--mh-state-height, 2.5rem) + 12px);
+  }
+  @container mh (width <= 760px) {
+    /* On top, where no keyboard comes over it. */
+    .mh-state {
+      order: -1;
+      border-top: 0;
+      border-bottom: 1.5px solid var(--mh-ink);
+
+      &[data-asks] {
+        border-top: 0;
+        border-bottom: 3px solid var(--mh-red);
+      }
+    }
+    .mh-app:has(.mh-state) .mh-side {
+      max-height: none;
+    }
+    .mh-app:has(.mh-state) .mh-toasts {
+      bottom: 4.875rem;
+    }
+  }
+}

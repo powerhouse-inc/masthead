@@ -77,11 +77,11 @@ export const STATES = [
   ...Object.keys(states),
 ] as readonly State[];
 
-export const newsroomFor = (state: State, me: Person) =>
+export const newsroomFor = (state: State, me: Person, delay = DELAY) =>
   state === "sample"
-    ? sampleNewsroom({ me, delay: DELAY })
+    ? sampleNewsroom({ me, delay })
     : state === "busy"
-      ? busyNewsroom({ me, delay: DELAY })
+      ? busyNewsroom({ me, delay })
       : state === "empty"
-        ? emptyNewsroom(DELAY)
+        ? emptyNewsroom(delay)
         : states[state]();

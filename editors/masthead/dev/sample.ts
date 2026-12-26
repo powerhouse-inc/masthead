@@ -3,10 +3,13 @@ import {
   createMemoryNewsroom,
   type MemoryNewsroom,
 } from "../lib/memory-newsroom.js";
+import type { ConnectForm } from "../lib/newsroom.js";
 import { rulesOf } from "../lib/standing.js";
+import forms from "./connect-forms.json" with { type: "json" };
 import { DAY } from "../lib/time.js";
 import { busyPosts, withOlder } from "./busy.js";
 import { sampleModules } from "./modules.js";
+import { SAMPLE_AI } from "./sample-ai.js";
 import { samplePosts } from "./sample-posts.js";
 import {
   fullPublication,
@@ -44,11 +47,19 @@ const images = new Map(
   ]),
 );
 
+/** In a browser, a page beside this one. */
+const SIGN_IN_PAGE = import.meta.url.startsWith("http")
+  ? new URL("./sign-in.html", import.meta.url).href
+  : undefined;
+
 const common = (delay: number) => ({
   images,
   modules: sampleModules,
   offset: SAMPLE_NOW - Date.now(),
   ideas: IDEAS,
+  ai: SAMPLE_AI,
+  signInPage: SIGN_IN_PAGE,
+  forms: forms as Record<string, ConnectForm>,
   delay,
 });
 

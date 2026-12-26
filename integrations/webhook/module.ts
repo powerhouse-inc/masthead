@@ -27,6 +27,7 @@ export const webhook: IntegrationModule = {
       types: ["video/mp4"],
       maxBytes: 100 * MEGABYTE,
     },
+    marksAi: true,
   },
   delivery: ourPiece("webhook"),
   notes: [

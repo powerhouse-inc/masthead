@@ -29,6 +29,21 @@ describe("times in the publication's zone", () => {
     expect(lisbon.shortDay(at("2027-01-17T10:00:00Z"))).toBe("Sun 17");
   });
 
+  it("names the year of a day in another one", () => {
+    expect(lisbon.dayName(at("2028-01-14T10:00:00Z"), NOW)).toBe(
+      "Fri 14 Jan 2028",
+    );
+    const eve = at("2026-12-31T22:00:00Z");
+    expect(lisbon.dayName(eve, NOW)).toBe("Thu 31 Dec 2026");
+    // Tomorrow is near enough, and by the year of the zone.
+    expect(lisbon.dayName(at("2027-01-01T09:00:00Z"), eve)).toBe("tomorrow");
+    const later = at("2027-01-03T09:00:00Z");
+    expect(lisbon.clockAfter(later, eve)).toBe("on Sun 3 Jan 2027 at 09:00");
+    expect(
+      timesIn("Asia/Kolkata").dayName(eve, at("2027-02-01T00:00:00Z")),
+    ).toBe("Fri 1 Jan");
+  });
+
   it("takes the zone's midnight for what counts as today", () => {
     const late = at("2027-01-12T23:30:00Z");
     expect(lisbon.dayName(late, NOW)).toBe("today");
@@ -125,6 +140,25 @@ describe("words", () => {
   it("starts a sentence", () => {
     expect(capital("today, 10:00")).toBe("Today, 10:00");
     expect(capital("")).toBe("");
+  });
+});
+
+describe("a moment that somebody types", () => {
+  const lisbon = timesIn("Europe/Lisbon");
+  it("is the one that the clocks there show", () => {
+    expect(new Date(lisbon.moment("2027-07-01", "12:00")!).toISOString()).toBe(
+      "2027-07-01T11:00:00.000Z",
+    );
+    expect(lisbon.moment("", "12:00")).toBeNull();
+    expect(lisbon.moment("2027-07-01", "")).toBeNull();
+    expect(lisbon.date(Date.parse("2027-07-01T23:30:00Z"))).toBe("2027-07-02");
+  });
+
+  it("is the next one where the clocks skip it, and the first where they repeat", () => {
+    expect(lisbon.clock(lisbon.moment("2027-03-28", "01:30")!)).toBe("02:00");
+    expect(new Date(lisbon.moment("2027-10-31", "01:30")!).toISOString()).toBe(
+      "2027-10-31T00:30:00.000Z",
+    );
   });
 });
 

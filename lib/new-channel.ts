@@ -42,6 +42,11 @@ export function newChannel(
       "The address contains a user name or password. Take it out and try again.",
     );
   }
+  if (delivery.ownPage && !delivery.ownPage.fits(url)) {
+    return refused(
+      `Enter the address of your own page or publication there, such as ${delivery.ownPage.example}.`,
+    );
+  }
   // What follows ? or # isn't part of the place, and can hold a token.
   const value = url.origin + url.pathname.replace(/\/+$/, "");
   return { settings: [{ key: "address", value }], isReady: true };

@@ -54,15 +54,14 @@ const props = {
   }),
   blog: Property.ShortText({
     displayName: "Blog address",
-    description:
-      "Where your blog is read, such as yourname.hashnode.dev or your own domain.",
+    description: "Where your readers find it.",
     required: true,
   }),
 };
 
 export const hashnodeAuth = PieceAuth.CustomAuth({
   description:
-    "Posting from outside needs a paid Pro plan on your blog: in the blog's dashboard, open Billing and choose Upgrade to Pro. Then make a token: open https://hashnode.com/settings/developer (Account Settings, Developer), create a new personal access token and copy it.",
+    "Masthead publishes with a token that you make on Hashnode. This costs money: posting from outside needs a Pro plan on your blog. 1. In your blog's dashboard, open Billing and choose Upgrade to Pro. 2. Open https://hashnode.com/settings/developer. It is under Account Settings, Developer. 3. Create a new personal access token and copy it into this form. 4. Enter the address where your blog is read, such as yourname.hashnode.dev or your own domain.",
   required: true,
   props,
   ...connectionChecks<HashnodeSignIn>({

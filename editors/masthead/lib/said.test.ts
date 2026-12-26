@@ -7,6 +7,7 @@ import {
   approvedSays,
   plannedSays,
   sentAgainSays,
+  sentBackSays,
   undoneSays,
 } from "./said.js";
 import type { Room } from "./room.js";
@@ -37,6 +38,24 @@ const slot = (time: string) => steps.slot(at(time), "noor", at("06:02"));
 const approved = (time: string, from: Room = room) =>
   steps.approved("noor", at(time), from.rules);
 const off = (id: string) => withChannel(room, id, { enabled: false });
+
+describe("what a request for changes says", () => {
+  const by = (...ids: string[]) => ({
+    ...post().state,
+    author: { id: ids[0] },
+    contributors: ids.map((id) => ({ id, approvedBy: [] })),
+  });
+
+  it("names whoever has to change it", () => {
+    expect(sentBackSays(by("mika", "noor"), room)).toBe("Sent back to Mika.");
+    expect(sentBackSays(by("noor", "dario", "mika"), room)).toBe(
+      "Sent back to Dario and Mika.",
+    );
+    expect(sentBackSays(by("noor"), room)).toBe(
+      "Sent back. It is yours to change.",
+    );
+  });
+});
 
 describe("what an approval says", () => {
   it("says when the post goes out", () => {

@@ -10,6 +10,7 @@ import type { IntegrationModule } from "../../../integrations/types.js";
 import type { ChannelOf } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
 import { slotTimes } from "../../../lib/slots.js";
+import { createAiServer, memoryAi, type SampleAi } from "./memory-ai.js";
 import {
   answer,
   fail,
@@ -23,18 +24,23 @@ import {
   emptyPost,
   played,
   type PublicationDocument,
+  type PostStep,
   type StoredPost,
 } from "./memory-posts.js";
+import { createCopies } from "./memory-outside.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
-import { aiActions, publicationActions } from "./memory-settings.js";
+import { channelSteps, type Broken } from "./memory-channels.js";
+import { publicationActions } from "./memory-settings.js";
 import type {
   Actions,
   Answer,
   Answering,
   Channel,
+  ConnectForm,
   Me,
   Newsroom,
   PostDoc,
+  Presence,
   PublicationState,
   Ready,
 } from "./newsroom.js";
@@ -55,11 +61,19 @@ export interface MemoryOptions {
   ideas?: readonly (readonly string[])[];
   /** Addresses of the images that the posts come with, by their `ref`. */
   images?: ReadonlyMap<string, string>;
+  /** What connecting takes, by module. */
+  forms?: Readonly<Record<string, ConnectForm>>;
+  /** The models on offer and what was spent. */
+  ai?: SampleAi;
+  /** Where the pretended services let people sign in. */
+  signInPage?: string;
 }
 
 /** What the files beside this one work with. */
 export interface Memory {
   me(): Me;
+  /** Does it as this person, whoever is at the desk by now. */
+  as<T>(personId: string, task: () => T): T;
   now(): number;
   iso(): string;
   wait(): Promise<void>;
@@ -78,12 +92,35 @@ export interface Memory {
   create(...steps: Action[]): string;
   save(postId: string, update: (stored: StoredPost) => StoredPost): PostDoc;
   changePublication(...steps: Action[]): void;
+  /** The posts that were made with an origin, by it. */
+  origins: Map<string, { postId: string; madeOn: number }>;
+  /** Whether what was done just now is done, and nobody hears of it. */
+  losesAnswer(): boolean;
+  /** The publication as these would leave it. Throws if it refuses one. */
+  tried(...steps: Action[]): PublicationState;
+  /** Changes it and posts together. If one refuses, nothing is changed. */
+  commit(
+    steps: readonly Action[],
+    onPosts: readonly { postId: string; step: PostStep }[],
+  ): void;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
+  /** False while whoever runs the server has stopped publishing. */
+  isPublishing(): boolean;
+  /** Whether a channel says no this once, for a reason nobody could know. */
+  isRefusing(channelId: string): boolean;
+  /** Why channels with a service behind them don't work, or null. */
+  workflowsMissing(): string | null;
+  signInPage(channelId: string): string;
 }
+
+/** What is the same for whoever asks. */
+export type Server = Omit<Memory, "me" | "as" | "isOnline" | "losesAnswer">;
 
 export interface MemoryNewsroom extends Newsroom {
   snapshot(): Ready;
+  /** Another person at a desk of their own, in the same newsroom. */
+  deskOf(memberId: string): MemoryNewsroom;
   /** Lets time pass by itself. Ends with the returned function. */
   start(): () => void;
   /** Does all that the server does in its next few seconds. */
@@ -93,6 +130,17 @@ export interface MemoryNewsroom extends Newsroom {
   become(memberId: string): void;
   setOnline(online: boolean): void;
   setAi(hasAi: boolean): void;
+  /** The next action is done, but its answer gets lost on the way. */
+  loseNextAnswer(): void;
+  setWorkflows(areOn: boolean): void;
+  /** This channel refuses the next post that it gets. */
+  refuseNext(channelId: string): void;
+  /** Stops all publishing, or goes on with it, as whoever runs the server can. */
+  setPublishing(isOn: boolean): void;
+  /** The person has signed in on the page of a pretended service. */
+  finishSignIn(channelId: string): void;
+  /** Breaks a channel's connection. */
+  breakChannel(channelId: string, what: Broken): void;
 }
 
 /** What an action broke on is for developers, and people get an answer. */
@@ -116,29 +164,37 @@ function neverThrowing(actions: Actions): Actions {
   ) as unknown as Actions;
 }
 
+const NO_WORKFLOWS =
+  "Workflows are switched off on this Switchboard, and they are what sends posts to other services. Ask whoever runs it to switch them on.";
+
 /** So often the real server looks for what is due. */
 const LOOK = 15_000;
 /** So often the pretended channels answer. */
 const BEAT = 250;
 
 export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
-  let { publication, me: myId, offset = 0 } = options;
-  const { modules, delay = 0, ideas = [] } = options;
+  let { publication, offset = 0 } = options;
+  const { modules, delay = 0, ideas = [], forms = {} } = options;
+  const { signInPage = "https://sign-in.example" } = options;
   const files = new Map(options.images);
   // The server's clock doesn't care what somebody does to this device's.
   let start = Date.now() + offset - performance.now();
   const stored = new Map(
     options.posts.map((post) => [post.document.header.id, post]),
   );
-  let online = true;
-  let hasAi = ideas.length > 0;
+  let workflows = true;
+  let publishing = true;
+  const refusing = new Set<string>();
   let asked = 0;
-  let current: Ready | null = null;
+  /** Goes up with every change, so each desk knows if its snapshot is old. */
+  let version = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
-    current = null;
+    version++;
     for (const listener of listeners) listener();
   };
+  /** Which post each desk has open. */
+  const open = new Map<object, Presence>();
 
   const state = () => publication.state.global;
   const channel = (id: string) =>
@@ -151,16 +207,25 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     return post;
   };
 
-  const memory: Memory = {
-    me() {
-      const member = state().members.find(({ id }) => id === myId);
-      if (!member) throw new Error(`${myId} isn't a member.`);
-      return { id: member.id, name: member.name, role: member.role };
-    },
+  const after = (steps: readonly Action[]) =>
+    steps.reduce(
+      (document, step) => applied(Publication.reducer, document, step),
+      publication,
+    );
+
+  const copies = createCopies(() => shared.now());
+  /** Looks if a copy is there by now, which nobody has done anything for. */
+  let copied = "";
+  function lookAtCopies() {
+    const says = JSON.stringify(shared.posts().map(({ outside }) => outside));
+    if (says !== copied) changed();
+    copied = says;
+  }
+
+  const shared: Server = {
     now: () => Math.round(start + performance.now()),
-    iso: () => new Date(memory.now()).toISOString(),
+    iso: () => new Date(shared.now()).toISOString(),
     wait: () => new Promise((resolve) => setTimeout(resolve, delay)),
-    isOnline: () => online,
     publication: () => ({
       id: publication.header.id,
       driveId: "drive",
@@ -174,7 +239,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       const found = channel(channelId);
       if (!found) return undefined;
       const connected = found.connectionState === "CONNECTED";
-      return { enabled: found.enabled, connected };
+      const { enabled, settings } = found;
+      return { enabled, connected, settings };
     },
     channel,
     hasSlotAt(slotId, at) {
@@ -184,8 +250,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         (time) => time.slotId === slotId,
       );
     },
-    posts: () => [...stored.values()].map(asDoc),
-    post: (postId) => asDoc(find(postId)),
+    posts: () => [...stored.values()].map((one) => copies.with(asDoc(one))),
+    post: (postId) => copies.with(asDoc(find(postId))),
     create(...steps) {
       const post = played(emptyPost(), ...steps);
       stored.set(post.document.header.id, post);
@@ -196,89 +262,185 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       const post = update(find(postId));
       stored.set(postId, post);
       changed();
-      return asDoc(post);
+      // The copying begins when a post is sent for a review.
+      return copies.with(asDoc(post));
     },
-    changePublication(...steps) {
-      publication = steps.reduce(
-        (document, step) => applied(Publication.reducer, document, step),
-        publication,
+    changePublication: (...steps) => shared.commit(steps, []),
+    tried: (...steps) => after(steps).state.global,
+    commit(steps, onPosts) {
+      const next = after(steps);
+      const moved = onPosts.map(
+        ({ postId, step }) => [postId, played(find(postId), step)] as const,
       );
+      publication = next;
+      for (const [postId, post] of moved) stored.set(postId, post);
       changed();
     },
+    origins: new Map(),
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
-  };
-  const tick = () => {
-    finishSends(memory);
-    lookForDue(memory);
+    isPublishing: () => publishing,
+    isRefusing: (id) => refusing.delete(id),
+    workflowsMissing: () => (workflows ? null : NO_WORKFLOWS),
+    signInPage: (id) => `${signInPage}?channel=${encodeURIComponent(id)}`,
   };
 
-  const actions = neverThrowing({
-    ...writingActions(memory),
-    ...reviewActions(memory),
-    ...planActions(memory),
-    ...deliveryActions(memory),
-    ...publicationActions(memory),
-    ...aiActions(memory),
-  });
+  // One server for all desks: what one breaks or connects, the others see.
+  const channels = channelSteps(shared, forms);
+  const aiServer = createAiServer(ideas.length > 0, options.ai);
 
-  return {
-    snapshot: () =>
-      (current ??= {
-        status: "ready",
-        publication: { id: publication.header.id, state: state() },
-        posts: memory.posts(),
-        me: memory.me(),
-        rules: memory.rules(),
-        offset,
-        online,
-        modules,
-        hasAi,
-        warning: null,
-        loadMedia: (ref) =>
-          answer(memory, () => {
-            const address = files.get(ref);
-            if (address === undefined) {
-              throw fail("FAILED", "This file couldn’t be loaded.");
-            }
-            return address;
-          }),
-        syncTime() {
-          const next = memory.now() - Date.now();
-          if (Math.abs(next - offset) < 1000) return;
-          offset = next;
-          changed();
-        },
-        actions,
-      }),
-    subscribe(onChange) {
-      listeners.add(onChange);
-      return () => listeners.delete(onChange);
-    },
-    start() {
-      const timers = [
-        setInterval(() => lookForDue(memory), LOOK),
-        setInterval(() => finishSends(memory), BEAT),
-      ];
-      return () => timers.forEach(clearInterval);
-    },
-    tick,
-    skip(milliseconds) {
-      start += milliseconds;
-      offset += milliseconds;
+  function deskOf(memberId: string): MemoryNewsroom {
+    let myId = memberId;
+    let online = true;
+    let current: { version: number; ready: Ready } | null = null;
+    const desk = {};
+    /** Who asked for what is being done, if they aren't at the desk any more. */
+    let asking: string | null = null;
+    let isLosing = false;
+
+    const memory: Memory = {
+      ...shared,
+      me() {
+        const who = asking ?? myId;
+        const member = state().members.find(({ id }) => id === who);
+        if (!member) throw new Error(`${who} isn't a member.`);
+        return { id: member.id, name: member.name, role: member.role };
+      },
+      as(personId, task) {
+        const before = asking;
+        asking = personId;
+        try {
+          return task();
+        } finally {
+          asking = before;
+        }
+      },
+      isOnline: () => online,
+      losesAnswer() {
+        const loses = isLosing;
+        isLosing = false;
+        return loses;
+      },
+    };
+    const ai = memoryAi(memory, changed, aiServer);
+    const actions = neverThrowing({
+      ...writingActions(memory),
+      ...reviewActions(memory),
+      ...planActions(memory),
+      ...deliveryActions(memory),
+      ...publicationActions(memory, channels),
+      ...ai.actions,
+    });
+    const loadMedia = (ref: string) =>
+      answer(memory, () => {
+        const address = files.get(ref);
+        if (address === undefined) {
+          throw fail("FAILED", "This file couldn’t be loaded.");
+        }
+        return address;
+      });
+    const loadCopy = (postId: string, url: string) =>
+      answer(memory, () => {
+        const address = copies.load(memory.post(postId), url);
+        if (address === null) {
+          throw fail("FAILED", "There is no copy of this image yet.");
+        }
+        return address;
+      });
+    function syncTime() {
+      const next = memory.now() - Date.now();
+      if (Math.abs(next - offset) < 1000) return;
+      offset = next;
       changed();
-    },
-    become(memberId) {
-      myId = memberId;
+    }
+    function lookAt(postId: string | null, isWriting = false) {
+      const before = open.get(desk);
+      const isSame =
+        (before?.postId ?? null) === postId &&
+        (before?.isWriting ?? false) === isWriting;
+      if (isSame) return;
+      if (postId === null) open.delete(desk);
+      else open.set(desk, { postId, personId: myId, isWriting });
       changed();
-    },
-    setOnline(next) {
-      online = next;
-      changed();
-    },
-    setAi(next) {
-      hasAi = next;
-      changed();
-    },
-  };
+    }
+    const read = (): Ready => ({
+      status: "ready",
+      publication: { id: publication.header.id, state: state() },
+      posts: memory.posts(),
+      // Not of whoever asked for the action that is being done.
+      me: memory.as(myId, () => memory.me()),
+      rules: memory.rules(),
+      offset,
+      online,
+      modules,
+      hasAi: ai.state().key !== null,
+      // Not of whoever asked for the action that is being done.
+      ai: memory.as(myId, () => ai.state()),
+      warning: null,
+      driveAddress: "https://switchboard.example/d/put-right",
+      blogAddress: `https://switchboard.example/blog/${state().slug}`,
+      workflowsMissing: memory.workflowsMissing(),
+      workflowsNearby: workflows,
+      loadMedia,
+      loadCopy,
+      syncTime,
+      here: [...open].flatMap(([other, seen]) => (other === desk ? [] : seen)),
+      lookAt,
+      actions,
+    });
+
+    return {
+      deskOf,
+      snapshot() {
+        if (current?.version !== version) current = { version, ready: read() };
+        return current.ready;
+      },
+      subscribe(onChange) {
+        listeners.add(onChange);
+        return () => listeners.delete(onChange);
+      },
+      start() {
+        const timers = [
+          setInterval(() => lookForDue(memory), LOOK),
+          setInterval(() => finishSends(memory), BEAT),
+          setInterval(lookAtCopies, BEAT),
+        ];
+        return () => timers.forEach(clearInterval);
+      },
+      tick() {
+        finishSends(memory);
+        lookForDue(memory);
+        lookAtCopies();
+      },
+      skip(milliseconds) {
+        start += milliseconds;
+        offset += milliseconds;
+        changed();
+      },
+      become(id) {
+        myId = id;
+        changed();
+      },
+      setOnline(next) {
+        online = next;
+        changed();
+      },
+      setAi: (hasAi) => ai.setSwitchboardKey(hasAi),
+      finishSignIn: (id) => channels.finishSignIn(id),
+      breakChannel: (id, what) => channels.break(id, what),
+      refuseNext: (id) => void refusing.add(id),
+      setPublishing(next) {
+        publishing = next;
+        changed();
+      },
+      setWorkflows(next) {
+        workflows = next;
+        changed();
+      },
+      loseNextAnswer() {
+        isLosing = true;
+      },
+    };
+  }
+  return deskOf(options.me);
 }

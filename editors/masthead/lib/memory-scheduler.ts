@@ -86,14 +86,17 @@ const record = (
     ),
   );
 
-/** `finish` finds out whether the channel works. */
-const FINE = { enabled: true, connected: true };
-
 function send(memory: Memory, { id, state }: PostDoc) {
   const now = new Date(memory.now());
   const due = releasable(state, memory.moduleOf, now);
   if (due.length === 0) return;
-  const found = blocking(problems(state, memory.moduleOf, () => FINE));
+  // `finish` finds out whether the channel works.
+  const fine = (channelId: string) => ({
+    enabled: true,
+    connected: true,
+    settings: memory.channel(channelId)?.settings,
+  });
+  const found = blocking(problems(state, memory.moduleOf, fine));
   for (const channelId of due) {
     // The real server asks as well before it sends anything.
     const problem = found.find((one) => one.channelId === channelId);
@@ -113,13 +116,16 @@ function finish(memory: Memory, { id, state }: PostDoc) {
     if (status !== "SENDING") continue;
     if (memory.now() - Date.parse(since) < SENDING) continue;
     const channel = memory.channel(channelId);
-    if (channel?.enabled && channel.connectionState === "CONNECTED") {
+    if (channel && memory.isRefusing(channelId)) {
+      const error = `${channel.name} didn’t take it: it has had these words already. Nothing was posted.`;
+      record(memory, id, channelId, { status: "FAILED", error, attempts });
+    } else if (channel?.enabled && channel.connectionState === "CONNECTED") {
       const url = linkOf(channel, state.slug ?? id, memory);
       record(memory, id, channelId, { status: "SENT", url, attempts });
     } else {
       const name = channel?.name ?? "This channel";
       const error = channel?.enabled
-        ? `${name} needs a new sign-in. Nothing was posted.`
+        ? `${name} has to be connected again. Nothing was posted.`
         : `${name} is switched off. Nothing was posted.`;
       record(memory, id, channelId, { status: "FAILED", error, attempts });
     }

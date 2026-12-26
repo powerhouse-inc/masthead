@@ -1,5 +1,6 @@
 /** A publication that was made and couldn't be opened, until it is. */
 import { useCallback, useState } from "react";
+import { forTheTab } from "./device.js";
 import type { NewDrive } from "./newsroom.js";
 
 export interface MadePublication {
@@ -12,7 +13,7 @@ const KEY = "masthead:made";
 function stored(): MadePublication | null {
   try {
     const made = JSON.parse(
-      sessionStorage.getItem(KEY) ?? "null",
+      forTheTab.getItem(KEY) ?? "null",
     ) as Partial<MadePublication> | null;
     const { name, drive } = made ?? {};
     return name && drive ? { name, drive } : null;
@@ -29,8 +30,12 @@ export function useMade(): [
   const [made, setMade] = useState(stored);
   const keep = useCallback((next: MadePublication | null) => {
     setMade(next);
-    if (next) sessionStorage.setItem(KEY, JSON.stringify(next));
-    else sessionStorage.removeItem(KEY);
+    if (!next) return forTheTab.removeItem(KEY);
+    try {
+      forTheTab.setItem(KEY, JSON.stringify(next));
+    } catch {
+      // Then it lasts as long as the page.
+    }
   }, []);
   return [made, keep];
 }

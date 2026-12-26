@@ -56,7 +56,7 @@ const BY_NAME: Record<Declared, string> = {
     "Teasers and copies point to a main place. Choose a main place, too.",
   MediaIdUsed: "This file was removed before. Upload it again.",
   MediaNotWanted:
-    "This place goes out without an image. To give it one, allow images there first.",
+    "This place goes without an image. Choose one for it, or leave it like that.",
   MediaNotFound: `This file isn’t in the post any more. ${GONE}`,
   MemberNotFound: `This person isn’t a member any more. ${GONE}`,
   NotApproved: "The post isn’t approved as it is now.",
@@ -84,6 +84,14 @@ const BY_CODE: Record<RefusalCode, string> = {
   SLOT_TAKEN: "Another post has this slot now. Choose another one.",
   INVALID: "That can’t be right. Check it and try again.",
   CANCELLED: "It was cancelled, and nothing was changed.",
+  LINK: "This can’t be the link of the post. Copy it from the published post.",
+  LINK_UNSURE:
+    "The server can’t open this link. Open it in a private window: if everybody can see the post there, say so.",
+  LINK_NEEDED: "Other places wait for the link of this one, so paste it here.",
+  ONLY_SKIP:
+    "What it points to was taken down, so it can’t go out any more. Leave it out.",
+  PUBLISHING_OFF:
+    "Whoever runs this server has stopped publishing for now, so nothing is sent. Ask an admin.",
   SIGNED_OUT: "You are signed out. Sign in and try again.",
   OFFLINE: "You are offline, so nothing was changed.",
   FAILED: "Something went wrong, and nothing was changed. Try again.",

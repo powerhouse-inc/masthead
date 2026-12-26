@@ -22,6 +22,31 @@ describe("a new channel", () => {
     });
   });
 
+  it("names somebody's page at Medium, not Medium or another site", () => {
+    const medium = moduleById("medium-import")!;
+    for (const typed of [
+      "https://medium.com/@putright",
+      "https://medium.com/put-right",
+      "https://putright.medium.com",
+    ]) {
+      expect(newChannel(medium, typed), typed).toMatchObject({ isReady: true });
+    }
+    for (const typed of [
+      "https://example.com",
+      "https://medium.com",
+      "https://medium.com/me/stories",
+      "https://medium.com/p/import",
+      "https://notmedium.com/@putright",
+      "https://www.medium.com",
+    ]) {
+      expect(newChannel(medium, typed), typed).toEqual({
+        code: "INVALID_ADDRESS",
+        message:
+          "Enter the address of your own page or publication there, such as https://medium.com/@name.",
+      });
+    }
+  });
+
   it("isn't added without a good one", () => {
     for (const typed of [
       undefined,

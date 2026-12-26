@@ -133,10 +133,13 @@ export function randomPost(
             aiGenerated: chance(0.4),
           },
         ];
-  const text = () =>
-    Array.from({ length: 1 + upTo(3) }, (_, index) =>
-      inWords(random, 6, points && index === 0),
+  const text = () => {
+    // Some are longer than what a place shows at first.
+    const most = chance(0.3) ? 60 : 6;
+    return Array.from({ length: 1 + upTo(3) }, (_, index) =>
+      inWords(random, most, points && index === 0),
     ).join(pick(["\n", "\n\n", "\n\n\n"]));
+  };
   const place: Destination = {
     channelId: id,
     role,
@@ -149,7 +152,7 @@ export function randomPost(
         ? article(random, points)
         : null,
     mediaId: null,
-    withoutMedia: false,
+    withoutMedia: chance(0.15),
   };
   const main: Destination = {
     ...place,

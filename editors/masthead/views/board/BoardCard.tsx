@@ -1,7 +1,8 @@
 /** A post on the board: what, when, where to, whose, and what holds it up. */
 import { memo } from "react";
-import { cardDate, cardOf } from "../../lib/board.js";
+import { cardOf } from "../../lib/board.js";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { Avatar, PostMarks, TileFrame } from "../../ui/index.js";
 
@@ -12,7 +13,7 @@ export const BoardCard = memo(function BoardCard({ post }: { post: PostDoc }) {
   const { at, line, lacksSlot, ...look } = cardOf(post.state, room, now);
   const { author, status } = post.state;
   const isArchived = status === "ARCHIVED";
-  const date = at === null ? null : cardDate(at, now, room);
+  const date = at === null ? null : capital(room.times.when(at, now));
   return (
     <TileFrame post={post} look={look} size="l">
       <small data-urgent={lacksSlot || undefined}>

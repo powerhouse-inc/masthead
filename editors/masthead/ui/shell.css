@@ -5,6 +5,19 @@
     top: 0;
     z-index: 3;
   }
+  /* So high is what stays on top, for what stays below it. */
+  .mh {
+    --mh-band: 6.875rem;
+  }
+  /* A phone on its side, or 400% of zoom: the page needs the room. */
+  @media (height <= 480px) {
+    .mh {
+      --mh-band: 0rem;
+    }
+    .mh-top {
+      position: relative;
+    }
+  }
   /* On the Desk the strip comes over the page, so nothing below it jumps. */
   .mh-top[data-over] .mh-strip {
     position: absolute;

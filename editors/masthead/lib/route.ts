@@ -35,7 +35,9 @@ function goingTo(
   room: Room,
   would: boolean,
 ): string {
-  const { clock } = room.times;
+  /** With its day, as soon as that isn't the one the post is planned for. */
+  const after = (delay: number | null) =>
+    room.times.clockAfter(at + (delay ?? 0) * MINUTE, at);
   const names = (some: Destination[]) =>
     joined(some.map(({ channelId }) => room.channelName(channelId)));
   const main = places.find(({ role }) => role === "MAIN");
@@ -55,12 +57,10 @@ function goingTo(
   const goes = would ? "Would go out" : "Goes out";
   if (!main) {
     const [first, ...rest] = groups;
-    const start = clock(at + (first.delay ?? 0) * MINUTE);
     const more = rest.map(
-      ({ delay, some }) =>
-        `to ${names(some)} at ${clock(at + (delay ?? 0) * MINUTE)}`,
+      ({ delay, some }) => `to ${names(some)} ${after(delay)}`,
     );
-    return `${goes} at ${start} to ${joined([names(first.some), ...more])}.`;
+    return `${goes} ${after(first.delay)} to ${joined([names(first.some), ...more])}.`;
   }
   const follow = groups.map(({ delay, some }, index) => {
     const verb = would
@@ -73,14 +73,14 @@ function goingTo(
         ? "once the link is here"
         : delay === 0
           ? "at once"
-          : `at ${clock(at + delay * MINUTE)}`;
+          : after(delay);
     return `${names(some)} ${index === 0 ? verb : ""}${when}`;
   });
   const rest = follow.length > 0 ? ` ${capital(joined(follow))}.` : "";
   const name = room.channelName(main.channelId);
   if (byHand) {
     const publishes = would ? "would publish" : "publishes";
-    return `At ${clock(at)} someone ${publishes} it on ${name}.${rest}`;
+    return `At ${room.times.clock(at)} someone ${publishes} it on ${name}.${rest}`;
   }
-  return `${goes} at ${clock(at)} on ${inSentence(main.channelId, room)}.${rest}`;
+  return `${goes} ${after(0)} on ${inSentence(main.channelId, room)}.${rest}`;
 }

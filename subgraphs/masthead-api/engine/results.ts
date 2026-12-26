@@ -59,7 +59,7 @@ const notSent = (why: string): SendResult => ({
 const NO_PIECE =
   "This Switchboard lacks the part that posts to this channel. Ask whoever runs it to install Masthead again.";
 const NO_SECRET =
-  "The Switchboard can't read this channel's sign-in. Connect the channel again in the settings.";
+  "The Switchboard can't read this channel's sign-in. Connect the channel again under Integrations.";
 const NOT_ACCEPTED =
   "The workflow engine didn't accept this post. Ask whoever runs this Switchboard to look at its log.";
 const STOPPING = "The Switchboard was stopping. Send it again.";
@@ -101,17 +101,17 @@ const NEVER_BEGAN =
 
 /** Our own piece says so, before it contacts anybody. */
 const NOT_SEALED =
-  "Masthead couldn't confirm this post to its channel. Send it again. If that doesn't help, connect the channel again in the settings.";
+  "Masthead couldn't confirm this post to its channel. Send it again. If that doesn't help, connect the channel again under Integrations.";
 const NOT_SEALED_AGAIN =
   "Masthead couldn't confirm this post to its channel, so this try didn't go out. An earlier try may have.";
 
 const NO_SIGN_IN = /^This OAuth2 connection is not signed in/;
 const NOT_SIGNED_IN =
-  "Nobody has signed in to this channel yet. Sign in in the settings.";
+  "Nobody has signed in to this channel yet. Sign in under Integrations.";
 const SIGN_IN_ENDED =
-  "The sign-in of this channel has ended. Sign in again in the settings.";
+  "The sign-in of this channel has ended. Sign in again under Integrations.";
 const notRenewed = (what: string) =>
-  `The sign-in of this channel couldn't be renewed just now. ${what} in a moment. If that keeps happening, sign in again in the settings.`;
+  `The sign-in of this channel couldn't be renewed just now. ${what} in a moment. If that keeps happening, sign in again under Integrations.`;
 
 /** What to do if the engine says, in a check, that it can't use the sign-in. */
 export function signInProblem(words: string): string | undefined {

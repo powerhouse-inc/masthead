@@ -13,6 +13,7 @@ import { capital, joined } from "../lib/time.js";
 import { useRoom } from "../lib/use-newsroom.js";
 import { useHost } from "../shell/host.js";
 import { ChannelMark, InkText, MediaView } from "../ui/index.js";
+import { OutsideImages } from "./OutsideImages.js";
 
 export function PostTexts({
   post,
@@ -38,6 +39,8 @@ export function PostTexts({
   const wanted = own?.mediaId ?? post.state.coverId;
   const isShown = (id: string) => isWhole || id === wanted;
   const media = post.state.media.filter(({ id }) => isShown(id));
+  const isNewFile = (id: string) =>
+    isMarked(post.state) && !version?.media.some((file) => file.id === id);
 
   return (
     <div className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-2.5">
@@ -74,20 +77,29 @@ export function PostTexts({
         </section>
       )}
       {isWhole && hasNews(coverage) && !seesNews(coverage) && (
-        <p className="col-span-full border-l-4 border-mh-red pl-3">
+        <p data-see className="col-span-full border-l-4 border-mh-red pl-3">
           Something has changed since it was approved, but only the space
           between words.
         </p>
       )}
       {isWhole && gone.length > 0 && (
-        <p className="col-span-full border-l-4 border-mh-red pl-3">
+        <p data-see className="col-span-full border-l-4 border-mh-red pl-3">
           Taken out since it was approved: {joined(gone)}.
         </p>
+      )}
+      {isWhole && post.outside.length > 0 && (
+        <div className="col-span-full">
+          <OutsideImages post={post} />
+        </div>
       )}
       {media.length > 0 && (
         <ul className="col-span-full flex flex-wrap gap-2.5">
           {media.map((file) => (
-            <li key={file.id} className="w-60 max-w-full">
+            <li
+              key={file.id}
+              data-see={isNewFile(file.id) || undefined}
+              className="w-60 max-w-full"
+            >
               <MediaView media={file} />
             </li>
           ))}

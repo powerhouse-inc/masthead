@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { placeIn, type Place } from "./place.js";
+import { placeIn, type Place, type View } from "./place.js";
 
 const PlaceContext = createContext<Place | null>(null);
 
@@ -17,10 +17,29 @@ export function usePlace(): Place {
   return place;
 }
 
-/** For what isn't a link, such as the end of a form. Links use `hrefOf`. */
-export function goTo(href: string) {
-  window.location.hash = href;
+/**
+ * For what isn't a link, such as the end of a form. Links use `hrefOf`. With
+ * `isInstead`, Back doesn't lead to the screen that one leaves.
+ */
+export function goTo(href: string, isInstead = false) {
+  if (href === window.location.hash) return;
+  // The old screen stays for a moment, and the next key isn't meant for it.
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+  if (!isInstead) {
+    window.location.hash = href;
+    return;
+  }
+  // By itself, `replace` would start from a `<base>` that the page may have.
+  const next = new URL(window.location.href);
+  next.hash = href;
+  window.location.replace(next);
 }
+
+/** Whether the address leads to this screen, also if it isn't drawn yet. */
+export const isHere = (view: View): boolean =>
+  placeIn(window.location.hash).view === view;
 
 /**
  * For a screen that turns its own pages. The address goes along, so a reload and
@@ -42,12 +61,14 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let shown = window.location.hash;
+    let opener: View | undefined;
     function onChange() {
       // Connect's router can announce the same address again.
       if (window.location.hash === shown) return;
       const { view: from } = placeIn(shown);
       shown = window.location.hash;
-      const place = { ...placeIn(shown), from };
+      if (from !== "post") opener = from;
+      const place = { ...placeIn(shown), from, opener };
       const isSameScreen = place.view === from;
       const next = () => setPlace(place);
       const canGlide = "startViewTransition" in document;

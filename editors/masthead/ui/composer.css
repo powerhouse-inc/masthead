@@ -1,0 +1,894 @@
+/* The Composer: text and colors in two layers, the line of places, columns. */
+@layer external-packages {
+  /* The colored text lies below the browser's own field, in the same cell. */
+  .mh-ed {
+    position: relative;
+    display: grid;
+    min-width: 0;
+
+    & > * {
+      grid-area: 1 / 1;
+      width: 100%;
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      font: inherit;
+      letter-spacing: inherit;
+      line-height: inherit;
+      text-align: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: break-word;
+      word-break: normal;
+      tab-size: 4;
+    }
+    & textarea {
+      display: block;
+      height: 100%;
+      overflow: hidden;
+      background: none;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: var(--mh-ink);
+      resize: none;
+    }
+    /* The whole box shows the focus, or a line beside the text. */
+    & textarea:focus-visible {
+      outline: none;
+    }
+    & textarea::placeholder {
+      color: var(--mh-ink-soft);
+      -webkit-text-fill-color: var(--mh-ink-soft);
+      opacity: 1;
+    }
+    &[data-boxed] {
+      padding: 8px 11px;
+      border: 1.5px solid var(--mh-pencil-line);
+      border-radius: 3px;
+      background: var(--mh-paper);
+      line-height: 1.45;
+    }
+    &[data-boxed]:focus-within {
+      outline: 3px solid var(--mh-focus);
+      outline-offset: 2px;
+    }
+    &[data-boxed][data-wrong] {
+      border-color: var(--mh-red);
+    }
+    &[data-boxed][data-locked] {
+      border-color: var(--mh-rule);
+      background: none;
+    }
+  }
+  .mh-mirror {
+    color: var(--mh-ink);
+    pointer-events: none;
+    user-select: none;
+
+    & div {
+      min-height: 1lh;
+    }
+    & .mh-new {
+      color: var(--mh-pencil);
+    }
+    /* Somebody else's, where several have written. */
+    & .mh-new[data-other] {
+      text-decoration: underline dotted 1.5px;
+      text-decoration-color: var(--mh-pencil-line);
+      text-underline-offset: 0.22em;
+      text-decoration-skip-ink: none;
+    }
+    & .mh-new[data-shown] {
+      background: var(--mh-wash-strong);
+      box-shadow: 0 0 0 2px var(--mh-wash-strong);
+      border-radius: 1px;
+    }
+    & .mh-over {
+      background: var(--mh-red);
+      color: var(--mh-on-red);
+    }
+    & .mh-ph {
+      border-radius: 2px;
+      background: var(--mh-wash-strong);
+      box-shadow: 0 0 0 2px var(--mh-wash-strong);
+    }
+    & .mh-ph.mh-over {
+      background: var(--mh-red);
+      box-shadow: none;
+    }
+    & .mh-cut {
+      position: relative;
+    }
+    & .mh-cut::before {
+      content: "";
+      position: absolute;
+      left: -4px;
+      bottom: -0.35em;
+      border: 4px solid transparent;
+      border-top: 0;
+      border-bottom: 6px solid var(--mh-red);
+    }
+  }
+  /* What was blue turns black, from the first word to the last. */
+  .mh-mirror[data-inking] .mh-new {
+    animation: mh-ink 420ms both;
+  }
+  .mh-mirror[data-inking] div:nth-child(n + 2) .mh-new {
+    animation-delay: 90ms;
+  }
+  .mh-mirror[data-inking] div:nth-child(n + 4) .mh-new {
+    animation-delay: 180ms;
+  }
+  .mh-mirror[data-inking] div:nth-child(n + 8) .mh-new {
+    animation-delay: 300ms;
+  }
+  @keyframes mh-ink {
+    from {
+      color: var(--mh-pencil);
+    }
+    to {
+      color: var(--mh-ink);
+    }
+  }
+
+  .mh-cx-title {
+    max-width: 1000px;
+    margin: 6px 0 16px;
+    border-radius: 3px;
+    font: 400 var(--mh-h-xl) / 1.03 var(--mh-f-head);
+
+    &:focus-within {
+      box-shadow: 0 5px 0 -2px var(--mh-ink);
+    }
+  }
+  .mh-cx-body {
+    max-width: 68ch;
+    min-height: 220px;
+    border-radius: 2px;
+    font-size: 1.09375rem;
+    line-height: 1.6;
+
+    &:focus-within::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 -14px;
+      width: 3px;
+      background: var(--mh-ink);
+    }
+  }
+  .mh-ed.mh-cx-body[data-short] {
+    min-height: 130px;
+  }
+
+  /* ── the line of places ──────────────────────────────────────────────── */
+
+  .mh-places {
+    display: flex;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-bottom: 3px solid var(--mh-ink);
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+    & [role="tab"] {
+      position: relative;
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 10px;
+      min-height: 50px;
+      padding: 8px 16px 9px 9px;
+      border-radius: 12px 12px 0 0;
+      text-align: left;
+      scroll-margin-inline: 40px;
+    }
+    & [role="tab"]:hover {
+      background: var(--mh-wash);
+    }
+    & [role="tab"] .mh-mark {
+      width: 32px;
+      height: 32px;
+    }
+    & [role="tab"] b {
+      display: block;
+      font-weight: 600;
+      line-height: 1.2;
+    }
+    & [role="tab"] small {
+      display: block;
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+    & [role="tab"] small[data-bad] {
+      color: var(--mh-red);
+      font-weight: 600;
+    }
+    & [role="tab"] small em {
+      color: var(--mh-pencil);
+      font-style: normal;
+      font-weight: 600;
+    }
+    /* Something in it isn't approved. */
+    & [role="tab"][data-new] b {
+      color: var(--mh-pencil);
+    }
+    & [role="tab"]:focus-visible {
+      outline-offset: -5px;
+    }
+    & [role="tab"][aria-selected="true"] {
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+
+      & small {
+        color: var(--mh-on-ink-soft);
+      }
+      & small[data-bad] {
+        color: var(--mh-red-on-ink);
+      }
+      &[data-new] b,
+      & small em {
+        color: var(--mh-pencil-on-ink);
+      }
+      & .mh-mark {
+        border-color: var(--mh-on-ink);
+        background: var(--mh-on-ink);
+        color: var(--mh-ink);
+      }
+      &:focus-visible {
+        outline-color: var(--mh-on-ink);
+      }
+    }
+  }
+  .mh-delay {
+    position: relative;
+    flex: 0 1 84px;
+    min-width: 14px;
+    height: 3px;
+    margin: 0 -9px 0 -8px;
+    background: var(--mh-ink);
+
+    &[data-same] {
+      flex-basis: 27px;
+    }
+    &[data-apart] {
+      flex-basis: 27px;
+      background: none;
+    }
+    & span {
+      position: absolute;
+      left: 8px;
+      right: 0;
+      bottom: 5px;
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+      line-height: 1;
+      text-align: center;
+      white-space: nowrap;
+    }
+  }
+
+  /* ── columns ─────────────────────────────────────────────────────────── */
+
+  .mh-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 400px 288px;
+    align-items: start;
+    gap: 32px;
+    margin-top: 16px;
+  }
+  .mh-side {
+    display: contents;
+  }
+  .mh-cx-preview,
+  .mh-cx-review {
+    position: sticky;
+    top: calc(var(--mh-band) + 0.875rem);
+    min-width: 0;
+  }
+  /* Its button is in sight before anybody has scrolled, too. */
+  .mh-cx-review {
+    max-height: max(24rem, calc(100dvh - 19.5rem));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .mh-cx-frame {
+    max-height: calc(100dvh - 12rem);
+    overflow-y: auto;
+    border-radius: 4px;
+    scrollbar-width: thin;
+  }
+  .mh-only-narrow {
+    display: none;
+  }
+  .mh-views {
+    display: none;
+  }
+  @container mh (width <= 1280px) {
+    .mh-cols {
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+    }
+    .mh-side {
+      display: grid;
+      gap: 24px;
+      position: sticky;
+      top: calc(var(--mh-band) + 0.875rem);
+      min-width: 0;
+      max-height: calc(100dvh - 8.5rem);
+      overflow-y: auto;
+      scrollbar-width: thin;
+    }
+    .mh-cx-preview,
+    .mh-cx-review {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+    .mh-cx-frame {
+      max-height: 26rem;
+    }
+    .mh-only-narrow {
+      display: revert;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-cx-next {
+      width: 100%;
+      margin-left: 0;
+    }
+    .mh-cx-next > .mh-when {
+      flex: 1;
+      min-width: 0;
+    }
+    .mh-places {
+      margin-inline: calc(-1 * var(--mh-gutter));
+      padding-inline: var(--mh-gutter);
+    }
+    .mh-delay {
+      flex: 0 0 66px;
+
+      &[data-same],
+      &[data-apart] {
+        flex-basis: 27px;
+      }
+    }
+    .mh-views {
+      display: flex;
+      margin-top: 16px;
+
+      & > .mh-tabs {
+        display: flex;
+        width: 100%;
+      }
+      & > .mh-tabs > button {
+        flex: 1;
+        min-height: 2.75rem;
+      }
+    }
+    .mh-cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mh-side {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+    .mh-cx-frame {
+      max-height: none;
+      overflow: visible;
+    }
+    .mh-cols[data-view="text"] .mh-side,
+    .mh-cols[data-view="preview"] :is(.mh-cx-text, .mh-cx-review),
+    .mh-cols[data-view="review"] :is(.mh-cx-text, .mh-cx-preview) {
+      display: none;
+    }
+    .mh-cx-body {
+      font-size: 1.0625rem;
+    }
+  }
+
+  /* Bold words alone look like a headline. These can be pressed. */
+  .mh-cx-page .mh-btn[data-look="quiet"]:not([aria-disabled="true"]) {
+    text-decoration: underline;
+    text-decoration-color: var(--mh-pencil-line);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+    &[aria-haspopup] {
+      padding-right: 26px;
+      background: var(--mh-chevron) no-repeat right 9px center;
+      text-decoration: none;
+    }
+    &[aria-haspopup]:hover {
+      background-color: var(--mh-wash-strong);
+    }
+  }
+
+  /* The pills of `picker.css`, smaller beside a text. */
+  .mh-cx-text .mh-pick {
+    min-height: 1.875rem;
+    padding: 2px 28px 2px 12px;
+    background-position: right 11px center;
+  }
+  @container mh (width <= 760px) {
+    .mh-cx-page .mh-pick {
+      min-height: 2.625rem;
+    }
+  }
+
+  /* ── what a person should know ───────────────────────────────────────── */
+
+  .mh-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--mh-pencil-line);
+    background: var(--mh-wash);
+
+    & > p {
+      flex: 1 1 18rem;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    &[data-red] {
+      border-color: var(--mh-red);
+      background: var(--mh-red-wash);
+    }
+  }
+  .mh-length {
+    flex: 1;
+    min-width: 90px;
+    max-width: 220px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--mh-wash-strong);
+
+    & i {
+      display: block;
+      height: 100%;
+      background: var(--mh-ink);
+    }
+    &[data-over] i {
+      background: var(--mh-red);
+    }
+  }
+}
+@layer external-packages {
+  .mh-who {
+    min-height: 1.625rem;
+    padding: 2px 9px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 999px;
+    color: var(--mh-pencil);
+    font-weight: 600;
+
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &[aria-pressed="true"] {
+      background: var(--mh-wash-strong);
+      border-color: var(--mh-pencil);
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-who {
+      min-height: 2.25rem;
+      padding-inline: 12px;
+    }
+  }
+}
+@layer external-packages {
+  .mh-news {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    padding-left: 14px;
+    border-radius: 19px;
+    background: var(--mh-wash-strong);
+    font-size: 0.84375rem;
+    line-height: 1.3;
+  }
+  /* Somebody else is here. */
+  .mh-present {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--mh-pencil-line);
+  }
+}
+@layer external-packages {
+  /* ── images and videos ───────────────────────────────────────────────── */
+
+  .mh-pic {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  .mh-file {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 104px;
+    min-height: 74px;
+    padding: 4px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 3px;
+    background: var(--mh-paper);
+    text-align: left;
+
+    & > span {
+      height: 58px;
+      margin-bottom: auto;
+      overflow: hidden;
+    }
+    & .mh-media {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+    }
+    & b {
+      display: block;
+      padding: 4px 3px 1px;
+      overflow: hidden;
+      font-weight: 600;
+      font-size: 0.78125rem;
+      line-height: 1.2;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &:not(:has(> span)) b {
+      white-space: normal;
+    }
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &[aria-pressed="true"] {
+      border-color: var(--mh-ink);
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+    }
+  }
+  .mh-progress {
+    flex: 1;
+    height: 8px;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--mh-wash-strong);
+    appearance: none;
+
+    &::-webkit-progress-bar {
+      background: var(--mh-wash-strong);
+    }
+    &::-webkit-progress-value {
+      background: var(--mh-ink);
+    }
+    &::-moz-progress-bar {
+      background: var(--mh-ink);
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-pic {
+      grid-template-columns: 110px minmax(0, 1fr);
+    }
+  }
+}
+@layer external-packages {
+  /* ── the review ──────────────────────────────────────────────────────── */
+
+  .mh-sign {
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 3px;
+
+    & > div {
+      padding: 14px 16px;
+    }
+    & > div + div {
+      border-top: 1.5px solid var(--mh-rule);
+    }
+  }
+  /* A long list of what is new never pushes the button out of sight. Where the
+     columns are narrow, the bar at the lower edge sees to that. */
+  @container mh (width > 1280px) {
+    .mh-sign-next {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
+      background: var(--mh-paper);
+    }
+  }
+  .mh-do {
+    display: grid;
+    gap: 10px;
+
+    & > .mh-btn,
+    & > span > .mh-btn {
+      width: 100%;
+      white-space: normal;
+    }
+    & > span {
+      justify-items: stretch;
+    }
+  }
+  .mh-news-list {
+    display: grid;
+    gap: 2px;
+    margin: 4px -8px 0;
+    font-size: 0.84375rem;
+    line-height: 1.35;
+  }
+  .mh-news-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 5px 8px;
+    border-radius: 10px;
+    text-align: left;
+    overflow-wrap: anywhere;
+
+    &:is(button):hover {
+      background: var(--mh-wash);
+    }
+  }
+  .mh-was-read svg {
+    width: 16px;
+    height: 16px;
+    color: var(--mh-pencil);
+  }
+  .mh-gone {
+    color: var(--mh-red);
+    text-decoration-thickness: 1.5px;
+  }
+
+  /* What the button beside it covers, or leads to before. */
+  .mh-covers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px 12px;
+    font-size: 0.84375rem;
+    line-height: 1.3;
+
+    & > p {
+      max-width: 34ch;
+      overflow-wrap: anywhere;
+    }
+    & .mh-btn {
+      min-width: 0;
+      white-space: normal;
+    }
+  }
+  /* On a row of its own it begins where the text does. */
+  @container mh (760px < width <= 1280px) {
+    .mh-cx-next:has(.mh-covers) {
+      flex: 1 0 100%;
+      margin-left: 0;
+    }
+    .mh-cx-next > :has(> .mh-covers) {
+      flex: 1;
+    }
+    .mh-cx-next .mh-covers {
+      justify-content: flex-start;
+    }
+  }
+  .mh-review-bar {
+    position: sticky;
+    bottom: 12px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 24px auto 0;
+    padding: 8px 8px 8px 20px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 26px;
+    background: var(--mh-paper);
+    box-shadow: var(--mh-lift);
+  }
+  @container mh (width > 1280px) {
+    .mh-review-bar {
+      display: none;
+    }
+  }
+
+  @container mh (width <= 760px) {
+    .mh-covers {
+      width: 100%;
+      justify-content: space-between;
+
+      & > p {
+        flex: 1 1 12rem;
+        max-width: none;
+      }
+    }
+    .mh-cx-next > :has(> .mh-covers) {
+      flex: 1 0 100%;
+      min-width: 0;
+    }
+    /* The sentence beside the arrows, and the button below both. */
+    .mh-review-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 8px;
+      width: 100%;
+      padding: 8px 12px 12px;
+      border-radius: 22px;
+
+      & .mh-covers {
+        display: contents;
+      }
+      & .mh-covers > p {
+        order: -1;
+        align-self: center;
+        padding-left: 6px;
+      }
+      & .mh-covers > :not(p) {
+        grid-column: 1 / -1;
+        justify-self: stretch;
+      }
+    }
+  }
+  /* A phone on its side: one row, as the text needs the room. */
+  @media (height <= 480px) {
+    .mh-review-bar {
+      display: flex;
+      bottom: 6px;
+      margin-top: 12px;
+      padding: 5px 5px 5px 16px;
+
+      & > :first-child:not(.mh-covers) {
+        display: none;
+      }
+      & .mh-covers {
+        display: flex;
+        flex-wrap: nowrap;
+        width: 100%;
+      }
+      & .mh-covers > p {
+        flex: 1;
+        order: 0;
+        padding: 0;
+        max-width: none;
+      }
+      & .mh-btn {
+        min-height: 2.25rem;
+      }
+    }
+  }
+  /* 400% of zoom leaves no room for any bar. */
+  @media (height <= 300px) {
+    .mh-review-bar {
+      position: static;
+    }
+  }
+  .mh-ledger {
+    display: grid;
+    gap: 8px;
+    margin: 10px -8px 0;
+
+    & button {
+      display: grid;
+      grid-template-columns: 28px minmax(16px, 1fr) 28px;
+      align-items: center;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 10px;
+      text-align: left;
+    }
+    & button:hover {
+      background: var(--mh-wash);
+    }
+    & button[aria-pressed="true"] {
+      background: var(--mh-wash-strong);
+    }
+    & i {
+      border-top: 3px solid var(--mh-ink);
+    }
+    & [data-open] i {
+      border-top: 3px dashed var(--mh-pencil-line);
+    }
+    & button > span:last-child {
+      grid-column: 1 / -1;
+      margin-top: 6px;
+      font-size: 0.84375rem;
+      line-height: 1.35;
+    }
+  }
+}
+@layer external-packages {
+  /* ── when it goes out ────────────────────────────────────────────────── */
+
+  .mh-when {
+    min-height: 2.25rem;
+    padding: 5px 34px 5px 15px;
+    text-align: left;
+  }
+  .mh-dialog:has(.mh-options) {
+    width: min(820px, calc(100vw - 24px));
+  }
+  .mh-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 18px 24px;
+  }
+  /* What the choice comes to, and its button: in sight however long the list. */
+  .mh-plan-end {
+    position: sticky;
+    bottom: -26px;
+    display: grid;
+    gap: 14px;
+    margin: 0 -26px -26px;
+    padding: 14px 26px 22px;
+    border-top: 1.5px solid var(--mh-rule);
+    background: var(--mh-paper);
+  }
+  .mh-plan-says {
+    display: grid;
+    gap: 8px;
+    max-height: 30dvh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+  .mh-radio {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 2.25rem;
+    padding: 7px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+
+    & > input {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      margin: 1px 0 0;
+      accent-color: var(--mh-ink);
+    }
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &:has(> input:checked) {
+      background: var(--mh-wash-strong);
+      font-weight: 600;
+    }
+    &:has(> input:focus-visible) {
+      outline: 3px solid var(--mh-focus);
+      outline-offset: 1px;
+    }
+    &[data-off] {
+      color: var(--mh-ink-soft);
+      cursor: not-allowed;
+    }
+  }
+}
+@layer external-packages {
+  .mh-deliveries {
+    display: grid;
+    gap: 12px;
+    margin-top: 10px;
+
+    & > li {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr);
+      gap: 10px;
+    }
+  }
+}

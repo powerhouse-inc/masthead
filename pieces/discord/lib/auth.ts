@@ -8,7 +8,7 @@ const props = {
   webhookUrl: PieceAuth.SecretText({
     displayName: "Webhook address",
     description:
-      "In Discord, open your server's settings, then Integrations, and press Create Webhook. Choose the channel to post to, and copy the webhook's address. Help: https://support.discord.com/hc/en-us/articles/228383668",
+      "Whoever knows it can post to the channel, so treat it like a password.",
     required: true,
   }),
   allowEveryone: Property.Checkbox({
@@ -22,7 +22,7 @@ const props = {
 
 export const discordAuth = PieceAuth.CustomAuth({
   description:
-    "Masthead posts through a webhook of one channel. It can do nothing else on your server. You need the permission to manage webhooks to make one.",
+    "Masthead posts through a webhook, which is an address for one channel. That is free, and it can do nothing else on your server. 1. Open Discord as somebody who may manage webhooks on your server. 2. Open your server's settings, then Integrations, and press Create Webhook. 3. Choose the channel to post to. 4. Copy the webhook's address and paste it into this form.",
   required: true,
   props,
   ...connectionChecks<DiscordSignIn>({

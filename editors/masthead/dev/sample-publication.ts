@@ -14,6 +14,13 @@ export const PEOPLE = {
   wren: { name: "Wren Tisdale", role: "AUTHOR" },
 } as const;
 
+/** The same one after a reload, for what the browser keeps about it. */
+function blank(): PublicationDocument {
+  const document = utils.createDocument();
+  document.header.id = "putright";
+  return document;
+}
+
 const founded = (...more: Action[]): PublicationDocument =>
   [
     actions.setUp({
@@ -26,10 +33,7 @@ const founded = (...more: Action[]): PublicationDocument =>
       at: FOUNDED,
     }),
     ...more,
-  ].reduce(
-    (document, action) => applied(reducer, document, action),
-    utils.createDocument(),
-  );
+  ].reduce((document, action) => applied(reducer, document, action), blank());
 
 /** The channel, connected. Its id is that of its module. */
 const channel = (

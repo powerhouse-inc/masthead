@@ -130,16 +130,42 @@ function longestRise(pairs: [a: number, b: number][]): [number, number][] {
   return run.reverse();
 }
 
+/** Whether a line begins here, so that no word reaches across. */
+const startsLine = (text: string, at: number) =>
+  text[at - 1] === "\n" && at < text.length && !/\s/.test(text[at]);
+
 /**
- * The text in parts that are approved or new. `approved` is the text of the
- * last approval, or null if there was none.
+ * How many lines at the start and at the end are the same, in characters. Only
+ * what lies between has to be compared, and while somebody types that is a line
+ * or two of a long text.
  */
-export function ink(text: string, approved: string | null): Ink[] {
-  if (text === approved || approved === null) {
-    return text ? [{ text, fresh: approved === null, gone: "" }] : [];
+function sameEnds(old: string, text: string): [start: number, end: number] {
+  const most = Math.min(old.length, text.length);
+  let start = 0;
+  while (start < most && old[start] === text[start]) start++;
+  // The same as far as here, but a word may go on.
+  if (start > 0) start--;
+  while (start > 0 && !startsLine(text, start)) start--;
+  let end = 0;
+  while (
+    end < most - start &&
+    old[old.length - 1 - end] === text[text.length - 1 - end]
+  ) {
+    end++;
   }
-  const after = tokensOf(text);
-  const before = tokensOf(approved);
+  if (end > 0) end--;
+  while (
+    end > 0 &&
+    !(startsLine(text, text.length - end) && startsLine(old, old.length - end))
+  ) {
+    end--;
+  }
+  return [start, end];
+}
+
+/** The words of two texts, and for each new one which of the old it was. */
+function compared(old: string, text: string) {
+  const [before, after] = [tokensOf(old), tokensOf(text)];
   const numbers = new Map<string, number>();
   const numbered = (tokens: string[]) =>
     Int32Array.from(tokens, (token) => {
@@ -148,9 +174,50 @@ export function ink(text: string, approved: string | null): Ink[] {
       numbers.set(meaning, number);
       return number;
     });
-  const place = pairUp(numbered(before), numbered(after));
+  return { before, after, place: pairUp(numbered(before), numbered(after)) };
+}
 
-  const parts: Ink[] = [];
+/**
+ * The text in parts, and where each stood in the old one, or -1 if it is new.
+ * A part is a word, or all the lines at one end that are the same.
+ */
+export function wordsFrom(
+  old: string,
+  text: string,
+): { word: string; from: number }[] {
+  const [start, end] = sameEnds(old, text);
+  const { before, after, place } = compared(
+    old.slice(start, old.length - end),
+    text.slice(start, text.length - end),
+  );
+  let sum = start;
+  const starts = before.map((word) => (sum += word.length) - word.length);
+  const words = after.map((word, index) => ({
+    word,
+    from: place[index] < 0 ? -1 : starts[place[index]],
+  }));
+  return [
+    { word: text.slice(0, start), from: 0 },
+    ...words,
+    { word: text.slice(text.length - end), from: old.length - end },
+  ].filter(({ word }) => word !== "");
+}
+
+/**
+ * The text in parts that are approved or new. `approved` is the text of the
+ * last approval, or null if there was none.
+ */
+export function ink(text: string, approved: string | null): Ink[] {
+  if (text === approved || approved === null) {
+    return text ? [{ text, fresh: approved === null, gone: "" }] : [];
+  }
+  const [start, end] = sameEnds(approved, text);
+  const { before, after, place } = compared(
+    approved.slice(start, approved.length - end),
+    text.slice(start, text.length - end),
+  );
+  const parts: Ink[] =
+    start > 0 ? [{ text: text.slice(0, start), fresh: false, gone: "" }] : [];
   /** The approved word after the last one that is still here. */
   let next = 0;
   for (const [index, token] of after.entries()) {
@@ -174,6 +241,12 @@ export function ink(text: string, approved: string | null): Ink[] {
   const last = parts.at(-1);
   if (last?.fresh) last.gone = rest;
   else if (rest !== "") parts.push({ text: "", fresh: false, gone: rest });
+  if (end > 0) {
+    const same = text.slice(text.length - end);
+    const before = parts.at(-1);
+    if (before && !before.fresh) before.text += same;
+    else parts.push({ text: same, fresh: false, gone: "" });
+  }
   return parts;
 }
 

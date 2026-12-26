@@ -1,10 +1,10 @@
 /** Which version of a post counts as approved, so that its words are black. */
 import {
   approvalState,
-  reviewsOfText,
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
+import { reviewsOfText } from "./of-state.js";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import type { ApprovedVersion, PostDoc, PostState } from "./newsroom.js";
 
