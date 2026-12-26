@@ -105,4 +105,13 @@ describe("its name", () => {
     );
     expect(name("#/calendar/month")).toBe("January 2027");
   });
+
+  it("is shorter on a phone, where it would take too many lines", () => {
+    const short = (hash: string) => periodName(opened(hash), TODAY, true);
+    expect(short("#/calendar/week/2026-12-28")).toBe(
+      "28 Dec 2026 to 3 Jan 2027",
+    );
+    expect(short("#/calendar")).toBe("11 to 17 January");
+    expect(short("#/calendar/month")).toBe("January 2027");
+  });
 });

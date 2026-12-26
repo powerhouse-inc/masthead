@@ -104,12 +104,22 @@ export function periodWith(
   return periodOf(change.kind, kind === "week" ? start + 3 : start, first);
 }
 
-/** `11 to 17 January`, with the year where it isn't this one. */
-export function periodName({ kind, start }: Period, today: Day): string {
-  const month = MONTHS[monthOf(start)];
-  if (kind === "month") return `${month} ${yearOf(start)}`;
+/**
+ * `11 to 17 January`, with the year where it isn't this one. A short one has
+ * `Dec` for December where there are two months in it.
+ */
+export function periodName(
+  { kind, start }: Period,
+  today: Day,
+  isShort = false,
+): string {
   const end = start + 6;
-  const endsIn = `${MONTHS[monthOf(end)]}`;
+  const isInTwo = kind === "week" && monthOf(start) !== monthOf(end);
+  const nameOf = (day: Day) =>
+    MONTHS[monthOf(day)].slice(0, isShort && isInTwo ? 3 : undefined);
+  const month = nameOf(start);
+  if (kind === "month") return `${month} ${yearOf(start)}`;
+  const endsIn = nameOf(end);
   const isPlain =
     yearOf(start) === yearOf(today) && yearOf(end) === yearOf(today);
   const year = isPlain ? "" : ` ${yearOf(end)}`;

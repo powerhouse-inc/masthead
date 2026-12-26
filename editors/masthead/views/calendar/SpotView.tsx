@@ -1,0 +1,56 @@
+/** A time of a day, with the slot, the posts and the teasers that have it. */
+import type { Spot } from "../../lib/calendar.js";
+import { keyOf } from "../../lib/slot-moves.js";
+import { DropZone, FollowTile, PostTile } from "../../ui/index.js";
+import { FillSlot } from "./FillSlot.js";
+
+export function SpotView({
+  spot,
+  isLoaded,
+}: {
+  spot: Spot;
+  /** Whether the posts of that time are there. Before, nobody knows. */
+  isLoaded: boolean;
+}) {
+  const { at, slot, isPast, posts, missed, teasers } = spot;
+  const isBare = posts.length + missed.length + teasers.length === 0;
+  const content = (
+    <>
+      {posts.map((post) => (
+        <PostTile key={post.id} post={post} />
+      ))}
+      {missed.map((post) => (
+        <PostTile key={`missed ${post.id}`} post={post} />
+      ))}
+      {teasers.map(({ post, channels }) => (
+        <FollowTile
+          key={`teasers ${post.id}`}
+          post={post}
+          channels={channels}
+        />
+      ))}
+      {slot && !isPast && posts.length === 0 && (
+        <div className="mh-dock">
+          <b>{slot.label ?? "Free slot"}</b>
+          <FillSlot at={at} slot={slot} />
+        </div>
+      )}
+      {isPast && isBare && (
+        <div
+          className="mh-dock"
+          data-gone
+          data-loading={!isLoaded || undefined}
+        >
+          {isLoaded ? "Nothing went out" : ""}
+        </div>
+      )}
+    </>
+  );
+  return slot ? (
+    <DropZone target={keyOf(at)} className="mh-spot">
+      {content}
+    </DropZone>
+  ) : (
+    <div className="mh-spot">{content}</div>
+  );
+}
