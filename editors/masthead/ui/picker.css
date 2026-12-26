@@ -113,8 +113,27 @@
       border-top: 1.5px solid var(--mh-rule);
     }
     &[data-fresh] {
-      animation: mh-grow var(--mh-move);
+      animation: mh-drop var(--mh-move);
     }
+  }
+  /* The name, and below it the role with what one has to know. */
+  .mh-place-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    min-width: 0;
+    font-size: 0.84375rem;
+
+    & > h4 {
+      flex-basis: 100%;
+      font-size: 0.9375rem;
+    }
+  }
+  .mh-place-about {
+    flex: 1 1 0;
+    min-width: 0;
+    color: var(--mh-ink-soft);
   }
   .mh-place-role {
     display: inline-flex;
@@ -163,6 +182,42 @@
       height: 34px;
       width: 4px;
       background: var(--mh-ink);
+    }
+  }
+
+  /* What else there is, for whoever looks for it. */
+  .mh-more {
+    & > summary {
+      width: fit-content;
+      padding: 8px 0;
+      color: var(--mh-ink-soft);
+      font-size: 0.84375rem;
+      cursor: pointer;
+    }
+    & > summary:hover {
+      color: var(--mh-ink);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+  .mh-more-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 2px 12px;
+    margin-top: 6px;
+    font-size: 0.84375rem;
+
+    & a,
+    & li > span {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 2.625rem;
+      line-height: 1.2;
+    }
+    & a:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
     }
   }
 
@@ -255,13 +310,22 @@
         padding-left: 8px;
       }
     }
+    /* The role goes beside the name, and the rest gets a line of its own. */
+    .mh-place-text {
+      & > h4 {
+        flex-basis: auto;
+      }
+    }
+    .mh-place-about {
+      flex-basis: 100%;
+    }
     .mh-place-role {
       margin: -11px 0;
       padding: 11px 0;
     }
   }
 
-  @keyframes mh-grow {
+  @keyframes mh-drop {
     from {
       opacity: 0;
       transform: translateY(-8px);

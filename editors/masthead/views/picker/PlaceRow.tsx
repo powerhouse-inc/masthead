@@ -59,15 +59,15 @@ export function PlaceRow({
         moduleId={room.channel(channelId)?.moduleId ?? channelId}
         state={trouble === null ? "off" : "trouble"}
       />
-      <div className="min-w-0">
+      <div className="mh-place-text">
         <h4 className="leading-tight font-semibold wrap-anywhere">{name}</h4>
-        <div className="text-mh-sm text-mh-ink-soft">
-          <RoleMenu
-            name={name}
-            role={role}
-            roles={rolesFor(channelId, places, room)}
-            onChoose={onRole}
-          />{" "}
+        <RoleMenu
+          name={name}
+          role={role}
+          roles={rolesFor(channelId, places, room)}
+          onChoose={onRole}
+        />
+        <p className="mh-place-about">
           {trouble === null ? (
             aboutPlace(place, room)
           ) : (
@@ -78,7 +78,7 @@ export function PlaceRow({
               {trouble}
             </a>
           )}
-        </div>
+        </p>
       </div>
       <select
         className="mh-pick"
@@ -110,7 +110,7 @@ function RoleMenu({
   onChoose: (role: PlaceRole) => void;
 }) {
   if (roles.length < 2) {
-    return <b className="font-semibold text-mh-ink">{AS[role]}</b>;
+    return <b className="text-mh-sm font-semibold">{AS[role]}</b>;
   }
   return (
     <Menu

@@ -21,7 +21,8 @@ import { PlaceRow } from "./PlaceRow.js";
 
 export interface PlacePickerProps {
   places: readonly PlaceChoice[];
-  onChange: (places: PlaceChoice[]) => void;
+  /** `isUndo`: these are the places from before the last change. */
+  onChange: (places: PlaceChoice[], isUndo?: boolean) => void;
 }
 
 interface Changed {
@@ -92,7 +93,10 @@ export const PlacePicker = memo(function PlacePicker({
       place={place}
       places={places}
       isFresh={fresh === place.channelId}
-      onRole={(role) => change(withRole(places, place.channelId, role, room))}
+      onRole={(role) => {
+        const next = withRole(places, place.channelId, role, room);
+        change(next.places, next.notes);
+      }}
       onDelay={(minutes) => change(withDelay(places, place.channelId, minutes))}
       onRemove={() => remove(place.channelId)}
     />
@@ -169,9 +173,10 @@ export const PlacePicker = memo(function PlacePicker({
               type="button"
               className="mh-link"
               onClick={() => {
+                nextFocus.current = ["main"];
                 setChanged(null);
                 setSaid("");
-                onChange([...news.before]);
+                onChange([...news.before], true);
               }}
             >
               Undo

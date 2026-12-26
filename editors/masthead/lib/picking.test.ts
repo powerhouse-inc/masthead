@@ -20,7 +20,13 @@ import {
   type PlaceChoice,
 } from "./picking.js";
 import { notReady } from "./not-ready.js";
-import { nameFor, presetIn, samePlaces } from "./presets.js";
+import {
+  nameFor,
+  presetIn,
+  samePlaces,
+  whyNoStart,
+  whyUnusable,
+} from "./presets.js";
 import { aboutMain, aboutPlace, goesTo } from "./picking-words.js";
 import { roomOf, type Room } from "./room.js";
 
@@ -172,6 +178,14 @@ describe("another main place", () => {
     expect(places).toEqual([to("substack", "MAIN"), ...LINKED.slice(1)]);
     expect(notes).toEqual([]);
   });
+  it("says which one it takes the place of", () => {
+    expect(withMain(LINKED, "substack", room).notes).toEqual([]);
+    const short = [to("webhook", "MAIN"), to("blog", "COPY")];
+    // As a copy it would need a link that nobody gives.
+    expect(withMain(short, "mute", full).notes).toEqual([
+      "Blog is out, because a copy needs that link.",
+    ]);
+  });
   it("trades places with a copy", () => {
     const before = [to("blog", "MAIN"), to("ghost", "COPY", 60)];
     expect(withMain(before, "ghost", full).places).toEqual([
@@ -212,16 +226,22 @@ describe("another main place", () => {
 
 describe("changing one place", () => {
   it("can make a teaser a post of its own, and back", () => {
-    const alone = withRole(LINKED, "x", "POST", room);
+    const alone = withRole(LINKED, "x", "POST", room).places;
     expect(alone[1]).toEqual(to("x", "POST"));
-    expect(withRole(alone, "x", "TEASER", room)[1]).toEqual(
+    expect(withRole(alone, "x", "TEASER", room).places[1]).toEqual(
       to("x", "TEASER", 30),
     );
   });
   it("refuses a role that can't work", () => {
-    expect(withRole(LINKED, "x", "MAIN", room)).toEqual(LINKED);
-    expect(withRole([to("x", "POST")], "x", "TEASER", room)).toEqual([
-      to("x", "POST"),
+    expect(withRole(LINKED, "x", "MAIN", room).places).toEqual(LINKED);
+    const alone = [to("x", "POST")];
+    expect(withRole(alone, "x", "TEASER", room).places).toEqual(alone);
+  });
+  it("says what a new main place does to the others", () => {
+    const before = [...LINKED, to("mute", "COPY")];
+    expect(withRole(before, "mute", "MAIN", full).notes).toEqual([
+      "X and Discord stand on their own now, because Mute gives no link back.",
+      "Blog isn’t in it any more.",
     ]);
   });
   it("sets how much later it follows", () => {
@@ -268,6 +288,34 @@ describe("a saved combination", () => {
     expect(nameFor([to("blog", "MAIN"), to("ghost", "COPY")], full)).toBe(
       "Blog, copy on Ghost",
     );
+  });
+});
+
+describe("a combination that nobody can get now", () => {
+  const off = withChannel(room, "blog", { enabled: false });
+  it("can't be started, and says why", () => {
+    expect(whyNoStart(LINKED, room)).toBeNull();
+    expect(whyNoStart(LINKED, off)).toBe(
+      "Blog gets nothing until it is switched on. Choose another main place first.",
+    );
+    expect(whyNoStart([], room)).toBe("Choose at least one place first.");
+    const alone = [to("linkedin", "POST")];
+    expect(whyNoStart(alone, room)).toBe(
+      "None of these places can get it now. Choose another one first.",
+    );
+  });
+  it("is the one whose card can't be chosen", () => {
+    for (const where of [room, off]) {
+      for (const { destinations } of room.publication.presets) {
+        expect(whyNoStart(destinations, where) === null).toBe(
+          whyUnusable(destinations, where) === null,
+        );
+      }
+    }
+  });
+  it("can be started with a teaser that can't get it yet", () => {
+    const places = [LINKED[0], to("linkedin", "TEASER", 30)];
+    expect(whyNoStart(places, room)).toBeNull();
   });
 });
 
@@ -374,7 +422,7 @@ describe("whatever somebody presses", () => {
           () => withoutPlace(places, any(), full).places,
           () => {
             const role = (["MAIN", "TEASER", "COPY", "POST"] as const)[roll(4)];
-            return withRole(places, any(), role, full);
+            return withRole(places, any(), role, full).places;
           },
         ];
         // Now and then without a main place.

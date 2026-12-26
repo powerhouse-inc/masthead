@@ -85,6 +85,7 @@ export function MainPlace({
           {(trigger) => (
             <Button
               {...trigger}
+              data-focus="main"
               aria-label={main ? "Change the main place" : undefined}
             >
               {main ? "Change" : "Choose one"}

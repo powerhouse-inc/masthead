@@ -261,21 +261,34 @@ export function withoutPlace(
   return { places: rest, notes: [] };
 }
 
-/** Another role for one place. Nothing changes if it can't have it. */
+/**
+ * Another role for one place. Nothing changes if it can't have it. As the main
+ * place it can push the old one out, which nobody has asked for, so it says so.
+ */
 export function withRole(
   places: Places,
   channelId: string,
   role: PlaceRole,
   room: Room,
-): PlaceChoice[] {
+): Settled {
   const current = places.find((one) => one.channelId === channelId);
   const isPossible = rolesFor(channelId, places, room).includes(role);
-  if (!current || current.role === role || !isPossible) return [...places];
-  if (role === "MAIN") return withMain(places, channelId, room).places;
+  if (!current || current.role === role || !isPossible) {
+    return { places: [...places], notes: [] };
+  }
+  if (role === "MAIN") {
+    const old = mainIn(places);
+    const next = withMain(places, channelId, room);
+    const isOut =
+      old && next.places.every((one) => one.channelId !== old.channelId);
+    if (!isOut) return next;
+    const note = `${room.channelName(old.channelId)} isn’t in it any more.`;
+    return { ...next, notes: [...next.notes, note] };
+  }
   const next = places.map((one) =>
     one === current ? place(channelId, role) : one,
   );
-  return settled(next, room).places;
+  return settled(next, room);
 }
 
 export const withDelay = (
