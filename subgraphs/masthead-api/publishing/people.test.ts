@@ -97,6 +97,7 @@ describe("sending again", () => {
   });
 
   it("counts once, however often it is pressed", async () => {
+    world.engine.accounts.set(x, "@ada");
     const id = await sent([[x, "POST"]], unclear(true));
     let go = (_: Fate) => {};
     world.engine.fate = () => new Promise((resolve) => (go = resolve));

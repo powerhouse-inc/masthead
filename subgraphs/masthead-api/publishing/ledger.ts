@@ -31,7 +31,7 @@ export interface Ledger {
   /** The posts with a send whose result isn't in the post yet. */
   unfinished(): Promise<Pick<Row, "post_id" | "publication_id">[]>;
 
-  /** Notes copies, all or none. One with the same number is replaced. */
+  /** Notes copies, all or none. None that is there is ever replaced. */
   seal(copies: readonly SealedRow[]): Promise<void>;
   /** The copies of a round, the newest of each place first. */
   copiesOf(postId: string, round: number): Promise<SealedRow[]>;
@@ -77,9 +77,12 @@ const FRESH = {
   sends: 0,
   failures: 0,
   not_before: null,
+  due_at: null,
   token: null,
   claimed_at: null,
   handed_at: null,
+  copy_id: null,
+  content_hash: null,
   copy_number: null,
   account: null,
   connection: null,
@@ -183,15 +186,6 @@ function unlimited(open: () => Promise<PublishingTables>): Ledger {
       await db
         .insertInto("sealed")
         .values([...copies])
-        .onConflict((clash) =>
-          clash
-            .columns(["post_id", "channel_id", "round", "number"])
-            .doUpdateSet((eb) => ({
-              content_hash: eb.ref("excluded.content_hash"),
-              sealed_at: eb.ref("excluded.sealed_at"),
-              copy: eb.ref("excluded.copy"),
-            })),
-        )
         .execute();
     },
 
@@ -203,6 +197,7 @@ function unlimited(open: () => Promise<PublishingTables>): Ledger {
         .where("post_id", "=", postId)
         .where("round", "=", round)
         .orderBy("number", "desc")
+        .orderBy("sealed_at", "desc")
         .execute();
     },
 

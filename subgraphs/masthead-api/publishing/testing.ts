@@ -71,6 +71,12 @@ interface Run {
   isRepeat: boolean;
 }
 
+/** As the engine's journal has it: with the time at which the channel answered. */
+export const answeredNow = (says: SendResult): SendResult =>
+  says.kind === "sent" || says.kind === "refused"
+    ? { at: new Date().toISOString(), ...says }
+    : says;
+
 /**
  * Answers as the bridge promises, see "What the publisher has to know" in
  * `docs/engine-notes.md`. Its journal survives the end of a process.
@@ -140,11 +146,11 @@ export class FakeEngine {
     if (arrives) this.arrived.push(one);
     if (says === "ask later") {
       run.says = arrives
-        ? { kind: "sent", url: "https://social.example/late" }
+        ? answeredNow({ kind: "sent", url: "https://social.example/late" })
         : { kind: "unclear", reason: "The Switchboard stopped." };
       throw new AskLater("nobody can say");
     }
-    run.says = says;
+    run.says = answeredNow(says);
     return this.known(deliveryId)!;
   };
 
@@ -409,19 +415,24 @@ export async function createWorld() {
       world.publisher = createPublisher(parts);
     },
     /** A person's word on a delivery, as the API writes it. */
-    says: (
+    async says(
       postId: string,
       channelId: string,
       status: "QUEUED" | "SKIPPED" | "SENT",
       url?: string,
-    ) =>
-      api.write(
+    ) {
+      const rows = await ledger.rowsOf(postId);
+      const row = rows.find(({ channel_id }) => channel_id === channelId);
+      if (row && status === "QUEUED")
+        await ledger.change(row, { due_at: now() });
+      await api.write(
         postId,
         Post.actions.recordDelivery({
           ...{ channelId, status, url, by: { id: editor }, at: now() },
           attempts: deliveryOf(postId, channelId).attempts,
         }),
-      ),
+      );
+    },
     unfinished: async () =>
       (await ledger.unfinished()).map(({ post_id }) => post_id),
     row: async (postId: string, channelId: string) => {

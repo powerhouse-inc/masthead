@@ -82,8 +82,9 @@ describe("a row", () => {
 });
 
 describe("a sealed copy", () => {
-  it("is kept by its number, the newest first", async () => {
+  it("is never replaced, also by a try that comes through late", async () => {
     const copy = (number: number, text: string) => ({
+      id: crypto.randomUUID(),
       ...{ post_id: "sealed-1", channel_id: "x", round: 1, number },
       ...{ content_hash: "h", sealed_at: "now", copy: text },
     });
@@ -92,12 +93,12 @@ describe("a sealed copy", () => {
       copy(1, "one"),
       { ...copy(1, "blog"), channel_id: "b" },
     ]);
-    await ledger.seal([copy(1, "one again")]);
+    await ledger.seal([{ ...copy(1, "one again"), sealed_at: "later" }]);
     await ledger.seal([copy(2, "two"), { ...copy(1, "x"), round: 2 }]);
     const found = await ledger.copiesOf("sealed-1", 1);
     expect(
       found.filter((one) => one.channel_id === "x").map((one) => one.copy),
-    ).toEqual(["two", "one again"]);
+    ).toEqual(["two", "one", "one again"]);
   });
 });
 

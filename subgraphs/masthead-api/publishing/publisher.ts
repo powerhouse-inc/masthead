@@ -22,7 +22,6 @@ import {
 } from "../permissions/find.js";
 import { postLock, type PostDocument } from "../post-access.js";
 import { createHandOver } from "./hand-over.js";
-import type { Row } from "./ledger.js";
 import { createRelease } from "./release.js";
 import { createSettle } from "./settle.js";
 import { createStart } from "./start.js";
@@ -34,6 +33,7 @@ import {
   readPost,
   SECOND,
   type At,
+  type Flight,
   type Hold,
   type IsOn,
   type Moment,
@@ -79,7 +79,12 @@ export function createPublisher(
   /** The deliveries that this process is busy with, outside the locks. */
   const flying = new Set<string>();
   const running = new Set<Promise<void>>();
-  const isFlying = ({ delivery_id }: Row) => flying.has(delivery_id);
+  const begun = new Map<string, number>();
+  const flight: Flight = {
+    isFlying: ({ delivery_id }) => flying.has(delivery_id),
+    begunAt: ({ token }) => begun.get(token ?? ""),
+  };
+  const { isFlying } = flight;
 
   const hold: Hold = async (post, reason, passes) => {
     const { header, state } = post;
@@ -101,8 +106,8 @@ export function createPublisher(
   };
 
   const { startIfDue } = createStart(parts, hold);
-  const { handOver, ask } = createHandOver(parts, isOn);
-  const { offBlog, rowsFor, settled } = createSettle(parts, { isFlying, ask });
+  const { handOver, ask } = createHandOver(parts, isOn, begun);
+  const { offBlog, rowsFor, settled } = createSettle(parts, flight, ask);
   const { release, nextTime } = createRelease(parts, { hold, handOver });
 
   // ── one look ────────────────────────────────────────────────────────────

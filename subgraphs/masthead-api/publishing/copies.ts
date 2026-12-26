@@ -132,7 +132,7 @@ export function copyOf(
   };
 }
 
-/** A copy as it is kept. */
+/** A copy as it is kept, under an id of its own. */
 export const sealedRow = (
   post: PostState,
   postId: string,
@@ -140,6 +140,7 @@ export const sealedRow = (
   { round, number }: Pick<SealedRow, "round" | "number">,
   copy: Copy,
 ): SealedRow => ({
+  id: crypto.randomUUID(),
   ...{ post_id: postId, channel_id: channelId, round, number },
   content_hash: destinationFingerprint(post, channelId),
   sealed_at: new Date().toISOString(),

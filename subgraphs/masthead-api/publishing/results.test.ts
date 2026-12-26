@@ -2,7 +2,7 @@ import { meaningOf, shortened, type Known } from "./results.js";
 
 const AT = "2026-01-05T09:00:00.000Z";
 const LOOK = "Look at @ada.";
-const row = { unsure: false, failures: 0 };
+const row = { unsure: false, failures: 0, handed_at: null as string | null };
 const situation = { isAwaited: false, channel: "Slack", where: LOOK };
 const mean = (
   result: Known,
@@ -43,7 +43,17 @@ describe("what a result means", () => {
       isNewId: true,
       notBefore: "2026-01-05T09:01:30.000Z",
     });
-    expect(mean(NOT_SENT).again).toEqual({
+    // The channel said it then, whenever anybody reads it.
+    const at = "2026-01-02T08:00:00.000Z";
+    const due = "2026-01-02T08:01:30.000Z";
+    expect(mean({ ...limited, at }).again).toEqual({
+      ...{ isNewId: true, notBefore: due, dueAt: due },
+    });
+    // Without a date, no later than it can have been.
+    expect(mean(limited, { handed_at: at }).again).toEqual({
+      ...{ isNewId: true, notBefore: "2026-01-05T09:01:30.000Z", dueAt: due },
+    });
+    expect(mean(NOT_SENT, { handed_at: at }).again).toEqual({
       isNewId: false,
       notBefore: "2026-01-05T09:00:30.000Z",
     });

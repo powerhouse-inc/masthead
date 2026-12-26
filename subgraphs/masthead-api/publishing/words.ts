@@ -11,10 +11,14 @@ export const LOST_NOTES =
   "Masthead has lost its notes about this post, for example because an old backup was restored. It may have gone out. Look there before you send it again.";
 export const LOST_COPY =
   "Masthead has lost its sealed copy of this text, so it sends nothing. Leave this place out, and copy the text into a new post.";
+export const OTHER_COPY =
+  "Masthead's sealed copy of this text isn't the one that was approved, so it sends nothing. Leave this place out, and copy the text into a new post.";
 export const NO_ANSWER_TEXT =
   "For an hour, the workflow engine hasn't been able to say what became of this post. Look at the channel before you send it again.";
 export const ENGINE_SILENT =
   "The workflow engine doesn't answer, so nothing goes out to channels. Whoever runs the Switchboard finds the reason in its log, and should restart it.";
+export const BLOG_LATE =
+  "Masthead hasn't got this article onto the blog in time, and doesn't go on with that by itself more than two hours later. It may be there already: look at the blog. Then send it again, or leave it out.";
 export const BLOG_SILENT =
   "For an hour, the blog hasn't been able to say whether this article is there. Whoever runs the Switchboard finds the reason in its log. Send it again, or leave it out.";
 /** After "Nothing was sent." or before it. */
@@ -22,15 +26,21 @@ export const NOT_READY =
   "Masthead couldn't get this ready for its channel. Whoever runs the Switchboard finds the reason in its log.";
 export const NOT_HANDED_OVER =
   "For an hour, Masthead couldn't hand this over to its channel. Nothing was posted. Send it again, or leave it out. If it fails once more, whoever runs the Switchboard finds the reason in its log.";
-export const LONG_ON_ITS_WAY =
-  "This has been on its way for more than an hour. Other posts to this channel may be ahead of it. If it stays like this, ask whoever runs the Switchboard to look at its log and restart it: Masthead then finds out what became of the post.";
+export const LONG_IN_LINE =
+  "This has waited for more than an hour, because other posts to this channel are ahead of it. Nothing was posted yet. If it doesn't go out within two hours of its time, Masthead asks you what to do.";
+export const NEVER_CAME_BACK =
+  "For more than an hour, the channel hasn't said what became of this post. This channel gets no other post until that call ends or the Switchboard is restarted. So ask whoever runs the Switchboard to restart it, and look at the channel before you send the post again.";
+
 export const ANOTHER_TEXT =
   "Change the text of this place, and have it reviewed, or leave the place out.";
 export const NOTHING_POSTED = "Nothing was posted.";
 /** The end of "It wasn't sent, because". */
 export const OTHERS_TOOK_LONG = "other posts to this channel took so long.";
+/** The same, before what the last try has said. */
+export const TRIED_IN_VAIN = "every try until then failed. The last one:";
+export const LINK_WAS_LATE = "the main post's link came too late for it.";
 export const STOPPING =
-  "The Switchboard stopped before this was sent. It goes out once it runs again.";
+  "The Switchboard stopped before this was sent. It goes out after the start, if that is within two hours of its time. Otherwise Masthead asks you first.";
 export const NO_LINK_COMES =
   "The main post has no link that could be put in place of {link}. Leave this place out.";
 export const NOT_PUBLIC =

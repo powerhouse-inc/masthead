@@ -114,6 +114,7 @@ describe("the six rules", () => {
   });
 
   it("3: `repeat` only after 'unclear' and a person's word", async () => {
+    world.engine.accounts.set(x, "@ada");
     const id = await sent(NOT_SENT, unclear(false), SENT);
     await world.at(1, id);
     expect(status(id)).toBe("UNCLEAR");
@@ -209,24 +210,40 @@ describe("the six rules", () => {
     });
 
     it("goes by the connection where no account has a name", async () => {
+      world.engine.connections.set(hook, "one");
+      const id = await world.post({ to: [[hook, "POST"]] });
+      world.engine.fate = () => unclear(true);
+      await world.at("09:00", id);
+      const again = async () => {
+        await world.says(id, hook, "QUEUED");
+        await world.at(1, id);
+        return world.deliveryOf(id, hook);
+      };
+      expect((await again()).status).toBe("UNCLEAR");
+      expect(world.engine.tries).toHaveLength(2);
+      world.engine.connections.set(hook, "two");
+      expect((await again()).error).toMatch(/can't tell whether/);
+      expect(world.engine.tries).toHaveLength(2);
+    });
+
+    it("isn't made without a name where another sign-in keeps the connection", async () => {
       world.engine.accounts.clear();
-      const id = await sent(unclear(true), unclear(true));
-      expect((await tryAgain(id)).status).toBe("UNCLEAR");
-      expect(world.engine.tries).toHaveLength(2);
-      world.engine.connections.set(x, "two");
+      const id = await sent(unclear(true));
       expect((await tryAgain(id)).error).toMatch(/can't tell whether/);
-      expect(world.engine.tries).toHaveLength(2);
+      expect(world.engine.tries).toHaveLength(1);
     });
   });
 
   it.each([
     ["to another account", { account: "@bo" }, "UNCLEAR"],
     [
-      "to one without a name",
+      "to a new connection without a name",
       { account: undefined, connection: "2" },
       "UNCLEAR",
     ],
-    ["of the same one", { account: undefined }, "SENT"],
+    // Somebody else has signed in, and the check of that has failed.
+    ["to one without a name", { account: undefined }, "UNCLEAR"],
+    ["of the same one", { account: "@ada" }, "SENT"],
   ])(
     "5: also while a repeat waits for its turn: %s",
     async (
@@ -503,26 +520,105 @@ describe("when it can't be sent right away", () => {
     expect(world.engine.tries).toEqual([]);
   });
 
-  it("says so if something has been on its way for an hour", async () => {
+  describe("a send that never comes back", () => {
+    /** The send hangs, and an hour later nobody waits for it any more. */
+    async function hangs() {
+      world.engine.accounts.set(x, "@ada");
+      const id = await world.post({ to: [[x, "POST"]] });
+      const { promise, resolve } = Promise.withResolvers<Fate>();
+      world.engine.fate = () => promise;
+      world.clock("09:00");
+      await world.publisher.look(id);
+      await vi.waitFor(() => expect(world.engine.tries).toHaveLength(1));
+      world.clock("09:59");
+      await world.publisher.look(id);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{ status: "SENDING", error: null },
+      });
+      world.clock("10:01");
+      await world.publisher.look(id);
+      return { id, comesBack: resolve };
+    }
+
+    it("is a person's to decide after an hour, and nothing goes twice", async () => {
+      const { id, comesBack } = await hangs();
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        status: "UNCLEAR",
+        error: expect.stringMatching(
+          /^For more than an hour.*until that call ends or the Switchboard is restarted.*tried on 5 January at 10:00, as @ada/,
+        ) as string,
+      });
+      // Its line is still taken, so nothing goes before that is over.
+      await world.says(id, x, "QUEUED");
+      for (let n = 0; n < 4; n++) {
+        world.clock(1);
+        await world.publisher.look(id);
+      }
+      expect(world.engine.tries).toHaveLength(1);
+      comesBack(SENT);
+      await world.publisher.idle();
+      await world.at(1, id);
+      await world.at(1, id);
+      expect(status(id)).toBe("SENT");
+      expect(world.engine.arrived).toHaveLength(1);
+    });
+
+    it("is known to be out if it comes back with that", async () => {
+      const { id, comesBack } = await hangs();
+      comesBack(SENT);
+      await world.publisher.idle();
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{ status: "SENT", url: "https://social.example/1" },
+      });
+      expect(await world.unfinished()).not.toContain(id);
+    });
+
+    it("stays unclear if it comes back with anything else", async () => {
+      const { id, comesBack } = await hangs();
+      comesBack(NOT_SENT);
+      await world.publisher.idle();
+      await world.at(1, id);
+      expect(status(id)).toBe("UNCLEAR");
+      expect(world.engine.tries).toHaveLength(1);
+    });
+
+    it("can be left out, and says that it may be out", async () => {
+      const { id } = await hangs();
+      expect((await world.row(id, x)).unsure).toBe(true);
+    });
+  });
+
+  it("says that it waits in its channel's line, and is over after two hours", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
-    world.engine.fate = never;
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
     world.clock("09:00");
     await world.publisher.look(id);
-    await vi.waitFor(() => expect(world.engine.tries).toHaveLength(1));
-    world.clock("09:59");
-    await world.publisher.look(id);
-    expect(world.deliveryOf(id, x).error).toBeNull();
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
     world.clock("10:01");
     await world.publisher.look(id);
     expect(world.deliveryOf(id, x)).toMatchObject({
       status: "SENDING",
-      error: expect.stringMatching(/for more than an hour/) as string,
+      error: expect.stringMatching(
+        /ahead of it\. Nothing was posted/,
+      ) as string,
     });
     const { at } = world.deliveryOf(id, x);
     world.clock("10:30");
     await world.publisher.look(id);
     expect(world.deliveryOf(id, x).at).toBe(at);
-    expect(world.engine.tries).toHaveLength(1);
+    world.clock("11:01");
+    await world.publisher.look(id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/due on 5 January at 10:00/) as string,
+    });
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.tries).toEqual([]);
+    expect(status(id)).toBe("FAILED");
   });
 
   it("needs no engine for the blog, also once more", async () => {

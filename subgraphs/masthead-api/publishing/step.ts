@@ -76,6 +76,17 @@ export interface Task {
   run: () => Promise<boolean>;
 }
 
+/** What this process does outside the locks. */
+export interface Flight {
+  /** Whether it is busy with the delivery. */
+  isFlying: (row: Row) => boolean;
+  /**
+   * When the send itself began. Until then it waits in its channel's line, and
+   * certainly nothing was sent.
+   */
+  begunAt: (row: Row) => number | undefined;
+}
+
 export interface Step {
   /** To begin once the locks are free. */
   tasks: Task[];

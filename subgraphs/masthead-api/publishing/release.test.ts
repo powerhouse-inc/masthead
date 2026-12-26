@@ -1,4 +1,6 @@
+import { modulesOf } from "../../../lib/publication.js";
 import type { Copy } from "./copies.js";
+import { dueOf } from "./due.js";
 import { decisionOn, whenBroken, type Place } from "./release.js";
 import type { Delivery, PublicationState, State } from "./step.js";
 
@@ -40,6 +42,8 @@ const copy = (moduleId: string, more: Partial<Copy> = {}): Copy => ({
   ...more,
 });
 
+const ROW = { unsure: false, not_before: null, failures: 0 };
+
 const settings = {
   timezone: "Europe/Berlin",
   channels: ["x", "dev", "blog", "substack"].map((id) => ({
@@ -51,6 +55,8 @@ const image: Copy["images"] = [
   { source: "src:https://a.example/a.png", shown: "a.png", name: "x.png" },
 ];
 
+const dueIn = (state: State) => dueOf(state, "x", [], modulesOf(settings));
+
 /** A post for X alone, as it is `minutes` after the start. */
 function alone(
   minutes: number,
@@ -58,13 +64,14 @@ function alone(
   more: Partial<Place> = {},
 ): Place {
   const one = delivery("x", "QUEUED", mine);
+  const state = {
+    ...{ status: "PUBLISHING", publishingStartedAt: after(0), body: "" },
+    ...{ offBlogAt: null, destinations: [place("x", "POST")] },
+    deliveries: [one],
+  } as unknown as State;
   return {
-    state: {
-      ...{ status: "PUBLISHING", publishingStartedAt: after(0) },
-      ...{ offBlogAt: null, destinations: [place("x", "POST")] },
-      deliveries: [one],
-    } as unknown as State,
-    ...{ delivery: one, row: { unsure: false, not_before: null } },
+    ...{ state, due: dueIn(state) },
+    ...{ delivery: one, row: ROW },
     ...{ copy: copy("x"), settings, trouble: undefined, isTaken: false },
     ...{ isOn: { ok: true }, mediaBase: "https://media.example" },
     now: START + minutes * 60_000,
@@ -89,15 +96,14 @@ function pointing(
 ): Place {
   const one = delivery("x", status);
   const base = alone(minutes, {}, more);
+  const state: State = {
+    ...base.state,
+    destinations: [place("substack", "MAIN"), place("x", role, delay)],
+    deliveries: [delivery("substack", "SENT", main), one],
+  };
   return {
-    ...base,
-    delivery: one,
+    ...{ ...base, state, due: dueIn(state), delivery: one },
     copy: copy("x", { role, text: "Read {link}" }),
-    state: {
-      ...base.state,
-      destinations: [place("substack", "MAIN"), place("x", role, delay)],
-      deliveries: [delivery("substack", "SENT", main), one],
-    },
   };
 }
 
@@ -109,12 +115,12 @@ it.each<[string, Place, string, (string | RegExp)?]>([
   ["not before it", alone(-1), "wait"],
   [
     "not before the channel wants it",
-    alone(5, {}, { row: { unsure: false, not_before: after(6) } }),
+    alone(5, {}, { row: { ...ROW, not_before: after(6) } }),
     "wait",
   ],
   [
     "but then",
-    alone(6, {}, { row: { unsure: false, not_before: after(6) } }),
+    alone(6, {}, { row: { ...ROW, not_before: after(6) } }),
     "claim",
   ],
   ["not without its approval", alone(5, { approved: false }), "wait"],
@@ -215,10 +221,19 @@ it.each<[string, Place, string, (string | RegExp)?]>([
   ],
   [
     "from when the channel wanted it",
-    alone(180, {}, { row: { unsure: false, not_before: after(60) } }),
+    alone(180, {}, { due: START + 60 * 60_000 }),
     "claim",
   ],
-  ["and from a person's last word", alone(500, { at: after(380) }), "claim"],
+  [
+    "but nothing that Masthead has noted itself makes it due anew",
+    alone(
+      121,
+      { at: after(119), error: "Nothing was sent. Busy." },
+      { row: { ...ROW, not_before: after(120), failures: 2 } },
+    ),
+    "fail",
+    /at 10:00\. It wasn't sent, because every try until then failed\. The last one: Nothing was sent\. Busy\. Send it now/,
+  ],
   [
     "but a person can publish by hand at any time",
     alone(5000, {}, { copy: copy("substack") }),
@@ -245,7 +260,7 @@ it.each<[string, Place, string, (string | RegExp)?]>([
   ],
   [
     "and an earlier try may be out",
-    alone(61, {}, { isTaken: true, row: { unsure: true, not_before: null } }),
+    alone(61, {}, { isTaken: true, row: { ...ROW, unsure: true } }),
     "fail",
     /Look at the channel/,
   ],
