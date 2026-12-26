@@ -5,7 +5,12 @@ import { whyImagesWait } from "../../lib/outside.js";
 import { turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
-import { mayAsk, whyNotMine, whyNotReady } from "../../lib/verdicts.js";
+import {
+  beforeReview,
+  mayAsk,
+  whyNotMine,
+  whyNotReady,
+} from "../../lib/verdicts.js";
 import { noWay } from "../../lib/waiting.js";
 import { newSays, readSays } from "../../lib/what-is-new.js";
 import { Button, useSure } from "../../ui/index.js";
@@ -46,6 +51,7 @@ export function Submit({
   const isAgain = state.status === "CHANGES_REQUESTED";
   const obstacles = obstaclesOf(typed.state, problems, room);
   const isOpen = view.saving.is === "clash";
+  const { isUpToMe, says } = beforeReview(state, room);
   if (!maySubmit(view.post, room)) {
     const author = state.author
       ? room.shortName(state.author.id)
@@ -69,7 +75,7 @@ export function Submit({
         <p>
           {state.returnReason
             ? `It was approved before, but it came back: ${state.returnReason}`
-            : "Someone else has to approve it before it can go out."}
+            : says}
         </p>
       )}
       <Button
@@ -85,7 +91,11 @@ export function Submit({
         }
         onClick={() => void steps.submit()}
       >
-        {isAgain ? "Ask for review again" : "Ask for review"}
+        {isUpToMe
+          ? "Go on to approval"
+          : isAgain
+            ? "Ask for review again"
+            : "Ask for review"}
       </Button>
       {obstacles.length > 0 && (
         <ul className="grid gap-1.5 text-mh-sm">

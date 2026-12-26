@@ -7,6 +7,7 @@ import type { Problem } from "../../../../lib/compose.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useRoom } from "../../lib/use-newsroom.js";
+import { beforeReview } from "../../lib/verdicts.js";
 import { newSays } from "../../lib/what-is-new.js";
 import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
@@ -49,7 +50,9 @@ export function NextStep(
           busy={steps.isBusy}
           onClick={() => void steps.submit()}
         >
-          Ask for review
+          {beforeReview(view.post.state, room).isUpToMe
+            ? "Go on to approval"
+            : "Ask for review"}
         </Button>
       )}
     </span>
