@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom } from "../dev/sample.js";
-import { atDesk, refusal, roomFor, value } from "../dev/testing.js";
+import { atDesk, refusal, roomFor, roomWith, value } from "../dev/testing.js";
 import { roomOf } from "./room.js";
 import {
+  beforeReview,
   hasApproved,
   mayAsk,
   whyNotApprove,
@@ -27,6 +28,49 @@ describe("a yes", () => {
       "You can’t approve your own words.",
     );
     expect(whyNotApprove(kettle, mika.room)).toMatch(/^Authors write/);
+  });
+});
+
+describe("before a review", () => {
+  const draft = { ...kettle, status: "DRAFT" as const };
+  const rules = { allowSelfApproval: true };
+
+  it("somebody else has to approve one's own words", () => {
+    expect(beforeReview(draft, noor.room)).toEqual({
+      isUpToMe: false,
+      says: "Someone else has to approve it before it can go out.",
+    });
+  });
+
+  it("it is up to oneself where that is allowed, or if others wrote it", () => {
+    const mine = {
+      isUpToMe: true,
+      says: "You can approve it yourself once it is in review.",
+    };
+    expect(beforeReview(draft, roomWith(rules, "noor"))).toEqual(mine);
+    expect(beforeReview(draft, dario.room)).toEqual(mine);
+    // Authors don't approve, whatever the rules.
+    expect(beforeReview(draft, roomWith(rules, "mika")).isUpToMe).toBe(false);
+  });
+
+  it("one yes among several isn't enough", () => {
+    const two = roomWith({ ...rules, requiredApprovals: 2 }, "noor");
+    expect(beforeReview(draft, two)).toEqual({
+      isUpToMe: false,
+      says: "Once it is in review, it waits for you and Dario.",
+    });
+  });
+
+  it("says at once if nobody can approve it", () => {
+    const alone = roomWith({ reviewers: ["noor"] }, "noor");
+    const { isUpToMe, says } = beforeReview(draft, alone);
+    expect(isUpToMe).toBe(false);
+    expect(says).toMatch(/^Nobody can approve it yet\. You can add one more/);
+  });
+
+  it("an empty page is the words of whoever writes on it", () => {
+    const empty = { ...draft, contributors: [] };
+    expect(beforeReview(empty, dario.room).isUpToMe).toBe(false);
   });
 });
 

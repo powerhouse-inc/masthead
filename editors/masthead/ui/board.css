@@ -409,9 +409,9 @@
     .mh-moving .mh-col {
       scroll-margin: 9.5rem 0 0;
     }
+    /* Below the signs of all steps, the name of this one. */
     .mh-col-head {
-      position: relative;
-      top: 0;
+      top: calc(6.25rem + 45px);
     }
     .mh-jump {
       position: sticky;

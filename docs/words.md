@@ -1,0 +1,89 @@
+# The app's words
+
+Each thing has one name, one sign and one color, on every screen. New screens use these words. If a thing isn't here, add it before you name it a second time.
+
+Text is plain, short English in sentence case, with curly apostrophes. It says what is, and what to do next. It never promises more than the documents allow, so sentences about a post come from `editors/masthead/lib/`, not from a view.
+
+## Colors
+
+| Color                          | Means          | Also                                       |
+| ------------------------------ | -------------- | ------------------------------------------ |
+| Blue                           | Not approved   | A slot that is free has blue dashes        |
+| Black, white in the dark theme | Approved       | It goes out by itself                      |
+| Red                            | Needs a person | Nothing else is red, and a free slot isn't |
+
+A first draft is black until its first review.
+
+## Posts
+
+| Word              | What it is                                                                           | Not                               |
+| ----------------- | ------------------------------------------------------------------------------------ | --------------------------------- |
+| Post              | Everything that is written once and goes to one or more places                       | article, story, entry             |
+| Idea              | A title without a text                                                               |                                   |
+| Draft             | It has some text                                                                     |                                   |
+| In review         | Somebody has asked for approval                                                      | submitted, pending                |
+| Changes asked for | A reviewer has sent it back                                                          | rejected                          |
+| Approved          | Nobody has to say anything any more                                                  |                                   |
+| Going out         | On its way, right now                                                                | publishing, sending               |
+| Out               | Its main place has it. “Out since today, 10:00”, and “It’s out” in the moment itself | published, posted, live, went out |
+| Archived          | Put away. Its text stays as it was                                                   | deleted                           |
+| Failed            | A place refused it, or didn't get it                                                 | not posted                        |
+
+## Where it goes
+
+| Word        | What it is                                                         | Not                  |
+| ----------- | ------------------------------------------------------------------ | -------------------- |
+| Integration | A service that Masthead can publish to, on the screen Integrations | plugin, connector    |
+| Channel     | One connected account of a service                                 | account, destination |
+| Place       | A channel that a post goes to                                      | destination, target  |
+| Main place  | It gets the full post                                              | primary              |
+| Teaser      | A short text with a link to the main place                         |                      |
+| Copy        | The full post once more, with a link to the original               | crosspost            |
+| Address     | The last part of a post's link on the blog. The title makes it     | slug, URL            |
+| Link        | Where a post can be read                                           | URL                  |
+
+A channel that gets nothing is one of these, always in these words. `channelStands` and `channelTrouble` in `lib/places.ts` have them.
+
+| Beside its name           | As a sentence                     | The button for it     |
+| ------------------------- | --------------------------------- | --------------------- |
+| Needs a new sign-in       | LinkedIn needs a new sign-in      | Sign in to LinkedIn   |
+| Has to be connected again | Discord has to be connected again | Connect Discord again |
+| Not connected             | X isn’t connected                 | Connect X             |
+| Switched off              | X is switched off                 | Switch X on           |
+
+Whoever can't change channels reads whom to ask instead: “Ask Noor”.
+
+## When it goes out
+
+| Word      | What it is                                                              | Not                                          |
+| --------- | ----------------------------------------------------------------------- | -------------------------------------------- |
+| Slot      | A time that comes back every week. “Add a slot”, also for the first one | time slot, schedule                          |
+| Free slot | One without a post                                                      | gap, except in “No gaps in the next 14 days” |
+| Preset    | Places that are chosen together                                         | template                                     |
+| Run sheet | The line with the countdown                                             | timeline                                     |
+
+## People
+
+| Word                  | What it is                                  | Not                       |
+| --------------------- | ------------------------------------------- | ------------------------- |
+| Publication           | What one team writes and publishes together | workspace, project        |
+| Member                | Whoever can open it. “Add a member”         | colleague, user, somebody |
+| Admin, editor, author | The roles                                   |                           |
+| Approvals             | Who approved whose words, beside the text   |                           |
+
+## Steps
+
+| Button                             | When                                              |
+| ---------------------------------- | ------------------------------------------------- |
+| Start writing                      | Makes the post, and the cursor is in it           |
+| Ask for review                     | Somebody else has to approve it                   |
+| Go on to approval                  | One can approve it oneself                        |
+| Approve                            | All that is new has been read                     |
+| Ask for changes, then Send it back | With words that say what should change            |
+| Take it back to draft              | Ends a review or an approval                      |
+| Take it out of the post            | A place, an image or a video                      |
+| Undo                               | In the sentence that says what has just been done |
+
+What one can do something about **needs you**. What only somebody else can do **waits for others**, and has no number.
+
+A sentence at the bottom left names the post that it is about: “How to tell a dead battery” is approved. It goes out today at 16:00.

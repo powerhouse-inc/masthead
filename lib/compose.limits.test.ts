@@ -34,7 +34,7 @@ const post = (
   updatedAt: null,
   status: "DRAFT",
   title: "Hello",
-  slug: null,
+  slug: "hello",
   excerpt: "Short",
   body: "Some news.",
   tags: [],
@@ -141,11 +141,11 @@ describe("signs that a title can't have", () => {
       [
         "stop",
         "title-signs",
-        "DEV can't take ½ ⅓ in a title. Take them out of the title.",
+        "DEV can’t take ½ ⅓ in a title. Take them out of the title.",
       ],
     ]);
     expect(found("dev", { title: "A ½" })[0]?.[2]).toBe(
-      "DEV can't take ½ in a title. Take it out of the title.",
+      "DEV can’t take ½ in a title. Take it out of the title.",
     );
     expect(
       found("buttondown", { title: "{{ name }} {% x %} {# {{" }),
@@ -153,7 +153,7 @@ describe("signs that a title can't have", () => {
       [
         "stop",
         "title-signs",
-        "Buttondown can't take {{ {% {# in a title. Take them out of the title.",
+        "Buttondown can’t take {{ {% {# in a title. Take them out of the title.",
       ],
     ]);
   });
@@ -207,31 +207,31 @@ describe("tags that won't arrive", () => {
       "dev",
       ["a", "b", "c", "d", "five", "!!", "A", " "],
       [
-        "DEV won't get this tag: five. It takes up to 4 tags. Put the ones that matter first.",
-        "DEV won't get this tag: !!. A tag there needs letters or digits. Change it, or leave it.",
+        "DEV won’t get this tag: five. It takes up to 4 tags. Put the ones that matter first.",
+        "DEV won’t get this tag: !!. A tag there needs letters or digits. Change it, or leave it.",
       ],
     ],
     [
       "hashnode",
       Array.from({ length: 16 }, (_, at) => `t${at}`),
       [
-        "Hashnode won't get this tag: t15. It takes up to 15 tags. Put the ones that matter first.",
+        "Hashnode won’t get this tag: t15. It takes up to 15 tags. Put the ones that matter first.",
       ],
     ],
     [
       "medium",
       ["one", a(26), "three", "four"],
       [
-        "Medium won't get this tag: four. It takes up to 3 tags. Put the ones that matter first.",
-        `Medium won't get this tag: ${a(26)}. A tag there has up to 25 characters. Shorten it, or leave it.`,
+        "Medium won’t get this tag: four. It takes up to 3 tags. Put the ones that matter first.",
+        `Medium won’t get this tag: ${a(26)}. A tag there has up to 25 characters. Shorten it, or leave it.`,
       ],
     ],
     [
       "bluesky",
       [a(65), "b", "c", "d", "e", "f", "g", "h", "i", "j"],
       [
-        "Bluesky won't get this tag: j. It takes up to 8 tags. Put the ones that matter first.",
-        `Bluesky won't get this tag: ${a(65)}. A tag there has up to 64 characters. Shorten it, or leave it.`,
+        "Bluesky won’t get this tag: j. It takes up to 8 tags. Put the ones that matter first.",
+        `Bluesky won’t get this tag: ${a(65)}. A tag there has up to 64 characters. Shorten it, or leave it.`,
       ],
     ],
   ])("are named for %s", (id, tags, messages) => {

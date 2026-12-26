@@ -26,6 +26,8 @@ const OWNERS: Record<string, (rest: string) => Owned> = {
   },
   /** What is chosen and typed on New post, and what they used last. */
   "masthead:tray:": (rest) => ({ personId: afterPublication(rest) }),
+  "masthead:made:": (rest) => ({ personId: afterPublication(rest) }),
+  "masthead:no-address:": (rest) => ({ personId: afterPublication(rest) }),
   "masthead:last-post:": (rest) => ({ personId: afterPublication(rest) }),
 };
 const afterPublication = (rest: string) => rest.slice(rest.indexOf(":") + 1);

@@ -2,16 +2,15 @@
  * What stands in the way of moving a post on the board: who may do it, what the
  * post still lacks, and whom it waits for.
  */
-import { blocking, problems } from "../../../lib/compose.js";
+import { blocking } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
-import { channelStateIn } from "./channel-state.js";
+import { problemsIn } from "./channel-state.js";
 import { OFFLINE } from "./moving-slots.js";
+import { problemSays } from "./now.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { titleOf } from "./standing.js";
+import { quoted } from "./standing.js";
 import { noWay, waitOf, waitsFor } from "./waiting.js";
-
-export const quoted = (post: PostDoc) => `“${titleOf(post)}”`;
 
 const isOwn = ({ author }: PostState, { me }: Room) => author?.id === me.id;
 const mayWork = (state: PostState, room: Room) =>
@@ -45,16 +44,9 @@ export function whyStays(
 
 /** What is still in the way of a review, or null if nothing is. */
 export function whyNotReady(state: PostState, room: Room): string | null {
-  const found = blocking(
-    problems(state, room.moduleOf, channelStateIn(room)),
-  ).map(({ channelId, code, message }) => {
-    const name = channelId === null ? "" : room.channelName(channelId);
-    // A missing title is the post's, wherever it was noticed.
-    const isNamed = code === "title-missing" || message.startsWith(name);
-    return isNamed ? message : `${name}: ${message}`;
-  });
-  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-  if (hasMain && !state.slug) found.push("Give the post an address.");
+  const found = blocking(problemsIn(state, room)).map((problem) =>
+    problemSays(problem, room.channelName),
+  );
   if (found.length === 0) return null;
   const [first, ...rest] = new Set(found);
   const more = rest.length === 0 ? "" : ` And ${rest.length} more.`;

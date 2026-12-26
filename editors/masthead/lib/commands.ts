@@ -1,5 +1,6 @@
 /** What the palette finds, and the shortcuts. */
 import type { PostDoc, PostState } from "./newsroom.js";
+import { hrefOfBoard, PLAIN_VIEW } from "./board-view.js";
 import { hrefOf, type View } from "./place.js";
 import type { Room } from "./room.js";
 import { missedSlotOf, slotOf, titleOf } from "./standing.js";
@@ -168,15 +169,26 @@ export function findCommands(
   if (words.length === 0) {
     return commands.filter(({ isExtra }) => !isExtra).slice(0, FIRST);
   }
-  return commands
+  const found = commands
     .flatMap((command) => {
       const rank = fit(command.label, words);
       return rank === null ? [] : [{ command, rank }];
     })
     .sort((one, other) => one.rank - other.rank)
-    .map(({ command }) => command)
-    .slice(0, MOST);
+    .map(({ command }) => command);
+  if (found.length <= MOST) return found;
+  // Never without a word about the rest. The Board has room for all of them.
+  const href = hrefOfBoard({ ...PLAIN_VIEW, find: query.trim() });
+  const rest = { key: "rest", label: "See all of them on the board", href };
+  return [...found.slice(0, MOST - 1), rest];
 }
+
+/**
+ * Whether somebody searches, and not only for one of the commands or for what
+ * is planned: then the posts of long ago are wanted, too.
+ */
+export const isSearch = (query: string): boolean =>
+  ideaIn(query)?.isMeant === false;
 
 /** What starts a line in the palette that is meant as an idea. */
 export const IDEA = "idea: ";

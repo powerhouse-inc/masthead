@@ -6,11 +6,13 @@ import { openDraft } from "../../lib/new-draft.js";
 import { isLastTime } from "../../lib/new-draft-kept.js";
 import { presetIn } from "../../lib/presets.js";
 import { hrefOf, type Place } from "../../lib/place.js";
-import { itemOf, takenBy, type DraftItem } from "../../lib/tray.js";
+import { begunIn, itemOf, takenBy, type DraftItem } from "../../lib/tray.js";
 import { draftSays, thrownSays, type RowButton } from "../../lib/tray-words.js";
 import { freeFor } from "../../lib/outbox.js";
 import { roomOf } from "../../lib/room.js";
 import { createSheet } from "../../lib/sheet.js";
+import { quoted } from "../../lib/standing.js";
+import { typeAhead } from "../../lib/type-ahead.js";
 import { useMounted } from "../../lib/use-mounted.js";
 import {
   useLatest,
@@ -19,7 +21,7 @@ import {
   useRoom,
 } from "../../lib/use-newsroom.js";
 import { goTo, isHere } from "../../lib/use-place.js";
-import { BACK, useTray } from "../../lib/use-tray.js";
+import { BACK, useLeftInTabs, useTray } from "../../lib/use-tray.js";
 import { useToaster } from "../../ui/index.js";
 
 /** By then the post is open, if nothing has come in between. */
@@ -34,7 +36,8 @@ export function useDraft(
   const room = useRoom();
   const now = useMinute();
   const latest = useLatest();
-  const { tray, outbox, drafts, isOwn } = useTray();
+  const { tray, outbox, drafts, ideas, line, isOwn, isKept } = useTray();
+  useLeftInTabs(tray);
   const { say } = useToaster();
   const isMounted = useMounted();
   const me = room.me.id;
@@ -73,13 +76,30 @@ export function useDraft(
     return freeFor(others, times, room, now);
   }, [others, taken, room, now]);
 
+  /** What was typed for a post that isn't there: its title, or its brief. */
+  function keepTyped(typed: string) {
+    const words = typed.trim();
+    if (words === "") return;
+    sheet.change((before) =>
+      before.title.trim() === ""
+        ? { ...before, title: words.replace(/\n+/g, " ") }
+        : {
+            ...before,
+            brief: [before.brief.trim(), words].filter(Boolean).join("\n"),
+          },
+    );
+  }
+
   /** Sends what is on the screen. It goes on without the screen. */
   async function make() {
     const sent = sheet.get().draft.id;
+    // From here on, one writes.
+    typeAhead.begin();
     const answer = await sheet.send();
-    if (answer === null || !isOwn()) return;
+    if (answer === null || !isOwn()) return void typeAhead.end();
     const isShown = isMounted() && sheet.get().draft.id === sent;
     if (!answer.ok) {
+      keepTyped(typeAhead.end());
       const failed = itemOf(tray.get(), sent);
       if (isHere("new") || !failed) return;
       const { text } = draftSays(
@@ -99,13 +119,20 @@ export function useDraft(
       });
     }
     const { postId, withoutSlot } = answer.value;
+    typeAhead.isFor(postId, isShown);
     const href = hrefOf("post", postId);
     const link = isShown ? undefined : { label: "Open it", href };
+    const ready = latest();
+    const post =
+      ready.status === "ready"
+        ? ready.posts.find(({ id }) => id === postId)
+        : undefined;
+    const name = post ? quoted(post) : "Your new post";
     if (withoutSlot) {
-      const text = `Your post is there, but without a slot. ${withoutSlot.message}`;
+      const text = `${name} is there, but without a slot. ${withoutSlot.message}`;
       say({ text, isRefusal: true, link });
     } else if (!isShown) {
-      say({ text: "Your new post is there.", link });
+      say({ text: `${name} is there.`, link });
     }
     if (!isShown) return;
     goTo(href, true);
@@ -128,6 +155,8 @@ export function useDraft(
     /** The post may be there already. */
     isUnheard: item?.state === "unheard",
     mayStartOver: opened.isBack && sheet.mayStartOver(),
+    /** Something is begun, and this device can't keep it. */
+    isLoose: !isKept && begunIn({ drafts, ideas, line }).length > 0,
     /** All that isn't on the screen. */
     beside: drafts.filter((one) => one.draft.id !== id),
     mayStartAnother: item !== undefined,

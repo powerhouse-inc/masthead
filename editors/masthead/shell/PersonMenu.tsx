@@ -1,6 +1,7 @@
 import type { Role } from "../../../lib/roles.js";
 import { hrefOf } from "../lib/place.js";
 import { useReady } from "../lib/use-newsroom.js";
+import { usePlace } from "../lib/use-place.js";
 import { initialsOf } from "../ui/Avatar.js";
 import { Icon, Menu, type MenuItem } from "../ui/index.js";
 import { useHost } from "./host.js";
@@ -38,6 +39,7 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
       ? [{ key: "sign-out", label: "Sign out", onSelect: signOut }]
       : []),
   ];
+  const isInSettings = usePlace().view === "settings";
   return (
     <>
       <Menu
@@ -58,6 +60,7 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
             {...trigger}
             type="button"
             className="mh-me"
+            aria-current={isInSettings ? "page" : undefined}
             aria-label={`You are ${me.name}. Open your menu`}
           >
             {initialsOf(me.name)}

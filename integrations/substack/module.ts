@@ -28,7 +28,7 @@ export const substack: IntegrationModule = {
       "Open Substack and start a new post.",
       "Paste the title, the summary as the subtitle, and the text, and add the image with its description.",
       "Publish the post on Substack.",
-      "Copy the post's link and paste it here.",
+      "Copy the post’s link and paste it here.",
     ],
   },
   notes: [

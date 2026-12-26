@@ -12,7 +12,7 @@ import { adminsOf, type Room } from "../../lib/room.js";
 /** What is missing for a draft by the AI, or null if nothing is. */
 export function whyNoDraft({ hasAi }: Ready, room: Room): string | null {
   if (hasAi) {
-    return "This comes next. Until then, start from a brief.";
+    return "Coming soon. For now, start from a brief.";
   }
   return can(room.me.role, "manageSettings", false)
     ? "The AI has no key yet. Add one in the settings."

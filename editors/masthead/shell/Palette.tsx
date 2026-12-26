@@ -6,13 +6,16 @@ import {
   findCommands,
   IDEA,
   ideaIn,
+  isSearch,
   type Command,
 } from "../lib/commands.js";
 import { useIdeas } from "../lib/use-tray.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
+import { useOlder } from "../lib/use-older.js";
 import { goTo } from "../lib/use-place.js";
 import { Modal } from "../ui/Dialog.js";
 import { StatusMark } from "../ui/index.js";
+import { OlderNote } from "../views/calendar/OlderNote.js";
 import { useHost } from "./host.js";
 import { IdeaRows } from "./IdeaRows.js";
 
@@ -37,6 +40,11 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const list = useRef<HTMLUListElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const listId = useId();
+
+  // Once somebody has searched, all posts are here for the next search, too.
+  const [wantsAll, setWantsAll] = useState(false);
+  if (!wantsAll && isSearch(query)) setWantsAll(true);
+  const older = useOlder(wantsAll ? 0 : Infinity);
 
   const commands = useMemo(
     () => [
@@ -154,7 +162,10 @@ export function Palette({ onClose }: { onClose: () => void }) {
           />
         </div>
       )}
-      {found.length === 0 && (
+      <div className="px-5.5 not-has-[p]:hidden pb-4.5">
+        <OlderNote older={older} />
+      </div>
+      {found.length === 0 && older.isHere && (
         <p role="status" className="px-5.5 pb-4.5">
           Nothing found for “{query}”. Try a word from a headline.
         </p>

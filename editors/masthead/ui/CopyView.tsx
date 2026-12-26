@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { hostOf } from "../lib/outside.js";
 import type { OutsideImage } from "../lib/newsroom.js";
 import { useReady } from "../lib/use-newsroom.js";
+import { useLoaded } from "./use-loaded.js";
 
 /** The address of Masthead's copy, once it is there. Null if it didn't load. */
 export function useCopy(
@@ -35,21 +36,31 @@ export function CopyView({
   alt: string;
 }) {
   const address = useCopy(postId, image);
+  const { state, onLoad, onError } = useLoaded(address);
   const host = hostOf(image.url);
-  if (address) {
-    // `data-seen`: only what can be seen can be approved.
-    return <img className="mh-media" data-seen src={address} alt={alt} />;
+  if (address && state !== "broken") {
+    return (
+      <img
+        className="mh-media"
+        // Only what can be seen can be approved.
+        data-seen={state === "there" || undefined}
+        src={address}
+        alt={alt}
+        onLoad={onLoad}
+        onError={onError}
+      />
+    );
   }
-  const isBad = image.state === "FAILED" || address === null;
+  const isBad = image.state === "FAILED" || state === "broken";
   return (
     <p
       className={`mh-media grid min-h-24 place-content-center p-3 text-center text-mh-sm wrap-anywhere ${isBad ? "text-mh-red" : "text-mh-ink-soft"}`}
     >
       {image.state === "FAILED"
         ? `The image from ${host} can’t be had. ${image.why ?? ""}`
-        : address === null
+        : state === "broken"
           ? "The copy didn’t load, so you can’t see what you would approve. Reload the page."
-          : `Copying the image from ${host}`}
+          : `Copying the image from ${host}.${image.why === null ? "" : ` ${image.why} Masthead tries again by itself.`}`}
     </p>
   );
 }

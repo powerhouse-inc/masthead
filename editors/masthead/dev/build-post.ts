@@ -20,6 +20,7 @@ export interface PostPlan {
   author: string;
   /** When it was written. */
   at: string;
+  /** Its id, if it is written and goes to the blog. */
   slug?: string;
   body?: string;
   excerpt?: string;
@@ -125,7 +126,11 @@ export function buildPost(plan: PostPlan, ...rest: PostStep[]): StoredPost {
   const { id, title, author, at } = plan;
   const by = { id: author };
   const { brief, status = "DRAFT", destinations = [], image } = plan;
-  const { slug, body, excerpt, tags } = plan;
+  const { body, excerpt, tags } = plan;
+  const needsSlug =
+    body !== undefined &&
+    destinations.some(({ channelId }) => channelId === "blog");
+  const slug = plan.slug ?? (needsSlug ? id : undefined);
   const media = `${id}-cover`;
   const origin = { publicationId: "publication", driveId: "drive" };
   return played(

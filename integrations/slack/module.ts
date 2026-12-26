@@ -24,7 +24,7 @@ export const slack: IntegrationModule = {
   notes: [
     "Free. You need a Slack app of your own with a bot token, which a workspace may want an admin to approve.",
     "Messages have up to 4,000 characters. Nobody is notified by @channel or @here unless you allow it.",
-    "With an image or video, Slack often doesn't say where the message is yet. Then a person is asked for the link.",
+    "With an image or video, Slack often doesn’t say where the message is yet. Then a person is asked for the link.",
   ],
   setupUrl: "https://docs.slack.dev/app-management/quickstart-app-settings",
 };

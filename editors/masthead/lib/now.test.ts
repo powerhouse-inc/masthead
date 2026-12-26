@@ -11,7 +11,7 @@ describe("whether a post can go out at once", () => {
   it("names the channel that is in the way", () => {
     const { room, post } = roomFor("noor");
     expect(whyNotNow(post("tram").state, room)).toBe(
-      "LinkedIn isn't connected. Connect it in settings, or remove it from the post.",
+      "LinkedIn needs a new sign-in. Sign in again under Integrations, or take it out of the post.",
     );
     expect(whyNotNow(post("kettle").state, room)).toBe(
       "Only an approved post can go out now.",

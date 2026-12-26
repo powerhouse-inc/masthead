@@ -90,21 +90,30 @@ export function Plan({
   const swapped = others.find(
     (item) => chosen?.is === "swap" && item.post.id === chosen.otherId,
   );
+  /** The other post changes its time, too, and may be an email as well. */
+  const otherAudiences =
+    swapped && at !== null && isApproved(swapped.post.state, room.rules)
+      ? audiencesOf(swapped.post.state, room)
+      : [];
+  /** Of these, the dialog says whom they reach. */
+  const told = [
+    ...(isSent ? [post.id] : []),
+    ...(swapped && otherAudiences.length > 0 ? [swapped.post.id] : []),
+  ];
 
   async function go() {
     if (chosen === null || why !== null) return;
     if (chosen.is === "now") return done(await steps.publishNow());
     if (chosen.is === "none") return done(await takeOff(post));
     if (chosen.is === "swap" && swapped) {
-      return done(await swap(post, swapped.post, true));
+      return done(await swap(post, swapped.post, told));
     }
     if (target === null) return;
     const slot: SlotChoice = {
       at: new Date(target),
       ...(chosen.is === "slot" ? { slotId: chosen.slotId } : {}),
     };
-    // The dialog has said already whom it reaches.
-    done(await moveTo(post, slot, true));
+    done(await moveTo(post, slot, told));
   }
   const done = ({ ok }: { ok: boolean }) => {
     if (ok) onClose();
@@ -247,6 +256,13 @@ export function Plan({
             {isSent && (
               <p className="border-l-4 border-mh-red pl-3">
                 {audienceSays(audiences)} An email can’t be taken back.
+              </p>
+            )}
+            {swapped && otherAudiences.length > 0 && (
+              <p className="border-l-4 border-mh-red pl-3">
+                “{titleOf(swapped.post)}” is approved, so it goes out then by
+                itself. {audienceSays(otherAudiences)} An email can’t be taken
+                back.
               </p>
             )}
           </div>

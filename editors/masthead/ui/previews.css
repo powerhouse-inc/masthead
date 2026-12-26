@@ -336,6 +336,31 @@
       font: 400 1.125rem/1.05 var(--mh-f-clock);
       letter-spacing: -0.02em;
     }
+    & .mh-pv-band[data-front] {
+      display: grid;
+      gap: 10px;
+      padding: 26px 24px 18px;
+      font-size: 2.125rem;
+      overflow-wrap: anywhere;
+
+      & small {
+        font: 400 1.0625rem/1.35 var(--mh-f-text);
+        letter-spacing: normal;
+      }
+    }
+    & .mh-pv-page li {
+      display: grid;
+      gap: 4px;
+      padding: 12px 0;
+      border-bottom: 1.5px solid var(--pv-rule);
+
+      & b {
+        font: 400 1.3125rem/1.08 var(--mh-f-head);
+      }
+      &:last-child {
+        border: 0;
+      }
+    }
     & .mh-pv-page > h3 {
       font: 400 2.125rem/1.02 var(--mh-f-head);
     }

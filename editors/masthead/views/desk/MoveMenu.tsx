@@ -40,7 +40,7 @@ export function MoveMenu({
   const note =
     slots.length > 0
       ? "Free slots, the next one first"
-      : "There is no free slot. Slots are set per weekday, in the settings.";
+      : "There is no free slot. An admin can add slots in the settings.";
   return (
     <Menu label={label} items={items} note={note}>
       {(trigger) => (

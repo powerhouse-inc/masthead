@@ -14,6 +14,7 @@ import {
   arrive,
   lastUndo,
   nextUndo,
+  onNextPost,
   type Said,
   type Shown,
   type Toast,
@@ -25,6 +26,8 @@ interface Toaster {
   say: (toast: Toast) => void;
   /** Does what the last toast's Undo does. False if there is none. */
   undoLast: () => boolean;
+  /** Another post is open: takes away what only said something. */
+  moveOn: () => void;
 }
 
 const ToasterContext = createContext<Toaster | null>(null);
@@ -99,7 +102,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     if (last) takeBack(last, true);
     return last !== null;
   }, [takeBack]);
-  const toaster = useMemo(() => ({ say, undoLast }), [say, undoLast]);
+  const moveOn = useCallback(() => {
+    const next = onNextPost(current.current);
+    if (next !== current.current) show(next);
+  }, [show]);
+  const toaster = useMemo(
+    () => ({ say, undoLast, moveOn }),
+    [say, undoLast, moveOn],
+  );
 
   return (
     <ToasterContext value={toaster}>

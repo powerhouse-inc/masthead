@@ -3,7 +3,7 @@ import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { emptyNewsroom, SAMPLE_NOW } from "../dev/sample.js";
 import { roomFor, withChannel } from "../dev/testing.js";
 import { asDoc } from "./memory-posts.js";
-import { needsOf, othersWait } from "./needs.js";
+import { asksOf, needsOf, othersWait } from "./needs.js";
 import type { PostDoc } from "./newsroom.js";
 import { roomOf, type Room } from "./room.js";
 import { upcoming } from "./runsheet.js";
@@ -65,7 +65,6 @@ describe("what needs me", () => {
       "handoff letter41",
       "review battery",
       "review kettle",
-      "reconnect tram",
       "missed solder",
     ]);
   });
@@ -74,7 +73,20 @@ describe("what needs me", () => {
     const mika = roomFor("mika");
     expect(kinds(mika.posts, mika.room)).toEqual([]);
     const wren = roomFor("wren");
-    expect(kinds(wren.posts, wren.room)).toEqual(["missed solder"]);
+    expect(kinds(wren.posts, wren.room)).toEqual([]);
+  });
+
+  it("leaves to others what only they can do", () => {
+    const asks = (me: Parameters<typeof roomFor>[0]) => {
+      const { room, posts } = roomFor(me);
+      return asksOf(posts, room, SAMPLE_NOW).map(
+        ({ kind, post }) => `${kind} ${post?.id}`,
+      );
+    };
+    expect(asks("noor")).toEqual([]);
+    expect(asks("dario")).toEqual(["reconnect tram"]);
+    expect(asks("wren")).toEqual(["missed solder"]);
+    expect(asks("mika")).toEqual([]);
   });
 
   it("has a failed send, until somebody deals with it", () => {
@@ -251,13 +263,16 @@ describe("what needs me", () => {
         steps.delivered("blog", "SENT", at(12, "09:00"), { url }),
       ),
     );
-    const mika = roomFor("mika").room;
-    const [need] = needsOf([out], mika, SAMPLE_NOW);
-    expect(need).toMatchObject({
+    const unfit = {
       kind: "unfit",
       channelId: "x",
       at: Date.parse(at(12, "10:00")),
-    });
+    };
+    const mika = roomFor("mika").room;
+    // Its text is locked, and only an editor can leave the place out.
+    expect(asksOf([out], mika, SAMPLE_NOW)).toMatchObject([unfit]);
+    expect(needsOf([out], mika, SAMPLE_NOW)).toEqual([]);
+    expect(needsOf([out], room, SAMPLE_NOW)).toMatchObject([unfit]);
   });
 
   it("doesn't tell them of a place that no link will come for", () => {
@@ -295,12 +310,16 @@ describe("what needs me", () => {
       return kinds(battery, { ...room, rules });
     };
 
-    it("is told to those who can change that, and to its writers", () => {
+    it("is told to those who can change that", () => {
       // Noor and Dario can still give theirs, but that isn't enough.
       expect(three("noor")).toEqual(["review battery", "no-way battery"]);
       expect(three("dario")).toEqual(["review battery"]);
-      expect(three("wren")).toEqual(["no-way battery"]);
-      expect(three("mika")).toEqual([]);
+      expect(three("wren")).toEqual([]);
+      const { room, posts } = roomFor("wren");
+      const rules = { ...room.rules, requiredApprovals: 3 };
+      const battery = posts.filter(({ id }) => id === "battery");
+      const [ask] = asksOf(battery, { ...room, rules }, SAMPLE_NOW);
+      expect(ask.kind).toBe("no-way");
     });
 
     it("can be one place of it", () => {

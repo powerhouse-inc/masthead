@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { PostState } from "../lib/newsroom.js";
 import { useReady } from "../lib/use-newsroom.js";
+import { useLoaded } from "./use-loaded.js";
 
 type Media = PostState["media"][number];
 
@@ -21,8 +22,11 @@ export function MediaView({ media }: { media: Media }) {
   }, [ref, loadMedia]);
 
   const address = found?.ref === ref ? found.address : undefined;
+  const { state, onLoad, onError } = useLoaded(address);
+  // Only what can be seen can be approved, and an address shows nothing yet.
+  const seen = state === "there" || undefined;
   const shape = { aspectRatio: `${width ?? 4} / ${height ?? 3}` };
-  if (address === null) {
+  if (state === "broken") {
     return (
       <p className="mh-media p-3 text-mh-sm text-mh-red" style={shape}>
         This {kind === "IMAGE" ? "image" : "video"} didn’t load, so you can’t
@@ -30,7 +34,7 @@ export function MediaView({ media }: { media: Media }) {
       </p>
     );
   }
-  if (address === undefined) {
+  if (!address) {
     return (
       <div
         className="mh-media"
@@ -44,20 +48,25 @@ export function MediaView({ media }: { media: Media }) {
   return kind === "IMAGE" ? (
     <img
       className="mh-media"
-      // Only what can be seen can be approved.
-      data-seen
+      data-seen={seen}
       src={address}
       alt={alt}
       style={shape}
+      onLoad={onLoad}
+      onError={onError}
     />
   ) : (
     <video
       className="mh-media"
-      data-seen
+      data-seen={seen}
       src={address}
       aria-label={alt}
       controls
+      // Its first picture and its length, without the rest.
+      preload="metadata"
       style={shape}
+      onLoadedMetadata={onLoad}
+      onError={onError}
     />
   );
 }

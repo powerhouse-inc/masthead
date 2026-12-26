@@ -50,10 +50,12 @@ export function inboxQuestion(
     | { is: "approve" }
     | { is: "plan"; at: number }
     /** One place, whose text was changed on its way. */
-    | { is: "place"; channelId: string },
+    | { is: "place"; channelId: string }
+    /** One place once more. `mayBeThere`: nobody knows how the first try ended. */
+    | { is: "again"; channelId: string; mayBeThere: boolean },
 ): InboxQuestion | null {
   const destinations = state.destinations.filter(
-    ({ channelId }) => step.is !== "place" || channelId === step.channelId,
+    ({ channelId }) => !("channelId" in step) || channelId === step.channelId,
   );
   const audiences = audiencesOf({ ...state, destinations }, room);
   if (audiences.length === 0) return null;
@@ -69,9 +71,33 @@ export function inboxQuestion(
     const when = "Once everybody it takes has approved it, it goes out.";
     return { title, says: [who, when], yes: "Approve it" };
   }
+  if (step.is === "again") {
+    const twice =
+      "Nobody knows if the first one has arrived. If it has, everybody gets it twice.";
+    const says = [who, step.mayBeThere ? twice : "It goes out at once."];
+    return { title, says, yes: "Send it again" };
+  }
   if (!isApproved(state, room.rules)) return null;
   const when = `“${titleIn(state)}” is approved, so it goes out ${room.times.whenAt(step.at, now)} by itself.`;
   return { title, says: [who, when], yes: "Yes, send it then" };
+}
+
+/**
+ * Whether somebody wants the email. `question` looks at the post and its slot
+ * each time that it is called: a colleague can change both before the press, and
+ * while the person thinks. Then it is another question.
+ */
+export async function isEmailWanted(
+  ask: (question: InboxQuestion) => Promise<boolean>,
+  question: () => InboxQuestion | null,
+): Promise<boolean> {
+  let answered: string | null = null;
+  for (;;) {
+    const now = question();
+    if (now === null || now.says.join() === answered) return true;
+    if (!(await ask(now))) return false;
+    answered = now.says.join();
+  }
 }
 
 const titleIn = ({ title }: PostState) => title.trim() || "Untitled post";

@@ -1,6 +1,7 @@
 /** The image or video of the open place, and all files of the post. */
 import { memo, useRef, type DragEvent } from "react";
 import type { Destination } from "../../lib/newsroom.js";
+import { quoted } from "../../lib/standing.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
 import { Button, MediaView } from "../../ui/index.js";
@@ -34,11 +35,12 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
   const { draft, view, advice, place, isLocked, onFiles } = props;
   const room = useRoom();
   const { actions } = useReady();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(view.post);
   const ask = useAskFirst();
   const [uploads, sending] = useUploads(draft.postId);
   const picker = useRef<HTMLInputElement>(null);
   const { state } = view.post;
+  const title = quoted(view.post);
   const module = place ? room.moduleOf(place.channelId) : undefined;
   const name = place ? room.channelName(place.channelId) : "";
   const isCover = isAboutCover(place);
@@ -62,8 +64,8 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
       ? change(
           ({ seenReviews }) => actions.setCover(postId, mediaId, seenReviews),
           mediaId === null
-            ? "The post has no cover now."
-            : "That is the cover now.",
+            ? `${title} has no cover now.`
+            : `${title} has another cover now.`,
         )
       : change(
           (revision) =>
@@ -74,8 +76,8 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
               revision,
             ),
           mediaId === null
-            ? `${name} uses the cover now.`
-            : `${name} has an image of its own now.`,
+            ? `${name} gets the cover of ${title} now.`
+            : `${name} gets an image of its own for ${title} now.`,
         );
   const leaveOut = () =>
     change(
@@ -86,7 +88,7 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
           { mediaId: null, withoutMedia: true },
           revision,
         ),
-      `${name} goes out without an image.`,
+      `${name} gets ${title} without an image.`,
     );
   const need = module && needsMedia(module);
   const here = uploads.filter(
@@ -128,6 +130,7 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
           key={upload.id}
           upload={upload}
           uploads={sending}
+          title={title}
           hasCover={isCover && cover !== undefined}
         />
       ))}

@@ -46,8 +46,14 @@ export type RefusalCode =
   | "ONLY_SKIP"
   /** Whoever runs the server has stopped publishing for now. */
   | "PUBLISHING_OFF"
+  /**
+   * Nothing was changed, and it may work in a moment: the server is busy, or the
+   * rules have just changed. The Composer tries again by itself.
+   */
+  | "BUSY"
   | "SIGNED_OUT"
   | "OFFLINE"
+  /** Nobody knows whether it was done. */
   | "FAILED";
 
 /**
@@ -267,6 +273,12 @@ export interface WritingActions {
     mediaId: string | null,
     seenReviews?: number,
   ): Answering<Revised>;
+  /**
+   * Has Masthead try once more to copy an image from another server. For whoever
+   * may change the post, whatever its status. If there is a copy, nothing
+   * changes. Once it is `ok`, the image is `COPYING` or `COPIED`.
+   */
+  copyAgain(postId: string, url: string): Answering;
   submit(postId: string): Answering;
   /**
    * Also takes an approved post back, and its approval with it. `seen` is what

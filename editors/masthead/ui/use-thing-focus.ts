@@ -1,5 +1,6 @@
 /** The keyboard's place on a screen where things change their places. */
 import { useCallback, useEffect, useRef, type RefObject } from "react";
+import { isNowhere } from "../lib/focus.js";
 
 /** A dialog or a menu that is open has the keys to itself. */
 export const OPEN = "dialog[open], [role=menu]:popover-open";
@@ -76,14 +77,14 @@ export function useThingFocus(
     function onFocusOut({ relatedTarget }: FocusEvent) {
       if (relatedTarget !== null) return;
       queueMicrotask(() => {
-        const isLeft = document.activeElement === document.body && !away;
+        const isLeft = isNowhere() && !away;
         if (isLeft && last?.element.isConnected) last = null;
       });
     }
     // A thing is taken out in one place and drawn anew in another. A toast and
     // a dialog are just taken out.
     const observer = new MutationObserver(() => {
-      if (document.activeElement !== document.body) return;
+      if (!isNowhere()) return;
       if (document.querySelector(OPEN)) return;
       if (away) {
         const { isVisible, isToast } = away;

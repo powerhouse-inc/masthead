@@ -437,7 +437,7 @@ describe("teasers on another day", () => {
     expect(stands("tram", "x")).toMatchObject({ tone: "ink", trouble: null });
     expect(stands("tram", "linkedin")).toMatchObject({
       tone: "held",
-      trouble: "Sign in to LinkedIn",
+      trouble: "LinkedIn needs a new sign-in",
     });
   });
 

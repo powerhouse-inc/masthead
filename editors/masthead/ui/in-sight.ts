@@ -74,6 +74,12 @@ const canScroll = (element: HTMLElement) =>
 /** Room between the bars and what stands below them. */
 const SPACE = 12;
 
+/** So many frames without a move, and the browser has stopped. */
+const STILL = 6;
+/** So often it goes on after something has stopped it. */
+const AGAIN = 3;
+const BY_HAND = ["wheel", "touchstart", "pointerdown", "keydown"];
+
 /**
  * Scrolls until the first of the boxes is clear of all bars, and in the middle
  * if there is room for all of them.
@@ -83,24 +89,60 @@ export function scrollToBoxes(
   boxes: readonly DOMRect[],
   behavior: ScrollBehavior,
 ) {
-  let from = Math.min(...boxes.map(({ top }) => top));
-  let to = Math.max(...boxes.map(({ bottom }) => bottom));
+  const topNow = () => element.getBoundingClientRect().top;
+  const first = Math.min(...boxes.map(({ top }) => top)) - topNow();
+  const last = Math.max(...boxes.map(({ bottom }) => bottom)) - topNow();
+  /** How far it is from where it should be, as everything stands now. */
+  const leftIn = (scroller: HTMLElement) => {
+    const { top, bottom } = clearIn(scroller);
+    const [height, room] = [last - first, bottom - top];
+    // What is long is read from its start.
+    const start = height < room / 2 ? top + (room - height) / 2 : top + SPACE;
+    return topNow() + first - start;
+  };
   let next = element.parentElement;
   for (; next; next = next.parentElement) {
     if (!canScroll(next)) continue;
-    const { top, bottom } = clearIn(next);
-    const [height, room] = [to - from, bottom - top];
-    // What is long is read from its start.
-    const start = height < room / 2 ? top + (room - height) / 2 : top + SPACE;
     const isLast = next.matches(".mh-scroll, dialog");
-    const before = next.scrollTop;
     next.scrollBy({
-      top: from - start,
+      top: leftIn(next),
       behavior: isLast ? behavior : "instant",
     });
-    if (isLast) return;
-    const moved = next.scrollTop - before;
-    from -= moved;
-    to -= moved;
+    if (isLast) return follow(next, leftIn, behavior);
   }
+}
+
+/**
+ * A bar that comes in on the way changes the room, and the browser stops where
+ * it is. So it goes on from there, unless the person scrolls by hand.
+ */
+function follow(
+  scroller: HTMLElement,
+  leftIn: (scroller: HTMLElement) => number,
+  behavior: ScrollBehavior,
+) {
+  const over = new AbortController();
+  for (const name of BY_HAND) {
+    scroller.ownerDocument.addEventListener(name, () => over.abort(), {
+      signal: over.signal,
+      capture: true,
+      passive: true,
+    });
+  }
+  let [before, still, tries] = [scroller.scrollTop, 0, 0];
+  const look = () => {
+    if (over.signal.aborted) return;
+    const { scrollTop, clientHeight, scrollHeight } = scroller;
+    still = scrollTop === before ? still + 1 : 0;
+    before = scrollTop;
+    if (still < STILL) return void requestAnimationFrame(look);
+    const left = leftIn(scroller);
+    const isAtEnd =
+      left > 0 ? scrollTop + clientHeight >= scrollHeight - 1 : scrollTop <= 0;
+    if (Math.abs(left) <= 2 || isAtEnd || tries++ >= AGAIN) return over.abort();
+    scroller.scrollBy({ top: left, behavior });
+    still = 0;
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
 }

@@ -23,6 +23,8 @@ function storageWith(...keys: string[]) {
 
 const NOOR = [
   "masthead:last-post:p:noor",
+  "masthead:made:p:noor",
+  "masthead:no-address:p:noor",
   "masthead:tray:p:noor",
   "masthead:words:p:noor:kettle:s1",
   "masthead:words:p:noor:kettle%2Fnote:s1",
@@ -59,9 +61,9 @@ describe("what stays on a device after somebody has signed out", () => {
   it("counts from when somebody else is seen, if nobody saw them leave", async () => {
     const { storage, keysOf } = storageWith(...NOOR, ...DARIO);
     await personIsHere(storage, "dario", 100 * DAY, nobodyElse);
-    expect(keysOf()).toHaveLength(6);
+    expect(keysOf()).toHaveLength(8);
     await personIsHere(storage, "dario", 106 * DAY, nobodyElse);
-    expect(keysOf()).toHaveLength(6);
+    expect(keysOf()).toHaveLength(8);
     await personIsHere(storage, "dario", 108 * DAY, nobodyElse);
     expect(keysOf()).toEqual(DARIO.toSorted());
   });
@@ -78,7 +80,7 @@ describe("what stays on a device after somebody has signed out", () => {
     personLeft(storage, "noor", 0);
     const isAlive = (page: string) => Promise.resolve(page === "s1");
     await personIsHere(storage, "dario", 9 * DAY, isAlive);
-    expect(keysOf()).toEqual(NOOR.slice(2).toSorted());
+    expect(keysOf()).toEqual(NOOR.slice(4).toSorted());
     items.set("masthead:left", "{broken");
     await personIsHere(storage, "dario", 9 * DAY, nobodyElse);
     expect(keysOf()).toHaveLength(2);

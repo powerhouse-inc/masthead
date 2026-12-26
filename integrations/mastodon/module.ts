@@ -38,7 +38,7 @@ export const mastodon: IntegrationModule = {
   },
   delivery: ourPiece("mastodon"),
   notes: [
-    "Free. You need an access token, which you make in your account's preferences under Development.",
+    "Free. You need an access token, which you make in your account’s preferences under Development.",
     "Posts have up to 500 characters, and every link counts as 23.",
   ],
 };

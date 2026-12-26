@@ -5,9 +5,18 @@
  */
 import { keepIn } from "./device.js";
 import { freshAttempt, type Attempt } from "./create-once.js";
+import type { Made } from "./made.js";
 import type { NewDraft } from "./new-draft.js";
+import { newNonce } from "./once.js";
+import {
+  draftName,
+  ideaName,
+  isBegun,
+  joined,
+  namesIn,
+  readTray,
+} from "./tray-kept.js";
 import type { Keeper } from "../views/composer/keeper.js";
-import { isTray } from "./new-draft-kept.js";
 
 /**
  * - `sending`: on its way.
@@ -22,6 +31,8 @@ export interface DraftItem {
   state: Sent | "open";
   /** What went wrong, in sentences. */
   why: string | null;
+  /** The names that it had when a page took it over: see `tray-kept.ts`. */
+  was?: readonly string[];
 }
 
 export interface IdeaItem {
@@ -30,6 +41,8 @@ export interface IdeaItem {
   attempt: Attempt;
   state: Sent;
   why: string | null;
+  /** As in a draft. */
+  was?: readonly string[];
 }
 
 export interface Tray {
@@ -38,6 +51,9 @@ export interface Tray {
   ideas: readonly IdeaItem[];
   /** The idea that is being typed on the page. */
   line: string;
+  /** Those of the idea that it becomes. None while nothing is typed. */
+  lineId?: string;
+  lineWas?: readonly string[];
 }
 
 export interface TrayStore {
@@ -46,91 +62,34 @@ export interface TrayStore {
   subscribe: (onChange: () => void) => () => void;
   /** False if the device can't keep it, so that it goes with the tab. */
   isKept: () => boolean;
+  /** Takes in what pages that are gone by now have left. */
+  look: () => Promise<void>;
+  /** This draft or idea is a post now. It goes, and doesn't come back. */
+  made: (id: string) => void;
   /** Runs the tasks one after another, however long each of them takes. */
   inTurn: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
-const EMPTY: Tray = { drafts: [], ideas: [], line: "" };
-const CUT_OFF = "The page was reloaded before the answer came.";
-const NOT_SENT = "The page was reloaded before it was sent.";
-
-/** Nothing is on its way any more after a reload, and nobody heard how it ended. */
-function cutOff<T extends DraftItem | IdeaItem>(item: T, attempt: Attempt): T {
-  if (item.state !== "sending") return item;
-  return attempt.tries.length > 0
-    ? { ...item, state: "unheard", why: CUT_OFF }
-    : { ...item, state: "refused", why: NOT_SENT };
-}
-
-/**
- * What is surely no post begins anew, since a copy of the tab has the same
- * origin and may make another post with it.
- */
-const attemptOf = ({ state }: DraftItem | IdeaItem, attempt: Attempt) =>
-  state === "unheard" ? attempt : freshAttempt();
-
-/** What was kept, for a page that knows nothing of its tries. */
-const revived = (kept: Tray): Tray => ({
-  ...kept,
-  drafts: kept.drafts.map((one) => {
-    const item = cutOff(one, one.draft.attempt);
-    const attempt = attemptOf(item, item.draft.attempt);
-    return { ...item, draft: { ...item.draft, attempt } };
-  }),
-  ideas: kept.ideas.map((one) => {
-    const item = cutOff(one, one.attempt);
-    return { ...item, attempt: attemptOf(item, item.attempt) };
-  }),
-});
-
-function read(text: string | null): Tray {
-  try {
-    const value: unknown = JSON.parse(text ?? "null");
-    return isTray(value) ? revived(value) : EMPTY;
-  } catch {
-    return EMPTY;
-  }
-}
-
-/** Somebody has done more than to look at the page. */
-const isBegun = ({ draft, state }: DraftItem) =>
-  state !== "open" || draft.title.trim() !== "" || draft.brief.trim() !== "";
 const hasAny = ({ drafts, ideas, line }: Tray) =>
   drafts.some(isBegun) || ideas.length > 0 || line.trim() !== "";
-
-/** Everything of `left` that this page has never had. */
-function joined(tray: Tray, left: Tray, known: ReadonlySet<string>): Tray {
-  const drafts = left.drafts.filter(
-    (one) => isBegun(one) && !known.has(one.draft.id),
-  );
-  const ideas = left.ideas.filter(({ id }) => !known.has(id));
-  const line = tray.line || (known.has(left.line) ? "" : left.line);
-  return {
-    drafts: [...drafts, ...tray.drafts],
-    ideas: [...ideas, ...tray.ideas],
-    line,
-  };
-}
 
 /**
  * The tab has it at once after a reload. Beside that, the device keeps it as
  * `copy`, since a tab can be closed: what a page that is gone has left there
- * joins this one. See `keeper.ts` and `sign-out.ts`.
+ * joins this one. See `keeper.ts` and `sign-out.ts`. `made` tells what has
+ * become a post, so that it never comes back with a tab that is restored.
  */
 export function createTray(
   tab: Pick<Storage, "getItem" | "setItem" | "removeItem">,
   key: string,
   copy?: Pick<ReturnType<Keeper["small"]>, "write" | "left">,
+  made?: Made,
 ): TrayStore {
-  let tray = read(tab.getItem(key));
+  let tray = readTray(tab.getItem(key), made);
   let isKept = true;
   let last: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
-  const known = new Set([
-    ...tray.drafts.map(({ draft }) => draft.id),
-    ...tray.ideas.map(({ id }) => id),
-    tray.line,
-  ]);
+  const known = new Set(namesIn(tray));
   function keep() {
     const isInTab = keepIn(tab, key, tray);
     const text = hasAny(tray) ? JSON.stringify(tray) : "";
@@ -143,17 +102,29 @@ export function createTray(
     keep();
     for (const listener of listeners) listener();
   }
-  if (hasAny(tray)) keep();
-  void copy?.left().then((all) => {
-    for (const { text, forget } of all) {
-      set((now) => joined(now, read(text), known));
+  async function look() {
+    for (const { text, forget } of (await copy?.left()) ?? []) {
+      set((now) => joined(now, readTray(text, made), known));
       if (isKept) forget();
     }
-  });
+  }
+  // Also if all of it is gone, as it has become a post.
+  if (hasAny(tray) || tab.getItem(key) !== null) keep();
+  void look();
   return {
     get: () => tray,
     set,
     isKept: () => isKept,
+    look,
+    made(id) {
+      const item = itemOf(tray, id);
+      const idea = tray.ideas.find((one) => one.id === id);
+      made?.add([
+        ...(item ? [...(item.was ?? []), draftName(item.draft)] : []),
+        ...(idea ? [...(idea.was ?? []), ideaName(idea)] : []),
+      ]);
+      set((all) => dropIdea(dropDraft(all, id), id));
+    },
     subscribe(onChange) {
       listeners.add(onChange);
       return () => listeners.delete(onChange);
@@ -166,20 +137,21 @@ export function createTray(
   };
 }
 
-/** What isn't a post yet, for somebody who is about to sign out. */
-export function begunIn(
+/** What isn't a post yet, by its words. */
+export const begunIn = ({ drafts, ideas, line }: Tray): string[] => [
+  ...drafts
+    .filter(isBegun)
+    .map(({ draft }) => draft.title.trim() || "A new post without a title"),
+  ...ideas.map(({ title }) => title),
+  ...(line.trim() ? [line.trim()] : []),
+];
+
+/** The same for somebody who is about to sign out. */
+export function openIn(
   tray: Pick<TrayStore, "get" | "isKept">,
 ): { text: string; isKept: boolean }[] {
-  const { drafts, ideas, line } = tray.get();
   const isKept = tray.isKept();
-  const names = [
-    ...drafts
-      .filter(isBegun)
-      .map(({ draft }) => draft.title.trim() || "A new post without a title"),
-    ...ideas.map(({ title }) => title),
-    ...(line.trim() ? [line.trim()] : []),
-  ];
-  return names.map((name) => ({
+  return begunIn(tray.get()).map((name) => ({
     text: `“${name}” isn’t a post yet.${isKept ? "" : " This device can’t keep it, so copy it."}`,
     isKept,
   }));
@@ -240,6 +212,30 @@ export const takenBy = ({ drafts }: Tray, exceptId: string): number[] =>
   });
 
 // ── ideas ─────────────────────────────────────────────────────────────────
+
+export const typeLine = (tray: Tray, line: string): Tray => ({
+  ...tray,
+  line,
+  lineId: line === "" ? undefined : (tray.lineId ?? newNonce()),
+  lineWas: line === "" ? undefined : tray.lineWas,
+});
+
+/** Makes an idea of the line. It is empty at once, for the next one. */
+export function takeLine(tray: Tray): [Tray, IdeaItem | null] {
+  const { line, lineId: id = newNonce(), lineWas: was } = tray;
+  const title = line.trim();
+  if (title === "") return [tray, null];
+  const attempt = freshAttempt();
+  const idea = {
+    id,
+    title,
+    attempt,
+    state: "sending",
+    why: null,
+    was,
+  } as const;
+  return [{ ...typeLine(tray, ""), ideas: [...tray.ideas, idea] }, idea];
+}
 
 export const changeIdea = (
   tray: Tray,

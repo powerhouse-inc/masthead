@@ -2,7 +2,7 @@
 import type { IntegrationModule } from "../../../integrations/types.js";
 import type { Channel } from "./newsroom.js";
 import type { PlaceChoice } from "./picking.js";
-import { channelTrouble } from "./places.js";
+import { channelStands } from "./places.js";
 import type { Room } from "./room.js";
 
 export interface NotReady {
@@ -19,15 +19,14 @@ export interface NotReady {
   more: { id: string; name: string }[];
 }
 
-/** Why it gets nothing, beside its name. Only for one that `channelTrouble` has. */
-function stateOf({ id, enabled, connectionState }: Channel, room: Room) {
-  if (!room.moduleOf(id)) {
-    return { why: "Its integration is missing here", toDo: null };
-  }
-  if (!enabled) return { why: "Switched off", toDo: "Switch it on" };
-  return connectionState === "NEEDS_RECONNECT"
-    ? { why: "Needs a new sign-in", toDo: "Sign in" }
-    : { why: "Not connected", toDo: "Connect" };
+/** What somebody who may do it can do about it, if there is something. */
+function toDoAt({ id, enabled, connectionState }: Channel, room: Room) {
+  const module = room.moduleOf(id);
+  if (!module) return null;
+  if (!enabled) return "Switch it on";
+  return connectionState === "NEEDS_RECONNECT" && module.signIn
+    ? "Sign in"
+    : "Connect";
 }
 
 /** What isn't chosen and can't be, with the reason. */
@@ -41,9 +40,11 @@ export function notReady(
     stuck: channels.flatMap((channel) => {
       const { id: channelId, moduleId, name } = channel;
       const isChosen = places.some((one) => one.channelId === channelId);
-      return isChosen || channelTrouble(channelId, room) === null
+      const why = channelStands(channelId, room);
+      const toDo = toDoAt(channel, room);
+      return isChosen || why === null
         ? []
-        : [{ channelId, moduleId, name, ...stateOf(channel, room) }];
+        : [{ channelId, moduleId, name, why, toDo }];
     }),
     more: modules
       .filter(({ id }) => channels.every(({ moduleId }) => moduleId !== id))
