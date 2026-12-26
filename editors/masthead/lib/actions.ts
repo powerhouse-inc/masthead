@@ -190,6 +190,10 @@ export interface PlanActions {
   unschedule(postId: string): Answering;
   /** Two posts trade their times, both or neither. If one has none, it gets one. */
   swapSlots(postId: string, otherId: string): Answering;
+  /**
+   * `REFUSED` with the words of `whyNotNow` in `now.ts`, which the page asks
+   * before it offers this. A newsroom decides by the same check.
+   */
   publishNow(postId: string): Answering;
 }
 

@@ -1,13 +1,14 @@
 /** Slots and deliveries in memory, under the rules the API will have. */
 import { Post } from "../../../document-models/post/index.js";
-import { blocking, problems } from "../../../lib/compose.js";
 import { whereLeads } from "../../../lib/new-channel.js";
 import { can } from "../../../lib/roles.js";
 import { answer, change, fail } from "./memory-actions.js";
 import type { Memory } from "./memory-newsroom.js";
 import type { DeliveryActions, PlanActions, SlotChoice } from "./newsroom.js";
 import { addressOf, shortAddress } from "./page-address.js";
-import { isApproved, titleOf } from "./standing.js";
+import { whyNotNowIn } from "./now.js";
+import { GONE } from "./room.js";
+import { titleOf } from "./standing.js";
 
 const { actions } = Post;
 
@@ -81,15 +82,14 @@ export function planActions(memory: Memory): PlanActions {
     publishNow: (postId) =>
       answer(memory, () => {
         const { state } = memory.post(postId);
-        if (!isApproved(state, memory.rules())) {
-          throw fail("REFUSED", "Only an approved post can go out.");
-        }
-        const [problem] = blocking(
-          problems(state, memory.moduleOf, memory.channelState),
+        const why = whyNotNowIn(
+          state,
+          memory.rules(),
+          memory.moduleOf,
+          memory.channelState,
+          (id) => memory.channel(id)?.name ?? GONE,
         );
-        if (problem as typeof problem | undefined) {
-          throw fail("REFUSED", problem.message);
-        }
+        if (why !== null) throw fail("REFUSED", why);
         change(memory, postId, "publishNow", ({ by, at }) => [
           actions.schedule({ slotAt: at, by, at }),
         ]);
