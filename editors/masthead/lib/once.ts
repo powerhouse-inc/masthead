@@ -1,4 +1,5 @@
 /** Creating something exactly once, however often it is tried. */
+import { forTheTab, keepIn } from "./device.js";
 import type { Answer } from "./newsroom.js";
 
 /**
@@ -12,13 +13,16 @@ export interface Origin {
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-function newOrigin(): Origin {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const nonce = [...bytes]
+/** 32 random characters. */
+export const newNonce = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(16))]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-  return { nonce, createdAtUtcIso: new Date().toISOString() };
-}
+
+const newOrigin = (): Origin => ({
+  nonce: newNonce(),
+  createdAtUtcIso: new Date().toISOString(),
+});
 
 function stored(store: Store, key: string): Origin | null {
   try {
@@ -36,11 +40,11 @@ function stored(store: Store, key: string): Origin | null {
 export function withOneOrigin<TInput, TValue>(
   key: string,
   send: (input: TInput, origin: Origin) => Promise<Answer<TValue>>,
-  store: Store = sessionStorage,
+  store: Store = forTheTab,
 ) {
   return async (input: TInput): Promise<Answer<TValue>> => {
     const origin = stored(store, key) ?? newOrigin();
-    store.setItem(key, JSON.stringify(origin));
+    keepIn(store, key, origin);
     const answer = await send(input, origin);
     if (answer.ok) store.removeItem(key);
     return answer;

@@ -5,10 +5,12 @@
  */
 import {
   approvalState,
+  currentReviews,
   reviewsOfDestination,
-  reviewsOfText,
+  standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
+import { reviewsOfText } from "./of-state.js";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { can } from "../../../lib/roles.js";
 import type { PostState } from "./newsroom.js";
@@ -220,6 +222,56 @@ function waitFor(matter: Matter, rules: ReviewRules): Wait {
   }
   const most = sizes.at(-1) ?? least;
   return { needed, ways: [], roughly: { least: sizes[0], most, from: others } };
+}
+
+/** One writer's words, and who has said yes to them. */
+export interface LedgerLine {
+  writer: string;
+  approvedBy: string[];
+  /** How many approvals these words still need. */
+  missing: number;
+  /** Whose approval would count for them. */
+  canApprove: string[];
+}
+
+/** Who has approved whose words, for the post or for one changed place of it. */
+export function ledgerOf(
+  state: PostState,
+  rules: ReviewRules,
+  channelId?: string,
+): LedgerLine[] {
+  const now = matterOf(state, channelId);
+  // Once it is on its way, one place can get another text. That takes nothing
+  // back of what was approved, so the reviews of the post count as they did.
+  const matter =
+    channelId === undefined && state.publishingStartedAt != null
+      ? {
+          ...now,
+          reviews: currentReviews(state).map((review) => ({
+            ...review,
+            contentHash: HASH,
+            contentRevision: BLANK.contentRevision,
+          })),
+        }
+      : now;
+  const standing = standingApprovals(matter.reviews).map(
+    ({ reviewer }) => reviewer.id,
+  );
+  return byWriter(matter).map((words) => {
+    const [{ id: writer, approvedBy }] = words.contributors;
+    // With self-approval allowed, only the approvals of this text are counted.
+    const all = rules.allowSelfApproval
+      ? standing
+      : [...approvedBy, ...standing].filter((id) => id !== writer);
+    return {
+      writer,
+      approvedBy: [...new Set(all)].filter((id) =>
+        rules.reviewers.includes(id),
+      ),
+      missing: approvalState(words, rules).missing,
+      canApprove: rules.reviewers.filter((id) => helps(words, id, rules)),
+    };
+  });
 }
 
 export const waitOf = (

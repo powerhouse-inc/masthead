@@ -54,13 +54,29 @@ It opens `http://localhost:5180/editors/masthead/dev/` with a sample publication
 The address says what to show, for example `?as=dario&theme=dark` or `?state=empty#/calendar`:
 
 - `as`: `noor` (admin), `dario` (editor), `mika` or `wren` (authors).
+- `with`: a second person beside the first, in the same newsroom, to see what happens when two write at once.
 - `state`: `sample`, `busy` (some 200 posts, the old ones load once you go back to them), `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `failed`.
+- `delay`: how long the server takes to answer, in milliseconds. `delay=2500` is a slow connection.
 - `no-drive`: a new publication's drive doesn't open.
 - `primitives`: every button, field and menu on one page.
 
-Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, or type "jump" to see a post go out. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
+Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, type "jump" to see a post go out, or type "lose" to have the next thing done without an answer, as when a connection breaks. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
+
+Connecting a channel works there as well, with the real form of each piece and pretended services. Type `wrong` as a token or key to see one refused. The palette also switches the Switchboard's workflows off. When a piece changes its form, `pnpm exec vitest run -u editors/masthead/dev` writes it down again for the page.
 
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
+
+Words that aren't saved are kept in the browser's `localStorage`, for each person and post. That goes for the texts of a post, notes, half-written requests for changes, new texts for a place that has refused a post, and what somebody has begun on New post. If the browser is full or keeps nothing, the page says so and offers to copy them. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.
+
+On the dev page `newsroom` is there in the browser's console. Besides what the palette offers, it can:
+
+- `newsroom.deskOf("dario").snapshot().actions`: do something as a colleague, without leaving your own desk;
+- `newsroom.loseNextAnswer()`: carry out the next action, and lose its answer;
+- `newsroom.refuseNext("x")`: let a channel refuse the next post that it gets;
+- `newsroom.setPublishing(false)`: stop all publishing, as whoever runs the server can;
+- `newsroom.skip(milliseconds)`: set the clock ahead.
+
+An address with `gone` or `missing` in it is an image that Masthead can't copy, and one with `subscribers` in it a link that the server can't open.
 
 ## If something is missing
 

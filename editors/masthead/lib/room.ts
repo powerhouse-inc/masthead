@@ -25,6 +25,9 @@ export const adminsOf = ({ publication, shortName }: Room): string =>
       .map(({ id }) => shortName(id)),
   );
 
+/** For a channel that isn't there any more. */
+export const GONE = "a place that is gone";
+
 const firstWord = (name: string) => name.trim().split(/\s+/)[0];
 
 export function roomOf({
@@ -48,7 +51,7 @@ export function roomOf({
     moduleOf: (id) =>
       modules.find((module) => module.id === channel(id)?.moduleId),
     channel,
-    channelName: (id) => channel(id)?.name ?? "a place that is gone",
+    channelName: (id) => channel(id)?.name ?? GONE,
     fullName,
     shortName(id) {
       if (id === me.id) return "you";

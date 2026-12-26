@@ -44,7 +44,8 @@ So before you write code, find in the platform's official docs **the one request
 
 4. Add `integrations/<id>/module.ts` with `delivery: ourPiece("<id>")`, and list it in `integrations/registry.ts`. Put limits that the piece needs too into `integrations/<id>/limits.ts`. Beside each limit, link the official page it comes from and the day you read it. What the piece or the platform refuses, cuts or ignores of a title, summary or tags goes into the module too (`title`, `excerpt`, `tags`), so that people hear it before the review. Nothing in `integrations/` imports from `pieces/`.
 5. In `<id>.test.ts`, call `testsOfPublishing` and `testsOfConnection` from `pieces/shared/testing.ts`. They play every failure, count the posting requests and look for leaks. Then test what is special: the exact requests, waiting, the platform's own refusals. No test contacts the real platform.
-6. Run `pnpm tsc`, `pnpm lint`, `pnpm test` and `pnpm build`.
+6. Show people what the piece sends. What it makes of a post before it sends it, such as an email's HTML or a card, goes into `lib/sent/`, where the piece and the preview both take it from. It is pure and runs in the browser. Say in `lib/sent/article.ts` or `marks.ts` what the place shows of the post. Then add the platform to `pieces/shared/platforms-testing.ts` and to `editors/masthead/dev/as-sent.ts`: a test sends random posts through the piece and compares them with the preview.
+7. Run `pnpm tsc`, `pnpm lint`, `pnpm test` and `pnpm build`.
 
 ## What must arrive
 

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { SAMPLE_NOW, sampleNewsroom, type Person } from "../dev/sample.js";
-import { commandsFor, findCommands, shortcutOf } from "./commands.js";
+import {
+  commandsFor,
+  digitOf,
+  findCommands,
+  ideaIn,
+  shortcutOf,
+} from "./commands.js";
 import { roomOf } from "./room.js";
 
 const commands = (me: Person = "noor") => {
@@ -13,6 +19,26 @@ const commands = (me: Person = "noor") => {
 };
 const labels = (query: string, me?: Person) =>
   findCommands(commands(me), query).map(({ label }) => label);
+
+describe("an idea in the palette", () => {
+  it("is anything that somebody types, and comes last", () => {
+    expect(ideaIn("lint in pockets")).toEqual({
+      title: "lint in pockets",
+      isMeant: false,
+    });
+    expect(ideaIn(" ab ")).toBeNull();
+    expect(ideaIn("")).toBeNull();
+  });
+  it("comes first once somebody says that it is one", () => {
+    expect(ideaIn("idea: lint in pockets")).toEqual({
+      title: "lint in pockets",
+      isMeant: true,
+    });
+    expect(ideaIn("Idea  tea")).toEqual({ title: "tea", isMeant: true });
+    expect(ideaIn("idea: ")).toBeNull();
+    expect(ideaIn("ideal chairs")?.isMeant).toBe(false);
+  });
+});
 
 describe("what the palette offers", () => {
   it("starts with the ways to get around, then what comes next", () => {
@@ -43,9 +69,9 @@ describe("what the palette offers", () => {
     expect(labels("holidays")).toEqual([]);
   });
 
-  it("offers settings only to those who may change them", () => {
+  it("offers settings to everybody, since everybody may read them", () => {
     expect(labels("settings")).toEqual(["Open settings"]);
-    expect(labels("settings", "mika")).toEqual([]);
+    expect(labels("settings", "mika")).toEqual(["Open settings"]);
   });
 
   it("says when a post goes out", () => {
@@ -96,5 +122,54 @@ describe("shortcuts", () => {
     expect(shortcutOf(key("z", { ctrlKey: true }), true)).toBeNull();
     const redo = key("Z", { ctrlKey: true, shiftKey: true });
     expect(shortcutOf(redo, false)).toBeNull();
+  });
+});
+
+describe("keys on other keyboards", () => {
+  const none = {
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+  };
+  it("count by their place where the letters aren't Latin", () => {
+    // N and K on a Russian keyboard.
+    expect(shortcutOf({ ...none, key: "т", code: "KeyN" }, false)).toBe("new");
+    const ctrl = { ...none, ctrlKey: true };
+    expect(shortcutOf({ ...ctrl, key: "л", code: "KeyK" }, false)).toBe(
+      "palette",
+    );
+  });
+  it("count by their letter where they are", () => {
+    // On Dvorak, B stands where others have N.
+    expect(shortcutOf({ ...none, key: "b", code: "KeyN" }, false)).toBe(
+      "board",
+    );
+    expect(shortcutOf({ ...none, key: "m", code: "KeyN" }, false)).toBeNull();
+  });
+  it("mean nothing with AltGr, which writes other signs", () => {
+    const altGr = (key: string, code: string) => ({
+      ...none,
+      key,
+      code,
+      getModifierState: (name: string) => name === "AltGraph",
+    });
+    // As Linux tells it: neither Ctrl nor Alt.
+    expect(shortcutOf(altGr("d", "KeyD"), false)).toBeNull();
+    expect(shortcutOf(altGr("ð", "KeyD"), false)).toBeNull();
+    expect(digitOf(altGr("2", "Digit2"))).toBeNull();
+    expect(digitOf(altGr("²", "Digit2"))).toBeNull();
+    const ctrl = { ...altGr("k", "KeyK"), ctrlKey: true };
+    expect(shortcutOf(ctrl, false)).toBeNull();
+  });
+  it("give a number also where it needs Shift", () => {
+    expect(digitOf({ key: "3", code: "Digit3", shiftKey: false })).toBe(3);
+    // French: the 1 without Shift, and with it.
+    expect(digitOf({ key: "&", code: "Digit1", shiftKey: false })).toBe(1);
+    expect(digitOf({ key: "1", code: "Digit1", shiftKey: true })).toBe(1);
+    expect(digitOf({ key: "7", code: "Numpad7", shiftKey: false })).toBe(7);
+    // An exclamation mark is no number.
+    expect(digitOf({ key: "!", code: "Digit1", shiftKey: true })).toBeNull();
+    expect(digitOf({ key: "0", code: "Digit0", shiftKey: false })).toBeNull();
   });
 });

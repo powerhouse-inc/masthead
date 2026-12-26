@@ -6,6 +6,7 @@ import {
 } from "../../../../integrations/bluesky/limits.js";
 import { extraTags } from "../../../../integrations/bluesky/tags.js";
 import type { PublishInput } from "../../../../integrations/types.js";
+import { blueskyCard } from "../../../../lib/sent/cards.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, request } from "../../../shared/http.js";
 import { fetchMedia } from "../../../shared/media.js";
@@ -31,18 +32,6 @@ function checkMedia(media: PublishInput["media"]): void {
   }
 }
 
-/**
- * A teaser or copy shows a card of the main post, with its image as the
- * thumbnail if that is small enough. A video or several images can't go into a
- * card, so those are shown and the link stays in the text. A post of its own
- * shows its image, with alt text.
- */
-const getsCard = ({ role, link, media }: PublishInput) =>
-  (role === "TEASER" || role === "COPY") &&
-  link !== undefined &&
-  media.length <= 1 &&
-  media.every(({ kind }) => kind === "IMAGE");
-
 /** The shape, so that a client doesn't have to guess it. */
 const shapeOf = ({ width, height }: PublishInput["media"][number]) =>
   [width, height].every((size) => Number.isInteger(size) && Number(size) > 0)
@@ -54,8 +43,9 @@ async function embedOf(
   input: PublishInput,
   files: File[],
 ): Promise<Record<string, unknown> | undefined> {
-  const { media, link, deliveryId } = input;
-  if (link !== undefined && getsCard(input)) {
+  const { media, deliveryId } = input;
+  const card = blueskyCard(input);
+  if (card) {
     const thumb =
       files.length > 0 && files[0].size <= THUMBNAIL_BYTES
         ? await uploadBlob(session, files[0])
@@ -63,9 +53,7 @@ async function embedOf(
     return {
       $type: "app.bsky.embed.external",
       external: {
-        uri: link,
-        title: input.title || (URL.parse(link)?.host ?? link),
-        description: input.excerpt,
+        ...card,
         ...(thumb ? { thumb } : {}),
       },
     };

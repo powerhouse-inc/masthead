@@ -9,20 +9,20 @@ const props = {
   address: PieceAuth.SecretText({
     displayName: "Address",
     description:
-      "Where posts go. It starts with https://. In Zapier, Make or n8n, copy the address of the webhook that starts your workflow. A path you chose yourself, such as /articles, is no secret; the signing secret is.",
+      "It starts with https://. Treat one from Zapier or Make like a password. A path you chose yourself, such as /articles, is no secret; the signing secret is.",
     required: true,
   }),
   secret: PieceAuth.SecretText({
     displayName: "Signing secret",
     description:
-      "Any long, random text. If the other side checks signatures, enter the same text there. The header X-Masthead-Signature is sha256= and then the HMAC of the body with this secret, in hexadecimal.",
+      "For whoever builds the other side: the header X-Masthead-Signature is sha256= and then the HMAC of the body with this secret, in hexadecimal.",
     required: true,
   }),
 };
 
 export const webhookAuth = PieceAuth.CustomAuth({
   description:
-    'Masthead sends each post to this address. When you connect, it sends a test with the event "ping", which can start your workflow with an empty post. So let the workflow continue only if event is post.published.',
+    "Masthead sends each post to an address of yours. With Zapier, Make or n8n, it can go on from there to other services. 1. In Zapier, Make or n8n, make a workflow that starts with a webhook. 2. Copy the webhook's address into this form. 3. Make up a signing secret: any long, random text. If the other side checks signatures, enter the same text there. 4. Let the workflow continue only if event is post.published. When you connect, Masthead sends a test with the event ping, which could start it with an empty post.",
   required: true,
   props,
   ...connectionChecks<WebhookSignIn>({

@@ -389,7 +389,7 @@ describe("checking a connection", () => {
     double.account = () => Promise.resolve({ ok: false, detail });
     const check = await engine.check(channelId);
     expect(check.detail).toMatch(words);
-    expect(check.detail).toMatch(/in the settings\.$/);
+    expect(check.detail).toMatch(/under Integrations\.$/);
   });
 
   it("needs one", async () => {
@@ -1440,7 +1440,7 @@ describe("Masthead's seal", () => {
     await engine.check(channelId);
     await sealKeys().remove(channelId);
     const account = vi.spyOn(double, "account");
-    const again = /Connect the channel again in the settings\.$/;
+    const again = /Connect the channel again under Integrations\.$/;
     expect(await engine.send(channelId, newId("delivery"), POST)).toEqual({
       kind: "not-sent",
       reason: expect.stringMatching(again) as string,

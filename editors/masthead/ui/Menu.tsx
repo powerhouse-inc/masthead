@@ -21,6 +21,8 @@ export interface MenuItem {
   onSelect?: () => void;
   /** Given for one of several, of which one holds. */
   isChecked?: boolean;
+  /** It can't be chosen now, and `hint` says why. */
+  isOff?: boolean;
 }
 
 /** To be spread on the button that opens the menu. */
@@ -103,6 +105,7 @@ export function Menu({
   }
 
   const choose = (item: MenuItem) => {
+    if (item.isOff) return;
     menu.current?.hidePopover();
     item.onSelect?.();
   };
@@ -138,6 +141,7 @@ export function Menu({
           const shared = {
             role: item.isChecked === undefined ? "menuitem" : "menuitemradio",
             "aria-checked": item.isChecked,
+            "aria-disabled": item.isOff || undefined,
             tabIndex: -1,
             onClick: () => choose(item),
           };

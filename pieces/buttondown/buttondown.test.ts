@@ -16,7 +16,7 @@ import {
 import { buttondown } from "./index.js";
 import { buttondownPublishAction } from "./lib/actions/publish.js";
 import { buttondownAuth } from "./lib/auth.js";
-import { markdownForEmail } from "./lib/markdown.js";
+import { markdownForEmail } from "../../lib/sent/buttondown.js";
 
 const KEY = "b0bb1e55-4711-4a1b-9c1d-geheim000001";
 const LIVE = "https://buttondown.com/tide/archive/a-title/";

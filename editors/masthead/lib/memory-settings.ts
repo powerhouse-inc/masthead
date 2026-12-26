@@ -2,7 +2,6 @@
 import { generateId, type Action } from "document-model";
 import { Publication } from "../../../document-models/publication/index.js";
 import { lacksMainPlace } from "../../../document-models/shared/checks.js";
-import { newChannel } from "../../../lib/new-channel.js";
 import { can, type Action as Doing } from "../../../lib/roles.js";
 import {
   languageTag,
@@ -10,9 +9,11 @@ import {
   walletAddress,
 } from "../../../lib/typed.js";
 import { answer, fail } from "./memory-actions.js";
+import type { ChannelSteps } from "./memory-channels.js";
 import type { Memory } from "./memory-newsroom.js";
 import { Refused } from "./memory-posts.js";
-import type { AiActions, ChannelUse, PublicationActions } from "./newsroom.js";
+import { replan } from "./memory-replan.js";
+import type { ChannelUse, PublicationActions } from "./newsroom.js";
 
 const { actions } = Publication;
 
@@ -27,7 +28,11 @@ function savedId(
   throw new Refused(name);
 }
 
-export function publicationActions(memory: Memory): PublicationActions {
+export function publicationActions(
+  memory: Memory,
+  steps: ChannelSteps,
+): PublicationActions {
+  const onChannels = <T>(task: () => T) => allowed("manageChannels", task);
   /** For those whose role allows it, the task, and what it ends in. */
   const allowed = <T>(doing: Doing, task: () => T) =>
     answer(memory, () => {
@@ -37,6 +42,31 @@ export function publicationActions(memory: Memory): PublicationActions {
   const change = (doing: Doing, step: () => Action) =>
     allowed(doing, () => memory.changePublication(step()));
   const state = () => memory.publication().state;
+  /** With what the API checks of it. */
+  const settingsStep = (
+    input: Parameters<PublicationActions["updateSettings"]>[0],
+  ) => {
+    const { timezone, language } = input;
+    if (timezone != null && timezoneName(timezone) === null) {
+      const message =
+        "This time zone isn’t known. Choose one such as Europe/Berlin.";
+      throw fail("INVALID", message);
+    }
+    const tag = language == null ? language : languageTag(language);
+    if (language != null && tag === null) {
+      const message =
+        "This language isn’t known. Choose one by its code, such as en or de-DE.";
+      throw fail("INVALID", message);
+    }
+    return actions.updateSettings({ ...input, language: tag });
+  };
+  const slotStep = ({
+    id: old,
+    ...slot
+  }: Parameters<PublicationActions["saveSlot"]>[0]) => {
+    const id = savedId(old, state().slots, "SlotNotFound");
+    return { id, step: actions.saveSlot({ id, ...slot }) };
+  };
   const channelOf = (id: string) => {
     const channel = memory.channel(id);
     if (!channel) throw new Refused("ChannelNotFound");
@@ -44,31 +74,27 @@ export function publicationActions(memory: Memory): PublicationActions {
   };
   return {
     updateSettings: (input) =>
-      change("manageSettings", () => {
-        const { timezone, language } = input;
-        if (timezone != null && timezoneName(timezone) === null) {
-          const message =
-            "This time zone isn’t known. Choose one such as Europe/Berlin.";
-          throw fail("INVALID", message);
-        }
-        const tag = language == null ? language : languageTag(language);
-        if (language != null && tag === null) {
-          const message =
-            "This language isn’t known. Choose one by its code, such as en or de-DE.";
-          throw fail("INVALID", message);
-        }
-        return actions.updateSettings({ ...input, language: tag });
-      }),
+      change("manageSettings", () => settingsStep(input)),
     setReviewRules: (input) =>
       change("manageSettings", () => actions.setReviewRules(input)),
     setAiSettings: (input) =>
       change("manageSettings", () => actions.setAiSettings(input)),
-    saveSlot: ({ id: old, ...slot }) =>
+    saveSlot: (slot) =>
       allowed("manageSlots", () => {
-        const id = savedId(old, state().slots, "SlotNotFound");
-        memory.changePublication(actions.saveSlot({ id, ...slot }));
+        const { id, step } = slotStep(slot);
+        memory.changePublication(step);
         return id;
       }),
+    replan: (what, seen) =>
+      allowed("settings" in what ? "manageSettings" : "manageSlots", () =>
+        replan(
+          memory,
+          "settings" in what
+            ? settingsStep(what.settings)
+            : slotStep(what.slot).step,
+          seen,
+        ),
+      ),
     removeSlot: (id) => change("manageSlots", () => actions.removeSlot({ id })),
     savePreset: ({ id: old, ...preset }) =>
       allowed("manageSlots", () => {
@@ -79,25 +105,7 @@ export function publicationActions(memory: Memory): PublicationActions {
     removePreset: (id) =>
       change("manageSlots", () => actions.removePreset({ id })),
     addChannel: (moduleId, name, address) =>
-      allowed("manageChannels", () => {
-        const module = memory.module(moduleId);
-        if (!module) {
-          const message =
-            "There is no such integration here. Choose one from the list.";
-          throw fail("INVALID", message);
-        }
-        const start = newChannel(module, address);
-        if ("code" in start) throw fail("INVALID", start.message);
-        const id = generateId();
-        const { settings, isReady } = start;
-        memory.changePublication(
-          actions.saveChannel({ id, moduleId, name, settings }),
-          ...(isReady
-            ? [actions.setChannelConnection({ id, state: "CONNECTED" })]
-            : []),
-        );
-        return id;
-      }),
+      onChannels(() => steps.add(moduleId, name, address)),
     renameChannel: (id, name) =>
       change("manageChannels", () => {
         const { moduleId } = channelOf(id);
@@ -107,38 +115,14 @@ export function publicationActions(memory: Memory): PublicationActions {
       change("manageChannels", () =>
         actions.setChannelEnabled({ id, enabled }),
       ),
-    connectChannel: (id) =>
-      allowed("manageChannels", () => {
-        const account = channelOf(id).accountLabel ?? "@putright";
-        const connected = { id, state: "CONNECTED" } as const;
-        memory.changePublication(
-          actions.setChannelConnection({ ...connected, accountLabel: account }),
-        );
-        return { account };
-      }),
-    signInToChannel: (id) =>
-      allowed("manageChannels", () => {
-        // Nobody comes back from a pretended page, so it is done at once.
-        const connected = { id, state: "CONNECTED" } as const;
-        memory.changePublication(actions.setChannelConnection(connected));
-        return { address: `https://sign-in.example/${id}` };
-      }),
-    testChannel: (id) =>
-      allowed("manageChannels", () => {
-        const { connectionState, name, accountLabel } = channelOf(id);
-        if (connectionState !== "CONNECTED") {
-          throw fail("REFUSED", `${name} needs a new sign-in.`);
-        }
-        return { account: accountLabel ?? null };
-      }),
-    disconnectChannel: (id) =>
-      change("manageChannels", () =>
-        actions.setChannelConnection({ id, state: "DISCONNECTED" }),
-      ),
+    connectForm: (moduleId) => onChannels(() => steps.form(moduleId)),
+    connectChannel: (id, keys) => onChannels(() => steps.connect(id, keys)),
+    signInToChannel: (id) => onChannels(() => steps.signIn(id)),
+    testChannel: (id) => onChannels(() => steps.test(id)),
+    disconnectChannel: (id) => onChannels(() => steps.disconnect(id)),
     channelUse: (id) =>
       allowed("manageChannels", () => useOf(memory, channelOf(id).id)),
-    removeChannel: (id) =>
-      change("manageChannels", () => actions.removeChannel({ id })),
+    removeChannel: (id) => onChannels(() => steps.remove(id)),
     addMember: ({ address, name, role }) =>
       change("manageMembers", () => {
         const id = walletAddress(address);
@@ -185,13 +169,3 @@ function useOf(memory: Memory, channelId: string): ChannelUse {
       .map(({ id }) => id),
   };
 }
-
-export const aiActions = (memory: Memory): AiActions => ({
-  findIdeas: () =>
-    answer(memory, async () => {
-      await memory.wait();
-      await memory.wait();
-      const had = new Set(memory.posts().map(({ state }) => state.title));
-      return memory.ideas().filter((title) => !had.has(title));
-    }),
-});

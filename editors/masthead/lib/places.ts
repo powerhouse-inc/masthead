@@ -3,6 +3,7 @@
  * says that people want it to go out. This says what is in the way all the same:
  * the post as a whole, the text for one place, or its channel.
  */
+import { textAndMedia } from "../../../document-models/post/fingerprint.js";
 import {
   missingIn,
   type Missing,
@@ -77,11 +78,11 @@ export function whyRefused(
 
 // ── the text for one place ────────────────────────────────────────────────
 
-const FINE = { enabled: true, connected: true };
 type Troubles = ReadonlyMap<string, Problem>;
 const known = new WeakMap<Room, WeakMap<PostState, Troubles>>();
 
-const isPending = ({ deliveries }: PostState, channelId: string) =>
+/** Whether the place still has to get a post that is on its way. */
+export const isPending = ({ deliveries }: PostState, channelId: string) =>
   deliveries.some(
     (one) =>
       one.channelId === channelId &&
@@ -100,7 +101,13 @@ function textTroubles(state: PostState, room: Room): Troubles {
   const before = ofRoom.get(state);
   if (before) return before;
   const troubles = new Map<string, Problem>();
-  for (const problem of blocking(problems(state, room.moduleOf, () => FINE))) {
+  // Only the texts count here, by the limits of each connection.
+  const fine = (channelId: string) => ({
+    enabled: true,
+    connected: true,
+    settings: room.channel(channelId)?.settings,
+  });
+  for (const problem of blocking(problems(state, room.moduleOf, fine))) {
     const { channelId, code } = problem;
     // A channel that is gone has sentences of its own.
     if (channelId === null || code === "channel-gone") continue;
@@ -136,17 +143,59 @@ const FIXED: Partial<Record<ProblemCode, string>> = {
   "alt-too-long": "The description of its file is too long",
 };
 
+/**
+ * What could go to the place instead of its file: another one of the post, or
+ * none. Null if neither would do. Nobody can add a file any more by then.
+ */
+function insteadOfFile(
+  state: PostState,
+  channelId: string,
+  room: Room,
+): "with another file" | "without the file" | null {
+  const place = state.destinations.find((one) => one.channelId === channelId);
+  if (!place) return null;
+  const own = textAndMedia(state, place).mediaId;
+  const works = (mediaId: string | null) => {
+    const change = { mediaId, withoutMedia: mediaId === null };
+    const destinations = state.destinations.map((one) =>
+      one === place ? { ...one, ...change } : one,
+    );
+    const fine = () => ({
+      enabled: true,
+      connected: true,
+      settings: room.channel(channelId)?.settings,
+    });
+    const all = problems({ ...state, destinations }, room.moduleOf, fine);
+    return !blocking(all).some(
+      (one) => one.channelId === channelId && /^(?:media|alt)-/.test(one.code),
+    );
+  };
+  if (state.media.some(({ id }) => id !== own && works(id))) {
+    return "with another file";
+  }
+  return works(null) ? "without the file" : null;
+}
+
 /** What is in the way of a post on its way, and what can still be done. */
-function whyLocked({ code, message }: Problem, channelId: string, room: Room) {
+function whyLocked(
+  state: PostState,
+  { code, message }: Problem,
+  channelId: string,
+  room: Room,
+) {
   const name = room.channelName(channelId);
   const fixed = FIXED[code];
   if (fixed === undefined) {
     const what = code.startsWith("media-") ? "file" : "text";
     return `${message} The ${what} is locked now, and can be changed once ${name} has refused it.`;
   }
-  const other = code.startsWith("alt-")
-    ? `, or send it with another file once ${name} has refused it`
-    : "";
+  const instead = code.startsWith("alt-")
+    ? insteadOfFile(state, channelId, room)
+    : null;
+  const other =
+    instead === null
+      ? ""
+      : `, or send it ${instead} once ${name} has refused it`;
   return `${fixed}, and that can’t be changed any more. Leave ${inSentence(channelId, room)} out${other}.`;
 }
 
@@ -160,7 +209,7 @@ export function whyUnfit(
   if (trouble === undefined) return null;
   const why =
     state.status === "PUBLISHING"
-      ? whyLocked(trouble, channelId, room)
+      ? whyLocked(state, trouble, channelId, room)
       : trouble.message;
   return `${room.channelName(channelId)} can’t get it like this. ${why}`;
 }
@@ -170,7 +219,12 @@ function unfitTrouble(state: PostState, channelId: string, room: Room) {
   if (trouble === undefined) return null;
   const name = room.channelName(channelId);
   // Nobody can change it at the moment.
-  if (state.status === "PUBLISHING") return `${name} can’t take its text`;
+  if (state.status === "PUBLISHING") {
+    const isFile = /^(media|alt)-/.test(trouble.code);
+    return trouble.code === "title-missing"
+      ? `${name} can’t take it without a title`
+      : `${name} can’t take its ${isFile ? "image" : "text"}`;
+  }
   if (trouble.code === "title-missing") return TO_DO.TitleNeeded;
   return `${CHANGES[trouble.code] ?? "Change the text for"} ${name}`;
 }
@@ -184,7 +238,9 @@ export function channelTrouble(channelId: string, room: Room): string | null {
   if (!room.moduleOf(channelId)) return `${channel.name} isn’t available`;
   if (!channel.enabled) return `${channel.name} is switched off`;
   if (channel.connectionState === "NEEDS_RECONNECT") {
-    return `Sign in to ${channel.name}`;
+    return room.moduleOf(channelId)?.signIn
+      ? `Sign in to ${channel.name}`
+      : `Connect ${channel.name} again`;
   }
   if (channel.connectionState === "DISCONNECTED") {
     return `Connect ${channel.name}`;
@@ -220,7 +276,9 @@ export function whyStuck(
   const until = !channel.enabled
     ? "it is switched on"
     : channel.connectionState === "NEEDS_RECONNECT"
-      ? "somebody signs in there again"
+      ? room.moduleOf(channelId)?.signIn
+        ? "somebody signs in there again"
+        : "it is connected again"
       : "it is connected";
   return `${name} gets nothing until ${until}.`;
 }

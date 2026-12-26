@@ -1,0 +1,158 @@
+/** The new post on the screen, and what this person has begun besides. */
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { withoutOurs } from "../../lib/create-once.js";
+import { keepIn, onDevice, readKept } from "../../lib/device.js";
+import { openDraft } from "../../lib/new-draft.js";
+import { isLastTime } from "../../lib/new-draft-kept.js";
+import { presetIn } from "../../lib/presets.js";
+import { hrefOf, type Place } from "../../lib/place.js";
+import { itemOf, takenBy, type DraftItem } from "../../lib/tray.js";
+import { draftSays, thrownSays, type RowButton } from "../../lib/tray-words.js";
+import { freeFor } from "../../lib/outbox.js";
+import { roomOf } from "../../lib/room.js";
+import { createSheet } from "../../lib/sheet.js";
+import { useMounted } from "../../lib/use-mounted.js";
+import {
+  useLatest,
+  useMinute,
+  useReady,
+  useRoom,
+} from "../../lib/use-newsroom.js";
+import { goTo, isHere } from "../../lib/use-place.js";
+import { BACK, useTray } from "../../lib/use-tray.js";
+import { useToaster } from "../../ui/index.js";
+
+/** By then the post is open, if nothing has come in between. */
+const GONE = 500;
+
+export function useDraft(
+  place: Place,
+  /** The screen has begun anew, though nobody has come to it. */
+  onFresh: () => void,
+) {
+  const { publication, posts } = useReady();
+  const room = useRoom();
+  const now = useMinute();
+  const latest = useLatest();
+  const { tray, outbox, drafts, isOwn } = useTray();
+  const { say } = useToaster();
+  const isMounted = useMounted();
+  const me = room.me.id;
+  const lastKey = `masthead:last-post:${publication.id}:${me}`;
+
+  const [sheet] = useState(() =>
+    createSheet({
+      latest,
+      tray,
+      outbox,
+      open(kept) {
+        const ready = latest();
+        return openDraft({
+          place,
+          kept,
+          last: readKept(onDevice, lastKey, isLastTime),
+          room: ready.status === "ready" ? roomOf(ready) : room,
+        });
+      },
+    }),
+  );
+  const opened = useSyncExternalStore(sheet.subscribe, sheet.get);
+  const { draft } = opened;
+  const item = drafts.find((one) => one.draft.id === draft.id);
+  const { id } = draft;
+
+  const attempt = item?.draft.attempt ?? draft.attempt;
+  const others = useMemo(
+    () => withoutOurs(posts, attempt, me),
+    [posts, attempt, me],
+  );
+  // As text, since the tray changes with every key and these hardly ever.
+  const taken = takenBy({ drafts, ideas: [], line: "" }, id).join();
+  const free = useMemo(() => {
+    const times = taken === "" ? [] : taken.split(",").map(Number);
+    return freeFor(others, times, room, now);
+  }, [others, taken, room, now]);
+
+  /** Sends what is on the screen. It goes on without the screen. */
+  async function make() {
+    const sent = sheet.get().draft.id;
+    const answer = await sheet.send();
+    if (answer === null || !isOwn()) return;
+    const isShown = isMounted() && sheet.get().draft.id === sent;
+    if (!answer.ok) {
+      const failed = itemOf(tray.get(), sent);
+      if (isHere("new") || !failed) return;
+      const { text } = draftSays(
+        { ...failed, state: "refused" },
+        { posts: [], room, now, mayStartAnother: false },
+      );
+      say({ text, isRefusal: true, link: BACK });
+      return;
+    }
+    const made = isShown ? sheet.get().draft : null;
+    // A slot decides for itself, which says nothing about what is usual.
+    if (made?.opened === null) {
+      keepIn(onDevice, lastKey, {
+        presetId: presetIn(made.places, room)?.id ?? null,
+        places: made.places,
+        isLater: made.when.kind === "later",
+      });
+    }
+    const { postId, withoutSlot } = answer.value;
+    const href = hrefOf("post", postId);
+    const link = isShown ? undefined : { label: "Open it", href };
+    if (withoutSlot) {
+      const text = `Your post is there, but without a slot. ${withoutSlot.message}`;
+      say({ text, isRefusal: true, link });
+    } else if (!isShown) {
+      say({ text: "Your new post is there.", link });
+    }
+    if (!isShown) return;
+    goTo(href, true);
+    // Somebody may have turned round before the post was drawn.
+    setTimeout(() => {
+      if (!isMounted()) return;
+      sheet.fresh();
+      onFresh();
+    }, GONE);
+  }
+
+  return {
+    ...opened,
+    change: sheet.change,
+    make,
+    others,
+    free,
+    isBusy: item?.state === "sending",
+    refused: item?.why ?? null,
+    /** The post may be there already. */
+    isUnheard: item?.state === "unheard",
+    mayStartOver: opened.isBack && sheet.mayStartOver(),
+    /** All that isn't on the screen. */
+    beside: drafts.filter((one) => one.draft.id !== id),
+    mayStartAnother: item !== undefined,
+    startAnother: sheet.another,
+    startOver: () => {
+      const gone = sheet.startOver();
+      if (!gone) return;
+      const undo = () => {
+        sheet.back(gone);
+        sheet.take(gone.draft.id);
+      };
+      say({ text: thrownSays(gone), undo });
+    },
+    /** A button of a row. */
+    press: (one: DraftItem, button: RowButton) => {
+      const { postId, gone, isSent } = sheet.press(one.draft.id, button);
+      if (gone) {
+        const text =
+          button === "hide" ? "Hidden. The post is there." : thrownSays(gone);
+        say({ text, undo: () => sheet.back(gone) });
+      }
+      if (postId !== null) goTo(hrefOf("post", postId));
+      if (isSent) void make();
+    },
+  };
+}
+
+export type DraftDesk = ReturnType<typeof useDraft>;

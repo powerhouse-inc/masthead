@@ -101,8 +101,8 @@ function Arrival({
 }): ReactNode {
   const { posts } = useReady();
   const [said, setSaid] = useState("");
-  // The calendar turns its own pages, and stays where one is on them.
-  const here = view === "calendar" ? view : `${view} ${id}`;
+  const { staysPut } = VIEWS[view];
+  const here = staysPut ? view : `${view} ${id}`;
   const shown = useRef(here);
   const post = posts.find((one) => view === "post" && one.id === id);
   const name = post ? titleOf(post) : VIEWS[view].name;

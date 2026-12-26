@@ -29,11 +29,14 @@ export function useBoardFocus(
    * In the archive, or among the older posts: then on the button or the link
    * that leads there, and not on a neighbor that has nothing to do with it.
    */
+  const done = useRef<typeof moved>(null);
   useEffect(() => {
-    if (moved === null || opened) return;
+    // Once for each move, and not again after the next panel.
+    if (moved === null || opened || done.current === moved) return;
     let frame = requestAnimationFrame(() => {
       // `Moving` has its turn in the frame before.
       frame = requestAnimationFrame(() => {
+        done.current = moved;
         const area = areaRef.current;
         const active = document.activeElement;
         // Nobody is taken out of a field, or away from their mouse.

@@ -8,6 +8,7 @@ import { columnOf, STEPS, type Column } from "./board.js";
 import type { MemoryNewsroom } from "./memory-newsroom.js";
 import { createMover, type Arrow } from "./moving.js";
 import type { Answering, PostDoc } from "./newsroom.js";
+import { stepSeen } from "./revision.js";
 import { roomOf } from "./room.js";
 import { slotOf } from "./standing.js";
 import { HOUR } from "./time.js";
@@ -37,14 +38,14 @@ function carryOut(
 ): Answering<unknown> {
   const { actions } = newsroom.snapshot();
   const { id } = post;
-  const { status } = post.state;
+  const seen = stepSeen(post.state);
   switch (move.kind) {
     case "submit":
       return actions.submit(id);
     case "resubmit":
-      return actions.resubmit(id);
+      return actions.resubmit(id, seen);
     case "withdraw":
-      return actions.withdraw(id, status);
+      return actions.withdraw(id, seen);
     case "approve":
       return actions.approve(post);
     case "ask":
@@ -54,7 +55,7 @@ function carryOut(
       return actions.schedule(id, { at: new Date(at), slotId });
     }
     case "archive":
-      return actions.archive(id, status);
+      return actions.archive(id, seen);
     case "restore":
       return actions.restore(id);
     case "stay":
@@ -409,15 +410,16 @@ describe("what others do meanwhile", () => {
   it("never takes an approval back that nobody has seen", async () => {
     const newsroom = sampleNewsroom({ me: "wren" });
     const read = postIn(newsroom, "battery");
+    const seen = stepSeen(read.state);
     newsroom.become("dario");
     await value(newsroom.snapshot().actions.approve(read));
     newsroom.become("wren");
     const { actions } = newsroom.snapshot();
-    const refused = await refusal(actions.withdraw("battery", "IN_REVIEW"));
-    expect(refused.message).toMatch(/faster/);
+    const refused = await refusal(actions.withdraw("battery", seen));
+    expect(refused.message).toMatch(/reviewed/);
     expect(postIn(newsroom, "battery").state.status).toBe("APPROVED");
     newsroom.become("noor");
-    await refusal(newsroom.snapshot().actions.archive("battery", "IN_REVIEW"));
+    await refusal(newsroom.snapshot().actions.archive("battery", seen));
     expect(postIn(newsroom, "battery").state.status).toBe("APPROVED");
   });
 });
@@ -510,7 +512,11 @@ describe("what the board offers is what the newsroom does", () => {
         if (back !== null) {
           count("undone");
           const { actions } = newsroom.snapshot();
-          await value(actions[back](id));
+          await value(
+            back === "withdraw" || back === "archive"
+              ? actions[back](id, stepSeen(postIn(newsroom, id).state))
+              : actions[back](id),
+          );
           const again = postIn(newsroom, id).state;
           for (const key of [
             "status",
@@ -555,7 +561,7 @@ function attempt(
         ? state.publishedAt === null
           ? actions.restore(id)
           : null
-        : actions.withdraw(id);
+        : actions.withdraw(id, stepSeen(state));
     case "IN_REVIEW":
       return actions.submit(id);
     case "CHANGES_REQUESTED":

@@ -6,7 +6,11 @@
  * the newsroom, which checks who may. Connect binds its undo keys in that
  * editor, so they don't exist here.
  */
-import { useSetPHAppConfig, useTheme } from "@powerhousedao/reactor-browser";
+import {
+  logout,
+  useSetPHAppConfig,
+  useTheme,
+} from "@powerhousedao/reactor-browser";
 import type { EditorProps } from "document-model";
 import { useMemo } from "react";
 import { App } from "./App.js";
@@ -24,6 +28,7 @@ export default function Editor(_props: EditorProps) {
       isDark: theme === "dark",
       setDark: (isDark) => setTheme(isDark ? "dark" : "light"),
       openDrive,
+      signOut: logout,
     }),
     [theme, setTheme],
   );

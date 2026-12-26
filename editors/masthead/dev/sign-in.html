@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>A pretended sign-in</title>
+    <style>
+      body {
+        max-width: 34rem;
+        margin: 20vh auto;
+        padding: 0 1rem;
+        font: 1.1rem/1.5 system-ui;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>A pretended sign-in</h1>
+    <p id="text">
+      Here the service would ask you to sign in and to allow Masthead to post.
+      If you close this tab instead, nobody has signed in.
+    </p>
+    <button id="allow">Sign in and allow it</button>
+    <script>
+      document.getElementById("allow").onclick = () => {
+        const channel = new URLSearchParams(location.search).get("channel");
+        // `main.tsx` listens. The real service calls the Switchboard back.
+        new BroadcastChannel("masthead-sign-in").postMessage(channel);
+        document.getElementById("text").textContent =
+          "Done. Close this tab and go back.";
+      };
+    </script>
+  </body>
+</html>

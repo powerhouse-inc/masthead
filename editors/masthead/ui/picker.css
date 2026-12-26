@@ -1,0 +1,329 @@
+/* Where a post goes: the main place on top, and a line to all that follow it.
+   What isn't on the line stands on its own. */
+@layer external-packages {
+  .mh-main {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 16px;
+    padding: 18px 20px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 3px;
+    background: var(--mh-ink);
+    color: var(--mh-on-ink);
+
+    & > .mh-mark {
+      width: 48px;
+      height: 48px;
+      border-color: var(--mh-on-ink);
+      background: var(--mh-on-ink);
+      color: var(--mh-ink);
+    }
+    & .mh-hl {
+      font-size: 2.125rem;
+      overflow-wrap: anywhere;
+    }
+    & .mh-main-about {
+      margin-top: 2px;
+      font-size: 0.84375rem;
+      color: var(--mh-on-ink-soft);
+    }
+    & .mh-main-trouble {
+      font-weight: 600;
+      color: var(--mh-red-on-ink);
+    }
+    & .mh-btn {
+      border-color: currentColor;
+      color: inherit;
+    }
+    & .mh-btn:hover {
+      background: none;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    & :focus-visible {
+      outline-color: var(--mh-on-ink);
+    }
+    &[data-none] {
+      border: 1.5px dashed var(--mh-pencil-line);
+      background: none;
+      color: var(--mh-ink);
+    }
+    &[data-none] .mh-main-about {
+      color: var(--mh-ink-soft);
+    }
+    &[data-none] :focus-visible {
+      outline-color: var(--mh-ink);
+    }
+  }
+
+  /* The line runs down from the main place's sign, a piece in each row. */
+  .mh-wire {
+    --mh-wire-x: 42px;
+    padding-left: var(--mh-wire-x);
+  }
+
+  .mh-place {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 2px 12px;
+    min-height: 66px;
+    padding: 12px 0;
+
+    & > .mh-mark {
+      width: 34px;
+      height: 34px;
+    }
+    .mh-wire & {
+      padding-left: 34px;
+    }
+    .mh-wire &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 50%;
+      width: 34px;
+      height: 4px;
+      margin-top: -2px;
+      background: var(--mh-ink);
+    }
+    .mh-wire &::after {
+      content: "";
+      position: absolute;
+      left: -2px;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      background: var(--mh-ink);
+    }
+    .mh-wire[data-ends] &:last-child::after {
+      bottom: calc(50% - 2px);
+    }
+    /* A place that gets nothing is not on the line. */
+    .mh-wire &[data-stuck]::before {
+      height: 0;
+      border-top: 3px dotted var(--mh-red);
+      background: none;
+    }
+    .mh-loose &:not(:first-child) {
+      border-top: 1.5px solid var(--mh-rule);
+    }
+    &[data-fresh] {
+      animation: mh-drop var(--mh-move);
+    }
+  }
+  /* The name, and below it the role with what one has to know. */
+  .mh-place-text {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 8px;
+    min-width: 0;
+    font-size: 0.84375rem;
+
+    & > h4 {
+      flex-basis: 100%;
+      font-size: 0.9375rem;
+    }
+  }
+  .mh-place-about {
+    flex: 1 1 0;
+    min-width: 0;
+    color: var(--mh-ink-soft);
+  }
+  .mh-place-role {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin: -4px 0;
+    padding: 4px 0;
+    color: var(--mh-pencil);
+    font-weight: 600;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+    & svg {
+      width: 12px;
+      height: 12px;
+    }
+  }
+
+  .mh-add {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 7px;
+    padding: 14px 0 4px;
+
+    .mh-wire & {
+      padding-left: 34px;
+    }
+    /* The line hasn't been drawn to these yet. */
+    .mh-wire &::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 31px;
+      width: 27px;
+      border-top: 3px dotted var(--mh-pencil-line);
+    }
+    .mh-wire &::after {
+      content: "";
+      position: absolute;
+      left: -2px;
+      top: 0;
+      height: 34px;
+      width: 4px;
+      background: var(--mh-ink);
+    }
+  }
+
+  .mh-more-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 2px 12px;
+    margin-top: 6px;
+    font-size: 0.84375rem;
+
+    & a,
+    & li > span {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 2.625rem;
+      line-height: 1.2;
+    }
+    & a:hover {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  }
+
+  /* One of a few, in a button's shape. */
+  .mh-pick {
+    min-height: 2.25rem;
+    padding: 6px 34px 6px 15px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 999px;
+    appearance: none;
+    background: var(--mh-paper) var(--mh-chevron) no-repeat right 14px center;
+    color: var(--mh-ink);
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.84375rem;
+    line-height: 1.2;
+    text-overflow: ellipsis;
+
+    &:hover {
+      background-color: var(--mh-wash);
+    }
+    & option {
+      background: light-dark(#ffffff, #0f1f29);
+    }
+  }
+
+  /* The picker's own width decides, since it can stand in a narrow column. */
+  .mh-picker {
+    container: mh-picker / inline-size;
+  }
+  @container mh-picker (width <= 480px) {
+    .mh-main {
+      grid-template-columns: auto minmax(0, 1fr);
+      padding: 18px;
+
+      & .mh-btn {
+        grid-column: 1 / -1;
+        width: 100%;
+        margin-top: 10px;
+      }
+      & .mh-hl {
+        font-size: 1.875rem;
+      }
+    }
+    .mh-wire {
+      --mh-wire-x: 18px;
+    }
+    .mh-place {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: start;
+
+      .mh-wire & {
+        padding-left: 24px;
+      }
+      .mh-wire &::before {
+        top: 29px;
+        width: 24px;
+      }
+      .mh-wire[data-ends] &:last-child::after {
+        bottom: calc(100% - 31px);
+      }
+      & .mh-pick {
+        grid-column: 2;
+        justify-self: start;
+        margin-top: 6px;
+      }
+      & .mh-iconbtn {
+        grid-column: 3;
+        grid-row: 1;
+        width: 44px;
+        height: 44px;
+        margin: -5px -8px 0 0;
+      }
+    }
+    /* The role goes beside the name, and the rest gets a line of its own. */
+    .mh-place-text {
+      & > h4 {
+        flex-basis: auto;
+      }
+    }
+    .mh-place-about {
+      flex-basis: 100%;
+    }
+    .mh-add {
+      .mh-wire & {
+        padding-left: 24px;
+      }
+      .mh-wire &::before {
+        width: 18px;
+      }
+    }
+  }
+
+  /* Room for thumbs. */
+  @container mh (width <= 760px) {
+    .mh-pick {
+      min-height: 2.625rem;
+    }
+    .mh-place-role {
+      margin: -11px 0;
+      padding: 11px 0;
+    }
+    .mh-add {
+      .mh-wire &::before {
+        top: 34px;
+      }
+      .mh-wire &::after {
+        height: 37px;
+      }
+      & .mh-chip {
+        min-height: 2.625rem;
+        padding-right: 14px;
+        padding-left: 8px;
+      }
+    }
+  }
+
+  @keyframes mh-drop {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+  }
+}

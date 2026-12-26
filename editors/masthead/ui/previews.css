@@ -1,0 +1,380 @@
+/* Previews: shaped like the platform, without its logo, and in the system's
+   typeface on purpose. They have colors of their own, as what they show isn't
+   the app. The blog's are those of its real pages, in lib/blog/theme.ts. */
+@layer external-packages {
+  .mh-pv {
+    --pv-paper: light-dark(#ffffff, #16181c);
+    --pv-text: light-dark(#0f1419, #e9ebec);
+    --pv-soft: light-dark(#56636d, #9aa5ac);
+    --pv-rule: light-dark(#dde4e8, #33393e);
+    --pv-link: light-dark(#0b65a8, #6fbdf0);
+    overflow: hidden;
+    border: 1px solid var(--pv-rule);
+    border-radius: 4px;
+    background: var(--pv-paper);
+    color: var(--pv-text);
+    font:
+      0.9375rem/1.4 system-ui,
+      -apple-system,
+      "Segoe UI",
+      Roboto,
+      sans-serif;
+    overflow-wrap: anywhere;
+
+    & b {
+      font-weight: 650;
+    }
+    & .mh-media {
+      width: 100%;
+      border-radius: 0;
+    }
+  }
+  .mh-pv-soft {
+    color: var(--pv-soft);
+  }
+  .mh-pv-link {
+    color: var(--pv-link);
+  }
+  .mh-pv-text {
+    margin-top: 2px;
+    /* Two spaces and an indent stay, as on the platforms. */
+    white-space: pre-wrap;
+  }
+  .mh-pv-more {
+    color: var(--pv-link);
+    font-weight: 600;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+  .mh-pv-face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: #000000;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 0.8125rem;
+    letter-spacing: -0.02em;
+
+    &[data-square] {
+      border-radius: 8px;
+    }
+  }
+  .mh-pv-post {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 16px;
+  }
+  .mh-pv-media {
+    position: relative;
+    margin-top: 10px;
+    overflow: hidden;
+    border: 1px solid var(--pv-rule);
+    border-radius: 12px;
+
+    & small {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: rgb(0 0 0 / 0.78);
+      color: #ffffff;
+      font-size: 0.75rem;
+    }
+  }
+  .mh-pv-card {
+    margin-top: 10px;
+    overflow: hidden;
+    border: 1px solid var(--pv-rule);
+    border-radius: 12px;
+
+    & > div:last-child {
+      padding: 9px 12px 11px;
+    }
+    & small {
+      display: block;
+      color: var(--pv-soft);
+      font-size: 0.8125rem;
+    }
+    & b {
+      display: block;
+      line-height: 1.3;
+    }
+    & p {
+      display: -webkit-box;
+      margin-top: 3px;
+      overflow: hidden;
+      color: var(--pv-soft);
+      font-size: 0.84375rem;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+  }
+  .mh-pv-wide > .mh-pv-card,
+  .mh-pv-wide > .mh-pv-media {
+    margin-top: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+  .mh-pv-channel {
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--pv-rule);
+    font-weight: 650;
+    font-size: 0.84375rem;
+  }
+  .mh-pv-chat {
+    padding: 18px 14px;
+    background: light-dark(#dfe9ee, #1b2529);
+  }
+  .mh-pv-bubble {
+    max-width: 330px;
+    overflow: hidden;
+    border-radius: 12px 12px 12px 3px;
+    background: var(--pv-paper);
+  }
+
+  /* ── articles ────────────────────────────────────────────────────────── */
+
+  .mh-pv-page {
+    padding: 22px 24px 30px;
+
+    & > h3 {
+      margin-bottom: 10px;
+      font-weight: 700;
+      font-size: 1.625rem;
+      line-height: 1.15;
+      text-wrap: balance;
+    }
+    & > .mh-media {
+      margin-top: 18px;
+    }
+  }
+  .mh-pv-stand {
+    color: var(--pv-soft);
+    font-size: 1.0625rem;
+    line-height: 1.45;
+  }
+  .mh-pv-by {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 18px;
+    margin-top: 14px;
+    font-size: 0.875rem;
+  }
+  .mh-pv-mail {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 3px 14px;
+    padding: 12px 24px;
+    border-bottom: 1px solid var(--pv-rule);
+    font-size: 0.875rem;
+
+    & dt {
+      color: var(--pv-soft);
+    }
+  }
+  /* What goes along and isn't on the page. */
+  .mh-pv-beside {
+    border-top: 1px solid var(--pv-rule);
+    border-bottom: 0;
+  }
+  /* An image from another server, before somebody has asked for it. */
+  .mh-pv-load {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    width: 100%;
+    min-height: 4.5rem;
+    align-content: center;
+    padding: 12px 16px;
+    border: 1.5px dashed var(--pv-soft);
+    border-radius: 4px;
+    font:
+      0.875rem/1.35 system-ui,
+      sans-serif;
+    text-align: start;
+
+    &[data-bad="true"] {
+      border-color: var(--mh-red);
+      color: var(--mh-red);
+    }
+    & span {
+      color: var(--pv-text);
+      font-weight: 650;
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+    }
+    & small {
+      color: var(--pv-soft);
+      font-size: 0.8125rem;
+    }
+    &:hover {
+      background: light-dark(#eef2f4, #24292d);
+    }
+  }
+  .mh-cx-notes {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+    line-height: 1.4;
+
+    & > li {
+      padding-left: 10px;
+      border-left: 2px solid var(--mh-pencil-line);
+    }
+  }
+  .mh-pv-prose {
+    margin-top: 20px;
+    line-height: 1.58;
+
+    & > * + *,
+    & li > * + *,
+    & blockquote > * + * {
+      margin-top: 1em;
+    }
+    & :is(h1, h2, h3, h4, h5, h6) {
+      margin-top: 1.5em;
+      font-weight: 700;
+      font-size: 1.1875rem;
+      line-height: 1.2;
+    }
+    & :is(h1, h2, h3, h4, h5, h6) + * {
+      margin-top: 0.5em;
+    }
+    & > :first-child {
+      margin-top: 0;
+    }
+    & ul {
+      padding-inline-start: 1.4em;
+      list-style: disc;
+    }
+    & ol {
+      padding-inline-start: 1.4em;
+      list-style: decimal;
+    }
+    & li + li {
+      margin-top: 0.3em;
+    }
+    & a {
+      color: var(--pv-link);
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+    }
+    & strong {
+      font-weight: 700;
+    }
+    & em {
+      font-style: italic;
+    }
+    & blockquote {
+      padding-inline-start: 14px;
+      border-inline-start: 3px solid currentColor;
+    }
+    & hr {
+      margin-block: 1.8em;
+      border: 0;
+      border-top: 1px solid var(--pv-rule);
+    }
+    & code {
+      padding: 0.1em 0.3em;
+      border-radius: 3px;
+      background: light-dark(#eef2f4, #24292d);
+      font-size: 0.86em;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    & pre {
+      overflow-x: auto;
+      padding: 12px 14px;
+      border-radius: 3px;
+      background: light-dark(#eef2f4, #24292d);
+    }
+    & pre code {
+      padding: 0;
+      background: none;
+    }
+    & img {
+      max-width: 100%;
+      height: auto;
+    }
+    & .scroll {
+      overflow-x: auto;
+    }
+    & :is(th, td) {
+      padding: 6px 14px 6px 0;
+      border-bottom: 1px solid var(--pv-rule);
+      text-align: start;
+      vertical-align: top;
+    }
+  }
+
+  .mh-pv-blog {
+    --pv-paper: light-dark(#ffffff, #0f1f29);
+    --pv-text: light-dark(#000000, #ffffff);
+    --pv-soft: light-dark(#46565f, #abc0cb);
+    --pv-rule: light-dark(#bfe1f3, #2b4a5b);
+    --pv-link: currentColor;
+    font-size: 1rem;
+    font-family:
+      "Franklin Gothic Book", "Helvetica Neue", Helvetica, Arial, sans-serif;
+
+    & .mh-pv-band {
+      padding: 12px 24px 10px;
+      border-bottom: 6px solid #000000;
+      background: light-dark(#8cd3f7, #4ba6d6);
+      color: #000000;
+      font: 400 1.125rem/1.05 var(--mh-f-clock);
+      letter-spacing: -0.02em;
+    }
+    & .mh-pv-page > h3 {
+      font: 400 2.125rem/1.02 var(--mh-f-head);
+    }
+    & .mh-pv-by {
+      padding-top: 10px;
+      border-top: 3px solid var(--pv-text);
+    }
+    & .mh-pv-prose :is(h2, h3, h4, h5, h6) {
+      font-weight: 400;
+      font-size: 1.4375rem;
+      font-family: var(--mh-f-head);
+      line-height: 1.08;
+    }
+    & .mh-pv-prose blockquote {
+      padding-inline-start: 18px;
+      border-inline-start: 6px solid light-dark(#8cd3f7, #4ba6d6);
+      font-size: 1.125em;
+    }
+    & .mh-pv-prose hr {
+      width: 72px;
+      height: 5px;
+      border: 0;
+      background: var(--pv-text);
+    }
+    & .mh-media {
+      border-radius: 3px;
+    }
+  }
+  .mh-pv-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 28px;
+    font-size: 0.875rem;
+
+    & li {
+      padding: 3px 12px;
+      border: 1.5px solid var(--pv-text);
+      border-radius: 999px;
+    }
+  }
+}
