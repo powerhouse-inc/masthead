@@ -122,6 +122,7 @@ a row is `unsure`, every `FAILED` in this table is `UNCLEAR`.
 | `SENDING`, `handed`                   | The engine answers                                        | -                             | `known`                                    |
 | `SENDING`, `handed` by a past process | The engine is asked for the outcome                       | -                             | `known`, or `handed` while it says running |
 | `SENDING`, `handed`                   | For an hour, nobody can say                               | -                             | `known`: unclear                           |
+| `SENDING`, `handed`                   | For more than an hour, this process waits for the engine  | `SENDING`, and says so        | -                                          |
 | `SENDING`, no row                     | The tables were lost                                      | `UNCLEAR`                     | `known`: unclear                           |
 
 A result that is `known` is written into the post (`meaningOf` in `results.ts`):

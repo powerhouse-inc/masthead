@@ -166,7 +166,7 @@ const retry = (call: Deciding) =>
   decide(
     call,
     async (found) => {
-      const { at, delivery, kind, isOut } = found;
+      const { at, delivery, isOut } = found;
       const state = at.post.state.global;
       if (isOut) {
         throw problem(
@@ -174,7 +174,7 @@ const retry = (call: Deciding) =>
           "This is out already, and only its link is missing. Paste the link.",
         );
       }
-      if (delivery.status === "NEEDS_ACTION" || kind === "handoff") {
+      if (delivery.status === "NEEDS_ACTION") {
         throw problem(
           "INVALID",
           "This place is published by hand, so there is nothing to send. Publish it there, and paste the link.",
@@ -378,10 +378,7 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         nextTryAt: from === null ? null : new Date(planned).toISOString(),
         isOverdue: overdue.includes(channelId),
         canRetry:
-          (status === "UNCLEAR" || status === "FAILED") &&
-          approved &&
-          !isOff &&
-          !byHand,
+          (status === "UNCLEAR" || status === "FAILED") && approved && !isOff,
         canConfirm: isAsked && approved && channelId !== "blog",
         needsLink: isAsked && awaited,
         canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),

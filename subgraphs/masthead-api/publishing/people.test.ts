@@ -139,6 +139,20 @@ describe("sending again", () => {
     expect(world.engine.arrived).toHaveLength(2);
   });
 
+  it("asks for a place by hand again whose channel was switched off", async () => {
+    await world.enable(letter, false);
+    const id = await sent([[letter, "MAIN"]]);
+    expect(status(id, letter)).toBe("FAILED");
+    await world.enable(letter, true);
+    const { deliveries } = await run<{ deliveries: object[] }>(
+      "mastheadDeliveries",
+      { postId: id },
+    );
+    expect(deliveries).toMatchObject([{ canRetry: true }]);
+    await run("mastheadRetryDelivery", seen(id, letter));
+    expect(status(id, letter)).toBe("NEEDS_ACTION");
+  });
+
   it("isn't offered for a teaser whose article was taken down", async () => {
     const id = await sent(
       [

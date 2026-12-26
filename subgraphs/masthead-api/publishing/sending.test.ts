@@ -431,6 +431,42 @@ describe("when it can't be sent right away", () => {
     expect(world.engine.tries).toEqual([]);
   });
 
+  it("says so if something has been on its way for an hour", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    world.engine.fate = never;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(() => expect(world.engine.tries).toHaveLength(1));
+    world.clock("09:59");
+    await world.publisher.look(id);
+    expect(world.deliveryOf(id, x).error).toBeNull();
+    world.clock("10:01");
+    await world.publisher.look(id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "SENDING",
+      error: expect.stringMatching(/for more than an hour/) as string,
+    });
+    const { at } = world.deliveryOf(id, x);
+    world.clock("10:30");
+    await world.publisher.look(id);
+    expect(world.deliveryOf(id, x).at).toBe(at);
+    expect(world.engine.tries).toHaveLength(1);
+  });
+
+  it("needs no engine for the blog, also once more", async () => {
+    const { says } = world.blog;
+    world.blog.says = () => ({ kind: "running" });
+    world.engine.isOn = false;
+    const id = await world.post({ to: [["blog", "MAIN"]] });
+    await world.at("09:00", id);
+    await world.at("10:01", id);
+    expect(status(id, "blog")).toBe("UNCLEAR");
+    world.blog.says = says;
+    await world.says(id, "blog", "QUEUED");
+    await world.at(1, id);
+    expect(status(id, "blog")).toBe("SENT");
+  });
+
   it("asks a person if nobody can say for an hour", async () => {
     const id = await sent(askLater(false));
     world.engine.isOn = false;

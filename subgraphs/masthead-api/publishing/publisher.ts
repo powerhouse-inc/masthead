@@ -158,6 +158,8 @@ const LOST_COPY =
   "Masthead has lost its sealed copy of this text, so it sends nothing. Leave this place out, and copy the text into a new post.";
 const NO_ANSWER_TEXT =
   "For an hour, the workflow engine hasn't been able to say what became of this post. Look at the channel before you send it again.";
+const LONG_ON_ITS_WAY =
+  "This has been on its way for more than an hour. Other posts to this channel may be ahead of it. If it stays like this, ask whoever runs the Switchboard to look at its log and restart it: Masthead then finds out what became of the post.";
 const NOTHING_POSTED = "Nothing was posted.";
 const NO_LINK_COMES =
   "The main post has no link that could be put in place of {link}. Leave this place out.";
@@ -668,9 +670,13 @@ export function createPublisher(parts: PublisherParts) {
           const deliveryId = row.delivery_id;
           step.tasks.push({ deliveryId, run: () => ask(seen) });
         }
+        const since = Date.now() - Date.parse(row.handed_at ?? "");
         if (status !== "SENDING") {
           // Only an older post says so, for example from a backup.
           steps.push(record(channelId, row, { status: "SENDING" }));
+        } else if (since > NO_ANSWER && isFlying(row) && !delivery.error) {
+          const error = LONG_ON_ITS_WAY;
+          steps.push(record(channelId, row, { status, error }));
         }
       } else if (result) {
         const meaning = meaningOf(row, result, row.known_at ?? iso(), {
@@ -1016,7 +1022,8 @@ export function createPublisher(parts: PublisherParts) {
       ? troubleOf(now.state.global, channelId)
       : `The publication can't be found. ${NOTHING_POSTED}`;
     if (trouble) return know(claim, { kind: "stopped", reason: trouble });
-    if (unsure) {
+    // The blog knows what it has, and asking it twice changes nothing.
+    if (unsure && !isBlog) {
       const before = await askFor(claim, claim.claimed_at);
       if (before?.kind === "sent") return know(claim, before);
       if (before === undefined) return false;
