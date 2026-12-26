@@ -101,12 +101,17 @@ export function createSettle(
       }
       return at;
     }
-    const isThere = deliveries.some(
-      ({ channelId, status }) => channelId === "blog" && status === "SENT",
-    );
-    if (offBlogAt || !isThere || !row.off_by) return at;
-    const by = { id: row.off_by };
-    return changed(at, [actions.takeOffBlog({ by, at: iso() })]);
+    const delivery = deliveries.find(({ channelId }) => channelId === "blog");
+    if (offBlogAt || !delivery || !row.off_by) return at;
+    const who = { by: { id: row.off_by }, at: iso() };
+    if (delivery.status === "SENT") {
+      return changed(at, [actions.takeOffBlog(who)]);
+    }
+    if (isFinal(delivery)) return at;
+    // Its site didn't show it yet, so it never counted as sent.
+    const { channelId, attempts } = delivery;
+    const skipped = { channelId, status: "SKIPPED", attempts } as const;
+    return changed(at, [actions.recordDelivery({ ...skipped, ...who })]);
   }
 
   /** The rows of this round. A delivery without one gets it here. */

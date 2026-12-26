@@ -31,6 +31,7 @@ import {
 } from "../access.js";
 import { forReaders } from "../blog/files.js";
 import { addressOnBlog, tellSite } from "../blog/runtime.js";
+import { mayBeOut as mayBeRead } from "../blog/shelf.js";
 import { problem, refusal } from "../errors.js";
 import {
   changed,
@@ -60,6 +61,7 @@ import {
   wake,
 } from "./runtime.js";
 import { isAwaited } from "./settle.js";
+import { isFinal } from "./step.js";
 import { mayBeOut } from "./words.js";
 
 const { actions } = Post;
@@ -85,6 +87,9 @@ interface AtDelivery {
   kind: "blog" | "handoff" | "piece" | undefined;
   isOut: boolean;
 }
+
+const inRound = (rows: Row[], channelId: string, round: number) =>
+  rows.find((one) => one.channel_id === channelId && one.round === round);
 
 const resultIn = (row: Row | undefined) =>
   row?.state === "known" && row.result !== null
@@ -150,9 +155,7 @@ async function decide(
         }
         if (delivery.status === "SENDING" && !isForAll) throw onItsWay();
         const rows = await ledger.rowsOf(postId);
-        const row = rows.find(
-          (one) => one.channel_id === channelId && one.round === publishRound,
-        );
+        const row = inRound(rows, channelId, publishRound);
         const isOut = resultIn(row)?.kind === "sent";
         const kind = kindOf(at, channelId);
         await task({ at, delivery, row, kind, isOut }, ledger);
@@ -166,7 +169,7 @@ async function decide(
 
 const record = (
   { request }: Asking,
-  { at, delivery }: AtDelivery,
+  { at, delivery }: Pick<AtDelivery, "at" | "delivery">,
   status: "QUEUED" | "SENT" | "SKIPPED",
   more: { url?: string | null; error?: string } = {},
 ) => {
@@ -293,8 +296,23 @@ async function confirm(call: Deciding) {
 }
 
 /**
+ * Takes the article from the readers, whose pages go by the row. It comes before
+ * anything in the post, so the article is gone whatever happens then, and the
+ * publisher finishes the rest.
+ */
+async function hide(ledger: Ledger, { at }: Pick<AtDelivery, "at">) {
+  const { header, state } = at.post;
+  const rows = await ledger.rowsOf(header.id);
+  const row = inRound(rows, BLOG, state.global.publishRound);
+  if (!row || row.off_at !== null) return;
+  const off = { off_at: now(), off_by: at.actor.id, noted: false };
+  await ledger.change(row, off);
+}
+
+/**
  * Leaves a place out. What is out can't be left out any more, so it counts as
- * sent, or the post could become a draft that goes out a second time.
+ * sent, or the post could become a draft that goes out a second time. Only the
+ * blog can take back what readers have, at any time.
  */
 const skip = (call: Deciding) =>
   decide(
@@ -302,12 +320,12 @@ const skip = (call: Deciding) =>
     async (found, ledger) => {
       const { at, delivery, row, isOut } = found;
       const settings = at.publication.state.global;
+      if (delivery.channelId === BLOG) {
+        await hide(ledger, found);
+        await record(call, found, "SKIPPED");
+        return;
+      }
       if (!isOut) {
-        if (delivery.channelId === BLOG && row) {
-          // Readers may have it, if only its site doesn't show it. As below.
-          const off = { off_at: now(), off_by: at.actor.id };
-          await ledger.change(row, off);
-        }
         const isUnsure = row?.unsure || delivery.status === "UNCLEAR";
         const error = row && isUnsure ? mayBeOut(settings, row) : undefined;
         await record(call, found, "SKIPPED", { error });
@@ -323,14 +341,19 @@ const skip = (call: Deciding) =>
     },
     ({ status, url }) =>
       status === "SKIPPED" || (status === "SENT" && url === null),
-  ).then((answer) => {
-    tellSite(call.args.postId);
-    return answer;
-  });
+    call.args.channelId === BLOG,
+    // Also if the post couldn't be written: the article is gone by then.
+  ).finally(() => tellSite(call.args.postId));
+
+/** Whether readers have the article, or will in a moment, before it is sent. */
+const isOnBlog = ({ status }: Delivery, row: Row | undefined): boolean =>
+  status === "SENDING" ||
+  (row !== undefined && (row.off_at !== null || mayBeRead(row)));
 
 /**
- * The row comes first: readers' pages go by it, so the article is gone whatever
- * happens then. The publisher finishes the rest.
+ * Readers have an article from its hand-over on, and it counts as sent once a
+ * site of one's own shows it. Before that, taking it down leaves the place out:
+ * no teaser has gone out, so the post can be corrected and published again.
  */
 async function takeOffBlog(call: Asking & { args: { postId: string } }) {
   const { postId } = call.args;
@@ -341,24 +364,25 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
     "publication",
     async ([at]) => {
       requireRole(at, "takeOffBlog");
-      const { contentRevision, publishRound } = at.post.state.global;
-      const who = { by: { id: at.actor.id }, at: now() };
-      const steps = [actions.takeOffBlog(who)];
-      rehearse(Post, at.post, steps);
+      const { contentRevision, publishRound, deliveries } =
+        at.post.state.global;
+      const delivery = deliveries.find(({ channelId }) => channelId === BLOG);
       const rows = await ledger.rowsOf(postId);
-      const row = rows.find(
-        (one) => one.channel_id === BLOG && one.round === publishRound,
-      );
-      if (row) {
-        const off = { off_at: who.at, off_by: at.actor.id, noted: false };
-        await ledger.change(row, off);
+      const row = inRound(rows, BLOG, publishRound);
+      if (delivery && !isFinal(delivery) && isOnBlog(delivery, row)) {
+        await hide(ledger, { at });
+        await record(call, { at, delivery }, "SKIPPED");
+      } else {
+        const who = { by: { id: at.actor.id }, at: now() };
+        const steps = [actions.takeOffBlog(who)];
+        rehearse(Post, at.post, steps);
+        await hide(ledger, { at });
+        await write(call.request, Post, at.post, steps);
       }
-      await write(call.request, Post, at.post, steps);
       return changed(call, postId, contentRevision);
     },
-  );
+  ).finally(() => tellSite(postId));
   wake(postId);
-  tellSite(postId);
   return answer;
 }
 
@@ -434,7 +458,6 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         from ?? 0,
         Date.parse(row?.not_before ?? "") || 0,
       );
-      const isFinal = status === "SENT" || status === "SKIPPED";
       return {
         ...{ channelId, channel: channel?.name ?? null },
         ...{ status, error, url, attempts, at: delivery.at },
@@ -449,7 +472,9 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
           approved &&
           (channelId !== BLOG || onBlog !== undefined),
         needsLink: mayBeThere && awaited,
-        canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
+        canSkip:
+          !isFinal(delivery) &&
+          (channelId === BLOG || (status !== "SENDING" && !(isOut && awaited))),
         where:
           (channelId === BLOG ? onBlog : undefined) ??
           channel?.settings.find(({ key }) => key === "address")?.value ??
@@ -530,7 +555,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSkipDelivery", {
     description:
-      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again, and its `returnReason` says what may be out all the same. A place that is out, and only has no link, becomes `SENT` instead.",
+      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again, and its `returnReason` says what may be out all the same. A place that is out, and only has no link, becomes `SENT` instead. The blog can be left out until it is `SENT`: readers then have the article no longer.",
     args: DELIVERY,
     type: CHANGE,
     resolve: skip,
@@ -538,7 +563,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadTakeOffBlog", {
     description:
-      "Takes an article off the blog, also while publishing is turned off. What waits for it is left out. What other places already have stays there.",
+      "Takes an article off the blog, also while publishing is turned off. What waits for it is left out. What other places already have stays there. Readers have an article from `SENDING` on: until it is `SENT`, this leaves the blog out, and the post is a draft again if nothing else is out.",
     args: { postId: POST_ID },
     type: CHANGE,
     resolve: takeOffBlog,

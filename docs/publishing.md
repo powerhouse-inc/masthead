@@ -221,11 +221,12 @@ have seen it:
 | `UNCLEAR`                                                               | Looked, it isn't there: send it again | `QUEUED`              | `ready`, same id, `unsure`: goes with `repeat`         |
 | `UNCLEAR`, `NEEDS_ACTION`, `FAILED`                                     | It is there                           | `SENT`                | `known`: sent                                          |
 | all but `SENT`, `SKIPPED` and `NEEDS_APPROVAL`, while publishing is off | It is there                           | `SENT`                | `known`: sent                                          |
-| all but `SENDING`, `SENT`                                               | Leave it out                          | `SKIPPED`             | - (the blog: `off_at`)                                 |
+| all but `SENDING`, `SENT`                                               | Leave it out                          | `SKIPPED`             | -                                                      |
 | all but `SENDING`, `SENT`, if the row is `known`: sent                  | Leave it out                          | `SENT` without a link | -                                                      |
 | `FAILED`                                                                | Change its text (through the door)    | `NEEDS_APPROVAL`      | -                                                      |
 | `NEEDS_APPROVAL`                                                        | Approve the change (through the door) | `QUEUED`              | `ready`, new id; its new text is sealed before it goes |
 | the blog's `SENT`                                                       | Take it off the blog                  | -                     | `off_at`; what waits for it is `SKIPPED`               |
+| the blog's, from `SENDING` on, until it is `SENT`                       | Take it off the blog, or leave it out | `SKIPPED`             | `off_at`; what waits for it is `SKIPPED`               |
 
 **A pasted link** is saved in the one form that everybody reads the same
 (`lib/post-link.ts`): https, at most 2,000 characters, no space, no invisible
@@ -236,6 +237,12 @@ has no address to compare it with. Then the answer is `LINK_UNSURE` with the
 link's host. `hasOpened` counts only from somebody who was asked about exactly
 this link in the last day. What a channel gives back as its link has the same
 form, or it counts as none.
+
+**Taking an article down** works from its hand-over on, whatever its site says and
+whether or not publishing is on. The row comes first, since readers' pages go by
+it, and the publisher finishes the post if a crash comes in between. An article that
+never counted as sent leaves its place `SKIPPED`: no teaser has gone out, so the
+post is a draft again if nothing else has, and can be corrected.
 
 Refused, with a reason: sending again what is `SENDING` or known to be out; a
 teaser whose article was taken down (only "leave it out" is left); a repeat after

@@ -374,6 +374,130 @@ describe("an article that the site doesn't show", () => {
   });
 });
 
+describe("an article that readers have before its site shows it", () => {
+  /** On its way, since the site doesn't answer. */
+  async function slow(): Promise<string> {
+    await setSite();
+    trouble = "It doesn't answer.";
+    const id = await out([
+      ["blog", "MAIN"],
+      [x, "TEASER"],
+    ]);
+    expect([status(id), status(id, x)]).toEqual(["SENDING", "WAITING"]);
+    expect(await read()).not.toBeNull();
+    return id;
+  }
+  const takeOff = (postId: string) => run("mastheadTakeOffBlog", { postId });
+  const leaveOut = (postId: string) =>
+    run("mastheadSkipDelivery", seen(postId));
+  /** Gone for readers and for the site, and nothing of the post goes on. */
+  async function isOver(id: string) {
+    expect(await read()).toBeNull();
+    await vi.waitFor(() =>
+      expect(told.at(-1)).toMatchObject({ event: "article.removed" }),
+    );
+    // Nothing is out, so people can correct it and send it again.
+    expect(world.stateOf(id)).toMatchObject({
+      ...{ status: "DRAFT", returnReason: null, deliveries: [] },
+    });
+    trouble = undefined;
+    await look(id, "09:20");
+    expect(world.stateOf(id).status).toBe("DRAFT");
+    expect(await read()).toBeNull();
+    expect(world.engine.tries).toEqual([]);
+    expect(await world.unfinished()).not.toContain(id);
+  }
+
+  it.each([
+    ["taken down", takeOff],
+    ["left out", leaveOut],
+  ])("can be %s at once", async (_, end) => {
+    const id = await slow();
+    await end(id);
+    await isOver(id);
+  });
+
+  it("offers that to whoever looks at it", async () => {
+    const id = await slow();
+    const { deliveries } = await run<{ deliveries: object[] }>(
+      "mastheadDeliveries",
+      { postId: id },
+    );
+    expect(deliveries).toMatchObject([
+      {
+        channelId: "blog",
+        canSkip: true,
+        where: "https://blog.example.com/hello",
+      },
+      { channelId: x, canSkip: true },
+    ]);
+  });
+
+  it("can be taken down once a person was asked, and while it is sent once more", async () => {
+    const asked = await slow();
+    await look(asked, "09:10");
+    expect(status(asked)).toBe("UNCLEAR");
+    await takeOff(asked);
+    await isOver(asked);
+
+    const again = await slow();
+    await look(again, "09:10");
+    await run("mastheadRetryDelivery", seen(again));
+    expect(status(again)).toBe("SENDING");
+    await takeOff(again);
+    await isOver(again);
+  });
+
+  it("can be taken down while publishing is turned off", async () => {
+    const id = await slow();
+    vi.stubEnv("MASTHEAD_PUBLISHING", "off");
+    try {
+      await stopPublishing();
+      await takeOff(id);
+      expect(await read()).toBeNull();
+      expect(world.stateOf(id).status).toBe("DRAFT");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("stays gone if the site answers in the same moment", async () => {
+    const id = await slow();
+    let answer: (() => void) | undefined;
+    world.parts.blog = () => ({
+      async publish(article) {
+        const result = await blogPlace().publish(article);
+        // It has looked, and nobody knows yet what it has seen.
+        await new Promise<void>((go) => (answer = go));
+        return result;
+      },
+    });
+    trouble = undefined;
+    world.clock("09:01");
+    await scheduler.wake(id);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    await world.api.run("mastheadTakeOffBlog", { postId: id }, editor);
+    answer!();
+    await scheduler.idle();
+    await isOver(id);
+  });
+
+  it("is over for the post, too, if a crash comes in between", async () => {
+    for (const end of [takeOff, leaveOut]) {
+      const id = await slow();
+      world.api.beforeNextWrite(() => {
+        throw new Error("the process is gone");
+      });
+      await expect(end(id)).rejects.toThrow();
+      expect(status(id)).toBe("SENDING");
+      expect(await read()).toBeNull();
+      expect(await world.unfinished()).toContain(id);
+      await look(id, "09:01");
+      await isOver(id);
+    }
+  });
+});
+
 it("nobody can say that an article is there that isn't", async () => {
   await world.enable("blog", false);
   const id = await out();

@@ -149,14 +149,15 @@ async function play(seed: number) {
     if (what < 4 || !one) return write();
     if (what < 7) return look();
     const { status, offBlogAt } = stateIn(one.id);
-    if (what === 7 && status === "SENT" && offBlogAt === null) {
+    if (what === 7 && own.has(status ?? "") && offBlogAt === null) {
       await world.api.run(
         "mastheadTakeOffBlog",
         { postId: one.id },
         PEOPLE.editor,
       );
     } else if (what === 8) {
-      if (status === "UNCLEAR" && random.chance(50)) {
+      const isStuck = status === "UNCLEAR" || status === "SENDING";
+      if (isStuck && random.chance(50)) {
         const { at } = world.deliveryOf(one.id, "blog");
         const args = { postId: one.id, channelId: "blog", seenAt: at };
         await world.api.run("mastheadSkipDelivery", args, PEOPLE.editor);
