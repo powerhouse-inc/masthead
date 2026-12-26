@@ -29,7 +29,7 @@ export const Frame = ({
       </small>
     </p>
     <div className="min-w-0">
-      <h3 className="mh-hl text-mh-h-md wrap-anywhere">
+      <h3 dir="auto" className="mh-hl text-mh-h-md wrap-anywhere">
         <a className="underline-offset-3 hover:underline" href={href}>
           {title}
         </a>

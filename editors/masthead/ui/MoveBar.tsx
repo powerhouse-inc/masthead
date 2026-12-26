@@ -33,7 +33,9 @@ export function MoveBar({
       data-how={how}
     >
       <div className="mh-movebar-text">
-        <p className="mh-hl">{rules.nameOf(id)}</p>
+        <p className="mh-hl" dir="auto">
+          {rules.nameOf(id)}
+        </p>
         {news && <p className="mh-movebar-news">{news}</p>}
         {target ? (
           <p>
