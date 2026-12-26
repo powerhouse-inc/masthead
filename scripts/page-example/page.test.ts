@@ -83,6 +83,38 @@ it.each(Object.entries(passing))(
   },
 );
 
+it("asks on after a restart until it has the older posts that it had", async () => {
+  const from = (mark: string, isAll: boolean, since: string | null) => () =>
+    json({
+      data: { mastheadRoom: { ...answer(mark, isAll), from: since } },
+    });
+  for (const had of ["2026-01-01T00:00:00.000Z", null]) {
+    const page = newPage();
+    sent = [];
+    replies = [
+      ...[
+        from("a.1", true, had),
+        from("b.1", true, "2026-06-01T00:00:00.000Z"),
+      ],
+      ...[
+        from("b.2", false, "2026-03-01T00:00:00.000Z"),
+        from("b.3", false, had),
+      ],
+    ];
+    await page.ask();
+    const copy = await page.ask();
+    expect(copy).toMatchObject({ mark: "b.3", from: had });
+    const goal = had ?? "1970-01-01T00:00:00.000Z";
+    expect(sent.map(({ variables }) => variables)).toMatchObject([
+      ...[{}, { since: "a.1" }],
+      ...[
+        { since: "b.1", from: goal },
+        { since: "b.2", from: goal },
+      ],
+    ]);
+  }
+});
+
 it("says what is wrong as long as it has no copy, and goes on by itself", async () => {
   const page = newPage();
   expect(page.status).toBe("loading");

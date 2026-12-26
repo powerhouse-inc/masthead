@@ -90,6 +90,20 @@ it("gives at most 500 older posts at once, the newest first, and keeps no more",
       .sort(),
   );
   expect(seen).toEqual(parts);
+
+  // After a restart a page has to ask on for what it had.
+  forgetRooms();
+  answer = await ask({ since: answer.mark });
+  expect(answer.isAll).toBe(true);
+  const again = answer.posts.map(({ id }) => id);
+  expect(again).toHaveLength(MOST_RESTING + 1);
+  while (answer.from !== null) {
+    const from = new Date(0).toISOString();
+    answer = await ask({ since: answer.mark, from });
+    expect(answer.isAll).toBe(false);
+    again.push(...answer.posts.map(({ id }) => id));
+  }
+  expect(again.sort()).toEqual([model, ...seen].sort());
 }, 60_000);
 
 it("looks again after 10 seconds whether the drive is still closed", async () => {

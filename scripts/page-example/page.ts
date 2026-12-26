@@ -101,6 +101,9 @@ const PATIENCE = 2000;
 const MINUTE = 60_000;
 const AGAIN = 1000;
 
+/** Before all posts, for a copy in which nothing was missing. */
+const BEGINNING = new Date(0).toISOString();
+
 const codeOf = (error: unknown) =>
   error instanceof Refused ? error.code : null;
 
@@ -116,6 +119,8 @@ export class Page {
   /** The server's clock minus this one's. */
   offset = 0;
   private asking: Promise<unknown> = Promise.resolve();
+  /** How far back its copy went before a restart, until it does again. */
+  private goal?: string;
 
   constructor(
     private readonly server: string,
@@ -167,22 +172,33 @@ export class Page {
    */
   ask(from?: string): Promise<PageCopy> {
     const next = this.asking.then(async () => {
-      const sent = Date.now();
-      const answer = await this.call<RoomAnswer>(ROOM, {
-        ...{ since: this.copy?.mark, from },
-      }).catch((error: unknown) => {
-        const isReady = this.status === "ready";
-        Object.assign(this, afterFailure(codeOf(error), isReady));
-        throw error;
-      });
-      // Half of the way there and back is as good as one can tell.
-      this.offset = Date.parse(answer.time) - (sent + Date.now()) / 2;
-      this.copy = withAnswer(this.copy, answer);
-      [this.status, this.online] = ["ready", true];
-      return this.copy;
+      let copy = await this.askOnce(from ?? this.goal);
+      // After a restart, older posts come in parts again.
+      while (this.goal) copy = await this.askOnce(this.goal);
+      return copy;
     });
     this.asking = next.catch(() => undefined);
     return next;
+  }
+
+  private async askOnce(from?: string): Promise<PageCopy> {
+    const sent = Date.now();
+    const answer = await this.call<RoomAnswer>(ROOM, {
+      ...{ since: this.copy?.mark, from },
+    }).catch((error: unknown) => {
+      const isReady = this.status === "ready";
+      Object.assign(this, afterFailure(codeOf(error), isReady));
+      throw error;
+    });
+    // Half of the way there and back is as good as one can tell.
+    this.offset = Date.parse(answer.time) - (sent + Date.now()) / 2;
+    if (answer.isAll && this.copy) this.goal ??= this.copy.from ?? BEGINNING;
+    if (!answer.from || (this.goal && answer.from <= this.goal)) {
+      this.goal = undefined;
+    }
+    this.copy = withAnswer(this.copy, answer);
+    [this.status, this.online] = ["ready", true];
+    return this.copy;
   }
 
   /** Does something with a call, and ends once the copy holds it. */

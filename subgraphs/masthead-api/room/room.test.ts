@@ -459,7 +459,7 @@ describe("mastheadRoom", () => {
     let isBetween = false;
     vi.spyOn(db, "insertInto").mockImplementation(((table: "approved") => {
       const query = insertInto(table);
-      if (table !== "approved") return query;
+      if ((table as string) !== "approved") return query;
       return {
         values: (row: Parameters<typeof query.values>[0]) => ({
           async execute() {
