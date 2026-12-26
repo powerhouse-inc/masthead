@@ -1,6 +1,6 @@
 /** A time of a day, with the slot, the posts and the teasers that have it. */
 import type { Spot } from "../../lib/calendar.js";
-import { keyOf } from "../../lib/slot-moves.js";
+import { keyOf } from "../../lib/moving-slots.js";
 import { DropZone, FollowTile, PostTile } from "../../ui/index.js";
 import { FillSlot } from "./FillSlot.js";
 

@@ -1,7 +1,7 @@
 /** Moves posts between the slots, and out of them. */
 import { useMemo } from "react";
 import type { MoveRules } from "../../lib/moving.js";
-import { slotRules } from "../../lib/slot-moves.js";
+import { slotRules } from "../../lib/moving-slots.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { usePlan } from "../../lib/use-plan.js";
 
