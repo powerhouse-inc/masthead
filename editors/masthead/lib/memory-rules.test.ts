@@ -292,6 +292,24 @@ describe("edits", () => {
     expect(whose({ body: "Other words." })).toBe("theirs");
   });
 
+  it("take no place out that a colleague has just changed", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const mine = post("zip").state.contentRevision;
+    const text = "Dario's teaser: {link}";
+    const dario = atDesk(room, "dario");
+    await value(dario.actions.editDestination("zip", "x", { text }, mine));
+    atDesk(room);
+    const removed = await refusal(actions.removeDestination("zip", "x", mine));
+    expect(removed).toMatchObject({ code: "CONFLICT", newer: { id: "zip" } });
+    const places = () => post("zip").state.destinations;
+    expect(places()).toContainEqual(expect.objectContaining({ text }));
+    // Once Noor has seen it, it can go.
+    const now = post("zip").state.contentRevision;
+    expect(await value(actions.removeDestination("zip", "x", now))).toBe(now);
+    expect(places().map(({ channelId }) => channelId)).not.toContain("x");
+  });
+
   it("say what they were made on and what came out, media included", async () => {
     const { actions, post } = desk();
     const file = new File(["film"], "film.mp4", { type: "video/mp4" });
@@ -310,7 +328,6 @@ describe("edits", () => {
       () => actions.setCover("zip", mediaId),
       () => actions.setCover("zip", null),
       () => actions.removeMedia("zip", mediaId),
-      () => actions.removeDestination("zip", "x"),
     ]) {
       const madeOn = revision();
       const revised = await value(edit());
