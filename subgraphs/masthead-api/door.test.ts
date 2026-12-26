@@ -1226,6 +1226,55 @@ describe("whoever takes a post back", () => {
   });
 });
 
+describe("whoever changes the brief", () => {
+  const brief = (by: { id: string }, text: string) =>
+    actions.editBrief({ brief: text, by, at });
+
+  it("says which one it was made from, and overwrites no other", async () => {
+    const postId = await writtenPost();
+    await reactor.send(postId, eli.id, [brief(eli, "Eli's ")], {
+      seenBrief: "",
+    });
+    const mine = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    const more = await expectRefused(
+      postId,
+      () => send(postId, bo, mine, { seenBrief: "" }),
+      "CONFLICT",
+      /brief .*Compare both/,
+    );
+    const { contentRevision, reviews } = await stateOf(postId);
+    expect(more).toMatchObject({
+      ...{ contentRevision, reviews: reviews.length, brief: true },
+    });
+    // Exactly as it was stored, with its spaces.
+    const again = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    await expectRefused(
+      postId,
+      () => send(postId, bo, again, { seenBrief: "Eli's" }),
+      "CONFLICT",
+      /brief/,
+    );
+    await send(postId, bo, again, { seenBrief: "Eli's " });
+    await expect(stateOf(postId)).resolves.toMatchObject({ brief: "Bo's" });
+  });
+
+  it("has to say so", async () => {
+    const postId = await writtenPost();
+    const list = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    await expectRefused(postId, () => send(postId, bo, list), "BAD_ACTION");
+  });
+
+  it("isn't held up by what others do to the text, nor by a lost answer", async () => {
+    const postId = await writtenPost();
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    const list = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    const once = await send(postId, bo, list, { seenBrief: "" });
+    await expect(send(postId, bo, list, { seenBrief: "" })).resolves.toEqual(
+      once,
+    );
+  });
+});
+
 describe("whoever changes a place", () => {
   const reopen = (by: { id: string }, text: string) =>
     actions.reopenDestination({ channelId: letter, text, by, at });
@@ -2063,7 +2112,7 @@ describe("the version that was approved last", () => {
   it("doesn't stop the approval if it can't be kept", async () => {
     const postId = await submittedPost();
     const keep = vi.spyOn(approved, "keepApproved");
-    keep.mockResolvedValueOnce();
+    keep.mockResolvedValueOnce(false);
     keep.mockRejectedValueOnce(new Error("database is gone"));
     await expect(
       reactor.send(postId, eli.id, [review(eli)]),

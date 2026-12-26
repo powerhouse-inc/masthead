@@ -28,6 +28,12 @@ export const rulesOf = ({
     .map(({ id }) => id),
 });
 
+/**
+ * The settings of a channel that everybody needs who writes for it or publishes
+ * there by hand. All others are for whoever manages the channels.
+ */
+export const SHARED_SETTINGS: readonly string[] = ["address", "longPosts"];
+
 type Channels = Pick<State, "channels">;
 
 const channelIn = ({ channels }: Channels, channelId: string) =>

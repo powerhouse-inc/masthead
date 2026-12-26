@@ -1,6 +1,8 @@
 import { createClient } from "./client.js";
 import type { Environment } from "./deps.js";
 import { createModels, maxPrice, type ModelOf } from "./models.js";
+import { createLastLists } from "./last-lists.js";
+import { createTestAi } from "./testing.js";
 import { LISTS } from "./testing-lists.js";
 import type { Kind } from "./tables.js";
 
@@ -43,6 +45,11 @@ function modelsWith(env: Environment = {}) {
       now: () => at,
       settings: () => Promise.resolve({ ...chosen, monthlyBudgetUsd: 20 }),
       tooDear: { blockedFor: () => Promise.resolve(new Set()) },
+      lastLists: {
+        read: () => Promise.resolve(undefined),
+        save: () => Promise.resolve(),
+      },
+      log: () => {},
     },
     client,
     env,
@@ -448,5 +455,31 @@ describe("maxPrice", () => {
         expect(maxPrice("video", veo, { ...clip, ...wrong })).toBeNull();
       }
     });
+  });
+});
+
+describe("the last lists", () => {
+  it("keep a whole one in place of one with holes, and none of another service", async () => {
+    const ai = await createTestAi();
+    try {
+      const of = (env: Environment = {}) => createLastLists(ai.deps, env);
+      const [one, two] = ["a/one", "a/two"].map((id) => ({
+        ...{ id, name: id, providerMayKeep: false },
+      }));
+      await expect(of().read("text")).resolves.toBeUndefined();
+      await of().save("text", { models: [one], isWhole: false });
+      await of().save("text", { models: [one, two], isWhole: true });
+      await of().save("text", { models: [two], isWhole: false });
+      await expect(of().read("text")).resolves.toEqual({
+        ...{ models: [one, two], isWhole: true },
+      });
+      await of().save("text", { models: [two], isWhole: true });
+      expect((await of().read("text"))?.models).toEqual([two]);
+      await expect(of().read("image")).resolves.toBeUndefined();
+      const other = of({ MASTHEAD_AI_BASE_URL: "https://ai.example/v1" });
+      await expect(other.read("text")).resolves.toBeUndefined();
+    } finally {
+      await ai.destroy();
+    }
   });
 });

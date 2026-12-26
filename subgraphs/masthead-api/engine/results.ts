@@ -125,6 +125,23 @@ export function signInProblem(words: string): string | undefined {
   return undefined;
 }
 
+/** What it says in a check if a secret is gone, or can't be read any more. */
+const NO_SUCH_SECRET =
+  /^No secret found for ref |^Secret ".*" has been deleted$|^This secret belongs to another |^Invalid secret ref |^The secrets master key |^Connection is not configured$/;
+/** What a service says to an app that it doesn't know, or not with this secret. */
+const NO_SUCH_APP = /\((?:invalid_client|unauthorized_client)\)/;
+
+/**
+ * What to do if only connecting again with keys helps, since what was entered
+ * before can't be used any more. A sign-in on the channel's page doesn't then.
+ */
+export function keysProblem(words: string): string | undefined {
+  if (NO_SUCH_SECRET.test(words)) return NO_SECRET;
+  return NO_SUCH_APP.test(words)
+    ? "The service doesn't take the app's client ID and secret any more. Connect the channel again under Integrations, with those that it shows now."
+    : undefined;
+}
+
 // ── what our pieces say ───────────────────────────────────────────────────
 
 const RETRY_AFTER = /\s*retry after (\d+) s$/;

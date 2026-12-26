@@ -119,6 +119,12 @@
       "type": "var",
       "description": "Who may create a publication, besides the Switchboard's ADMINS: wallet addresses with commas between them, or * for everyone who is signed in. A publication spends the AI budget of the Switchboard's key.",
       "required": false
+    },
+    {
+      "name": "MASTHEAD_TEAM_ONLY",
+      "type": "var",
+      "description": "Set it to true if this is so: Everybody who can sign in here and create workflows may read all drafts. Then Masthead doesn't warn admins of it any more. It gives nobody any right.",
+      "required": false
     }
   ]
 }

@@ -17,6 +17,7 @@ import { Publication } from "../../../document-models/publication/index.js";
 import type { Role } from "../../../lib/roles.js";
 import { afterAccepted } from "../accepted.js";
 import { logFailure, problem } from "../errors.js";
+import { afterChange } from "../room/news.js";
 import { datedAfter, rehearse, write } from "../writes.js";
 import { makeDocument, type Origin } from "./create.js";
 import { driveIsClosed, limitToReading, readersOf } from "./drive.js";
@@ -121,6 +122,18 @@ async function moveTo(
   }
 }
 
+/** The room reads the groups with the publication, once a change is over. */
+const thenHeard = async <T>(
+  publicationId: string,
+  task: Promise<T>,
+): Promise<T> => {
+  try {
+    return await task;
+  } finally {
+    afterChange(publicationId);
+  }
+};
+
 // ── changing who is in ────────────────────────────────────────────────────
 
 export interface MemberChange {
@@ -137,7 +150,14 @@ export interface MemberChange {
  * first when they leave, and the publication's list always comes last. If it
  * breaks off, what is half done is taken back, and it can be done again.
  */
-export async function changeMember(
+export const changeMember = (
+  driveId: DriveId,
+  publication: PublicationDocument,
+  change: MemberChange,
+): Promise<void> =>
+  thenHeard(publication.header.id, changeIt(driveId, publication, change));
+
+async function changeIt(
   driveId: DriveId,
   publication: PublicationDocument,
   { person, role, record, by }: MemberChange,
@@ -169,7 +189,10 @@ export async function changeMember(
  * takes away what the three don't all give: an admin repeats the change, and it
  * is as it should be.
  */
-export async function reconcileMembers(publicationId: string): Promise<void> {
+export const reconcileMembers = (publicationId: string): Promise<void> =>
+  thenHeard(publicationId, reconcile(publicationId));
+
+async function reconcile(publicationId: string): Promise<void> {
   const { client } = switchboard();
   const publication = await client.read.get(publicationId);
   if (!Publication.utils.isDocumentOfType(publication)) return;

@@ -2,6 +2,7 @@
 import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
+import type { SeenPost } from "../../../lib/planned.js";
 import type { Role } from "../../../lib/roles.js";
 import type { AiActions } from "./ai-actions.js";
 import type { ChannelCheck, ChannelUse, ConnectForm } from "./connecting.js";
@@ -9,6 +10,7 @@ import type { PostDoc, PostState } from "./newsroom.js";
 
 export type * from "./ai-actions.js";
 export type * from "./connecting.js";
+export type { SeenPost } from "../../../lib/planned.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -366,14 +368,6 @@ export interface DeliveryActions {
     seenAt: string,
   ): Answering;
   takeOffBlog(postId: string): Answering;
-}
-
-/** A planned post as the person saw it before a change of the slots. */
-export interface SeenPost {
-  postId: string;
-  at: Date;
-  /** Where it moves along to, or null if it can't and stays. */
-  to: Date | null;
 }
 
 /** For admins. */

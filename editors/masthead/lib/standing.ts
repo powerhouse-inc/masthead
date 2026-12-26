@@ -1,10 +1,10 @@
 /** Where a post stands: who has to read it, what holds it up, how it looks. */
 import {
-  approvedTooLateAt,
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
 import { approvalState, reviewsOfText } from "./of-state.js";
+import { missedSlotOf } from "../../../lib/planned.js";
 import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState, PublicationState } from "./newsroom.js";
 import {
@@ -16,6 +16,8 @@ import {
 import type { Room } from "./room.js";
 import { DAY, joined } from "./time.js";
 import { awaitsReviewBy, noWay, waitsFor } from "./waiting.js";
+
+export { missedSlotOf } from "../../../lib/planned.js";
 
 export const titleOf = ({ state }: Pick<PostDoc, "state">): string =>
   state.title.trim() || "Untitled post";
@@ -37,21 +39,6 @@ export const slotOf = ({ schedule }: PostState): number | null =>
 /** Whether it is approved under the rules as they are today. */
 export const isApproved = (state: PostState, rules: ReviewRules): boolean =>
   state.status === "APPROVED" && approvalState(state, rules).approved;
-
-/**
- * The slot that passed without it, or null. A post that was approved after its
- * slot has missed it at once: the server only hasn't looked yet to say so.
- */
-export function missedSlotOf(
-  state: PostState,
-  rules: ReviewRules,
-): number | null {
-  if (state.missedAt) return Date.parse(state.missedAt);
-  const slotAt = state.schedule?.slotAt;
-  if (state.status !== "APPROVED" || slotAt === undefined) return null;
-  const isLate = approvedTooLateAt(state, rules, slotAt) !== null;
-  return isLate ? Date.parse(slotAt) : null;
-}
 
 /** The ids of those whose approvals the post has. */
 export function approversOf(state: PostState): string[] {

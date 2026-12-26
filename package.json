@@ -70,6 +70,7 @@
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "test:engine": "vitest run --config scripts/test-engine/vitest.config.ts",
+    "test:page": "vitest run --config scripts/test-engine/page.config.ts",
     "test:coverage": "vitest run --coverage --passWithNoTests",
     "lint": "ph-cli generate connect-routes && oxlint --type-aware --type-check",
     "lint:fix": "ph-cli generate connect-routes && oxlint --type-aware --type-check --fix",

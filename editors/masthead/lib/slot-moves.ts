@@ -3,51 +3,13 @@
  * after a change of the time zone, or of a slot. `replanned` works it out, for
  * the server as well. This puts it into words.
  */
-import {
-  replanned,
-  type Clock,
-  type Fate,
-  type PlannedPost,
-} from "../../../lib/replan.js";
+import { clockOf, plannedIn, seenIn } from "../../../lib/planned.js";
+import { replanned, type Fate } from "../../../lib/replan.js";
 import { slotTimes } from "../../../lib/slots.js";
-import { aheadOf, inOrder, isOpen, type Line } from "./consequences.js";
-import type { PostDoc, PublicationState, SeenPost } from "./newsroom.js";
+import { inOrder, type Line } from "./consequences.js";
+import type { PostDoc, SeenPost } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { titleOf } from "./standing.js";
-
-export const clockOf = ({ slots, timezone }: PublicationState): Clock => ({
-  slots,
-  timezone: timezone ?? "UTC",
-});
-
-interface Planned {
-  posts: PlannedPost[];
-  /** The times of all others, which nobody can move to. */
-  taken: { id: string; at: number }[];
-}
-
-/** The posts that have a time ahead of them, and what is taken besides. */
-export function plannedIn(
-  all: readonly PostDoc[],
-  room: Pick<Room, "rules">,
-  now: number,
-): Planned {
-  const found: Planned = { posts: [], taken: [] };
-  for (const { id, state } of all) {
-    const { schedule, status } = state;
-    if (!schedule || status === "ARCHIVED") continue;
-    const at = Date.parse(schedule.slotAt);
-    const isPlanned =
-      isOpen(state) &&
-      status !== "PUBLISHING" &&
-      aheadOf(state, room) !== null &&
-      at > now;
-    if (isPlanned) {
-      found.posts.push({ id, at, slotId: schedule.slotId ?? null });
-    } else found.taken.push({ id, at });
-  }
-  return found;
-}
 
 export interface MoveLine extends Line {
   /** The new time, or null if it stays. */
@@ -73,7 +35,7 @@ export function slotChange(
   const [old, next] = [before, afterwards].map(({ publication }) =>
     clockOf(publication),
   );
-  const { posts, taken } = plannedIn(all, before, now);
+  const { posts, taken } = plannedIn(all, before.rules, now);
   const postOf = (id: string) => all.find((post) => post.id === id)!;
   const isOther = (at: number) =>
     before.times.when(at, now) !== afterwards.times.when(at, now);
@@ -152,13 +114,3 @@ export function slotChange(
     seen: seenIn(fates),
   };
 }
-
-/** Those in a slot that the change concerns. */
-export const seenIn = (fates: readonly Fate[]): SeenPost[] =>
-  fates
-    .filter(({ stays }) => stays !== "no-slot")
-    .map(({ id, from, to }) => ({
-      postId: id,
-      at: new Date(from),
-      to: to === null ? null : new Date(to),
-    }));

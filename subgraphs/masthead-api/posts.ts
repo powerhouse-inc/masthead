@@ -32,6 +32,7 @@ import {
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireChannels } from "./ready.js";
+import { beginsPost, hasPost } from "./room/news.js";
 import {
   MastheadApprovedVersion,
   MastheadCreatedPost,
@@ -108,6 +109,7 @@ async function madeBefore(
   // What broke off in the middle can't be used, and nobody ever sees it.
   if (!(await isMarked(postId))) return undefined;
   await place(postId, TYPE, driveId, true);
+  hasPost(driveId, postId);
   return { postId, contentRevision: row.content_revision };
 }
 
@@ -142,14 +144,18 @@ async function make(
   const global = firstState(member, input);
   if (input.slot) requireTime(input.slot, publication.state.global);
   const { contentRevision } = global;
+  const origin = await begin(db, key, contentRevision);
+  const begun = await idOf(TYPE, origin);
+  await beginsPost(drive.id, publication.header.id, begun);
   const postId = await createDocument({
-    origin: await begin(db, key, contentRevision),
+    origin,
     type: TYPE,
     policy: postPolicy(switchboard().host.key, groupsIn(publication)),
     global,
     driveId: drive.id,
     listed: true,
   });
+  hasPost(drive.id, postId);
   return { postId, contentRevision };
 }
 

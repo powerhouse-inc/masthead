@@ -25,6 +25,7 @@ import {
 import { lockedDrive } from "./drive.js";
 import { filledIn, formOf, redirectUri } from "./form.js";
 import {
+  keysProblem,
   outcomeOf,
   resultOf,
   signInProblem,
@@ -114,6 +115,8 @@ export interface Check {
   accountLabel?: string;
   /** What is wrong with it. */
   detail?: string;
+  /** Whether only connecting again helps, and no sign-in and no waiting. */
+  needsKeys?: boolean;
 }
 
 // ── what people are told ──────────────────────────────────────────────────
@@ -546,10 +549,10 @@ export function createEngine(host: Host): Engine {
         const workflow = await findDocument("workflow", channelId);
         if (!connection || !workflow) throw notConnected();
         if (workflow.state.global.status !== "ENABLED") {
-          return { ok: false, detail: UNFINISHED };
+          return { ok: false, detail: UNFINISHED, needsKeys: true };
         }
         if (!(await sealKeys().get(channelId))) {
-          return { ok: false, detail: NO_KEY };
+          return { ok: false, detail: NO_KEY, needsKeys: true };
         }
         const { ok, detail, accountLabel } = await tell<{
           ok: boolean;
@@ -557,6 +560,8 @@ export function createEngine(host: Host): Engine {
           accountLabel: string | null;
         }>(host, "checkConnection", { connectionId: connection.header.id });
         if (ok) return accountLabel ? { ok, accountLabel } : { ok };
+        const lost = keysProblem(detail ?? "");
+        if (lost) return { ok, detail: lost, needsKeys: true };
         // The name is from before then, and so is a number of readers in it.
         return { ok, detail: signInProblem(detail ?? "") ?? detail ?? "" };
       });

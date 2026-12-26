@@ -2,7 +2,7 @@
  * The types of the masthead-api subgraph, as `ph` descriptors. Their names
  * start with Masthead, because all subgraphs share one GraphQL schema.
  */
-import { ph } from "document-model";
+import { hostScalars, ph } from "document-model";
 
 export const MastheadFeatures = ph.object("MastheadFeatures", {
   description: "Whether Masthead can run on this Switchboard.",
@@ -231,6 +231,46 @@ export const MastheadSeenTimesInput = ph.input("MastheadSeenTimesInput", {
   fields: { a: ph.DateTime(), b: ph.DateTime() },
 });
 
+export const MastheadSlotChangeInput = ph.input("MastheadSlotChangeInput", {
+  fields: {
+    id: ph.OID({
+      required: true,
+      description:
+        "Of the slot that it replaces. A new one has no posts to move: `mastheadSaveSlot` adds it.",
+    }),
+    weekday: ph.Int({ required: true, description: "1 is Monday." }),
+    time: ph.String({
+      required: true,
+      description: "HH:MM in the publication's time zone.",
+    }),
+    label: ph.String(),
+    presetId: ph.OID(),
+  },
+});
+
+export const MastheadSettingsInput = ph.input("MastheadSettingsInput", {
+  description: "As the arguments of `mastheadUpdateSettings`.",
+  fields: {
+    name: ph.String(),
+    tagline: ph.String(),
+    slug: ph.String(),
+    language: ph.String(),
+    timezone: ph.String(),
+    styleGuide: ph.String(),
+  },
+});
+
+export const MastheadSeenPostInput = ph.input("MastheadSeenPostInput", {
+  description: "A planned post as somebody has seen it before a change.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    at: ph.DateTime({ required: true }),
+    to: ph.DateTime({
+      description: "Where it moves along to. Null if it can't, and stays.",
+    }),
+  },
+});
+
 // ── the approved version of a post, named as in the document ──────────────
 
 export const MastheadMediaKind = ph.enum("MastheadMediaKind", {
@@ -373,6 +413,11 @@ export const MastheadConnection = ph.object("MastheadConnection", {
       description:
         "Whether the person has to sign in now on the channel's own page. See mastheadStartSignIn.",
     }),
+    needsKeys: ph.Boolean({
+      required: true,
+      description:
+        "Whether only connecting again with keys helps, for example because Masthead has lost what it signs its posts with. Then a sign-in changes nothing.",
+    }),
   },
 });
 
@@ -433,6 +478,178 @@ export const MastheadFieldInput = ph.input("MastheadFieldInput", {
     value: ph.String({
       required: true,
       description: "For YES_NO, true or false.",
+    }),
+  },
+});
+
+// ── what the page shows ───────────────────────────────────────────────────
+
+export const MastheadRoomAiKey = ph.enum("MastheadRoomAiKey", {
+  values: ["SWITCHBOARD", "PUBLICATION"],
+});
+
+export const MastheadRoomAiUse = ph.object("MastheadRoomAiUse", {
+  description: "The model that a publication uses for something.",
+  fields: {
+    model: ph.String({ required: true, description: "Its name." }),
+    mayKeep: ph.Boolean({
+      required: true,
+      description: "Whether a provider of it may keep requests for a while.",
+    }),
+    privacy: ph.String({ required: true }),
+    problem: ph.String({
+      description: "Why it can't be used now, and what to do.",
+    }),
+  },
+});
+
+export const MastheadRoomAi = ph.object("MastheadRoomAi", {
+  fields: {
+    key: ph.ref(MastheadRoomAiKey, {
+      description: "Whose key it runs on. Without one there is no AI.",
+    }),
+    missing: ph.String({ description: "What to do so that there is AI." }),
+    ownKeyMissing: ph.String({
+      description: "Why the publication can't keep a key of its own.",
+    }),
+    text: ph.ref(MastheadRoomAiUse, {
+      description: "Null if the caller's role may not use it.",
+    }),
+    image: ph.ref(MastheadRoomAiUse),
+    video: ph.ref(MastheadRoomAiUse),
+    videosLostOnNewKey: ph.Int({ description: "For admins." }),
+    videosLostOnKeyRemoval: ph.Int({ description: "For admins." }),
+  },
+});
+
+export const MastheadRoomAround = ph.object("MastheadRoomAround", {
+  description: "What isn't in the publication's documents.",
+  fields: {
+    ai: ph.ref(MastheadRoomAi, { required: true }),
+    workflowsMissing: ph.String({
+      description:
+        "Why no channel with a service behind it works, and what to do about it.",
+    }),
+    workflowsNearby: ph.Boolean({
+      required: true,
+      description:
+        "Whether others can create workflows on this Switchboard. Those can read every draft. False if whoever runs it vouches with `MASTHEAD_TEAM_ONLY=true` that all of them may.",
+    }),
+    driveAddress: ph.String({
+      description: "Where Connect gets the publication from.",
+    }),
+    blogAddress: ph.String({
+      description:
+        "Where readers find the blog. With a site of the publication's own, that one, with {slug} for the article's part.",
+    }),
+    warning: ph.String({
+      description:
+        "For admins: who else can change the drive, past Masthead's rules.",
+    }),
+  },
+});
+
+export const MastheadRules = ph.object("MastheadRules", {
+  description: "What a review names as its `rules`.",
+  fields: {
+    requiredApprovals: ph.Int({ required: true }),
+    allowSelfApproval: ph.Boolean({ required: true }),
+    reviewers: ph.list(ph.OID({ required: true }), { required: true }),
+  },
+});
+
+export const MastheadRoomPublication = ph.object("MastheadRoomPublication", {
+  fields: {
+    id: ph.OID({ required: true }),
+    revision: ph.Int({ required: true }),
+    state: hostScalars.JSONObject({
+      required: true,
+      description:
+        "The state of the publication's document. Settings of a channel that only admins need are left out for others.",
+    }),
+    rules: ph.ref(MastheadRules, { required: true }),
+  },
+});
+
+export const MastheadRoomPost = ph.object("MastheadRoomPost", {
+  description: "A post. All of it belongs to the same revision.",
+  fields: {
+    id: ph.OID({ required: true }),
+    revision: ph.Int({
+      required: true,
+      description:
+        "Goes up with everything that happens to the post, and never back. The answers to changes have the same one.",
+    }),
+    changedAt: ph.DateTime({ required: true }),
+    state: hostScalars.JSONObject({
+      required: true,
+      description: "The state of the post's document.",
+    }),
+    approved: hostScalars.JSONObject({
+      description:
+        "The version that was approved last, as `mastheadApproved` gives it.",
+    }),
+    authors: hostScalars.JSONObject({
+      required: true,
+      description:
+        "Whose words these are, as `Authors` in `lib/authors.ts`, from the post's whole history.",
+    }),
+    changedBy: ph.OID({
+      description:
+        "Who last changed something that an approval covers, or the brief.",
+    }),
+    outside: ph.list(hostScalars.JSONObject({ required: true }), {
+      required: true,
+      description:
+        "The images from other servers in its texts: `{ url, state, why }`. They can change without a new `revision`.",
+    }),
+  },
+});
+
+export const MastheadPresence = ph.object("MastheadPresence", {
+  description: "Somebody else who has a post open.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    personId: ph.OID({ required: true }),
+    isWriting: ph.Boolean({ required: true }),
+  },
+});
+
+export const MastheadRoom = ph.object("MastheadRoom", {
+  description:
+    "A publication as its members see it, or what has changed in it. All of it was so at one moment.",
+  fields: {
+    mark: ph.String({
+      required: true,
+      description: "Goes back as `since` with the next question.",
+    }),
+    isAll: ph.Boolean({
+      required: true,
+      description:
+        "Whether this is everything, and not only what has changed. Then nothing of before counts any more.",
+    }),
+    time: ph.DateTime({ required: true, description: "The server's." }),
+    from: ph.DateTime({
+      description:
+        "Posts that were out, or put away, and rest since before then may be missing, and only those. Null if none are.",
+    }),
+    me: ph.ref(MastheadMember, { required: true }),
+    publication: ph.ref(MastheadRoomPublication, {
+      description: "Null if it hasn't changed.",
+    }),
+    around: ph.ref(MastheadRoomAround, {
+      description: "Null if it hasn't changed.",
+    }),
+    posts: ph.list(ph.ref(MastheadRoomPost, { required: true }), {
+      required: true,
+      description: "Those that are new or have changed.",
+    }),
+    gone: ph.list(ph.OID({ required: true }), {
+      required: true,
+      description: "The posts that aren't there any more.",
+    }),
+    here: ph.list(ph.ref(MastheadPresence, { required: true }), {
+      required: true,
     }),
   },
 });

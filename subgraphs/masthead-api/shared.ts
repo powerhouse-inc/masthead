@@ -8,6 +8,7 @@ import { requireRole, withMember, type Member } from "./access.js";
 import { problem } from "./errors.js";
 import {
   findPublications,
+  type DriveId,
   type PublicationDocument,
 } from "./permissions/find.js";
 import { write } from "./writes.js";
@@ -47,10 +48,14 @@ export const asMember = <T>(
 export const change = (
   call: Call,
   needs: Action,
-  build: (publication: PublicationDocument) => PublicationAction[],
+  build: (
+    publication: PublicationDocument,
+    driveId: DriveId,
+  ) => PublicationAction[],
 ): Promise<boolean> =>
-  asMember(call, needs, async ({ publication }) => {
-    await write(call.request, Publication, publication, build(publication));
+  asMember(call, needs, async ({ drive, publication }) => {
+    const steps = build(publication, drive.id);
+    await write(call.request, Publication, publication, steps);
     return true;
   });
 

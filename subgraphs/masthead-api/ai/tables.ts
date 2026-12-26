@@ -78,6 +78,16 @@ export interface AiDB {
     max_micros: number | string;
     noted_at: string;
   };
+  /** The last list of each kind of models: see `last-lists.ts`. */
+  last_lists: {
+    kind: Kind;
+    /** The address of the service that it is from. */
+    service: string;
+    /** As JSON. */
+    models: string;
+    is_whole: boolean;
+    loaded_at: string;
+  };
 }
 
 /** Makes the tables, if they aren't there yet. */
@@ -163,6 +173,15 @@ export async function setUpAi(db: IRelationalDb<AiDB>): Promise<void> {
     .addColumn("actual_micros", "bigint", (col) => col.notNull())
     .addColumn("max_micros", "bigint", (col) => col.notNull())
     .addColumn("noted_at", "varchar(32)", (col) => col.notNull())
+    .execute();
+  await db.schema
+    .createTable("last_lists")
+    .ifNotExists()
+    .addColumn("kind", "varchar(16)", (col) => col.primaryKey())
+    .addColumn("service", "varchar(1024)", (col) => col.notNull())
+    .addColumn("models", "text", (col) => col.notNull())
+    .addColumn("is_whole", "boolean", (col) => col.notNull())
+    .addColumn("loaded_at", "varchar(32)", (col) => col.notNull())
     .execute();
   await db.schema
     .createIndex("too_dear_noted")

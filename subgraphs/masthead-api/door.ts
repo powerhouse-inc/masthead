@@ -49,6 +49,7 @@ import {
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
+import { afterChange } from "./room/news.js";
 import { MastheadPostChange, MastheadSeenPlaceInput } from "./schema.js";
 import { noteSent, sentBefore } from "./sent.js";
 import { apply, rehearse } from "./writes.js";
@@ -62,6 +63,7 @@ interface Sending extends Asking {
     expectedRevision?: number | null;
     seenReviews?: number | null;
     seenPlaces?: readonly SeenPlace[] | null;
+    seenBrief?: string | null;
   };
 }
 
@@ -113,7 +115,8 @@ async function send(call: Sending) {
     await noteAccepted(groups, Date.parse(last));
     await passOn(request.clients, postId, actions);
     try {
-      await keepApproved(db, postId, states);
+      // The pages may have asked already, and got the version of before.
+      if (await keepApproved(db, postId, states)) afterChange(postId);
     } catch (error) {
       // The actions are in, and that is what the caller asks for.
       logFailure(`Post ${postId}: its approved version isn't kept yet`, error);
@@ -141,18 +144,22 @@ function dependsOnOthers(sent: unknown): boolean {
  * Reviews are counted, since they are never removed, and have no part in the
  * revision of the text. The number of operations would do for neither: it goes
  * up with every comment, and can be another one in the caller's own reactor.
+ *
+ * The brief is no part of the text, and is replaced as a whole. So whoever
+ * changes it names the one that they have made theirs from.
  */
 function requireSeen(
   actions: readonly Action[],
   { post }: AtPost,
-  { expectedRevision, seenReviews }: Sending["args"],
+  { expectedRevision, seenReviews, seenBrief }: Sending["args"],
 ): void {
-  const { contentRevision, reviews } = post.state.global;
+  const { contentRevision, reviews, brief } = post.state.global;
   const has = (wanted: string) => actions.some(({ type }) => type === wanted);
   const saysNothing = expectedRevision == null || seenReviews == null;
   if (has("WITHDRAW") && saysNothing) throw badAction();
   // Nobody needs both at once, and it would take the post back, too.
   if (has("ARCHIVE") && has("RESTORE")) throw badAction();
+  if (has("EDIT_BRIEF") && seenBrief == null) throw badAction();
   const now = { contentRevision, reviews: reviews.length };
   if (expectedRevision != null && expectedRevision !== contentRevision) {
     throw problem(
@@ -166,6 +173,13 @@ function requireSeen(
       "CONFLICT",
       "Somebody has reviewed this post at the same time, so nothing was changed. Read the review first.",
       now,
+    );
+  }
+  if (seenBrief != null && seenBrief !== brief) {
+    throw problem(
+      "CONFLICT",
+      "Somebody has changed the brief at the same time, so nothing was changed. Compare both.",
+      { ...now, brief: true },
     );
   }
 }
@@ -361,6 +375,10 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       seenReviews: ph.Int({
         description:
           "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. Name it with every change to a post that is in review or approved, or the change takes back an approval that nobody has seen. `WITHDRAW` isn't taken without this and `expectedRevision`.",
+      }),
+      seenBrief: ph.String({
+        description:
+          "The brief that the change was made from, exactly as it was. If there is another one by now, the answer is `CONFLICT` with `brief: true`. `EDIT_BRIEF` isn't taken without it.",
       }),
       seenPlaces: ph.list(ph.ref(MastheadSeenPlaceInput, { required: true }), {
         description:
