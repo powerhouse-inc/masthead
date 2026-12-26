@@ -65,6 +65,18 @@ function formOf({ type, description, props = {} }: Auth): ConnectForm {
   };
 }
 
+describe("a module", () => {
+  it("says whether people sign in there, as its piece does", async () => {
+    const { default: forms } = await import("./connect-forms.json", {
+      with: { type: "json" },
+    });
+    const all = forms as Record<string, ConnectForm>;
+    for (const { id, signIn = false } of modules) {
+      expect(signIn, id).toBe(all[id]?.signIn ?? false);
+    }
+  });
+});
+
 describe("the forms of the dev page", () => {
   it("are those of the pieces", async () => {
     const forms: [string, ConnectForm][] = [];

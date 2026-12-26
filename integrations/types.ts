@@ -126,6 +126,11 @@ export interface IntegrationModule {
         pieceVersion: string;
         actionName: string;
       };
+  /**
+   * People sign in on the platform's own page, as its piece asks. Everywhere
+   * else they paste a key.
+   */
+  signIn?: true;
   /** What trying the connection costs, where the platform charges for it. */
   testCost?: string;
   /** Cost, limits and requirements, shown before connecting. */

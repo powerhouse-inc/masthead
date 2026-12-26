@@ -119,7 +119,7 @@ function finish(memory: Memory, { id, state }: PostDoc) {
     } else {
       const name = channel?.name ?? "This channel";
       const error = channel?.enabled
-        ? `${name} needs a new sign-in. Nothing was posted.`
+        ? `${name} has to be connected again. Nothing was posted.`
         : `${name} is switched off. Nothing was posted.`;
       record(memory, id, channelId, { status: "FAILED", error, attempts });
     }

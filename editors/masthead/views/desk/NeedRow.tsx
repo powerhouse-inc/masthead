@@ -234,7 +234,9 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
   const { post, channelId, at } = need;
   const name = room.channelName(channelId);
   const channel = room.channel(channelId);
-  const hasModule = room.moduleOf(channelId) !== undefined;
+  const module = room.moduleOf(channelId);
+  const hasModule = module !== undefined;
+  const hasSignIn = module?.signIn === true;
   const place = post.state.destinations.find(
     (candidate) => candidate.channelId === channelId,
   );
@@ -247,7 +249,9 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
       : !channel.enabled
         ? `${name} is switched off`
         : channel.connectionState === "NEEDS_RECONNECT"
-          ? `${name} needs a new sign-in`
+          ? hasSignIn
+            ? `${name} needs a new sign-in`
+            : `${name} has to be connected again`
           : `${name} isn’t connected`;
   return (
     <Frame
@@ -259,7 +263,7 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
         “{titleOf(post)}” has a {what} for it
         {at !== null && ` ${room.times.whenAt(at, now)}`}.{" "}
         {hasModule
-          ? channel?.connectionState === "NEEDS_RECONNECT"
+          ? hasSignIn && channel?.connectionState === "NEEDS_RECONNECT"
             ? "Without the sign-in"
             : "Until then"
           : "Without its integration"}

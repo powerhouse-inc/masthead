@@ -108,6 +108,16 @@ describe("a cell", () => {
     });
   });
 
+  it("speaks of a sign-in only where there is one", () => {
+    const broken = { connectionState: "NEEDS_RECONNECT" } as const;
+    expect(stand("discord", withChannel(room, "discord", broken)).text).toBe(
+      "Has to be connected again",
+    );
+    expect(stand("x", withChannel(room, "x", broken)).text).toBe(
+      "Needs a new sign-in",
+    );
+  });
+
   it("is calm when it is off, and still says that the sign-in is gone", () => {
     const off = withChannel(room, "x", { enabled: false });
     expect(stand("x", off)).toEqual({

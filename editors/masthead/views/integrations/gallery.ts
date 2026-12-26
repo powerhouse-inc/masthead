@@ -134,7 +134,9 @@ function connectionOf(channel: Channel, module: IntegrationModule): string {
   const address = addressOf(channel);
   if (module.delivery.kind === "blog") return "built in";
   if (address) return `Published by hand on ${shortAddress(address)}`;
-  if (connectionState === "NEEDS_RECONNECT") return "Needs a new sign-in";
+  if (connectionState === "NEEDS_RECONNECT") {
+    return module.signIn ? "Needs a new sign-in" : "Has to be connected again";
+  }
   if (connectionState === "DISCONNECTED") return "Not connected yet";
   return accountLabel ? `Connected as ${accountLabel}` : "Connected";
 }
