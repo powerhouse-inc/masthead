@@ -147,6 +147,19 @@ export async function findDocument<TKind extends Kind>(
 }
 
 /**
+ * Refuses while one of the channel's documents, or their drive, only can't be
+ * found. Call it before anything is changed: a workflow that can't be found
+ * doesn't say whether something is going out, and one half would go or be
+ * replaced without the other.
+ */
+export async function requireFindable(channelId: string): Promise<void> {
+  const ids: (string | undefined)[] = [await knownDrive()];
+  for (const kind of KINDS)
+    ids.push(await remembered(noteFor(kind, channelId)));
+  for (const id of ids) if (id) await ifNotGone(id);
+}
+
+/**
  * Refuses if the channel has a document that may be in use, though it can't be
  * used now. Whoever connects the channel hasn't asked to delete one.
  */

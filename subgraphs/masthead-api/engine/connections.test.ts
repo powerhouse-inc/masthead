@@ -384,6 +384,39 @@ describe("mastheadDisconnect", () => {
     expect(await call()).toBe(true);
   });
 
+  it.each(["powerhouse/workflow", "powerhouse/connection"])(
+    "changes nothing while the channel's %s can't be found",
+    async (type) => {
+      const channelId = await addChannel();
+      await connect(channelId);
+      const [{ header }] = api.documents(type);
+      const before = JSON.stringify([...double.secrets]);
+      const sealKey = await sealKeys().get(channelId);
+      const { read } = switchboard().client;
+      const getMany = read.getMany.bind(read);
+      const gap = vi.spyOn(read, "getMany").mockImplementation((ids, ...rest) =>
+        getMany(
+          ids.filter((id) => id !== header.id),
+          ...rest,
+        ),
+      );
+      // Without the workflow, nobody can tell whether something is going out.
+      const later = refusal("NOT_NOW", /nothing was changed/);
+      await expect(
+        run("mastheadDisconnect", { channelId }),
+      ).rejects.toMatchObject(later);
+      await expect(connect(channelId)).rejects.toMatchObject(later);
+      gap.mockRestore();
+      expect(api.documents("powerhouse/connection")).toHaveLength(1);
+      expect(api.documents("powerhouse/workflow")).toHaveLength(1);
+      expect(JSON.stringify([...double.secrets])).toBe(before);
+      await expect(sealKeys().get(channelId)).resolves.toBe(sealKey);
+      expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+      expect(await run("mastheadDisconnect", { channelId })).toBe(true);
+      expect(double.secrets.size).toBe(0);
+    },
+  );
+
   it("isn't held up by a post that somebody else has made", async () => {
     const channelId = await addChannel();
     await connect(channelId);

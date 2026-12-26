@@ -21,6 +21,7 @@ import {
   findDocument,
   hasDocuments,
   needDocument,
+  requireFindable,
 } from "./documents.js";
 import { lockedDrive } from "./drive.js";
 import { filledIn, formOf, redirectUri } from "./form.js";
@@ -442,6 +443,7 @@ const setStatus = (status: "ENABLED" | "DISABLED") =>
 
 /** Turns the channel's workflow off, unless something is still going out. */
 async function turnOff(host: Host, channelId: string): Promise<void> {
+  await requireFindable(channelId);
   const workflow = await findDocument("workflow", channelId);
   if (!workflow) return;
   const { id } = workflow.header;

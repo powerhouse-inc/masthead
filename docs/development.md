@@ -126,7 +126,7 @@ Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody,
 
 Masthead has no button for it. An administrator of the Switchboard deletes the publication's drive. Nobody can open the publication then, and its slug is free. The next start deletes the publication and its groups, and says so in the log. The posts stay in the database.
 
-That is the one case in which Masthead deletes finished documents by itself. For everything else that you write: that something can't be found proves nothing. Ask `isDeleted` or `ifNotGone` in `permissions/by-id.ts`, or look for the note `NOT_IN_USE`, which a document has until it is finished.
+Masthead deletes finished documents by itself in this case and in one other: the connection of a channel that its publication certainly doesn't have any more. For everything else that you write: that something can't be found proves nothing. Ask `isDeleted` or `ifNotGone` in `permissions/by-id.ts`, or look for the note `NOT_IN_USE`, which a document has until it is finished.
 
 ## Whether a post may go out
 
