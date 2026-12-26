@@ -1,5 +1,8 @@
+import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
+import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { testDatabase } from "../testing.js";
+import { PEOPLE, testDatabase } from "../testing.js";
+import { createPublisher } from "./publisher.js";
 import { publishingTables } from "./tables.js";
 import {
   askLater,
@@ -317,6 +320,54 @@ describe("a crash", () => {
   });
 });
 
+describe("what is known to be out", () => {
+  it("isn't sent again, whatever the post says", async () => {
+    const out: Fate = { arrives: true, says: { kind: "sent" } };
+    world.engine.fate = () => out;
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+    });
+    await world.at("09:00", id);
+    expect(status(id, hook)).toBe("NEEDS_ACTION");
+    // Past the API, or from an older copy of the post.
+    await world.says(id, hook, "QUEUED");
+    await world.at(1, id);
+    expect(world.engine.tries).toHaveLength(1);
+    expect(status(id, hook)).toBe("NEEDS_ACTION");
+  });
+
+  it("goes out once although two processes run for a moment", async () => {
+    const id = await world.post({
+      to: [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+    });
+    const other = createPublisher(world.parts);
+    const forgetLocks = () => {
+      const lines = Symbol.for("masthead.lines");
+      (globalThis as unknown as Record<symbol, Map<string, unknown>>)[
+        lines
+      ].clear();
+    };
+    world.clock("09:00");
+    await world.publisher.look(id);
+    for (let n = 0; n < 40; n++) {
+      // Each has locks of its own, and neither knows what the other does.
+      forgetLocks();
+      const looks = [world.publisher, other].map((one) => one.look(id));
+      await Promise.allSettled(looks);
+      forgetLocks();
+      await new Promise((go) => setImmediate(go));
+    }
+    await Promise.all([world.publisher.idle(), other.idle()]);
+    expect(world.engine.arrived).toHaveLength(2);
+  });
+});
+
 describe("when it can't be sent right away", () => {
   it("tries a rate limit five times, and then tells a person", async () => {
     const id = await sent(...Array.from({ length: 99 }, () => limited(60)));
@@ -527,6 +578,56 @@ describe("a post with teasers", () => {
     expect(status(id)).toBe("SKIPPED");
     expect(world.stateOf(id).status).toBe("PUBLISHED");
     expect(world.engine.arrived).toEqual([]);
+  });
+
+  it("cancels a changed teaser, too, that was approved after that", async () => {
+    const id = await world.post({ to: to("blog") });
+    world.engine.fate = () => REFUSED;
+    await world.at("09:00", id);
+    await world.at("09:30", id);
+    const { editor, author } = PEOPLE;
+    const at = new Date().toISOString();
+    const { reopenDestination, reviewDestination, takeOffBlog } = Post.actions;
+    await world.api.write(
+      id,
+      reopenDestination({
+        ...{ channelId: x, text: "See {link}", by: { id: author }, at },
+      }),
+      takeOffBlog({ by: { id: editor }, at }),
+    );
+    // Taken off, it is skipped with the others. Here it had come back since.
+    expect(status(id)).toBe("SKIPPED");
+    const slotAt = day("10:00");
+    const other = await world.post({ to: to("blog"), slotAt });
+    await world.at("10:00", other);
+    await world.at("10:30", other);
+    await world.api.write(
+      other,
+      reopenDestination({
+        ...{ channelId: x, text: "See {link}", by: { id: author }, at },
+      }),
+    );
+    const contentHash = destinationFingerprint(world.stateOf(other), x);
+    const review = { channelId: x, verdict: "APPROVE", contentHash } as const;
+    await world.api.write(
+      other,
+      reviewDestination({
+        ...{ ...review, rules: world.rulesNow(), by: { id: editor }, at },
+      }),
+    );
+    // A backup, or a colleague's copy, can put the two in any order.
+    const found = world.api
+      .documents("masthead/post")
+      .find(({ header }) => header.id === other)!;
+    const { global } = found.state as unknown as { global: object };
+    found.state = {
+      ...found.state,
+      global: { ...global, offBlogAt: at },
+    } as typeof found.state;
+    const { length } = world.engine.tries;
+    await world.at(1, other);
+    expect(status(other)).toBe("SKIPPED");
+    expect(world.engine.tries).toHaveLength(length);
   });
 
   it("sends a copy that needs no link at once, and never makes it wait", async () => {

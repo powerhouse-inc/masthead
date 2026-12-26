@@ -277,7 +277,7 @@ export function createScheduler({
     const before = waking.get(postId) ?? Promise.resolve();
     const task = before.then(async () => {
       if (isStopped) return;
-      for (let turn = 0; turn < 3; turn++) {
+      for (let turn = 0; turn < 10; turn++) {
         await lookAt(postId);
         const wait = waits.get(postId);
         const ahead = (wait?.until ?? Infinity) - Date.now();

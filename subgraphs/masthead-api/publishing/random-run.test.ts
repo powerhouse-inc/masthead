@@ -261,6 +261,10 @@ async function play(seed: number, steps = STEPS) {
         (one) => one.channelId === main?.channelId,
       );
       if (link?.url !== input.link) fails(`${key} has another link`);
+      const { delayMinutes = 0 } =
+        state.destinations.find((one) => one.channelId === channelId) ?? {};
+      const from = Date.parse(link?.at ?? "") + delayMinutes * MINUTE;
+      if (Date.now() < from) fails(`${key} came before its time`);
       if (
         state.offBlogAt &&
         main?.channelId === "blog" &&
@@ -302,6 +306,12 @@ async function play(seed: number, steps = STEPS) {
   function checkClaims(): void {
     for (const [short, postId] of owner) {
       const state = stateOf(postId);
+      const { publishingStartedAt, schedule } = state;
+      if (publishingStartedAt && schedule) {
+        const late =
+          Date.parse(publishingStartedAt) - Date.parse(schedule.slotAt);
+        if (late < 0 || late > GRACE) fails(`${short} started ${late} ms late`);
+      }
       for (const { channelId, status, error } of state.deliveries) {
         if (channelId === "blog" || channelId === letter) continue;
         const key = `${short} ${nameOf(channelId)}`;
@@ -642,6 +652,14 @@ async function play(seed: number, steps = STEPS) {
       const late = Date.now() - Date.parse(schedule.slotAt);
       return late >= 0 && late < GRACE && approvedAt <= schedule.slotAt;
     });
+    const passed = posts.filter((id) => {
+      const { status, schedule } = stateOf(id);
+      return (
+        /IDEA|DRAFT|REVIEW|CHANGES/.test(status) &&
+        schedule != null &&
+        Date.parse(schedule.slotAt) <= Date.now()
+      );
+    });
     const { steps: before } = life;
     await scheduler.round();
     await life.quiet();
@@ -650,6 +668,9 @@ async function play(seed: number, steps = STEPS) {
       if (stateOf(id).status === "APPROVED") {
         fails(`${shortOf(id)} was due, and a whole round has passed it over`);
       }
+    }
+    for (const id of passed) {
+      if (stateOf(id).schedule) fails(`${shortOf(id)} isn't told as missed`);
     }
   }
 

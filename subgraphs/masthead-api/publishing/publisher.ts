@@ -440,7 +440,9 @@ export function createPublisher(parts: PublisherParts) {
       reasonAgainst(state, rules) ?? (await problemsOf(state, publication, id));
     if (reason) {
       // Its time has passed with it, so it is missed, too.
-      const back = actions.returnToReview({ reason, at: iso() });
+      const back = actions.returnToReview({
+        ...{ reason: shortened(reason), at: iso() },
+      });
       return missed("NOT_APPROVED", back);
     }
     return start(at);
