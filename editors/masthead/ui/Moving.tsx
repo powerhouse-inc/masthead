@@ -14,19 +14,13 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { createMover, type Arrow, type MoveRules } from "../lib/moving.js";
+import { createMover, type MoveRules } from "../lib/moving.js";
 import { MoveBar } from "./MoveBar.js";
 import type { MoveChoice } from "./MoveChoices.js";
+import { keyboardAt, moveKey } from "./move-keys.js";
 import { MovingContext } from "./moving-context.js";
 import { useToaster } from "./Toasts.js";
 import { OPEN, useThingFocus } from "./use-thing-focus.js";
-
-const ARROWS: Partial<Record<string, Arrow>> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-};
 
 export interface MovingProps {
   rules: MoveRules;
@@ -114,14 +108,11 @@ export function Moving({
         (target instanceof Element && app?.contains(target));
       if (!isOurs || ctrlKey || metaKey || altKey) return;
       if (app?.querySelector(OPEN)) return;
-      const arrow = ARROWS[key];
-      const isButton =
-        target instanceof Element && target.closest("button") !== null;
-      if (key === "Escape") mover.cancel();
-      else if (!isChoosing) return;
-      else if (arrow) mover.step(arrow);
-      else if (key === "Enter" && !isButton) void mover.drop();
-      else return;
+      const meant = moveKey(key, keyboardAt(target), isChoosing);
+      if (meant === null) return;
+      if (meant === "cancel") mover.cancel();
+      else if (meant === "drop") void mover.drop();
+      else mover.step(meant);
       event.preventDefault();
       event.stopPropagation();
     }
