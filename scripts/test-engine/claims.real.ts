@@ -7,7 +7,7 @@
  *
  *     pnpm test:engine claims.real
  *
- * It takes about eight minutes, and prints a table in the end. The ports and the
+ * It takes about ten minutes, and prints a table in the end. The ports and the
  * folder are as in `engine.real.ts`, and nothing outside this computer is
  * contacted. MASTHEAD_TEST_SECONDS says how long each row of the table is
  * measured (20).
