@@ -1,4 +1,5 @@
-import { IMAGE, MAX_TAGS } from "../../../../integrations/medium/limits.js";
+import { IMAGE } from "../../../../integrations/medium/limits.js";
+import { tagsOf } from "../../../../integrations/medium/tags.js";
 import { afterPosting, Unclear } from "../../../shared/errors.js";
 import { escapeHtml } from "../../../shared/html.js";
 import { checkAnswer, httpsUrl, request } from "../../../shared/http.js";
@@ -45,7 +46,7 @@ export const mediumPublishAction = publishAction({
     const file = cover && (await fetchMedia(cover, IMAGE));
     const { id } = await userOf(auth.props);
     const image = file && (await upload(auth.props, file));
-    const tags = input.tags.map((tag) => tag.trim()).filter(Boolean);
+    const tags = tagsOf(input.tags);
     // The title of a story is part of its content.
     const content = [
       `<h1>${escapeHtml(input.title)}</h1>`,
@@ -64,7 +65,7 @@ export const mediumPublishAction = publishAction({
         title: input.title,
         contentFormat: "html",
         content: content.filter(Boolean).join("\n"),
-        ...(tags.length > 0 && { tags: tags.slice(0, MAX_TAGS) }),
+        ...(tags.length > 0 && { tags }),
         ...(input.canonicalUrl && { canonicalUrl: input.canonicalUrl }),
         publishStatus: "public",
       },

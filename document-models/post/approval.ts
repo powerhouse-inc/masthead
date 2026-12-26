@@ -16,6 +16,7 @@ import {
   fingerprint,
   type Publishable,
 } from "./fingerprint.js";
+import { isAfter } from "./times.js";
 
 /** The publication's review rules, and who may review right now. */
 export interface ReviewRules {
@@ -193,17 +194,26 @@ export function approvalState<R extends Review & { contentRevision: number }>(
   );
 }
 
+/** The reviews that are about what a place would get exactly as it is now. */
+export const reviewsOfDestination = <R extends Review>(
+  post: Publishable,
+  {
+    channelId,
+    reviews,
+  }: Pick<Reviewed<R>, "reviews"> & {
+    channelId: string;
+  },
+): R[] => about(reviews, destinationFingerprint(post, channelId));
+
 /** The same, for a destination that was changed after publishing started. */
 export function destinationApprovalState<R extends Review>(
   post: Publishable,
-  { channelId, contributors, reviews }: Reviewed<R> & { channelId: string },
+  destination: Reviewed<R> & { channelId: string },
   rules: ReviewRules,
 ): ApprovalState {
-  const contentHash = destinationFingerprint(post, channelId);
-  return approvalOf(
-    { contributors, reviews: about(reviews, contentHash) },
-    rules,
-  );
+  const { contributors } = destination;
+  const reviews = reviewsOfDestination(post, destination);
+  return approvalOf({ contributors, reviews }, rules);
 }
 
 /**
@@ -225,4 +235,26 @@ export function countCompletedAt<
       ).approved,
   );
   return completing?.at ?? null;
+}
+
+/**
+ * When the post was approved, if that was after its slot. Then it doesn't go
+ * out at that slot any more. Null if it was in time, or isn't approved.
+ *
+ * It can become `APPROVED` later than its count was completed, for example once
+ * somebody takes back a request for changes, so both have to be in time.
+ */
+export function approvedTooLateAt<
+  R extends Review & { contentRevision: number },
+>(
+  post: ReviewedPost<R> & { approvedAt?: string | null },
+  rules: ReviewRules,
+  slotAt: string,
+): string | null {
+  const completedAt = countCompletedAt(post, rules);
+  if (post.approvedAt == null || completedAt === null) return null;
+  const late = [post.approvedAt, completedAt].find((time) =>
+    isAfter(time, slotAt),
+  );
+  return late ?? null;
 }

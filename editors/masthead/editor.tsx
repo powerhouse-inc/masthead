@@ -1,20 +1,31 @@
 /**
- * The drive app's root. Codegen writes it once and leaves it, and the scaffold
- * in ./components, alone from then on, so edit it as you need.
+ * Masthead in Connect. Each publication is a drive, and this is its app.
+ *
+ * It doesn't draw `children`, the editor of a document that is open in the
+ * drive, and doesn't use `dispatch`: posts and publications change only through
+ * the newsroom, which checks who may. Connect binds its undo keys in that
+ * editor, so they don't exist here.
  */
-import { useSetPHAppConfig } from "@powerhousedao/reactor-browser";
+import { useSetPHAppConfig, useTheme } from "@powerhousedao/reactor-browser";
 import type { EditorProps } from "document-model";
-import { DriveExplorer } from "./components/DriveExplorer.js";
+import { useMemo } from "react";
+import { App } from "./App.js";
 import { editorConfig } from "./config.js";
+import { useConnectNewsroom } from "./lib/connect-newsroom.js";
+import { openDrive } from "./lib/open-drive.js";
+import type { Host } from "./shell/host.js";
 
-/** Editor component for the app */
-export default function Editor(props: EditorProps) {
-  // set the config for this app
-  // you can update these configs in `./config.ts`
+export default function Editor(_props: EditorProps) {
   useSetPHAppConfig(editorConfig);
-  return (
-    <div className="bg-background p-6">
-      <DriveExplorer {...props} />
-    </div>
+  const newsroom = useConnectNewsroom();
+  const { theme, setTheme } = useTheme();
+  const host = useMemo<Host>(
+    () => ({
+      isDark: theme === "dark",
+      setDark: (isDark) => setTheme(isDark ? "dark" : "light"),
+      openDrive,
+    }),
+    [theme, setTheme],
   );
+  return <App newsroom={newsroom} host={host} />;
 }

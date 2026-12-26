@@ -4,7 +4,7 @@
  * signs of Markdown that it shows as written, and little else: more may be an
  * error text.
  */
-import { lostInTitle } from "../../../integrations/dev/title.js";
+import { lostInTitle, named } from "../../../integrations/dev/title.js";
 import { renderMarkdown } from "../../../lib/markdown.js";
 import { PostRefused } from "../../shared/errors.js";
 
@@ -159,12 +159,6 @@ export function checkDraft(markdown: string, draftHtml: string): void {
 }
 
 const oneLine = (title: string) => title.replace(/\s+/g, " ").trim();
-
-/** Invisible signs are named by their number. */
-const named = (sign: string) =>
-  /[\p{C}\p{Z}]/u.test(sign)
-    ? `U+${sign.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`
-    : sign;
 
 /** Throws unless DEV saved the title as approved, but for its spaces. */
 export function checkTitle(title: string, saved: string): void {
