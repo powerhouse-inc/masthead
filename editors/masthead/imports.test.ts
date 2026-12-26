@@ -57,3 +57,18 @@ describe("what the package ships of the app", () => {
     expect(onNode).toEqual([]);
   });
 });
+
+describe("what Connect's page holds of the processor", () => {
+  it("isn't the server's library, or `pnpm connect` doesn't start", () => {
+    // Connect runs none of it, but its dev server bundles all that is imported.
+    const files = reachedFrom("../../processors/post-index/index.ts");
+    expect(files).toContain("subgraphs/masthead-api/errors.ts");
+    const importing = files.filter((file) => {
+      const code = readFileSync(join(PROJECT, file), "utf8");
+      return /from "@powerhousedao\/reactor-api"/.test(
+        code.replace(/import type [^;]+;/g, ""),
+      );
+    });
+    expect(importing).toEqual([]);
+  });
+});
