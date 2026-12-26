@@ -178,6 +178,14 @@ describe("the site's address", () => {
   });
 
   it.each([
+    "https://masthead-example.com/{slug}",
+    "https://slug.example/masthead-example/{slug}?ref=slug",
+    "https://blog.example.com/{slug}/masthead-example",
+  ])("stays as it was typed: %s", async (address) => {
+    expect((await setSite({ address })).address).toBe(address);
+  });
+
+  it.each([
     ["http://blog.example.com/{slug}", /https/],
     ["https://blog.example.com/", /\{slug\}/],
     ["https://blog.example.com/{slug}/{slug}", /once/],

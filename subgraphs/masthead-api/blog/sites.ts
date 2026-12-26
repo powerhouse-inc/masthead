@@ -85,8 +85,8 @@ export function createSites(relationalDb: IRelationalDb) {
 
 const LONGEST = 500;
 const SLUG = "{slug}";
-/** Never the address of anything, and nothing that an address changes. */
-const EXAMPLE = "masthead-example";
+/** Never in what somebody types, and nothing that an address changes. */
+const EXAMPLE = `x${crypto.randomUUID().replaceAll("-", "")}`;
 
 function checkedUrl(code: string, typed: string): URL {
   const url = URL.parse(typed);
