@@ -400,6 +400,55 @@ describe("the page for nothing", () => {
   });
 });
 
+describe("an article with a video", () => {
+  const film = {
+    ...{ url: "https://media.example/m/film.mp4", mimeType: "video/mp4" },
+    ...{ alt: 'A "press"', width: 1920, height: 1080 },
+  };
+  const page = articlePage(blog(), article({ cover: film }), options);
+
+  it("shows it with controls, and loads no more than it has to", () => {
+    expectSound(page);
+    expect(all(page, "video").map(({ attrs }) => attrs)).toEqual([
+      {
+        ...{
+          src: film.url,
+          controls: "",
+          playsinline: "",
+          preload: "metadata",
+        },
+        ...{ width: "1920", height: "1080", "aria-label": film.alt },
+      },
+    ]);
+    expect(all(page, "img")).toEqual([]);
+    expect(headers("page", page)["content-security-policy"]).toContain(
+      "media-src https: 'self'",
+    );
+  });
+
+  it("is shared as a video, and as no picture", () => {
+    expect(meta(page, "og:video")).toBe(film.url);
+    expect(meta(page, "og:video:type")).toBe("video/mp4");
+    expect(meta(page, "og:image")).toBeUndefined();
+    expect(meta(page, "twitter:card")).toBe("summary");
+    expect(page).not.toMatch(/"image":/);
+  });
+
+  it("has no picture in a list", () => {
+    const list = indexPage(
+      blog(),
+      {
+        items: [article({ cover: film }), article({ cover: film })],
+        next: null,
+      },
+      options,
+    );
+    expectSound(list);
+    expect(all(list, "img")).toEqual([]);
+    expect(list).not.toContain("film.mp4");
+  });
+});
+
 describe("the headers", () => {
   const page = articlePage(blog(), article(), options);
   const sent = headers("page", page);

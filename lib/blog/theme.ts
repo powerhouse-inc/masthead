@@ -24,7 +24,7 @@ a{color:inherit;text-decoration-color:var(--line);text-decoration-thickness:1.5p
 a:hover{text-decoration-color:currentColor;text-decoration-thickness:2px}
 :focus-visible{outline:3px solid var(--ink);outline-offset:3px}
 ::selection{background:var(--mark)}
-img{display:block;max-width:100%;height:auto;background:var(--wash);border-radius:3px}
+img,video{display:block;max-width:100%;height:auto;background:var(--wash);border-radius:3px}
 h1,h2,h3,h4,h5,h6{font-family:var(--head);font-weight:700;line-height:1.08;text-wrap:balance;overflow-wrap:anywhere;hyphens:auto;hyphenate-limit-chars:14}
 .skip{position:absolute;inset-inline-start:8px;top:-80px;background:#000;color:#fff;padding:8px 16px;border-radius:999px}
 .skip:focus{top:8px}
@@ -51,6 +51,7 @@ main{flex:1;padding-block:clamp(32px,6vw,64px) 80px}
 .byline time,.when,.by{color:var(--soft)}
 .cover{margin-top:40px}
 .cover img{width:100%;max-height:80vh;object-fit:cover}
+.cover video{width:100%;max-height:80vh}
 
 .prose{margin-top:40px}
 .prose>*+*,.prose li>*+*,.prose blockquote>*+*{margin-top:1.15em}
