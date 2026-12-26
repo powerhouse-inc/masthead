@@ -19,6 +19,7 @@ import {
   HardenedPGliteDialect,
   ReactorBuilder,
   ReactorClientBuilder,
+  type InProcessReactorModule,
   type IReactorClient,
 } from "@powerhousedao/reactor";
 import type { SubgraphArgs } from "@powerhousedao/reactor-api";
@@ -212,33 +213,35 @@ export async function createTestReactor({
   const signer = server ?? (await newSigner(SWITCHBOARD_WALLET, "switchboard"));
   // As Renown does: a key may sign for the one address it was issued to.
   const issued = new Map([[signer.app.key, signer.user?.address]]);
-  const builder = new ReactorBuilder()
-    .withDocumentModelSources([
-      driveDocumentModelModule,
-      ...groupModels,
-      ...documentModels,
-    ])
-    .withExecutorConfig({ featureFlags: flags });
-  if (database) {
-    builder.withKysely(
-      new Kysely({ dialect: new HardenedPGliteDialect(database) }),
-    );
+  const trustPolicy = {
+    authorizeSigner: ({ user }: { user: { address: string } }, key: string) =>
+      Promise.resolve(
+        issued.has(key) &&
+          issued.get(key)?.toLowerCase() === user.address.toLowerCase(),
+      ),
+  };
+  /** A reactor that trusts these keys, with an empty database or this one. */
+  async function build(own: TestSigner, stored?: PGlite) {
+    const builder = new ReactorBuilder()
+      .withDocumentModelSources([
+        driveDocumentModelModule,
+        ...groupModels,
+        ...documentModels,
+      ])
+      .withExecutorConfig({ featureFlags: flags });
+    if (stored) {
+      builder.withKysely(
+        new Kysely({ dialect: new HardenedPGliteDialect(stored) }),
+      );
+    }
+    const { client, reactorModule } = await new ReactorClientBuilder()
+      .withReactorBuilder(builder)
+      .withSigner({ signer: own, trustPolicy })
+      .buildModule();
+    if (!reactorModule) throw new Error("There is no reactor");
+    return { client, reactorModule };
   }
-  const module = await new ReactorClientBuilder()
-    .withReactorBuilder(builder)
-    .withSigner({
-      signer,
-      trustPolicy: {
-        authorizeSigner: ({ user }, key) =>
-          Promise.resolve(
-            issued.has(key) &&
-              issued.get(key)?.toLowerCase() === user.address.toLowerCase(),
-          ),
-      },
-    })
-    .buildModule();
-  const { client, reactorModule } = module;
-  if (!reactorModule) throw new Error("There is no reactor");
+  const { client, reactorModule } = await build(signer, database);
   const { reactor, eventBus, documentIndexer, documentView } = reactorModule;
 
   // ── the API on it ───────────────────────────────────────────────────────
@@ -479,10 +482,34 @@ export async function createTestReactor({
     return page.results;
   };
 
+  // ── another reactor ─────────────────────────────────────────────────────
+
+  /**
+   * One that gets operations of this one in whatever order a test loads them,
+   * as the reactor in somebody's Connect does.
+   */
+  async function replica() {
+    const other = await build(await newSigner());
+    return {
+      client: other.client,
+      load: async (documentId: string, rows: Operation[]) => {
+        const { reactor: own } = other.reactorModule;
+        const job = await own.load(documentId, "main", rows);
+        const { error } = await other.client.read.waitForJob(job.id);
+        if (error) throw new Error(error.message);
+      },
+      quiet: () => quiet(other.reactorModule),
+      stop: () => other.reactorModule.reactor.kill().completed,
+    };
+  }
+
   return {
     activate,
     client,
     reactor,
+    /** Waits until the reactor has judged again whatever it wants to. */
+    quiet: () => quiet(reactorModule),
+    replica,
     permissions,
     /** What people do past the API, as the Switchboard lets them. */
     doors: doorsOf(rules, permissions, client),
@@ -505,6 +532,18 @@ export async function createTestReactor({
     operations,
     stop: () => reactor.kill().completed,
   };
+}
+
+/** Waits until nothing is left in the queue, nor comes into it any more. */
+async function quiet({
+  queue,
+  executorManager,
+}: InProcessReactorModule): Promise<void> {
+  for (let still = 0; still < 5; still++) {
+    await new Promise((go) => setTimeout(go, 5));
+    const { activeJobs } = executorManager.getStatus();
+    if (activeJobs > 0 || (await queue.totalSize()) > 0) still = 0;
+  }
 }
 
 /** Whose wallet the Switchboard is signed in with. */

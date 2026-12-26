@@ -15,6 +15,7 @@ import {
 } from "document-model";
 import { Publication } from "../../../document-models/publication/index.js";
 import type { Role } from "../../../lib/roles.js";
+import { afterAccepted } from "../accepted.js";
 import { logFailure, problem } from "../errors.js";
 import { datedAfter, rehearse, write } from "../writes.js";
 import { makeDocument, type Origin } from "./create.js";
@@ -80,6 +81,18 @@ export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
   return state.global.members.map((address) => address.toLowerCase());
 }
 
+/**
+ * When the last of the groups has changed. What members do has to be dated after
+ * it, or the reactor may judge it by the roles they had before.
+ */
+export async function lastChangeOf(groups: Groups): Promise<string> {
+  const { read } = switchboard().client;
+  const all = await Promise.all(
+    Object.values(groups).map((id) => read.get(id)),
+  );
+  return all.map(({ header }) => header.lastModifiedAtUtcIso).sort()[2];
+}
+
 /** Puts the person in the group of the role, and in no other; or in none. */
 async function moveTo(
   groups: Groups,
@@ -87,11 +100,12 @@ async function moveTo(
   role: Role | null,
 ): Promise<void> {
   const change = async (of: Role, type: "ADD_MEMBER" | "REMOVE_MEMBER") => {
+    const from = await afterAccepted(groups);
     const group = await readGroup(groups, of);
     const handle = await switchboard().client.write.execute(
       group.header.id,
       "main",
-      datedAfter(group, [changeGroup(type, person)]),
+      datedAfter(group, [changeGroup(type, person)], from),
     );
     const { job } = await handle.readable;
     if (!job.result?.allApplied) throw new Error(`${type} was refused`);

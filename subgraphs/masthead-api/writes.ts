@@ -51,8 +51,13 @@ export const nextDate = ({ header }: PHDocument): number =>
  * dates and not by the order in which actions come, and somebody whose clock is
  * fast may have signed a moment ahead.
  */
-export function datedAfter(document: PHDocument, actions: Action[]): Action[] {
-  const first = nextDate(document);
+export function datedAfter(
+  document: PHDocument,
+  actions: Action[],
+  /** Not before this either. */
+  from = 0,
+): Action[] {
+  const first = Math.max(nextDate(document), from);
   return actions.map((action, index) => ({
     ...action,
     timestampUtcMs: new Date(first + index).toISOString(),

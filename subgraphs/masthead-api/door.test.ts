@@ -504,7 +504,7 @@ describe("only what people may send gets in", () => {
     }
   });
 
-  it("nor what somebody was allowed to a moment ago", async () => {
+  it("nor what somebody was allowed to a moment ago, however often they sign", async () => {
     const eve = { id: `0x${"e7".repeat(20)}` };
     await room.run("mastheadAddMember", {
       ...eve,
@@ -516,7 +516,11 @@ describe("only what people may send gets in", () => {
       actions.archive({ by: eve, at }),
     ]);
     await room.run("mastheadSetMemberRole", { ...eve, role: "AUTHOR" });
-    await expectRefused(postId, () => send(postId, eve, list), "FORBIDDEN");
+    await expectRefused(postId, () => send(postId, eve, list), "CLOCK");
+    const anew = await signedBy(eve, postId, [
+      actions.archive({ by: eve, at }),
+    ]);
+    await expectRefused(postId, () => send(postId, eve, anew), "FORBIDDEN");
   });
 });
 
@@ -564,7 +568,9 @@ describe("the date of an action", () => {
   });
 
   it("can't be more than a minute behind, though nothing has happened since", async () => {
-    const postId = await newPost();
+    // Its clock is put back afterwards.
+    const own = await reactor.newsroom();
+    const postId = await own.post(bo.id);
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const later = Date.now() + 120_000;
@@ -576,12 +582,15 @@ describe("the date of an action", () => {
     } finally {
       vi.useRealTimers();
     }
+    const now = await signedBy(bo, postId, [comment(bo)], Date.now());
+    const wait = /clock was put back.* before 2\d{3}-.*Z\. Try again then\.$/;
+    await expectRefused(postId, () => send(postId, bo, now), "CLOCK", wait);
   });
 
-  it("can't be more than two seconds ahead", async () => {
-    await expectStale(() => Date.now() + 2500);
+  it("can't be more than half a second ahead", async () => {
+    await expectStale(() => Date.now() + 700);
     const postId = await newPost();
-    const from = Date.now() + 1500;
+    const from = Date.now() + 450;
     await reactor.send(postId, bo.id, [comment(bo)], { from });
   });
 
@@ -640,7 +649,7 @@ describe("the date of an action", () => {
 
   it("gets somebody through right after one whose clock is fast", async () => {
     const postId = await newPost();
-    const from = Date.now() + 1900;
+    const from = Date.now() + 450;
     await reactor.send(postId, eli.id, [comment(eli)], { from });
     await expect(
       reactor.act(postId, bo.id, [comment(bo)], { from: Date.now() }),
@@ -672,7 +681,7 @@ describe("the date of an approval, and the post's time", () => {
 
   it("comes before a post that is published right after it", async () => {
     const postId = await submittedPost();
-    const from = Date.now() + 1500;
+    const from = Date.now() + 450;
     await reactor.send(postId, eli.id, [review(eli)], { from });
     await reactor.run("mastheadPublishNow", { postId }, eli.id);
     const { approvedAt, schedule } = await stateOf(postId);
@@ -681,13 +690,18 @@ describe("the date of an approval, and the post's time", () => {
   });
 
   it("isn't counted as late because a device's clock is fast", async () => {
-    const { postId, slotAt } = await planned(1200);
-    const from = slotAt + 100;
-    await expect(
-      reactor.act(postId, eli.id, [review(eli)], { from }),
-    ).resolves.toMatchObject({ tries: 2, status: "APPROVED" });
-    const { approvedAt } = await stateOf(postId);
-    expect(Date.parse(approvedAt ?? "")).toBeLessThan(slotAt);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { postId, slotAt } = await planned(300);
+      const from = slotAt + 100;
+      await expect(
+        reactor.act(postId, eli.id, [review(eli)], { from }),
+      ).resolves.toMatchObject({ tries: 2, status: "APPROVED" });
+      const { approvedAt } = await stateOf(postId);
+      expect(Date.parse(approvedAt ?? "")).toBeLessThan(slotAt);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -1245,7 +1259,7 @@ describe("whoever comes in between", () => {
       ).readable;
       return execute(...args);
     });
-    const from = Date.now() + 1500;
+    const from = Date.now() + 450;
     await expect(
       reactor.send(postId, bo.id, [submit(bo)], { from }),
     ).rejects.toMatchObject(refusal("REFUSED", /same moment\. Reload/));

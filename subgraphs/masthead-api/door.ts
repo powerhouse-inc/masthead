@@ -17,6 +17,7 @@ import {
 import { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
 import { rulesOf } from "../../lib/publication.js";
+import { noteAccepted } from "./accepted.js";
 import { keepApproved } from "./approved.js";
 import { note, takenBy } from "./claims.js";
 import {
@@ -31,6 +32,8 @@ import {
   signatureProblem,
 } from "./door-checks.js";
 import { isAnswer, logFailure, problem } from "./errors.js";
+import { groupsIn } from "./permissions/find.js";
+import { lastChangeOf } from "./permissions/groups.js";
 import {
   changed,
   POST_ID,
@@ -63,9 +66,11 @@ async function send(call: Sending) {
     await requireSignatures(actions, at.actor.id, postId);
     requirePeoplesActions(actions);
     const { header, state } = at.post;
+    const groups = groupsIn(at.publication);
+    const roles = await lastChangeOf(groups);
     const moment = {
       now: Date.now(),
-      after: header.lastModifiedAtUtcIso,
+      after: [header.lastModifiedAtUtcIso, roles].sort()[1],
       slotAt: state.global.schedule?.slotAt ?? null,
     };
     const { contentRevision: madeOn } = state.global;
@@ -84,6 +89,10 @@ async function send(call: Sending) {
     await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
     await keepApproved(db, postId, [state.global]);
+    noteAccepted(
+      groups,
+      Date.parse(actions[actions.length - 1].timestampUtcMs),
+    );
     await passOn(request.clients.write, postId, actions);
     try {
       await keepApproved(db, postId, states);

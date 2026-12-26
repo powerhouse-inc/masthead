@@ -14,7 +14,7 @@ import {
   type Member,
 } from "./access.js";
 import { isAnswer, problem } from "./errors.js";
-import { withLock } from "./locks.js";
+import { withLock, withShared } from "./locks.js";
 import { madeFor } from "./permissions/create.js";
 import {
   driveOf,
@@ -83,8 +83,9 @@ export async function requirePost(
 export const postLock = (postId: string) => `post:${postId}`;
 
 /**
- * Runs the task while nobody else changes the posts. With `publication`, nobody
- * changes their publication either, nor what only one of its posts can have.
+ * Runs the task while nobody else changes the posts, and nobody the publication
+ * or who is in it. With `publication`, nobody changes another of its posts
+ * either, nor what only one of them can have.
  *
  * Whoever needs several locks takes the publication's first and then those of
  * the posts by their ids, so that no two wait for each other.
@@ -108,9 +109,8 @@ export async function withPosts<T>(
     async () =>
       task(await Promise.all(postIds.map((id) => requirePost(asking, id)))),
   );
-  return alone === "publication"
-    ? withLock(publicationLock(driveId), run)
-    : run();
+  const hold = alone === "publication" ? withLock : withShared;
+  return hold(publicationLock(driveId), run);
 }
 
 /** So many documents are read at once. */

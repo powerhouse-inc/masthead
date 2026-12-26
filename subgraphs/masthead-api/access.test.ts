@@ -155,10 +155,7 @@ describe("who may do what", () => {
       args: async ({ postId }, person) => {
         const input = { id: "1", text: "Hm", by: { id: person }, at };
         // The dates of new policies run ahead when many are made in a row.
-        const comment = dated(
-          Post.actions.addComment(input),
-          Date.now() + 1500,
-        );
+        const comment = dated(Post.actions.addComment(input), Date.now() + 400);
         const signer = await newSigner(person);
         return { postId, actions: await signed(signer, postId, [comment]) };
       },

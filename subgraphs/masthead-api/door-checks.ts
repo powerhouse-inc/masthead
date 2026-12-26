@@ -147,12 +147,13 @@ export function requirePeoplesActions(actions: readonly Action[]): void {
 // ── date ──────────────────────────────────────────────────────────────────
 
 const BEHIND_MS = 60_000;
-const AHEAD_MS = 2_000;
+/** The app dates by the server's clock, so it is never off by much. */
+export const AHEAD_MS = 500;
 
 export interface Moment {
   /** The server's time. */
   now: number;
-  /** The date of the last thing that happened to the post. */
+  /** The last thing that happened to the post, or to who may do what. */
   after: string;
   /** When the post goes out, if it has a time. */
   slotAt: string | null;
@@ -168,7 +169,7 @@ export function timeOf(written: unknown): number | undefined {
 
 /**
  * Whether the actions were made just now, one after the other, and after
- * everything in the post.
+ * everything in the post and the last change of a role: see `accepted.ts`.
  *
  * An approval that comes after the post's time must not say that it came
  * before, not even by a second: nothing in the history would show it. And one
@@ -201,7 +202,9 @@ export function isCurrent(
 export const clockProblem = ({ now, after }: Moment, contentRevision: number) =>
   problem(
     "CLOCK",
-    "Somebody was faster, or this device's clock is off. Try again. If that doesn't help, set the clock.",
+    Date.parse(after) >= now + AHEAD_MS
+      ? `The Switchboard's clock was put back, so nothing can change here before ${after}. Try again then.`
+      : "Somebody was faster, or this device's clock is off. Try again. If that doesn't help, set the clock.",
     { time: new Date(now).toISOString(), after, contentRevision },
   );
 
