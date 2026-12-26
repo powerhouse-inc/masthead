@@ -953,6 +953,34 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     },
   );
 
+  it("what was tried twice counts from the first time for its teasers", async () => {
+    vi.unstubAllEnvs();
+    const id = await sent(
+      [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+      unclear(true),
+      unclear(false),
+    );
+    world.clock("10:30");
+    await run("mastheadRetryDelivery", seen(id, hook));
+    expect(status(id, hook)).toBe("UNCLEAR");
+    world.clock("11:30");
+    const word = { ...seen(id, hook), url: "https://a.example/1" };
+    await world.api
+      .run("mastheadConfirmDelivery", word, editor)
+      .catch(() => {});
+    await run("mastheadConfirmDelivery", { ...word, hasOpened: true });
+    expect(status(id, hook)).toBe("SENT");
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(
+        /^This was due on 5 January at 10:00\. /,
+      ) as string,
+    });
+  });
+
   it("the link is needed for what others wait for, also then", async () => {
     vi.unstubAllEnvs();
     const id = await world.post({

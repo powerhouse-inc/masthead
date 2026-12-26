@@ -38,7 +38,9 @@ export function outSince(
   if (result?.kind === "sent" && result.at) return Date.parse(result.at);
   const mayBeOut =
     result === undefined || result.kind === "unclear" || row?.unsure;
-  const tried = result?.kind === "sent" || mayBeOut ? row?.handed_at : null;
+  // Of several tries, the first one can be what is out.
+  const first = row?.unsure_since ?? row?.handed_at;
+  const tried = result?.kind === "sent" || mayBeOut ? first : null;
   return Date.parse(tried ?? main.at);
 }
 

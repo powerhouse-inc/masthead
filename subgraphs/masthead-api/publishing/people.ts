@@ -279,7 +279,7 @@ function outAt({ at, delivery, row, rows, isOut }: AtDelivery): string {
   const result = resultIn(row);
   const known = result?.kind === "sent" ? result.at : undefined;
   const isSent = isOut || delivery.status === "UNCLEAR" || row?.unsure;
-  const sentAt = known ?? row?.handed_at ?? undefined;
+  const sentAt = known ?? row?.unsure_since ?? row?.handed_at ?? undefined;
   if (isSent || isTurnedOff()) {
     if (sentAt !== undefined) return sentAt;
   }

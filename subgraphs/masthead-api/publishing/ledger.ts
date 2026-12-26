@@ -91,6 +91,7 @@ export const keyOf = (address: string): string =>
 const FRESH = {
   state: "ready",
   unsure: false,
+  unsure_since: null,
   sends: 0,
   failures: 0,
   not_before: null,

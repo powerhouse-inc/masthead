@@ -14,7 +14,13 @@ const moduleOf = modulesOf({
 const row = (channel_id: string, rest: Partial<Row> = {}) =>
   ({
     ...{ channel_id, state: "ready", unsure: false, result: null },
-    ...{ due_at: null, handed_at: null, known_at: null, ...rest },
+    ...{
+      due_at: null,
+      handed_at: null,
+      unsure_since: null,
+      known_at: null,
+      ...rest,
+    },
   }) as Row;
 const known = (channelId: string, result: Known, rest: Partial<Row> = {}) =>
   row(channelId, { state: "known", result: JSON.stringify(result), ...rest });
@@ -109,6 +115,13 @@ describe("a main post went out", () => {
   it("no later than it was handed over, if nobody says when", () => {
     expect(said({ kind: "sent" })).toBe(at("09:00"));
     expect(said({ kind: "unclear", reason: "" })).toBe(at("09:00"));
+  });
+  it("with the first of several tries, if any can be what is out", () => {
+    const tries = { unsure: true, unsure_since: at("08:00") };
+    expect(said({ kind: "unclear", reason: "" }, tries)).toBe(at("08:00"));
+    // Unless it is known which one it was.
+    const sent = { kind: "sent", at: at("09:02") } as const;
+    expect(said(sent, tries)).toBe(at("09:02"));
   });
   it("when somebody has saved its link, if Masthead never sent it", () => {
     expect(outSince(main, undefined)).toBe(Date.parse(at("18:00")));

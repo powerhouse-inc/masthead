@@ -36,6 +36,8 @@ export interface PublishingDB {
     state: "ready" | "claimed" | "handed" | "known";
     /** An earlier try under this id may have gone out. */
     unsure: boolean;
+    /** When the first such try was handed over. */
+    unsure_since: string | null;
     /** How often it was handed over in this round. */
     sends: number;
     /** How often it was tried again by itself since a person last decided. */
@@ -170,6 +172,7 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .addColumn("delivery_id", "varchar(64)", (col) => col.notNull().unique())
     .addColumn("state", "varchar(8)", (col) => col.notNull())
     .addColumn("unsure", "boolean", (col) => col.notNull())
+    .addColumn("unsure_since", "varchar(32)")
     .addColumn("sends", "integer", (col) => col.notNull())
     .addColumn("failures", "integer", (col) => col.notNull())
     .addColumn("not_before", "varchar(32)")

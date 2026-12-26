@@ -102,17 +102,25 @@ export const leftOutWithNote = (
       : [];
   });
 
+/** Whether nobody can be sure from now on, and since which try. */
+function doubtOf(row: Row, result: Known) {
+  const unsure = isUnsure(row, result);
+  const since = row.unsure_since ?? row.handed_at;
+  return { unsure, unsure_since: unsure ? since : null };
+}
+
 /** A row for another try, after a result that lets there be one. */
 export function renewed(
   row: Row,
   result: Known | undefined,
   again: Meaning["again"],
 ): Partial<Row> {
-  const unsure = result ? isUnsure(row, result) : row.unsure;
+  const doubt: Partial<Row> = result ? doubtOf(row, result) : {};
+  const unsure = doubt.unsure ?? row.unsure;
   // The engine keeps a refusal under its id, and gives only that back.
   const isNewId = result?.kind === "refused" && !unsure;
   return {
-    ...{ state: "ready", token: null, noted: true, unsure },
+    ...{ state: "ready", token: null, noted: true, ...doubt },
     not_before: again?.notBefore ?? null,
     // Otherwise it stays as it is: no failure makes a place due anew.
     ...(again?.dueAt !== undefined && { due_at: again.dueAt }),
@@ -333,7 +341,7 @@ export function createSettle(
             row,
             meaning.again && !isOver
               ? renewed(row, result, meaning.again)
-              : { noted: true, unsure: isUnsure(row, result) },
+              : { noted: true, ...doubtOf(row, result) },
           ]);
           continue;
         }
@@ -350,8 +358,7 @@ export function createSettle(
           steps.push(record(channelId, row, { status: "SENT" }));
         } else if (!row.noted) {
           // The post says it already, and a crash came right after that.
-          const unsure = isUnsure(row, result);
-          after.push([row, { noted: true, unsure }]);
+          after.push([row, { noted: true, ...doubtOf(row, result) }]);
           continue;
         }
       }
