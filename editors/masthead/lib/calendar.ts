@@ -233,6 +233,21 @@ export interface Outlook {
   free: number;
 }
 
+/**
+ * How many slots are free on those days, for whoever isn't looking at them. Null
+ * if they are over or have no slots.
+ */
+export function freeSlotsIn(
+  posts: readonly PostDoc[],
+  room: Room,
+  now: number,
+  period: { from: Day; to: Day },
+): number | null {
+  const isOver = startOf(room.times, period.to) <= now;
+  if (isOver || room.publication.slots.length === 0) return null;
+  return outlookOf(daysOf(posts, room, now, period), room).free;
+}
+
 /** What is still to come on these days. */
 export function outlookOf(days: readonly CalendarDay[], room: Room): Outlook {
   const coming = days.flatMap(({ spots }) =>

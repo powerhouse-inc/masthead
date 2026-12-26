@@ -22,6 +22,7 @@ export function CalendarHead({
   isPresent,
   outlook,
   older,
+  nextFree,
   spare,
   onShow,
 }: {
@@ -29,6 +30,8 @@ export function CalendarHead({
   isPresent: boolean;
   outlook: Outlook;
   older: Older;
+  /** How many slots are free on the next page, or null if that says nothing. */
+  nextFree: number | null;
   /** How many posts have no slot, if they are out of sight. */
   spare: number;
   onShow: (period: Period) => void;
@@ -58,14 +61,30 @@ export function CalendarHead({
         </Button>
         <IconButton
           icon="right"
-          label={`The ${kind} after`}
+          label={`The ${kind} after${nextFree === null ? "" : `, ${nextFree} free ${nextFree === 1 ? "slot" : "slots"}`}`}
           data-turns="on"
           onClick={() => onShow(periodWith(period, { by: 1 }))}
         />
+        {nextFree !== null && (
+          <span className="mh-next-free" aria-hidden="true">
+            {nextFree} free
+          </span>
+        )}
       </div>
       <div className="mh-calendar-note">
         <Tally outlook={outlook} />
         <OlderNote older={older} />
+        {spare > 0 && (
+          <button
+            type="button"
+            className="mh-link text-mh-sm"
+            onClick={() =>
+              document.getElementById(SPARE)?.scrollIntoView({ block: "start" })
+            }
+          >
+            {spare === 1 ? "1 post has no slot" : `${spare} posts have no slot`}
+          </button>
+        )}
       </div>
       <div className="mh-calendar-views">
         <span className="text-mh-sm text-mh-ink-soft">
@@ -79,17 +98,6 @@ export function CalendarHead({
           onSelect={(next) => onShow(periodWith(period, { kind: next }, today))}
         />
       </div>
-      {spare > 0 && (
-        <button
-          type="button"
-          className="mh-link text-mh-sm"
-          onClick={() =>
-            document.getElementById(SPARE)?.scrollIntoView({ block: "start" })
-          }
-        >
-          {spare === 1 ? "1 post has no slot" : `${spare} posts have no slot`}
-        </button>
-      )}
     </header>
   );
 }
@@ -112,9 +120,9 @@ function Tally({ outlook }: { outlook: Outlook }) {
       {all
         .filter(({ count }) => count > 0)
         .map(({ kind, count, name }) => (
-          <li key={kind}>
+          <li key={kind} title={`${count} ${name}`}>
             <i className="mh-tally-sign" data-kind={kind} />
-            <b>{count}</b> {name}
+            <b>{count}</b> <span className="mh-tally-word">{name}</span>
           </li>
         ))}
     </ul>

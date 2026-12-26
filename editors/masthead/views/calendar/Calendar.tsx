@@ -1,6 +1,11 @@
 /** The plan by week and by month. Posts are moved here, from slot to slot. */
 import { useMemo, useState } from "react";
-import { daysOf, outlookOf, withoutSlot } from "../../lib/calendar.js";
+import {
+  daysOf,
+  freeSlotsIn,
+  outlookOf,
+  withoutSlot,
+} from "../../lib/calendar.js";
 import {
   hrefOfPeriod,
   isPresent,
@@ -59,6 +64,10 @@ export function Calendar({ place }: { place: Place }) {
     () => withoutSlot(posts, room, now),
     [posts, room, now],
   );
+  const nextFree = useMemo(
+    () => freeSlotsIn(posts, room, now, periodWith(period, { by: 1 })),
+    [posts, room, now, period],
+  );
   const older = useOlder(startOf(times, from));
   const rules = useSlotMoves();
   const way = useWay(period);
@@ -91,6 +100,7 @@ export function Calendar({ place }: { place: Place }) {
           isPresent={isPresent(period, today)}
           outlook={outlookOf(days, room)}
           older={older}
+          nextFree={nextFree}
           spare={isPhone ? spare.length : 0}
           onShow={show}
         />
