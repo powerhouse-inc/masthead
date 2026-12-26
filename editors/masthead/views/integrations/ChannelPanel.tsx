@@ -157,7 +157,7 @@ function Connecting({
       </div>
     );
   }
-  const { form } = loaded;
+  const form = loaded.value;
   if (form.signIn && state === "NEEDS_RECONNECT" && !wantsKeys) {
     return (
       <SignIn

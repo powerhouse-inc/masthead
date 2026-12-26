@@ -1,0 +1,27 @@
+/** Which models write and draw, what that costs, and on whose key. */
+import { useReady } from "../../lib/use-newsroom.js";
+import { AiKey } from "./AiKey.js";
+import { AiModels } from "./AiModels.js";
+import { AiSpent } from "./AiSpent.js";
+import { Part } from "./Part.js";
+
+export function AiPart() {
+  const { ai } = useReady();
+  return (
+    <Part
+      id="ai"
+      title="AI"
+      about="It suggests, and people decide: nothing it writes gets into a post by itself, and nothing goes out without an approval."
+    >
+      {ai.missing !== null && (
+        <div className="mh-notes max-w-160">
+          <p className="font-semibold">There is no AI here yet.</p>
+          <p>{ai.missing}</p>
+        </div>
+      )}
+      {ai.key !== null && <AiModels />}
+      {ai.key !== null && <AiSpent key={ai.key} />}
+      <AiKey />
+    </Part>
+  );
+}

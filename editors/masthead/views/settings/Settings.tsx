@@ -4,6 +4,7 @@ import { hrefOf, type Place } from "../../lib/place.js";
 import { adminsOf } from "../../lib/room.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
+import { AiPart } from "./AiPart.js";
 import { MembersPart } from "./MembersPart.js";
 import { PresetsPart } from "./PresetsPart.js";
 import { PublicationPart } from "./PublicationPart.js";
@@ -17,6 +18,7 @@ const PARTS = [
   { id: "presets", name: "Presets", Component: PresetsPart },
   { id: "members", name: "Members", Component: MembersPart },
   { id: "rules", name: "Review rules", Component: RulesPart },
+  { id: "ai", name: "AI", Component: AiPart },
 ] as const;
 
 /**

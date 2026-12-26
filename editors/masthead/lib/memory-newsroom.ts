@@ -303,6 +303,6 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       workflows = next;
       changed();
     },
-    setAi: ai.setSwitchboardKey,
+    setAi: (hasAi) => ai.setSwitchboardKey(hasAi),
   };
 }

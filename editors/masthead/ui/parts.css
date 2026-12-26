@@ -218,4 +218,20 @@
       max-width: 100%;
     }
   }
+
+  /* What is spent, and what may still be on its way. */
+  .mh-meter {
+    display: flex;
+    overflow: hidden;
+    height: 12px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 999px;
+
+    & i {
+      background: var(--mh-ink);
+    }
+    & i[data-look="open"] {
+      background: var(--mh-hatch);
+    }
+  }
 }
