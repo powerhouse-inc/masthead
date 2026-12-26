@@ -52,5 +52,21 @@ export function createTypeAhead() {
   };
 }
 
+/**
+ * Where the words belong: in the headline as long as it is empty, and after the
+ * first Enter in the text, as in the headline itself. `text` is null if nobody
+ * has gone on to it.
+ */
+export function firstWords(
+  words: string,
+  hasTitle: boolean,
+): { title: string; text: string | null } {
+  if (hasTitle) return { title: "", text: words };
+  const at = words.indexOf("\n");
+  return at < 0
+    ? { title: words, text: null }
+    : { title: words.slice(0, at), text: words.slice(at + 1) };
+}
+
 /** One for the page: there is only one keyboard. */
 export const typeAhead = createTypeAhead();

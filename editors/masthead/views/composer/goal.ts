@@ -45,41 +45,54 @@ export function readGoal(goal: Goal): {
   };
 }
 
-/** The part of the page that `data-read` names, and what to do in it first. */
-const TARGETS: Record<GoalPart, string> = {
+/**
+ * The part of the page that `data-read` names, and what to do in it first. The
+ * next one is for where there is none of the first: a button beside a text must
+ * never get the keyboard instead of it.
+ */
+const TARGETS: Record<GoalPart, string | readonly string[]> = {
   title: '[data-read="title"] textarea',
   excerpt: '[data-read="excerpt"] textarea',
   tags: '[data-read="tags"] textarea',
   slug: '[data-read="slug"] textarea',
-  text: '[data-read="text"] :is(textarea, button)',
+  text: [
+    '[data-read="text"] textarea',
+    '[data-read="text"] button:not(:disabled)',
+  ],
   alt: '[data-read="media"] textarea',
   media: '[data-read="media"] button',
 };
 
+/** What to do first in a part of the page, or null while it isn't on the screen. */
+export function targetOf(page: ParentNode, part: GoalPart): HTMLElement | null {
+  const isShown = (one: HTMLElement) => one.getClientRects().length > 0;
+  for (const target of [TARGETS[part]].flat()) {
+    const found = [...page.querySelectorAll<HTMLElement>(target)].find(isShown);
+    if (found) return found;
+  }
+  return null;
+}
+
 /** Frames to wait for another tab. */
-const PATIENCE = 60;
+export const PATIENCE = 60;
 
 /** Puts the keyboard there, once the tab is open. */
 export function focusAt(
   page: HTMLElement,
   part: GoalPart,
   channelId: string | null,
-  /** Called with the element that has it, or null if there is none. */
-  onEnd?: (element: HTMLElement | null) => void,
 ) {
   let left = PATIENCE;
   const look = () => {
-    const element = page.querySelector<HTMLElement>(TARGETS[part]);
+    const element = targetOf(page, part);
     const frame = element?.closest<HTMLElement>("[data-channel]");
     const isOpen =
       !frame || channelId === null || frame.dataset.channel === channelId;
-    if (element && isOpen && element.getClientRects().length > 0) {
+    if (element && isOpen) {
       element.scrollIntoView({ block: "center" });
-      element.focus({ preventScroll: true });
-      return onEnd?.(element);
+      return element.focus({ preventScroll: true });
     }
     if (left-- > 0) requestAnimationFrame(look);
-    else onEnd?.(null);
   };
   requestAnimationFrame(look);
 }

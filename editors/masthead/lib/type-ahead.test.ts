@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTypeAhead } from "./type-ahead.js";
+import { createTypeAhead, firstWords } from "./type-ahead.js";
 
 const press = (key: string, more = {}) => ({
   ...{ key, ctrlKey: false, metaKey: false, altKey: false, repeat: false },
@@ -55,5 +55,22 @@ describe("what somebody types before the page of a new post is there", () => {
     ahead.begin();
     ahead.isFor("p2", false);
     expect(ahead.isAwaited("p2")).toBe(false);
+  });
+});
+
+describe("where the first words belong", () => {
+  it("is the headline until the first Enter, and the text after it", () => {
+    expect(firstWords("", false)).toEqual({ title: "", text: null });
+    expect(firstWords("Idea", false)).toEqual({ title: "Idea", text: null });
+    const all = firstWords("Idea\nOne\nTwo", false);
+    expect(all).toEqual({ title: "Idea", text: "One\nTwo" });
+    expect(firstWords("Idea\n", false)).toEqual({ title: "Idea", text: "" });
+  });
+
+  it("is the text at once if there is a headline", () => {
+    expect(firstWords("One\nTwo", true)).toEqual({
+      title: "",
+      text: "One\nTwo",
+    });
   });
 });
