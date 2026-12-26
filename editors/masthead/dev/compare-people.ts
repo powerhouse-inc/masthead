@@ -22,6 +22,7 @@ import { MINUTE } from "../lib/time.js";
 import {
   awaitsPlace,
   awaitsReviewBy,
+  ledgerOf,
   waitOf,
   waitsFor,
   wayOut,
@@ -75,6 +76,20 @@ export function compareWaiting(
       }
       return false;
     };
+
+    // Who approved whose words adds up to what the approval itself counts.
+    const ledger = ledgerOf(state, room.rules, channelId);
+    for (const { writer, approvedBy, missing, canApprove } of ledger) {
+      const { requiredApprovals } = room.rules;
+      const about = `${writer}: ${approvedBy.join()} of ${requiredApprovals}`;
+      expect(Math.max(0, requiredApprovals - approvedBy.length), about).toBe(
+        missing,
+      );
+      for (const id of canApprove) {
+        expect(approvedBy, about).not.toContain(id);
+        expect(approve(stored, id), about).not.toBeNull();
+      }
+    }
 
     const wait = waitOf(state, room.rules, channelId);
     const names = waitsFor(state, room, channelId);

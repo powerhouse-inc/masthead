@@ -3,7 +3,7 @@
  * words for them. Moments are milliseconds since 1970.
  */
 import { tzOffset } from "@date-fns/tz";
-import { slotTimes } from "../../../lib/slots.js";
+import { instantOf, slotTimes } from "../../../lib/slots.js";
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -77,6 +77,16 @@ export function timesIn(timezone: string | null | undefined) {
       const near = Math.abs(day(at) - day(now)) <= 1;
       return `${near ? "" : "on "}${dayName(at, now)} at ${clock(at)}`;
     },
+    /**
+     * The moment at which the clocks there show this date and time, as fields
+     * for them write it. Null if one of them isn't filled in.
+     */
+    moment(date: string, time: string): number | null {
+      const wall = Date.parse(`${date}T${time}:00Z`);
+      return Number.isNaN(wall) ? null : instantOf(zone, wall);
+    },
+    /** The date of a moment there, as a field for dates takes it. */
+    date: (at: number) => local(at).toISOString().slice(0, 10),
     /** The start of every day from `from` up to but not at `to`. */
     midnights: (from: number, to: number) =>
       slotTimes(MIDNIGHTS, zone, new Date(from), new Date(to)).map(({ at }) =>

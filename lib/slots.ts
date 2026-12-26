@@ -31,7 +31,7 @@ function offsetAt(timezone: string, instant: number): number {
  * if it were UTC. Of a repeated time the first is taken. A time that the clocks
  * skip becomes the first minute after the gap.
  */
-function instantOf(timezone: string, wall: number): number {
+export function instantOf(timezone: string, wall: number): number {
   const before = offsetAt(timezone, wall - DAY);
   const after = offsetAt(timezone, wall + DAY);
   const matches = [wall - before, wall - after].filter(
