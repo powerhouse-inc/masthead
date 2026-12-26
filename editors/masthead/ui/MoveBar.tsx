@@ -1,0 +1,71 @@
+/** While something is being moved: where it would go, and what comes of it. */
+import { useEffect, useRef } from "react";
+import type { Held, Mover, MoveRules } from "../lib/moving.js";
+
+export function MoveBar({
+  held: { id, how, aim },
+  mover,
+  rules,
+  keys,
+}: {
+  held: Held;
+  mover: Mover;
+  rules: MoveRules;
+  keys: string;
+}) {
+  const target = aim === null ? null : rules.target(id, aim);
+  const isChoosing = how === "choose";
+  const aside = isChoosing ? rules.aside?.(id) : null;
+  const drop = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (isChoosing) drop.current?.focus({ preventScroll: true });
+  }, [isChoosing, id]);
+
+  return (
+    // The screen reader leaves the arrow keys to us in here, and says each step.
+    <div
+      role={isChoosing ? "application" : undefined}
+      aria-label={`Moving “${rules.nameOf(id)}”`}
+      aria-hidden={isChoosing ? undefined : true}
+      className="mh-movebar"
+      data-how={how}
+    >
+      <div className="mh-movebar-text">
+        <p className="mh-hl">{rules.nameOf(id)}</p>
+        {target ? (
+          <p>
+            <b>{target.place}.</b> {target.why ?? target.says}
+          </p>
+        ) : (
+          <p>Let go over a place that is marked.</p>
+        )}
+        {isChoosing && <p className="mh-movebar-keys">{keys}</p>}
+      </div>
+      {isChoosing && (
+        <div className="mh-movebar-buttons">
+          <button
+            ref={drop}
+            type="button"
+            className="mh-btn"
+            data-main
+            onClick={() => void mover.drop()}
+          >
+            Drop it
+          </button>
+          {aside && (
+            <button
+              type="button"
+              className="mh-btn"
+              onClick={() => void mover.drop(aside.key)}
+            >
+              {aside.label}
+            </button>
+          )}
+          <button type="button" className="mh-btn" onClick={mover.cancel}>
+            Cancel
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,480 @@
+/* The calendar: a table of the week, a list for phones, and the month. */
+@layer external-packages {
+  .mh-moving {
+    outline: none;
+  }
+  .mh-calendar {
+    padding: 24px var(--mh-gutter) 9rem;
+  }
+  .mh-calendar-head {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 20px;
+    margin-bottom: 20px;
+  }
+  .mh-calendar-views {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .mh-calendar-body {
+    display: grid;
+    grid-template-columns: 208px minmax(0, 1fr);
+    align-items: start;
+    gap: 32px;
+  }
+
+  .mh-tally {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 0.84375rem;
+
+    & li {
+      white-space: nowrap;
+    }
+    & b {
+      font-weight: 600;
+    }
+  }
+  .mh-tally-sign {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin-right: 5px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 2px;
+    vertical-align: -1px;
+
+    &[data-kind="ink"] {
+      border-color: var(--mh-ink);
+      background: var(--mh-ink);
+    }
+    &[data-kind="held"] {
+      border-color: var(--mh-red);
+    }
+    &[data-kind="free"] {
+      border-style: dashed;
+    }
+  }
+
+  /* ── posts without a slot ───────────────────────────────────────────── */
+
+  .mh-spare {
+    position: sticky;
+    top: 7.5rem;
+    max-height: calc(100dvh - 8.5rem);
+    margin: -12px;
+    padding: 6px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .mh-spare-zone {
+    display: grid;
+    gap: 8px;
+    min-height: calc(100dvh - 10rem);
+    padding: 6px;
+    align-content: start;
+  }
+  .mh-spare-head {
+    display: grid;
+    gap: 2px;
+    margin-bottom: 4px;
+  }
+
+  .mh-spare-zone > .mh-verb,
+  .mh-spare-zone > .mh-press > .mh-verb {
+    top: -9px;
+    bottom: auto;
+  }
+
+  /* ── the page, and how it turns ─────────────────────────────────────── */
+
+  .mh-page[data-way="on"] {
+    animation: mh-turn-on 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .mh-page[data-way="back"] {
+    animation: mh-turn-back 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes mh-turn-on {
+    from {
+      transform: translateX(18px);
+      opacity: 0.3;
+    }
+  }
+  @keyframes mh-turn-back {
+    from {
+      transform: translateX(-18px);
+      opacity: 0.3;
+    }
+  }
+
+  /* ── a slot ─────────────────────────────────────────────────────────── */
+
+  .mh-spot {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .mh-dock {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 8px 9px;
+    border: 1.5px dashed var(--mh-pencil-line);
+    border-radius: 3px;
+    color: var(--mh-pencil);
+    font-size: 0.84375rem;
+    line-height: 1.3;
+
+    & b {
+      font-weight: 600;
+    }
+    /* The whole slot can be pressed. What else comes in needs a z-index. */
+    & > .mh-link::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 3px;
+    }
+    &:has(> .mh-link:hover) {
+      background: var(--mh-wash);
+    }
+    &[data-gone] {
+      border-color: var(--mh-rule);
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+    }
+    &[data-loading] {
+      border-style: solid;
+      background: var(--mh-hatch);
+    }
+  }
+  .mh-spot[data-aim][data-open] .mh-dock {
+    border-color: transparent;
+    background: var(--mh-slab);
+    color: var(--mh-on-slab);
+  }
+
+  /* ── the week ───────────────────────────────────────────────────────── */
+
+  .mh-week {
+    display: grid;
+    grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+  }
+  .mh-week-day {
+    position: sticky;
+    top: 6.875rem;
+    z-index: 2;
+    padding: 6px 8px 9px;
+    border-bottom: 3px solid var(--mh-ink);
+    background: var(--mh-paper);
+    font: 400 1.3125rem/1 var(--mh-f-head);
+
+    & small {
+      display: block;
+      margin-top: 5px;
+      color: var(--mh-ink-soft);
+      font: 400 0.78125rem/1.2 var(--mh-f-text);
+    }
+    &[data-past] {
+      color: var(--mh-ink-soft);
+    }
+    &[aria-current] > span {
+      margin-left: -6px;
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+    }
+  }
+  .mh-week-time {
+    position: relative;
+    padding-top: 15px;
+    border-bottom: 1.5px solid var(--mh-rule);
+    font: 400 1.0625rem/1 var(--mh-f-head);
+  }
+  .mh-week-cell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    min-height: 116px;
+    padding: 7px 5px;
+    border-bottom: 1.5px solid var(--mh-rule);
+  }
+  [data-end]:is(.mh-week-time, .mh-week-cell) {
+    min-height: 0;
+    height: 0;
+    padding-block: 0;
+    border-bottom: 0;
+  }
+  /* This moment, between what was and what is to come. */
+  [data-now]:is(.mh-week-time, .mh-week-cell)::before {
+    content: "";
+    position: absolute;
+    inset: -1.5px 0 auto;
+    height: 1.5px;
+    background: var(--mh-red);
+  }
+  .mh-week-cell[data-now][data-today]::before {
+    inset: -3px 0 auto;
+    z-index: 1;
+    height: 4px;
+  }
+  .mh-week-now {
+    position: absolute;
+    left: 0;
+    top: -20px;
+    color: var(--mh-red);
+  }
+
+  /* ── the week on a phone ────────────────────────────────────────────── */
+
+  .mh-days {
+    & section {
+      display: grid;
+      gap: 8px;
+      padding: 10px 0 18px;
+      border-top: 3px solid var(--mh-ink);
+      scroll-margin-top: 6.25rem;
+    }
+    & h2 {
+      display: flex;
+      justify-content: space-between;
+      font: 400 1.3125rem/1.1 var(--mh-f-head);
+    }
+    & h2 span {
+      color: var(--mh-ink-soft);
+    }
+  }
+  .mh-days-spot {
+    display: grid;
+    grid-template-columns: 50px minmax(0, 1fr);
+    gap: 8px;
+  }
+  .mh-days-time {
+    padding-top: 11px;
+    font: 400 1.0625rem/1 var(--mh-f-head);
+  }
+
+  /* ── the month ──────────────────────────────────────────────────────── */
+
+  .mh-month {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-left: 1.5px solid var(--mh-rule);
+  }
+  .mh-month-weekday {
+    position: sticky;
+    top: 6.875rem;
+    z-index: 2;
+    padding: 6px 8px 8px;
+    border-bottom: 3px solid var(--mh-ink);
+    background: var(--mh-paper);
+    font-weight: 600;
+    font-size: 0.84375rem;
+  }
+  .mh-month-day {
+    display: grid;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
+    min-height: 112px;
+    padding: 6px;
+    border-right: 1.5px solid var(--mh-rule);
+    border-bottom: 1.5px solid var(--mh-rule);
+
+    & > a:first-child {
+      justify-self: start;
+      padding: 2px 4px;
+      border-radius: 3px;
+      font: 400 1.0625rem/1 var(--mh-f-head);
+      text-decoration: none;
+    }
+    & > a:first-child:hover {
+      background: var(--mh-wash-strong);
+    }
+    &[aria-current] > a:first-child {
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+    }
+    &[data-off] {
+      background: var(--mh-wash);
+    }
+    & .mh-spot {
+      flex: none;
+      gap: 4px;
+    }
+  }
+  .mh-month-free {
+    display: block;
+    min-height: 28px;
+    padding: 5px 7px;
+    border: 1.5px dashed var(--mh-pencil-line);
+    border-radius: 3px;
+    color: var(--mh-pencil);
+    font-weight: 600;
+    font-size: 0.78125rem;
+    line-height: 1.3;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--mh-wash-strong);
+    }
+    .mh-spot[data-aim][data-open] > & {
+      background: var(--mh-slab);
+      color: var(--mh-on-slab);
+    }
+  }
+  .mh-month .mh-verb {
+    bottom: 4px;
+    right: 4px;
+  }
+  /* It says that it is free, which is enough until one aims at it. */
+  .mh-month .mh-spot:not([data-aim]) > .mh-month-free ~ * .mh-verb,
+  .mh-month .mh-spot:not([data-aim]) > .mh-month-free ~ .mh-verb {
+    display: none;
+  }
+  .mh-bar-sign {
+    display: block;
+    height: 9px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 3px;
+    background: var(--mh-paper);
+
+    &[data-tone="ink"] {
+      border-color: var(--mh-ink);
+      background: var(--mh-ink);
+    }
+    &[data-tone="out"] {
+      border-color: var(--mh-wash-strong);
+      background: var(--mh-wash-strong);
+    }
+    &[data-tone="free"],
+    &[data-idea] {
+      border-style: dashed;
+    }
+    &[data-red] {
+      border-color: var(--mh-red);
+    }
+  }
+
+  /* ── narrower ───────────────────────────────────────────────────────── */
+
+  @container mh (width <= 1100px) {
+    .mh-calendar-head {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      margin-bottom: 16px;
+
+      & .mh-calendar-note {
+        grid-area: 2 / 1 / auto / -1;
+        min-height: 1.25rem;
+      }
+    }
+    .mh-calendar-body {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 20px;
+    }
+    /* One line that can be pushed along, so posts are near their slots. */
+    .mh-spare {
+      position: static;
+      max-height: none;
+      overflow-x: auto;
+    }
+    .mh-spare-zone {
+      display: flex;
+      align-items: stretch;
+      min-height: 0;
+
+      & > .mh-tile {
+        flex: 0 0 220px;
+      }
+      & > .mh-link,
+      & > .mh-btn {
+        flex: none;
+        align-self: center;
+      }
+    }
+    .mh-spare-zone > .mh-verb,
+    .mh-spare-zone > .mh-press > .mh-verb {
+      top: 6px;
+    }
+    .mh-spare-head {
+      flex: 0 0 132px;
+      align-content: start;
+      margin: 0;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-calendar {
+      padding-bottom: 3rem;
+    }
+    /* A long name has the first line to itself. */
+    .mh-calendar-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 24px;
+
+      & > :nth-child(n + 3) {
+        width: 100%;
+      }
+      & > button {
+        min-height: 2.75rem;
+        text-align: left;
+      }
+      & .mh-iconbtn {
+        width: 44px;
+        height: 44px;
+      }
+      & .mh-tabs > button {
+        min-height: 2.375rem;
+      }
+    }
+    .mh-calendar-views {
+      flex-direction: row-reverse;
+      justify-content: flex-end;
+    }
+    .mh-spare {
+      order: 2;
+      margin: 0 -6px;
+      padding: 0;
+      overflow: visible;
+      scroll-margin-top: 7.5rem;
+    }
+    .mh-spare-zone {
+      display: grid;
+      min-height: 0;
+
+      & > .mh-tile {
+        flex: 1;
+      }
+    }
+    .mh-month-weekday {
+      top: 6.25rem;
+      padding: 6px 2px;
+    }
+    .mh-month-day {
+      position: relative;
+      min-height: 74px;
+      padding: 3px;
+
+      /* The whole day opens its week. */
+      & > a:first-child::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+      }
+    }
+  }
+}
