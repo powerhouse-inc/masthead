@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
-import { roomFor } from "../dev/testing.js";
+import { roomFor, withChannel } from "../dev/testing.js";
 import { SAMPLE_NOW } from "../dev/sample.js";
 import {
   clocksOf,
@@ -14,9 +14,10 @@ import {
 import { asDoc } from "./memory-posts.js";
 import { sampleModules } from "../dev/modules.js";
 import type { PostDoc, Slot } from "./newsroom.js";
+import { followingLook, planLook } from "./plan-look.js";
 import { roomOf, type Room } from "./room.js";
 import { titleOf } from "./standing.js";
-import { HOUR } from "./time.js";
+import { HOUR, MINUTE } from "./time.js";
 import { dayIn } from "./weeks.js";
 
 const { room, posts, post } = roomFor("noor");
@@ -157,13 +158,14 @@ describe("a week of the sample", () => {
   });
 
   it("takes a post whose slot has passed unapproved as one to plan", () => {
-    const late = NOW + 24 * HOUR;
     const ids = (now: number) =>
       withoutSlot(posts, room, now).map(({ id }) => id);
     expect(ids(NOW)).not.toContain("battery");
-    expect(ids(late)).toContain("battery");
-    // This one is approved, and goes out as soon as the server looks.
-    expect(ids(late)).not.toContain("sewing");
+    expect(ids(NOW + 7 * HOUR)).toContain("battery");
+    // This one is approved, and goes out as soon as the server looks. If that
+    // takes too long, it needs another slot, too.
+    expect(ids(NOW + HOUR)).not.toContain("sewing");
+    expect(ids(NOW + 3 * HOUR)).toContain("sewing");
   });
 });
 
@@ -198,6 +200,61 @@ describe("teasers", () => {
       "01:00 sunday on bluesky",
       "18:00 free",
       "22:00 sunday on discord",
+    ]);
+  });
+});
+
+describe("teasers on another day", () => {
+  const stands = (id: string, channel: string, to = room) =>
+    followingLook(post(id).state, [channel], to);
+
+  it("are black only if they go out by themselves", () => {
+    expect(stands("sewing", "x")).toEqual({ tone: "ink", trouble: null });
+    expect(stands("kettle", "x")).toEqual({ tone: "pencil", trouble: null });
+    expect(stands("tram", "x")).toEqual({ tone: "ink", trouble: null });
+    expect(stands("tram", "linkedin")).toEqual({
+      tone: "held",
+      trouble: "Sign in to LinkedIn",
+    });
+  });
+
+  it("are held up with a main post that gets nothing", () => {
+    const noBlog = withChannel(room, "blog", { enabled: false });
+    expect(stands("sewing", "x", noBlog)).toEqual({
+      tone: "held",
+      trouble: "Held up with the main post",
+    });
+  });
+});
+
+describe("a post whose time has come", () => {
+  const { state } = post("sewing");
+  const slot = Date.parse(state.schedule!.slotAt);
+  const looks = (later: number, of = state, to = room) => {
+    const { tone, red, text } = planLook(of, to, slot + later);
+    return [tone, red, text];
+  };
+
+  it("goes out, is late, or needs another slot", () => {
+    expect(looks(-1)).toEqual(["ink", false, "Approved"]);
+    expect(looks(0)).toEqual(["ink", false, "Goes out any moment"]);
+    expect(looks(5 * MINUTE)).toEqual(["ink", false, "Late, not sent yet"]);
+    expect(looks(2 * HOUR + 1)).toEqual(["held", true, "Needs another slot"]);
+  });
+
+  it("can't go out if nobody approved it in time", () => {
+    const { schedule } = state;
+    const kettle = { ...post("kettle").state, schedule };
+    expect(looks(-1, kettle)[0]).toBe("pencil");
+    expect(looks(0, kettle)).toEqual(["pencil", true, "Needs another slot"]);
+  });
+
+  it("is held up by a channel that is off", () => {
+    const noBlog = withChannel(room, "blog", { enabled: false });
+    expect(looks(0, state, noBlog)).toEqual([
+      "held",
+      true,
+      "Blog is switched off",
     ]);
   });
 });

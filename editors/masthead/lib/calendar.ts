@@ -1,6 +1,7 @@
 /** What the calendar shows on each day: slots, posts and their teasers. */
 import { slotTimes } from "../../../lib/slots.js";
 import type { PostDoc, PostState, Slot } from "./newsroom.js";
+import { needsSlot } from "./plan-look.js";
 import type { Room } from "./room.js";
 import { upcoming } from "./runsheet.js";
 import { goesOut, isApproved, missedSlotOf, slotOf } from "./standing.js";
@@ -144,23 +145,6 @@ export const clocksOf = (
   ].sort();
 
 // ── posts without a slot ──────────────────────────────────────────────────
-
-const PLANNED = new Set<PostState["status"]>([
-  "IDEA",
-  "DRAFT",
-  "IN_REVIEW",
-  "CHANGES_REQUESTED",
-  "APPROVED",
-]);
-
-/** Whether it isn't out yet and has no time any more at which it could be. */
-export function needsSlot(state: PostState, room: Room, now: number): boolean {
-  if (!PLANNED.has(state.status)) return false;
-  const at = slotOf(state);
-  if (at === null || missedSlotOf(state, room.rules) !== null) return true;
-  // The server hasn't looked yet, but this one can't go out.
-  return at <= now && !isApproved(state, room.rules);
-}
 
 /** What could go out soonest comes first. */
 const TURN: Record<PostState["status"], number> = {
