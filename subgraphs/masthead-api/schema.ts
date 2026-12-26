@@ -34,6 +34,15 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
       description:
         "What may keep posts from going out right now, such as a clock that has jumped, and what to do about it.",
     }),
+    ai: ph.Boolean({
+      required: true,
+      description:
+        "Whether the Switchboard has a key for AI. A publication may also have one of its own.",
+    }),
+    aiMissing: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "What whoever runs the Switchboard can still set for AI.",
+    }),
   },
 });
 

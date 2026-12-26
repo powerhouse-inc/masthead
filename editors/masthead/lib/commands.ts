@@ -75,24 +75,73 @@ export function commandsFor(
   return [...screens, ...found];
 }
 
+/** Letters that are no other letter with an accent, as people write them who don't have them. */
+const LETTERS: Partial<Record<string, string>> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ł: "l",
+  ħ: "h",
+  ı: "i",
+};
+/** What some write instead of leaving the accent out. */
+const SPELLED: Partial<Record<string, string>> = {
+  ä: "ae",
+  ö: "oe",
+  ü: "ue",
+  ø: "oe",
+  å: "aa",
+};
+
 /** Small letters without accents. */
 const plain = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^\p{ASCII}]/gu, (letter) => LETTERS[letter] ?? letter);
+const spelled = (text: string) =>
+  plain(
+    text
+      .toLowerCase()
+      .normalize("NFC")
+      .replace(/[äöüøå]/g, (letter) => SPELLED[letter] ?? letter),
+  );
+
+/** The words that somebody looks for. None for signs alone. */
+export const wordsIn = (query: string): string[] =>
+  plain(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** The rank of what fits only if a wrong letter is forgiven. */
+export const TYPO = 3;
 
 /** How well a label fits, 0 best. Null if it doesn't. */
-function fit(label: string, words: string[]): number | null {
-  const text = plain(label);
-  const query = words.join(" ");
-  if (text.startsWith(query)) return 0;
+export function fit(label: string, words: string[]): number | null {
+  const [text, other] = [plain(label), spelled(label)];
+  const rank = fitText(text, words);
+  if (rank === 0 || other === text) return rank;
+  const second = fitText(other, words);
+  if (rank === null || second === null) return rank ?? second;
+  return Math.min(rank, second);
+}
+
+function fitText(text: string, words: string[]): number | null {
+  if (text.startsWith(words.join(" "))) return 0;
   const parts = text.split(/[^\p{L}\p{N}]+/u);
   if (words.every((word) => parts.some((part) => part.startsWith(word)))) {
     return 1;
   }
   if (words.every((word) => text.includes(word))) return 2;
-  // A word with a letter left out or swapped in.
+  // A word with a letter left out or swapped in, or two in the wrong order.
   const isClose = (word: string) =>
     word.length > 3 && parts.some((part) => isTypo(word, part));
-  return words.every(isClose) ? 3 : null;
+  return words.every(isClose) ? TYPO : null;
 }
 
 /** Whether `typed` is `word`, or its start, but for one letter. */
@@ -101,7 +150,14 @@ function isTypo(typed: string, word: string): boolean {
   let start = 0;
   while (start < typed.length && typed[start] === word[start]) start++;
   const [a, b] = [typed.slice(start), word.slice(start)];
-  return a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1);
+  const isSwapped =
+    a.length > 1 && b.startsWith(a[1] + a[0]) && a.slice(2) === b.slice(2);
+  return (
+    isSwapped ||
+    a.slice(1) === b ||
+    a === b.slice(1) ||
+    a.slice(1) === b.slice(1)
+  );
 }
 
 const FIRST = 14;

@@ -19,6 +19,7 @@ import {
 import type {
   Answer,
   PostDoc,
+  PostState,
   Refusal,
   RefusalCode,
   Revised,
@@ -93,6 +94,13 @@ export function change(
   }
   const who = { by: { id: me.id }, at: memory.iso(), post };
   return memory.save(postId, (stored) => played(stored, ...steps(who)));
+}
+
+/** Where the person saw it, if they say so. */
+function assertStep({ state }: PostDoc, seen?: PostState["status"]) {
+  if (seen !== undefined && state.status !== seen) {
+    throw new Refused("WrongStatus");
+  }
 }
 
 export function writingActions(memory: Memory): WritingActions {
@@ -222,17 +230,19 @@ export function writingActions(memory: Memory): WritingActions {
           return [actions.withdraw({ by, at }), actions.submit({ by, at })];
         });
       }),
-    withdraw: (postId) =>
+    withdraw: (postId, seen) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at }) => [
-          actions.withdraw({ by, at }),
-        ]);
+        change(memory, postId, "submitPost", ({ by, at, post }) => {
+          assertStep(post, seen);
+          return [actions.withdraw({ by, at })];
+        });
       }),
-    archive: (postId) =>
+    archive: (postId, seen) =>
       run(() => {
-        change(memory, postId, "archive", ({ by, at }) => [
-          actions.archive({ by, at }),
-        ]);
+        change(memory, postId, "archive", ({ by, at, post }) => {
+          assertStep(post, seen);
+          return [actions.archive({ by, at })];
+        });
       }),
     restore: (postId) =>
       run(() => {

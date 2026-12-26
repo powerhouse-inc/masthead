@@ -8,6 +8,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { keepAcceptedIn } from "./accepted.js";
+import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
 import { channelEntries } from "./channels.js";
 import { doorEntries } from "./door.js";
 import { connectionEntries, prepareChannels } from "./engine/connections.js";
@@ -47,6 +48,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...scheduleEntries(schema),
       ...connectionEntries(schema),
       ...deliveryEntries(schema),
+      ...aiEntries(schema),
     ];
   }
 
@@ -68,6 +70,7 @@ export class MastheadApiSubgraph extends Subgraph {
         await prepareChannels(this);
       })
       .catch((error: unknown) => logFailure("The start failed", error));
+    startAiApi(this);
     return Promise.resolve();
   }
 
@@ -75,6 +78,6 @@ export class MastheadApiSubgraph extends Subgraph {
 
   override async onDisconnect(): Promise<void> {
     this.isOver = true;
-    await stopPublishing();
+    await Promise.all([stopPublishing(), stopAiApi()]);
   }
 }

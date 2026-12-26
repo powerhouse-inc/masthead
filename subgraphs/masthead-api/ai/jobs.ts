@@ -167,13 +167,14 @@ export async function runJob(
   return viewOf({ ...row, ...result });
 }
 
-/** Closes a job that nobody knows more about. Its maximum counts. */
-async function giveUp(kit: Kit, job: Job) {
+/** Closes a job that nobody will know more about. Its maximum counts. */
+export async function giveUp(
+  kit: Kit,
+  job: Pick<Job, "id" | "spend_id" | "state">,
+  message: string = VIDEO.unclear,
+) {
   await kit.budget.open(job.spend_id).settle(null);
-  await change(kit, job, [job.state], {
-    state: "UNCLEAR",
-    message: VIDEO.unclear,
-  });
+  await change(kit, job, [job.state], { state: "UNCLEAR", message });
 }
 
 /** Fetches and saves a finished video, or leaves it for the next time. */
@@ -210,7 +211,8 @@ async function finish(kit: Kit, job: Job, key: string, remoteId: string) {
       ? fail(VIDEO.notSaved)
       : change(kit, job, ["RUNNING"], { message: VIDEO.notSavedYet });
   }
-  return change(kit, job, ["RUNNING"], {
+  // Also if it was given up meanwhile: here it is, after all.
+  return change(kit, job, ["RUNNING", "UNCLEAR"], {
     state: "READY",
     message: null,
     file_ref: ref,

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { createMover, type How, type MoveRules } from "../lib/moving.js";
 import { DropZone, useTarget } from "./index.js";
+import { MoveChoices } from "./MoveChoices.js";
 import { MovingContext } from "./moving-context.js";
 
 /** Two columns, of which the second takes nothing. */
@@ -54,5 +55,24 @@ describe("a place", () => {
     const shut = shown(<DropZone target="out" />, "drag");
     expect(shut).toContain("data-shut");
     expect(shut).not.toContain("Move here");
+  });
+});
+
+describe("the bar on a screen without room for its places", () => {
+  const places = [{ key: "drafts" }, { key: "out" }];
+  const list = (aim: string | null) => {
+    const mover = createMover(rules, { tell: vi.fn(), refuse: vi.fn() });
+    return renderToStaticMarkup(
+      <MoveChoices id="a" {...{ aim, places, mover, rules }} />,
+    );
+  };
+
+  it("lists all of them, with what a tap does or why it isn't possible", () => {
+    const [drafts, out] = list("drafts").split("</li>");
+    expect(drafts).toContain("Move here");
+    expect(drafts).toContain("It becomes a draft.");
+    expect(drafts).not.toContain("aria-disabled");
+    expect(out).toContain("Posts go out by themselves, at their slot.");
+    expect(out).toContain('aria-disabled="true"');
   });
 });

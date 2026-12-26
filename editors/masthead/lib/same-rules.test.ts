@@ -8,6 +8,11 @@
  * newsroom again.
  */
 import { describe, expect, it } from "vitest";
+import {
+  compareAsked,
+  compareBoard,
+  seenOnBoard,
+} from "../dev/compare-board.js";
 import { compareCalendar, seenInCalendar } from "../dev/compare-calendar.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
 import {
@@ -39,6 +44,11 @@ describe("what the app says of a post is what the rules make of it", () => {
           comparePlanned(stored, server, room, now);
           compareSending(stored, server, room, now);
           compareCalendar(stored, server, room, now);
+          compareBoard(stored, server, room, now);
+          compareAsked(stored, server, room, now);
+          // Much of it depends on who looks, so one more does.
+          const other = members[step % members.length].id;
+          compareBoard(stored, server, newsroom.roomOf(other), now);
           compareWords(stored, newsroom, room);
           compareWaiting(stored, newsroom, room, now);
           compareTold(stored, newsroom, now);
@@ -55,6 +65,7 @@ describe("what the app says of a post is what the rules make of it", () => {
     for (const [what, count] of Object.entries({
       ...seen,
       ...seenInCalendar,
+      ...seenOnBoard,
     })) {
       expect(count, what).toBeGreaterThanOrEqual(5);
     }
