@@ -504,6 +504,9 @@ const shortAddress = (address: string) =>
 const isHttps = (address: string) =>
   /^https:\/\//i.test(address) && URL.canParse(address);
 
+/** For each place. Each can take 8 MB, and people look at all of them. */
+export const MOST_OUTSIDE_IMAGES = 100;
+
 /**
  * What becomes of the images in an article. Those from other servers are copied
  * once the post is in review.
@@ -536,7 +539,10 @@ function imageProblems(
     const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line.`;
     found.push(stop("image-address", message));
   }
-  if (others.length > 0) {
+  if (others.length > MOST_OUTSIDE_IMAGES) {
+    const message = `The text has ${others.length} images from other servers, and Masthead copies up to ${MOST_OUTSIDE_IMAGES}. Take some out.`;
+    found.push(stop("image-address", message));
+  } else if (others.length > 0) {
     const message = `The text has images from other servers: ${list(others)}. Masthead copies each once the post is sent for review, and the copies go out.`;
     found.push({ level: "note", code: "image-copied", message });
   }

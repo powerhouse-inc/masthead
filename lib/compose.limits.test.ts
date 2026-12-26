@@ -377,6 +377,23 @@ describe("images in the text", () => {
     ]);
   });
 
+  it("stop if there are more than Masthead copies", () => {
+    const images = (count: number) =>
+      Array.from({ length: count }, (_, n) => `![a](https://a.de/${n}.png)`);
+    const stops = (count: number) =>
+      found("blog", { body: images(count).join(" ") }).filter(
+        ([level]) => level === "stop",
+      );
+    expect(stops(100)).toStrictEqual([]);
+    expect(stops(101)).toStrictEqual([
+      [
+        "stop",
+        "image-address",
+        "The text has 101 images from other servers, and Masthead copies up to 100. Take some out.",
+      ],
+    ]);
+  });
+
   it("stop if a copy can't take their place", () => {
     const body = "> ![a\n> cat](https://a.de/1.png)";
     expect(found("blog", { body })[0]).toStrictEqual([

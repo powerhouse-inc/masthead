@@ -9,6 +9,7 @@ import { textAndMedia } from "../../../document-models/post/fingerprint.js";
 import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
+import { MOST_OUTSIDE_IMAGES } from "../../../lib/compose.js";
 import { imagesIn, type Image } from "../../../lib/markdown.js";
 import { modulesOf } from "../../../lib/publication.js";
 import { logFailure } from "../errors.js";
@@ -62,9 +63,12 @@ export function outsideImages(
   for (const place of state.destinations) {
     const module = moduleOf(place.channelId);
     if (!module || !channelIds.includes(place.channelId)) continue;
-    for (const { src, shown } of imagesFrom(state, place, module)) {
-      // The checks before a review refuse any other address.
-      if (/^https:/i.test(src)) found.set(src, { address: src, shown });
+    // The checks before a review refuse other addresses, and more of them.
+    const images = imagesFrom(state, place, module)
+      .filter(({ src }) => /^https:/i.test(src))
+      .slice(0, MOST_OUTSIDE_IMAGES);
+    for (const { src, shown } of images) {
+      found.set(src, { address: src, shown });
     }
   }
   return [...found.values()];
