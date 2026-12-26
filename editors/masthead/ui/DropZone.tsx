@@ -13,7 +13,7 @@ export interface DropZoneProps extends HTMLAttributes<HTMLDivElement> {
  * why as soon as somebody aims at it.
  */
 export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
-  const { mover } = useMoving();
+  const { mover, isListed } = useMoving();
   const element = useRef<HTMLDivElement>(null);
   const how = useMover((now) => now.held()?.how ?? null);
   const isAim = useMover((now) => now.held()?.aim === key);
@@ -24,12 +24,12 @@ export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
   const isOpen = target !== null && target.why === null && !isHome;
 
   useEffect(() => {
-    if (!isAim || how !== "choose") return;
+    if (!isAim || how !== "choose" || isListed) return;
     element.current?.scrollIntoView({
       block: "nearest",
       behavior: isCalm() ? "auto" : "smooth",
     });
-  }, [isAim, how]);
+  }, [isAim, how, isListed]);
 
   return (
     <div

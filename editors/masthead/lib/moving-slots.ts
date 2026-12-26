@@ -28,7 +28,7 @@ const FROZEN: Partial<Record<PostState["status"], string>> = {
   ARCHIVED: "was put away. Take it back first, and then give it a slot.",
 };
 
-const OFFLINE =
+export const OFFLINE =
   "You are offline. You can move posts once the connection is back.";
 
 /** Why this person can't move the post at this moment, or null if they can. */

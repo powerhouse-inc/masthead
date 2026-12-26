@@ -177,6 +177,9 @@
     height: 100%;
   }
   .mh-scroll {
+    /* Also what is only read out stays in here. Otherwise the page around the
+       app gets as long as the screen, and scrolls as well. */
+    position: relative;
     flex: 1;
     min-height: 0;
     overflow: hidden auto;
