@@ -1302,6 +1302,36 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     await world.connect(id, `@${nameOf(id)}`);
     outside.accounts.set(id, `@${nameOf(id)}`);
   }
+  /** A channel that never takes anything isn't tried for ever. */
+  async function wearOut({
+    channelId,
+    says,
+  }: NonNullable<Outside["stubborn"]>): Promise<void> {
+    outside.stubborn = { channelId, says };
+    const short = `P${begun++}`;
+    const text = textFor(short, channelId);
+    const slotAt = now();
+    const postId = await world.post({
+      ...{ to: [[channelId, "POST", { text }]], slotAt },
+    });
+    posts.push(postId);
+    owner.set(short, postId);
+    setSlot(postId, slotAt);
+    wrote.set(placeOf(postId, channelId), [text]);
+    say(`${short} for ${nameOf(channelId)}, which takes nothing`);
+    for (let n = 0; n < 12 && wrong.length === 0; n++) {
+      refresh();
+      await scheduler.wake(postId);
+      await life.quiet();
+      for (const { go } of outside.line.splice(0)) await go();
+      for (const run of outside.running()) outside.finish(run);
+      await life.quiet();
+      pass(4);
+    }
+    const { status } = world.deliveryOf(postId, channelId);
+    if (status !== "FAILED") fails(`${short} is ${status}, and nobody is told`);
+    outside.stubborn = undefined;
+  }
   const calm = async () => {
     for (const minutes of [0, 1, 1, 5, 20, 60, 180, 1600]) {
       pass(minutes);
@@ -1345,6 +1375,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         yield `${short} ${nameOf(channelId)} is stuck on ${delivery.status}: ${JSON.stringify([delivery, first, state.offBlogAt, row])}`;
       }
     }
+  }
+  if (wrong.length === 0 && outside.stubborn) {
+    const { says } = outside.stubborn;
+    await wearOut({ channelId: pick([x, hook]), says });
   }
   if (wrong.length === 0) await calm();
   // A request from before the last kill can have come through at the very end.
