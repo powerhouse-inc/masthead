@@ -20,7 +20,7 @@ import {
 } from "../access.js";
 import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
-import { byId } from "../permissions/by-id.js";
+import { byId, isDeleted } from "../permissions/by-id.js";
 import { enforcement } from "../permissions/enforcement.js";
 import {
   documentsIn,
@@ -233,18 +233,20 @@ export async function removeConnected<T>(
 }
 
 /**
- * Whether the channel's publication is there and doesn't have it any more. Only
- * that very document can say so. One that isn't found may be hard to find right
- * now, and secrets that are deleted by mistake can't be brought back.
+ * Whether the channel's publication is there and doesn't have it any more, or
+ * was deleted. Only that very document can say so. One that isn't found may be
+ * hard to find right now, and secrets that are deleted by mistake can't be
+ * brought back.
  */
 async function isGone({
   channelId,
   publicationId,
 }: Connected): Promise<boolean> {
   const found = await byId(publicationId);
+  if (!found) return isDeleted(publicationId);
   if (
     // A name can lead to a document, too, and anybody can give theirs one.
-    found?.header.id !== publicationId ||
+    found.header.id !== publicationId ||
     !Publication.utils.isDocumentOfType(found)
   ) {
     return false;

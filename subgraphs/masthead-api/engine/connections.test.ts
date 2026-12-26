@@ -10,6 +10,7 @@ import {
 } from "../permissions/find.js";
 import { postPolicy } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
+import { start } from "../start.js";
 import {
   breakNextWrite,
   createNewsroom,
@@ -542,6 +543,38 @@ describe("a connection whose channel is gone", () => {
       state: "CONNECTED",
       account: "@ada",
     });
+  });
+
+  it("is taken down at the start if its whole publication was deleted", async () => {
+    await connect(await addChannel());
+    const { driveId: other } = await api.create(stranger);
+    const theirs = { driveId: other, moduleId: "webhook", name: "Theirs" };
+    const channelId = await api.run<string>(
+      "mastheadAddChannel",
+      theirs,
+      stranger,
+    );
+    await api.run(
+      "mastheadConnect",
+      { driveId: other, channelId, fields: FIELDS },
+      stranger,
+    );
+    expect(leftOver()).toEqual({ secrets: 6, connections: 2, workflows: 2 });
+    const { write } = switchboard().client;
+    await (
+      await write.deleteDocument(driveId)
+    ).readable;
+    // The start deletes the publication, and then its connections go.
+    await start();
+    await prepareChannels(host());
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(
+      await api.run(
+        "mastheadCheckChannel",
+        { driveId: other, channelId },
+        stranger,
+      ),
+    ).toMatchObject({ state: "CONNECTED" });
   });
 
   it("is looked for among Masthead's own documents only", async () => {
