@@ -6,97 +6,28 @@
  *
  * It knows no React. `drafts.tsx` keeps one for each post that is open.
  */
-import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import type {
   Answer,
   Answering,
   PostDoc,
-  PostState,
-  Ready,
   Refusal,
   Revised,
 } from "../../lib/newsroom.js";
 import { revisionAfter } from "../../lib/revision.js";
-import {
-  fieldsOf,
-  idIn,
-  isAlt,
-  isPlace,
-  isSaved,
-  tagsIn,
-  wordsOf,
-  type Field,
-  type Words,
-} from "../../lib/words.js";
-import {
-  merge,
-  settle,
-  type Choice,
-  type Joins,
-  type Merged,
-} from "./merge.js";
-import { newsBetween, withNews, type News } from "./news.js";
+import { isSaved, type Field } from "../../lib/words.js";
+import type { DraftOptions, DraftView, Kept, Saving } from "./draft-types.js";
+import type { Choice } from "./merge.js";
+import { sendsFor, type Send } from "./sends.js";
+import { createTexts } from "./texts.js";
 
-/** Words that have no place in the post any more. */
-export interface Leftover {
-  field: Field;
-  text: string;
-  /**
-   * The place or file is `gone`, the post is `locked` because it goes out, or
-   * the words are of an `older` session and touch what was typed since.
-   */
-  why: "gone" | "locked" | "older";
-}
-
-/** What the device keeps until the server has it. */
-export interface Kept {
-  at: number;
-  /** For finding it again. */
-  title: string;
-  /** The unsaved texts, and what each of them was made from. */
-  mine: Words;
-  base: Words;
-  /** On their way. Whether they arrived isn't known. */
-  sent: Words;
-  leftovers: readonly Leftover[];
-}
-
-export type Saving =
-  | { is: "saved" | "waiting" | "saving" }
-  /** The post is approved, and a change would take that back. */
-  | { is: "held" }
-  /** Somebody else has changed the same words. */
-  | { is: "clash" }
-  | { is: "unsaved"; why: Refusal };
-
-export interface Shift {
-  from: string;
-  /** Where a place in that text is now. */
-  moved: (offset: number) => number;
-}
-
-export interface DraftView {
-  /** The post as the server has it. What is typed since is in `words`. */
-  post: PostDoc;
-  words: Words;
-  saving: Saving;
-  /** By field, both versions of what nobody but a person can decide. */
-  clashes: ReadonlyMap<Field, Merged>;
-  refused: ReadonlyMap<Field, Refusal>;
-  /** What others have changed, until one has read it. */
-  news: readonly News[];
-  leftovers: readonly Leftover[];
-  /** For the cursor, where a text changed without being typed in. */
-  shifts: ReadonlyMap<Field, Shift>;
-}
-
-export interface DraftOptions {
-  postId: string;
-  /** What there is at this moment, or null once one is signed out. */
-  ready: () => Ready | null;
-  /** Keeps it on the device, or deletes it. */
-  keep: (kept: Kept | null) => void;
-}
+export type {
+  DraftView,
+  Kept,
+  Leftover,
+  Saving,
+  Shift,
+} from "./draft-types.js";
+export { isLocked } from "./texts.js";
 
 /** After this long without a key it saves, and at the latest after `MOST`. */
 const PAUSE = 800;
@@ -105,32 +36,6 @@ const MOST = 6000;
 const AGAIN = [4000, 10_000, 30_000, 60_000];
 /** So many conflicts in a row, and it takes a break. */
 const TRIES = 8;
-
-const LINES = new Set<Field>(["title", "slug"]);
-const joinsOf = (field: Field): Joins =>
-  LINES.has(field) || isAlt(field) ? "line" : isPlace(field) ? "short" : "long";
-
-const mergeTags = (base: string, mine: string, theirs: string): string => {
-  const [was, my, their] = [base, mine, theirs].map(tagsIn);
-  const kept = their.filter((tag) => my.includes(tag) || !was.includes(tag));
-  const added = my.filter((tag) => !was.includes(tag) && !kept.includes(tag));
-  return [...kept, ...added].join(", ");
-};
-
-function mergeField(field: Field, base = "", mine = "", theirs = ""): Merged {
-  if (field !== "tags") return merge(base, mine, theirs, joinsOf(field));
-  const text = isSaved(field, base, theirs)
-    ? mine
-    : isSaved(field, base, mine)
-      ? theirs
-      : mergeTags(base, mine, theirs);
-  const moved = (offset: number) => Math.min(offset, text.length);
-  return { text, base: theirs, theirs, joins: "line", clashes: [], moved };
-}
-
-/** Once it goes out, and in the archive, a post stays as it is. */
-export const isLocked = ({ status }: PostState): boolean =>
-  status === "PUBLISHING" || status === "PUBLISHED" || status === "ARCHIVED";
 
 const refusal = (message: string): { ok: false; error: Refusal } => ({
   ok: false,
@@ -142,38 +47,14 @@ const DONE = { ok: true, value: undefined } as const;
 const isPassing = ({ code }: Refusal) =>
   code === "OFFLINE" || code === "FAILED" || code === "SIGNED_OUT";
 
-type Actions = Ready["actions"];
-interface Send {
-  key: string;
-  fields: Field[];
-  run: (actions: Actions, revision: number) => Answering<number | void>;
-}
-
-const textsOf = (state: PostState) => wordsOf(state) as Record<string, string>;
-
 export type Draft = ReturnType<typeof createDraft>;
 
 export function createDraft({ postId, ready, keep }: DraftOptions) {
   const find = () => ready()?.posts.find(({ id }) => id === postId);
   const first = find();
   if (!first) throw new Error(`There is no post ${postId}.`);
-
-  let post = first;
-  /** What the server has, as far as this draft has heard. */
-  const server = textsOf(post.state);
-  /** What the words were made from. The same, but for clashes. */
-  const base = { ...server };
-  const words = { ...server };
-  /** On their way, or without an answer. */
-  const sent = new Map<Field, string>();
-  let revision = post.state.contentRevision;
-  const clashes = new Map<Field, Merged>();
-  const refused = new Map<Field, { text: string; why: Refusal }>();
-  let news: News[] = [];
-  /** How often something came in that this draft didn't send. */
-  let foreign = 0;
-  let leftovers: Leftover[] = [];
-  let shifts = new Map<Field, Shift>();
+  const texts = createTexts(first, () => ready()?.me.id ?? "");
+  let revision = first.state.contentRevision;
   /** A passing trouble that holds up everything. */
   let trouble: Refusal | null = null;
   let failures = 0;
@@ -185,325 +66,31 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
   let current: DraftView | null = null;
   const listeners = new Set<() => void>();
 
-  // ── what isn't saved ────────────────────────────────────────────────────
+  // ── how it stands ───────────────────────────────────────────────────────
 
-  const at = (all: Record<string, string>, field: Field) =>
-    (all as Partial<typeof all>)[field] ?? "";
-  const unsaved = (): Field[] =>
-    fieldsOf(words).filter(
-      (field) =>
-        clashes.has(field) ||
-        !isSaved(field, at(words, field), at(base, field)),
-    );
-  const refusalOf = (field: Field) => {
-    const last = refused.get(field);
-    return last?.text === at(words, field) ? last.why : undefined;
+  const isHeld = () => {
+    const { status, approvedAt } = texts.post().state;
+    return status === "APPROVED" && approvedAt !== consentedTo;
   };
-  const isHeld = () =>
-    post.state.status === "APPROVED" && post.state.approvedAt !== consentedTo;
   /** What could go to the server now. */
   const sendable = (): Field[] =>
-    unsaved().filter(
-      (field) =>
-        !clashes.has(field) &&
-        !refusalOf(field) &&
-        (field === "brief" || !isHeld()),
-    );
+    texts
+      .unsaved()
+      .filter(
+        (field) =>
+          !texts.isClash(field) &&
+          !texts.refusalOf(field) &&
+          (field === "brief" || !isHeld()),
+      );
 
   function saving(): Saving {
-    const open = unsaved();
+    const open = texts.unsaved();
     if (open.length === 0) return { is: "saved" };
     if (trouble) return { is: "unsaved", why: trouble };
     if (sendable().length > 0) return { is: isRunning ? "saving" : "waiting" };
-    if (clashes.size > 0) return { is: "clash" };
-    const why = open.map(refusalOf).find((one) => one !== undefined);
+    if (open.some(texts.isClash)) return { is: "clash" };
+    const why = open.map(texts.refusalOf).find((one) => one !== undefined);
     return why ? { is: "unsaved", why } : { is: "held" };
-  }
-
-  function view(): DraftView {
-    current ??= {
-      post,
-      words: { ...words },
-      saving: saving(),
-      clashes: new Map(clashes),
-      refused: new Map(
-        [...refused.keys()].flatMap((field) => {
-          const why = refusalOf(field);
-          return why ? [[field, why]] : [];
-        }),
-      ),
-      news,
-      leftovers,
-      shifts,
-    };
-    return current;
-  }
-  function changed() {
-    current = null;
-    for (const listener of [...listeners]) listener();
-  }
-
-  function keepNow() {
-    // Once somebody has signed out, nothing of theirs is written any more.
-    if (isClosed || !ready()) return;
-    const open = unsaved();
-    if (open.length === 0 && leftovers.length === 0) return keep(null);
-    const only = (all: Record<string, string>): Words =>
-      Object.fromEntries(open.map((field) => [field, at(all, field)]));
-    keep({
-      at: Date.now() + (ready()?.offset ?? 0),
-      title: at(words, "title") || post.state.title,
-      mine: only(words),
-      base: only(base),
-      sent: Object.fromEntries(sent),
-      leftovers,
-    });
-  }
-
-  // ── what others write ───────────────────────────────────────────────────
-
-  /** Compares one text with the server's, and takes over what fits. */
-  function join(field: Field, theirs: string) {
-    const mine = at(words, field);
-    const merged = mergeField(field, at(base, field), mine, theirs);
-    if (merged.text !== mine) {
-      shifts = new Map(shifts).set(field, { from: mine, moved: merged.moved });
-    }
-    words[field] = merged.text;
-    base[field] = merged.base;
-    server[field] = theirs;
-    if (merged.clashes.length > 0) clashes.set(field, merged);
-    else clashes.delete(field);
-  }
-
-  const leave = (field: Field, why: Leftover["why"], text: string) => {
-    leftovers = [
-      ...leftovers.filter((one) => one.field !== field || one.text !== text),
-      { field, text, why },
-    ];
-  };
-
-  /** Takes over the post as it is now. `quietly`: all of it is one's own. */
-  function absorb(next: PostDoc, quietly = false) {
-    if (next.revision < post.revision) return;
-    const theirs = textsOf(next.state);
-    const me = ready()?.me.id ?? "";
-    for (const [field, text] of sent) {
-      if (theirs[field] !== text) continue;
-      // It arrived, although nobody said so.
-      base[field] = server[field] = text;
-      sent.delete(field);
-    }
-    if (next !== post && !quietly) {
-      if (fingerprint(next.state) !== fingerprint(post.state)) foreign++;
-      news = withNews(news, newsBetween(post, next, server, theirs, me));
-    }
-    const locked = isLocked(next.state);
-    const mine = new Set(unsaved());
-    for (const field of fieldsOf(words)) {
-      const isGone = !(field in theirs);
-      if (!isGone && !(locked && field !== "brief")) continue;
-      const text = at(words, field);
-      const arrived = isSaved(field, text, at(theirs, field));
-      if (mine.has(field) && !arrived && text.trim() !== "") {
-        leave(field, isGone ? "gone" : "locked", text);
-      }
-      clashes.delete(field);
-      refused.delete(field);
-      sent.delete(field);
-      if (isGone) {
-        delete words[field];
-        delete base[field];
-        delete server[field];
-      } else base[field] = words[field] = server[field] = theirs[field];
-    }
-    for (const field of fieldsOf(theirs)) {
-      if (!(field in words)) {
-        words[field] = base[field] = server[field] = theirs[field];
-      } else join(field, theirs[field]);
-    }
-    post = next;
-    revision = next.state.contentRevision;
-  }
-
-  /** Looks if the post has changed. While something is sent, it waits. */
-  function look() {
-    if (isClosed || isRunning || isComposing) return;
-    const next = find();
-    if (!next) return;
-    const isBack = trouble?.code === "OFFLINE" && ready()?.online;
-    if (next === post && !isBack) return;
-    if (next !== post) {
-      absorb(next);
-      keepNow();
-      // Nothing is left that could still fail.
-      if (unsaved().length === 0) trouble = null;
-    }
-    if (isBack) retry();
-    else if (sendable().length > 0 && !trouble) plan();
-    changed();
-  }
-
-  // ── saving ──────────────────────────────────────────────────────────────
-
-  function nextSend(done: ReadonlySet<string>): Send | undefined {
-    const open = sendable();
-    const sends: Send[] = [];
-    const add = (key: string, fields: Field[], run: Send["run"]) =>
-      sends.push({ key, fields, run });
-    const together = open.filter((field) =>
-      ["title", "excerpt", "body", "tags"].includes(field),
-    );
-    if (together.length > 0) {
-      const { tags, ...texts } = Object.fromEntries(
-        together.map((field) => [field, at(words, field)]),
-      ) as { tags?: string };
-      const change = {
-        ...texts,
-        ...(tags === undefined ? {} : { tags: tagsIn(tags) }),
-      };
-      add("text", together, (actions, on) =>
-        actions.editPost(postId, change, on),
-      );
-    }
-    for (const field of open) {
-      const text = at(words, field);
-      if (field === "slug") {
-        const slug = text.trim() || null;
-        add(field, [field], (actions, on) =>
-          actions.editPost(postId, { slug }, on),
-        );
-      } else if (field === "brief") {
-        const was = at(server, field);
-        add(field, [field], (actions) => actions.editBrief(postId, text, was));
-      } else if (isPlace(field)) {
-        const change = { text: text.trim() === "" ? null : text };
-        add(field, [field], (actions, on) =>
-          actions.editDestination(postId, idIn(field), change, on),
-        );
-      } else if (isAlt(field)) {
-        add(field, [field], (actions, on) =>
-          actions.describeMedia(postId, idIn(field), text, on),
-        );
-      }
-    }
-    return sends.find(({ key }) => !done.has(key));
-  }
-
-  let queue: Promise<unknown> = Promise.resolve();
-  /** One person's changes go one after another. */
-  function enqueue<T>(job: () => Promise<T>): Promise<T> {
-    const running = queue.then(async () => {
-      isRunning = true;
-      changed();
-      try {
-        return await job();
-      } finally {
-        isRunning = false;
-        look();
-        keepNow();
-        if (!isClosed && !trouble && sendable().length > 0) plan();
-        changed();
-      }
-    });
-    queue = running.catch(() => undefined);
-    return running;
-  }
-
-  /** Takes over what came while something was sent. */
-  function catchUp() {
-    const next = find();
-    if (next && next !== post) absorb(next);
-  }
-
-  async function sendOne(send: Send): Promise<"done" | "again" | "stop"> {
-    const now = ready();
-    if (!now || isClosed) return "stop";
-    const texts = send.fields.map(
-      (field) => [field, at(words, field)] as const,
-    );
-    for (const [field, text] of texts) sent.set(field, text);
-    keepNow();
-    changed();
-    const answer = await send.run(now.actions, revision);
-    if (answer.ok) {
-      trouble = null;
-      failures = 0;
-      if (typeof answer.value === "number") revision = answer.value;
-      for (const [field, text] of texts) {
-        base[field] = server[field] = text;
-        sent.delete(field);
-        refused.delete(field);
-      }
-      const next = find();
-      if (next) absorb(next, next.state.contentRevision === revision);
-      return "done";
-    }
-    const { error } = answer;
-    // Only a failure leaves open whether it arrived.
-    if (error.code !== "FAILED") {
-      for (const field of send.fields) sent.delete(field);
-    }
-    if ("newer" in error) {
-      absorb(error.newer);
-      catchUp();
-      return "again";
-    }
-    if (isPassing(error)) {
-      trouble = error;
-      failures++;
-      return "stop";
-    }
-    for (const [field, text] of texts) refused.set(field, { text, why: error });
-    return "done";
-  }
-
-  /** Sends each text once, or until nothing is left that could be sent. */
-  async function saveAll(isThorough: boolean) {
-    clearTimers();
-    const done = new Set<string>();
-    catchUp();
-    for (let tries = 0; tries < TRIES;) {
-      const send = nextSend(isThorough ? new Set() : done);
-      if (!send) return;
-      const ended = await sendOne(send);
-      if (ended === "stop") break;
-      if (ended === "again") tries++;
-      else done.add(send.key);
-    }
-    // After a failure it tries again by itself. Offline it waits for the net.
-    if (trouble?.code === "FAILED" && !isClosed) {
-      const wait = AGAIN[Math.min(failures, AGAIN.length) - 1];
-      againTimer = setTimeout(retry, wait);
-    }
-  }
-
-  let pauseTimer: ReturnType<typeof setTimeout> | undefined;
-  let mostTimer: ReturnType<typeof setTimeout> | undefined;
-  let againTimer: ReturnType<typeof setTimeout> | undefined;
-  function clearTimers() {
-    clearTimeout(pauseTimer);
-    clearTimeout(mostTimer);
-    clearTimeout(againTimer);
-    mostTimer = undefined;
-  }
-  const save = () => {
-    // Half a syllable of Japanese isn't worth saving, and mustn't change.
-    if (isComposing) return plan();
-    void enqueue(() => saveAll(false));
-  };
-  function plan() {
-    if (isClosed || trouble || isRunning) return;
-    clearTimeout(pauseTimer);
-    pauseTimer = setTimeout(save, PAUSE);
-    mostTimer ??= setTimeout(save, MOST);
-  }
-
-  function retry() {
-    trouble = null;
-    clearTimers();
-    changed();
-    if (unsaved().length > 0) void enqueue(() => saveAll(false));
   }
 
   /** Why something isn't saved, or that all is. */
@@ -523,16 +110,186 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     }
   }
 
-  // ── what a screen does with it ──────────────────────────────────────────
-
-  function write(field: Field, text: string) {
-    if (at(words, field) === text) return;
-    words[field] = text;
-    if (clashes.has(field)) join(field, at(server, field));
+  function view(): DraftView {
+    current ??= { post: texts.post(), saving: saving(), ...texts.parts() };
+    return current;
+  }
+  function changed() {
+    current = null;
+    for (const listener of [...listeners]) listener();
+  }
+  function keepNow() {
+    const now = ready();
+    // Once somebody has signed out, nothing of theirs is written any more.
+    if (!isClosed && now) keep(texts.toKeep(Date.now() + now.offset));
+  }
+  /** After one's own change to the texts. */
+  function touched() {
     keepNow();
     if (sendable().length > 0) plan();
     changed();
   }
+
+  // ── what others write ───────────────────────────────────────────────────
+
+  function absorb(next: PostDoc, quietly = false) {
+    texts.absorb(next, quietly);
+    revision = texts.post().state.contentRevision;
+  }
+
+  /** Takes over what came while something was sent. */
+  function catchUp() {
+    const next = find();
+    if (next && next !== texts.post()) absorb(next);
+  }
+
+  /** Looks if the post has changed. While something is sent, it waits. */
+  function look() {
+    if (isClosed || isRunning || isComposing) return;
+    const next = find();
+    if (!next) return;
+    const isNew = next !== texts.post();
+    const isBack = trouble?.code === "OFFLINE" && ready()?.online;
+    if (!isNew && !isBack) return;
+    if (isNew) {
+      absorb(next);
+      keepNow();
+      // Nothing is left that could still fail.
+      if (texts.unsaved().length === 0) trouble = null;
+    }
+    if (isBack) retry();
+    else if (sendable().length > 0 && !trouble) plan();
+    changed();
+  }
+
+  // ── saving ──────────────────────────────────────────────────────────────
+
+  let queue: Promise<unknown> = Promise.resolve();
+  /** One person's changes go one after another. */
+  function enqueue<T>(job: () => Promise<T>): Promise<T> {
+    const running = queue.then(async () => {
+      isRunning = true;
+      changed();
+      try {
+        return await job();
+      } finally {
+        isRunning = false;
+        look();
+        if (isClosed || trouble) {
+          keepNow();
+          changed();
+        } else touched();
+      }
+    });
+    queue = running.catch(() => undefined);
+    return running;
+  }
+
+  async function sendOne(send: Send): Promise<"done" | "again" | "stop"> {
+    const now = ready();
+    if (!now || isClosed) return "stop";
+    const { fields } = send;
+    const those = fields.map((field) => [field, texts.word(field)] as const);
+    texts.sending(fields);
+    keepNow();
+    changed();
+    const answer = await send.run(now.actions, revision);
+    if (answer.ok) {
+      trouble = null;
+      failures = 0;
+      if (typeof answer.value === "number") revision = answer.value;
+      for (const [field, text] of those) texts.arrived(field, text);
+      const next = find();
+      if (next) absorb(next, next.state.contentRevision === revision);
+      return "done";
+    }
+    const { error } = answer;
+    // Only a failure leaves open whether it arrived.
+    if (error.code !== "FAILED") texts.notSent(fields);
+    if ("newer" in error) {
+      absorb(error.newer);
+      catchUp();
+      return "again";
+    }
+    if (isPassing(error)) {
+      trouble = error;
+      failures++;
+      return "stop";
+    }
+    for (const [field, text] of those) texts.refuse(field, text, error);
+    return "done";
+  }
+
+  /** Sends each text once, or until nothing is left that could be sent. */
+  async function saveAll(isThorough: boolean) {
+    clearTimers();
+    const done = new Set<string>();
+    catchUp();
+    for (let tries = 0; tries < TRIES;) {
+      const send = sendsFor(postId, sendable(), texts).find(
+        ({ key }) => isThorough || !done.has(key),
+      );
+      if (!send) return;
+      const ended = await sendOne(send);
+      if (ended === "stop") break;
+      if (ended === "again") tries++;
+      else done.add(send.key);
+    }
+    // After a failure it tries again by itself. Offline it waits for the net.
+    if (trouble?.code === "FAILED" && !isClosed) {
+      const wait = AGAIN[Math.min(failures, AGAIN.length) - 1];
+      againTimer = setTimeout(retry, wait);
+    }
+  }
+
+  type Timer = ReturnType<typeof setTimeout>;
+  let pauseTimer: Timer | undefined;
+  let mostTimer: Timer | undefined;
+  let againTimer: Timer | undefined;
+  function clearTimers() {
+    for (const timer of [pauseTimer, mostTimer, againTimer]) {
+      clearTimeout(timer);
+    }
+    mostTimer = undefined;
+  }
+  const save = () => {
+    // Half a syllable of Japanese isn't worth saving, and mustn't change.
+    if (isComposing) return plan();
+    void enqueue(() => saveAll(false));
+  };
+  function plan() {
+    if (isClosed || trouble || isRunning) return;
+    clearTimeout(pauseTimer);
+    pauseTimer = setTimeout(save, PAUSE);
+    mostTimer ??= setTimeout(save, MOST);
+  }
+  function retry() {
+    trouble = null;
+    clearTimers();
+    changed();
+    if (texts.unsaved().length > 0) void enqueue(() => saveAll(false));
+  }
+
+  /** Runs once everything is saved, or says why something isn't. */
+  const onceSaved = <T>(task: () => Answering<T>): Answering<T> =>
+    enqueue(async () => {
+      await saveAll(true);
+      const saved = savedOrWhy();
+      if (!saved.ok) return saved;
+      const answer = await task();
+      catchUp();
+      return answer;
+    });
+
+  // ── what a screen does with it ──────────────────────────────────────────
+
+  function write(field: Field, text: string) {
+    if (texts.write(field, text)) touched();
+  }
+  const andBack = (back: () => void) => () => {
+    back();
+    touched();
+  };
 
   return {
     postId,
@@ -544,7 +301,8 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     look,
     write,
     retry,
-    isSaved: () => unsaved().length === 0 && leftovers.length === 0,
+    isSaved: () =>
+      texts.unsaved().length === 0 && texts.leftovers().length === 0,
 
     /** While letters are put together, nothing may change the text. */
     compose(isOn: boolean) {
@@ -556,10 +314,7 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     flush: (): Promise<Answer> =>
       saving().is === "saved" && !isRunning
         ? Promise.resolve(DONE)
-        : enqueue(async () => {
-            await saveAll(true);
-            return savedOrWhy();
-          }),
+        : onceSaved(() => Promise.resolve(DONE)),
 
     /**
      * Any other change of the post, after the text is saved and before anything
@@ -570,20 +325,20 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
       task: (revision: number, post: PostDoc) => Answering<T>,
       { takesAway }: { takesAway?: Field } = {},
     ): Answering<T> {
-      const seen = takesAway && at(words, takesAway);
+      const seen = takesAway && texts.word(takesAway);
       return enqueue(async () => {
         await saveAll(true);
         for (let tries = 1; ; tries++) {
-          if (takesAway && !isSaved(takesAway, seen, at(server, takesAway))) {
+          if (takesAway && !isSaved(takesAway, seen, texts.saved(takesAway))) {
             return refusal(
               "Somebody has just changed this text. Read it, then try again.",
             );
           }
-          const answer = await task(revision, post);
+          const answer = await task(revision, texts.post());
           const next = find();
           if (answer.ok) {
-            const { value } = answer;
-            const now = revisionOf(value, revision, next ?? post);
+            const newest = next ?? texts.post();
+            const now = revisionOf(answer.value, revision, newest);
             if (next) absorb(next, next.state.contentRevision === now);
             return answer;
           }
@@ -599,20 +354,12 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
      * faster, the second one would undo what has come in between.
      */
     step<T>(task: () => Answering<T>): Answering<T> {
-      const { status, approvedAt } = post.state;
-      return enqueue(async () => {
-        await saveAll(true);
-        const saved = savedOrWhy();
-        if (!saved.ok) return saved;
-        if (
-          post.state.status !== status ||
-          post.state.approvedAt !== approvedAt
-        ) {
-          return refusal("Somebody was faster. Look where the post is now.");
-        }
-        const answer = await task();
-        catchUp();
-        return answer;
+      const { status, approvedAt } = texts.post().state;
+      return onceSaved(async () => {
+        const now = texts.post().state;
+        return now.status === status && now.approvedAt === approvedAt
+          ? task()
+          : refusal("Somebody was faster. Look where the post is now.");
       });
     },
 
@@ -623,12 +370,7 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
       const answer = await task();
       await enqueue(() => {
         catchUp();
-        if (answer.ok) {
-          const { mediaId } = answer.value;
-          news = news.filter(
-            (one) => one.what !== "file" || one.mediaId !== mediaId,
-          );
-        }
+        if (answer.ok) texts.forgetFile(answer.value.mediaId);
         return Promise.resolve();
       });
       return answer;
@@ -641,132 +383,65 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
      * must not ask for a newer one, however often it has to be signed.
      */
     judge<T>(task: (read: PostDoc) => Answering<T>): Answering<T> {
-      const seen = foreign;
-      return enqueue(async () => {
-        await saveAll(true);
-        const saved = savedOrWhy();
-        if (!saved.ok) return saved;
-        if (news.length > 0 || foreign !== seen) {
-          return refusal("The post has changed. Read what is new first.");
-        }
-        const answer = await task(post);
-        catchUp();
-        return answer;
-      });
+      const seen = texts.foreign();
+      return onceSaved(async () =>
+        texts.news().length > 0 || texts.foreign() !== seen
+          ? refusal("The post has changed. Read what is new first.")
+          : task(texts.post()),
+      );
     },
 
     /** One has seen what the others have changed. */
     read: () => {
-      if (news.length === 0) return;
-      news = [];
+      texts.read();
       changed();
     },
 
-    /** Decides a clash. Ends in the way back. */
-    settle(field: Field, clash: number, choice: Choice): () => void {
-      const merged = clashes.get(field);
-      const [text, from] = [at(words, field), at(base, field)];
-      const restore = () => {
-        [words[field], base[field]] = [text, from];
-        join(field, at(server, field));
-        keepNow();
-        changed();
-      };
-      if (!merged) return restore;
-      const next = settle(merged, clash, choice);
-      if (next.text !== merged.text) {
-        shifts = new Map(shifts).set(field, {
-          from: merged.text,
-          moved: next.moved,
-        });
-      }
-      [words[field], base[field]] = [next.text, next.base];
-      join(field, at(server, field));
-      keepNow();
-      if (sendable().length > 0) plan();
-      changed();
-      return restore;
+    /**
+     * Decides a clash, as long as it is still the one that was `seen`. Ends in
+     * the way back.
+     */
+    settle(
+      field: Field,
+      clash: number,
+      choice: Choice,
+      seen?: string,
+    ): () => void {
+      const theirs = view().clashes.get(field)?.clashes.at(clash)?.theirs;
+      if (seen !== undefined && seen !== theirs) return () => undefined;
+      const back = texts.settle(field, clash, choice);
+      touched();
+      return andBack(back);
     },
 
     /** Agrees that the change takes the approval back. */
     consent: () => {
-      consentedTo = post.state.approvedAt ?? null;
+      consentedTo = texts.post().state.approvedAt ?? null;
       changed();
       void enqueue(() => saveAll(false));
     },
 
     /** Takes one's unsaved words out of the text. Ends in the way back. */
     revert(): () => void {
-      const mine = unsaved().map((field) => [field, at(words, field)] as const);
-      for (const [field] of mine) {
-        words[field] = base[field] = at(server, field);
-        clashes.delete(field);
-      }
-      keepNow();
-      changed();
+      const mine = texts.revert();
+      touched();
       return () => mine.forEach(([field, text]) => write(field, text));
     },
 
-    /** The texts in it that the post doesn't have. */
-    stillNew: (kept: Kept): Field[] => [
-      ...fieldsOf(kept.mine).filter((field) => {
-        const theirs = at(server, field);
-        const mine = kept.mine[field];
-        return (
-          !isSaved(field, mine, theirs) &&
-          (kept.sent[field] === undefined ||
-            !isSaved(field, kept.sent[field], theirs) ||
-            !isSaved(field, mine, kept.sent[field]))
-        );
-      }),
-      ...kept.leftovers.map(({ field }) => field),
-    ],
+    stillNew: texts.stillNew,
 
     /** Puts words of an earlier session back in, or beside the text. */
     async takeIn(kept: Kept) {
       await enqueue(() => saveAll(true));
-      const own = new Set(unsaved());
-      const locked = isLocked(post.state);
-      for (const field of fieldsOf(kept.mine)) {
-        const text = kept.mine[field] ?? "";
-        const from = kept.base[field] ?? "";
-        const theirs = at(server, field);
-        if (!(field in words)) leave(field, "gone", text);
-        else if (locked && field !== "brief") leave(field, "locked", text);
-        else if (own.has(field)) {
-          // Something was typed since, and isn't saved either.
-          const both = mergeField(field, from, text, at(words, field));
-          if (both.clashes.length > 0) leave(field, "older", text);
-          else words[field] = both.text;
-        } else {
-          words[field] = text;
-          base[field] = kept.sent[field] === theirs ? theirs : from;
-          join(field, theirs);
-        }
-      }
-      for (const { field, text, why } of kept.leftovers)
-        leave(field, why, text);
-      keepNow();
-      if (sendable().length > 0) plan();
-      changed();
+      texts.takeIn(kept);
+      touched();
     },
 
     /** Throws leftover words away. Ends in the way back. */
     drop(field: Field, text?: string): () => void {
-      const before = leftovers;
-      leftovers = leftovers.filter(
-        (one) =>
-          one.field !== field || (text !== undefined && one.text !== text),
-      );
-      keepNow();
-      changed();
-      return () => {
-        for (const one of before) {
-          if (!leftovers.includes(one)) leave(one.field, one.why, one.text);
-        }
-        keepNow();
-        changed();
-      };
+      const back = texts.drop(field, text);
+      touched();
+      return andBack(back);
     },
 
     /** Stops. What isn't saved stays on the device. */

@@ -9,7 +9,7 @@ import { Counter } from "./Counter.js";
 import { compose } from "../../../../lib/compose.js";
 import type { Draft } from "./draft.js";
 import { lengthOf } from "./limits.js";
-import { Tile } from "./MediaPart.js";
+import { Tile } from "./MediaFrame.js";
 import { Problems } from "./Problems.js";
 import {
   changedParts,

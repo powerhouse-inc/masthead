@@ -1,30 +1,25 @@
 /** Where a post is written, checked, approved and planned. */
 import {
-  memo,
   startTransition,
   useCallback,
   useDeferredValue,
   useMemo,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { placesOf } from "../../lib/places.js";
-import { slugFor } from "../../lib/slug.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { idIn, isPlace, type Field } from "../../lib/words.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
 import { After } from "./After.js";
 import { AskFirst } from "./AskFirst.js";
-import { Clashes } from "./Clashes.js";
 import { Details } from "./Details.js";
 import { isLocked, type Draft } from "./draft.js";
 import { useDraft, useDraftView, useUploads } from "./drafts.js";
 import { Head } from "./Head.js";
-import { InkField } from "./InkField.js";
 import { MediaPart } from "./MediaPart.js";
 import { whyNotFile } from "./takes.js";
 import { Notices } from "./Notices.js";
@@ -33,12 +28,14 @@ import { Places, tabId } from "./Places.js";
 import { PreviewPart, type Caret } from "./PreviewPart.js";
 import { More } from "./More.js";
 import { NextStep } from "./NextStep.js";
-import { Plan, SlotButton } from "./Plan.js";
+import { Plan } from "./Plan.js";
+import { SlotButton } from "./SlotButton.js";
 import { RefusedPart, useRefusedChange } from "./RefusedPart.js";
 import { withChange } from "./refused.js";
 import { ReviewPart } from "./ReviewPart.js";
 import { Problems } from "./Problems.js";
 import { TextPart } from "./TextPart.js";
+import { Locked, Title } from "./Title.js";
 import { fieldOf } from "./typed.js";
 import { useAdvice } from "./use-advice.js";
 import { useColoring } from "./use-coloring.js";
@@ -336,78 +333,4 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
       </div>
     </AskFirst>
   );
-}
-
-const Title = memo(function Title({
-  draft,
-  view,
-  coloring,
-  isLocked: locked,
-  whose,
-  next,
-}: {
-  draft: Draft;
-  view: ReturnType<Draft["view"]>;
-  coloring: Parameters<typeof InkField>[0]["coloring"];
-  isLocked: boolean;
-  whose: string | null;
-  /** Where Enter goes. */
-  next: RefObject<HTMLTextAreaElement | null>;
-}) {
-  const { state, approved } = view.post;
-  // Once somebody has read it, its address is no longer the title's shadow.
-  const follows = useMemo(
-    () => state.reviews.length === 0 && approved === null,
-    [state, approved],
-  );
-  const refusal = view.refused.get("title");
-  return (
-    <>
-      {view.clashes.has("title") && (
-        <div className="mt-4">
-          <Clashes draft={draft} view={view} field="title" />
-        </div>
-      )}
-      <h1 id="mh-cx-title" className="mh-cx-title">
-        <InkField
-          draft={draft}
-          field="title"
-          coloring={coloring}
-          label="Headline"
-          placeholder="Headline"
-          isLocked={locked}
-          isLine
-          whose={whose}
-          spellCheck
-          onEnter={() => next.current?.focus()}
-          onType={(typed, before) => {
-            const slug = draft.view().words.slug ?? "";
-            if (follows && (slug === "" || slug === slugFor(before))) {
-              draft.write("slug", slugFor(typed));
-            }
-          }}
-        />
-      </h1>
-      {refusal && (
-        <p role="alert" className="mb-3 text-mh-sm font-semibold text-mh-red">
-          {refusal.message}
-        </p>
-      )}
-    </>
-  );
-});
-
-function Locked({ post, mayEdit }: { post: PostDoc; mayEdit: boolean }) {
-  const room = useRoom();
-  const author = post.state.author?.id ?? "";
-  const { status } = post.state;
-  const why =
-    status === "ARCHIVED"
-      ? "Archived posts can’t be changed."
-      : status === "PUBLISHING" || status === "PUBLISHED"
-        ? "The text is locked, because it is going out or already out."
-        : !mayEdit
-          ? `Only ${room.shortName(author)} and editors can change this text.`
-          : null;
-  return why && <p className="mb-4 text-mh-ink-soft">{why}</p>;
 }

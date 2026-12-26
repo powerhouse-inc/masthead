@@ -40,7 +40,9 @@ export function Clashes({
           clash={clash}
           theirName={capital(who)}
           mayKeepBoth={joins !== "line"}
-          onChoose={(choice) => draft.settle(field, index, choice)}
+          onChoose={(choice) =>
+            draft.settle(field, index, choice, clash.theirs)
+          }
         />
       ))}
     </section>

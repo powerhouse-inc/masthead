@@ -8,7 +8,7 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
-import { Judge } from "./ReviewPart.js";
+import { Judge } from "./Verdict.js";
 import { maySubmit, obstaclesOf, stepOf } from "./step.js";
 import { Sure, type Question } from "./Sure.js";
 import { useSteps } from "./use-steps.js";

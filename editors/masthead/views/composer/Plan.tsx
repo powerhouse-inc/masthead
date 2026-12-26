@@ -1,6 +1,5 @@
 /** When the post goes out: a slot, any other time, now, or not at all. */
-import { useState, type ReactNode } from "react";
-import { can } from "../../../../lib/roles.js";
+import { useState } from "react";
 import { freeSlots } from "../../lib/gaps.js";
 import type { PostDoc, SlotChoice } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
@@ -21,6 +20,7 @@ import {
 } from "../../lib/use-newsroom.js";
 import { usePlan } from "../../lib/use-plan.js";
 import { Button, Dialog } from "../../ui/index.js";
+import { Choice, Group } from "./Choice.js";
 import type { Draft } from "./draft.js";
 import { audienceSays, audiencesOf } from "./step.js";
 import { useSteps } from "./use-steps.js";
@@ -38,58 +38,6 @@ const keyOf = (option: Option) =>
 
 /** So many free slots at first. */
 const OFFERED = 6;
-
-/** The button beside the status, or the time alone for those who may not plan. */
-export function SlotButton({
-  post,
-  onOpen,
-}: {
-  post: PostDoc;
-  onOpen: () => void;
-}) {
-  const room = useRoom();
-  const now = useMinute();
-  const { state } = post;
-  const { status, publishedAt, publishingStartedAt } = state;
-  const { times, publication } = room;
-  if (status === "ARCHIVED") return null;
-  const started = publishedAt ?? publishingStartedAt;
-  if (status === "PUBLISHED" || status === "PUBLISHING") {
-    return (
-      started && (
-        <span className="text-mh-sm text-mh-ink-soft">
-          {status === "PUBLISHED" ? "Went out" : "Started"}{" "}
-          {times.whenAt(Date.parse(started), now)}
-        </span>
-      )
-    );
-  }
-  const at = slotOf(state);
-  const isMissed = missedSlotOf(state, room.rules) !== null;
-  const slot = publication.slots.find(
-    ({ id }) => id === state.schedule?.slotId,
-  );
-  const says =
-    at === null || isMissed ? "No slot yet" : capital(times.when(at, now));
-  const label = at === null || isMissed ? null : slot?.label;
-  if (!can(room.me.role, "schedule", false)) {
-    return (
-      <span className="text-mh-sm">
-        <span className="text-mh-ink-soft">{at !== null && "Slot "}</span>
-        {says}
-      </span>
-    );
-  }
-  return (
-    <button type="button" className="mh-pick mh-when" onClick={onOpen}>
-      <span className="font-normal text-mh-ink-soft mh-phone:sr-only!">
-        {at === null || isMissed ? "Slot" : "Goes out"}{" "}
-      </span>
-      {says}
-      {label && <span className="mh-phone:hidden!"> ({label})</span>}
-    </button>
-  );
-}
 
 export function Plan({
   draft,
@@ -324,49 +272,5 @@ export function Plan({
         </div>
       </form>
     </Dialog>
-  );
-}
-
-const Group = ({ name, children }: { name: string; children: ReactNode }) => (
-  <fieldset className="min-w-0">
-    <legend className="mh-label">{name}</legend>
-    <div className="grid gap-1">{children}</div>
-  </fieldset>
-);
-
-function Choice({
-  name,
-  isOn,
-  onPick,
-  hint,
-  why = null,
-  children,
-}: {
-  name: string;
-  isOn: boolean;
-  onPick: () => void;
-  hint?: string | null;
-  /** Why it can't be chosen now. */
-  why?: string | null;
-  children: ReactNode;
-}) {
-  return (
-    <label className="mh-choice" data-off={why !== null || undefined}>
-      <input
-        type="radio"
-        name={name}
-        checked={isOn}
-        disabled={why !== null}
-        onChange={onPick}
-      />
-      <span className="min-w-0">
-        <span className="block">{children}</span>
-        {(why ?? hint) && (
-          <small className="block text-mh-xs wrap-anywhere text-mh-ink-soft">
-            {why ?? hint}
-          </small>
-        )}
-      </span>
-    </label>
   );
 }
