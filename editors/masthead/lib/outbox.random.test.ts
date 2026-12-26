@@ -36,7 +36,8 @@ function person(seed: number) {
 
   /** A page, until it is reloaded. Then nobody hears its answers any more. */
   function page(shelf: Map<string, string>) {
-    let isAlive = true;
+    let hasEnded = false;
+    const isOver = () => hasEnded;
     const never = new Promise<never>(() => undefined);
     const store = {
       getItem: (key: string) => shelf.get(key) ?? null,
@@ -47,12 +48,14 @@ function person(seed: number) {
     const wired = new Map<Actions, Actions>();
     const latest = (): Ready => {
       const ready = newsroom.snapshot();
-      const entries = Object.entries(ready.actions).map(([name, act]) => [
+      const entries = Object.entries(
+        ready.actions as unknown as Record<string, Act>,
+      ).map(([name, act]): [string, Act] => [
         name,
         async (...input: unknown[]) => {
-          if (!isAlive) return never;
-          const answer = await (act as Act)(...input);
-          return isAlive ? answer : never;
+          if (isOver()) return never;
+          const answer = await act(...input);
+          return isOver() ? never : answer;
         },
       ]);
       const actions =
@@ -63,7 +66,7 @@ function person(seed: number) {
     };
     const tray = createTray(() => store, "tray");
     const outbox = createOutbox(latest, tray);
-    return { tray, outbox, end: () => (isAlive = false) };
+    return { tray, outbox, end: () => (hasEnded = true) };
   }
   let now = page(kept);
   const open = (): NewDraft =>
