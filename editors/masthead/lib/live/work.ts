@@ -188,8 +188,10 @@ export function createWork(line: Line) {
       };
       try {
         copy();
-        if (!watch.isOnline()) {
+        // Nothing is done on what somebody saw at an earlier visit, either.
+        if (!watch.isOnline() || !watch.isConfirmed()) {
           await watch.fresh(now() + LOOK).catch(() => {
+            watch.lost();
             throw new NeverSent("There is no connection");
           });
         }

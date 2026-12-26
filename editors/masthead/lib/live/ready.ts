@@ -12,6 +12,8 @@ export type Standing = Pick<
 export interface Outer {
   online: boolean;
   offset: number;
+  /** The time of a copy that the server hasn't confirmed yet. */
+  asOf: number | null;
   /** Why nothing works now, though there is a connection. */
   trouble: string | null;
 }
@@ -53,7 +55,7 @@ export function createReady(standing: Standing) {
   );
   let last: Ready | null = null;
 
-  return (copy: PageCopy, { online, offset, trouble }: Outer): Ready => {
+  return (copy: PageCopy, { online, offset, asOf, trouble }: Outer): Ready => {
     const { publication, around, me, here } = copy;
     const older = olderFrom(copy.from);
     const aiState = ai(around);
@@ -70,6 +72,7 @@ export function createReady(standing: Standing) {
       // It stands in the same place on the page, and comes first.
       warning: trouble ?? around.warning,
       ...(older && { older }),
+      ...(asOf !== null && { asOf }),
     };
     const before = last;
     const keys = Object.keys(next) as (keyof Ready)[];

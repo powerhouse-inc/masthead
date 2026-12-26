@@ -13,6 +13,13 @@ export function createServerClock(now: () => number) {
   let shown = 0;
 
   return {
+    /** What was known at an earlier visit. Any answer counts for more. */
+    begin: (offset: number): void => {
+      best ??= { offset, error: Infinity, at: now() };
+      if (Math.abs(offset) >= WORTH_SHOWING) shown = Math.round(offset);
+    },
+    /** How far the server's clock is ahead. */
+    offset: () => best?.offset ?? 0,
     /** The server's time, from an answer that took so long, there and back. */
     hear: (time: string, took: number): void => {
       const at = now();

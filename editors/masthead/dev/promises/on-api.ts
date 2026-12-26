@@ -14,6 +14,7 @@ import {
 import { PEOPLE } from "../../../../subgraphs/masthead-api/testing.js";
 import type { Desk, Fetch } from "../../lib/live/api.js";
 import type { Put } from "../../lib/live/files.js";
+import type { Keeping } from "../../lib/live/kept-copy.js";
 import {
   createLiveNewsroom,
   type LiveNewsroom,
@@ -109,17 +110,21 @@ export async function openPage(options: {
   desk: Desk;
   driveId: string;
   now?: () => number;
+  keeping?: Keeping;
+  /** Without a network from the start. */
+  isCut?: boolean;
 }): Promise<ApiPage> {
-  const { switchboard, desk, driveId, now } = options;
+  const { switchboard, desk, driveId, now, keeping, isCut } = options;
   const requests: ApiPage["requests"] = [];
-  let isOnline = true;
+  let isOnline = !isCut;
   const assertOnline = () => {
     if (!isOnline) throw new TypeError("Failed to fetch");
   };
   let isBack = () => {};
   let heard = 0;
   const newsroom = createLiveNewsroom({
-    ...{ base: BASE, driveId, desk, modules, now, put: switchboard.put },
+    ...{ base: BASE, driveId, desk, modules, now, keeping },
+    put: switchboard.put,
     measure: (_, kind) =>
       Promise.resolve(kind === "IMAGE" ? { width: 4, height: 3 } : {}),
     attention: {
@@ -150,6 +155,11 @@ export async function openPage(options: {
     await new Promise((go) => setTimeout(go, 0));
   };
   await settled(() => newsroom.snapshot().status !== "loading");
+  const { status } = newsroom.snapshot();
+  if (status !== "ready") {
+    newsroom.close();
+    throw new Error(`It is ${status}`);
+  }
   return {
     ...pageOf({
       ...{ address: desk.address, newsroom },

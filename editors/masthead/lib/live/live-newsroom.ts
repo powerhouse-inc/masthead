@@ -19,6 +19,7 @@ import { aiActions } from "./asking-ai.js";
 import { explainWith, type Closed } from "./closed.js";
 import { createFiles, type FilesOptions } from "./files.js";
 import { deliveryActions, planActions } from "./planning.js";
+import type { Keeping } from "./kept-copy.js";
 import { createPresence } from "./presence.js";
 import { CREATE_PUBLICATION, OUTSIDE_IMAGE, ROOM } from "./queries.js";
 import { createReady } from "./ready.js";
@@ -43,6 +44,8 @@ export interface LiveOptions extends Pick<FilesOptions, "put" | "measure"> {
   fetch?: Fetch;
   /** The device's clock. */
   now?: () => number;
+  /** Where the copy stays for the next visit. */
+  keeping?: Keeping;
   /** Where the tab keeps the origin of a publication that is being made. */
   store?: Pick<Storage, "getItem" | "setItem" | "removeItem">;
 }
@@ -50,7 +53,8 @@ export interface LiveOptions extends Pick<FilesOptions, "put" | "measure"> {
 export interface LiveNewsroom extends Newsroom {
   /**
    * The person has gone, or has left this publication: it ends all that is on
-   * its way, and nothing stays in the browser.
+   * its way, and nothing stays on the page. What is on the device goes with
+   * `tidyCopies`, once it is clear who is here.
    */
   close(): void;
 }
@@ -70,12 +74,13 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
       api.call<RoomAnswer>(ROOM, { driveId, ...question }, { limit }),
     explain: explainWith(api, deviceTime),
     recheck: () => desk.recheck(),
+    keeping: options.keeping,
   });
   const work = createWork({ api, watch, clock, now });
   const files = createFiles({ api, watch, now, put, measure });
   const presence = createPresence(
     api,
-    () => watch.copy() !== null && watch.isOnline(),
+    () => watch.isConfirmed() && watch.isOnline(),
   );
 
   const readyOf = createReady({
@@ -156,6 +161,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
     if (copy) {
       return readyOf(copy, {
         ...{ online: watch.isOnline(), offset: clock.shown() },
+        asOf: watch.asOf(),
         trouble: watch.trouble(),
       });
     }
@@ -186,6 +192,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
     },
     close() {
       presence.stop();
+      options.keeping?.stop();
       watch.forget();
       files.forget();
       changed();

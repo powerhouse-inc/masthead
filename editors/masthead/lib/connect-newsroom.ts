@@ -18,13 +18,19 @@ import { useEffect, useMemo, useState } from "react";
 import { modules } from "../../../integrations/registry.js";
 import { bringBackLink } from "./first-link.js";
 import { measureFile, pageAttention, putFile } from "./live/browser.js";
+import { createKeeping, tidyCopies } from "./live/kept-copy.js";
 import { createLiveNewsroom } from "./live/live-newsroom.js";
 import { deskAt } from "./live/renown-desk.js";
+import { indexedShelf } from "./live/shelf.js";
 import { findSwitchboard } from "./live/which-switchboard.js";
 import type { Newsroom, Snapshot } from "./newsroom.js";
 
 const NOT_HERE =
   "This drive is only in this browser, and Masthead works on a Switchboard. Ask whoever runs yours for the address of its Masthead drive, and add it in Connect with “Create New Drive”, under “Add Drive”.";
+
+const shelf = indexedShelf();
+/** Connect can need a moment to know who was signed in here. */
+const SURE = 3000;
 
 /** Whether this Connect can sign people in without leaving the page. */
 let hasMethods = false;
@@ -99,6 +105,7 @@ export function useConnectNewsroom(): Newsroom {
       address !== undefined && driveId !== undefined && base
         ? createLiveNewsroom({
             ...{ base, driveId, modules },
+            keeping: createKeeping({ shelf, address, driveId, base }),
             desk: deskAt(address, () => getPHStore()?.renown ?? undefined),
             attention: pageAttention,
             ...{ put: putFile, measure: measureFile },
@@ -107,6 +114,15 @@ export function useConnectNewsroom(): Newsroom {
         : null,
     [address, driveId, base],
   );
+  // Copies of whoever was here before go, also if they signed out elsewhere.
+  useEffect(() => {
+    if (isSettling && address === undefined) return;
+    const timer = setTimeout(
+      () => void tidyCopies(shelf, address ?? null, Date.now()),
+      SURE,
+    );
+    return () => clearTimeout(timer);
+  }, [address, isSettling]);
   // The person has gone, or has opened something else.
   useEffect(() => () => live?.close(), [live]);
 

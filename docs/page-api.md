@@ -314,6 +314,15 @@ mutation Connect(
 }
 ```
 
+## Offline
+
+What the server has said stays on the device: `PageCopy` with its `mark`, by person, publication and Switchboard, in IndexedDB (`editors/masthead/lib/live/kept-copy.ts`). It is written a few seconds after an answer, never holds a token or a key, and has a format number: another one is thrown away.
+
+- **At the start** the page shows it at once, and asks the server at the same moment, with its `mark` as `since`. `asOf` in `Ready` is the server's time of that copy until the first answer, and `online` is false once that takes more than three seconds, or fails.
+- **Until the first answer** every action waits for it, or ends in `OFFLINE`. Nothing is signed before. What an action names is what was on the screen, so a post that has changed meanwhile ends in `CONFLICT`.
+- **It goes** when the person signs out, when somebody else signs in, when the server says that they are no member, and after 30 days without a visit.
+- Whoever was removed while they were offline can read their copy until they are online again.
+
 ## Errors
 
 Each error has a `code` in `extensions`, and a message for people that says what to do. `errorName` is the name of a declared error, such as `OwnWords`, for `refusalOf({ name })`. No message has a title or a text in it.

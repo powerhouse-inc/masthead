@@ -14,6 +14,7 @@ import {
   type RoomAnswer,
 } from "../../../../lib/page-copy.js";
 import type { Closed } from "./closed.js";
+import type { Keeping } from "./kept-copy.js";
 import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 import type { ServerClock } from "./server-clock.js";
 import { steadied } from "./steady.js";
@@ -41,6 +42,8 @@ export interface WatchOptions {
   attention: Attention;
   /** For how long something takes: it never jumps, as a device's clock can. */
   now: () => number;
+  /** Where the copy stays for the next visit. */
+  keeping?: Pick<Keeping, "load" | "save" | "forget">;
   /** Something may have changed. */
   changed: () => void;
 }
@@ -105,6 +108,11 @@ function isOver({ kind, count, since }: Row, now: number, hasCopy: boolean) {
   return FOR_GOOD.has(kind) || count >= (kind === "no-answer" ? 2 : 3);
 }
 
+/** The device may take so long to find its copy, before the page asks for all. */
+const LOADING = 1000;
+/** So long nobody hears that the server hasn't answered yet. */
+const DOUBT = 3000;
+
 /** From when on a copy has all posts. */
 const reachOf = ({ from }: PageCopy): number =>
   from === null ? 0 : Date.parse(from);
@@ -117,7 +125,13 @@ interface Waiter {
 export function createWatch(options: WatchOptions) {
   const { address, ask, explain, recheck, clock, attention, now, changed } =
     options;
+  const { keeping } = options;
   let copy: PageCopy | null = null;
+  /** The server's time of a copy that no answer has confirmed yet. */
+  let asOf: number | null = null;
+  /** Once for each newsroom, it looks what an earlier visit has left. */
+  let isOpened = keeping === undefined;
+  let isOpening = false;
   let isOnline = true;
   let closed: Closed | null = null;
   /** The person isn't here any more, so nothing is asked. */
@@ -158,15 +172,18 @@ export function createWatch(options: WatchOptions) {
 
   /** With all that this copy has now, also after a restart. */
   async function nextCopy(): Promise<PageCopy> {
-    let next = await askFor(copy, from);
-    if (!copy) return next;
+    const before = copy;
+    const isEarlier = asOf !== null;
+    let next = await askFor(before, from);
+    // What somebody had loaded at an earlier visit they load again if they want.
+    if (!before || isEarlier) return next;
     // A Switchboard that has started anew gives everything, but for older posts
     // at most so many at once. What is on the page stays until all are here.
-    const had = reachOf(copy);
+    const had = reachOf(before);
     while (reachOf(next) > had) {
-      const before = reachOf(next);
+      const last = reachOf(next);
       next = await askFor(next, had);
-      if (reachOf(next) === before) break;
+      if (reachOf(next) === last) break;
     }
     return next;
   }
@@ -175,9 +192,33 @@ export function createWatch(options: WatchOptions) {
     copy = steadied(copy, next);
     if (from !== null && reachOf(copy) <= from) from = null;
     isOnline = true;
+    asOf = null;
     closed = null;
     row = null;
     trouble = null;
+    keeping?.save({ copy, time: clock.now(), offset: clock.offset() });
+  }
+
+  /** Shows what an earlier visit has left, until the server answers. */
+  async function open() {
+    isOpened = true;
+    isOpening = true;
+    const loaded = keeping?.load().then((kept) => {
+      // An answer that came first counts for more.
+      if (!kept || copy || closed || isGone) return;
+      copy = kept.copy;
+      asOf = kept.time;
+      clock.begin(kept.offset);
+      setTimeout(() => {
+        if (asOf === null || !isOnline) return;
+        isOnline = false;
+        changed();
+      }, DOUBT);
+      changed();
+    });
+    await Promise.race([loaded, new Promise((go) => setTimeout(go, LOADING))]);
+    isOpening = false;
+    plan(0);
   }
 
   /** Why nothing works, for somebody at work, once it lasts. */
@@ -213,8 +254,11 @@ export function createWatch(options: WatchOptions) {
     isGone = kind === "signed-out";
     closed = await explain(error);
     copy = null;
+    asOf = null;
     from = null;
     trouble = null;
+    // They have signed out, or aren't a member any more.
+    if (kind === "signed-out" || OUTSIDE.has(kind)) void keeping?.forget();
     const all = waiting;
     waiting = [];
     for (const { stop } of all) stop(error as Error);
@@ -256,7 +300,7 @@ export function createWatch(options: WatchOptions) {
 
   /** Asks after the pause, or `inside` of that time, counted from the last. */
   function plan(inside = Infinity) {
-    if (isAsking || isGone || !isWanted()) return;
+    if (isAsking || isOpening || isGone || !isWanted()) return;
     const wait = Math.min(pause(), inside);
     clearTimeout(timer);
     timer = setTimeout(
@@ -267,6 +311,9 @@ export function createWatch(options: WatchOptions) {
 
   return {
     copy: () => copy,
+    /** Whether the server has answered, so that the copy is no older one. */
+    isConfirmed: () => copy !== null && asOf === null,
+    asOf: () => asOf,
     isOnline: () => isOnline,
     closed: () => closed,
     trouble: () => trouble,
@@ -328,6 +375,7 @@ export function createWatch(options: WatchOptions) {
           () => this.wake(),
           () => this.lost(),
         );
+        if (!isOpened) return void open();
         return plan(0);
       }
       leave?.();
@@ -340,6 +388,7 @@ export function createWatch(options: WatchOptions) {
       clearTimeout(timer);
       isGone = true;
       copy = null;
+      asOf = null;
       closed = { status: "signed-out" };
       const all = waiting;
       waiting = [];

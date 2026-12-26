@@ -160,6 +160,12 @@ export interface Ready {
   /** The server's clock minus this device's, in milliseconds. */
   offset: number;
   online: boolean;
+  /**
+   * The server's time of a copy from an earlier visit, in milliseconds. It is
+   * there as long as the server hasn't answered this page. Until then people can
+   * read and write, and every action waits for the server, or ends in `OFFLINE`.
+   */
+  asOf?: number;
   /** What the publication's channels can be. */
   modules: readonly IntegrationModule[];
   /** Whether the AI has a key. Without one nothing offers it. */
