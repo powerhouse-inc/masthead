@@ -19,8 +19,8 @@ const PAGE = `query ($workflowId: String!, $cursor: String) {
       hasNextPage
       cursor
       items {
-        id status error errorName startedAt triggerPayload
-        steps { status error errorName output }
+        id status error errorName startedAt endedAt triggerPayload
+        steps { status error errorName output endedAt }
       }
     }
   }

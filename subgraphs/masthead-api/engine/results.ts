@@ -7,8 +7,12 @@
  * tells them apart is the error's name.
  */
 
+/**
+ * With `at`, the engine's journal says when the channel answered. It can be days
+ * before anybody asks.
+ */
 export type SendResult =
-  | { kind: "sent"; url?: string }
+  | { kind: "sent"; url?: string; at?: string }
   /** It may still go out by itself. */
   | { kind: "running" }
   /** Safe to send again. */
@@ -19,6 +23,7 @@ export type SendResult =
       reason: string;
       retryAfterMs?: number;
       reconnect?: boolean;
+      at?: string;
     }
   /** Nobody knows. A person looks at the channel first. */
   | { kind: "unclear"; reason: string };
@@ -28,6 +33,7 @@ export interface Step {
   error?: string | null;
   errorName?: string | null;
   output?: unknown;
+  endedAt?: string | null;
 }
 
 /** As both the engine's `fire` and its journal give it. */
@@ -35,6 +41,7 @@ export interface Run {
   status: string;
   error?: string | null;
   errorName?: string | null;
+  endedAt?: string | null;
   /** A channel's workflow has one step. None means that it isn't known. */
   steps: Step[];
   /** Whether it was started because an earlier try may have gone out. */
@@ -206,6 +213,13 @@ function linkIn(output: unknown): { url?: string } {
  * already when the Switchboard stops before the run is closed.
  */
 export function resultOf(run: Run): SendResult {
+  const result = saidBy(run);
+  const at = run.steps.at(0)?.endedAt ?? run.endedAt;
+  const isAnswer = result.kind === "sent" || result.kind === "refused";
+  return at && isAnswer ? { ...result, at } : result;
+}
+
+function saidBy(run: Run): SendResult {
   const step = run.steps.at(0);
   if (step?.status === "SUCCEEDED") {
     return { kind: "sent", ...linkIn(step.output) };
