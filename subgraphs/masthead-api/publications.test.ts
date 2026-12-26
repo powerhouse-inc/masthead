@@ -330,6 +330,28 @@ describe("the same call again", () => {
     error.mockRestore();
   }, 60_000);
 
+  it("counts for everything or for nothing, wherever it broke off", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const isDone of [false, true]) {
+      for (let step = 1; ; step++) {
+        const { api, outcome } = await stoppedAt(step, isDone);
+        if (outcome === "created") break;
+        const [drive] = api.documents(DRIVE);
+        if (!drive || !api.permissions.grant(drive.header.id, admin)) continue;
+        // Its admin can open the drive already.
+        const { member } = await api.run<{ member: object | null }>(
+          "mastheadMe",
+          { driveId: drive.header.id },
+          admin,
+        );
+        const other = await api.create(stranger);
+        const { slug } = api.publication(other.driveId);
+        expect(slug).toBe(member ? "the-daily-2" : "the-daily");
+      }
+    }
+    error.mockRestore();
+  }, 60_000);
+
   it("leaves the slug to others until it is finished, wherever it broke off", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     for (const isDone of [false, true]) {

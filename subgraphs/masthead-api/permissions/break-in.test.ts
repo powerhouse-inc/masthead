@@ -311,6 +311,34 @@ describe("genuine documents of another publication", () => {
     },
   );
 
+  it.each(["has got other rules", "was given away"])(
+    "stop everything if the publication %s",
+    async (what) => {
+      const room = await reactor.newsroom();
+      const { publicationId, driveId } = room;
+      const post = await room.post(eli);
+      if (what === "was given away") {
+        await reactor.permissions.setDocumentOwner(publicationId, sam);
+      } else {
+        const { state } = await reactor.client.read.get(publicationId);
+        const [grant] = state.auth.grants;
+        const everyone = { ...grant, principal: { anyone: true } } as Grant;
+        await expect(
+          attempt(reactor.client, publicationId, [
+            setGrant({ grant: everyone }),
+          ]),
+        ).resolves.toBe("applied");
+      }
+      await expect(findPublication(driveId)).resolves.toBeUndefined();
+      await expect(
+        room.run("mastheadUpdateSettings", { name: "New" }),
+      ).rejects.toMatchObject(refusal("NOT_SET_UP", /isn't a publication/));
+      await expect(checkHistory(post, publicationId)).resolves.toMatchObject({
+        ok: false,
+      });
+    },
+  );
+
   it("stop everything if a group has got other rules", async () => {
     const room = await reactor.newsroom();
     const { editors } = room.groups;
