@@ -11,7 +11,6 @@ import type {
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Post } from "../../../document-models/post/index.js";
-import { moduleById } from "../../../integrations/registry.js";
 import { logFailure } from "../errors.js";
 import { findPublication, type DriveId } from "../permissions/find.js";
 import { switchboard } from "../permissions/switchboard.js";
@@ -74,13 +73,12 @@ async function ofChannel(
   for (const row of await ledger.rowsOf(post_id)) {
     if (row.channel_id === BLOG) continue;
     const copies = await ledger.copiesOf(post_id, row.round);
-    const copy = copies
-      .filter(({ channel_id }) => channel_id === row.channel_id)
-      .map((sealed) => JSON.parse(sealed.copy) as Copy)
-      .find((one) => filesIn(one).includes(name));
-    if (!copy) continue;
-    const isByHand = moduleById(copy.moduleId)?.delivery.kind === "handoff";
-    if (mayBeOut(row) || (isByHand && (await isTheirTurn(row)))) {
+    const usesIt = copies.some(
+      ({ channel_id, copy }) =>
+        channel_id === row.channel_id &&
+        filesIn(JSON.parse(copy) as Copy).includes(name),
+    );
+    if (usesIt && (mayBeOut(row) || (await isTheirTurn(row)))) {
       return { post_id, name };
     }
   }
@@ -94,14 +92,11 @@ async function ofChannel(
 async function isTheirTurn({
   post_id,
   channel_id,
-  round,
-}: Pick<Row, "post_id" | "channel_id" | "round">): Promise<boolean> {
+}: Pick<Row, "post_id" | "channel_id">): Promise<boolean> {
   const [post] = await switchboard().client.read.getMany([post_id]);
-  if (!Post.utils.isDocumentOfType(post)) return false;
-  const { deliveries, publishRound } = post.state.global;
   return (
-    publishRound === round &&
-    deliveries.some(
+    Post.utils.isDocumentOfType(post) &&
+    post.state.global.deliveries.some(
       ({ channelId, status }) =>
         channelId === channel_id && status === "NEEDS_ACTION",
     )
