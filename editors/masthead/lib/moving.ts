@@ -21,6 +21,8 @@ export interface Target {
   why: string | null;
   /** It is there now, so a drop changes nothing. */
   isHome?: boolean;
+  /** What is there now and would have to go. */
+  other?: string;
 }
 
 /**
@@ -40,6 +42,11 @@ export interface MoveRules {
   next: (id: string, from: string, arrow: Arrow) => string | null;
   /** Null if there is no such place. */
   target: (id: string, key: string) => Target | null;
+  /**
+   * What has changed at a place since `before`, in a sentence. Without it, the
+   * person reads that something has.
+   */
+  news?: (id: string, key: string, before: Target | null) => string;
   /** A place that no arrow leads to and that gets a button instead. */
   aside?: (id: string) => { key: string; label: string } | null;
   /** Moves it, says how that ended, and ends in whether it worked. */
@@ -54,7 +61,15 @@ export interface Held {
   how: How;
   /** The place it would go to now. */
   aim: string | null;
+  /** What others have changed there since it was aimed at. */
+  news: string | null;
 }
+
+/**
+ * So long an offer has to stand before a drop counts on it. Somebody who presses
+ * Enter sooner has decided on the one before.
+ */
+const SETTLED = 1000;
 
 export interface Voice {
   /** For screen readers. Others see it happen. */
@@ -80,15 +95,24 @@ export interface Mover {
   aimAt: (key: string | null) => void;
   /** Chooses the next place that way. */
   step: (arrow: Arrow) => void;
-  /** On the place it is aimed at, or on another. */
+  /**
+   * On the place it is aimed at, or on another. If others have changed in the
+   * last moment what that means, nothing moves, and `news` says what it was.
+   */
   drop: (key?: string | null) => Promise<void>;
   cancel: () => void;
 }
 
 const quoted = (name: string) => `“${name}”`;
 
-export function createMover(first: MoveRules, voice: Voice): Mover {
+export function createMover(
+  first: MoveRules,
+  voice: Voice,
+  clock: () => number = () => performance.now(),
+): Mover {
   let rules = first;
+  /** What held until a moment ago, while something is being moved. */
+  let past: { rules: MoveRules; until: number }[] = [];
   let held: Held | null = null;
   let landed: { id: string; key: string } | null = null;
   const landing = new Map<string, string>();
@@ -106,9 +130,23 @@ export function createMover(first: MoveRules, voice: Voice): Mover {
     return `${target.place}. ${target.why ?? target.says}`;
   };
 
+  const offerOf = (from: MoveRules, id: string, key: string) => {
+    const target = from.target(id, key);
+    return target && [target.verb, target.why, target.says].join();
+  };
+  /** What has changed at the place in the last moments, or null. */
+  function newsAt(id: string, key: string): string | null {
+    past = past.filter(({ until }) => clock() - until < SETTLED);
+    const offer = offerOf(rules, id, key);
+    const other = past.find((one) => offerOf(one.rules, id, key) !== offer);
+    if (!other) return null;
+    const before = other.rules.target(id, key);
+    return rules.news?.(id, key, before) ?? "This has just changed.";
+  }
+
   function aimAt(key: string | null) {
     if (held === null || held.aim === key) return;
-    hold({ ...held, aim: key });
+    hold({ ...held, aim: key, news: null });
     if (key !== null) voice.tell(describe(held.id, key));
   }
   function cancel() {
@@ -124,11 +162,22 @@ export function createMover(first: MoveRules, voice: Voice): Mover {
       return () => listeners.delete(onChange);
     },
     follow(next) {
+      const before = rules;
       rules = next;
-      const why = held === null ? null : rules.whyNot(held.id);
-      if (why === null) return;
-      hold(null);
-      voice.refuse(why);
+      if (held === null) return;
+      const { id, aim } = held;
+      const why = rules.whyNot(id);
+      if (why !== null) {
+        hold(null);
+        voice.refuse(why);
+        return;
+      }
+      past.push({ rules: before, until: clock() });
+      if (aim === null) return;
+      if (offerOf(before, id, aim) === offerOf(rules, id, aim)) return;
+      const news = newsAt(id, aim);
+      hold({ ...held, news });
+      voice.tell(`${news} ${describe(id, aim)}`);
     },
     held: () => held,
     landing: (id) => landing.get(id) ?? null,
@@ -148,7 +197,8 @@ export function createMover(first: MoveRules, voice: Voice): Mover {
         return false;
       }
       landed = null;
-      hold({ id, how, aim });
+      past = [];
+      hold({ id, how, aim, news: null });
       if (aim !== null) {
         voice.tell(
           `Moving ${quoted(rules.nameOf(id))}. ${describe(id, aim)} The arrow keys choose, Enter drops it, Escape leaves it where it was.`,
@@ -184,6 +234,13 @@ export function createMover(first: MoveRules, voice: Voice): Mover {
       }
       if (target.isHome) {
         cancel();
+        return;
+      }
+      const news = newsAt(id, key);
+      if (news !== null) {
+        // Also after a drag: now it is chosen, or left, on purpose.
+        hold({ id, how: "choose", aim: key, news });
+        voice.tell(`${news} ${describe(id, key)}`);
         return;
       }
       landing.set(id, key);

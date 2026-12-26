@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { Held, Mover, MoveRules } from "../lib/moving.js";
 
 export function MoveBar({
-  held: { id, how, aim },
+  held: { id, how, aim, news },
   mover,
   rules,
   keys,
@@ -34,6 +34,7 @@ export function MoveBar({
     >
       <div className="mh-movebar-text">
         <p className="mh-hl">{rules.nameOf(id)}</p>
+        {news && <p className="mh-movebar-news">{news}</p>}
         {target ? (
           <p>
             <b>{target.place}.</b> {target.why ?? target.says}

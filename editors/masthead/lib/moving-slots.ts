@@ -135,8 +135,15 @@ export function slotRules(
           ? "Take this slot"
           : "Swap"
         : "Put it here";
-    const isHome = move.kind === "stay";
-    return { key, verb, place, says: says(post, at, move), why: null, isHome };
+    return {
+      key,
+      verb,
+      place,
+      says: says(post, at, move),
+      why: null,
+      isHome: move.kind === "stay",
+      other: move.kind === "swap" ? titleOf(move.other) : undefined,
+    };
   }
 
   /** The slot next to a time, in the order of time. */
@@ -170,10 +177,20 @@ export function slotRules(
     return first === null ? null : keyOf(first);
   }
 
+  function nameOf(id: string): string {
+    const post = byId.get(id);
+    return post ? titleOf(post) : "This post";
+  }
+
   return {
-    nameOf(id) {
-      const post = byId.get(id);
-      return post ? titleOf(post) : "This post";
+    nameOf,
+    news(id, key, before) {
+      const was = before?.other;
+      const is = target(id, key)?.other;
+      if (is === was) return `“${nameOf(id)}” has just changed.`;
+      return is === undefined
+        ? `“${was}” has just left this slot.`
+        : `“${is}” has just taken this slot.`;
     },
     whyNot: (id) => whyFixed(byId.get(id), room, isOnline),
     nowhere:

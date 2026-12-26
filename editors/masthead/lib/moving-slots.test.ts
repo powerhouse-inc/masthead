@@ -219,6 +219,36 @@ describe("after a slot has got another time", () => {
   });
 });
 
+describe("what has changed at a slot", () => {
+  const sunday = key("17T10:00");
+  const newsroom = sampleNewsroom;
+
+  it("names who has taken it, and who has left it", async () => {
+    const one = newsroom();
+    const { actions } = atDesk(one, "dario");
+    const before = rulesOf(one);
+    const slot = { at: new Date(at("17T10:00")), slotId: "7-10:00" };
+    await value(actions.schedule("bulb", slot));
+    const after = rulesOf(one);
+    expect(after.news!("kettle", sunday, before.target("kettle", sunday))).toBe(
+      "“Darning, explained with a light bulb” has just taken this slot.",
+    );
+    expect(before.news!("kettle", sunday, after.target("kettle", sunday))).toBe(
+      "“Darning, explained with a light bulb” has just left this slot.",
+    );
+  });
+
+  it("names the post itself if that has changed", async () => {
+    const one = newsroom();
+    const before = rulesOf(one).target("battery", sunday);
+    const { actions, post } = atDesk(one, "noor");
+    await value(actions.approve(post("battery")));
+    expect(rulesOf(one).news!("battery", sunday, before)).toBe(
+      "“How to tell a dead battery from a dead charger” has just changed.",
+    );
+  });
+});
+
 /**
  * Whatever has happened, a place that the app offers is one that the newsroom
  * accepts, and what it says of it comes true.
