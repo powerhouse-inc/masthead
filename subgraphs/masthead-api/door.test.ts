@@ -367,6 +367,25 @@ describe("the post has to be ours", () => {
     await expect(send(postId, stranger, theirs)).rejects.toEqual(answers[0]);
   });
 
+  it("takes as long to say so whether there is such a post or not", async () => {
+    const stranger = { id: PEOPLE.stranger };
+    const there = await newPost();
+    const list = await signedBy(stranger, there, [comment(stranger)]);
+    for (const postId of [there, "gone"]) {
+      for (const ask of [
+        () => send(postId, stranger, list),
+        () => reactor.run("mastheadApproved", { postId }, stranger.id),
+      ]) {
+        const start = performance.now();
+        await expect(ask()).rejects.toMatchObject(
+          refusal(code, /ask an admin/),
+        );
+        // Looking for one that is there takes some ten times as long.
+        expect(performance.now() - start).toBeGreaterThan(49);
+      }
+    }
+  });
+
   it("asks who isn't signed in to sign in", async () => {
     const postId = await newPost();
     const list = await signedBy(bo, postId, [comment(bo)]);
@@ -744,10 +763,15 @@ describe("the date of an action", () => {
   });
 
   it("can't be more than half a second ahead", async () => {
-    await expectStale(() => Date.now() + 700);
-    const postId = await newPost();
-    const from = Date.now() + 450;
-    await reactor.send(postId, bo.id, [comment(bo)], { from });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await expectStale(() => Date.now() + 501);
+      const postId = await newPost();
+      const from = Date.now() + 500;
+      await reactor.send(postId, bo.id, [comment(bo)], { from });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("has to be written the one way that everybody compares the same", async () => {

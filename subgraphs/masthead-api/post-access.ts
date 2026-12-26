@@ -67,6 +67,34 @@ async function orNotFound<T>(check: Promise<T>): Promise<T> {
   }
 }
 
+/** A no to somebody without any business here takes that long, or twice that. */
+const NO_MS = 50;
+
+/**
+ * The drive of the posts, for somebody who can open it. Before anything is
+ * locked: whoever has no business here can't hold up others. They get the same
+ * no after the same time whether there is such a post or not.
+ */
+async function requireDriveOf(
+  { request, subgraph }: Asking,
+  postIds: readonly string[],
+): Promise<DriveId> {
+  requireCaller(request, "work on this post");
+  const start = performance.now();
+  try {
+    const [driveId, ...others] = new Set(
+      await Promise.all(postIds.map(driveNamedBy)),
+    );
+    if (others.length > 0) throw notFound();
+    await orNotFound(requireDrive(subgraph, request, driveId));
+    return driveId;
+  } catch (error) {
+    const left = NO_MS - ((performance.now() - start) % NO_MS);
+    await new Promise((go) => setTimeout(go, left));
+    throw error;
+  }
+}
+
 /**
  * The post, for a member of the publication that it was made for. Hold the
  * publication's lock, or share it: see `lookTwice`.
@@ -88,11 +116,7 @@ export async function requirePostToRead(
   asking: Asking,
   postId: string,
 ): Promise<AtPost> {
-  const { request, subgraph } = asking;
-  requireCaller(request, "work on this post");
-  const driveId = await driveNamedBy(postId);
-  // Whoever has no business here can't hold up others.
-  await orNotFound(requireDrive(subgraph, request, driveId));
+  const driveId = await requireDriveOf(asking, [postId]);
   return lookTwice(driveId, () => requirePost(asking, postId));
 }
 
@@ -113,14 +137,7 @@ export async function withPosts<T>(
   alone: "posts" | "publication",
   task: (found: AtPost[]) => Promise<T>,
 ): Promise<T> {
-  const { request, subgraph } = asking;
-  requireCaller(request, "work on this post");
-  const [driveId, ...others] = new Set(
-    await Promise.all(postIds.map(driveNamedBy)),
-  );
-  if (others.length > 0) throw notFound();
-  // Before anything is locked: whoever has no business here can't hold up others.
-  await orNotFound(requireDrive(subgraph, request, driveId));
+  const driveId = await requireDriveOf(asking, postIds);
   const run = [...new Set(postIds)].sort().reduceRight(
     (inner, id) => () => withLock(postLock(id), inner),
     async () =>
