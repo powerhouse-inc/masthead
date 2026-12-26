@@ -16,7 +16,12 @@ import type { ApprovedVersion } from "./approved.js";
 import { withLock } from "./locks.js";
 import { checkHistory } from "./permissions/audit.js";
 import { findPublication } from "./permissions/find.js";
-import { SERVER_ONLY } from "./permissions/policy.js";
+import {
+  DISCUSS,
+  EDIT_POSTS,
+  SERVER_ONLY,
+  WRITE_POST,
+} from "./permissions/policy.js";
 import { postLock } from "./post-access.js";
 import { PEOPLE, refusal } from "./testing.js";
 import {
@@ -543,6 +548,60 @@ describe("every action has to be signed by the caller, for this post", () => {
     const context = { ...honest.context, prevOpIndex: 0 };
     const list = [{ ...honest, context }] as Action[];
     await expectRefused(postId, () => send(postId, bo, list), code);
+  });
+});
+
+describe("what isn't a part of the change", () => {
+  /** Each of them signed by Bo as it is. */
+  async function expectNoted(input: object, code: string) {
+    const postId = await writtenPost();
+    const [step] = await reactor.made(postId, [input as Action]);
+    const list = await signed(await signerOf(bo), postId, [step]);
+    await expectRefused(postId, () => send(postId, bo, list), code);
+  }
+
+  it("is refused, and doesn't get into the history unnoticed", async () => {
+    const extra = { credential: SECRET };
+    const honest = edit(bo, { body: "Text" });
+    const place = { channelId: "blog", role: "MAIN", delayMinutes: 0 };
+    for (const input of [
+      { ...honest.input, ...extra },
+      { ...honest.input, by: { ...bo, ...extra } },
+      // It belongs to another operation.
+      { ...honest.input, brief: "Text" },
+    ]) {
+      await expectNoted({ ...honest, input }, "BAD_ACTION");
+    }
+    // Nor anything within a plain value.
+    for (const title of [{ ...extra }, [[SECRET]], [extra]]) {
+      const input = { ...honest.input, title };
+      await expectNoted({ ...honest, input }, "BAD_ACTION");
+    }
+    for (const destinations of [[{ ...place, ...extra }], [[place]]]) {
+      const input = { destinations, by: bo, at };
+      await expectNoted({ ...goTo(bo, {}), input }, "BAD_ACTION");
+    }
+  });
+
+  it("is refused in every operation that people have", async () => {
+    const all = [...WRITE_POST, ...DISCUSS, ...EDIT_POSTS];
+    const postId = await newPost();
+    const steps = await reactor.made(
+      postId,
+      all.map((type) =>
+        createAction(
+          type,
+          { by: bo, at, x: 1 },
+          undefined,
+          undefined,
+          "global",
+        ),
+      ),
+    );
+    for (const step of steps) {
+      const list = await signed(await signerOf(bo), postId, [step]);
+      await expectRefused(postId, () => send(postId, bo, list), "BAD_ACTION");
+    }
   });
 });
 
@@ -1338,6 +1397,20 @@ describe("what the document refuses", () => {
     const postId = await writtenPost();
     const list = await signedBy(bo, postId, [edit(bo, { body: "A\0B" })]);
     await expectRefused(postId, () => send(postId, bo, list), "INVALID");
+    // Wherever it is, the database would refuse it, and the reactor log it all.
+    const [step] = await reactor.made(postId, [edit(bo, { body: SECRET })]);
+    const signer = await signerOf(bo);
+    const app = { ...signer.app, name: "mast\0head" };
+    const other = Object.create(signer, {
+      app: { value: app },
+    }) as typeof signer;
+    for (const bad of [
+      await signed(signer, postId, [{ ...step, id: "a\0b" }]),
+      await signed(other, postId, [step]),
+    ]) {
+      await expectRefused(postId, () => send(postId, bo, bad), "INVALID");
+    }
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET);
     // The six characters that stand for it in code are fine.
     await reactor.send(postId, bo.id, [edit(bo, { body: "A\\u0000B" })]);
   });

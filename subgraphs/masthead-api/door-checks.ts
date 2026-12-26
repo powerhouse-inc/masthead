@@ -17,6 +17,7 @@ import type { ReviewRules } from "../../document-models/post/approval.js";
 import { LIMITS, tooLongIn, WHAT_TO_DO, type Limit } from "../../lib/limits.js";
 import { problem } from "./errors.js";
 import { DISCUSS, EDIT_POSTS, WRITE_POST } from "./permissions/policy.js";
+import { hasOnlyItsFields } from "./post-inputs.js";
 
 // ── how much ──────────────────────────────────────────────────────────────
 
@@ -86,6 +87,12 @@ function isStorable(value: unknown): boolean {
     Object.entries(value).every((entry) => entry.every(isStorable))
   );
 }
+
+const badAction = () =>
+  problem(
+    "BAD_ACTION",
+    "The app sent something that isn't a change to a post. Reload the page and try again.",
+  );
 
 /** The actions, exactly as they came. */
 export function requireActions(sent: readonly unknown[]): Action[] {
@@ -170,14 +177,17 @@ export async function requireSignatures(
 
 const BY_PEOPLE = new Set([...WRITE_POST, ...DISCUSS, ...EDIT_POSTS]);
 
+/** Refuses other operations, and fields that an operation doesn't have. */
 export function requirePeoplesActions(actions: readonly Action[]): void {
   const isTheirs = ({ type, scope }: Action) =>
     scope === "global" && BY_PEOPLE.has(type);
-  if (actions.every(isTheirs)) return;
-  throw problem(
-    "NOT_ALLOWED",
-    "The app sent something that people can't do to a post. Reload the page and try again.",
-  );
+  if (!actions.every(isTheirs)) {
+    throw problem(
+      "NOT_ALLOWED",
+      "The app sent something that people can't do to a post. Reload the page and try again.",
+    );
+  }
+  if (!actions.every(hasOnlyItsFields)) throw badAction();
 }
 
 // ── date ──────────────────────────────────────────────────────────────────
