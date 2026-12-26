@@ -74,3 +74,13 @@ export function nextUndo(shown: readonly Shown[], id: number): number | null {
 /** Whether it is another person who is there now. Nobody is no other person. */
 export const isAnother = (before: string | null, now: string | null) =>
   before !== null && now !== null && before !== now;
+
+/**
+ * The latest of those that wait and only say something, if it is newer than
+ * `spokenId`. A screen reader shouldn't have to wait for it.
+ */
+export const unspoken = (
+  waiting: readonly Shown[],
+  spokenId: number,
+): Shown | null =>
+  waiting.findLast((toast) => !hasButton(toast) && toast.id > spokenId) ?? null;

@@ -5,6 +5,7 @@ import {
   letIn,
   MOST,
   nextUndo,
+  unspoken,
   withToast,
   type Shown,
 } from "./toast-list.js";
@@ -80,6 +81,15 @@ describe("what was said", () => {
     // Signed out, or not there yet, is nobody.
     expect(isAnother(null, "noor")).toBe(false);
     expect(isAnother("noor", null)).toBe(false);
+  });
+  it("is read out at once if it waits and only says something", () => {
+    const waiting = [
+      { id: 1, text: "Moved.", undo },
+      { id: 2, text: "Undone." },
+      { id: 3, text: "No.", isRefusal: true },
+    ];
+    expect(unspoken(waiting, 0)).toEqual(waiting[1]);
+    expect(unspoken(waiting, 2)).toBeNull();
   });
   it("is taken back by the keys from the last one on", () => {
     let all = say([], "One is gone.", { undo });

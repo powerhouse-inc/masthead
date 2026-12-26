@@ -15,6 +15,7 @@ import {
   lastUndo,
   letIn,
   nextUndo,
+  unspoken,
   type Said,
   type Shown,
   type Toast,
@@ -68,6 +69,12 @@ export function ToastProvider({
     if (isAnother(last.current, person)) show({ shown: [], waiting: [] });
     last.current = person;
   }, [person, show]);
+  /** What was read out while it still waited. */
+  const [spoken, setSpoken] = useState({ id: 0, text: "" });
+  useLayoutEffect(() => {
+    const next = isHeld ? unspoken(said.waiting, spoken.id) : null;
+    if (next) setSpoken({ id: next.id, text: next.text });
+  }, [said, isHeld, spoken.id]);
   // A new one would move the others away from under the pointer or the focus,
   // so it comes in once they are free.
   useLayoutEffect(() => {
@@ -90,17 +97,18 @@ export function ToastProvider({
     [show, person],
   );
   const close = useCallback(
-    (id: number) => {
+    (id: number, isByKey = false) => {
       const { shown, waiting } = current.current;
-      passFocus(id, nextUndo(shown, id));
+      // Only who got there by keys goes on to the next one, and sees it.
+      passFocus(id, isByKey ? nextUndo(shown, id) : null);
       const others = (toast: Shown) => toast.id !== id;
       show({ shown: shown.filter(others), waiting: waiting.filter(others) });
     },
     [show, passFocus],
   );
   const takeBack = useCallback(
-    ({ id, undo }: Shown) => {
-      close(id);
+    ({ id, undo }: Shown, isByKey: boolean) => {
+      close(id, isByKey);
       undo?.();
     },
     [close],
@@ -109,7 +117,7 @@ export function ToastProvider({
     // Also what still waits: it is what was done last.
     const { shown, waiting } = current.current;
     const last = lastUndo([...shown, ...waiting]);
-    if (last) takeBack(last);
+    if (last) takeBack(last, true);
     return last !== null;
   }, [takeBack]);
   const toaster = useMemo(() => ({ say, undoLast }), [say, undoLast]);
@@ -130,10 +138,14 @@ export function ToastProvider({
             key={toast.id}
             toast={toast}
             isHeld={isHeld}
+            isSpoken={toast.id === spoken.id}
             onClose={close}
             onUndo={takeBack}
           />
         ))}
+      </div>
+      <div className="sr-only" role="status">
+        {spoken.text !== "" && <span key={spoken.id}>{spoken.text}</span>}
       </div>
     </ToasterContext>
   );
@@ -142,13 +154,16 @@ export function ToastProvider({
 function ToastRow({
   toast,
   isHeld,
+  isSpoken,
   onClose,
   onUndo,
 }: {
   toast: Shown;
   isHeld: boolean;
-  onClose: (id: number) => void;
-  onUndo: (toast: Shown) => void;
+  /** It has been read out, so it isn't again when it comes in. */
+  isSpoken: boolean;
+  onClose: (id: number, isByKey?: boolean) => void;
+  onUndo: (toast: Shown, isByKey: boolean) => void;
 }) {
   const { id, text, undo, link, isRefusal } = toast;
   // Nobody has to hurry: all stay where they are while the pointer or the focus
@@ -162,22 +177,29 @@ function ToastRow({
     <div
       className="mh-toast"
       data-id={id}
+      aria-hidden={isSpoken || undefined}
       role={isRefusal ? "alert" : undefined}
       data-kind={isRefusal ? "refusal" : undefined}
     >
       <span>{text}</span>
       {undo && (
-        <button type="button" onClick={() => onUndo(toast)}>
+        <button
+          type="button"
+          onClick={({ detail }) => onUndo(toast, detail === 0)}
+        >
           Undo
         </button>
       )}
       {link && (
-        <a href={link.href} onClick={() => onClose(id)}>
+        <a href={link.href} onClick={({ detail }) => onClose(id, detail === 0)}>
           {link.label}
         </a>
       )}
       {isRefusal && (
-        <button type="button" onClick={() => onClose(id)}>
+        <button
+          type="button"
+          onClick={({ detail }) => onClose(id, detail === 0)}
+        >
           Close
         </button>
       )}
