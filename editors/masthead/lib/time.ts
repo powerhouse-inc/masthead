@@ -33,6 +33,27 @@ const MIDNIGHTS = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({
 
 const two = (value: number) => String(value).padStart(2, "0");
 
+/** Whether the zone calls it so. Not every change of the clocks is about summer. */
+function isSummerTime(timeZone: string, at: number): boolean {
+  const format = new Intl.DateTimeFormat("en", {
+    timeZone,
+    timeZoneName: "long",
+  });
+  const name = format
+    .formatToParts(at)
+    .find(({ type }) => type === "timeZoneName")?.value;
+  return /summer|daylight/i.test(name ?? "");
+}
+
+/** `UTC+1`, `UTC-3:30`, or `UTC`. */
+function utcName(offset: number): string {
+  if (offset === 0) return "UTC";
+  const minutes = Math.abs(offset) / MINUTE;
+  const rest = minutes % 60 === 0 ? "" : `:${two(minutes % 60)}`;
+  const sign = offset < 0 ? "-" : "+";
+  return `UTC${sign}${Math.floor(minutes / 60)}${rest}`;
+}
+
 export type Times = ReturnType<typeof timesIn>;
 
 export function timesIn(timezone: string | null | undefined) {
@@ -50,16 +71,40 @@ export function timesIn(timezone: string | null | undefined) {
     const time = local(at);
     return `${two(time.getUTCHours())}:${two(time.getUTCMinutes())}`;
   };
+  /** The other moment at which the clocks show the same, or null. */
+  function twinOf(at: number): number | null {
+    const wall = at + offset(at);
+    const other = [offset(at - DAY), offset(at + DAY)]
+      .map((ahead) => wall - ahead)
+      .find((moment) => moment !== at && moment + offset(moment) === wall);
+    return other ?? null;
+  }
+  /**
+   * The clock, with more words where it shows the same twice: `02:30 (summer
+   * time)` and an hour later `02:30`.
+   */
+  function clockName(at: number): string {
+    const twin = twinOf(at);
+    if (twin === null) return clock(at);
+    if (isSummerTime(zone, Math.min(at, twin))) {
+      return at < twin ? `${clock(at)} (summer time)` : clock(at);
+    }
+    return `${clock(at)} (${utcName(offset(at))})`;
+  }
   const weekday = (at: number) => WEEKDAYS[local(at).getUTCDay()];
   const dayOfMonth = (at: number) => local(at).getUTCDate();
   const shortDay = (at: number) => `${weekday(at)} ${dayOfMonth(at)}`;
+
+  /** `Thu 14 Jan`. */
+  const fullDay = (at: number) =>
+    `${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]}`;
 
   function dayName(at: number, now: number): string {
     const away = day(at) - day(now);
     if (away === 0) return "today";
     if (away === 1) return "tomorrow";
     if (away === -1) return "yesterday";
-    return `${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]}`;
+    return fullDay(at);
   }
 
   return {
@@ -67,15 +112,18 @@ export function timesIn(timezone: string | null | undefined) {
     city: zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " "),
     day,
     clock,
+    clockName,
+    isTwice: (at: number) => twinOf(at) !== null,
     weekday,
     dayOfMonth,
     shortDay,
+    fullDay,
     dayName,
-    when: (at: number, now: number) => `${dayName(at, now)}, ${clock(at)}`,
+    when: (at: number, now: number) => `${dayName(at, now)}, ${clockName(at)}`,
     /** For the middle of a sentence. */
     whenAt(at: number, now: number) {
       const near = Math.abs(day(at) - day(now)) <= 1;
-      return `${near ? "" : "on "}${dayName(at, now)} at ${clock(at)}`;
+      return `${near ? "" : "on "}${dayName(at, now)} at ${clockName(at)}`;
     },
     /** The start of every day from `from` up to but not at `to`. */
     midnights: (from: number, to: number) =>

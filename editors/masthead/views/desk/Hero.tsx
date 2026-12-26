@@ -118,7 +118,7 @@ function Next({ item, left }: { item: RunItem; left: number }) {
     <>
       <Countdown left={left} />
       <div className="mh-hero-text">
-        <a className="mh-hero-title" href={hrefOf("post", post.id)}>
+        <a className="mh-hero-title" dir="auto" href={hrefOf("post", post.id)}>
           {titleOf(post)}
         </a>
         <p>
@@ -169,7 +169,7 @@ function LivePost({ live }: { live: Live }) {
     <>
       <Countdown left={0} />
       <div className="mh-hero-text">
-        <a className="mh-hero-title" href={hrefOf("post", post.id)}>
+        <a className="mh-hero-title" dir="auto" href={hrefOf("post", post.id)}>
           {titleOf(post)}
         </a>
         <p>{liveWords(live, room, now)}</p>

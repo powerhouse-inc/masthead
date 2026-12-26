@@ -10,10 +10,17 @@ import {
   PropertyType,
 } from "@powerhousedao/pieces-framework";
 import type { PublishInput } from "../../integrations/types.js";
-import { afterPosting, PostRefused } from "./errors.js";
+import { afterPosting, NotApproved, PostRefused } from "./errors.js";
 import { hasSecret, labelOf, safeMessage, secretsOf } from "./hide.js";
 import { httpsUrl } from "./http.js";
 import type { MediaItem } from "./media.js";
+import {
+  checkSeal,
+  MEDIA_FIELDS,
+  SEAL_KEY,
+  SEALED_CONTENT,
+  type Sealed,
+} from "./seal.js";
 
 export interface Published {
   /** What the platform calls the post. */
@@ -29,8 +36,11 @@ const ROLES: Record<PublishInput["role"], string> = {
   POST: "A post of its own",
 };
 
-// `satisfies` fails when a field is missing here or in `PublishInput`.
-const FIELDS = {
+/**
+ * Every input of a post. `satisfies` fails when a field is missing here or in
+ * `PublishInput`, which keeps the seal's field list honest.
+ */
+export const CONTENT_FIELDS = {
   role: Property.StaticDropdown({
     displayName: "What this is",
     required: true,
@@ -86,6 +96,23 @@ const FIELDS = {
   }),
 } satisfies Record<keyof PublishInput, unknown>;
 
+/**
+ * What a post takes, and on top the seal and the connection it is for. The seal
+ * isn't part of a post, so it stays out of `PublishInput` and `CONTENT_FIELDS`.
+ */
+const FIELDS = {
+  ...CONTENT_FIELDS,
+  seal: Property.ShortText({
+    displayName: "Masthead's seal",
+    description: "Set by Masthead. Leave it empty.",
+    required: false,
+  }),
+  sealConnectionId: Property.ShortText({
+    displayName: "The connection the seal is for",
+    required: false,
+  }),
+};
+
 /** What a look for an earlier try found, or undefined if there is nothing. */
 export type Found<Unfinished = never, Session = never> =
   | { published: Published }
@@ -116,6 +143,17 @@ function isMediaItem(value: unknown): value is MediaItem {
       (size) => size === undefined || size === null || typeof size === "number",
     )
   );
+}
+
+/** A file with nothing on it that the seal doesn't cover. */
+function fileOf(item: MediaItem): MediaItem {
+  const file = Object.fromEntries(
+    MEDIA_FIELDS.map((name) => [name, item[name]]),
+  ) as unknown as MediaItem;
+  // A post's state has null where a size isn't known.
+  if (!file.width) delete file.width;
+  if (!file.height) delete file.height;
+  return file;
 }
 
 /** The input as the engine gives it. Refuses what no piece could send. */
@@ -151,12 +189,7 @@ function readInput(fields: Record<string, unknown>): PublishInput {
     tags,
     link: textOf(fields.link) || undefined,
     canonicalUrl: textOf(fields.canonicalUrl) || undefined,
-    // A post's state has null where a size isn't known.
-    media: media.map(({ width, height, ...item }) => ({
-      ...item,
-      ...(width ? { width } : {}),
-      ...(height ? { height } : {}),
-    })),
+    media: media.map(fileOf),
     deliveryId: textOf(deliveryId),
     repeat: isTrue(fields.repeat),
   };
@@ -179,6 +212,37 @@ const contentOf = (fields: Record<string, unknown>): string[] => {
     isText,
   );
 };
+
+/** The connection's own seal key, if Masthead gave it one. */
+function sealKeyOf(auth: unknown): string | undefined {
+  const props = (auth as { props?: Record<string, unknown> } | null)?.props;
+  const key = props?.[SEAL_KEY];
+  return typeof key === "string" && key !== "" ? key : undefined;
+}
+
+const NOT_APPROVED =
+  "Masthead hasn't approved this post, so it isn't sent. Send it from Masthead.";
+/** An earlier try with the same id may already have gone out. */
+const MAYBE_SENT =
+  "Masthead hasn't approved this try, so it isn't sent. An earlier try may have gone out; look at the channel.";
+
+/**
+ * Refuses a post that Masthead's seal doesn't fit, before anything else is
+ * looked at. A connection without a key, which somebody made for a workflow of
+ * their own, has no seal and is let through. The reason never names the key.
+ */
+function requireSeal(
+  key: string | undefined,
+  fields: Record<string, unknown>,
+): void {
+  if (key === undefined) return;
+  const content = Object.fromEntries(
+    SEALED_CONTENT.map((name) => [name, fields[name] ?? null]),
+  ) as Sealed;
+  const connectionId = textOf(fields.sealConnectionId);
+  if (checkSeal(key, connectionId, content, fields.seal) === "ok") return;
+  throw new NotApproved(isTrue(fields.repeat) ? MAYBE_SENT : NOT_APPROVED);
+}
 
 interface Given<Auth extends PieceAuthProperty> {
   auth: ActionContext<Auth>["auth"];
@@ -242,12 +306,17 @@ export function publishAction<
       Promise.resolve({ id: "example", url: "https://example.com/example" }),
     async run(context): Promise<Published> {
       const fields: Record<string, unknown> = context.propsValue;
+      const sealKey = sealKeyOf(context.auth);
       const hidden = {
-        secrets: secretsOf(propsOf(auth), context.auth),
+        secrets: [
+          ...secretsOf(propsOf(auth), context.auth),
+          ...(sealKey ? [sealKey] : []),
+        ],
         content: contentOf(fields),
         text: textOf(fields.text),
       };
       try {
+        requireSeal(sealKey, fields);
         const look = async () => {
           const input = readInput(fields);
           const auth = context.auth as ActionContext<Auth>["auth"];

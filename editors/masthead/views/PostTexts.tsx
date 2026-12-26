@@ -151,7 +151,7 @@ function Place({
         </span>
       </h4>
       {title && (
-        <p className="mh-hl mb-2 text-mh-h-md wrap-anywhere">
+        <p dir="auto" className="mh-hl mb-2 text-mh-h-md wrap-anywhere">
           {title.text.trim() || title.approved ? (
             <InkText {...title} post={post} />
           ) : (

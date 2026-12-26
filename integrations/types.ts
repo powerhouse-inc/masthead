@@ -160,7 +160,8 @@ export interface PublishInput {
   }[];
   deliveryId: string;
   /**
-   * Set for every try after the first with the same delivery id. If the piece
+   * Set when an earlier try with the same delivery id may have gone out, and a
+   * person wants to send it all the same. Never after "not sent". If the piece
    * can't look up what an earlier try did, it then never says "refused".
    */
   repeat?: boolean;
