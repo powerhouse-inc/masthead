@@ -367,12 +367,24 @@ function cutTo(
   return cut ?? [rest + tail, rest, link + tail].find(fits) ?? link;
 }
 
-/** Puts the address wherever the text says `{link}`. */
+/** The beginning of an address that goes on, such as `https://a.de/?to=`. */
+const ADDRESS_BEFORE = /https?:\/\/[^\s<>()[\]"'`]*$/i;
+/** So far back it is looked for. Nobody's address is longer. */
+const LONGEST_ADDRESS = 2000;
+
+/**
+ * Puts the address wherever the text says `{link}`. Inside another address, such
+ * as one for sharing, it is encoded: its `&` would end it there.
+ */
 export function fillLink(text: string, url: string): string {
   if (!/^https?:\/\/\S+$/i.test(url) || !URL.canParse(url)) {
     throw new Error("Enter a link that starts with http:// or https://.");
   }
-  const filled = text.replaceAll(LINK, () => url);
+  const filled = text.replaceAll(LINK, (_, at: number) =>
+    ADDRESS_BEFORE.test(text.slice(Math.max(0, at - LONGEST_ADDRESS), at))
+      ? encodeURIComponent(url)
+      : url,
+  );
   if (filled.includes(LINK)) {
     throw new Error(`The link may not contain ${LINK}. Enter another one.`);
   }

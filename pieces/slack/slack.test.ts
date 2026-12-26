@@ -331,7 +331,7 @@ describe("the Slack piece", () => {
 
 describe("the Slack connection", () => {
   it("leads from Create New App to the permissions step by step", () => {
-    expect(slackAuth.props.botToken.description).toMatch(
+    expect(slackAuth.description).toMatch(
       /Create New App.*Pick features.*Continue.*workspace.*Create.*OAuth & Permissions/,
     );
   });

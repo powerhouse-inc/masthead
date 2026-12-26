@@ -4,6 +4,7 @@
  */
 import { cleanText } from "../../../lib/blog/escape.js";
 import { GRACE } from "../../../lib/deliveries.js";
+import { postLink } from "../../../lib/post-link.js";
 import type { SendResult } from "../engine/results.js";
 import type { Row } from "./ledger.js";
 
@@ -37,11 +38,11 @@ export interface Situation {
   where: string;
 }
 
-/** The document takes only what is an address. */
-const linkOf = (url: string | undefined) =>
-  url !== undefined && URL.canParse(url) && url.startsWith("https://")
-    ? url
-    : undefined;
+/** What isn't fit to be put into a teaser is asked for, as if there was none. */
+function linkOf(text: string | undefined): string | undefined {
+  const read = postLink(text ?? "");
+  return "url" in read ? read.url.href : undefined;
+}
 
 /** People read it in a list, and a platform can answer with a whole page. */
 const LONGEST = 500;

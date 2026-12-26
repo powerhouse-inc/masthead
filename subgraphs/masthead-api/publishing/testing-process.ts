@@ -1,3 +1,8 @@
+/** A step that has failed, as a database or a network does. */
+export class StepFailed extends Error {
+  override name = "StepFailed";
+}
+
 /**
  * A process that can be killed at any of its steps. A step is whatever leaves
  * the process and is waited for: a read, a write, a query, a call of the engine.
@@ -16,6 +21,11 @@ export class Life {
   isDead = false;
   /** The step at which it ends: before that is done, or right after. */
   end?: { step: number; isDone: boolean };
+  /** The step that fails, before anything of it is done, or right after. */
+  fault?: { step: number; isDone: boolean };
+  /** When one has failed last, and how many have. */
+  failedAt = 0;
+  failures = 0;
   onEnd: () => void = () => {};
   private number = 1;
   private open = 0;
@@ -31,8 +41,22 @@ export class Life {
         this.kill();
         return never();
       }
+      const fault = this.fault?.step === this.steps ? this.fault : undefined;
+      if (fault) {
+        this.fault = undefined;
+        this.failedAt = Date.now();
+        this.failures++;
+      }
+      // Made here, so that it says who has asked.
+      const failure = fault && new StepFailed(`Step ${this.steps}`);
+      if (fault?.isDone === false) return Promise.reject(failure!);
       this.open++;
-      const task = run(...args).finally(() => this.open--);
+      const task = run(...args)
+        .then((result) => {
+          if (failure) throw failure;
+          return result;
+        })
+        .finally(() => this.open--);
       if (ends) {
         this.kill();
         task.catch(() => {});

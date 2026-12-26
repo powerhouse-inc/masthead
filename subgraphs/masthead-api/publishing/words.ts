@@ -1,0 +1,88 @@
+/** What people are told of a post that can't go on, and what to do about it. */
+import { moduleById } from "../../../integrations/registry.js";
+import type { Row } from "./ledger.js";
+import type { PublicationState } from "./step.js";
+
+export const FOREIGN =
+  "This post isn't in its publication any more as Masthead has made it, so it isn't published. Copy its text into a new post.";
+export const OPEN =
+  "Others than Masthead can change this publication at the moment, so nothing is published. Open its drive in Masthead: it says why, and what to do. The post then goes out by itself, up to two hours late.";
+export const LOST_NOTES =
+  "Masthead has lost its notes about this post, for example because an old backup was restored. It may have gone out. Look there before you send it again.";
+export const LOST_COPY =
+  "Masthead has lost its sealed copy of this text, so it sends nothing. Leave this place out, and copy the text into a new post.";
+export const NO_ANSWER_TEXT =
+  "For an hour, the workflow engine hasn't been able to say what became of this post. Look at the channel before you send it again.";
+export const ENGINE_SILENT =
+  "The workflow engine doesn't answer, so nothing goes out to channels. Whoever runs the Switchboard finds the reason in its log, and should restart it.";
+export const BLOG_SILENT =
+  "For an hour, the blog hasn't been able to say whether this article is there. Whoever runs the Switchboard finds the reason in its log. Send it again, or leave it out.";
+/** After "Nothing was sent." or before it. */
+export const NOT_READY =
+  "Masthead couldn't get this ready for its channel. Whoever runs the Switchboard finds the reason in its log.";
+export const NOT_HANDED_OVER =
+  "For an hour, Masthead couldn't hand this over to its channel. Nothing was posted. Send it again, or leave it out. If it fails once more, whoever runs the Switchboard finds the reason in its log.";
+export const LONG_ON_ITS_WAY =
+  "This has been on its way for more than an hour. Other posts to this channel may be ahead of it. If it stays like this, ask whoever runs the Switchboard to look at its log and restart it: Masthead then finds out what became of the post.";
+export const ANOTHER_TEXT =
+  "Change the text of this place, and have it reviewed, or leave the place out.";
+export const NOTHING_POSTED = "Nothing was posted.";
+/** The end of "It wasn't sent, because". */
+export const OTHERS_TOOK_LONG = "other posts to this channel took so long.";
+export const STOPPING =
+  "The Switchboard stopped before this was sent. It goes out once it runs again.";
+export const NO_LINK_COMES =
+  "The main post has no link that could be put in place of {link}. Leave this place out.";
+export const NOT_PUBLIC =
+  "This Switchboard has no public https address, so nobody can load the images. Whoever runs it has to set PUBLIC_URL.";
+export const NOT_APPROVED_NOW =
+  "The change to this place isn't approved any more by today's rules and members. Change it again, and have it reviewed.";
+
+/** Why the channel can't be used right now. */
+export function troubleOf(
+  { channels }: PublicationState,
+  channelId: string,
+): string | undefined {
+  const channel = channels.find(({ id }) => id === channelId);
+  if (!channel || !moduleById(channel.moduleId)) {
+    return "This channel doesn't exist any more. Leave this place out.";
+  }
+  const what = `${channel.name} is`;
+  if (!channel.enabled) {
+    return `${what} switched off. ${NOTHING_POSTED} Switch it on in the settings and send it again, or leave it out.`;
+  }
+  if (channel.connectionState !== "CONNECTED") {
+    return `${what} not connected. ${NOTHING_POSTED} Connect it in the settings and send it again, or leave it out.`;
+  }
+  return undefined;
+}
+
+export const nameOf = ({ channels }: PublicationState, channelId: string) =>
+  channels.find(({ id }) => id === channelId)?.name ?? "The channel";
+
+/** Such as `5 January at 10:00`, by the publication's clocks. */
+const whenIs = ({ timezone }: PublicationState, time: number) =>
+  new Date(time).toLocaleString("en-GB", {
+    ...{ day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" },
+    timeZone: timezone ?? "UTC",
+  });
+
+/** When the last try was, and as whom, for somebody who looks for it. */
+export function whereToLook(settings: PublicationState, row: Row): string {
+  const time = row.handed_at ?? row.claimed_at ?? row.known_at;
+  if (time === null) return "";
+  const as = row.account ? `, as ${row.account}` : "";
+  return `It was tried on ${whenIs(settings, Date.parse(time))}${as}.`;
+}
+
+/** Of a place that is left out although nobody knows whether it arrived. */
+export const mayBeOut = (settings: PublicationState, row: Row) =>
+  `This may be out on ${nameOf(settings, row.channel_id)}, as nobody can say what became of it. ${whereToLook(settings, row)} Look there before you publish the post again.`;
+
+/** What is too late to go out by itself, and since when. */
+export const tooLate = (
+  settings: PublicationState,
+  due: number,
+  why = "Masthead wasn't publishing at that time.",
+) =>
+  `This was due on ${whenIs(settings, due)}. It wasn't sent, because ${why} Send it now, or leave it out.`;

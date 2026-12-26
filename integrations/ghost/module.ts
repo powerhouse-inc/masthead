@@ -33,5 +33,4 @@ export const ghost: IntegrationModule = {
     `A title has up to ${MAX_TITLE} characters, a summary up to ${MAX_EXCERPT} and an image's alt text up to ${MAX_ALT}.`,
     "The text arrives as one HTML card, so it looks as approved.",
   ],
-  setupUrl: "https://docs.ghost.org/admin-api",
 };

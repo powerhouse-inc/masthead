@@ -11,7 +11,7 @@ import {
 } from "../../../processors/post-index/queries.js";
 import { within } from "../../../processors/post-index/patience.js";
 import { isAnswer, logFailure } from "../errors.js";
-import type { Publisher } from "./publisher.js";
+import { engineState, type Publisher } from "./publisher.js";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -23,6 +23,10 @@ const PAGE = 200;
 const TOGETHER = 3;
 /** A look that takes longer isn't waited for. */
 const LOOK_LIMIT = 150 * SECOND;
+/** A query or call of a round that takes longer has failed. */
+const LIMIT = 30 * SECOND;
+/** After that long without the end of a round, people are told. */
+const NO_ROUND = 5 * MINUTE;
 /** Even if nothing is expected, a post that stays due is looked at again. */
 const LONGEST_WAIT = 10 * MINUTE;
 /** After so many failures in a row, people are told. */
@@ -45,6 +49,8 @@ export interface SchedulerParts {
   sleep: (ms: number) => Promise<void>;
   /** A clock that nobody can set. */
   monotonic?: () => number;
+  /** How long a query or call of a round may take. */
+  limit?: number;
 }
 
 interface Wait {
@@ -69,6 +75,7 @@ export function createScheduler({
   isAllowed,
   sleep,
   monotonic = () => performance.now(),
+  limit = LIMIT,
 }: SchedulerParts) {
   const waits = new Map<string, Wait>();
   const lanes = new Map<string, Lane>();
@@ -79,6 +86,9 @@ export function createScheduler({
   let gathering: Promise<void> | undefined;
   let isStopped = false;
   let hasSettledSwaps = false;
+  let settling: Promise<void> | undefined;
+  /** When the last round has ended, by the clock that nobody can set. */
+  let endedAt = monotonic();
   const startedAt = Date.now();
   let clock = { wall: Date.now(), steady: monotonic() };
   let jumpedAt = 0;
@@ -113,9 +123,20 @@ export function createScheduler({
     } else if (now.steady - jumpedAt > JUMP_IS_NEWS) tell("clock", undefined);
   }
 
+  /** Each query has its limit, so this is for what nobody has thought of. */
+  function checkRounds(): void {
+    const minutes = Math.floor((monotonic() - endedAt) / MINUTE);
+    tell(
+      "rounds",
+      gathering && minutes >= NO_ROUND / MINUTE
+        ? `Masthead hasn't got through a look for due posts for ${minutes} minutes, so nothing new goes out. Whoever runs the Switchboard should look at its log and restart it.`
+        : undefined,
+    );
+  }
+
   async function checkSurroundings(db: Index | undefined): Promise<void> {
     const isStarting = Date.now() - startedAt < STARTING;
-    const swept = db && (await lastSweep(db));
+    const swept = db && (await within(lastSweep(db), limit));
     const isOld = !swept || Date.now() - swept.getTime() > OLD_SWEEP;
     tell(
       "index",
@@ -123,7 +144,7 @@ export function createScheduler({
         ? "The list of due posts hasn't been checked for half an hour, so a post could be overlooked. Whoever runs the Switchboard finds the reason in its log, and should restart it."
         : undefined,
     );
-    const engine = await publisher.engine.available();
+    const engine = await engineState(publisher.engine, limit);
     tell("engine", engine.ok || isStarting ? undefined : engine.reason);
   }
 
@@ -132,11 +153,11 @@ export function createScheduler({
   const isDue = (id: string, updatedAt?: string): boolean => {
     const wait = waits.get(id);
     if (!wait || wait.until <= Date.now()) return true;
-    // A failure isn't over because the post says something else.
+    // A failure isn't over because the post says something else. After `wake`,
+    // nobody knows which one was looked at, so it is looked at once more.
     return (
       wait.failures === 0 &&
       updatedAt !== undefined &&
-      wait.updatedAt !== undefined &&
       wait.updatedAt !== updatedAt
     );
   };
@@ -203,15 +224,33 @@ export function createScheduler({
 
   // ── the round ───────────────────────────────────────────────────────────
 
+  /**
+   * The swaps are settled before anything else, for the calendar. Nothing waits
+   * for that longer than for a query: before a post goes out, its own swap is
+   * looked at anyway.
+   */
+  async function settleFirst(): Promise<void> {
+    if (hasSettledSwaps) return;
+    settling ??= settleSwaps()
+      .then(() => {
+        hasSettledSwaps = true;
+      })
+      .finally(() => {
+        settling = undefined;
+      });
+    try {
+      await within(settling, limit);
+    } catch (error) {
+      logFailure("Swaps of times aren't finished yet", error);
+    }
+  }
+
   async function gather(): Promise<void> {
     checkClock();
-    if (!(await isAllowed())) return;
-    if (!hasSettledSwaps) {
-      await settleSwaps();
-      hasSettledSwaps = true;
-    }
+    if (!(await within(isAllowed(), limit))) return;
+    await settleFirst();
     // What has begun comes first, and needs no index.
-    for (const row of await publisher.ledger.unfinished()) {
+    for (const row of await within(publisher.ledger.unfinished(), limit)) {
       line(row.publication_id, row.post_id);
     }
     const db = index();
@@ -229,7 +268,7 @@ export function createScheduler({
     const now = new Date();
     let due: { nextLookAt: string; id: string } | undefined;
     for (;;) {
-      const page = await duePosts(db, now, PAGE, due);
+      const page = await within(duePosts(db, now, PAGE, due), limit);
       for (const row of page) line(row.publication_id, row.id, row.updated_at);
       const last = page.at(-1);
       if (page.length < PAGE || !last) break;
@@ -237,7 +276,7 @@ export function createScheduler({
     }
     let passed: { scheduleAt: string; id: string } | undefined;
     for (;;) {
-      const page = await passedPosts(db, now, PAGE, passed);
+      const page = await within(passedPosts(db, now, PAGE, passed), limit);
       for (const row of page) line(row.publication_id, row.id, row.updated_at);
       const last = page.at(-1);
       if (page.length < PAGE || !last) break;
@@ -252,8 +291,9 @@ export function createScheduler({
   }
 
   /** One round, or the one that is under way. Ends once all are in line. */
-  const round = (): Promise<void> =>
-    (gathering ??= gather()
+  const round = (): Promise<void> => {
+    checkRounds();
+    return (gathering ??= gather()
       .then(() => tell("round", undefined))
       .catch((error: unknown) => {
         const reason = error instanceof Error ? error.message : String(error);
@@ -265,7 +305,9 @@ export function createScheduler({
       })
       .finally(() => {
         gathering = undefined;
+        endedAt = monotonic();
       }));
+  };
 
   const waking = new Map<string, Promise<void>>();
 
@@ -298,7 +340,10 @@ export function createScheduler({
     round,
     wake,
     /** What people have to know, each with what to do about it. */
-    troubles: () => [...troubles.values()],
+    troubles: () => {
+      checkRounds();
+      return [...troubles.values()];
+    },
     isRunning: () => timer !== undefined,
 
     start(): void {
@@ -313,7 +358,8 @@ export function createScheduler({
       isStopped = true;
       clearInterval(timer);
       timer = undefined;
-      await gathering;
+      // One that hangs can't keep the Switchboard from stopping.
+      await within(gathering ?? Promise.resolve(), limit).catch(() => {});
     },
 
     /** Resolves once nothing is going on any more, for tests. */

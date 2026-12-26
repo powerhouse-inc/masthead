@@ -188,6 +188,14 @@ describe("sending again", () => {
 });
 
 describe("a person's word that it is there", () => {
+  /** With a link on a channel whose address nobody knows, so they are asked. */
+  const confirm = async (args: object) => {
+    await expect(run("mastheadConfirmDelivery", args)).rejects.toMatchObject(
+      refusal("LINK_UNSURE", /this link is on/),
+    );
+    return run("mastheadConfirmDelivery", { ...args, hasOpened: true });
+  };
+
   it("ends an unclear delivery, with the link if there is one", async () => {
     const id = await sent(
       [
@@ -199,7 +207,7 @@ describe("a person's word that it is there", () => {
     );
     await run("mastheadConfirmDelivery", seen(id));
     const url = "https://social.example/found";
-    await run("mastheadConfirmDelivery", { ...seen(id, hook), url });
+    await confirm({ ...seen(id, hook), url });
     expect(world.stateOf(id)).toMatchObject({
       status: "PUBLISHED",
       deliveries: [
@@ -225,9 +233,26 @@ describe("a person's word that it is there", () => {
       refusal("LINK_NEEDED", /wait for its link/),
     );
     const url = "https://daily.example/1";
-    await run("mastheadConfirmDelivery", { ...args, url });
+    await confirm({ ...args, url });
     expect(world.engine.arrived.at(-1)?.input.text).toBe(`Read ${url}`);
     expect(world.stateOf(id).status).toBe("PUBLISHED");
+  });
+
+  it("counts once, however often it is pressed", async () => {
+    const id = await sent([[letter, "MAIN"]]);
+    const url = "https://daily.substack.com/p/1";
+    const args = { ...seen(id, letter), url };
+    world.clock("09:01");
+    await run("mastheadSaveLink", args);
+    const before = world.api.snapshot();
+    await run("mastheadSaveLink", args);
+    await run("mastheadConfirmDelivery", { ...args, url: null });
+    expect(world.api.snapshot()).toEqual(before);
+    // Another link isn't the same.
+    const other = { ...args, url: "https://daily.substack.com/p/2" };
+    await expect(run("mastheadSaveLink", other)).rejects.toMatchObject(
+      refusal("CONFLICT", /Look at it again/),
+    );
   });
 
   it("isn't taken while it is on its way", async () => {
@@ -324,8 +349,7 @@ describe("leaving a place out", () => {
     await run("mastheadSkipDelivery", seen(id, letter));
     // Nothing went out, so it is a draft again.
     expect(world.stateOf(id)).toMatchObject({
-      status: "DRAFT",
-      deliveries: [],
+      ...{ status: "DRAFT", returnReason: null, deliveries: [] },
     });
   });
 
@@ -343,6 +367,65 @@ describe("leaving a place out", () => {
     ).rejects.toMatchObject(refusal("OUT_ALREADY", /Leave out the places/));
     await run("mastheadSkipDelivery", seen(id));
     expect(world.stateOf(id).status).toBe("PUBLISHED");
+  });
+
+  it("keeps a place that is out as sent, also once nobody waits for its link", async () => {
+    const out: Fate = { arrives: true, says: { kind: "sent" } };
+    const id = await sent(
+      [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+      out,
+    );
+    const [main, teaser] = [seen(id, hook), seen(id)];
+    // Without the publisher, which would settle it in between.
+    await stopPublishing();
+    await run("mastheadSkipDelivery", teaser);
+    await run("mastheadSkipDelivery", main);
+    expect(world.stateOf(id)).toMatchObject({
+      status: "PUBLISHED",
+      deliveries: [{ status: "SENT", url: null }, { status: "SKIPPED" }],
+    });
+    // Pressed twice, it counts once.
+    await run("mastheadSkipDelivery", main);
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+
+  it("says that a place may be out, and so does the draft that is left", async () => {
+    const id = await sent(
+      [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+      unclear(true),
+      REFUSED,
+    );
+    const [unsure, failed] = [
+      ...world
+        .stateOf(id)
+        .deliveries.toSorted((a) => (a.status === "UNCLEAR" ? -1 : 1)),
+    ].map(({ channelId }) => channelId);
+    await run("mastheadSkipDelivery", seen(id, unsure));
+    const why =
+      /may be out on My \w+, .*It was tried on 5 January at 10:00.* Look there/;
+    expect(world.deliveryOf(id, unsure)).toMatchObject({
+      ...{ status: "SKIPPED", error: expect.stringMatching(why) as string },
+    });
+    await run("mastheadSkipDelivery", seen(id, failed));
+    expect(world.stateOf(id)).toMatchObject({
+      status: "DRAFT",
+      returnReason: expect.stringMatching(why) as string,
+    });
+  });
+
+  it("also of one that was to be sent again after an unclear try", async () => {
+    const id = await sent([[x, "POST"]], unclear(true));
+    world.engine.isOn = false;
+    await run("mastheadRetryDelivery", seen(id));
+    expect(status(id)).toBe("QUEUED");
+    await run("mastheadSkipDelivery", seen(id));
+    expect(world.stateOf(id).returnReason).toMatch(/may be out on My x/);
   });
 
   it("lets the post go out anew, as another round", async () => {
@@ -514,6 +597,42 @@ describe("mastheadDeliveries", () => {
   });
 });
 
+describe("a post that is held back", () => {
+  const held = async () => {
+    const all = await run<{ postId: string }[]>(
+      ...(["mastheadHeld", { driveId: world.driveId }, admin] as const),
+    );
+    return all.map(({ postId }) => postId);
+  };
+  const holdBack = async () => {
+    world.history.mockResolvedValue({ ok: false, reason: "Changed." });
+    const id = await sent([[x, "POST"]]);
+    expect(await held()).toContain(id);
+    return id;
+  };
+
+  it("isn't any more once it has another time, or none", async () => {
+    const id = await holdBack();
+    const slotAt = day("15:00");
+    await run("mastheadSchedule", { postId: id, slotAt });
+    expect(await held()).not.toContain(id);
+    const other = await holdBack();
+    await run("mastheadUnschedule", { postId: other });
+    expect(await held()).not.toContain(other);
+  });
+
+  it("nor once it is archived, also while the drive is open", async () => {
+    const id = await holdBack();
+    const { Post } = await import("../../../document-models/post/index.js");
+    const who = { by: { id: editor }, at: new Date().toISOString() };
+    await world.api.write(id, Post.actions.archive(who));
+    await world.api.permissions.setDocumentProtection(world.driveId, false);
+    await scheduler.wake(id);
+    expect(await world.ledger.held(id)).toBeUndefined();
+    await world.api.permissions.setDocumentProtection(world.driveId, true);
+  });
+});
+
 describe("who may", () => {
   it.each([
     "mastheadRetryDelivery",
@@ -571,7 +690,7 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
   beforeEach(() => vi.stubEnv("MASTHEAD_PUBLISHING", "off"));
   afterEach(() => vi.unstubAllEnvs());
 
-  it("nothing is started, sent, retried or taken off, and what is claimed stays", async () => {
+  it("nothing is started, sent or retried, and what is claimed stays", async () => {
     vi.unstubAllEnvs();
     const [unsure, claimed] = [
       await sent(
@@ -605,7 +724,6 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     world.clock("09:30");
     for (const [name, args] of [
       ["mastheadRetryDelivery", seen(unsure)],
-      ["mastheadTakeOffBlog", { postId: unsure }],
       ["mastheadPublishNow", { postId: due }],
     ] as const) {
       await expect(world.api.run(name, args, editor)).rejects.toMatchObject(
@@ -614,14 +732,101 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     }
     for (const id of [unsure, claimed, due]) wake(id);
     expect(status(unsure)).toBe("UNCLEAR");
-    expect(world.stateOf(unsure).offBlogAt).toBeNull();
     expect(world.stateOf(due).status).toBe("APPROVED");
     expect(await world.row(claimed, x)).toEqual(row);
+    expect(world.engine.tries).toHaveLength(length);
+    // An article can be taken down in an emergency: that sends nothing.
+    const { api } = world;
+    await api.run("mastheadTakeOffBlog", { postId: unsure }, editor);
+    expect(world.stateOf(unsure).offBlogAt).not.toBeNull();
+    expect((await world.row(unsure, "blog")).off_at).not.toBeNull();
     expect(world.engine.tries).toHaveLength(length);
     expect(await world.api.run("mastheadFeatures", {})).toMatchObject({
       publishing: false,
       publishingTroubles: [expect.stringMatching(/turned off/)],
     });
+  });
+
+  /** Publishing is turned off, as after a restore, with what is there. */
+  const turnOff = async () => {
+    vi.stubEnv("MASTHEAD_PUBLISHING", "off");
+    const host = { relationalDb: testDatabase } as unknown as Host;
+    await beginPublishing(host, world.parts);
+  };
+  const turnOn = async () => {
+    vi.unstubAllEnvs();
+    const host = { relationalDb: testDatabase } as unknown as Host;
+    scheduler = (await beginPublishing(host, world.parts))!;
+  };
+
+  it("somebody can say of whatever isn't sent that it is there, and it doesn't go again", async () => {
+    vi.unstubAllEnvs();
+    const id = await sent([
+      [hook, "MAIN"],
+      [x, "TEASER", { delayMinutes: 5 }],
+    ]);
+    const waiting = await sent([
+      [letter, "MAIN"],
+      [x, "TEASER"],
+    ]);
+    // On its way at the moment of the backup.
+    const going = await world.post({ to: [[x, "POST"]], slotAt: day("09:01") });
+    world.engine.fate = () => new Promise(() => {});
+    world.clock("09:01");
+    await scheduler.wake(going);
+    // The first one of `id`, and this one.
+    await vi.waitFor(() => expect(world.engine.tries).toHaveLength(2));
+    expect(status(going)).toBe("SENDING");
+    const word = (postId: string, more: object = {}, channelId = x) =>
+      world.api.run(
+        "mastheadConfirmDelivery",
+        { ...seen(postId, channelId), ...more },
+        editor,
+      );
+    // While it is on, they haven't gone out yet, and nobody can say so.
+    await expect(word(id)).rejects.toMatchObject(
+      refusal("INVALID", /hasn't been sent yet/),
+    );
+
+    await turnOff();
+    const { deliveries } = await world.api.run<{ deliveries: object[] }>(
+      ...(["mastheadDeliveries", { postId: waiting }, editor] as const),
+    );
+    expect(deliveries[1]).toMatchObject({
+      ...{ status: "WAITING", canConfirm: true, needsLink: false },
+    });
+    await word(id);
+    await word(going);
+    // Its main place has its teaser waiting, which is out as well.
+    await word(waiting);
+    await word(waiting, { url: "https://daily.substack.com/p/1" }, letter);
+    for (const post of [id, waiting, going]) {
+      expect(world.stateOf(post).status).toBe("PUBLISHED");
+    }
+
+    await turnOn();
+    world.clock("09:30");
+    await scheduler.round();
+    for (const post of [id, waiting, going]) await scheduler.wake(post);
+    expect(world.engine.tries).toHaveLength(2);
+  });
+
+  it("the link is needed for what others wait for, also then", async () => {
+    vi.unstubAllEnvs();
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+    });
+    world.engine.isOn = false;
+    world.clock("09:00");
+    await scheduler.wake(id);
+    expect(status(id, hook)).toBe("QUEUED");
+    await turnOff();
+    await expect(
+      world.api.run("mastheadConfirmDelivery", seen(id, hook), editor),
+    ).rejects.toMatchObject(refusal("LINK_NEEDED", /Other places wait/));
   });
 
   it.each(["OFF", " off ", "false", "0", "of"])("%j is off, too", (value) => {

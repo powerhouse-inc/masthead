@@ -14,6 +14,7 @@ import { enforcement } from "../permissions/enforcement.js";
 import { postTables } from "../post-tables.js";
 import { blogPlace } from "./blog.js";
 import { fetchImage, getFile, lookAtFile } from "./files.js";
+import { createCopier, type Copier, type CopierParts } from "./images.js";
 import { relationalLedger, type Ledger } from "./ledger.js";
 import { createPublisher, type PublisherParts } from "./publisher.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
@@ -42,7 +43,7 @@ export const mediaBaseOf = ({ http }: Pick<Host, "http">): string =>
 /** What the publisher works with on a Switchboard. */
 export function partsOf(host: Host): PublisherParts {
   const posts = () => postTables(host);
-  const files = { lookAtFile, fetchImage, sleep };
+  const files = { lookAtFile, sleep };
   return {
     ledger: ledgerOf(host),
     engine: createEngine(host),
@@ -64,8 +65,37 @@ export function partsOf(host: Host): PublisherParts {
 }
 
 const KEY = Symbol.for("masthead.publishing");
+const IMAGES = Symbol.for("masthead.images");
 /** Kept on `globalThis`, so that a reload of the code ends the old one. */
-const holder = globalThis as { [KEY]?: Scheduler };
+const holder = globalThis as { [KEY]?: Scheduler; [IMAGES]?: Copier };
+
+/**
+ * Begins to copy images from other servers for posts in review. It sends
+ * nothing, so it goes on while publishing is turned off.
+ */
+export function startCopying(
+  host: Pick<Host, "relationalDb">,
+  parts: CopierParts = { ledger: ledgerOf(host), fetchImage, sleep },
+): Copier {
+  holder[IMAGES]?.stop();
+  const copier = createCopier(parts);
+  holder[IMAGES] = copier;
+  copier.start();
+  return copier;
+}
+
+export function stopCopying(): void {
+  holder[IMAGES]?.stop();
+  holder[IMAGES] = undefined;
+}
+
+/**
+ * Copies what the post still wants, now instead of at the next sweep. Nothing
+ * waits for it.
+ */
+export function copyImages(postId: string): void {
+  void holder[IMAGES]?.copy(postId);
+}
 
 /** Whoever sets it wants publishing to be off, also if it is misspelt. */
 const SWITCH = "MASTHEAD_PUBLISHING";
@@ -78,9 +108,9 @@ const ON = ["", "on", "true", "1", "yes"];
 export const isTurnedOff = (): boolean =>
   !ON.includes((process.env[SWITCH] ?? "").trim().toLowerCase());
 
-const TURNED_OFF = `Publishing is turned off on this Switchboard with ${SWITCH}, so nothing goes out, is sent again or is taken off the blog. Whoever runs it takes the setting away, and restarts it.`;
+const TURNED_OFF = `Publishing is turned off on this Switchboard with ${SWITCH}, so nothing goes out or is sent again. Whoever runs it takes the setting away, and restarts it.`;
 
-/** Refuses what would send something, or take something down. */
+/** Refuses what would send something. */
 export function requireTurnedOn(): void {
   if (isTurnedOff()) throw problem("PUBLISHING_OFF", TURNED_OFF);
 }
@@ -102,8 +132,10 @@ export async function startPublishing(
   parts: PublisherParts = partsOf(host),
 ): Promise<Scheduler> {
   await holder[KEY]?.stop();
-  const scheduler = createScheduler({
-    publisher: createPublisher(parts),
+  // What an older one still has in line doesn't go any more.
+  const isOn = () => holder[KEY] === scheduler && !isTurnedOff();
+  const scheduler: Scheduler = createScheduler({
+    publisher: createPublisher(parts, isOn),
     index: sharedIndex,
     settleSwaps: async () => settleSwaps(await postTables(host)),
     isAllowed: async () => (await enforcement()).ok,

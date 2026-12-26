@@ -1,8 +1,8 @@
 /**
  * The files of what goes out. Those that people uploaded are looked at before
  * they are sent, since a post only claims what they are. Images from other
- * servers are copied, so that a reader gets what was approved, and nobody else
- * learns who reads it.
+ * servers are fetched for `images.ts`, so that nobody else learns who reads
+ * the post.
  */
 import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
 import { randomBytes } from "node:crypto";
@@ -10,7 +10,7 @@ import type { Media } from "./copies.js";
 import { imageFacts, isMp4 } from "../ai/files.js";
 import { logFailure } from "../errors.js";
 import type { FileRow } from "./ledger.js";
-import { safeFetch, UnsafeAddress } from "../../../lib/safe-fetch.js";
+import { safeFetch, TooLong, UnsafeAddress } from "../../../lib/safe-fetch.js";
 
 type Attachments = Pick<IProcessorHostModule["attachments"], "download">;
 
@@ -25,6 +25,9 @@ export function introduceAttachments(client: Attachments | undefined): void {
 
 /** Why a file can't be used, in words for people. Trying again won't help. */
 export class Unusable extends Error {}
+
+/** The same for what may work in a moment. */
+export class Passing extends Error {}
 
 export type Fetched = Omit<FileRow, "post_id" | "source" | "at">;
 
@@ -118,47 +121,59 @@ export async function lookAtFile(
 }
 
 const MOST_BYTES = 8 * 1024 * 1024;
+/** With all its redirects. */
+const IMAGE_MS = 60_000;
+const TOO_LARGE = "It is larger than 8 MB.";
+/** Too slow, or too much at once. It may work in a moment, as after a 500. */
+const PASSES = new Set([408, 425, 429]);
 const REDIRECTS = 5;
-
-/** Reads a text or image up to a limit, and gives nothing if it is longer. */
-async function whole(answer: Response): Promise<Uint8Array | undefined> {
-  if (Number(answer.headers.get("content-length") ?? 0) > MOST_BYTES) {
-    await answer.body?.cancel();
-    return undefined;
-  }
-  if (!answer.body) return new Uint8Array();
-  const bytes = await firstBytes(answer.body, MOST_BYTES + 1);
-  return bytes.length > MOST_BYTES ? undefined : bytes;
-}
 
 /** Follows redirects, each checked like the first address, and says where to. */
 export async function fetchPublic(
   address: string,
+  options: Parameters<typeof safeFetch>[1] = {},
 ): Promise<{ answer: Response; url: string }> {
   let url = address;
   for (let hop = 0; ; hop++) {
-    const answer = await safeFetch(url);
+    const answer = await safeFetch(url, options);
     const to = answer.headers.get("location");
     if (answer.status < 300 || answer.status > 399 || !to) {
       return { answer, url };
     }
     await answer.body?.cancel();
     if (hop === REDIRECTS) throw new Unusable("It leads from one to the next.");
-    url = new URL(to, url).href;
+    const next = URL.parse(to, url);
+    if (next?.protocol !== "https:") {
+      throw new Unusable(
+        "It leads on to an address that doesn't start with https://.",
+      );
+    }
+    url = next.href;
   }
 }
 
 /** Fetches an image that the text shows from another server. */
 export async function fetchImage(address: string): Promise<Fetched> {
-  const { answer } = await fetchPublic(address);
-  if (!answer.ok) {
-    await answer.body?.cancel();
-    const text = `Its server answered with status ${answer.status}.`;
-    // It may work in a moment.
-    throw answer.status >= 500 ? new Error(text) : new Unusable(text);
+  const { answer } = await fetchPublic(address, {
+    maxBytes: MOST_BYTES,
+    // Nobody waits for it, and a large one takes its time.
+    signal: AbortSignal.timeout(IMAGE_MS),
+  });
+  const { ok, status, body, headers } = answer;
+  if (!ok) {
+    await body?.cancel();
+    const text = `Its server answered with status ${status}.`;
+    throw status >= 500 || PASSES.has(status)
+      ? new Passing(text)
+      : new Unusable(text);
   }
-  const bytes = await whole(answer);
-  if (!bytes) throw new Unusable("It is larger than 8 MB.");
+  if (Number(headers.get("content-length") ?? 0) > MOST_BYTES) {
+    await body?.cancel();
+    throw new Unusable(TOO_LARGE);
+  }
+  const bytes = await answer.bytes().catch((error: unknown) => {
+    throw error instanceof TooLong ? new Unusable(TOO_LARGE) : error;
+  });
   const facts = imageFacts(bytes);
   if (!facts) throw new Unusable("It isn't a JPEG, PNG, WebP or GIF image.");
   const { type, width, height } = facts;
@@ -169,17 +184,27 @@ export async function fetchImage(address: string): Promise<Fetched> {
   };
 }
 
-/** What is looked at: an image of the text, or a file of the post. */
+/** Whether another try would end the same. */
+export const isForGood = (error: unknown): boolean =>
+  error instanceof Unusable || error instanceof UnsafeAddress;
+
+/** Why an image can't be copied, in words for people. */
+export const whyNot = (error: unknown): string =>
+  isForGood(error) || error instanceof Passing
+    ? (error as Error).message
+    : "Its server doesn't answer.";
+
+// ── files that people have uploaded ───────────────────────────────────────
+
+/** What is looked at before it goes out: a file of the post. */
 export interface Wanted {
+  /** `ref:` and the reference. */
   source: string;
-  /** As a person knows it. */
-  shown: string;
-  media?: Pick<Media, "mimeType" | "bytes" | "kind">;
+  media: Pick<Media, "mimeType" | "bytes" | "kind">;
 }
 
 export interface FileParts {
   lookAtFile: typeof lookAtFile;
-  fetchImage: typeof fetchImage;
   sleep: (ms: number) => Promise<void>;
 }
 
@@ -187,41 +212,33 @@ export interface FileParts {
 const WAITS = [1000, 4000];
 
 /**
- * Gets a file, or says why that can't be, as a row to keep. A failure that may
- * pass is tried again twice.
+ * Looks at a file, or says why it can't be used, as a row to keep. A failure
+ * that may pass is tried again twice.
  */
 export async function getFile(
-  { source, shown, media }: Wanted,
+  { source, media }: Wanted,
   postId: string,
   parts: FileParts,
 ): Promise<FileRow> {
-  const [kind, address] = [source.slice(0, 3), source.slice(4)];
-  const get = () =>
-    kind === "ref" && media
-      ? parts.lookAtFile(address, postId, media)
-      : parts.fetchImage(address);
   const at = () => new Date().toISOString();
-  const what = kind === "ref" ? "" : `The image ${shown} can't be copied. `;
   for (let turn = 0; ; turn++) {
     try {
-      return { ...(await get()), post_id: postId, source, at: at() };
+      const file = await parts.lookAtFile(source.slice(4), postId, media);
+      return { ...file, post_id: postId, source, at: at() };
     } catch (error) {
-      const isFinal =
-        error instanceof Unusable || error instanceof UnsafeAddress;
-      if (!isFinal && turn < WAITS.length) {
+      const isOver = isForGood(error);
+      if (!isOver && turn < WAITS.length) {
         await parts.sleep(WAITS[turn]);
         continue;
       }
-      if (!isFinal) logFailure("A file for a post couldn't be had", error);
-      const why = isFinal
-        ? error.message
-        : kind === "ref"
-          ? "The Switchboard couldn't read the post's image or video."
-          : "Its server doesn't answer.";
+      if (!isOver) logFailure("A file for a post couldn't be had", error);
+      const problem = isOver
+        ? (error as Error).message
+        : "The Switchboard couldn't read the post's image or video.";
       return {
         ...{ name: newName(""), post_id: postId, source, mime_type: "" },
         ...{ bytes: 0, width: null, height: null, data: null },
-        ...{ problem: what + why, at: at() },
+        ...{ problem, at: at() },
       };
     }
   }

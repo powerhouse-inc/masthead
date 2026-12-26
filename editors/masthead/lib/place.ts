@@ -20,6 +20,18 @@ export interface Place {
   id: string | null;
   /** More of it: a post's channel, or the new post's slot. */
   detail: string | null;
+  /**
+   * What stands after `?`, for a screen that keeps its filters in the address.
+   * Left out if there is nothing.
+   */
+  search?: string;
+  /**
+   * The screen before, if somebody came from there and not from outside. `placeIn`
+   * can't know it, and `usePlace` does.
+   */
+  from?: View;
+  /** The last screen that wasn't a post, as posts are opened from all of them. */
+  opener?: View;
 }
 
 const DESK: Place = { view: "desk", id: null, detail: null };
@@ -34,12 +46,16 @@ export function hrefOf(
 }
 
 export function placeIn(hash: string): Place {
-  const [start, name, ...rest] = hash.split("/");
+  // In a part of the way, `hrefOf` writes a question mark as %3F.
+  const [way, ...more] = hash.split("?");
+  const search = more.join("?");
+  const [start, name, ...rest] = way.split("/");
   const view = VIEWS.find((candidate) => candidate === name);
   if (start !== "#" || view === undefined) return DESK;
   try {
     const [id = null, detail = null] = rest.map(decodeURIComponent);
-    return view === "post" && id === null ? DESK : { view, id, detail };
+    if (view === "post" && id === null) return DESK;
+    return { view, id, detail, ...(search === "" ? {} : { search }) };
   } catch {
     return DESK;
   }

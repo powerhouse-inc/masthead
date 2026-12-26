@@ -6,8 +6,8 @@ This page is what its tests and its review go by.
 
 **Four sentences that always hold**
 
-1. Nothing goes out that wasn't approved exactly like that, and nothing is sent,
-   retried or linked from anything but its sealed copy.
+1. Nothing goes out that wasn't approved exactly like that, images included, and
+   nothing is sent, retried or linked from anything but its sealed copy.
 2. Nothing goes out twice without a person's word. "Not sent" and "failed" are
    claims, said only when they are certain.
 3. Nothing gets stuck in silence: whatever can't go on is told to somebody who can
@@ -22,15 +22,23 @@ This page is what its tests and its review go by.
 | `deliveries` (own table) | What happened to the send: one row for each post and channel          |
 | `sealed` (own table)     | What goes out, word by word. Never changed, only followed by the next |
 | `media` (own table)      | The files of sealed copies, under names that nobody can guess         |
+| `images` (own table)     | The images from other servers that a post shows, and their copies     |
 | `held` (own table)       | Posts that aren't sent, and why, for admins                           |
 | The engine's journal     | What became of a send that nobody waited for                          |
 | `masthead_blog` (own)    | Where readers find what is out: see [The blog](#the-blog)             |
 
-The two orders that everything else rests on:
+What everything else rests on:
 
 - **Before a send:** claim the row, write `SENDING` into the post, note "handed
   over" in the row, then call the engine. So whatever isn't noted as handed over
   certainly wasn't sent.
+- **Right before the engine starts,** in the channel's own line, which can take
+  many minutes: this process still publishes, the channel is still there and on,
+  the post isn't more than two hours late by now, and a repeat goes to the account
+  of the try before. Then the account that it goes to is noted in the row, which
+  only whoever still has the row can do. Otherwise nothing starts. So a channel
+  that is switched off gets nothing more, and of two processes that overlap, the
+  one that has lost the row sends nothing.
 - **After a send:** write the result into the row, then into the post. So a result
   that is known is never lost, and never asked for twice.
 
@@ -40,17 +48,21 @@ The two orders that everything else rests on:
 It takes the publication's lock and then the post's, and never holds them while
 it waits for a network. The first line that doesn't hold ends it.
 
-| #   | Has to hold                                               | Otherwise                                                                    |
-| --- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1   | Post and publication are ours, and the drive is closed    | Held, for admins. Tried again, since it can be put right                     |
-| 2   | Approved                                                  | `markMissed` (`NOT_APPROVED`) once its slot has passed                       |
-|     | Its time has come                                         | Nothing                                                                      |
-|     | At most 2 hours late (`GRACE` in `lib/deliveries.ts`)     | `markMissed` (`TOO_LATE`)                                                    |
-|     | Approved before its slot                                  | `markMissed` (`NOT_APPROVED`)                                                |
-| 3   | `checkHistory`                                            | Held, for admins. Not tried again until somebody gives the post another time |
-| 4   | The approvals are enough under today's rules and members  | `returnToReview` with the reason, and then missed                            |
-| 5   | No problem that stops it, and its address is free         | `returnToReview` with the reason, and then missed                            |
-| 6   | Seal every place, `startPublishing`, a row for each place | The next look finishes it                                                    |
+| #   | Has to hold                                                 | Otherwise                                                                    |
+| --- | ----------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1   | Post and publication are ours, and the drive is closed      | Held, for admins. Tried again, since it can be put right                     |
+| 2   | Approved                                                    | `markMissed` (`NOT_APPROVED`) once its slot has passed                       |
+|     | Its time has come                                           | Nothing                                                                      |
+|     | At most 2 hours late (`GRACE` in `lib/deliveries.ts`)       | `markMissed` (`TOO_LATE`)                                                    |
+|     | Approved before its slot                                    | `markMissed` (`NOT_APPROVED`)                                                |
+| 3   | `checkHistory`                                              | Held, for admins. Not tried again until somebody gives the post another time |
+| 4   | The approvals are enough under today's rules and members    | `returnToReview` with the reason, and then missed                            |
+| 5   | No problem that stops it, and its address is free           | `returnToReview` with the reason, and then missed                            |
+|     | There was a copy of each outside image when it was approved | The same, and the images are copied for the next review                      |
+| 6   | Seal every place, `startPublishing`, a row for each place   | The next look finishes it                                                    |
+
+A post is held back until what holds it is over: it goes out, gets another time or
+none, or is archived.
 
 Before line 3, a swap of times that a crash has cut in half is finished
 (`swaps.ts`). If that isn't certain, both posts are held until a person has given
@@ -74,17 +86,56 @@ out is made from anything else: no send, no try after that, no teaser, no articl
 on the blog. `{link}` and the addresses of files are the only things filled in
 later, and a copy with a `{link}` left in it never goes.
 
-- **Files** are had right after the start, outside the locks, for all places at
-  once, also for teasers that go out in three days. An upload has to be of the
-  type and size that the post says. An image from another server is copied, at
-  most 8 MB, and is what its bytes say. If one can't be had, its place is
-  `FAILED` and says which. "Send it again" tries once more to get it.
+The texts come from `publishInput` in `lib/`, which the preview shows, too. The
+link goes into the Markdown first, and HTML and plain text are made from that. So
+`[our blog]({link})` is a link everywhere. Inside another address the link is
+encoded.
+
+- **The post's own files** are looked at right after the start, outside the
+  locks, for all places at once, also for teasers that go out in three days. Each
+  has to be of the type and size that the post says. If one can't be had, its
+  place is `FAILED` and says which. "Send it again" looks once more.
+- **Images from other servers** are copied during the review, see below, and
+  exactly those copies are sealed. Nothing is fetched at the slot.
 - A copy gets the next number when its files are in it, and when a **changed text**
   was approved. The old ones stay. Before a changed text is sealed, the history
   and the approval are checked again.
 - A post that says something else than its copy, without a change that people
   reviewed, changes nothing: the copy goes out.
 - If the copy is lost, nothing is sent, and the text says what to do.
+
+## Images from other servers
+
+Whoever runs the other server can show another image there at any time. So
+people approve Masthead's copy, and the copy goes out (`images.ts`).
+
+- **When:** the door notes the images in the table `images` together with each
+  change of a post that is in review, and Masthead copies them once the door has
+  answered. After the start, the same goes for a place whose text is changed.
+- **One copy for each post and address, and nothing ever replaces it.** Another
+  picture needs another address, and with it another approval.
+- **An approval needs all copies.** It has to be dated after the last of them, or
+  the person can't have seen it. Otherwise the door answers `PROBLEMS` with the
+  code `image-not-copied`, and says which one and why. The publisher looks once
+  more before it starts, and before it seals a changed place.
+- **At most 100 images for each place.** More of them stop a review
+  (`lib/compose.ts`), and so does one that no copy can take the place of, because
+  it is written over several lines.
+- **What fails** is tried three times at once, and four times more within 45
+  minutes if it may pass, such as a server that is down. After that, and at once
+  for what can't work, such as a file that is no image, it is `failed` until a
+  person wants it tried again.
+- **After a crash** whatever is `wanted` is looked for every minute. This goes on
+  with `MASTHEAD_PUBLISHING=off`, as it sends nothing.
+
+| `images.state` | Means                                          | Next                                          |
+| -------------- | ---------------------------------------------- | --------------------------------------------- |
+| `wanted`       | To be copied, at `next_at`                     | `copied`; `wanted` with a reason; or `failed` |
+| `failed`       | Not by itself any more, and `problem` says why | `wanted`, by a person                         |
+| `copied`       | `name` is its file in `media`                  | Never anything else                           |
+
+Members see them with `mastheadOutsideImages` and `mastheadOutsideImage`, and
+whoever may change the post has one tried again with `mastheadCopyImage`.
 
 ## The states of a delivery
 
@@ -105,26 +156,47 @@ word is what lets such a delivery go again, with the same id and `repeat`.
 "Post" is the status in the document. A dash means that it doesn't change. While
 a row is `unsure`, every `FAILED` in this table is `UNCLEAR`.
 
-| From (post, row)                      | What happens                                              | Post                          | Row                                        |
-| ------------------------------------- | --------------------------------------------------------- | ----------------------------- | ------------------------------------------ |
-| none                                  | Publishing starts                                         | `QUEUED`, `WAITING`           | `ready`, new id                            |
-| none                                  | It starts, and this place can't go                        | `FAILED`                      | `ready`, new id                            |
-| `QUEUED`/`WAITING`, `ready`           | Released, by a person's hand                              | `NEEDS_ACTION`                | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | Released, but the channel is off, gone or disconnected    | `FAILED`                      | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | Released, but the engine is off: waits up to 2 hours      | `QUEUED` with the reason      | - (later `FAILED`)                         |
-| `QUEUED`/`WAITING`, `ready`           | Released: claimed                                         | `SENDING`                     | `claimed`                                  |
-| `QUEUED`/`WAITING`, any               | The article was taken off the blog, and this points to it | `SKIPPED`                     | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | A file of its copy can't be had                           | `FAILED`, which one and why   | -                                          |
-| `QUEUED`/`WAITING`, `known`: sent     | Only an older copy of the post says so, such as a backup  | what the result means         | -                                          |
-| `SENDING`, `claimed`                  | The channel is still on, and the account the same: handed | -                             | `handed`                                   |
-| `SENDING`, `claimed`                  | The channel went off meanwhile                            | `FAILED`; `unsure`: `UNCLEAR` | `known`                                    |
-| any, `claimed` by a past process      | A crash before the hand-over                              | -                             | `ready`, same id                           |
-| `SENDING`, `ready`                    | The same, one step later                                  | as if `QUEUED`                | as if `QUEUED`                             |
-| `SENDING`, `handed`                   | The engine answers                                        | -                             | `known`                                    |
-| `SENDING`, `handed` by a past process | The engine is asked for the outcome                       | -                             | `known`, or `handed` while it says running |
-| `SENDING`, `handed`                   | For an hour, nobody can say                               | -                             | `known`: unclear                           |
-| `SENDING`, `handed`                   | For more than an hour, this process waits for the engine  | `SENDING`, and says so        | -                                          |
-| `SENDING`, no row                     | The tables were lost                                      | `UNCLEAR`                     | `known`: unclear                           |
+| From (post, row)                      | What happens                                                                  | Post                                              | Row                                        |
+| ------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------ |
+| none                                  | Publishing starts                                                             | `QUEUED`, `WAITING`                               | `ready`, new id                            |
+| none                                  | It starts, and this place can't go                                            | `FAILED`                                          | `ready`, new id                            |
+| `QUEUED`/`WAITING`, `ready`           | Released, by a person's hand                                                  | `NEEDS_ACTION`                                    | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released, but the channel is off, gone or disconnected                        | `FAILED`                                          | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released, but the engine is off                                               | `QUEUED` with the reason, and the same `at`       | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released more than 2 hours ago (`GRACE`)                                      | `FAILED`: when it was due, and why it wasn't sent | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released: claimed                                                             | `SENDING`                                         | `claimed`                                  |
+| `QUEUED`/`WAITING`, any               | The article was taken off the blog, and this points to it                     | `SKIPPED`                                         | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | A file of its copy can't be had, or isn't the approved one                    | `FAILED`, which one and why                       | -                                          |
+| `QUEUED`/`WAITING`, `known`: sent     | Only an older copy of the post says so, such as a backup                      | what the result means                             | -                                          |
+| `SENDING`, `claimed`                  | The channel is still on, and the account the same: handed                     | -                                                 | `handed`                                   |
+| `SENDING`, `claimed`                  | The channel went off meanwhile                                                | `FAILED`; `unsure`: `UNCLEAR`                     | `known`                                    |
+| any, `claimed` by a past process      | A crash before the hand-over                                                  | -                                                 | `ready`, same id                           |
+| `SENDING`, `ready`                    | The same, one step later                                                      | as if `QUEUED`                                    | as if `QUEUED`                             |
+| `SENDING`, `ready`                    | For an hour, and it never got further                                         | `FAILED`; `unsure`: `UNCLEAR`                     | -                                          |
+| `SENDING`, `claimed`                  | What has to be known first can't be had within 2 minutes, such as the account | `QUEUED` with the reason, as after "not sent"     | `known`: not sent                          |
+| `QUEUED`/`WAITING`, `ready`           | Released, but something is broken for this place, such as its copy            | the same, with a reason; `FAILED` after an hour   | -                                          |
+| `SENDING`, `handed`                   | It is its turn, and its channel is off, gone or disconnected                  | `FAILED`; `unsure`: `UNCLEAR`                     | `known`                                    |
+| `SENDING`, `handed`                   | It is its turn, and the Switchboard is stopping                               | `QUEUED`, tried again after the start             | `known`: not sent                          |
+| `SENDING`, `handed`                   | The engine answers                                                            | -                                                 | `known`                                    |
+| `SENDING`, `handed` by a past process | The engine is asked for the outcome                                           | -                                                 | `known`, or `handed` while it says running |
+| `SENDING`, `handed`                   | For an hour, nobody can say, or asking fails, the blog too                    | -                                                 | `known`: unclear                           |
+| `SENDING`, `handed`                   | For more than an hour, this process waits for the engine                      | `SENDING`, and says so                            | -                                          |
+| `SENDING`, no row                     | The tables were lost                                                          | `UNCLEAR`                                         | `known`: unclear                           |
+
+**Before a repeat,** that is while a row is `unsure`, the engine is asked once
+more about the try before. It can say that it was sent after all, and then nothing
+goes out. If the channel has another account by now, the result is "stopped", and
+a person decides again.
+
+**`NEEDS_ACTION` becomes `SENT` by itself** if the post is out, only its link was
+missing, and nobody waits for that any more.
+
+**How late something may go.** Up to 2 hours, before the start and after it. A
+place is due at the latest of its release, its `not_before` and its delivery's
+`at`. So a teaser counts from its main post's link and its delay, and a place that
+a person wants sent again counts from then. After that it goes only if a person
+says so. The claim keeps that time in `not_before`, so a crash doesn't make a place
+due anew. A place by hand is asked for at any time.
 
 A result that is `known` is written into the post (`meaningOf` in `results.ts`):
 
@@ -143,23 +215,37 @@ A result that is `known` is written into the post (`meaningOf` in `results.ts`):
 What people do. Each needs the locks, an editor, and a delivery that is as they
 have seen it:
 
-| From                                | Who does what                         | Post             | Row                                                    |
-| ----------------------------------- | ------------------------------------- | ---------------- | ------------------------------------------------------ |
-| `FAILED`                            | Send it again                         | `QUEUED`         | `ready`: a new id after "refused", else the same       |
-| `UNCLEAR`                           | Looked, it isn't there: send it again | `QUEUED`         | `ready`, same id, `unsure`: goes with `repeat`         |
-| `UNCLEAR`, `NEEDS_ACTION`, `FAILED` | It is there                           | `SENT`           | `known`: sent                                          |
-| all but `SENDING`, `SENT`           | Leave it out                          | `SKIPPED`        | - (the blog: `off_at`)                                 |
-| `FAILED`                            | Change its text (through the door)    | `NEEDS_APPROVAL` | -                                                      |
-| `NEEDS_APPROVAL`                    | Approve the change (through the door) | `QUEUED`         | `ready`, new id; its new text is sealed before it goes |
-| the blog's `SENT`                   | Take it off the blog                  | -                | `off_at`; what waits for it is `SKIPPED`               |
+| From                                                                    | Who does what                         | Post                  | Row                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------- | --------------------- | ------------------------------------------------------ |
+| `FAILED`                                                                | Send it again                         | `QUEUED`              | `ready`: a new id after "refused", else the same       |
+| `UNCLEAR`                                                               | Looked, it isn't there: send it again | `QUEUED`              | `ready`, same id, `unsure`: goes with `repeat`         |
+| `UNCLEAR`, `NEEDS_ACTION`, `FAILED`                                     | It is there                           | `SENT`                | `known`: sent                                          |
+| all but `SENT`, `SKIPPED` and `NEEDS_APPROVAL`, while publishing is off | It is there                           | `SENT`                | `known`: sent                                          |
+| all but `SENDING`, `SENT`                                               | Leave it out                          | `SKIPPED`             | - (the blog: `off_at`)                                 |
+| all but `SENDING`, `SENT`, if the row is `known`: sent                  | Leave it out                          | `SENT` without a link | -                                                      |
+| `FAILED`                                                                | Change its text (through the door)    | `NEEDS_APPROVAL`      | -                                                      |
+| `NEEDS_APPROVAL`                                                        | Approve the change (through the door) | `QUEUED`              | `ready`, new id; its new text is sealed before it goes |
+| the blog's `SENT`                                                       | Take it off the blog                  | -                     | `off_at`; what waits for it is `SKIPPED`               |
+
+**A pasted link** is saved in the one form that everybody reads the same
+(`lib/post-link.ts`): https, at most 2,000 characters, no space, no invisible
+character and no `{link}`. It has to be on the channel's address, lead to no
+draft, sign-in or start page, and answer. Two things only a person can know: that
+a link works whose server lets nobody look, and that it is theirs if the channel
+has no address to compare it with. Then the answer is `LINK_UNSURE` with the
+link's host. `hasOpened` counts only from somebody who was asked about exactly
+this link in the last day. What a channel gives back as its link has the same
+form, or it counts as none.
 
 Refused, with a reason: sending again what is `SENDING` or known to be out; a
 teaser whose article was taken down (only "leave it out" is left); a repeat after
-the channel moved to another account; leaving out a place that is out already.
+the channel moved to another account; leaving out a place that is out while others
+wait for its link.
 
 `SENT` and `SKIPPED` are the end. A post whose places are all left out is a draft
-again; if it is published anew, that is another round with new rows' contents and
-new ids.
+again. If one of them may be out, because its row was `unsure`, the delivery says
+so in `error`, and the draft in `returnReason`. If it is published anew, that is
+another round with new rows' contents and new ids.
 
 ## The timer
 
@@ -176,17 +262,23 @@ new ids.
 - A look says when the next one makes sense. Until then the post is left alone,
   unless it has changed, and for 10 minutes at most.
 - After a failure the waits grow from 15 seconds to 10 minutes.
+- Each query and call of a round has 30 seconds, and so has every query of the
+  ledger. One that never answers fails the round, and the next one goes on. An
+  engine that doesn't answer counts as off, so the blog doesn't wait for it.
 - `wake(postId)` looks at once, for whoever has just changed something. It must
   not be called while holding a lock, and nobody waits for it.
 
 What may keep posts from going out is said once in the log and in
 `mastheadFeatures.publishingTroubles`: an index that hasn't swept for half an
 hour, an engine that is off, a clock that has jumped, posts that can't be looked
-at, a database that doesn't answer.
+at, a database that doesn't answer, and, whatever the reason, that no round has
+ended for five minutes.
 
 With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and
-"publish now", "send it again" and "take it off the blog" are refused with
-`PUBLISHING_OFF`. No row changes. See `docs/operations.md` for what it is for.
+"publish now" and "send it again" are refused with `PUBLISHING_OFF`. Nothing is
+sent, and no row changes by itself. People can say of every place that isn't
+`SENT` that it is there, whatever the post says: after a restore, only they can
+know. See `docs/operations.md` for what it is for.
 
 ## Who is told what
 
@@ -208,8 +300,10 @@ address, as often as it takes and after every restart. It answers like a channel
 - "unclear" after that. The article is out then, and a person decides;
 - "refused" if the blog is off, or the article was taken off it.
 
-Each step has a time limit. If the database fails or hangs, the publisher asks
-again, and after 10 minutes a person is told.
+Each step has a time limit. It may throw if the database fails or hangs: that
+counts as no answer yet, and the publisher asks again. After 10 minutes a person
+is told. It is asked again after every restart, so asking twice must change
+nothing.
 
 **What readers see** is decided in one place, `isOut` in `shelf.ts`, and only from
 the ledger. An article is out if all of this holds:
@@ -291,10 +385,14 @@ a channel stays, so its address can be kept for good.
 
 ## The tests
 
-- `random-run.test.ts` plays many posts, results, people and crashes at random and
-  checks the four sentences. `MASTHEAD_ROUNDS` and `MASTHEAD_SEED` make it longer
+- `random-run.test.ts` plays many posts, images, results, people and crashes at
+  random and checks the four sentences. In runs of their own nothing fails, and
+  there everything has to end as sent, and on time. `MASTHEAD_ROUNDS` and `MASTHEAD_SEED` make it longer
   or another one. If it fails, it prints the seed and the whole story.
+- `release.test.ts` has a table of what may go when, and `image-review.test.ts`
+  what people can approve.
 - `../blog/random-run.test.ts` compares everything a reader can get with what was
   sealed, and tries to get at the rest.
 - `reactor.test.ts` goes from the door to the channels on a real reactor.
-- `pnpm test:engine` does it on a real Switchboard, with kills and outages.
+- `pnpm test:engine` does it on a real Switchboard, with kills, outages, a restore
+  and another server that changes its image.

@@ -71,6 +71,29 @@ export interface PublishingDB {
     problem: string | null;
     at: string;
   };
+  /**
+   * The images from other servers that a post shows, each copied once. A copy is
+   * never replaced: it is what people have approved.
+   */
+  images: {
+    post_id: string;
+    /** A hash of the address, which can be longer than a key may be. */
+    key: string;
+    address: string;
+    /** The address as a person reads it. */
+    shown: string;
+    state: "wanted" | "copied" | "failed";
+    /** The name of its copy in `media`. */
+    name: string | null;
+    /** Why it isn't copied, or not yet. */
+    problem: string | null;
+    /** How often it was tried in vain, since a person last wanted it. */
+    tries: number;
+    /** When it is tried the next time. */
+    next_at: string;
+    /** When the state last changed. */
+    at: string;
+  };
   /** Posts that aren't sent, and why. */
   held: {
     post_id: string;
@@ -171,6 +194,27 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .ifNotExists()
     .on("media")
     .column("post_id")
+    .execute();
+  await db.schema
+    .createTable("images")
+    .ifNotExists()
+    .addColumn("post_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("key", "varchar(64)", (col) => col.notNull())
+    .addColumn("address", "text", (col) => col.notNull())
+    .addColumn("shown", "text", (col) => col.notNull())
+    .addColumn("state", "varchar(8)", (col) => col.notNull())
+    .addColumn("name", "varchar(64)")
+    .addColumn("problem", "text")
+    .addColumn("tries", "integer", (col) => col.notNull())
+    .addColumn("next_at", "varchar(32)", (col) => col.notNull())
+    .addColumn("at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("images_key", ["post_id", "key"])
+    .execute();
+  await db.schema
+    .createIndex("images_wanted")
+    .ifNotExists()
+    .on("images")
+    .column("state")
     .execute();
   await db.schema
     .createTable("held")

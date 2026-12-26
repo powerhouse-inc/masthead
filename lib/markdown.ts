@@ -146,6 +146,17 @@ export function renderMarkdown(markdown: string): {
   return { ...rendered(markdown) };
 }
 
+/**
+ * An address as it can stand anywhere in Markdown. These signs would end it or
+ * mean something else. An underscore between letters means nothing, and
+ * `utm_source` stays as it is.
+ */
+export const inMarkdown = (address: string): string =>
+  address.replace(
+    /[()*[\]<>\\`~|]|(?<![a-z\d])_|_(?![a-z\d])/gi,
+    (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
 export interface Image {
   /** The address as the page uses it. */
   src: string;
@@ -183,32 +194,51 @@ export function imagesIn(markdown: string): Image[] {
 
 const finder = markdownit({ html: false, linkify: false });
 finder.validateLink = () => true;
+interface Written {
+  raw: string;
+  /** How often the same signs stand before it and mean nothing, as in code. */
+  others: number;
+}
+
+/** How often `part` stands in the text. */
+function countOf(text: string, part: string): number {
+  let count = 0;
+  for (let at = text.indexOf(part); at !== -1; count++) {
+    at = text.indexOf(part, at + 1);
+  }
+  return count;
+}
+
 /** How each image of a line is written, by the line's tokens. */
-const written = new WeakMap<Token[], string[]>();
+const written = new WeakMap<Token[], { all: Written[]; end: number }>();
 finder.inline.ruler.before("image", "note-image", (state, silent) => {
   if (silent || !state.src.startsWith("![", state.pos)) return false;
   const start = state.pos;
   state.md.inline.skipToken(state);
-  const raw = state.src.slice(start, state.pos);
+  const end = state.pos;
+  const raw = state.src.slice(start, end);
   state.pos = start;
   if (raw.length > 1) {
-    written.set(state.tokens, [...(written.get(state.tokens) ?? []), raw]);
+    const line = written.get(state.tokens) ?? { all: [], end: 0 };
+    const others = countOf(state.src.slice(line.end, start), raw);
+    line.all.push({ raw, others });
+    line.end = end;
+    written.set(state.tokens, line);
   }
   return false;
 });
 
-interface Found {
+interface Found extends Written {
   token: Token;
-  raw: string;
 }
 
 /** Every image of the text in its order, also those that come again. */
 const allImages = (markdown: string): Found[] =>
   finder.parse(markdown, {}).flatMap(({ children }) => {
-    const raws = written.get(children ?? []) ?? [];
+    const raws = written.get(children ?? [])?.all ?? [];
     return (children ?? [])
       .filter(({ type }) => type === "image")
-      .map((token, index) => ({ token, raw: raws[index] }));
+      .map((token, index) => ({ token, ...raws[index] }));
   });
 
 const srcOf = ({ token }: Found) => String(token.attrGet("src"));
@@ -225,6 +255,41 @@ function rewritten({ token, raw }: Found, address: string): string {
   return `![${label}](${address}${quoted})`;
 }
 
+type AddressOf = (src: string) => string;
+
+/**
+ * All images at once, in their order. Undefined if one isn't where it is looked
+ * for, which the page tells: it must have the new addresses and no others.
+ */
+function movedAtOnce(text: string, addressOf: AddressOf): string | undefined {
+  const images = allImages(text);
+  let result = "";
+  let done = 0;
+  for (const image of images) {
+    const { raw, others } = image;
+    if (!raw) return undefined;
+    let at = text.indexOf(raw, done);
+    for (let n = 0; n < others && at !== -1; n++) {
+      at = text.indexOf(raw, at + 1);
+    }
+    if (at === -1) return undefined;
+    const src = srcOf(image);
+    const address = addressOf(src);
+    result += text.slice(done, at);
+    result += address === src ? raw : rewritten(image, address);
+    done = at + raw.length;
+  }
+  result += text.slice(done);
+  const now = allImages(result).map(srcOf);
+  const isRight =
+    now.length === images.length &&
+    images.every((image, index) => addressOf(srcOf(image)) === now[index]);
+  return isRight ? result : undefined;
+}
+
+/** One by one takes a second for so many, as the text is read for each. */
+const MOST_ONE_BY_ONE = 60;
+
 /**
  * The text with each image at the address that `addressOf` gives for its `src`,
  * and those `left` that couldn't be moved. An address must need no escaping in
@@ -232,9 +297,11 @@ function rewritten({ token, raw }: Found, address: string): string {
  */
 export function withImages(
   markdown: string,
-  addressOf: (src: string) => string,
+  addressOf: AddressOf,
 ): { markdown: string; left: string[] } {
   let text = cleanText(markdown);
+  const atOnce = movedAtOnce(text, addressOf);
+  if (atOnce !== undefined) return { markdown: atOnce, left: [] };
   const left = new Set<string>();
   const toMove = () =>
     allImages(text).find((image) => {
@@ -243,8 +310,13 @@ export function withImages(
     });
   // A new address isn't moved once more.
   const moved = new Set<string>();
+  let tries = 0;
   for (let image = toMove(); image; image = toMove()) {
     const src = srcOf(image);
+    if (++tries > MOST_ONE_BY_ONE) {
+      left.add(src);
+      continue;
+    }
     const address = addressOf(src);
     const count = (one: string, where: string) =>
       allImages(where).filter((other) => srcOf(other) === one).length;
@@ -270,3 +342,17 @@ export function withImages(
   }
   return { markdown: text, left: [...left] };
 }
+
+const fixed = recent(
+  (markdown) =>
+    withImages(markdown, (src) =>
+      /^https:/i.test(src) ? "https://masthead.invalid/copy" : src,
+    ).left,
+);
+
+/**
+ * The addresses of the images that no copy can take the place of, because of
+ * how they are written.
+ */
+export const fixedImages = (markdown: string): readonly string[] =>
+  markdown.includes("![") ? fixed(markdown) : [];

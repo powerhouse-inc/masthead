@@ -57,7 +57,7 @@ export function progressOf(
       if (next.at === null) return `${name}: waits for the link`;
       return next.at <= now
         ? `${name}: next`
-        : `${name}: at ${room.times.clock(next.at)}`;
+        : `${name}: ${room.times.clockAfter(next.at, now)}`;
     }
     default:
       return name;
@@ -184,12 +184,13 @@ export function teaserWords(
   const going = channels.filter((channelId) => !stuck.includes(channelId));
   if (going.length === 0) return why.join(" ");
   const names = joined(going.map(room.channelName));
-  const time = room.times.clock(at);
+  const { publishingStartedAt: start } = state;
+  const when = room.times.clockAfter(at, start ? Date.parse(start) : at);
   const roleOf = (id: string) =>
     state.destinations.find(({ channelId }) => channelId === id)?.role;
   const isMany = going.length > 1;
   if (!going.every((channelId) => roleOf(channelId) === "TEASER")) {
-    return [`${names} ${isMany ? "get" : "gets"} it at ${time}.`, ...why].join(
+    return [`${names} ${isMany ? "get" : "gets"} it ${when}.`, ...why].join(
       " ",
     );
   }
@@ -201,5 +202,5 @@ export function teaserWords(
   const goes = isMany
     ? `The teasers on ${names} go`
     : `The teaser on ${names} goes`;
-  return [`${goes} out at ${time}${link}.`, ...why].join(" ");
+  return [`${goes} out ${when}${link}.`, ...why].join(" ");
 }

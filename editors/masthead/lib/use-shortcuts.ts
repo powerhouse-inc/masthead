@@ -1,15 +1,26 @@
 /** The app's keys, and the wall between it and Connect's. */
-import { useEffect, type RefObject } from "react";
-import { shortcutOf } from "./commands.js";
+import { useEffect, useRef, type RefObject } from "react";
+import { digitOf, hasAltGr, letterOf, shortcutOf } from "./commands.js";
 import { hrefOf } from "./place.js";
 import { hasLetters } from "./use-letters.js";
-import { goTo } from "./use-place.js";
+import { goTo, isHere } from "./use-place.js";
 
-const TYPING = "input, textarea, select, [contenteditable]";
+const TYPING =
+  "input:not([type=radio], [type=checkbox]), textarea, select, [contenteditable]";
 
 /** Whether the keys go to a text, and not to the app. */
 const isTyping = (target: EventTarget | null) =>
   target instanceof Element && target.closest(TYPING) !== null;
+
+/** Ctrl+K on marked words makes a link of them, where a text takes links. */
+const wantsLink = (target: EventTarget | null) =>
+  target instanceof HTMLTextAreaElement &&
+  target.dataset.links !== undefined &&
+  target.selectionStart !== target.selectionEnd;
+
+/** A dialog or a menu that is open has the keys to itself. */
+const isCovered = (app: Element) =>
+  app.querySelector("dialog[open], [role=menu]:popover-open") !== null;
 
 interface Handlers {
   openPalette: () => void;
@@ -36,17 +47,16 @@ export function useShortcuts(
         target === document.body ||
         (target instanceof Node && app.current?.contains(target));
       if (!isOurs) return;
-      const letter = event.key.toLowerCase();
-      if ((event.ctrlKey || event.metaKey) && /^[zy]$/.test(letter)) {
+      const letter = letterOf(event);
+      const isCommand = (event.ctrlKey || event.metaKey) && !hasAltGr(event);
+      if (isCommand && /^[zy]$/.test(letter)) {
         event.stopImmediatePropagation();
       }
       if (event.repeat) return;
       const meant = shortcutOf(event, isTyping(target), hasLetters());
       if (meant === null) return;
-      // A dialog or a menu that is open has the keys to itself.
-      if (
-        app.current?.querySelector("dialog[open], [role=menu]:popover-open")
-      ) {
+      if (meant === "palette" && wantsLink(target)) return;
+      if (app.current && isCovered(app.current)) {
         if (meant === "palette") event.preventDefault();
         return;
       }
@@ -54,6 +64,8 @@ export function useShortcuts(
         if (undo()) event.preventDefault();
         return;
       }
+      // It is open already, and may have a slot in its address.
+      if (meant === "new" && isHere("new")) return;
       event.preventDefault();
       if (meant === "palette") openPalette();
       else goTo(hrefOf(meant));
@@ -63,4 +75,50 @@ export function useShortcuts(
     return () =>
       window.removeEventListener("keydown", onKeyDown, { capture: true });
   }, [app, openPalette, undo]);
+}
+
+/** Something that has a use for keys of its own. */
+const PRESSABLE = "button, a, select, summary";
+
+/** What a single key of a screen can be. */
+export interface ScreenKey {
+  letter: string;
+  digit: number | null;
+}
+
+/**
+ * Single keys of one screen, as long as it is there. They follow the switch for
+ * single letters, and never take a key from somebody who is writing. Numbers
+ * don't count either while the focus is on something to press.
+ */
+export function useKeys(
+  part: RefObject<HTMLElement | null>,
+  onKey: (key: ScreenKey) => boolean,
+) {
+  const handler = useRef(onKey);
+  useEffect(() => {
+    handler.current = onKey;
+  });
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const { target, ctrlKey, metaKey, altKey, repeat } = event;
+      const app = part.current?.closest(".mh");
+      // The app has gone elsewhere with it, and this screen isn't meant.
+      if (event.defaultPrevented) return;
+      const hasModifier = ctrlKey || metaKey || altKey || hasAltGr(event);
+      if (!app || hasModifier || repeat || !hasLetters()) return;
+      const isOurs =
+        target === document.body ||
+        (target instanceof Node && app.contains(target));
+      if (!isOurs || isTyping(target) || isCovered(app)) return;
+      const isOnButton =
+        target instanceof Element && target.closest(PRESSABLE) !== null;
+      const digit = isOnButton ? null : digitOf(event);
+      if (handler.current({ letter: letterOf(event), digit })) {
+        event.preventDefault();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [part]);
 }

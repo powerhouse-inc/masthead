@@ -44,6 +44,7 @@ describe("who may do what", () => {
   type Ids = Omit<Awaited<ReturnType<typeof room>>, "api" | "driveId">;
   const ALL = [admin, editor, author, reader, stranger];
   const slotAt = "2099-01-05T08:00:00.000Z";
+  const IMAGE = "https://images.example/a.png";
   const by = { id: author };
   const at = new Date(0).toISOString();
 
@@ -64,7 +65,9 @@ describe("who may do what", () => {
     const play = (...steps: Action[]) =>
       api.write(approvedId, ...steps.map((step) => dated(step, Date.now())));
     await play(
-      Post.actions.editContent({ body: "Text", slug: "news", by, at }),
+      Post.actions.editContent({
+        ...{ body: `Text ![a](${IMAGE})`, slug: "news", by, at },
+      }),
       Post.actions.setDestinations({
         destinations: [{ channelId: "blog", role: "MAIN", delayMinutes: 0 }],
         ...{ by, at },
@@ -88,12 +91,16 @@ describe("who may do what", () => {
     await api.run("mastheadSchedule", plan, editor);
 
     // One that is on the blog, while nobody knows what became of it elsewhere.
-    const hook = { driveId, moduleId: "webhook", name: "Hook" };
-    const hookId = await api.run<string>("mastheadAddChannel", hook, admin);
+    const letter = { moduleId: "substack", address: "https://a.example" };
+    const letterId = await api.run<string>(
+      "mastheadAddChannel",
+      { driveId, name: "Letter", ...letter },
+      admin,
+    );
     const openId = await newPost();
     const places = [
       { channelId: "blog", role: "MAIN" as const, delayMinutes: 0 },
-      { channelId: hookId, role: "COPY" as const, delayMinutes: 0 },
+      { channelId: letterId, role: "COPY" as const, delayMinutes: 0 },
     ];
     const stateOf = (id: string) => {
       const found = api
@@ -130,9 +137,9 @@ describe("who may do what", () => {
         at: past,
       }),
       record("blog", "SENT"),
-      record(hookId, "UNCLEAR"),
+      record(letterId, "UNCLEAR"),
     );
-    const open = { postId: openId, channelId: hookId, seenAt: past };
+    const open = { postId: openId, channelId: letterId, seenAt: past };
     /** When something has happened in the newsroom last, at the latest. */
     const last = Math.max(
       Date.now(),
@@ -273,6 +280,11 @@ describe("who may do what", () => {
       may: [admin, editor],
       args: ({ open: { postId } }) => ({ postId }),
     },
+    mastheadCopyImage: {
+      // The post is the author's.
+      may: [admin, editor, author],
+      args: ({ approvedId: postId }) => ({ postId, address: IMAGE }),
+    },
     mastheadConnect: {
       may: [admin],
       args: ({ channelId }) => ({
@@ -299,9 +311,11 @@ describe("who may do what", () => {
   };
 
   it("has a row for every mutation", () => {
-    expect(Object.keys(TABLE).sort()).toEqual(
-      createTestApi().mutations.toSorted(),
+    // Those of the AI have a table of their own, in `ai-api`.
+    const mutations = createTestApi().mutations.filter(
+      (name) => !name.startsWith("mastheadAi"),
     );
+    expect(Object.keys(TABLE).sort()).toEqual(mutations.sort());
   });
 
   describe.each(Object.entries(TABLE))("%s", (name, row) => {

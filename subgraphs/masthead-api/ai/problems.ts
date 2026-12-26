@@ -189,10 +189,19 @@ export const notSaved = () =>
     `The image was made and paid for, but it couldn't be saved. Ask ${OPERATOR} to check its storage before you make another one.`,
   );
 
-export const priceNotAccepted = (highest: string) =>
+const PRICED = {
+  video: ["This video", "it"],
+  images: ["These images", "them"],
+  prompt: ["This prompt", "it"],
+} as const;
+
+export const priceNotAccepted = (
+  highest: string,
+  what: keyof typeof PRICED = "video",
+) =>
   problem(
     "AI_PRICE_NOT_ACCEPTED",
-    `This video can cost up to ${highest}. Accept that price to make it.`,
+    `${PRICED[what][0]} can cost up to ${highest}. Accept that price to make ${PRICED[what][1]}.`,
   );
 
 const MAYBE_CHARGED =
@@ -215,5 +224,6 @@ export const VIDEO = {
   notSaved: `The video was made and paid for, but it couldn't be saved after several tries. Ask ${OPERATOR} to check its storage, and to look for the video at openrouter.ai.`,
   unclear:
     "Nobody knows whether this video is being made, because the AI service gave no clear answer. Its highest price counts toward the budget. Check the account's activity at openrouter.ai before you try again.",
+  keyChanged: `The publication's AI key was changed while this video was being made, so it can't be fetched any more. ${MAYBE_CHARGED} Look for it in the old key's account at openrouter.ai.`,
   notStored: `This video was started, but the Switchboard couldn't keep track of it. Its highest price counts toward the budget. Ask ${OPERATOR} to look for it at openrouter.ai before you try again.`,
 } as const;

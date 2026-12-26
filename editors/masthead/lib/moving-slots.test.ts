@@ -1,3 +1,4 @@
+import { stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dice as diceOf, type Dice } from "../dev/random-newsroom.js";
 import { sampleNewsroom, type Person } from "../dev/sample.js";
@@ -260,7 +261,7 @@ describe("what has changed at a slot", () => {
     const { actions, post } = atDesk(one);
     const thursday = key("14T10:00");
     const before = rulesOf(one).target("kettle", thursday);
-    await value(actions.withdraw("tram"));
+    await value(actions.withdraw("tram", stepSeen(post("tram").state)));
     const { contentRevision } = post("tram").state;
     await value(actions.editPost("tram", { title: "Trams" }, contentRevision));
     expect(rulesOf(one).news!("kettle", thursday, before)).toBe(changed);

@@ -10,6 +10,7 @@ import { moduleById, modules } from "../../../integrations/registry.js";
 import { SEAL_KEY, sealOf, type Sealed } from "../../../pieces/shared/seal.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { logFailure, problem } from "../errors.js";
+import { sayOnce } from "../../../processors/post-index/patience.js";
 import { withLock, withLongLock } from "../locks.js";
 import { enforcement } from "../permissions/enforcement.js";
 import { accountIn } from "./account.js";
@@ -27,6 +28,7 @@ import { filledIn, formOf, redirectUri } from "./form.js";
 import {
   outcomeOf,
   resultOf,
+  unexplained,
   signInProblem,
   type Run,
   type SendResult,
@@ -46,6 +48,9 @@ import {
   type Piece,
   type Workflow,
 } from "./workflows.js";
+
+/** Why a post isn't to be sent any more, or undefined if it still is. */
+export type Stop = () => Promise<string | undefined>;
 
 export interface Engine {
   /** Whether channels can be used here, or what has to be done first. */
@@ -84,12 +89,17 @@ export interface Engine {
    * With `repeat`, which says that an earlier try may have gone out, "not-sent"
    * and "refused" come back only if every earlier try is known.
    *
+   * It can wait long for its turn. So `stop` is asked once more right before the
+   * engine is told to start, while no other post to the channel can begin. With a
+   * reason from it, nothing starts, and the reason comes back as "not-sent".
+   *
    * Throws `AskLater` if nobody can say what happened. Then ask `outcome`.
    */
   send(
     channelId: string,
     deliveryId: string,
     input: Omit<PublishInput, "deliveryId">,
+    stop?: Stop,
   ): Promise<SendResult>;
 
   /**
@@ -124,15 +134,15 @@ const notSent = (why: string): SendResult => ({
 });
 
 const UNFINISHED =
-  "The connection of this channel isn't complete. Connect it again in the settings.";
+  "The connection of this channel isn't complete. Connect it again under Integrations.";
 
 const NO_KEY =
-  "Masthead has lost its key for this channel, and sends nothing without it. Connect the channel again in the settings.";
+  "Masthead has lost its key for this channel, and sends nothing without it. Connect the channel again under Integrations.";
 
 const notConnected = () =>
   problem(
     "NOT_CONNECTED",
-    "This channel isn't connected. Connect it in the settings first.",
+    "This channel isn't connected. Connect it under Integrations first.",
   );
 
 const onItsWay = () =>
@@ -302,6 +312,14 @@ const LOST: SendResult = {
     "Masthead doesn't know what became of an earlier try, for example because the channel was disconnected since. Look at the channel before you send it again.",
 };
 
+/** What a run says of its post. What people aren't told, the log has. */
+function explained(run: Run): SendResult {
+  const words = unexplained(run);
+  if (words)
+    sayOnce("A send failed in a way that Masthead doesn't know", words);
+  return resultOf(run);
+}
+
 /**
  * What is known of a delivery's earlier tries, the newest first. "Not sent" and
  * "refused" are said only by somebody who has seen every one of them. The
@@ -311,7 +329,7 @@ const LOST: SendResult = {
 function resultsOf({ runs }: Journal, begun: number | undefined): SendResult[] {
   const isWhole =
     begun !== undefined && runs.length >= begun && !runs.at(-1)?.isRepeat;
-  return [...runs.map(resultOf), ...(isWhole ? [] : [LOST])];
+  return [...runs.map(explained), ...(isWhole ? [] : [LOST])];
 }
 
 /** Whether the outcome of the earlier runs is the answer to another `send`. */
@@ -324,6 +342,7 @@ async function sendOnce(
   host: Host,
   channelId: string,
   input: PublishInput,
+  stop?: Stop,
 ): Promise<SendResult> {
   const { deliveryId, repeat = false } = input;
   const workflow = await findDocument("workflow", channelId);
@@ -350,7 +369,7 @@ async function sendOnce(
   let result: SendResult;
   if (!workflow) {
     result = notSent(
-      "This channel isn't connected. Connect it in the settings.",
+      "This channel isn't connected. Connect it under Integrations.",
     );
   } else if (journal.isBusy) {
     result = notSent(
@@ -358,7 +377,9 @@ async function sendOnce(
     );
   } else {
     const before = Math.max(begun ?? 0, journal.runs.length);
-    result = await fire(host, channelId, workflow, input, journal, before);
+    result = await fire(host, channelId, workflow, input, {
+      ...{ earlier: journal.runs, before, stop },
+    });
   }
   return outcomeOf([result, ...earlier()]) ?? result;
 }
@@ -368,9 +389,16 @@ async function fire(
   channelId: string,
   workflow: Workflow,
   input: PublishInput,
-  { runs: earlier }: Journal,
-  /** How many runs were begun for the delivery until now. */
-  before: number,
+  {
+    earlier,
+    before,
+    stop,
+  }: {
+    earlier: Journal["runs"];
+    /** How many runs were begun for the delivery until now. */
+    before: number;
+    stop: Stop | undefined;
+  },
 ): Promise<SendResult> {
   const reason = await obstacle(host, channelId, workflow);
   if (reason) return notSent(reason);
@@ -380,11 +408,21 @@ async function fire(
   const { deliveryId, repeat: isRepeat } = input;
   const workflowId = workflow.header.id;
   await tries().began(channelId, deliveryId, before + 1);
+  // After the note: another process that asks now can't be told that nothing
+  // was sent, and so can't send it itself.
+  const over = await stop?.().catch((error: unknown) => {
+    logFailure("Nobody can say whether a post is still to be sent", error);
+    return "Masthead couldn't make sure that this may still go out. It tries again.";
+  });
+  if (over !== undefined) {
+    await tries().began(channelId, deliveryId, before);
+    return notSent(over);
+  }
   let result: SendResult;
   try {
     const payload = sealed(key, workflow, input);
     const run = await tell<Run>(host, "fire", { workflowId, payload });
-    result = resultOf({ ...run, isRepeat });
+    result = explained({ ...run, isRepeat });
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
     // It may have begun all the same, and only the journal knows. This throws
@@ -393,7 +431,7 @@ async function fire(
     // Not by their number: an old one may be pruned at the same moment.
     const begun = runs.find(({ id }) => !earlier.some((one) => one.id === id));
     result = begun
-      ? resultOf(begun)
+      ? explained(begun)
       : notSent("The workflow engine didn't start. Send it again in a moment.");
   }
   // This run did nothing, so nobody misses it if the journal loses it.
@@ -570,7 +608,7 @@ export function createEngine(host: Host): Engine {
         : undefined;
     },
 
-    async send(channelId, deliveryId, input) {
+    async send(channelId, deliveryId, input, stop) {
       if (!isDeliveryId(deliveryId)) {
         const why = "Its delivery id has other signs than A-Z, 0-9, . _ -.";
         return input.repeat ? LOST : notSent(why);
@@ -582,7 +620,9 @@ export function createEngine(host: Host): Engine {
         const before = input.repeat ? 1 : 0;
         await orAskLater(() => tries().expect(channelId, deliveryId, before));
         return withLongLock(lockOf(channelId), () =>
-          orAskLater(() => sendOnce(host, channelId, { ...input, deliveryId })),
+          orAskLater(() =>
+            sendOnce(host, channelId, { ...input, deliveryId }, stop),
+          ),
         );
       });
     },

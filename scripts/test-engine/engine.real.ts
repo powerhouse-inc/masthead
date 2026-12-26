@@ -5,7 +5,7 @@
  *
  *     pnpm test:engine
  *
- * It works in a copy of the project, on three ports from MASTHEAD_TEST_PORT on
+ * It works in a copy of the project, on four ports from MASTHEAD_TEST_PORT on
  * (20500), and in MASTHEAD_TEST_FOLDER, or a temporary folder that is deleted
  * when all went well. Nothing outside this computer is contacted: see
  * `no-way-out.ts`.
@@ -17,8 +17,10 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { RequestListener } from "node:http";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +28,7 @@ import { crc32, deflateSync } from "node:zlib";
 import type { Action, GlobalStateOf } from "document-model";
 import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
+import { certificateFor, startHttps } from "../../lib/testing-https.js";
 import type { SendResult } from "../../subgraphs/masthead-api/engine/results.js";
 import { dated } from "../../subgraphs/masthead-api/testing-reactor.js";
 import { startReceiver } from "./receiver.js";
@@ -93,6 +96,11 @@ function pngOf(width: number, height: number): Buffer<ArrayBuffer> {
 
 let renown: Awaited<ReturnType<typeof startRenown>>;
 let receiver: Awaited<ReturnType<typeof startReceiver>>;
+/** Another server, whose images people show in their posts. */
+const IMAGES = "images.example";
+let images: Awaited<ReturnType<typeof startHttps>>;
+/** What it answers with right now, or nothing for as long as it is undefined. */
+let shows: { status: number; body: Buffer } | undefined;
 let copy: string;
 let switchboard: Switchboard;
 /** The publication's admin, a member, a stranger, and who runs the Switchboard. */
@@ -119,6 +127,8 @@ const start = async (more: Record<string, string> = {}) => {
       ADMINS: people.root.address,
       MASTHEAD_FOUNDERS: people.ada.address,
       PUBLIC_URL,
+      MASTHEAD_TEST_STAND_IN: `${IMAGES}:${PORT + 3}`,
+      NODE_EXTRA_CA_CERTS: join(folder, "images.pem"),
     },
   });
 };
@@ -127,6 +137,13 @@ beforeAll(async () => {
   mkdirSync(folder, { recursive: true });
   renown = await startRenown(PORT + 1);
   receiver = await startReceiver(PORT + 2, PATH, SIGNING_SECRET);
+  const certificate = certificateFor([IMAGES]);
+  writeFileSync(join(folder, "images.pem"), certificate.cert);
+  const answer: RequestListener = (_, response) => {
+    // Otherwise it stays open, as with a server that is far too slow.
+    if (shows) response.writeHead(shows.status).end(shows.body);
+  };
+  images = await startHttps(certificate, answer, { port: PORT + 3 });
   await renown.signIn("server", join(folder, "data", ".ph"));
   const [ada, eli, sam, root] = await Promise.all(
     ["ada", "eli", "sam", "root"].map((name) => renown.person(name)),
@@ -145,6 +162,7 @@ afterAll(async () => {
   await switchboard.stop();
   switchboard.clear();
   await receiver.stop();
+  await images.stop();
   await renown.stop();
   if (isWell && !given) rmSync(folder, { recursive: true });
   else console.log(`What it wrote is in ${folder}`);
@@ -752,7 +770,11 @@ describe("a post", () => {
   }
 
   /** Eli's post with a teaser, which has a time in so many seconds. */
-  async function newPost(inSeconds: number, isApproved = true) {
+  async function newPost(
+    inSeconds: number,
+    isApproved = true,
+    { delayMinutes = 0, image = "" } = {},
+  ) {
     const text = `Post ${++posts}`;
     const { postId } = await api<{ postId: string }>(
       `mutation ($d: String!, $o: String!) {
@@ -765,15 +787,19 @@ describe("a post", () => {
     await act(
       people.eli,
       postId,
-      actions.editContent({ body: text, slug: `post-${posts}`, ...who }),
+      actions.editContent({
+        ...{ body: `${text}${image}`, slug: `post-${posts}`, ...who },
+      }),
       actions.setDestinations({
-        destinations: [
-          { channelId: hook, role: "MAIN", delayMinutes: 0 },
-          {
-            ...{ channelId: echo, role: "TEASER", delayMinutes: 0 },
-            text: `${text}: {link}`,
-          },
-        ],
+        destinations: image
+          ? [{ channelId: "blog", role: "MAIN", delayMinutes: 0 }]
+          : [
+              { channelId: hook, role: "MAIN", delayMinutes: 0 },
+              {
+                ...{ channelId: echo, role: "TEASER", delayMinutes },
+                text: `${text}: {link}`,
+              },
+            ],
         ...who,
       }),
       actions.submit(who),
@@ -1276,7 +1302,182 @@ describe("a post", () => {
     });
   });
 
+  const deliveriesOf = async (postId: string) => {
+    const { deliveries } = await api<{
+      deliveries: { status: string; at: string; error: string | null }[];
+    }>(
+      `query ($p: OID!) { mastheadDeliveries(postId: $p) { deliveries { status at error canConfirm } } }`,
+      { p: postId },
+    );
+    return deliveries;
+  };
+  const decide = async (
+    name: "mastheadRetryDelivery" | "mastheadConfirmDelivery",
+    postId: string,
+    index: number,
+  ) => {
+    const { at: seenAt } = (await deliveriesOf(postId))[index];
+    return api(
+      `mutation ($p: OID!, $c: OID!, $s: DateTime!) {
+        ${name}(postId: $p, channelId: $c, seenAt: $s) ${CHANGE}
+      }`,
+      { p: postId, c: [hook, echo][index], s: seenAt },
+    );
+  };
+  const becomes = (postId: string, index: number, status: string) =>
+    vi.waitFor(
+      async () => expect((await statusesOf(postId))[index]).toBe(status),
+      { timeout: 60_000, interval: 500 },
+    );
+
+  it("isn't sent to a channel that was switched off while it waited in its line", async () => {
+    receiver.hold(true);
+    const first = await newPost(2);
+    await vi.waitFor(() => expect(arrivedOf(first.text)).toHaveLength(1), {
+      timeout: 40_000,
+    });
+    const second = await newPost(1);
+    await becomes(second.postId, 0, "SENDING");
+    await sleep(2000);
+    const enable = (enabled: boolean) =>
+      api(
+        `mutation ($d: String!, $id: OID!, $e: Boolean!) {
+          mastheadSetChannelEnabled(driveId: $d, id: $id, enabled: $e)
+        }`,
+        { id: hook, e: enabled },
+      );
+    await enable(false);
+    receiver.hold(false);
+    await isOut(first.postId);
+    await becomes(second.postId, 0, "FAILED");
+    expect((await deliveriesOf(second.postId))[0].error).toMatch(
+      /switched off\. Nothing was posted/,
+    );
+    expect(arrivedOf(second.text)).toEqual([]);
+    await enable(true);
+    await decide("mastheadRetryDelivery", second.postId, 0);
+    await isOut(second.postId);
+    expect(arrivedOf(second.text)).toHaveLength(2);
+  });
+
+  it("doesn't go out a second time after a restore, once people have said what is there", async () => {
+    const { postId, text } = await newPost(2, true, { delayMinutes: 1 });
+    const due = await newPost(60);
+    await becomes(postId, 0, "SENT");
+    // The backup, with a teaser that waits, and a post that has a time.
+    const [data, backup] = ["data", "backup"].map((one) => join(folder, one));
+    await switchboard.stop();
+    cpSync(data, backup, { recursive: true });
+    await start();
+    await isOut(postId);
+    await isOut(due.postId);
+    expect(arrivedOf(text)).toHaveLength(2);
+    expect(arrivedOf(due.text)).toHaveLength(2);
+
+    await switchboard.stop();
+    rmSync(data, { recursive: true });
+    cpSync(backup, data, { recursive: true });
+    rmSync(backup, { recursive: true });
+    const off = { MASTHEAD_PUBLISHING: "off", PH_WORKFLOWS_ENABLED: "false" };
+    await start(off);
+    const features = await api<object>(
+      "{ mastheadFeatures { publishing publishingTroubles } }",
+    );
+    expect(features).toEqual({
+      publishing: false,
+      publishingTroubles: [expect.stringMatching(/MASTHEAD_PUBLISHING/)],
+    });
+    // Both look as if they were still to go.
+    expect(await statusesOf(postId)).toEqual(["SENT", "WAITING"]);
+    expect((await stateOf(due.postId)).status).toBe("APPROVED");
+    await decide("mastheadConfirmDelivery", postId, 1);
+    await api(
+      `mutation ($p: OID!) { mastheadUnschedule(postId: $p) ${CHANGE} }`,
+      { p: due.postId },
+    );
+    await switchboard.stop();
+    await start();
+    await sleep(20_000);
+    expect((await stateOf(postId)).status).toBe("PUBLISHED");
+    expect(await stateOf(due.postId)).toMatchObject({
+      ...{ status: "APPROVED", schedule: null, missedReason: null },
+    });
+    expect(arrivedOf(text)).toHaveLength(2);
+    expect(arrivedOf(due.text)).toHaveLength(2);
+  });
+
+  it("has the image that people approved, whatever its server shows later", async () => {
+    /** The beginning of a PNG, and something to know it by. */
+    const png = (what: string) => {
+      const file = Buffer.alloc(60);
+      file.write("\x89PNG\r\n\x1a\n", "latin1");
+      file.set([0, 0, 0, 4, 0, 0, 0, 5], 16);
+      file.write(what, 30);
+      return { status: 200, body: file };
+    };
+    const address = `https://${IMAGES}/cat.png`;
+    interface Listed {
+      state: string;
+      reason: string | null;
+    }
+    const listed = (postId: string) =>
+      api<Listed[]>(
+        `query ($p: OID!) { mastheadOutsideImages(postId: $p) { address state reason mimeType width } }`,
+        { p: postId },
+        people.eli,
+      );
+    shows = undefined;
+    const { postId } = await newPost(3600, false, {
+      image: ` ![A cat](${address})`,
+    });
+    expect(await listed(postId)).toMatchObject([
+      { address, state: "COPYING", reason: null },
+    ]);
+    await expect(approve(postId)).rejects.toThrow(/image-not-copied/);
+    // Killed in the middle. The next one goes on.
+    await switchboard.stop("SIGKILL");
+    shows = png("the first cat");
+    await start();
+    await vi.waitFor(
+      async () =>
+        expect(await listed(postId)).toMatchObject([
+          { state: "COPIED", reason: null, mimeType: "image/png", width: 4 },
+        ]),
+      { timeout: 90_000, interval: 500 },
+    );
+    const seen = await api<{ data: string }>(
+      `query ($p: OID!, $a: String!) { mastheadOutsideImage(postId: $p, address: $a) { data } }`,
+      { p: postId, a: address },
+      people.eli,
+    );
+    expect(Buffer.from(seen.data, "base64")).toEqual(shows.body);
+    await approve(postId);
+    shows = png("another cat");
+    await api(
+      `mutation ($p: OID!) { mastheadPublishNow(postId: $p) ${CHANGE} }`,
+      { p: postId },
+    );
+    await vi.waitFor(
+      async () =>
+        expect((await stateOf(postId)).publishRound, "started").toBe(1),
+      { timeout: 60_000, interval: 500 },
+    );
+    const sealed = await switchboard.order<{
+      markdown: string;
+      images: string[];
+    }>("sealed", { postId, channelId: "blog" });
+    expect(sealed.markdown).not.toContain(IMAGES);
+    expect(sealed.images).toEqual([seen.data]);
+  });
+
+  // ── with the clock ahead: these come last ─────────────────────────────────
+
+  /** Its main place is out before the outage, and its teaser due in it. */
+  let halfOut: { postId: string; text: string };
+
   it("goes out after an outage of ten minutes, and not after three hours", async () => {
+    halfOut = await newPost(2, true, { delayMinutes: 30 });
+    await becomes(halfOut.postId, 0, "SENT");
     const due = await newPost(5);
     const later = await newPost(20 * 60);
     await switchboard.stop("SIGKILL");
@@ -1295,6 +1496,19 @@ describe("a post", () => {
       { timeout: 60_000, interval: 500 },
     );
     expect(arrivedOf(later.text)).toEqual([]);
+  });
+
+  it("isn't sent hours late by itself, but is if a person wants it", async () => {
+    // It is still three hours later.
+    const { postId, text } = halfOut;
+    await becomes(postId, 1, "FAILED");
+    const [, teaser] = await deliveriesOf(postId);
+    expect(teaser.error).toMatch(/^This was due on .*It wasn't sent, because/);
+    expect(arrivedOf(text)).toHaveLength(1);
+    await decide("mastheadRetryDelivery", postId, 1);
+    await isOut(postId);
+    // The piece has the same clock, and takes the seal.
+    expect(arrivedOf(text)).toHaveLength(2);
   });
 });
 

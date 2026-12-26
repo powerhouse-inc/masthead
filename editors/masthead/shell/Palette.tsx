@@ -1,25 +1,47 @@
 /** Ctrl or Cmd+K: every post and every command, two letters away. */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { commandsFor, findCommands, type Command } from "../lib/commands.js";
+import { flushSync } from "react-dom";
+import {
+  commandsFor,
+  findCommands,
+  IDEA,
+  ideaIn,
+  type Command,
+} from "../lib/commands.js";
+import { useIdeas } from "../lib/use-tray.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import { goTo } from "../lib/use-place.js";
 import { Modal } from "../ui/Dialog.js";
 import { StatusMark } from "../ui/index.js";
 import { useHost } from "./host.js";
+import { IdeaRows } from "./IdeaRows.js";
+
+/** The command that keeps what was typed. */
+const SAVE = "save idea";
 
 export function Palette({ onClose }: { onClose: () => void }) {
   const { posts } = useReady();
   const room = useRoom();
   const now = useMinute();
   const { extras, isDark, setDark } = useHost();
+  const { save, retry, drop, failed, sending } = useIdeas();
   const [query, setQuery] = useState("");
+  const typed = useRef("");
+  /** Also for whoever waits, and wants to know what is there by then. */
+  const fill = (text: string) => {
+    typed.current = text;
+    setQuery(text);
+    setChosen(0);
+  };
   const [chosen, setChosen] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const listId = useId();
 
   const commands = useMemo(
     () => [
       ...commandsFor(posts, room, now),
+      { key: "idea", label: "Write down an idea", fill: IDEA },
       {
         key: "theme",
         label: isDark ? "Use the light theme" : "Use the dark theme",
@@ -29,7 +51,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
     ],
     [posts, room, now, extras, isDark, setDark],
   );
-  const found = useMemo(() => findCommands(commands, query), [commands, query]);
+  const found = useMemo(() => {
+    const some = findCommands(commands, query);
+    const idea = ideaIn(query);
+    if (idea === null) return some;
+    const { title } = idea;
+    const label = `Save “${title}” as an idea`;
+    const command: Command = { key: SAVE, label, run: () => undefined };
+    return idea.isMeant ? [command, ...some] : [...some, command];
+  }, [commands, query]);
   const index = Math.min(chosen, Math.max(0, found.length - 1));
   useEffect(() => {
     list.current
@@ -37,9 +67,24 @@ export function Palette({ onClose }: { onClose: () => void }) {
       ?.scrollIntoView({ block: "nearest" });
   }, [index, found]);
 
+  /**
+   * The line is empty at once, for the next idea. The palette closes once this
+   * one is safe, unless somebody has gone on typing.
+   */
+  async function saveIdea() {
+    const idea = ideaIn(query);
+    if (!idea) return;
+    fill(IDEA);
+    if ((await save(idea.title)) && typed.current === IDEA) onClose();
+  }
   function run(command: Command | undefined) {
     if (!command) return;
-    onClose();
+    if (command.fill !== undefined) {
+      return fill(command.fill);
+    }
+    if (command.key === SAVE) return void saveIdea();
+    // The focus goes back to where it was, and then away from there.
+    flushSync(onClose);
     if (command.href !== undefined) goTo(command.href);
     command.run?.();
   }
@@ -51,6 +96,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <input
+        ref={input}
         role="combobox"
         aria-label="Find a post or do something"
         aria-expanded="true"
@@ -64,10 +110,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         placeholder="Find a post or do something"
         className="w-full border-b-[1.5px] border-mh-rule bg-transparent px-5.5 py-4.5 font-mh-head text-[1.625rem] leading-tight outline-none placeholder:text-mh-ink-soft"
         value={query}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setChosen(0);
-        }}
+        onChange={(event) => fill(event.target.value)}
         onKeyDown={(event) => {
           const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
           if (step !== undefined && found.length > 0) {
@@ -96,6 +139,21 @@ export function Palette({ onClose }: { onClose: () => void }) {
           />
         ))}
       </ul>
+      {sending.length > 0 && (
+        <p role="status" className="px-5.5 pb-4.5 text-mh-ink-soft">
+          Saving “{sending[0].title}”
+        </p>
+      )}
+      {failed.length > 0 && (
+        <div className="px-5.5 pb-4.5">
+          <IdeaRows
+            ideas={failed}
+            onRetry={({ id, title }) => void retry(id, title)}
+            onDrop={({ id }) => drop(id)}
+            onDone={() => input.current?.focus()}
+          />
+        </div>
+      )}
       {found.length === 0 && (
         <p role="status" className="px-5.5 pb-4.5">
           Nothing found for “{query}”. Try a word from a headline.

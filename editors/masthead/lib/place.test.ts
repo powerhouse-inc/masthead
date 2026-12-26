@@ -28,6 +28,20 @@ describe("where the app is", () => {
     expect(placeIn("#/post/%E0%A4%A")).toMatchObject({ view: "desk" });
   });
 
+  it("hands on what a screen keeps after the question mark", () => {
+    expect(placeIn("#/board?find=a%3Fb&channel=x")).toEqual({
+      view: "board",
+      id: null,
+      detail: null,
+      search: "find=a%3Fb&channel=x",
+    });
+    expect(placeIn("#/post/a%3Fb?why=?")).toMatchObject({
+      id: "a?b",
+      search: "why=?",
+    });
+    expect(placeIn("#/board?")).not.toHaveProperty("search");
+  });
+
   it("needs a post to show one", () => {
     expect(placeIn("#/post")).toMatchObject({ view: "desk" });
   });

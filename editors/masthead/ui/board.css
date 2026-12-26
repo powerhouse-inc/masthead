@@ -1,0 +1,461 @@
+/* The board: six columns from an idea to what is out, and cards in them. */
+@layer external-packages {
+  .mh-board-page {
+    display: grid;
+    gap: 20px;
+    padding: 24px var(--mh-gutter) 9rem;
+  }
+
+  /* ── the head ───────────────────────────────────────────────────────── */
+
+  .mh-board-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+  }
+  .mh-filters {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+
+    & .mh-btn {
+      gap: 5px;
+      padding-inline: 13px 10px;
+    }
+    & .mh-btn svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  .mh-filter-name {
+    overflow: hidden;
+    max-width: 11rem;
+    text-overflow: ellipsis;
+  }
+  .mh-lookup {
+    position: relative;
+    width: 216px;
+
+    & > svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+    & > .mh-field {
+      min-height: 2.25rem;
+      padding: 5px 10px 6px 36px;
+      border-color: var(--mh-ink);
+      border-radius: 999px;
+      font-size: 0.84375rem;
+    }
+  }
+  /* The browser's own is blue, which means something here. */
+  .mh-lookup > input::-webkit-search-cancel-button {
+    width: 14px;
+    height: 14px;
+    appearance: none;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 2l10 10M12 2L2 12' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    cursor: pointer;
+  }
+  .mh-found {
+    font-size: 0.84375rem;
+
+    &:not(:empty) {
+      margin-left: 6px;
+    }
+  }
+  .mh-board-hint {
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+  }
+  .mh-archive {
+    position: relative;
+    margin-right: -10px;
+    border-radius: 999px;
+  }
+  .mh-archive > .mh-btn[aria-expanded="true"] {
+    background: var(--mh-wash-strong);
+  }
+  .mh-archive-count {
+    color: var(--mh-ink-soft);
+    font-weight: 400;
+  }
+  .mh-moving .mh-archive[data-open],
+  .mh-moving .mh-archive[data-aim][data-open] {
+    border-radius: 999px;
+
+    & > .mh-press {
+      border-radius: 999px;
+    }
+    /* Its name is what a drop does. */
+    & .mh-verb {
+      display: none;
+    }
+  }
+
+  /* ── what was put away ──────────────────────────────────────────────── */
+
+  .mh-shelf {
+    display: grid;
+    gap: 10px;
+    padding-bottom: 20px;
+    border-bottom: 3px solid var(--mh-rule);
+  }
+  .mh-shelf-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr));
+    gap: 8px 14px;
+
+    & > li {
+      display: flex;
+    }
+  }
+
+  /* ── the columns ────────────────────────────────────────────────────── */
+
+  .mh-board {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 28px 14px;
+  }
+  .mh-col {
+    --mh-col-line: var(--mh-pencil-line);
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+    min-height: 300px;
+    padding-bottom: 12px;
+    border-radius: 0 0 3px 3px;
+
+    &[data-step="CHANGES_REQUESTED"] {
+      --mh-col-line: var(--mh-red);
+    }
+    &[data-step="APPROVED"],
+    &[data-step="OUT"] {
+      --mh-col-line: var(--mh-ink);
+    }
+  }
+  .mh-col-head {
+    position: sticky;
+    top: var(--mh-band);
+    z-index: 2;
+    border-top: 3px solid var(--mh-col-line);
+    background: var(--mh-paper);
+
+    & h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      padding: 9px 2px 6px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    & .mh-glyph {
+      transform: translateY(2px);
+    }
+    & small {
+      margin-left: 6px;
+      color: var(--mh-ink-soft);
+      font-weight: 400;
+      font-size: 0.78125rem;
+      white-space: nowrap;
+    }
+  }
+  .mh-col-count {
+    margin-left: auto;
+    color: var(--mh-ink-soft);
+  }
+  .mh-col-cards {
+    display: grid;
+    gap: 8px;
+
+    & > li {
+      display: flex;
+      min-width: 0;
+    }
+  }
+  .mh-col-foot {
+    display: grid;
+    justify-items: start;
+    gap: 4px;
+    padding-inline: 2px;
+    font-size: 0.84375rem;
+  }
+  .mh-col-empty {
+    padding: 4px 2px;
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+  }
+
+  /* ── a card ─────────────────────────────────────────────────────────── */
+
+  .mh-tile[data-size="l"] {
+    gap: 5px;
+    padding: 11px 12px;
+    scroll-margin: 11rem 0 6rem;
+
+    & .mh-hl {
+      font-size: 1.0625rem;
+    }
+    &[data-soon] {
+      padding-left: 21px;
+    }
+    & > small {
+      margin-top: 0;
+    }
+    & .mh-marks {
+      flex: 1;
+      flex-wrap: wrap;
+    }
+  }
+  .mh-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  /* ── while a post is moved ──────────────────────────────────────────── */
+
+  /* What a drop does here, or why it can't. The cards make room for it. */
+  .mh-col-says {
+    position: sticky;
+    /* Below the head of the column. */
+    top: 9.2rem;
+    z-index: 2;
+    display: grid;
+    grid-template-rows: 1fr;
+    margin-top: -8px;
+    padding-inline: 3px;
+    background: var(--mh-col-back);
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+    line-height: 1.35;
+    transition: grid-template-rows var(--mh-quick);
+
+    @starting-style {
+      grid-template-rows: 0fr;
+    }
+    & > p {
+      overflow: hidden;
+      padding-bottom: 8px;
+    }
+    & b {
+      display: block;
+      color: var(--mh-ink);
+      font-weight: 600;
+    }
+  }
+  .mh-moving .mh-col {
+    --mh-col-back: var(--mh-paper);
+    scroll-margin: 8rem 0 0;
+
+    &[data-open],
+    &[data-aim],
+    &[data-aim][data-open],
+    &[data-taking] {
+      border-radius: 0 0 3px 3px;
+      outline: none;
+    }
+    &[data-open] {
+      --mh-col-back: var(--mh-wash);
+    }
+    &[data-aim][data-open],
+    &[data-taking] {
+      --mh-col-back: var(--mh-wash-strong);
+    }
+    &[data-open],
+    &[data-taking] {
+      background: var(--mh-col-back);
+      box-shadow: 0 0 0 6px var(--mh-col-back);
+    }
+    &[data-aim][data-shut] {
+      box-shadow:
+        0 0 0 2px var(--mh-paper),
+        0 0 0 4px var(--mh-red);
+    }
+    & > .mh-col-head {
+      background: var(--mh-col-back);
+    }
+    /* Its head says so already, and what comes of it as well. */
+    & > .mh-verb-rail,
+    & > .mh-press > .mh-verb {
+      display: none;
+    }
+  }
+  /* Where nothing can go, and where the one in hand comes from, the cards lose
+     their color. Faded, they couldn't be read any more. */
+  .mh-moving .mh-col[data-shut] .mh-post,
+  .mh-tile[data-size="l"]:is([data-held], [data-landing]) {
+    opacity: 1;
+    border-color: var(--mh-rule);
+    background: var(--mh-paper);
+    color: var(--mh-ink-soft);
+
+    &::before {
+      opacity: 0.35;
+    }
+    & small[data-urgent] {
+      color: inherit;
+    }
+    & .mh-mark {
+      border-color: var(--mh-rule);
+      background: none;
+      color: inherit;
+    }
+    & .mh-avatar {
+      background: var(--mh-wash);
+      color: inherit;
+    }
+  }
+  .mh-tile[data-size="l"]:is([data-held], [data-landing]) {
+    border-style: dashed;
+  }
+  /* The card in hand hangs below the pointer, so one can read what the column
+     says that it is over. */
+  .mh-app:has(.mh-board-page) .mh-ghost {
+    max-width: 190px;
+    margin-top: calc(var(--mh-grabbed, 0px) + 24px);
+  }
+  .mh-moving .mh-col[data-taking] {
+    animation: mh-take 900ms infinite alternate ease-in-out;
+  }
+  @keyframes mh-take {
+    to {
+      background: var(--mh-wash);
+    }
+  }
+
+  /* ── reading before an approval ─────────────────────────────────────── */
+
+  dialog.mh-panel:has(.mh-read) {
+    width: min(680px, 100vw);
+  }
+
+  @container mh (width <= 1280px) {
+    .mh-board-hint {
+      display: none;
+    }
+  }
+  /* "Changes asked for" stays on one line. */
+  @container mh (1100px < width <= 1190px) {
+    .mh-col-head h2 {
+      gap: 5px;
+      font-size: 0.875rem;
+      white-space: nowrap;
+    }
+  }
+  /* As `perRow` in views/board/Board.tsx: 1020 px of room are 1100 of the app. */
+  @container mh (width <= 1100px) {
+    .mh-board {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .mh-col {
+      min-height: 170px;
+    }
+    .mh-moving .mh-col {
+      scroll-margin-bottom: 8rem;
+    }
+  }
+
+  .mh-jump {
+    display: none;
+  }
+  @container mh (width <= 760px) {
+    .mh-board-page {
+      gap: 14px;
+      padding-bottom: 3rem;
+    }
+    .mh-board-head {
+      justify-content: space-between;
+    }
+    .mh-filters {
+      order: 1;
+      flex: none;
+      gap: 6px;
+      width: 100%;
+
+      & .mh-btn {
+        padding-inline: 11px 8px;
+      }
+    }
+    .mh-lookup {
+      width: 100%;
+
+      & > .mh-field {
+        min-height: 2.75rem;
+        /* Smaller, a phone would zoom in. */
+        font-size: 1rem;
+      }
+    }
+    .mh-board {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 22px;
+    }
+    .mh-col {
+      min-height: 0;
+    }
+    .mh-moving .mh-col {
+      scroll-margin: 9.5rem 0 0;
+    }
+    .mh-col-head {
+      position: relative;
+      top: 0;
+    }
+    .mh-jump {
+      position: sticky;
+      top: 6.25rem;
+      z-index: 3;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      margin-inline: calc(-1 * var(--mh-gutter));
+      padding-inline: calc(var(--mh-gutter) - 6px);
+      border-bottom: 1.5px solid var(--mh-rule);
+      background: var(--mh-paper);
+
+      & > button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-height: 44px;
+        font-weight: 600;
+        font-size: 0.84375rem;
+      }
+      & > button:focus-visible {
+        outline-offset: -3px;
+      }
+      & .mh-count {
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        font-size: 0.71875rem;
+      }
+    }
+    .mh-tile[data-size="l"] .mh-hl {
+      padding-right: 34px;
+    }
+  }
+  /* The numbers in the strip, on the narrowest phones. */
+  @container mh (width <= 360px) {
+    .mh-jump > button {
+      gap: 3px;
+    }
+    .mh-jump .mh-count {
+      min-width: 15px;
+      height: 15px;
+      padding: 0 3px;
+    }
+  }
+}

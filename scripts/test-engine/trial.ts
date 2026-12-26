@@ -44,6 +44,8 @@ import {
   type Policy,
 } from "../../subgraphs/masthead-api/permissions/policy.js";
 import { switchboard } from "../../subgraphs/masthead-api/permissions/switchboard.js";
+import type { Copy } from "../../subgraphs/masthead-api/publishing/copies.js";
+import { ledgerOf } from "../../subgraphs/masthead-api/publishing/runtime.js";
 
 interface Order {
   what:
@@ -56,12 +58,13 @@ interface Order {
     | "post"
     | "manyArticles"
     | "copiedPicture"
+    | "sealed"
     | "fireWithSealOf";
   channelId: string;
   deliveryId: string;
   input: Omit<PublishInput, "deliveryId">;
   since: string;
-  /** For `post`, and for `manyArticles` the one to copy, and how often. */
+  /** For `post` and `sealed`, and for `manyArticles` the one to copy, and how often. */
   postId: string;
   count: number;
   /** For `loseChannel`. */
@@ -238,6 +241,18 @@ export class EngineTrialSubgraph extends Subgraph {
         return this.copyArticle(order.postId, order.count);
       case "copiedPicture":
         return this.addPicture(order.postId, order.count);
+      case "sealed": {
+        // What the place gets, with the content of the images in its text.
+        const ledger = ledgerOf(this);
+        const [newest] = (await ledger.copiesOf(order.postId, 1)).filter(
+          ({ channel_id }) => channel_id === channelId,
+        );
+        const { markdown, images } = JSON.parse(newest.copy) as Copy;
+        const files = await Promise.all(
+          images.map(({ name }) => ledger.file(name ?? "")),
+        );
+        return { markdown, images: files.map((file) => file?.data) };
+      }
       case "loseKey":
         return sealKeys().remove(channelId);
       case "loseChannel": {

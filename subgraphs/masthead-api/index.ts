@@ -8,6 +8,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { keepAcceptedIn } from "./accepted.js";
+import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
 import { beforeReaders, siteEntries } from "./blog/api.js";
 import { settleSites, startBlog, stopBlog } from "./blog/runtime.js";
 import { channelEntries } from "./channels.js";
@@ -21,8 +22,14 @@ import { enforcement, withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { imageEntries } from "./publishing/image-api.js";
 import { deliveryEntries } from "./publishing/people.js";
-import { beginPublishing, stopPublishing } from "./publishing/runtime.js";
+import {
+  beginPublishing,
+  startCopying,
+  stopCopying,
+  stopPublishing,
+} from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -50,6 +57,8 @@ export class MastheadApiSubgraph extends Subgraph {
       ...connectionEntries(schema),
       ...deliveryEntries(schema),
       ...siteEntries(schema),
+      ...imageEntries(schema),
+      ...aiEntries(schema),
     ];
   }
 
@@ -70,19 +79,22 @@ export class MastheadApiSubgraph extends Subgraph {
         // Nothing goes out where the roles aren't enforced.
         const isReady = (await enforcement()).ok;
         if (isReady && !this.isOver) {
+          startCopying(this);
           await beginPublishing(this);
           settleSites();
         }
         await prepareChannels(this);
       })
       .catch((error: unknown) => logFailure("The start failed", error));
+    startAiApi(this);
   }
 
   private isOver = false;
 
   override async onDisconnect(): Promise<void> {
     this.isOver = true;
-    await stopPublishing();
+    stopCopying();
+    await Promise.all([stopPublishing(), stopAiApi()]);
     await stopBlog();
   }
 }

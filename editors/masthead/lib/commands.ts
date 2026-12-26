@@ -1,5 +1,4 @@
 /** What the palette finds, and the shortcuts. */
-import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { hrefOf, type View } from "./place.js";
 import type { Room } from "./room.js";
@@ -17,6 +16,8 @@ export interface Command {
   /** Where it leads, or what it does. */
   href?: string;
   run?: () => void;
+  /** What it puts into the palette's line, to go on from there. */
+  fill?: string;
   /** Found by its name only, not listed from the start. */
   isExtra?: boolean;
 }
@@ -34,6 +35,7 @@ const SCREENS: Screen[] = [
   { view: "calendar", label: "Open the calendar", shortcut: "C" },
   { view: "board", label: "Open the board", shortcut: "B" },
   { view: "integrations", label: "Open integrations", shortcut: "I" },
+  { view: "settings", label: "Open settings" },
 ];
 
 /** What is still to come first, by time, then what has no time, then the past. */
@@ -53,11 +55,6 @@ export function commandsFor(
     shortcut,
     href: hrefOf(view),
   }));
-  if (can(room.me.role, "manageSettings", false)) {
-    const label = "Open settings";
-    const href = hrefOf("settings");
-    screens.push({ key: "settings", label, shortcut: undefined, href });
-  }
   const found = posts
     .filter(({ state }) => state.status !== "ARCHIVED")
     .map((post) => ({ post, at: slotOf(post.state) }))
@@ -75,24 +72,73 @@ export function commandsFor(
   return [...screens, ...found];
 }
 
+/** Letters that are no other letter with an accent, as people write them who don't have them. */
+const LETTERS: Partial<Record<string, string>> = {
+  ß: "ss",
+  æ: "ae",
+  œ: "oe",
+  ø: "o",
+  đ: "d",
+  ð: "d",
+  þ: "th",
+  ł: "l",
+  ħ: "h",
+  ı: "i",
+};
+/** What some write instead of leaving the accent out. */
+const SPELLED: Partial<Record<string, string>> = {
+  ä: "ae",
+  ö: "oe",
+  ü: "ue",
+  ø: "oe",
+  å: "aa",
+};
+
 /** Small letters without accents. */
 const plain = (text: string) =>
-  text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^\p{ASCII}]/gu, (letter) => LETTERS[letter] ?? letter);
+const spelled = (text: string) =>
+  plain(
+    text
+      .toLowerCase()
+      .normalize("NFC")
+      .replace(/[äöüøå]/g, (letter) => SPELLED[letter] ?? letter),
+  );
+
+/** The words that somebody looks for. None for signs alone. */
+export const wordsIn = (query: string): string[] =>
+  plain(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** The rank of what fits only if a wrong letter is forgiven. */
+export const TYPO = 3;
 
 /** How well a label fits, 0 best. Null if it doesn't. */
-function fit(label: string, words: string[]): number | null {
-  const text = plain(label);
-  const query = words.join(" ");
-  if (text.startsWith(query)) return 0;
+export function fit(label: string, words: string[]): number | null {
+  const [text, other] = [plain(label), spelled(label)];
+  const rank = fitText(text, words);
+  if (rank === 0 || other === text) return rank;
+  const second = fitText(other, words);
+  if (rank === null || second === null) return rank ?? second;
+  return Math.min(rank, second);
+}
+
+function fitText(text: string, words: string[]): number | null {
+  if (text.startsWith(words.join(" "))) return 0;
   const parts = text.split(/[^\p{L}\p{N}]+/u);
   if (words.every((word) => parts.some((part) => part.startsWith(word)))) {
     return 1;
   }
   if (words.every((word) => text.includes(word))) return 2;
-  // A word with a letter left out or swapped in.
+  // A word with a letter left out or swapped in, or two in the wrong order.
   const isClose = (word: string) =>
     word.length > 3 && parts.some((part) => isTypo(word, part));
-  return words.every(isClose) ? 3 : null;
+  return words.every(isClose) ? TYPO : null;
 }
 
 /** Whether `typed` is `word`, or its start, but for one letter. */
@@ -101,7 +147,14 @@ function isTypo(typed: string, word: string): boolean {
   let start = 0;
   while (start < typed.length && typed[start] === word[start]) start++;
   const [a, b] = [typed.slice(start), word.slice(start)];
-  return a.slice(1) === b || a === b.slice(1) || a.slice(1) === b.slice(1);
+  const isSwapped =
+    a.length > 1 && b.startsWith(a[1] + a[0]) && a.slice(2) === b.slice(2);
+  return (
+    isSwapped ||
+    a.slice(1) === b ||
+    a === b.slice(1) ||
+    a.slice(1) === b.slice(1)
+  );
 }
 
 const FIRST = 14;
@@ -125,19 +178,62 @@ export function findCommands(
     .slice(0, MOST);
 }
 
+/** What starts a line in the palette that is meant as an idea. */
+export const IDEA = "idea: ";
+/** Shorter, it is still the start of a search. */
+const SHORTEST = 3;
+
+/** The idea in what somebody has typed, and whether they said that it is one. */
+export function ideaIn(
+  query: string,
+): { title: string; isMeant: boolean } | null {
+  const meant = /^\s*idea(?::|\s)\s*(.*)$/i.exec(query)?.at(1);
+  const title = (meant ?? query).trim();
+  if (meant !== undefined)
+    return title === "" ? null : { title, isMeant: true };
+  return title.length < SHORTEST ? null : { title, isMeant: false };
+}
+
 type Pressed = Pick<
   KeyboardEvent,
   "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
->;
+> & { code?: string; getModifierState?: (name: string) => boolean };
+
+/** It writes other signs, and Linux tells it as neither Ctrl nor Alt. */
+export const hasAltGr = (pressed: Pick<Pressed, "getModifierState">) =>
+  pressed.getModifierState?.("AltGraph") ?? false;
+
+/** The letter, or on a keyboard without Latin ones the letter of its place. */
+export function letterOf({
+  key,
+  code = "",
+}: Pick<Pressed, "key" | "code">): string {
+  const letter = key.toLowerCase();
+  const isOther = /^\p{L}$/u.test(letter) && !/^[a-z]$/.test(letter);
+  return (isOther && /^Key([A-Z])$/.exec(code)?.at(1)?.toLowerCase()) || letter;
+}
+
+/** 1 to 9, also where numbers need Shift. */
+export function digitOf(
+  pressed: Pick<Pressed, "key" | "code" | "shiftKey" | "getModifierState">,
+): number | null {
+  if (hasAltGr(pressed)) return null;
+  const { key, code = "", shiftKey } = pressed;
+  const typed = /^[1-9]$/.exec(key)?.at(0);
+  const placed = shiftKey ? undefined : /^Digit([1-9])$/.exec(code)?.at(1);
+  return Number(typed ?? placed) || null;
+}
 
 /** What the keys mean, or null if they aren't the app's. */
 export function shortcutOf(
-  { key, ctrlKey, metaKey, altKey, shiftKey }: Pressed,
+  pressed: Pressed,
   isTyping: boolean,
   /** Whether single letters count at all. */
   hasLetters = true,
 ): View | "palette" | "undo" | null {
-  const letter = key.toLowerCase();
+  if (hasAltGr(pressed)) return null;
+  const { ctrlKey, metaKey, altKey, shiftKey } = pressed;
+  const letter = letterOf(pressed);
   if (altKey) return null;
   if (ctrlKey || metaKey) {
     if (letter === "k") return "palette";

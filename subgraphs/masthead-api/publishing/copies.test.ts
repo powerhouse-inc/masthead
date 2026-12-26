@@ -2,13 +2,23 @@ import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import {
+  MAIN_LINK,
+  randomPost,
+} from "../../../editors/masthead/dev/random-post.js";
+import { modules } from "../../../integrations/registry.js";
+import { cleanLine } from "../../../lib/blog/escape.js";
+import { publishInput } from "../../../lib/publish-input.js";
+import {
   copyOf,
   inputOf,
   isComplete,
   LinkLeft,
   takesLink,
   withFiles,
+  withImagesOf,
+  type Copy,
 } from "./copies.js";
+import { keyOf, type ImageRow } from "./ledger.js";
 
 type PostState = GlobalStateOf<typeof Post>;
 type PublicationState = GlobalStateOf<typeof Publication>;
@@ -27,7 +37,9 @@ const publication = {
   ...Publication.utils.createDocument().state.global,
   ...{ name: "The\nDaily", slug: "the-daily", language: "en" },
   members: [{ id: "ada", name: "Ada", role: "ADMIN" }],
-  channels: ["blog", "x", "webhook", "dev", "buttondown"].map(channel),
+  channels: ["blog", "x", "webhook", "dev", "buttondown", "mastodon"].map(
+    channel,
+  ),
 } as unknown as PublicationState;
 
 const place = (channelId: string, role: string, text?: string) => ({
@@ -64,6 +76,13 @@ const file = (source: string, rest: object = {}) => ({
   ...rest,
 });
 
+/** As if its files had been looked at. */
+const withNames = (one: Copy): Copy => ({
+  ...one,
+  media: one.media.map((file) => ({ ...file, name: "one.png" })),
+  images: [],
+});
+
 describe("a copy", () => {
   it("holds what the place gets, and what a reader sees beside it", () => {
     expect(copy("blog")).toEqual({
@@ -98,16 +117,72 @@ describe("a copy", () => {
     );
   });
 
-  it("fills a link into Markdown and into addresses", () => {
-    const text = "[More]({link}) and https://a.example/?to={link}, {link}";
+  it("has a link that can be clicked wherever its text names it", () => {
+    const text = "First published at [our blog]({link}). Also: {link}";
     const destinations = [place("blog", "MAIN"), place("dev", "COPY", text)];
     const input = inputOf(copy("dev", { destinations }), LINK, BASE);
     const encoded = "https://daily.example/a%5F%28b%29?x=1&utm_source=2";
+    const href = encoded.replace("&", "&amp;");
     expect(input.markdown).toBe(
-      `[More](${encoded}) and https://a.example/?to=${encoded}, ${encoded}`,
+      `First published at [our blog](${encoded}). Also: ${encoded}`,
     );
-    for (const value of Object.values(input)) {
-      expect(JSON.stringify(value)).not.toMatch(/\{link\}|%7Blink%7D/i);
+    expect(input.html).toContain(`<a href="${href}"`);
+    expect(input.html).toContain(">our blog</a>");
+    expect(input.html.match(/<a /g)).toHaveLength(2);
+    expect(input.text).toContain("our blog (https://daily.example/a");
+  });
+
+  it("has a link inside another address as a part of that", () => {
+    const text = "Share: https://a.example/?to={link}&t=1";
+    const destinations = [place("blog", "MAIN"), place("dev", "COPY", text)];
+    const { markdown, html } = inputOf(
+      copy("dev", { destinations }),
+      "https://daily.example/a?x=1&y=2#z",
+      BASE,
+    );
+    const inside = "https%3A%2F%2Fdaily.example%2Fa%3Fx%3D1%26y%3D2%23z";
+    expect(markdown).toBe(`Share: https://a.example/?to=${inside}&t=1`);
+    expect(html).toContain(`href="https://a.example/?to=${inside}&amp;t=1"`);
+  });
+
+  it("takes its text from the post's body with the link in that", () => {
+    const destinations = [place("blog", "MAIN"), place("mastodon", "COPY")];
+    const body = "By *us*, first at [our blog]({link}).";
+    const made = copy("mastodon", { body, destinations });
+    expect(takesLink(made)).toBe(true);
+    const { text } = inputOf(made, "https://daily.example/a", BASE);
+    expect(text).toBe("By us, first at our blog (https://daily.example/a).");
+  });
+
+  it("is what the preview shows, for random posts and every place", () => {
+    const addressOf = ({ ref }: { ref: string }) => ref;
+    for (const [seed, module] of modules.flatMap((one) =>
+      Array.from({ length: 12 }, (_, seed) => [seed, one] as const),
+    )) {
+      const { state, place: own } = randomPost(seed, module);
+      const channels = [{ ...channel(module.id), id: own.channelId }];
+      const sealed = copyOf(
+        state,
+        { ...publication, channels },
+        own.channelId,
+        APPROVED,
+      );
+      const { media: _, ...shown } = publishInput(
+        state,
+        own.channelId,
+        module,
+        { link: MAIN_LINK, addressOf, deliveryId: "d" },
+      );
+      const { media: __, ...sent } = inputOf(
+        withNames(sealed),
+        MAIN_LINK,
+        BASE,
+      );
+      expect({ ...sent, deliveryId: "d" }).toEqual({
+        ...shown,
+        title: cleanLine(shown.title),
+        tags: shown.tags.map(cleanLine),
+      });
     }
   });
 
@@ -120,51 +195,76 @@ describe("a copy", () => {
 });
 
 describe("the files of a copy", () => {
-  const PHOTO = "https://a.example/p.png";
-  const body = `Look: ![A cat](${PHOTO})`;
-  const withCover = { media: [cover], coverId: "m1", body };
-  const [ref, src] = [`ref:${cover.ref}`, `src:${PHOTO}`];
+  const media = [cover];
+  const withCover = { media, coverId: "m1" };
+  const ref = `ref:${cover.ref}`;
 
   it("are asked for, and then in it under their own names", () => {
     const first = copy("blog", withCover);
     expect(isComplete(first)).toBe(false);
     expect(() => inputOf(first, undefined, BASE)).toThrow(/lacks/);
     const asked = withFiles(first, [], LOOK);
-    expect(asked).toEqual({ copy: first, needs: [ref, src], problems: [] });
+    expect(asked).toMatchObject({ copy: first, problems: [] });
+    expect(asked.needs).toMatchObject([
+      { source: ref, media: { mimeType: "image/png", bytes: 3 } },
+    ]);
 
-    const files = [file(ref, { name: "one.png" }), file(src)];
+    // The content of our own files never changes.
+    const at = "2026-01-05T07:00:00.000Z";
+    const files = [file(ref, { name: "one.png", at })];
     const { copy: whole, needs, problems } = withFiles(first, files, LOOK);
     expect([needs, problems, isComplete(whole)]).toEqual([[], [], true]);
-    const input = inputOf(whole, undefined, BASE);
-    expect(input.html).toBe(
-      `<p>Look: <img src="${BASE}/abc.png" alt="A cat"></p>\n`,
-    );
-    expect(input.markdown).toBe(`Look: ![A cat](${BASE}/abc.png)`);
-    expect(input.media).toEqual([
+    expect(inputOf(whole, undefined, BASE).media).toEqual([
       {
         ...{ url: `${BASE}/one.png`, kind: "IMAGE", mimeType: "image/png" },
         ...{ bytes: 3, alt: "A cat", aiGenerated: true, width: 4, height: 5 },
       },
     ]);
-  });
-
-  it("are fetched anew after another approval, but for our own", () => {
-    const at = "2026-01-05T07:59:59.999Z";
-    const files = [file(ref, { at }), file(src, { at })];
-    expect(withFiles(copy("blog", withCover), files, LOOK).needs).toEqual([
-      src,
-    ]);
+    expect(withFiles(whole, [], LOOK).needs).toEqual([]);
   });
 
   it("are tried again after a failure, but once in each look", () => {
     const failed = (at: string) =>
       withFiles(
-        copy("blog", { body }),
-        [file(src, { problem: "No.", at })],
+        copy("blog", withCover),
+        [file(ref, { problem: "No.", at })],
         LOOK,
       );
     expect(failed(LOOK)).toMatchObject({ needs: [], problems: ["No."] });
-    expect(failed(APPROVED)).toMatchObject({ needs: [src], problems: [] });
+    expect(failed(APPROVED).problems).toEqual([]);
+    expect(failed(APPROVED).needs).toHaveLength(1);
+  });
+});
+
+describe("the images in a copy's text", () => {
+  const PHOTO = "https://a.example/p.png";
+  const body = `Look: ![A cat](${PHOTO})`;
+  const row = (rest: Partial<ImageRow> = {}): ImageRow => ({
+    ...{ post_id: "p", key: keyOf(PHOTO), address: PHOTO, shown: PHOTO },
+    ...{ state: "copied", name: "abc.png", problem: null, tries: 0 },
+    ...{ next_at: APPROVED, at: APPROVED, ...rest },
+  });
+
+  it("are Masthead's own copies", () => {
+    const { copy: own, problems } = withImagesOf(copy("blog", { body }), [
+      row(),
+    ]);
+    expect([problems, isComplete(own)]).toEqual([[], true]);
+    const input = inputOf(own, undefined, BASE);
+    expect(input.html).toBe(
+      `<p>Look: <img src="${BASE}/abc.png" alt="A cat"></p>\n`,
+    );
+    expect(input.markdown).toBe(`Look: ![A cat](${BASE}/abc.png)`);
+  });
+
+  it.each([
+    ["there is none", []],
+    ["it isn't copied yet", [row({ state: "wanted", name: null })]],
+    ["it came after the approval", [row({ at: LOOK })]],
+  ])("have to be what people approved: %s", (_, rows) => {
+    const { copy: own, problems } = withImagesOf(copy("blog", { body }), rows);
+    expect(isComplete(own)).toBe(false);
+    expect(problems).toEqual([expect.stringContaining(PHOTO)]);
   });
 
   it("stay out where the place takes no images in its text", () => {
@@ -178,11 +278,7 @@ describe("the files of a copy", () => {
 
   it("can't be left at the other server", () => {
     const text = `> ![A\n> cat](${PHOTO})`;
-    const { problems } = withFiles(
-      copy("blog", { body: text }),
-      [file(src)],
-      LOOK,
-    );
+    const { problems } = withImagesOf(copy("blog", { body: text }), [row()]);
     expect(problems).toEqual([expect.stringContaining(PHOTO)]);
   });
 });

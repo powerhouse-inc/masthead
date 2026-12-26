@@ -51,9 +51,16 @@ import { rehearse, write } from "../writes.js";
 import { inputOf, isComplete, LinkLeft, type Copy } from "./copies.js";
 import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
-import { isAwaited } from "./publisher.js";
 import type { Known } from "./results.js";
-import { ledgerOf, mediaBaseOf, requireTurnedOn, wake } from "./runtime.js";
+import {
+  isTurnedOff,
+  ledgerOf,
+  mediaBaseOf,
+  requireTurnedOn,
+  wake,
+} from "./runtime.js";
+import { isAwaited } from "./settle.js";
+import { mayBeOut } from "./words.js";
 
 const { actions } = Post;
 const BLOG = "blog";
@@ -98,6 +105,15 @@ const kindOf = ({ publication }: AtPost, channelId: string) =>
 const isSame = (one: string, other: string) =>
   Date.parse(one) === Date.parse(other);
 
+/** What a person decides is about the delivery as they have seen it. */
+function requireSeen(seenAt: string, delivery: Delivery): void {
+  if (isSame(seenAt, delivery.at)) return;
+  throw problem(
+    "CONFLICT",
+    "Something has happened to this since you looked. Look at it again, and then decide.",
+  );
+}
+
 const onItsWay = () =>
   problem(
     "SENDING",
@@ -113,6 +129,8 @@ async function decide(
   task: (found: AtDelivery, ledger: Ledger) => Promise<void>,
   /** Whether it is done already, so that pressing twice changes nothing. */
   isDone: (delivery: Delivery) => boolean = () => false,
+  /** Whether it can be decided while the post says that it is on its way. */
+  isForAll = false,
 ) {
   const { postId, channelId, seenAt } = call.args;
   const ledger = ledgerOf(call.subgraph);
@@ -126,16 +144,11 @@ async function decide(
       const { contentRevision, publishRound } = at.post.state.global;
       if (!isDone(delivery)) {
         // Before anything else: they may be about to end what they haven't seen.
-        if (!isSame(seenAt, delivery.at)) {
-          throw problem(
-            "CONFLICT",
-            "Something has happened to this since you looked. Look at it again, and then decide.",
-          );
-        }
+        requireSeen(seenAt, delivery);
         if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
           throw refusal(new DeliveryFinal(), POST_WORDS);
         }
-        if (delivery.status === "SENDING") throw onItsWay();
+        if (delivery.status === "SENDING" && !isForAll) throw onItsWay();
         const rows = await ledger.rowsOf(postId);
         const row = rows.find(
           (one) => one.channel_id === channelId && one.round === publishRound,
@@ -155,12 +168,12 @@ const record = (
   { request }: Asking,
   { at, delivery }: AtDelivery,
   status: "QUEUED" | "SENT" | "SKIPPED",
-  url: string | null = null,
+  more: { url?: string | null; error?: string } = {},
 ) => {
   const { channelId, attempts } = delivery;
   const who = { by: { id: at.actor.id }, at: now() };
   return write(request, Post, at.post, [
-    actions.recordDelivery({ channelId, status, url, attempts, ...who }),
+    actions.recordDelivery({ channelId, status, attempts, ...more, ...who }),
   ]);
 };
 
@@ -206,37 +219,54 @@ const retry = (call: Deciding) =>
 
 /** The link that the person gives, checked before anything is locked. */
 async function linkFrom(call: Deciding): Promise<string | null> {
-  const { postId, channelId, url, hasOpened } = call.args;
+  const { postId, channelId, seenAt, url, hasOpened } = call.args;
   const at = await requirePostToRead(call, postId);
   requireRole(at, "handleDelivery");
-  deliveryIn(at, channelId);
+  const delivery = deliveryIn(at, channelId);
+  // Before they are asked about the link, which would be for nothing.
+  if (delivery.status !== "SENT") requireSeen(seenAt, delivery);
+  const key = [at.actor.id, postId, channelId].join(" ");
+  const word = { hasOpened: hasOpened ?? false, key };
   if (channelId === BLOG) {
     // Masthead knows where it is, and the person only that it is there.
     const own = await addressOnBlog(call.subgraph, postId);
     if (own === undefined) return null;
     const address = { key: "address", value: new URL(own).origin };
     const place = { name: "the blog", settings: [address] };
-    return checkedLink(url?.trim() || own, place, hasOpened ?? false);
+    return checkedLink(url?.trim() || own, place, word);
   }
   if (url == null || url.trim() === "") return null;
   const { channels } = at.publication.state.global;
   const channel = channels.find(({ id }) => id === channelId);
   const { name, settings } = channel ?? { name: "the channel", settings: [] };
-  return checkedLink(url, { name, settings }, hasOpened ?? false);
+  return checkedLink(url, { name, settings }, word);
 }
+
+/** What a person is asked about, as nobody else can know it. */
+const isAsked = ({ status }: Delivery) =>
+  ["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status);
+
+/**
+ * Whether somebody can say that it is there. While publishing is turned off,
+ * they can of all that isn't sent: after a restore, it can have gone out since
+ * the backup, whatever the post says.
+ */
+const canBeThere = (delivery: Delivery) =>
+  isAsked(delivery) ||
+  (isTurnedOff() && !["SENT", "SKIPPED"].includes(delivery.status));
 
 async function confirm(call: Deciding) {
   const url = await linkFrom(call);
-  return decide(call, async (found, ledger) => {
+  const task = async (found: AtDelivery, ledger: Ledger) => {
     const { at, delivery, row, kind } = found;
-    const { status, channelId } = delivery;
+    const { channelId } = delivery;
     if (kind === "blog" && url === null) {
       throw problem(
         "INVALID",
         "Masthead puts articles on the blog itself. Send it again, or leave it out.",
       );
     }
-    if (!["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status)) {
+    if (!canBeThere(delivery)) {
       throw problem(
         "INVALID",
         "This hasn't been sent yet, so it can't be there. Reload the page.",
@@ -249,40 +279,50 @@ async function confirm(call: Deciding) {
         "Other places wait for its link. Paste it, or leave those places out first.",
       );
     }
-    await record(call, found, "SENT", url);
+    await record(call, found, "SENT", { url });
     if (!row) return;
     const result: Known = { kind: "sent", ...(url !== null && { url }) };
     await ledger.change(row, {
       ...{ state: "known", noted: true, known_at: now() },
       result: JSON.stringify(result),
     });
-  });
+  };
+  const isDone = (delivery: Delivery) =>
+    delivery.status === "SENT" && (url === null || delivery.url === url);
+  return decide(call, task, isDone, isTurnedOff());
 }
 
+/**
+ * Leaves a place out. What is out can't be left out any more, so it counts as
+ * sent, or the post could become a draft that goes out a second time.
+ */
 const skip = (call: Deciding) =>
   decide(
     call,
     async (found, ledger) => {
-      const { at, delivery, isOut } = found;
+      const { at, delivery, row, isOut } = found;
       const settings = at.publication.state.global;
-      if (
-        isOut &&
-        isAwaited(at.post.state.global, settings, delivery.channelId)
-      ) {
+      if (!isOut) {
+        if (delivery.channelId === BLOG && row) {
+          // Readers may have it, if only its site doesn't show it. As below.
+          const off = { off_at: now(), off_by: at.actor.id };
+          await ledger.change(row, off);
+        }
+        const isUnsure = row?.unsure || delivery.status === "UNCLEAR";
+        const error = row && isUnsure ? mayBeOut(settings, row) : undefined;
+        await record(call, found, "SKIPPED", { error });
+        return;
+      }
+      if (isAwaited(at.post.state.global, settings, delivery.channelId)) {
         throw problem(
           "OUT_ALREADY",
           "This is out already. Paste its link. Leave out the places that wait for it, if there is none.",
         );
       }
-      const { row } = found;
-      if (delivery.channelId === BLOG && row) {
-        // Readers may have it, if only its site doesn't show it. As below.
-        const off = { off_at: now(), off_by: at.actor.id };
-        await ledger.change(row, off);
-      }
-      await record(call, found, "SKIPPED");
+      await record(call, found, "SENT");
     },
-    ({ status }) => status === "SKIPPED",
+    ({ status, url }) =>
+      status === "SKIPPED" || (status === "SENT" && url === null),
   ).then((answer) => {
     tellSite(call.args.postId);
     return answer;
@@ -301,7 +341,6 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
     "publication",
     async ([at]) => {
       requireRole(at, "takeOffBlog");
-      requireTurnedOn();
       const { contentRevision, publishRound } = at.post.state.global;
       const who = { by: { id: at.actor.id }, at: now() };
       const steps = [actions.takeOffBlog(who)];
@@ -386,7 +425,7 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
       const isOut = resultIn(row)?.kind === "sent";
       const byHand =
         module?.delivery.kind === "handoff" ? module.delivery : null;
-      const isAsked = ["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status);
+      const mayBeThere = canBeThere(delivery);
       const isOff =
         role !== undefined && pointsToMain(role) && isWithdrawn(state);
       const awaited = isAwaited(state, settings, channelId);
@@ -406,8 +445,10 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         canRetry:
           (status === "UNCLEAR" || status === "FAILED") && approved && !isOff,
         canConfirm:
-          isAsked && approved && (channelId !== BLOG || onBlog !== undefined),
-        needsLink: isAsked && awaited,
+          mayBeThere &&
+          approved &&
+          (channelId !== BLOG || onBlog !== undefined),
+        needsLink: mayBeThere && awaited,
         canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
         where:
           (channelId === BLOG ? onBlog : undefined) ??
@@ -415,7 +456,7 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
           byHand?.openUrl ??
           null,
         steps: status === "NEEDS_ACTION" && !isOut ? (byHand?.steps ?? []) : [],
-        copy: isAsked ? textOf(channelId, role) : null,
+        copy: mayBeThere ? textOf(channelId, role) : null,
       };
     }),
   };
@@ -435,7 +476,7 @@ const DELIVERY = {
 const LINK = {
   hasOpened: ph.Boolean({
     description:
-      "The person has opened the link in a private window, and the post is there. Counts only after `LINK_UNSURE`, where the server doesn't let Masthead look.",
+      "The person has opened the link in a private window, and the post is there. Counts only once they were asked with `LINK_UNSURE` about exactly this link: because its server doesn't let Masthead look, or because the channel has no address to compare it with. If the Switchboard has restarted since, they are asked once more.",
   }),
 };
 const CHANGE = ph.ref(MastheadPostChange, { required: true });
@@ -477,7 +518,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSaveLink", {
     description:
-      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. What waits for it goes out then.",
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then.",
     args: {
       ...DELIVERY,
       url: ph.String({ required: true }),
@@ -489,7 +530,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSkipDelivery", {
     description:
-      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again.",
+      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again, and its `returnReason` says what may be out all the same. A place that is out, and only has no link, becomes `SENT` instead.",
     args: DELIVERY,
     type: CHANGE,
     resolve: skip,
@@ -497,7 +538,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadTakeOffBlog", {
     description:
-      "Takes an article off the blog. What waits for it is left out. What other places already have stays there.",
+      "Takes an article off the blog, also while publishing is turned off. What waits for it is left out. What other places already have stays there.",
     args: { postId: POST_ID },
     type: CHANGE,
     resolve: takeOffBlog,

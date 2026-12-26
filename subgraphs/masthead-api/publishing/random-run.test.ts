@@ -1,11 +1,13 @@
 /**
  * Many posts, places, results, crashes and people at once. Whatever happens:
  *
- * 1. nothing goes out that wasn't approved exactly like that;
+ * 1. nothing goes out that wasn't approved exactly like that, images included;
  * 2. nothing goes out twice without a person's word, and "failed" and "sent" are
  *    true whenever the post says so;
  * 3. nothing gets stuck without a person being told, and everything ends;
- * 4. no post and no channel waits for the trouble of another.
+ * 4. no post and no channel waits for the trouble of another;
+ * 5. if nothing fails, everything ends as sent, and on time. That has runs of
+ *    its own, and at the end of the others a person's word is enough.
  *
  * `MASTHEAD_ROUNDS` makes the run longer, and `MASTHEAD_SEED` another one.
  */
@@ -15,7 +17,7 @@ import { Post } from "../../../document-models/post/index.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { nextLook } from "../../../processors/post-index/rows.js";
 import * as queries from "../../../processors/post-index/queries.js";
-import { GRACE, releaseTime } from "../../../lib/deliveries.js";
+import { GRACE, releaseTime, waitsForLink } from "../../../lib/deliveries.js";
 import { modulesOf } from "../../../lib/publication.js";
 import { publicationLock } from "../access.js";
 import type { SendResult } from "../engine/results.js";
@@ -26,9 +28,17 @@ import type { DriveId } from "../permissions/find.js";
 import { postLock } from "../post-access.js";
 import { PEOPLE } from "../testing.js";
 import { createPublisher } from "./publisher.js";
+import { Passing } from "./files.js";
+import {
+  createCopier,
+  missingImages,
+  outsideImages,
+  wantForReview,
+  type Copier,
+} from "./images.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
 import { createWorld, type Place } from "./testing.js";
-import { Life, turn } from "./testing-process.js";
+import { Life, StepFailed, turn } from "./testing-process.js";
 
 vi.mock("../../../processors/post-index/queries.js", { spy: true });
 vi.mock("./files.js", async (original) => ({
@@ -37,7 +47,7 @@ vi.mock("./files.js", async (original) => ({
     Promise.resolve({ answer: new Response("ok"), url }),
 }));
 
-const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 12);
+const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 20);
 const SEED = Number(process.env.MASTHEAD_SEED ?? 1);
 const STEPS = 110;
 const MINUTE = 60_000;
@@ -65,10 +75,18 @@ function randomFrom(seed: number) {
 }
 type Random = ReturnType<typeof randomFrom>;
 
+interface Waiting {
+  channelId: string;
+  /** Goes on once it is its turn. */
+  go: () => Promise<void>;
+}
+
 interface Run {
   channelId: string;
   deliveryId: string;
   input: Omit<PublishInput, "deliveryId">;
+  /** Whose account it went to. */
+  account?: string;
   /** Undefined while it is running. */
   says?: SendResult;
   answer?: (result: SendResult | "ask later") => void;
@@ -78,6 +96,8 @@ interface Run {
 class Outside {
   isOn = true;
   readonly runs: Run[] = [];
+  /** Sends that wait for their turn on a channel. */
+  readonly line: Waiting[] = [];
   readonly accounts = new Map<string, string>();
   readonly connections = new Map<string, number>();
   private readonly noted = new Set<string>();
@@ -87,6 +107,11 @@ class Outside {
     private readonly random: Random,
     private readonly arrives: (run: Run) => void,
     private readonly fails: (what: string) => void,
+    /** Nothing goes wrong. */
+    private readonly isCalm: boolean,
+    private readonly isSwitchedOff: (channelId: string) => boolean,
+    /** Told of each run that begins. */
+    private readonly begins: (run: Run) => void,
   ) {}
 
   available = () =>
@@ -118,6 +143,7 @@ class Outside {
     channelId: string,
     deliveryId: string,
     input: Omit<PublishInput, "deliveryId">,
+    stop?: () => Promise<string | undefined>,
   ): Promise<SendResult> => {
     this.noted.add(deliveryId);
     if (!this.isOn) return Promise.reject(new AskLater("off"));
@@ -127,13 +153,36 @@ class Outside {
     if (known && known.kind !== "not-sent" && !input.repeat) {
       return Promise.resolve(known);
     }
-    const run: Run = { channelId, deliveryId, input: structuredClone(input) };
-    this.runs.push(run);
     return new Promise((resolve, reject) => {
-      run.answer = (result) =>
-        result === "ask later"
-          ? reject(new AskLater("nobody can say"))
-          : resolve(result === run.says ? this.known(deliveryId)! : result);
+      const go = async () => {
+        const wasOff = this.isSwitchedOff(channelId);
+        // As the bridge does if nobody can say.
+        const reason = await stop?.().catch(() => "Nobody can say.");
+        if (reason !== undefined) return resolve({ kind: "not-sent", reason });
+        if (wasOff && this.isSwitchedOff(channelId)) {
+          this.fails("a send to a channel that is switched off");
+        }
+        const run: Run = {
+          ...{ channelId, deliveryId, input: structuredClone(input) },
+          account: this.accounts.get(channelId),
+        };
+        // One that certainly sent nothing doesn't count.
+        const mayBeOut = this.runs.findLast(
+          (one) =>
+            one.deliveryId === deliveryId && one.says?.kind !== "not-sent",
+        );
+        if (input.repeat && mayBeOut && mayBeOut.account !== run.account) {
+          this.fails("a repeat to another account");
+        }
+        this.runs.push(run);
+        this.begins(run);
+        run.answer = (result) =>
+          result === "ask later"
+            ? reject(new AskLater("nobody can say"))
+            : resolve(result === run.says ? this.known(deliveryId)! : result);
+      };
+      if (this.isCalm || this.random.chance(70)) void go();
+      else this.line.push({ channelId, go });
     });
   };
 
@@ -150,7 +199,7 @@ class Outside {
   running = () => this.runs.filter(({ says }) => !says);
 
   /** One run ends, well or not. */
-  finish(run: Run, isFine = false): void {
+  finish(run: Run, isFine = this.isCalm): void {
     const { random } = this;
     const url = `https://social.example/${++this.count}`;
     const [arrives, says]: [boolean, SendResult] =
@@ -174,6 +223,8 @@ class Outside {
 
   /** The process ends in the middle of whatever is running. */
   crash(): void {
+    // They had never begun, and nobody goes on with them.
+    this.line.length = 0;
     for (const run of this.running()) {
       run.answer = undefined;
       // What had waited goes out by itself later.
@@ -188,7 +239,8 @@ const ASKED = ["FAILED", "UNCLEAR", "NEEDS_ACTION", "NEEDS_APPROVAL"];
 const isFinal = ({ status }: Delivery) =>
   status === "SENT" || status === "SKIPPED";
 
-async function play(seed: number, steps = STEPS) {
+/** A calm one is without crashes, outages, changes and anything that fails. */
+async function play(seed: number, isCalm = false, steps = STEPS) {
   const random = randomFrom(seed);
   const { upTo, pick, chance } = random;
   const wrong: string[] = [];
@@ -214,6 +266,26 @@ async function play(seed: number, steps = STEPS) {
 
   const posts: string[] = [];
   const owner = new Map<string, string>();
+  const kept = { ...world.ledger };
+  /** The images as they were when somebody approved them. */
+  const approvedImages = new Map<string, string | null | undefined>();
+  const checks: Promise<void>[] = [];
+  const withoutImages = (text = "") => text.replace(/ !\[i\]\([^)]*\)/g, "");
+
+  /** Whether the images in what goes out are those that somebody approved. */
+  async function checkImages(key: string, postId: string, markdown: string) {
+    if (/img\.example/.test(markdown)) fails(`${key} has another's image`);
+    const names = [...markdown.matchAll(/!\[i\]\([^)]*\/([^/)]+)\)/g)];
+    const rows = names.length > 0 ? await kept.imagesOf(postId) : [];
+    for (const [, name] of names) {
+      const row = rows.find((one) => one.name === name);
+      const file = await kept.file(name);
+      const approved = approvedImages.get(`${postId} ${row?.address}`);
+      if (!file?.data || file.data !== approved) {
+        fails(`${key} has an image that nobody has approved`);
+      }
+    }
+  }
   const arrivals: { key: string; round: number; ops: number }[] = [];
   const opsOf = (postId: string) =>
     api
@@ -242,19 +314,25 @@ async function play(seed: number, steps = STEPS) {
       return (
         verdict === "APPROVE" &&
         (state.status === "APPROVED" || delivery?.approved === true) &&
-        place?.text?.replace(/ \{link\}$/, "") === text
+        withoutImages(place?.text ?? "").replace(/ \{link\}$/, "") === text
       );
     });
   }
 
   function arrives({ channelId, input }: Run): void {
-    const text = input.text.replace(/ https:\/\/\S*$/, "");
+    const { markdown } = input;
+    const isArticle = channelId === dev;
+    const text = withoutImages(isArticle ? markdown : input.text).replace(
+      / https:\/\/\S*$/,
+      "",
+    );
     const postId = owner.get(text.split(" ")[0]);
     if (!postId) return fails(`a text of nobody's: ${input.text}`);
     const key = `${text.split(" ")[0]} ${nameOf(channelId)}`;
     say(`arrives: ${key}`);
     if (!isApproved(postId, channelId, text)) fails(`${key} wasn't approved`);
     if (JSON.stringify(input).includes("{link}")) fails(`${key} has a {link}`);
+    checks.push(checkImages(key, postId, markdown));
     const state = stateOf(postId);
     const main = state.destinations.find(({ role }) => role === "MAIN");
     if (input.link !== undefined) {
@@ -316,6 +394,9 @@ async function play(seed: number, steps = STEPS) {
       for (const { channelId, status, error } of state.deliveries) {
         if (channelId === "blog" || channelId === letter) continue;
         const key = `${short} ${nameOf(channelId)}`;
+        if (/lost its sealed copy/.test(error ?? "")) {
+          fails(`${key} has lost its copy`);
+        }
         const isOut = arrivals.some(
           (one) => one.key === key && one.round === state.publishRound,
         );
@@ -344,7 +425,14 @@ async function play(seed: number, steps = STEPS) {
   // ── the process ───────────────────────────────────────────────────────
 
   const life = new Life();
-  const outside = new Outside(random, arrives, fails);
+  const outside = new Outside(
+    ...([random, arrives, fails, isCalm] as const),
+    (id) =>
+      !api
+        .publication(driveId)
+        .channels.some((channel) => channel.id === id && channel.enabled),
+    ({ channelId, input }) => checkTime(channelId, input),
+  );
   for (const id of channels) {
     outside.accounts.set(id, `@${nameOf(id)}`);
     outside.connections.set(id, 1);
@@ -372,7 +460,6 @@ async function play(seed: number, steps = STEPS) {
     ...["getDocumentProtection", "getDocumentPermissions"],
     ...["loadPermissionSnapshots"],
   ]);
-  const kept = { ...world.ledger };
   life.gateAll(world.ledger, Object.keys(world.ledger));
   const { available, accountOf, check, outcome, send } = outside;
   const engine = { available, accountOf, check, outcome, send };
@@ -380,13 +467,78 @@ async function play(seed: number, steps = STEPS) {
   // Its answer may take long, so it doesn't count as under way.
   engine.send = async (...args) => {
     await life.gate(() => Promise.resolve())();
+    // Its own steps have gates, so what it waits for ends with the process.
     const result = await outside.send(...args);
     return life.gate(() => Promise.resolve(result))();
   };
-  const blog = life.gate(world.blog.publish);
+
+  /** Whatever is sent has been due for two hours at most, or a person wants it. */
+  function checkTime(channelId: string, { text, markdown }: Run["input"]) {
+    const postId = owner.get((markdown || text).split(" ")[0]);
+    if (!postId) return;
+    const { publishingStartedAt, destinations, deliveries } = stateOf(postId);
+    const isHere = (one: { channelId: string }) => one.channelId === channelId;
+    const place = destinations.find(isHere)!;
+    const main = destinations.find(({ role }) => role === "MAIN");
+    const link = deliveries.find((one) => one.channelId === main?.channelId);
+    const moduleOf = modulesOf(api.publication(driveId));
+    const from = waitsForLink(place, moduleOf)
+      ? Date.parse(link?.at ?? "")
+      : Date.parse(publishingStartedAt ?? "");
+    // The last thing before it was taken to be sent.
+    const before = opsOf(postId)
+      .map(({ input }) => input as { channelId?: string; status?: string })
+      .findLast((one) => isHere(one as never) && one.status !== "SENDING");
+    const last = Date.parse((before as { at?: string } | undefined)?.at ?? "");
+    const due = Math.max(from + place.delayMinutes * MINUTE, last || 0);
+    // A try that waits for its time, and then for the process.
+    const most = GRACE + 16 * MINUTE;
+    if (Date.now() - due > most) {
+      fails(
+        `${text} is sent ${Math.round((Date.now() - due) / MINUTE)} minutes late`,
+      );
+    }
+  }
+
+  const blog = life.gate(
+    (article: Parameters<typeof world.blog.publish>[0]) => {
+      const { postId, copy } = article;
+      const [short] = copy.markdown.split(" ");
+      const text = withoutImages(copy.markdown);
+      if (!isApproved(postId, "blog", text)) fails(`${short} wasn't approved`);
+      checks.push(checkImages(`${short} blog`, postId, copy.markdown));
+      return world.blog.publish(article);
+    },
+  );
+  /** Another image at each look, and sometimes none. */
+  let looks = 0;
+  const fetchImage = life.gate((address: string) => {
+    if (!isCalm && ++looks % 5 === 0) {
+      return Promise.reject(new Passing("Its server is busy."));
+    }
+    const data = `${address} as of look ${++looks}`;
+    return Promise.resolve({
+      ...{ name: `${crypto.randomUUID()}.png`, mime_type: "image/png" },
+      ...{ bytes: 3, width: 1, height: 1, data, problem: null },
+    });
+  });
 
   let scheduler: Scheduler;
+  let copier: Copier;
+  /** Whoever runs it has turned publishing off, for as long as it runs. */
+  let isOff = false;
+  const turnPublishing = (off: boolean) => {
+    isOff = off;
+    vi.stubEnv("MASTHEAD_PUBLISHING", off ? "off" : "on");
+  };
+  const round = async (isIndexed = false) => {
+    if (isIndexed) refresh();
+    await copier.sweep();
+    if (!isOff) await scheduler.round();
+  };
   function start(): void {
+    const sleep = life.gate(() => Promise.resolve());
+    copier = createCopier({ ledger: world.ledger, fetchImage, sleep });
     const publisher = createPublisher({
       ...world.parts,
       engine: {
@@ -410,11 +562,14 @@ async function play(seed: number, steps = STEPS) {
   }
   life.onEnd = () => {
     say("the process is killed");
+    asking.clear();
     void scheduler.stop();
+    copier.stop();
     outside.crash();
   };
   start();
 
+  let isOver = false;
   async function revive(): Promise<void> {
     await life.begin();
     const lines = (globalThis as Record<symbol, unknown>)[
@@ -422,7 +577,8 @@ async function play(seed: number, steps = STEPS) {
     ] as Map<string, unknown>;
     lines.clear();
     pass(pick([0, 0, 1, 10, 45, 200]));
-    say("another process starts");
+    turnPublishing(!isOver && chance(15));
+    say(`another process starts${isOff ? ", with publishing off" : ""}`);
     start();
   }
 
@@ -479,39 +635,82 @@ async function play(seed: number, steps = STEPS) {
   const mayStart = (state: State) =>
     !["PUBLISHING", "PUBLISHED", "ARCHIVED"].includes(state.status);
 
+  /** A new text, for an article now and then with an image from elsewhere. */
+  const textFor = (short: string, channelId: string) => {
+    const image = `![i](https://img.example/${++version}.png)`;
+    const hasImage = [dev, "blog"].includes(channelId) && chance(40);
+    return `${short} v${version}${hasImage ? ` ${image}` : ""}`;
+  };
+  /** As the door does it with each change of a post in review. */
+  const copyImages = async (postId: string) => {
+    const publication = api.publication(driveId);
+    await wantForReview(kept, postId, stateOf(postId), publication);
+    void copier.copy(postId);
+  };
+  /** As the door judges an approval. The images are those that people see. */
+  async function maySee(postId: string, places: string[]): Promise<boolean> {
+    const publication = api.publication(driveId);
+    const images = outsideImages(stateOf(postId), publication, places);
+    const missing = await missingImages(kept, postId, images, now());
+    if (missing.length > 0) {
+      say(`${shortOf(postId)} can't be approved: ${missing[0]}`);
+      await copyImages(postId);
+      return false;
+    }
+    const rows = images.length > 0 ? await kept.imagesOf(postId) : [];
+    for (const { address } of images) {
+      const { name } = rows.find((row) => row.address === address)!;
+      const data = (await kept.file(name!))?.data;
+      const key = `${postId} ${address}`;
+      if ((approvedImages.get(key) ?? data) !== data) {
+        fails(`${shortOf(postId)} has another copy of an approved image`);
+      }
+      approvedImages.set(key, data);
+    }
+    return true;
+  }
+  async function approve(postId: string): Promise<boolean> {
+    const places = stateOf(postId).destinations.map((one) => one.channelId);
+    if (!(await maySee(postId, places))) return false;
+    await world.approve(postId);
+    say(`${shortOf(postId)} is approved`);
+    return true;
+  }
+
   async function newPost(): Promise<void> {
     const short = `P${begun++}`;
-    const text = () => `${short} v${++version}`;
+    const text = (channelId: string) => textFor(short, channelId);
     const main = pick(["blog", hook, letter]);
     const others = channels.filter((id) => id !== main && id !== letter);
-    const delay = () => pick([0, 0, 5, 60, 1500]);
+    const delay = () => pick(isCalm ? [0, 5, 60] : [0, 0, 5, 60, 1500]);
     const to: Place[] = chance(70)
       ? [
-          [main, "MAIN", { text: text() }],
-          [x, "TEASER", { text: `${text()} {link}`, delayMinutes: delay() }],
-          ...(chance(50) ? [[dev, "COPY", { text: text() }] as Place] : []),
+          [main, "MAIN", { text: text(main) }],
+          [x, "TEASER", { text: `${text(x)} {link}`, delayMinutes: delay() }],
+          ...(chance(50) ? [[dev, "COPY", { text: text(dev) }] as Place] : []),
         ]
       : others.map((id): Place => [
           id,
           id === dev ? "COPY" : "POST",
-          { text: text() },
+          { text: text(id) },
         ]);
     // A copy needs a main place.
     const places = to.some(([, role]) => role === "MAIN")
       ? to
       : to.filter(([, role]) => role !== "COPY");
     const slotAt = new Date(Date.now() + (1 + upTo(40)) * MINUTE).toISOString();
-    const isReady = chance(80);
+    const isReady = isCalm || chance(80);
     const postId = await world.post({
-      to: places,
-      slotAt,
-      isApproved: isReady,
+      ...{ to: places, slotAt, isApproved: false, hasCopies: false },
     });
     posts.push(postId);
     owner.set(short, postId);
     say(
-      `${short} for ${slotAt.slice(11, 16)}: ${places.map(([id, role]) => `${nameOf(id)} ${role}`).join(", ")}${isReady ? "" : ", not approved"}`,
+      `${short} for ${slotAt.slice(11, 16)}: ${places.map(([id, role]) => `${nameOf(id)} ${role}`).join(", ")}`,
     );
+    await copyImages(postId);
+    if (isCalm) await copier.copy(postId);
+    if (isReady) await approve(postId);
   }
 
   interface Asked {
@@ -522,13 +721,33 @@ async function play(seed: number, steps = STEPS) {
   const slow: Asked[] = [];
   const shortOf = (postId: unknown) =>
     [...owner].find(([, id]) => id === postId)?.[0];
+  let hasEnded = false;
+  const end = () => {
+    hasEnded = true;
+    void scheduler!.stop();
+    copier!.stop();
+    return { wrong, story, arrivals: arrivals.length, steps: life.steps };
+  };
+  /** Whoever pastes a link is asked about it, and says that it works. */
+  const answered = async ({ name, args }: Asked) => {
+    if (args.url) await api.run(name, args, editor).catch(() => {});
+    // A process that was killed keeps its locks, and whoever waits for one gives
+    // up after a real minute. By then, another run can be on.
+    if (hasEnded) return;
+    const word = args.url ? { hasOpened: true } : {};
+    return api.run(name, { ...args, ...word }, editor);
+  };
+  /** Requests that this process hasn't answered yet. */
+  const asking = new Set<Promise<void>>();
   const ask = ({ name, args }: Asked): void => {
     const label = `${name.slice(8)} ${shortOf(args.postId)} ${nameOf(String(args.channelId))}`;
-    void api.run(name, args, editor).then(
+    const task = answered({ name, args }).then(
       () => say(`${label}: ok`),
       (error: { extensions?: { code?: string } }) =>
         say(`${label}: ${error.extensions?.code ?? "?"}`),
     );
+    asking.add(task);
+    void task.finally(() => asking.delete(task));
   };
 
   function decide(postId: string, delivery: Delivery): Asked {
@@ -553,10 +772,12 @@ async function play(seed: number, steps = STEPS) {
     )!;
     const who = (id: string) => ({ by: { id }, at: now() });
     if (status === "FAILED") {
-      const text = `${shortOf(postId)} v${++version}${place.role === "TEASER" ? " {link}" : ""}`;
+      const text = `${textFor(shortOf(postId)!, channelId)}${place.role === "TEASER" ? " {link}" : ""}`;
       const reopen = { channelId, text, ...who(author) };
       await byHand(postId, actions.reopenDestination(reopen));
+      await copyImages(postId);
     } else {
+      if (!(await maySee(postId, [channelId]))) return;
       await byHand(
         postId,
         actions.reviewDestination({
@@ -565,7 +786,7 @@ async function play(seed: number, steps = STEPS) {
           ...who(editor),
         }),
       );
-      void scheduler.wake(postId);
+      if (!isOff) void scheduler.wake(postId);
     }
   }
 
@@ -577,12 +798,28 @@ async function play(seed: number, steps = STEPS) {
     const open = state.deliveries.filter((one) => ASKED.includes(one.status));
     if (slow.length > 0 && chance(20))
       return ask(slow.splice(upTo(slow.length), 1)[0]);
+    // After a restore, they look at the channels, and say what is there.
+    const unsent = state.deliveries.filter(
+      (one) => !isFinal(one) && one.channelId !== "blog",
+    );
+    if (isOff && unsent.length > 0 && chance(50)) {
+      const { channelId, at: seenAt } = pick(unsent);
+      const url = `https://daily.substack.com/p/${++version}`;
+      const args = { postId, channelId, seenAt, url };
+      return ask({ name: "mastheadConfirmDelivery", args });
+    }
     if (open.length > 0) {
       const delivery = pick(open);
       if (/FAILED|APPROVAL/.test(delivery.status) && chance(30)) {
         return rewrite(postId, delivery);
       }
       const asked = decide(postId, delivery);
+      // Then the next try stops before the hand-over, and says nothing of the
+      // one before.
+      const isSent = [x, hook, dev].includes(delivery.channelId);
+      if (/Retry/.test(asked.name) && isSent && chance(30)) {
+        await world.enable(delivery.channelId, false);
+      }
       ask(asked);
       if (chance(30)) ask(asked);
       if (chance(30)) slow.push(asked);
@@ -597,7 +834,7 @@ async function play(seed: number, steps = STEPS) {
       if (what === 1) {
         // It has to be approved again.
         const place = pick(state.destinations);
-        const text = `${shortOf(postId)} v${++version}${place.role === "TEASER" ? " {link}" : ""}`;
+        const text = `${textFor(shortOf(postId)!, place.channelId)}${place.role === "TEASER" ? " {link}" : ""}`;
         await byHand(
           postId,
           actions.editDestination({
@@ -605,18 +842,21 @@ async function play(seed: number, steps = STEPS) {
             ...{ by: { id: author }, at: now() },
           }),
         );
+        await copyImages(postId);
         say(`${shortOf(postId)} is edited`);
       }
       return;
     }
     const who = { by: { id: author }, at: now() };
-    if (state.status === "DRAFT") await byHand(postId, actions.submit(who));
+    if (state.status === "DRAFT") {
+      await byHand(postId, actions.submit(who));
+      await copyImages(postId);
+    }
     if (stateOf(postId).status === "IN_REVIEW") {
       // Read, and approved at once, while nobody else can change it.
       await withLock(publicationLock(driveId as DriveId), async () => {
-        await world.approve(postId);
+        await approve(postId);
       });
-      say(`${shortOf(postId)} is approved`);
     }
     if (mayStart(stateOf(postId)) && !stateOf(postId).schedule) {
       const slotAt = new Date(Date.now() + (1 + upTo(30)) * MINUTE);
@@ -663,10 +903,12 @@ async function play(seed: number, steps = STEPS) {
         Date.parse(schedule.slotAt) <= Date.now()
       );
     });
+    // After a failure, a post is left alone for up to ten minutes.
+    if (life.fault || Date.now() - life.failedAt < 10 * MINUTE) return;
     const { steps: before } = life;
-    await scheduler.round();
+    await round();
     await life.quiet();
-    if (life.isDead || before === life.steps) return;
+    if (life.isDead || isOff || before === life.steps) return;
     for (const id of due) {
       if (stateOf(id).status === "APPROVED") {
         fails(`${shortOf(id)} was due, and a whole round has passed it over`);
@@ -677,26 +919,100 @@ async function play(seed: number, steps = STEPS) {
     }
   }
 
+  /** Something comes to its end at a platform, or to its turn. */
+  async function somethingEnds(): Promise<void> {
+    const running = outside.running();
+    const waiting = outside.line.splice(upTo(outside.line.length), 1).at(0);
+    if (waiting && chance(60)) {
+      // In an emergency, an admin switches the channel off.
+      const isOff = chance(20) && world.enable(waiting.channelId, false);
+      // It is its turn all the same if that fails.
+      await Promise.resolve(isOff).catch(() => {});
+      if (chance(20)) pass(150);
+      return waiting.go();
+    }
+    if (waiting) outside.line.push(waiting);
+    if (running.length > 0) outside.finish(pick(running));
+  }
+
+  /** Nothing fails, and everything goes out by itself, or by hand at once. */
+  async function playCalmly(): Promise<void> {
+    for (let step = 0; step < 60 && wrong.length === 0; step++) {
+      if (begun < 7 && step < 20) await newPost();
+      pass(step < 40 ? pick([0, 1, 3]) : 5);
+      refresh();
+      await round();
+      await life.quiet();
+      while (outside.running().length > 0) {
+        outside.finish(outside.running()[0]);
+        await life.quiet();
+      }
+      for (const postId of posts) {
+        const mine = stateOf(postId).deliveries.find(
+          ({ status }) => status === "NEEDS_ACTION",
+        );
+        if (!mine) continue;
+        const { channelId, at: seenAt } = mine;
+        const url = `https://daily.substack.com/p/${++version}`;
+        const args = { postId, channelId, seenAt, url };
+        await answered({ name: "mastheadSaveLink", args });
+        await scheduler.wake(postId);
+      }
+      await Promise.all(checks.splice(0));
+      checkClaims();
+    }
+    for (const [short, postId] of owner) {
+      const { status, deliveries, destinations } = stateOf(postId);
+      const all = deliveries.map((one) => `${one.status} ${one.error ?? ""}`);
+      if (status !== "PUBLISHED") fails(`${short} is ${status}: ${all.join()}`);
+      const main = destinations.find(({ role }) => role === "MAIN");
+      const first = deliveries.find((one) => one.channelId === main?.channelId);
+      const { schedule, publishingStartedAt } = stateOf(postId);
+      const slot = Date.parse(schedule?.slotAt ?? publishingStartedAt!);
+      for (const { channelId, status: is, at } of deliveries) {
+        const place = destinations.find((one) => one.channelId === channelId)!;
+        const moduleOf = modulesOf(api.publication(driveId));
+        const waits = waitsForLink(place, moduleOf);
+        const from = waits ? Date.parse(first!.at) : slot;
+        const late = Date.parse(at) - from - place.delayMinutes * MINUTE;
+        // The clock goes on by up to five minutes at a time.
+        if (is !== "SENT" || late > 6 * MINUTE) {
+          fails(`${short} ${nameOf(channelId)} is ${is}, ${late} ms late`);
+        }
+      }
+    }
+  }
+
+  if (isCalm) {
+    await playCalmly();
+    return end();
+  }
+
   for (let step = 0; step < steps && wrong.length === 0; step++) {
     if (!life.isDead && !life.end && chance(12)) {
       life.end = { step: life.steps + 1 + upTo(250), isDone: chance(50) };
     }
+    if (!life.isDead && !life.fault && chance(15)) {
+      life.fault = { step: life.steps + 1 + upTo(80), isDone: chance(50) };
+    }
+    const { failures } = life;
     const what = upTo(100);
     // The process that somebody talks to can be gone in the middle.
     const task =
       what < 38
         ? somebody()
         : what < 60
-          ? (chance(80) && refresh(), scheduler!.round())
+          ? round(chance(80))
           : what < 78
-            ? Promise.resolve(
-                outside.running().length > 0 &&
-                  outside.finish(pick(outside.running())),
-              )
+            ? somethingEnds()
             : what < 95
               ? Promise.resolve(pass(pick([0, 1, 1, 3, 10, 30])))
               : weather();
-    task.catch((error: unknown) => fails(`a step broke: ${String(error)}`));
+    task.catch((error: unknown) => {
+      // The API has words of its own for what has just failed.
+      const isMeant = error instanceof StepFailed || life.failures > failures;
+      if (!isMeant) fails(`a step broke: ${String(error)}`);
+    });
     if (chance(70)) await life.quiet();
     else for (let n = upTo(12); n > 0; n--) await turn();
     if (life.isDead) await revive();
@@ -705,13 +1021,17 @@ async function play(seed: number, steps = STEPS) {
       if (!life.isDead && !life.end) await wholeRound();
       if (life.isDead) await revive();
     }
+    await Promise.all(checks.splice(0));
     checkClaims();
   }
 
   // ── the end: the world is fine again, and everything has to come to one ─
 
-  life.end = undefined;
+  isOver = true;
+  [life.end, life.fault] = [undefined, undefined];
   await life.quiet();
+  // Whoever has turned publishing off turns it on again, and restarts it.
+  if (isOff && !life.isDead) life.kill();
   if (life.isDead) await revive();
   outside.isOn = true;
   for (const id of [x, hook, dev]) {
@@ -725,78 +1045,107 @@ async function play(seed: number, steps = STEPS) {
       // The index may have missed a change, but not for good.
       refresh();
       for (let n = 0; n < 3; n++) {
-        await scheduler.round();
+        await Promise.all(asking);
+        await round();
         await life.quiet();
+        for (const { go } of outside.line.splice(0)) await go();
         for (const run of outside.running()) outside.finish(run, true);
         await life.quiet();
       }
     }
   };
-  if (wrong.length === 0) await calm();
-  checkClaims();
-
-  /** Whether everything that waits is before somebody's eyes. */
-  for (const [short, postId] of wrong.length === 0 ? owner : []) {
-    const state = stateOf(postId);
-    if (state.status !== "PUBLISHING") {
-      const { schedule } = state;
-      if (
-        mayStart(state) &&
-        schedule &&
-        Date.parse(schedule.slotAt) < Date.now()
-      ) {
-        fails(`${short} has a time that has passed, and nobody was told`);
+  /** What waits, and is before nobody's eyes. */
+  async function* stuck(): AsyncGenerator<string> {
+    for (const [short, postId] of owner) {
+      const state = stateOf(postId);
+      const { schedule, status, destinations, deliveries } = state;
+      const isPast =
+        schedule != null && Date.parse(schedule.slotAt) < Date.now();
+      if (mayStart(state) && isPast) {
+        yield `${short} has a time that has passed, and nobody was told`;
       }
-      continue;
-    }
-    const isAsked = (one?: Delivery) => one && ASKED.includes(one.status);
-    const main = state.destinations.find(({ role }) => role === "MAIN");
-    const first = state.deliveries.find(
-      (one) => one.channelId === main?.channelId,
-    );
-    for (const delivery of state.deliveries) {
-      if (isFinal(delivery) || isAsked(delivery)) continue;
-      const moduleOf = modulesOf(api.publication(driveId));
-      const waits =
-        /QUEUED|WAITING/.test(delivery.status) &&
-        releaseTime(state, delivery.channelId, moduleOf) === null &&
-        isAsked(first);
-      if (!waits) {
-        fails(
-          `${short} ${nameOf(delivery.channelId)} is stuck on ${delivery.status}: ${JSON.stringify([delivery, first, state.offBlogAt, (await kept.rowsOf(postId)).find((row) => row.channel_id === delivery.channelId)])}`,
-        );
+      if (status !== "PUBLISHING") continue;
+      const isAsked = (one?: Delivery) => one && ASKED.includes(one.status);
+      const main = destinations.find(({ role }) => role === "MAIN");
+      const first = deliveries.find((one) => one.channelId === main?.channelId);
+      for (const delivery of deliveries) {
+        if (isFinal(delivery) || isAsked(delivery)) continue;
+        const { channelId } = delivery;
+        const moduleOf = modulesOf(api.publication(driveId));
+        const waits =
+          /QUEUED|WAITING/.test(delivery.status) &&
+          releaseTime(state, channelId, moduleOf) === null &&
+          isAsked(first);
+        if (waits) continue;
+        const rows = await kept.rowsOf(postId);
+        const row = rows.find((one) => one.channel_id === channelId);
+        yield `${short} ${nameOf(channelId)} is stuck on ${delivery.status}: ${JSON.stringify([delivery, first, state.offBlogAt, row])}`;
       }
     }
   }
+  if (wrong.length === 0) await calm();
+  // A request from before the last kill can have come through at the very end.
+  if (wrong.length === 0 && !(await stuck().next()).done) await calm();
+  checkClaims();
+  if (wrong.length === 0) for await (const what of stuck()) fails(what);
+
+  /** Nothing fails any more, so what a person wants to be sent is sent. */
+  function checkWish(postId: string, channelId: string): void {
+    const { deliveries, destinations } = stateOf(postId);
+    const { status, error } = world.deliveryOf(postId, channelId);
+    if (["SENT", "SKIPPED"].includes(status)) return;
+    const main = destinations.find(({ role }) => role === "MAIN");
+    const first = deliveries.find((one) => one.channelId === main?.channelId);
+    const waits = ["QUEUED", "WAITING"].includes(status);
+    if (waits && first && !isFinal(first)) return;
+    // The account was another one at the first try.
+    if (/posts to .* now|can't tell whether/.test(error ?? "")) return;
+    // Somebody has left the main place out.
+    if (/has no link that could/.test(error ?? "")) return;
+    // It has waited for a main place that took its time.
+    if (/^This was due on/.test(error ?? "") && main) return;
+    fails(
+      `${shortOf(postId)} ${nameOf(channelId)} is wanted, and is ${status}: ${error}`,
+    );
+  }
 
   // Somebody looks after all of it, and then it is over.
+  for (const id of [x, hook, dev]) await world.connect(id, `@${nameOf(id)}`);
   for (let turns = 0; turns < 12 && wrong.length === 0; turns++) {
-    let isOver = true;
+    let isDone = true;
+    const wanted: [string, string][] = [];
     for (const postId of posts) {
       for (const delivery of stateOf(postId).deliveries) {
         const { channelId, status, at: seenAt } = delivery;
         if (!ASKED.includes(status)) continue;
-        isOver = false;
+        isDone = false;
         if (status === "NEEDS_APPROVAL") {
           await rewrite(postId, delivery);
           break;
         }
         const args = { postId, channelId, seenAt };
         const url = `https://daily.substack.com/p/${++version}`;
-        const [name, more] =
+        const [name, more]: [string, object] =
           status === "NEEDS_ACTION"
             ? ["mastheadSaveLink", { url }]
             : turns < 6
               ? ["mastheadRetryDelivery", {}]
               : ["mastheadSkipDelivery", {}];
-        await api.run(name, { ...args, ...more }, editor).catch(() => {});
+        const isTaken = await answered({
+          ...{ name, args: { ...args, ...more } },
+        }).then(...([() => true, () => false] as const));
+        if (isTaken && name === "mastheadRetryDelivery") {
+          wanted.push([postId, channelId]);
+        }
         void scheduler!.wake(postId);
         break;
       }
     }
-    if (isOver) break;
+    if (isDone) break;
     await calm();
+    await Promise.all(checks.splice(0));
     checkClaims();
+    for (const [postId, channelId] of wanted) checkWish(postId, channelId);
   }
   for (const [short, postId] of wrong.length === 0 ? owner : []) {
     const { status, deliveries } = stateOf(postId);
@@ -810,13 +1159,14 @@ async function play(seed: number, steps = STEPS) {
     posts.includes(row.post_id),
   );
   if (wrong.length === 0 && left.length > 0) fails("a row stays unfinished");
-  void scheduler!.stop();
-  return { wrong, story, arrivals: arrivals.length, steps: life.steps };
+  return end();
 }
 
-it(
-  `keeps its four promises for ${ROUNDS} runs from ${SEED}`,
-  async () => {
+afterEach(() => vi.unstubAllEnvs());
+
+it.each([false, true])(
+  `keeps its promises for ${ROUNDS} runs from ${SEED}, in calm weather: %s`,
+  async (isCalm) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     let arrivals = 0;
     for (let seed = SEED; seed < SEED + ROUNDS; seed++) {
@@ -824,7 +1174,7 @@ it(
         ...{ toFake: ["Date"], now: new Date("2027-01-04T08:00:00Z") },
       });
       try {
-        const run = await play(seed);
+        const run = await play(seed, isCalm);
         arrivals += run.arrivals;
         if (run.wrong.length > 0) {
           throw new Error(

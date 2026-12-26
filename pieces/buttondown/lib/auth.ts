@@ -16,15 +16,14 @@ const TIMEOUT = 10_000;
 const props = {
   apiKey: PieceAuth.SecretText({
     displayName: "API key",
-    description:
-      "In Buttondown, open API, then Keys, or go to https://buttondown.com/keys. Make a key called Masthead and give it write access to emails and to sending, and read access to subscribers and to newsletter settings. Your primary key works too, but may do everything.",
+    description: "Your primary key works too, but may do everything.",
     required: true,
   }),
 };
 
 export const buttondownAuth = PieceAuth.CustomAuth({
   description:
-    "Each post goes out as an email to all your subscribers, and an email can't be taken back. Connecting sends nothing.",
+    "Each post goes out as an email to all your subscribers, and an email can't be taken back. Connecting sends nothing. 1. Open https://buttondown.com/keys. In Buttondown, it is under API, Keys. 2. Make a key and call it Masthead. 3. Give it write access to emails and to sending, and read access to subscribers and to newsletter settings. 4. Copy the key into this form.",
   required: true,
   props,
   ...connectionChecks<ButtondownSignIn>({

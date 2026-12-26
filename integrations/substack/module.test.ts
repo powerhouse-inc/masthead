@@ -15,6 +15,12 @@ describe("the Substack module", () => {
     });
   });
 
+  it("names all that has to go there, also the summary", () => {
+    const { delivery } = substack;
+    const steps = delivery.kind === "handoff" ? delivery.steps.join(" ") : "";
+    expect(steps).toMatch(/title.*summary.*subtitle.*text.*image/);
+  });
+
   it("says that a person pastes the text and brings back the link", () => {
     expect(substack.notes.join(" ")).toMatch(
       /no official way to post from outside.*paste.*link/,

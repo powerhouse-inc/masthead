@@ -9,7 +9,13 @@ import { textAndMedia } from "../document-models/post/fingerprint.js";
 import type { PostState } from "../document-models/post/v1/definition.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
 import { waitsForLink, type ModuleOf } from "./deliveries.js";
-import { imagesIn, renderMarkdown } from "./markdown.js";
+import {
+  fixedImages,
+  imagesIn,
+  inMarkdown,
+  renderMarkdown,
+} from "./markdown.js";
+import { fillLink } from "./text.js";
 
 type State = SourceOf<typeof PostState>;
 type Destination = State["destinations"][number];
@@ -49,6 +55,8 @@ export type ProblemCode =
   | "link-not-clickable"
   | "image-address"
   | "image-copied"
+  /** Only the API knows it. */
+  | "image-not-copied"
   | "image-left-out"
   | "media-missing"
   | "media-type"
@@ -118,15 +126,21 @@ function textOf(
   post: State,
   destination: Destination,
   { content }: IntegrationModule,
+  url: string | null,
 ): Pick<Composed, "text" | "markdown" | "html"> {
-  const source = textAndMedia(post, destination).text;
+  // Before anything is made of it, as an address in the Markdown becomes a link.
+  const fill = (text: string, address = url) =>
+    address === null ? text : fillLink(text, address);
+  const own = textAndMedia(post, destination).text;
+  const isMarkdown = content.shape === "article" || destination.text === null;
+  const source = fill(own, isMarkdown && url !== null ? inMarkdown(url) : url);
   if (content.shape === "article") {
     return { markdown: source, ...renderMarkdown(source) };
   }
   let text = source;
   if (destination.text === null) {
     if (destination.role === "TEASER") {
-      const link = content.links === "clickable" ? LINK : "";
+      const link = content.links === "clickable" ? fill(LINK) : "";
       text = [post.title.trim(), link].filter(Boolean).join("\n\n");
     } else {
       text = renderMarkdown(source).text;
@@ -137,7 +151,7 @@ function textOf(
 
 const nounOf = ({ kind }: Media) => (kind === "IMAGE" ? "image" : "video");
 
-type Used = Exclude<MediaRule, { use: "none" }>;
+export type Used = Exclude<MediaRule, { use: "none" }>;
 
 function hasShape({ width, height }: Media, { aspectRatio }: Used) {
   if (!aspectRatio) return true;
@@ -155,7 +169,7 @@ function hasLength({ kind, seconds }: Media, rule: Used) {
 }
 
 /** `3 to 90 seconds`, or with one end open. */
-const secondsOf = ({ minSeconds, maxSeconds }: Used) => {
+export const secondsOf = ({ minSeconds, maxSeconds }: Used) => {
   if (maxSeconds === undefined) return `at least ${minSeconds} seconds`;
   if (minSeconds === undefined) return `up to ${maxSeconds} seconds`;
   return `${minSeconds} to ${maxSeconds} seconds`;
@@ -168,7 +182,7 @@ const TYPE_NAMES: Record<string, string> = {
 };
 
 /** `image/jpeg` as `JPEG`. */
-const typeName = (type: string) =>
+export const typeName = (type: string) =>
   TYPE_NAMES[type] ?? type.slice(type.indexOf("/") + 1).toUpperCase();
 
 const OR = new Intl.ListFormat("en-GB", { type: "disjunction" });
@@ -182,7 +196,7 @@ const UNITS = [
  * A size such as `3.2 MB`. A file is rounded up and a limit down, so that a
  * file over its limit never reads as equal to it.
  */
-function sizeOf(bytes: number, round: (value: number) => number) {
+export function sizeOf(bytes: number, round: (value: number) => number) {
   const unit = UNITS.find(([, size]) => bytes >= size);
   if (!unit) return `${bytes} bytes`;
   const [name, size] = unit;
@@ -278,11 +292,12 @@ function composeFor(
   post: State,
   destination: Destination,
   module: IntegrationModule,
+  url: string | null = null,
 ): Composed {
   const media = mediaOf(post, destination);
   return {
     title: post.title,
-    ...textOf(post, destination, module),
+    ...textOf(post, destination, module, url),
     excerpt: post.excerpt,
     tags: [...post.tags],
     media: media && !misfit(media, module) ? media : null,
@@ -290,7 +305,8 @@ function composeFor(
 }
 
 /**
- * What the channel gets, with `{link}` still in it for the publisher to fill.
+ * What the channel gets. `{link}` is still in it, unless the main post's address
+ * is given to be put there.
  * Nothing is shortened. Media that the module can't take is left out; if the
  * destination chose it, `problems` says so.
  */
@@ -298,6 +314,7 @@ export function compose(
   post: State,
   channelId: string,
   module: IntegrationModule,
+  link: string | null = null,
 ): Composed {
   const destination = post.destinations.find(
     (candidate) => candidate.channelId === channelId,
@@ -305,7 +322,7 @@ export function compose(
   if (destination === undefined) {
     throw new Error(`The post doesn't go to ${channelId}.`);
   }
-  return composeFor(post, destination, module);
+  return composeFor(post, destination, module, link);
 }
 
 const AS: Record<Destination["role"], string> = {
@@ -487,9 +504,12 @@ const shortAddress = (address: string) =>
 const isHttps = (address: string) =>
   /^https:\/\//i.test(address) && URL.canParse(address);
 
+/** For each place. Each can take 8 MB, and people look at all of them. */
+export const MOST_OUTSIDE_IMAGES = 100;
+
 /**
  * What becomes of the images in an article. Those from other servers are copied
- * into Masthead's media when the article is sealed.
+ * once the post is in review.
  */
 function imageProblems(
   markdown: string,
@@ -514,8 +534,16 @@ function imageProblems(
       ),
     );
   const others = images.filter(({ src }) => isHttps(src));
-  if (others.length > 0) {
-    const message = `The text has images from other servers: ${list(others)}. A copy of each will be used.`;
+  for (const { src, shown } of others) {
+    if (!fixedImages(markdown).includes(src)) continue;
+    const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line.`;
+    found.push(stop("image-address", message));
+  }
+  if (others.length > MOST_OUTSIDE_IMAGES) {
+    const message = `The text has ${others.length} images from other servers, and Masthead copies up to ${MOST_OUTSIDE_IMAGES}. Take some out.`;
+    found.push(stop("image-address", message));
+  } else if (others.length > 0) {
+    const message = `The text has images from other servers: ${list(others)}. Masthead copies each once the post is sent for review, and the copies go out.`;
     found.push({ level: "note", code: "image-copied", message });
   }
   return found;
@@ -647,6 +675,8 @@ export function problems(
   post: State,
   moduleOf: ModuleOf,
   channelOf: ChannelOf,
+  /** Only this channel, for a page that asks with every key. */
+  only?: string,
 ): Problem[] {
   if (post.destinations.length === 0) {
     const message = "Choose where the post goes.";
@@ -657,6 +687,7 @@ export function problems(
   );
   return post.destinations.flatMap((destination) => {
     const { channelId, role } = destination;
+    if (only !== undefined && channelId !== only) return [];
     const found: Problem[] = [];
     const add = (code: ProblemCode, message: string) =>
       found.push({ channelId, ...stop(code, message) });

@@ -27,8 +27,11 @@ export const x: IntegrationModule = {
     canonical: false,
     image: { use: "optional", ...IMAGE },
     video: { use: "optional", ...VIDEO },
+    marksAi: true,
   },
   delivery: ourPiece("x"),
+  signIn: true,
+  testCost: "$0.01",
   notes: [
     "X charges for every post: $0.015, and $0.20 if it has a link. A teaser always has one. Describing an image costs $0.005, and looking up your account's name $0.01. Those were X's prices on 25 December 2026.",
     "You need a developer app of your own at X and pay in advance. Without credit, X refuses the post.",

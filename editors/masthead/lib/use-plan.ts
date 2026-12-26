@@ -1,5 +1,7 @@
 /** Giving a post another slot, with a way back. */
 import { useCallback } from "react";
+import { useSure } from "../ui/Sure.js";
+import { inboxQuestion } from "./audience.js";
 import type { Answering, PostDoc, Ready, SlotChoice } from "./newsroom.js";
 import { plannedSays, swappedSays, undoneSays } from "./said.js";
 import { slotOf, titleOf } from "./standing.js";
@@ -11,6 +13,12 @@ const dateOf = (at: number | null) => (at === null ? null : new Date(at));
 const refused = (message: string) =>
   ({ ok: false, error: { code: "REFUSED", message } }) as const;
 
+/** Somebody has thought better of it, so nothing has happened. */
+const LEFT = {
+  ok: false,
+  error: { code: "CANCELLED", message: "It stays where it is." },
+} as const;
+
 /** The post as it is now. */
 const fresh = (post: PostDoc, { posts }: Pick<Ready, "posts">): PostDoc =>
   posts.find(({ id }) => id === post.id) ?? post;
@@ -20,6 +28,7 @@ export function usePlan() {
   const latest = useLatest();
   const room = useRoom();
   const { act, isBusy } = useAct();
+  const sure = useSure();
 
   const back = useCallback(
     async (move: PlanMove): Answering => {
@@ -38,9 +47,28 @@ export function usePlan() {
     [actions, latest],
   );
 
+  /** Asks if an email goes out by that without anybody doing any more. */
+  const isWanted = useCallback(
+    async (slots: readonly { post: PostDoc; at: number | null }[]) => {
+      for (const { post, at } of slots) {
+        if (at === null) continue;
+        const now = Date.now() + offset;
+        const question = inboxQuestion(post.state, room, now, {
+          is: "plan",
+          at,
+        });
+        if (question && !(await sure(question))) return false;
+      }
+      return true;
+    },
+    [offset, room, sure],
+  );
+
+  /** `isAsked`: the person has read already whom it reaches. */
   const moveTo = useCallback(
-    (post: PostDoc, slot: SlotChoice) => {
+    async (post: PostDoc, slot: SlotChoice, isAsked = false) => {
       const to = slot.at.getTime();
+      if (!isAsked && !(await isWanted([{ post, at: to }]))) return LEFT;
       const move = { before: post, to, movedAt: Date.now() + offset };
       return act(() => actions.schedule(post.id, slot), {
         done: (_, ready, moment) =>
@@ -49,13 +77,18 @@ export function usePlan() {
         undone: (ready) => undoneSays(fresh(post, ready)),
       });
     },
-    [act, actions, offset, back, room],
+    [act, actions, offset, back, room, isWanted],
   );
 
   /** The two trade their slots. If the first has none, the other loses its own. */
   const swap = useCallback(
-    (post: PostDoc, other: PostDoc) => {
+    async (post: PostDoc, other: PostDoc, isAsked = false) => {
       const times = { at: slotOf(post.state), otherAt: slotOf(other.state) };
+      const moves = [
+        { post, at: times.otherAt },
+        { post: other, at: times.at },
+      ];
+      if (!isAsked && !(await isWanted(moves))) return LEFT;
       const seen = { at: dateOf(times.at), otherAt: dateOf(times.otherAt) };
       return act(() => actions.swapSlots(post.id, other.id, seen), {
         done: (_, ready, moment) =>
@@ -70,7 +103,7 @@ export function usePlan() {
         undone: (ready) => undoneSays(fresh(post, ready)),
       });
     },
-    [act, actions, offset, room],
+    [act, actions, offset, room, isWanted],
   );
 
   const takeOff = useCallback(

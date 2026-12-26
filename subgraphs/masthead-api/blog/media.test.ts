@@ -153,14 +153,10 @@ describe("a file of an article", () => {
   });
 
   it("that came from another server is served from Masthead's own copy", async () => {
+    world.showing.at = () => PICTURE.toString("base64");
     const id = await world.post({
       ...{ to: [["blog", "MAIN"]], slug: "pictures" },
       body: "![cat](https://a.example/cat.png)",
-    });
-    const { getFile } = world.parts;
-    world.parts.getFile = async (...args) => ({
-      ...(await getFile(...args)),
-      name: `${randomBytes(18).toString("base64url")}.png`,
     });
     await world.at("09:00", id);
     const article = await world.articles.one((await world.blog())!, "pictures");
@@ -168,7 +164,7 @@ describe("a file of an article", () => {
     const answer = await server.get(url, { headers: { range: "bytes=1-" } });
     expect(answer.status).toBe(206);
     expect(Buffer.from(await answer.arrayBuffer())).toEqual(
-      Buffer.from("AAAA", "base64").subarray(1),
+      PICTURE.subarray(1),
     );
   });
 });
@@ -506,13 +502,8 @@ describe("many readers at once", () => {
 
   /** An article with a picture that was copied from another server. */
   async function copied(size: number): Promise<string> {
-    const bytes = randomBytes(size);
-    const { getFile } = world.parts;
-    world.parts.getFile = async (...args) => ({
-      ...(await getFile(...args)),
-      name: `${randomBytes(18).toString("base64url")}.png`,
-      ...{ bytes: size, data: bytes.toString("base64") },
-    });
+    const data = randomBytes(size).toString("base64");
+    world.showing.at = () => data;
     const id = await world.post({
       ...{ to: [["blog", "MAIN"]], slug: "large" },
       body: "![cat](https://a.example/cat.png)",

@@ -1,8 +1,5 @@
 /* The calendar: a table of the week, a list for phones, and the month. */
 @layer external-packages {
-  .mh-moving {
-    outline: none;
-  }
   .mh-calendar {
     padding: 24px var(--mh-gutter) 9rem;
   }
@@ -182,7 +179,7 @@
   }
   .mh-week-day {
     position: sticky;
-    top: 6.875rem;
+    top: var(--mh-band);
     z-index: 2;
     padding: 6px 8px 9px;
     border-bottom: 3px solid var(--mh-ink);
@@ -289,7 +286,7 @@
   }
   .mh-month-weekday {
     position: sticky;
-    top: 6.875rem;
+    top: var(--mh-band);
     z-index: 2;
     padding: 6px 8px 8px;
     border-bottom: 3px solid var(--mh-ink);

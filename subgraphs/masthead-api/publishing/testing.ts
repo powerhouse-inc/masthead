@@ -18,6 +18,7 @@ import type { SendResult } from "../engine/results.js";
 import { AskLater } from "../engine/runtime.js";
 import { createNewsroom, PEOPLE, testDatabase } from "../testing.js";
 import type { BlogArticle, BlogPlace } from "./blog.js";
+import { createCopier, wantForReview } from "./images.js";
 import { relationalLedger, type FileRow } from "./ledger.js";
 import { createPublisher, type PublisherParts } from "./publisher.js";
 import { publishingTables } from "./tables.js";
@@ -78,6 +79,8 @@ export class FakeEngine {
   isOn = true;
   /** What comes of the next try. */
   fate: (one: Try) => Fate | Promise<Fate> = () => SENT;
+  /** Resolves once it is a post's turn on its channel. */
+  turn: () => Promise<void> = () => Promise.resolve();
   /** By channel. None for a name that can't be told. */
   readonly accounts = new Map<string, string>();
   /** By channel: another one after each new connection. */
@@ -111,6 +114,7 @@ export class FakeEngine {
     channelId: string,
     deliveryId: string,
     input: Omit<PublishInput, "deliveryId">,
+    stop?: () => Promise<string | undefined>,
   ): Promise<SendResult> => {
     this.noted.add(deliveryId);
     if (!this.isOn) throw new AskLater("off");
@@ -124,6 +128,10 @@ export class FakeEngine {
     ) {
       return known;
     }
+    // The worst moment: it has looked for earlier runs already.
+    await this.turn();
+    const reason = await stop?.();
+    if (reason !== undefined) return { kind: "not-sent", reason };
     const one: Try = { channelId, deliveryId, input: structuredClone(input) };
     this.tries.push(one);
     const run: Run = { deliveryId, isRepeat, says: { kind: "running" } };
@@ -263,12 +271,15 @@ export async function createWorld() {
     to,
     slotAt = day("09:00"),
     isApproved = true,
+    hasCopies = true,
     steps = [],
     ...content
   }: {
     to: readonly Place[];
     slotAt?: string | null;
     isApproved?: boolean;
+    /** Whether its images from other servers are copied. */
+    hasCopies?: boolean;
     steps?: Action[];
     title?: string;
     body?: string;
@@ -300,6 +311,7 @@ export async function createWorld() {
       }),
       Post.actions.submit(who),
     );
+    if (hasCopies) await copyImages(postId);
     if (isApproved) await approve(postId);
     if (slotAt) await schedule(postId, slotAt);
     return postId;
@@ -325,6 +337,28 @@ export async function createWorld() {
     ...{ mime_type: "image/png", bytes: 3, width: 1, height: 1 },
     ...{ data: "AAAA", problem: null, at: now(), ...rest },
   });
+  /** What another server shows at an address right now, or an error. */
+  const showing = {
+    at: (address: string): string | Error => `the image at ${address}`,
+  };
+  const copier = createCopier({
+    ledger,
+    fetchImage: (address) => {
+      const data = showing.at(address);
+      if (data instanceof Error) return Promise.reject(data);
+      const { post_id: _, source: __, at: ___, ...fetched } = file("", "");
+      const bytes = Buffer.byteLength(data, "base64");
+      return Promise.resolve({ ...fetched, data, bytes });
+    },
+    sleep: () => Promise.resolve(),
+  });
+  /** As the door has them copied for a post in review. */
+  async function copyImages(postId: string): Promise<void> {
+    const publication = api.publication(driveId);
+    await wantForReview(ledger, postId, stateOf(postId), publication);
+    await copier.copy(postId);
+  }
+
   const parts: PublisherParts = {
     ...{ ledger, engine, blog: () => blog, checkHistory: history },
     connectionOf: (id) => Promise.resolve(engine.connections.get(id)),
@@ -357,6 +391,7 @@ export async function createWorld() {
     },
     ...{ stateOf, deliveryOf, approve, post, schedule, rulesNow, file, clock },
     ...{ engine, blog, history, ledger, parts },
+    ...{ showing, copier, copyImages },
     publisher: createPublisher(parts),
     /** Sets the clock, looks at the post, and waits until nothing is going. */
     async at(time: string | number, postId: string): Promise<number | null> {

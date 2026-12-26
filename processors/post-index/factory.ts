@@ -12,6 +12,7 @@ import type {
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import type { PHDocumentHeader } from "document-model";
+import { introduceFiles } from "../../subgraphs/masthead-api/ai-api/runtime.js";
 import { logFailure } from "../../subgraphs/masthead-api/errors.js";
 import { withLock } from "../../subgraphs/masthead-api/locks.js";
 import { remembered } from "../../subgraphs/masthead-api/permissions/create.js";
@@ -56,6 +57,8 @@ export const postIndexFactoryBuilder = (
   introduce({ host: module.host, client: module.client });
   // To look at the files of a post before they go out.
   introduceAttachments(module.attachments);
+  // For what AI makes: it saves files outside a request, too.
+  introduceFiles(module.attachments);
   const { hostWait = HOST_WAIT, healAfter = HEAL_AFTER, ...rest } = patience;
   const { limit, first, longest } = { ...PATIENCE, ...rest };
 

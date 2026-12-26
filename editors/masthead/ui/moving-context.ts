@@ -5,6 +5,8 @@ import type { Mover, MoveRules, Target } from "../lib/moving.js";
 export const MovingContext = createContext<{
   mover: Mover;
   rules: MoveRules;
+  /** The bar lists the places, so nobody has to find them on the screen. */
+  isListed?: boolean;
 } | null>(null);
 
 export function useMoving() {

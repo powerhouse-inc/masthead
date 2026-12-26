@@ -333,7 +333,7 @@ describe("images in the text", () => {
   const copied = (list: string) => [
     "note",
     "image-copied",
-    `The text has images from other servers: ${list}. A copy of each will be used.`,
+    `The text has images from other servers: ${list}. Masthead copies each once the post is sent for review, and the copies go out.`,
   ];
 
   it("are noted, each once, as copies will be used", () => {
@@ -374,6 +374,32 @@ describe("images in the text", () => {
         "image-address",
         `An image in the text has no https address: ${address}. Use one that starts with https://, or take the image out.`,
       ],
+    ]);
+  });
+
+  it("stop if there are more than Masthead copies", () => {
+    const images = (count: number) =>
+      Array.from({ length: count }, (_, n) => `![a](https://a.de/${n}.png)`);
+    const stops = (count: number) =>
+      found("blog", { body: images(count).join(" ") }).filter(
+        ([level]) => level === "stop",
+      );
+    expect(stops(100)).toStrictEqual([]);
+    expect(stops(101)).toStrictEqual([
+      [
+        "stop",
+        "image-address",
+        "The text has 101 images from other servers, and Masthead copies up to 100. Take some out.",
+      ],
+    ]);
+  });
+
+  it("stop if a copy can't take their place", () => {
+    const body = "> ![a\n> cat](https://a.de/1.png)";
+    expect(found("blog", { body })[0]).toStrictEqual([
+      "stop",
+      "image-address",
+      "An image in the text can't be replaced by a copy: https://a.de/1.png. Write it in one line.",
     ]);
   });
 

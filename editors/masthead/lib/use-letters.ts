@@ -1,5 +1,6 @@
 /** Whether single letters are shortcuts. Each person decides, on each device. */
 import { useSyncExternalStore } from "react";
+import { onDevice } from "./device.js";
 
 const KEY = "masthead:letters";
 const OFF = "off";
@@ -14,11 +15,21 @@ function subscribe(onChange: () => void) {
   };
 }
 
-export const hasLetters = () => localStorage.getItem(KEY) !== OFF;
+/** Where the device can't keep it, it lasts as long as the page. */
+let isOffHere = false;
+
+export const hasLetters = () => !isOffHere && onDevice.getItem(KEY) !== OFF;
 
 export function setLetters(isOn: boolean) {
-  if (isOn) localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, OFF);
+  isOffHere = false;
+  if (isOn) onDevice.removeItem(KEY);
+  else {
+    try {
+      onDevice.setItem(KEY, OFF);
+    } catch {
+      isOffHere = true;
+    }
+  }
   for (const listener of listeners) listener();
 }
 

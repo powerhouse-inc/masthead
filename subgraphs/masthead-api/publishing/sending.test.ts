@@ -1,6 +1,7 @@
 import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
+import * as connections from "../engine/connections.js";
 import { PEOPLE, testDatabase } from "../testing.js";
 import { createPublisher } from "./publisher.js";
 import { publishingTables } from "./tables.js";
@@ -17,6 +18,8 @@ import {
   type Place,
   type World,
 } from "./testing.js";
+
+vi.mock("../engine/connections.js", { spy: true });
 
 let world: World;
 let x: string;
@@ -214,6 +217,70 @@ describe("the six rules", () => {
       expect((await tryAgain(id)).error).toMatch(/can't tell whether/);
       expect(world.engine.tries).toHaveLength(2);
     });
+  });
+
+  it.each([
+    ["to another account", { account: "@bo" }, "UNCLEAR"],
+    [
+      "to one without a name",
+      { account: undefined, connection: "2" },
+      "UNCLEAR",
+    ],
+    ["of the same one", { account: undefined }, "SENT"],
+  ])(
+    "5: also while a repeat waits for its turn: %s",
+    async (
+      _,
+      { account, connection }: Record<string, string | undefined>,
+      end,
+    ) => {
+      world.engine.accounts.set(x, "@ada");
+      world.engine.connections.set(x, "1");
+      const id = await sent(unclear(true), SENT);
+      await world.says(id, x, "QUEUED");
+      const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+      world.engine.turn = () => turn;
+      world.clock("09:05");
+      await world.publisher.look(id);
+      await vi.waitFor(async () =>
+        expect((await world.row(id, x)).state).toBe("handed"),
+      );
+      if (account) world.engine.accounts.set(x, account);
+      else world.engine.accounts.delete(x);
+      if (connection) world.engine.connections.set(x, connection);
+      const { checks } = world.engine;
+      isTurn();
+      await world.publisher.idle();
+      const isSent = end === "SENT";
+      expect(world.engine.tries).toHaveLength(isSent ? 2 : 1);
+      expect(status(id)).toBe(isSent ? "SENT" : "UNCLEAR");
+      // That would wait for the line in which this stands.
+      expect(world.engine.checks).toBe(checks);
+    },
+  );
+
+  it("6: the account is the one that it really went to", async () => {
+    world.engine.accounts.set(x, "@ada");
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.engine.fate = () => unclear(true);
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    // Somebody signs in as somebody else while it waits.
+    world.engine.accounts.set(x, "@bo");
+    isTurn();
+    await world.publisher.idle();
+    expect(world.deliveryOf(id, x).error).toMatch(/It was tried .*, as @bo\./);
+    world.engine.accounts.set(x, "@ada");
+    await world.says(id, x, "QUEUED");
+    await world.at(1, id);
+    // A repeat to the first account would be a second post there.
+    expect(world.engine.tries).toHaveLength(1);
+    expect(world.deliveryOf(id, x).error).toMatch(/went to @bo/);
   });
 
   it("6: after 'unclear', the text says where to look, and when it was", async () => {
@@ -429,7 +496,9 @@ describe("when it can't be sent right away", () => {
     await world.at("11:01", id);
     expect(world.deliveryOf(id, x)).toMatchObject({
       ...{ status: "FAILED", attempts: 0 },
-      error: expect.stringMatching(/Nothing was posted\. Workflows/) as string,
+      error: expect.stringMatching(
+        /^This was due on 5 January at 10:00\. It wasn't sent, because the workflow engine was off: Workflows aren't running\. Send it now/,
+      ) as string,
     });
     expect(world.engine.tries).toEqual([]);
   });
@@ -505,6 +574,96 @@ describe("when it can't be sent right away", () => {
     ]);
   });
 
+  it("isn't sent to a channel that was switched off while it waited for its turn", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    await world.enable(x, false);
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.tries).toEqual([]);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(
+        /switched off\. Nothing was posted/,
+      ) as string,
+    });
+  });
+
+  it("isn't sent once it has waited for its turn for more than two hours", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    world.clock("11:01");
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.tries).toEqual([]);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(
+        /due on 5 January at 10:00.*other posts to this channel took so long/,
+      ) as string,
+    });
+  });
+
+  it("isn't sent by a process that has lost it to another one meanwhile", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    // Another process, which knows nothing of this one's line.
+    world.engine.turn = () => Promise.resolve();
+    const other = createPublisher(world.parts);
+    await other.look(id);
+    await other.idle();
+    expect(world.deliveryOf(id, x).status).toBe("QUEUED");
+    world.clock("09:01");
+    await other.look(id);
+    await other.idle();
+    expect(world.deliveryOf(id, x).status).toBe("SENT");
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.arrived).toHaveLength(1);
+    expect(world.deliveryOf(id, x).status).toBe("SENT");
+  });
+
+  it("isn't sent by a process that is stopping, and goes out with the next one", async () => {
+    let isOn = true;
+    world.publisher = createPublisher(world.parts, () => isOn);
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    isOn = false;
+    isTurn();
+    await world.publisher.idle();
+    expect(await world.publisher.look(id)).toBeNull();
+    expect(world.engine.tries).toEqual([]);
+    world.restart();
+    await world.at(1, id);
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+
   it("doesn't let one channel hold up another, or another post", async () => {
     const both: Place[] = [
       [hook, "POST"],
@@ -525,6 +684,315 @@ describe("when it can't be sent right away", () => {
       "SENDING",
       "SENDING",
     ]);
+  });
+});
+
+describe("a step that keeps failing", () => {
+  const minutes = async (id: string, count: number, step = 5) => {
+    for (let n = 0; n < count; n += step) await world.at(step, id);
+  };
+
+  it("on the blog asks a person after an hour, and its teaser can be left out", async () => {
+    const id = await world.post({
+      to: [
+        ["blog", "MAIN"],
+        [x, "TEASER"],
+      ],
+    });
+    const { publish } = world.blog;
+    Object.assign(world.blog, {
+      publish: () => Promise.reject(new Error("a bug")),
+    });
+    await world.at("09:00", id);
+    await minutes(id, 55);
+    expect(status(id, "blog")).toBe("SENDING");
+    await minutes(id, 10);
+    expect(world.deliveryOf(id, "blog")).toMatchObject({
+      status: "UNCLEAR",
+      error: expect.stringMatching(/For an hour, the blog hasn't/) as string,
+    });
+    Object.assign(world.blog, { publish });
+    await world.says(id, "blog", "QUEUED");
+    await world.at(1, id);
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+  });
+
+  it("before the hand-over has sent nothing, and says so", async () => {
+    const { connectionOf } = world.parts;
+    const id = await world.post({ to: [[x, "POST"]] });
+    world.parts.connectionOf = () => Promise.reject(new Error("a bug"));
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "QUEUED",
+      error: expect.stringMatching(
+        /^Nothing was sent\. Masthead couldn't/,
+      ) as string,
+    });
+    await minutes(id, 60);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      ...{ status: "FAILED", attempts: 0 },
+      error: expect.stringMatching(/finds the reason in its log/) as string,
+    });
+    expect(world.engine.tries).toEqual([]);
+    world.parts.connectionOf = connectionOf;
+    await world.says(id, x, "QUEUED");
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("also one that never answers", async () => {
+    vi.useFakeTimers({
+      ...{ toFake: ["Date", "setTimeout", "clearTimeout"], now: Date.now() },
+    });
+    const id = await world.post({ to: [[x, "POST"]] });
+    const accountOf = () => new Promise(() => {});
+    Object.assign(world.engine, { accountOf });
+    world.clock("09:00");
+    await world.publisher.look(id);
+    const { row } = world;
+    await vi.waitFor(async () =>
+      expect((await row(id, x)).state).toBe("claimed"),
+    );
+    await vi.advanceTimersByTimeAsync(130_000);
+    await world.publisher.idle();
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "QUEUED",
+      error: expect.stringMatching(/^Nothing was sent/) as string,
+    });
+  });
+
+  it("with the row that can't be written down is over after an hour", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const change = world.ledger.change.bind(world.ledger);
+    vi.spyOn(world.ledger, "change").mockImplementation((row, to) =>
+      to.state === "handed"
+        ? Promise.reject(new Error("gone"))
+        : change(row, to),
+    );
+    await world.at("09:00", id);
+    await minutes(id, 55);
+    expect(status(id)).toBe("SENDING");
+    await minutes(id, 10);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/For an hour.*Nothing was posted/) as string,
+    });
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("for one place holds up no other, and is told", async () => {
+    const id = await world.post({
+      to: [
+        [hook, "POST"],
+        [x, "POST", { text: "Own" }],
+      ],
+    });
+    const copiesOf = world.ledger.copiesOf.bind(world.ledger);
+    vi.spyOn(world.ledger, "copiesOf").mockImplementation(async (...args) =>
+      (await copiesOf(...args)).map((copy) =>
+        copy.channel_id === hook ? { ...copy, copy: "{" } : copy,
+      ),
+    );
+    await world.at("09:00", id);
+    expect(status(id, x)).toBe("SENT");
+    expect(status(id, hook)).toBe("QUEUED");
+    await world.at("09:03", id);
+    expect(world.deliveryOf(id, hook)).toMatchObject({
+      ...{ status: "QUEUED", at: day("09:00") },
+      error: expect.stringMatching(/couldn't get this ready/) as string,
+    });
+    await world.at("10:01", id);
+    expect(status(id, hook)).toBe("FAILED");
+  });
+
+  it("because a channel can't be marked holds up nothing", async () => {
+    const id = await world.post({
+      to: [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+    });
+    world.engine.fate = ({ channelId }) =>
+      channelId === x
+        ? {
+            arrives: false,
+            says: { kind: "refused", reason: "Expired.", reconnect: true },
+          }
+        : SENT;
+    const reconnect = vi
+      .spyOn(connections, "noteReconnect")
+      .mockRejectedValue(new Error("busy"));
+    await world.at("09:00", id);
+    expect(status(id, x)).toBe("FAILED");
+    expect(status(id, hook)).toBe("SENT");
+    reconnect.mockRestore();
+  });
+});
+
+describe("after a long outage", () => {
+  const LATE =
+    /^This was due on 5 January at 10:\d\d\. It wasn't sent, because .*\. Send it now, or leave it out\.$/;
+
+  it("a teaser isn't sent by itself any more, and goes once a person wants it", async () => {
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER", { delayMinutes: 10 }],
+      ],
+    });
+    await world.at("09:00", id);
+    world.restart();
+    // Two hours count from the main post's link and the delay.
+    await world.at("11:11", id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      ...{ status: "FAILED", attempts: 0 },
+      error: expect.stringMatching(LATE) as string,
+    });
+    expect(world.engine.arrived).toHaveLength(1);
+    await world.says(id, x, "QUEUED");
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("but one that is less than two hours late is", async () => {
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER", { delayMinutes: 10 }],
+      ],
+    });
+    await world.at("09:00", id);
+    await world.at("11:09", id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("nor is what had started and not been handed over", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const change = vi.spyOn(world.ledger, "change");
+    change.mockRejectedValue(new Error("the process is gone"));
+    await world.at("09:00", id).catch(() => {});
+    change.mockRestore();
+    world.restart();
+    vi.setSystemTime(Date.parse(day("09:00")) + 5 * 24 * 60 * 60_000);
+    await world.at(0, id);
+    expect(world.deliveryOf(id, x).error).toMatch(LATE);
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("nor what waited for its next try", async () => {
+    const id = await sent(limited(600));
+    await world.at("11:11", id);
+    expect(world.deliveryOf(id, x).error).toMatch(/due on 5 January at 10:10/);
+  });
+
+  it("a try that a person wants late waits for an engine that is just starting", async () => {
+    const id = await sent(REFUSED);
+    await world.at("13:00", id);
+    await world.says(id, x, "QUEUED");
+    world.engine.isOn = false;
+    await world.at(0, id);
+    expect(status(id)).toBe("QUEUED");
+    world.engine.isOn = true;
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("the reason for waiting changes nothing of when it was due", async () => {
+    world.engine.isOn = false;
+    const id = await world.post({ to: [[x, "POST"]] });
+    await world.at("09:00", id);
+    for (const time of ["09:30", "10:00", "10:30", "10:59"]) {
+      const reason = `Off since ${time}.`;
+      const available = () => Promise.resolve({ ok: false as const, reason });
+      Object.assign(world.engine, { available });
+      await world.at(time, id);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{ status: "QUEUED", error: reason },
+      });
+    }
+    await world.at("11:01", id);
+    expect(world.deliveryOf(id, x).error).toMatch(/because .*Off since 10:59/);
+  });
+});
+
+describe("a crash right before the hand-over", () => {
+  /** The post says `SENDING`, and the row that nothing was handed over. */
+  async function claimed(
+    to: Place[],
+    channelId: string,
+    { id, time = "09:00" }: { id?: string; time?: string } = {},
+  ) {
+    id ??= await world.post({ to });
+    const change = world.ledger.change.bind(world.ledger);
+    const spy = vi.spyOn(world.ledger, "change");
+    let isDead = false;
+    spy.mockImplementation((row, next) => {
+      if (row.channel_id === channelId && next.state === "handed") {
+        isDead = true;
+      }
+      return isDead ? new Promise(() => {}) : change(row, next);
+    });
+    world.clock(time);
+    void world.publisher.look(id);
+    await vi.waitFor(() => expect(isDead).toBe(true));
+    spy.mockRestore();
+    world.restart();
+    return id;
+  }
+
+  it("doesn't make it due anew", async () => {
+    world.engine.isOn = false;
+    const id = await world.post({ to: [[x, "POST"]] });
+    await world.at("09:00", id);
+    // The engine is back just in time, and then the process is killed.
+    world.engine.isOn = true;
+    await claimed([], x, { id, time: "10:55" });
+    expect(status(id)).toBe("SENDING");
+    await world.at("11:05", id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/due on 5 January at 10:00/) as string,
+    });
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("nor makes what a person wants late", async () => {
+    const id = await sent(REFUSED);
+    await world.at("13:00", id);
+    await world.says(id, x, "QUEUED");
+    await claimed([], x, { id, time: "13:01" });
+    await world.at("13:05", id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("leaves a teaser that is cancelled with its article", async () => {
+    const id = await claimed(
+      [
+        ["blog", "MAIN"],
+        [x, "TEASER"],
+      ],
+      x,
+    );
+    expect(status(id)).toBe("SENDING");
+    const by = { id: PEOPLE.editor };
+    await world.api.write(
+      id,
+      Post.actions.takeOffBlog({ by, at: new Date().toISOString() }),
+    );
+    await world.at(1, id);
+    expect(status(id)).toBe("SKIPPED");
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("leaves a post that says why it waits", async () => {
+    const id = await claimed([[x, "POST"]], x);
+    world.engine.isOn = false;
+    await world.at(3, id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      ...{ status: "QUEUED", error: "Workflows aren't running." },
+    });
+    await world.at("11:01", id);
+    expect(status(id)).toBe("FAILED");
   });
 });
 
@@ -587,6 +1055,26 @@ describe("a post with teasers", () => {
     );
     // The main post went out once only.
     expect(world.engine.arrived).toHaveLength(2);
+  });
+
+  it("asks for its link, too, if only a copy's own text names it", async () => {
+    const letter = await world.channel("substack", "https://a.substack.com");
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [letter, "COPY", { text: "First at {link}." }],
+      ],
+    });
+    world.engine.fate = () => ({ arrives: true, says: { kind: "sent" } });
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, hook)).toMatchObject({
+      status: "NEEDS_ACTION",
+      error: expect.stringMatching(/gave no link back/) as string,
+    });
+    expect(status(id, letter)).toBe("QUEUED");
+    await world.says(id, hook, "SENT", "https://daily.example/1");
+    await world.at(1, id);
+    expect(status(id, letter)).toBe("NEEDS_ACTION");
   });
 
   it("is done with a main place without a link once nobody waits for it", async () => {

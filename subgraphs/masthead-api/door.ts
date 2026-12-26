@@ -16,6 +16,7 @@ import {
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
+import type { Problem } from "../../lib/compose.js";
 import { LIMITS, tooMuchAfter } from "../../lib/limits.js";
 import { rulesOf } from "../../lib/publication.js";
 import { requireCaller } from "./access.js";
@@ -48,7 +49,13 @@ import {
   type AtPost,
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
-import { wake } from "./publishing/runtime.js";
+import {
+  missingImages,
+  outsideImages,
+  wantForReview,
+} from "./publishing/images.js";
+import type { Ledger } from "./publishing/ledger.js";
+import { copyImages, ledgerOf, wake } from "./publishing/runtime.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
 import { MastheadPostChange, MastheadSeenPlaceInput } from "./schema.js";
 import { noteSent, sentBefore } from "./sent.js";
@@ -80,6 +87,8 @@ async function send(call: Sending) {
   const seenPlaces = args.seenPlaces ?? [];
   if (seenPlaces.length > LIMITS.places) throw tooMuch("places");
   const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
+  const ledger = ledgerOf(subgraph);
+  const images = { areWanted: false };
   const answer = await withPosts(call, [postId], alone, async ([at]) => {
     const actions = requireActions(args.actions);
     await requireSignatures(actions, at.actor.id, postId);
@@ -105,8 +114,13 @@ async function send(call: Sending) {
     requireSeenPlaces(actions, at, seenPlaces);
     requireStorable(actions);
     requireRoom(actions);
-    const states = await play(actions, at, db);
-    const { contentRevision } = states[states.length - 1];
+    const states = await play(actions, at, db, ledger);
+    const latest = states[states.length - 1];
+    const { contentRevision } = latest;
+    // Before the text is in, so that a crash can't forget them.
+    const { global: publication } = at.publication.state;
+    const wanted = [ledger, postId, latest, publication] as const;
+    images.areWanted = await wantForReview(...wanted);
     await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
     await keepApproved(db, postId, [state.global]);
@@ -121,8 +135,10 @@ async function send(call: Sending) {
     }
     return changed(call, postId, madeOn);
   });
-  // An approved change to a place goes out at once.
-  if (answer.status === "PUBLISHING") wake(postId);
+  // An approved change to a place goes out at once, and nobody has to be told any
+  // more what holds back a post that was put away.
+  if (["PUBLISHING", "ARCHIVED"].includes(answer.status)) wake(postId);
+  if (images.areWanted) copyImages(postId);
   return answer;
 }
 
@@ -228,6 +244,7 @@ async function play(
   actions: Action[],
   at: AtPost,
   db: PostTables,
+  ledger: Ledger,
 ): Promise<State[]> {
   const publication = at.publication.state.global;
   const states: State[] = [];
@@ -241,6 +258,7 @@ async function play(
     if (over) throw tooMuch(over);
     requireChannels(placesIn(action, after), publication);
     requireWorthApproving(action, after, publication);
+    await requireImages(action, before, at, ledger);
     if (after.slug && after.slug !== before.slug) {
       await takeAddress(after.slug, at, db);
     }
@@ -265,6 +283,44 @@ function requireWorthApproving(
   if (!namesRules({ type }) || verdict !== "APPROVE") return;
   if (type === "REVIEW") requireReady(post, publication);
   else requirePlaceReady(post, publication, channelId);
+}
+
+/**
+ * An approval is about the images, too, and people can only have seen
+ * Masthead's copies of those from other servers. So each has to be there.
+ */
+async function requireImages(
+  { type, input, timestampUtcMs }: Action,
+  post: State,
+  { post: { header }, publication }: AtPost,
+  ledger: Ledger,
+): Promise<void> {
+  const { verdict, channelId } = input as {
+    verdict?: string;
+    channelId: string;
+  };
+  if (!namesRules({ type }) || verdict !== "APPROVE") return;
+  const places =
+    type === "REVIEW"
+      ? post.destinations.map((place) => place.channelId)
+      : [channelId];
+  const images = outsideImages(post, publication.state.global, places);
+  const missing = await missingImages(
+    ...([ledger, header.id, images, timestampUtcMs] as const),
+  );
+  if (missing.length === 0) return;
+  // Also if nobody has asked for them yet, or this text isn't saved.
+  await ledger.wantImages(header.id, images);
+  copyImages(header.id);
+  const found = missing.map((message): Problem => ({
+    ...{ channelId: type === "REVIEW" ? null : channelId, level: "stop" },
+    ...{ code: "image-not-copied", message },
+  }));
+  throw problem(
+    "PROBLEMS",
+    "The images from other servers aren't all copied, and nobody can approve what they can't see. Look at what is missing, and try again.",
+    { problems: found },
+  );
 }
 
 /** The places that an action says something about. */
@@ -350,7 +406,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSend", {
     description:
-      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then, by the server's clock and a little behind it, but later than `after`. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. An approval also needs a copy of each image from another server that was there before it: `PROBLEMS` then has the code `image-not-copied`, and `mastheadOutsideImages` shows the copies. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then, by the server's clock and a little behind it, but later than `after`. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
     args: {
       postId: POST_ID,
       actions: ph.list(hostScalars.JSONObject({ required: true }), {
@@ -368,7 +424,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       }),
       seenPlaces: ph.list(ph.ref(MastheadSeenPlaceInput, { required: true }), {
         description:
-          "The places as they were when the change was made. If one of them has changed since, the answer is `CONFLICT` with its `channelId`. `REOPEN_DESTINATION` isn't taken without the `at` of its place. With `SET_DESTINATIONS`, name all places with their delays, or the call can bring back what a colleague has just taken out.",
+          "The places as they were when the change was made. If one of them has changed since, the answer is `CONFLICT` with its `channelId`. `REOPEN_DESTINATION` isn't taken without the `at` of its place. With `SET_DESTINATIONS`, name all places with their delays, or the call can bring back what a colleague has just taken out, and name `expectedRevision` as well, or it can take out what a colleague has just added.",
       }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),
