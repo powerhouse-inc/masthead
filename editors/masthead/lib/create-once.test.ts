@@ -233,6 +233,35 @@ describe("the words of the last try", () => {
   });
 });
 
+describe("another wish with the same origin, as from a copy of the tab", () => {
+  const copyOf = ({ origin }: { origin: string }) => ({
+    ...freshAttempt(),
+    origin,
+  });
+  it("is another post", async () => {
+    const attempt = freshAttempt();
+    const first = await value(createOnce(latest, wanted(), attempt));
+    const other = wanted({ title: "A kettle" });
+    const copy = copyOf(attempt);
+    const second = await value(createOnce(latest, other, copy));
+    expect(second.postId).not.toBe(first.postId);
+    expect(made(first.postId).title).toBe("A toaster");
+    expect(made(second.postId).title).toBe("A kettle");
+  });
+  it("is another post also at the second try", async () => {
+    const attempt = freshAttempt();
+    const first = await value(createOnce(latest, wanted(), attempt));
+    const other = wanted({ title: "A kettle" });
+    const copy = copyOf(attempt);
+    newsroom.setOnline(false);
+    await done(createOnce(latest, other, copy));
+    newsroom.setOnline(true);
+    const second = await value(createOnce(latest, other, copy));
+    expect(second.postId).not.toBe(first.postId);
+    expect(count()).toBe(2);
+  });
+});
+
 describe("a slot that the post doesn't have any more", () => {
   it("isn't taken again against an editor, and the person is told", async () => {
     const attempt = freshAttempt();

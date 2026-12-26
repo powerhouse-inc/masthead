@@ -124,6 +124,19 @@ describe("a draft that nobody has heard of", () => {
     expect(tray.get().drafts).toEqual([]);
   });
 
+  it("takes what is changed on the screen, which knows nothing of the try", async () => {
+    const a = opened({ title: "Post A" });
+    put(a);
+    newsroom.loseNextAnswer();
+    void outbox.sendDraft(a.id);
+    await pass(SLOW);
+    put({ ...a, title: "Post A, longer" });
+    expect(tray.get().drafts[0].draft.attempt.tries).toHaveLength(1);
+    void outbox.sendDraft(a.id);
+    await pass(4 * SLOW);
+    expect(titles()).toEqual(["Post A, longer"]);
+  });
+
   it("stays unheard if the next try is refused", async () => {
     const a = opened({ title: "Post A" });
     put(a);
@@ -164,6 +177,22 @@ it("a draft that was refused is what the next screen begins with", async () => {
   expect(opened().title).toBe("Post A");
   put({ ...a, title: "Post A2" });
   expect(items()).toEqual(["Post A2: open"]);
+});
+
+it("a copy of the tab makes posts of its own", async () => {
+  const a = opened({ title: "Post A" });
+  put(a);
+  const [first, firstOutbox] = [tray, outbox];
+  reload();
+  const copy = opened();
+  expect(copy.title).toBe("Post A");
+  void firstOutbox.sendDraft(a.id);
+  await pass(SLOW);
+  expect(first.get().drafts).toEqual([]);
+  put({ ...copy, title: "Post B" });
+  void outbox.sendDraft(copy.id);
+  await pass(2 * SLOW);
+  expect(titles()).toEqual(["Post A", "Post B"]);
 });
 
 describe("ideas", () => {

@@ -4,7 +4,7 @@
  * closes, and a new one never writes over what is still on its way.
  */
 import { keep, type Store } from "./kept.js";
-import type { Attempt } from "./create-once.js";
+import { freshAttempt, type Attempt } from "./create-once.js";
 import type { NewDraft } from "./new-draft.js";
 import { isTray } from "./new-draft-kept.js";
 
@@ -65,7 +65,15 @@ function read(store: () => Store, key: string): Tray {
     if (!isTray(value)) return EMPTY;
     return {
       ...value,
-      drafts: value.drafts.map((item) => cutOff(item, item.draft.attempt)),
+      drafts: value.drafts.map((item) =>
+        // Never sent, so nobody knows its origin. A copy of the tab has it, too.
+        item.draft.attempt.tries.length === 0
+          ? {
+              ...cutOff(item, item.draft.attempt),
+              draft: { ...item.draft, attempt: freshAttempt() },
+            }
+          : cutOff(item, item.draft.attempt),
+      ),
       ideas: value.ideas.map((item) => cutOff(item, item.attempt)),
     };
   } catch {
@@ -108,7 +116,10 @@ export const draftFor = ({ drafts }: Tray): NewDraft | null =>
 export const itemOf = ({ drafts }: Tray, id: string): DraftItem | undefined =>
   drafts.find(({ draft }) => draft.id === id);
 
-/** Keeps the draft as it is now. How far its try has got stays as it is. */
+/**
+ * Keeps the draft as it is now. How far its try has got stays as it is, and what
+ * the screen thinks of that doesn't count: only the outbox knows.
+ */
 export function putDraft(tray: Tray, draft: NewDraft): Tray {
   const item = itemOf(tray, draft.id);
   if (!item) {
@@ -116,7 +127,12 @@ export function putDraft(tray: Tray, draft: NewDraft): Tray {
     return { ...tray, drafts: [...tray.drafts, open] };
   }
   const state = item.state === "refused" ? "open" : item.state;
-  return changeDraft(tray, draft.id, { draft, state, why: null });
+  const { attempt } = item.draft;
+  return changeDraft(tray, draft.id, {
+    draft: { ...draft, attempt },
+    state,
+    why: null,
+  });
 }
 
 export const changeDraft = (

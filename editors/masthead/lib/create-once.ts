@@ -207,7 +207,8 @@ export async function createOnce(
   const { actions, me } = start;
   const earlier = attempt.tries;
   const wasThere = oursIn(start.posts, attempt, me.id) !== null;
-  if (!earlier.some((one) => sameWish(one, wanted))) {
+  const isAgain = earlier.some((one) => sameWish(one, wanted));
+  if (!isAgain) {
     const alike = {
       ...freshAttempt(),
       tries: [wanted],
@@ -242,7 +243,10 @@ export async function createOnce(
     if (!isAsLeft(post.state, attempt.tries)) {
       // Somebody has gone on with it. If it can only have been made from this
       // wish, it is that post. Otherwise these words aren't in it anywhere.
-      if (attempt.tries.length === 1) return answer;
+      const wasOther =
+        post.state.contentRevision === answer.value.madeOn &&
+        !sameWords({ ...post.state, brief: wanted.brief }, wanted);
+      if (isAgain && attempt.tries.length === 1 && !wasOther) return answer;
       Object.assign(attempt, freshAttempt());
       return createOnce(latest, wanted, attempt, keep);
     }
