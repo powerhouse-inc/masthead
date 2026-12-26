@@ -239,7 +239,29 @@ describe("the time of a slot", () => {
       () => room.schedule(two, FIRST, room.slotId),
       "SLOT_TAKEN",
     );
-    // Somebody who names no slot can have them go out together.
+    // Without the slot, they can go out together.
+    await room.schedule(two, FIRST);
+    await expectRefused(
+      room,
+      () => room.schedule(two, FIRST, room.slotId),
+      "SLOT_TAKEN",
+    );
+  });
+
+  it("holds one post, also if somebody else names no slot", async () => {
+    const room = await newsroom();
+    const [one, two] = [await room.newPost(), await room.newPost()];
+    await room.schedule(one, FIRST, room.slotId);
+    for (const slotAt of [FIRST, FIRST.replace(".000Z", "Z")]) {
+      const { postId } = await expectRefused(
+        room,
+        () => room.schedule(two, slotAt),
+        "SLOT_TAKEN",
+        /weekly slot .*Choose another/,
+      );
+      expect(postId).toBe(one);
+    }
+    await room.schedule(one, SECOND, room.slotId);
     await room.schedule(two, FIRST);
   });
 

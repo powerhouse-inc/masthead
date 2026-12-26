@@ -86,7 +86,10 @@ export function requireTime(
 
 /**
  * Checks that the post can have the time, and notes that it is about to get it.
- * Hold the publication's lock until it has. Posts in `apart` don't count.
+ * The time of a slot holds one post, whether that names the slot or whoever
+ * comes later does. Posts that all name none can go out together.
+ *
+ * Hold the publication's lock until it has it. Posts in `apart` don't count.
  */
 async function reserve(
   db: PostTables,
@@ -101,15 +104,21 @@ async function reserve(
     value: inOneForm(time.slotAt),
     postId: post.header.id,
   };
-  if (time.slotId != null) {
-    const other = await takenBy(db, claim, apart);
-    if (other !== undefined) {
-      throw problem(
-        "SLOT_TAKEN",
-        "Another post has this slot now. Choose another one.",
-        { postId: other },
-      );
-    }
+  const namesSlot = time.slotId != null;
+  const other = await takenBy(
+    db,
+    claim,
+    apart,
+    ({ schedule }) => namesSlot || schedule?.slotId != null,
+  );
+  if (other !== undefined) {
+    throw problem(
+      "SLOT_TAKEN",
+      namesSlot
+        ? "Another post has this slot now. Choose another one."
+        : "Another post has the weekly slot at this time. Choose another time.",
+      { postId: other },
+    );
   }
   await note(db, claim);
 }
@@ -234,7 +243,7 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSchedule", {
     description:
-      "Sets when a post goes out. It may be approved until then. With a slot, no other post can have the time.",
+      "Sets when a post goes out. It may be approved until then. The time of a weekly slot holds one post: `SLOT_TAKEN` comes with its `postId`. Posts that all name no slot can share a time.",
     args: {
       postId: POST_ID,
       slotAt: ph.DateTime({ required: true }),

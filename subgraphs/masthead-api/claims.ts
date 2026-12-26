@@ -28,12 +28,14 @@ export interface Claim {
 
 /**
  * Another post that has it, if there is one. Hold the publication's lock from
- * here until the post has got it. Those in `apart` are left out.
+ * here until the post has got it. Those in `apart` are left out, and those that
+ * don't `count`.
  */
 export async function takenBy(
   db: PostTables,
   { publicationId, kind, value, postId }: Claim,
   apart: readonly string[] = [],
+  counts: (post: State) => boolean = () => true,
 ): Promise<string | undefined> {
   const rows = await db
     .selectFrom("claims")
@@ -49,7 +51,8 @@ export async function takenBy(
       Post.utils.isDocumentOfType(post) &&
       HAS[kind](post.state.global, value)
     ) {
-      return other;
+      if (counts(post.state.global)) return other;
+      continue;
     }
     await db
       .deleteFrom("claims")
