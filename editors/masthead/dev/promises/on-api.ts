@@ -188,6 +188,8 @@ export async function startOnApi(): Promise<World & { reactor: TestReactor }> {
   return {
     reactor,
     async open() {
+      // Those of the test before would go on asking until the end.
+      for (const page of pages.splice(0)) page.close();
       const { driveId } = await reactor.create(PEOPLE.admin);
       for (const [id, name, role] of [
         [PEOPLE.editor, "Eli", "EDITOR"],
