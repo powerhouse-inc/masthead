@@ -54,12 +54,20 @@ export function timesIn(timezone: string | null | undefined) {
   const dayOfMonth = (at: number) => local(at).getUTCDate();
   const shortDay = (at: number) => `${weekday(at)} ${dayOfMonth(at)}`;
 
+  const year = (at: number) => local(at).getUTCFullYear();
+  /** `Sat 16 Jan`, with its year if that isn't the one of `from`. */
+  const date = (at: number, from: number) => {
+    const month = MONTHS[local(at).getUTCMonth()];
+    const other = year(at) === year(from) ? "" : ` ${year(at)}`;
+    return `${shortDay(at)} ${month}${other}`;
+  };
+
   function dayName(at: number, now: number): string {
     const away = day(at) - day(now);
     if (away === 0) return "today";
     if (away === 1) return "tomorrow";
     if (away === -1) return "yesterday";
-    return `${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]}`;
+    return date(at, now);
   }
 
   return {
@@ -76,7 +84,7 @@ export function timesIn(timezone: string | null | undefined) {
     clockAfter: (at: number, from: number) =>
       day(at) === day(from)
         ? `at ${clock(at)}`
-        : `on ${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]} at ${clock(at)}`,
+        : `on ${date(at, from)} at ${clock(at)}`,
     /** For the middle of a sentence. */
     whenAt(at: number, now: number) {
       const near = Math.abs(day(at) - day(now)) <= 1;
