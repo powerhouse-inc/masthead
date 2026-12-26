@@ -1,4 +1,5 @@
 /** For admins of a new publication, until it is done or put away. */
+import { flushSync } from "react-dom";
 import {
   firstSteps,
   usePutAway,
@@ -48,7 +49,14 @@ export function FirstSteps() {
         <h2 id="mh-first" className="mh-hl text-mh-h-lg">
           What to do first
         </h2>
-        <Button look="quiet" onClick={putAway}>
+        <Button
+          look="quiet"
+          onClick={() => {
+            // The button goes with the list, so the focus needs a new place.
+            flushSync(putAway);
+            document.getElementById("mh-needs")?.focus();
+          }}
+        >
           Put this away
         </Button>
       </div>
