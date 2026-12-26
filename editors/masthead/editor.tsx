@@ -6,31 +6,28 @@
  * the newsroom, which checks who may. Connect binds its undo keys in that
  * editor, so they don't exist here.
  */
-import {
-  logout,
-  useSetPHAppConfig,
-  useTheme,
-} from "@powerhousedao/reactor-browser";
+import { logout, useSetPHAppConfig } from "@powerhousedao/reactor-browser";
 import type { EditorProps } from "document-model";
 import { useMemo } from "react";
 import { App } from "./App.js";
 import { editorConfig } from "./config.js";
 import { useConnectNewsroom } from "./lib/connect-newsroom.js";
 import { openDrive } from "./lib/open-drive.js";
+import { useDark } from "./lib/use-dark.js";
 import type { Host } from "./shell/host.js";
 
 export default function Editor(_props: EditorProps) {
   useSetPHAppConfig(editorConfig);
   const newsroom = useConnectNewsroom();
-  const { theme, setTheme } = useTheme();
+  const { isDark, setDark, listener } = useDark();
   const host = useMemo<Host>(
-    () => ({
-      isDark: theme === "dark",
-      setDark: (isDark) => setTheme(isDark ? "dark" : "light"),
-      openDrive,
-      signOut: logout,
-    }),
-    [theme, setTheme],
+    () => ({ isDark, setDark, openDrive, signOut: logout }),
+    [isDark, setDark],
   );
-  return <App newsroom={newsroom} host={host} />;
+  return (
+    <>
+      {listener}
+      <App newsroom={newsroom} host={host} />
+    </>
+  );
 }
