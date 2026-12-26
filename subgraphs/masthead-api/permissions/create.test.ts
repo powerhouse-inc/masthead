@@ -17,7 +17,15 @@ import {
   type Newsroom,
   type TestReactor,
 } from "../testing-reactor.js";
-import { createDocument, isMarked, isOurs, type Origin } from "./create.js";
+import {
+  createDocument,
+  isMarked,
+  isOurs,
+  isRemembered,
+  remember,
+  remembered,
+  type Origin,
+} from "./create.js";
 import { findPublication } from "./find.js";
 import { groupPolicy, postPolicy } from "./policy.js";
 
@@ -266,6 +274,19 @@ describe("a new document", () => {
     expect(listed).toContain(postId);
     expect(listed).toContain(room.publicationId);
     expect(listed).not.toContain(group);
+  });
+});
+
+describe("a note on a document", () => {
+  it("counts only if the Switchboard has made it", async () => {
+    const { permissions } = reactor;
+    const [mine, theirs] = [await createGroup(), await createGroup()];
+    await permissions.grantPermission(theirs, "masthead:x", "READ", ada.id);
+    await expect(isRemembered(theirs, "x")).resolves.toBe(false);
+    await expect(remembered("x")).resolves.toBeUndefined();
+    await remember(mine, "x");
+    await expect(isRemembered(mine, "x")).resolves.toBe(true);
+    await expect(remembered("x")).resolves.toBe(mine);
   });
 });
 

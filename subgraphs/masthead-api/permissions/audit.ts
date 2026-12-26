@@ -165,7 +165,7 @@ const startsWith = (log: string[], first: string[]) =>
  * brings one, too, would replace everything that people wrote and approved.
  */
 function isOnlyUpgraded(
-  { header, state }: PHDocument,
+  { header }: PHDocument,
   document: Operation[],
 ): boolean {
   const types = document.map(({ action }) => action.type).join();
@@ -191,7 +191,7 @@ function isOnlyUpgraded(
     }
     version = toVersion;
   }
-  return version === state.document.version;
+  return true;
 }
 
 const versionIn = ({ input }: Action): number =>

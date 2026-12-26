@@ -122,7 +122,11 @@ describe("a drive that somebody has deleted", () => {
     expect(counts).toEqual([3, 2, 1, 0, 0]);
   });
 
-  it("loses nothing if it only can't be found at the moment", async () => {
+  it.each([
+    ["nothing", undefined],
+    // It was made by somebody else, has the drive's id as its slug, and is gone.
+    ["a stranger's deleted document", "theirs"],
+  ])("loses nothing if its id finds %s at the moment", async (_, found) => {
     const { driveId, publicationId } = await reactor.create(ada, { origin });
     const { read, write } = reactor.client;
     const getMany = read.getMany.bind(read);
@@ -135,9 +139,14 @@ describe("a drive that somebody has deleted", () => {
       ),
     );
     vi.spyOn(read, "get").mockImplementation((id, ...rest) =>
-      id === driveId
-        ? Promise.reject(new Error(`Document not found: ${id}`))
-        : get(id, ...rest),
+      id !== driveId
+        ? get(id, ...rest)
+        : found
+          ? Promise.resolve({
+              header: { id: found },
+              state: { document: { isDeleted: true } },
+            } as never)
+          : Promise.reject(new Error(`Document not found: ${id}`)),
     );
     const execute = vi.spyOn(write, "execute");
     await start();

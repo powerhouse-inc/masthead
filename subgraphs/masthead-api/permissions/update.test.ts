@@ -343,6 +343,20 @@ describe("after an update of the package", () => {
     ).resolves.toMatchObject({ member: { role: "ADMIN" } });
   });
 
+  it("a document that was given away is left alone", async () => {
+    const world = await furnished();
+    const { reactor, postId } = world;
+    const { permissions } = reactor;
+    await permissions.setDocumentOwner(postId, sam);
+    await start();
+    const { [postId]: post, ...others } = await whichAreUpdated(world);
+    expect(post).toBe(false);
+    expect(new Set(Object.values(others))).toEqual(new Set([true]));
+    expect(permissions.operations.get(postId)?.has("TAKE_OFF_BLOG")).toBe(
+      false,
+    );
+  });
+
   it("a post of the next version of its model passes, before and after the start", async () => {
     const { reactor, room, postId } = await furnished();
     const upgrade = async (id: string) =>

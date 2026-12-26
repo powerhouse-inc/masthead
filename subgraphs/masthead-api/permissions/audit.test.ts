@@ -454,6 +454,23 @@ describe("a post that isn't what it seems", () => {
     await expect(check()).resolves.toEqual(REFUSED);
   });
 
+  it("is found when its creation has left out the first grants", async () => {
+    const { write: send } = reactor.client;
+    const executeBatch = send.executeBatch.bind(send);
+    // Without them, the reactor doesn't look at the policy for old dates.
+    const spy = vi
+      .spyOn(send, "executeBatch")
+      .mockImplementationOnce(({ jobs }) =>
+        executeBatch({ jobs: jobs.slice(0, 1) }),
+      );
+    const postId = await room.post(ada.id);
+    spy.mockRestore();
+    await expect(reactor.operations(postId, "auth")).resolves.toEqual([]);
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      REFUSED,
+    );
+  });
+
   it("is found when a grant was only set once more", async () => {
     const postId = await room.post(ada.id);
     const [grant] = (await reactor.readPost(postId)).state.auth.grants;
