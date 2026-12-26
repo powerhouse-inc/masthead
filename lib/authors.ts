@@ -22,17 +22,20 @@ export interface Stretch {
 /** For each text, whose it is from its first character to its last. */
 export type Authors = Readonly<Partial<Record<Field, readonly Stretch[]>>>;
 
-/** The stretches after a change: new words are of whoever made it. */
+/**
+ * The stretches after a change: new words are of whoever made it, or of nobody
+ * if that isn't known.
+ */
 export function writtenBy(
   stretches: readonly Stretch[],
   was: string,
   text: string,
-  by: string,
+  by: string | null,
 ): Stretch[] {
   const next: Stretch[] = [];
   const add = (who: string | null, length: number) => {
     const last = next.at(-1);
-    if (last?.by === who) last.length += length;
+    if (last && last.by === who) last.length += length;
     else if (length > 0) next.push({ by: who, length });
   };
   let [index, end] = [0, stretches.at(0)?.length ?? 0];
@@ -62,7 +65,7 @@ export function authorsAfter(
   authors: Authors,
   was: Words,
   now: Words,
-  by: string,
+  by: string | null,
 ): Authors {
   const next: Partial<Record<Field, readonly Stretch[]>> = {};
   for (const field of fieldsOf(now)) {
@@ -87,7 +90,8 @@ export const NOBODY: Writers = { authors: {}, changedBy: null };
 /**
  * The same after one action, given the post before and after it. Whoever goes
  * through the history has to call it for each one: two at once would look like
- * one change, and give other stretches.
+ * one change, and give other stretches. What a post begins with is all by
+ * whoever sets it up.
  */
 export function writersAfter(
   writers: Writers,
@@ -96,7 +100,9 @@ export function writersAfter(
   { input }: { input: unknown },
 ): Writers {
   const { by } = Object(input) as { by?: { id: string } | null };
+  const isNew = before.publicationId === null;
   const isChange =
+    isNew ||
     now.contentRevision !== before.contentRevision ||
     now.brief !== before.brief ||
     now.destinations !== before.destinations;
@@ -104,7 +110,7 @@ export function writersAfter(
   return {
     authors: authorsAfter(
       writers.authors,
-      wordsOf(before),
+      isNew ? {} : wordsOf(before),
       wordsOf(now),
       by.id,
     ),
