@@ -124,7 +124,12 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
       }
     >
       {here.map((upload) => (
-        <UploadCard key={upload.id} upload={upload} uploads={sending} />
+        <UploadCard
+          key={upload.id}
+          upload={upload}
+          uploads={sending}
+          hasCover={isCover && cover !== undefined}
+        />
       ))}
       {shown ? (
         <Shown {...props} media={shown} />
@@ -149,7 +154,8 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
         >
           {!isCover && cover && (
             <Tile
-              isOn={!own && !place?.withoutMedia}
+              // Also if the place had chosen this one before it was the cover.
+              isOn={shown === cover}
               label="The cover"
               onClick={() => choose(null)}
             >

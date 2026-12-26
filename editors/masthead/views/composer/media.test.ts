@@ -52,6 +52,22 @@ describe("a file for a post", () => {
     expect(draft.view()).toMatchObject({ news: [], saving: { is: "saved" } });
   });
 
+  it("takes the place of a cover only if somebody says so", async () => {
+    const { uploads, state } = desk("kettle");
+    const { coverId } = state();
+    uploads.add([film(), film(5)], null);
+    const [first, second] = uploads.view();
+    expect(first.isCover).toBe(false);
+    void uploads.send(first.id);
+    await settled();
+    expect(state().coverId).toBe(coverId);
+    uploads.describe(second.id, { isCover: true });
+    void uploads.send(second.id);
+    await settled();
+    expect(state().media).toHaveLength(3);
+    expect(state().coverId).toBe(state().media.at(-1)?.id);
+  });
+
   it("goes to the place that it was chosen for", async () => {
     const { uploads, state } = desk();
     const [{ channelId }] = state().destinations;

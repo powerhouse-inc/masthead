@@ -13,6 +13,8 @@ export interface Upload {
   address: string;
   alt: string;
   isAi: boolean;
+  /** It is to replace the cover. Where there is none, it becomes that anyway. */
+  isCover: boolean;
   /** The place that it is for, or null for the post. */
   channelId: string | null;
   state: "asking" | "sending";
@@ -56,10 +58,10 @@ export function createUploads({
     set(all.filter((candidate) => candidate.id !== id));
   };
 
-  /** Uses the new file where it was asked for, unless something is there. */
+  /** Uses the new file where it was asked for. */
   async function putToUse(
     mediaId: string,
-    channelId: string | null,
+    { channelId, isCover }: Upload,
     approval: string | null,
   ) {
     const now = draft();
@@ -71,7 +73,7 @@ export function createUploads({
         (on) => act.editDestination(postId, channelId, { mediaId }, on),
         { approval },
       );
-    } else if (now.view().post.state.coverId == null) {
+    } else if (isCover || now.view().post.state.coverId == null) {
       await now.change(
         ({ seenReviews }) => act.setCover(postId, mediaId, seenReviews),
         { approval },
@@ -109,7 +111,7 @@ export function createUploads({
     const alt = last?.alt.trim() ?? about.alt;
     drop(id);
     if (alt !== about.alt) draft()?.write(`alt:${mediaId}`, alt);
-    await putToUse(mediaId, one.channelId, approval);
+    await putToUse(mediaId, last ?? one, approval);
     return mediaId;
   }
 
@@ -128,14 +130,17 @@ export function createUploads({
           address: addressOf(file),
           alt: "",
           isAi: false,
+          isCover: false,
           channelId,
           state: "asking",
           part: 0,
           why: null,
         })),
       ]),
-    describe: (id: number, more: Pick<Partial<Upload>, "alt" | "isAi">) =>
-      change(id, more),
+    describe: (
+      id: number,
+      more: Pick<Partial<Upload>, "alt" | "isAi" | "isCover">,
+    ) => change(id, more),
     /** Ends in the id of the file in the post, or null if it isn't there. */
     send: (id: number): Promise<string | null> => {
       const sending = send(id);

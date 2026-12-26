@@ -6,11 +6,14 @@ import { useAskFirst } from "./AskFirst.js";
 import type { Upload, Uploads } from "./uploads.js";
 
 export function UploadCard({
-  upload: { id, file, address, alt, isAi, state, part, why },
+  upload: { id, file, address, alt, isAi, isCover, state, part, why },
   uploads,
+  hasCover,
 }: {
   upload: Upload;
   uploads: Uploads;
+  /** The post has a cover, and the file isn't for a place of its own. */
+  hasCover: boolean;
 }) {
   const box = useId();
   const ask = useAskFirst();
@@ -53,18 +56,34 @@ export function UploadCard({
             </span>
           </div>
         ) : (
-          <label htmlFor={box} className="flex items-center gap-2">
-            <input
-              id={box}
-              type="checkbox"
-              className="size-4.5 accent-(--mh-ink)"
-              checked={isAi}
-              onChange={({ target }) =>
-                uploads.describe(id, { isAi: target.checked })
-              }
-            />
-            It was made with AI
-          </label>
+          <div className="grid gap-2">
+            <label htmlFor={box} className="flex items-center gap-2">
+              <input
+                id={box}
+                type="checkbox"
+                className="size-4.5 accent-(--mh-ink)"
+                checked={isAi}
+                onChange={({ target }) =>
+                  uploads.describe(id, { isAi: target.checked })
+                }
+              />
+              It was made with AI
+            </label>
+            {hasCover && (
+              <label htmlFor={`${box}c`} className="flex items-center gap-2">
+                <input
+                  id={`${box}c`}
+                  type="checkbox"
+                  className="size-4.5 accent-(--mh-ink)"
+                  checked={isCover}
+                  onChange={({ target }) =>
+                    uploads.describe(id, { isCover: target.checked })
+                  }
+                />
+                Make it the cover, instead of the one that is there
+              </label>
+            )}
+          </div>
         )}
         {why && (
           <p role="alert" className="font-semibold text-mh-red">
