@@ -10,7 +10,7 @@ import type { Newsroom, Ready } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
 import { createBeside, type BesideWords } from "./beside.js";
 import { createDraft, type Draft } from "./draft.js";
-import { stillNewIn, textsOf } from "./fields.js";
+import { fitsInto, stillNewIn, textsOf } from "./fields.js";
 import {
   createKeeper,
   openSession,
@@ -102,8 +102,19 @@ export function createDrafts({
       isAlive,
     });
     let count = ready()?.posts.length;
+    /** Whether the server has said how things are. */
+    const isSure = () => {
+      const now = ready();
+      return now !== null && now.online && now.asOf === undefined;
+    };
+    let wasSure = isSure();
+    if (wasSure) queueMicrotask(() => void goOn());
     const unsubscribe = newsroom.subscribe(() => {
       for (const draft of [...drafts.values()]) draft.look();
+      if (isSure() !== wasSure) {
+        wasSure = !wasSure;
+        if (wasSure) void goOn();
+      }
       // One is gone, or is there again.
       const now = ready()?.posts.length;
       if (now !== count) changed();
@@ -158,6 +169,42 @@ export function createDrafts({
     if (own) void draft.takeIn(own);
     changed();
     return draft;
+  }
+
+  /**
+   * What a page before this one has left goes into its post by itself, as if it
+   * had just been typed, and is saved from there. Only if the post is as it was
+   * when it was written: otherwise the person looks at both, and chooses.
+   */
+  async function goOn(only?: string) {
+    const all = await run().keeper.all();
+    for (const { isOwn, isKept: _, ...one } of all) {
+      const { key, postId, kept } = one;
+      if (isOwn || hidden.has(key) || (only !== undefined && postId !== only)) {
+        continue;
+      }
+      const post = postOf(postId);
+      const isAlone = !all.some(
+        (other) => other.key !== key && other.postId === postId,
+      );
+      const isFree = drafts.get(postId)?.isSaved() ?? true;
+      if (!post || !isAlone || !isFree) continue;
+      const texts = textsOf(post.state);
+      if (!fitsInto(kept, texts) || stillNewIn(kept, texts).length === 0) {
+        continue;
+      }
+      await takeIn(postId, one);
+      if (!isShown(postId)) void settle(postId);
+    }
+  }
+  async function takeIn(postId: string, one: Older) {
+    const draft = draftOf(postId);
+    if (!draft) return;
+    hidden.add(one.key);
+    changed();
+    const isKept = await draft.takeIn(one.kept);
+    taken.set(postId, [...(taken.get(postId) ?? []), one]);
+    if (isKept) forgetTaken(postId);
   }
 
   /** Saves what nobody looks at any more, and lets go of it if that works. */
@@ -256,6 +303,7 @@ export function createDrafts({
       shown.set(postId, (shown.get(postId) ?? 0) + 1);
       draftOf(postId)?.look();
       changed();
+      void goOn(postId);
     },
     /** The screen is closed. */
     leave: (postId: string): Promise<void> => {
@@ -264,15 +312,7 @@ export function createDrafts({
     },
     unsaved,
     /** Puts words of an earlier page into the draft. */
-    async takeIn(postId: string, one: Older) {
-      const draft = draftOf(postId);
-      if (!draft) return;
-      hidden.add(one.key);
-      changed();
-      const isKept = await draft.takeIn(one.kept);
-      taken.set(postId, [...(taken.get(postId) ?? []), one]);
-      if (isKept) forgetTaken(postId);
-    },
+    takeIn,
     /** What earlier pages have left of a post and it doesn't have. */
     async older(postId: string): Promise<Older[]> {
       const { keeper } = run();

@@ -135,15 +135,69 @@ describe("words that somebody has left unsaved", () => {
       device.isFull = false;
       change({ gone: new Set() });
       drafts.open("kettle");
-      // From the device it is put in by itself, as it is of this page.
-      const again = await drafts.older("kettle");
-      expect(again).toHaveLength(isFull ? 1 : 0);
-      for (const one of again) void drafts.takeIn("kettle", one);
+      // It is put in by itself, since nobody has changed the post.
+      expect(await drafts.older("kettle")).toHaveLength(0);
       await settled();
       expect(drafts.get("kettle")!.view().words.body).toBe("All that is left.");
       expect(items.size).toBe(0);
     },
   );
+});
+
+describe("words of a page that is gone", () => {
+  /** Somebody types without a network, and the page is loaded again. */
+  async function left() {
+    const all = browser();
+    all.inside.setOnline(false);
+    const first = all.open("a");
+    first.open("kettle");
+    first.get("kettle")!.write("excerpt", "From the train");
+    // It does nothing more, or it would save the words itself.
+    first.stop();
+    await settled();
+    expect(all.alive.size).toBe(0);
+    return { ...all, second: all.open("b") };
+  }
+
+  it("go out by themselves once the network is back, wherever one is", async () => {
+    const { inside, second, post, items } = await left();
+    expect(await second.unsaved()).toHaveLength(1);
+    await settled();
+    expect(post().excerpt).not.toBe("From the train");
+    inside.setOnline(true);
+    await settled();
+    expect(post().excerpt).toBe("From the train");
+    expect(await second.unsaved()).toEqual([]);
+    expect(items.size).toBe(0);
+  });
+
+  it("are in the text at once if its post is opened, also without a network", async () => {
+    const { inside, second, post } = await left();
+    second.open("kettle");
+    await settled();
+    expect(second.get("kettle")!.view().words.excerpt).toBe("From the train");
+    expect(await second.older("kettle")).toEqual([]);
+    inside.setOnline(true);
+    await settled();
+    expect(post().excerpt).toBe("From the train");
+  });
+
+  it("wait for the person if somebody has changed that text", async () => {
+    const { inside, second, post } = await left();
+    const dario = inside.deskOf("dario").snapshot();
+    const words = { excerpt: "Somebody else's" };
+    const { contentRevision } = post();
+    const [edited] = await Promise.all([
+      dario.actions.editPost("kettle", words, contentRevision),
+      settled(),
+    ]);
+    expect(edited.ok).toBe(true);
+    inside.setOnline(true);
+    second.open("kettle");
+    await settled();
+    expect(post().excerpt).toBe("Somebody else's");
+    expect(await second.older("kettle")).toHaveLength(1);
+  });
 });
 
 describe("a device that is full", () => {

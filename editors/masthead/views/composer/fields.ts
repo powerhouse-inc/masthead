@@ -67,6 +67,19 @@ export function holds(text: string, words: string): boolean {
   return false;
 }
 
+/**
+ * Whether these words can go into the post without asking anybody: nobody has
+ * changed what they were made from, and none of them have lost their place.
+ */
+export const fitsInto = (
+  { mine, base, leftovers }: Kept,
+  server: Texts,
+): boolean =>
+  leftovers.length === 0 &&
+  fieldsOf(mine).every((field) =>
+    isSaved(field, base[field], at(server, field)),
+  );
+
 /** The texts that a device has kept and the post doesn't have. */
 export const stillNewIn = (
   { mine, sent, leftovers }: Kept,
