@@ -88,12 +88,7 @@ export function createKeeper(options: KeeperOptions) {
   };
 }
 
-/** When somebody signs out, nothing of theirs stays on the device. */
-export function forgetWords(storage: Storage) {
-  for (const { key } of keysIn(storage)) storage.removeItem(key);
-}
-
-/** The same for people who signed out while the app wasn't open. */
+/** For people who signed out while the app wasn't open. */
 export async function forgetOthers(
   storage: Storage,
   personId: string,

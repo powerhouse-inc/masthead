@@ -1,6 +1,7 @@
 /** Masthead. Where its data comes from and where it runs is handed in. */
 import { useEffect, useRef } from "react";
 import type { Newsroom } from "./lib/newsroom.js";
+import { forgetPeople } from "./lib/sign-out.js";
 import { PlaceProvider } from "./lib/use-place.js";
 import { ReadyProvider, useSnapshot } from "./lib/use-newsroom.js";
 import { RunProvider } from "./lib/use-run.js";
@@ -10,7 +11,6 @@ import { HostContext, type Host } from "./shell/host.js";
 import { Shell } from "./shell/Shell.js";
 import { loadFonts } from "./ui/fonts.js";
 import { DraftsProvider } from "./views/composer/drafts.js";
-import { forgetWords } from "./views/composer/keeper.js";
 import { ToastProvider } from "./ui/Toasts.js";
 
 export interface AppProps {
@@ -25,8 +25,10 @@ export function App({ newsroom, host }: AppProps) {
   const { status } = snapshot;
   const wasReady = useRef(false);
   useEffect(() => {
-    // Words that weren't saved stay on the device only for who wrote them.
-    if (status === "signed-out" && wasReady.current) forgetWords(localStorage);
+    // What is kept here is only for whoever typed it.
+    if (status === "signed-out" && wasReady.current) {
+      forgetPeople(localStorage, sessionStorage);
+    }
     wasReady.current = status === "ready";
   }, [status]);
   return (

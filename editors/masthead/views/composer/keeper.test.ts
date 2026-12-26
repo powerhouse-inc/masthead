@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Kept } from "./draft.js";
-import { createKeeper, forgetOthers, forgetWords } from "./keeper.js";
+import { forgetPeople } from "../../lib/sign-out.js";
+import { createKeeper, forgetOthers } from "./keeper.js";
 
 const kept = (title: string): Kept => ({
   at: 1,
@@ -67,9 +68,11 @@ describe("what the device keeps", () => {
   it("is empty after somebody has signed out", async () => {
     const { items, storage, alive, page } = device();
     items.set("ph:theme", "dark");
+    items.set("masthead:letters", "off");
+    items.set("masthead:tray:putright:noor", "{}");
     page("a").keep("kettle", kept("Mine"));
-    forgetWords(storage);
-    expect([...items.keys()]).toEqual(["ph:theme"]);
+    forgetPeople(storage);
+    expect([...items.keys()]).toEqual(["ph:theme", "masthead:letters"]);
     // Somebody else had signed in here, and their page is gone.
     page("a", "dario").keep("kettle", kept("Dario’s"));
     page("b", "mika").keep("kettle", kept("Mika’s"));
