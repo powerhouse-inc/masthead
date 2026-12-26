@@ -1,6 +1,8 @@
 import { publicGate } from "../../../lib/blog/gate.js";
 import { articlesSource } from "../../../lib/blog/source.js";
 import { blogPlace } from "../publishing/blog.js";
+import type * as LedgerModule from "../publishing/ledger.js";
+import type { Row } from "../publishing/ledger.js";
 import {
   startPublishing,
   stopPublishing,
@@ -22,6 +24,29 @@ vi.mock("../publishing/files.js", async (original) => ({
   ...(await original()),
   fetchPublic,
 }));
+
+/** What somebody else does right before the next change of a row. */
+const { meanwhile } = vi.hoisted(() => ({
+  meanwhile: {
+    task: undefined as ((row: Row) => Promise<unknown>) | undefined,
+  },
+}));
+vi.mock("../publishing/ledger.js", async (original) => {
+  const real = await original<typeof LedgerModule>();
+  const relationalLedger: typeof real.relationalLedger = (...args) => {
+    const ledger = real.relationalLedger(...args);
+    return {
+      ...ledger,
+      async change(row, to) {
+        const { task } = meanwhile;
+        meanwhile.task = undefined;
+        await task?.(row);
+        return ledger.change(row, to);
+      },
+    };
+  };
+  return { ...real, relationalLedger };
+});
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
 const ADDRESS = "https://blog.example.com/{slug}";
@@ -496,6 +521,51 @@ describe("an article that readers have before its site shows it", () => {
       await isOver(id);
     }
   });
+});
+
+describe("a row that changes while somebody takes the article down", () => {
+  const ends = ["mastheadTakeOffBlog", "mastheadSkipDelivery"];
+
+  it.each(ends)("is read again: %s", async (name) => {
+    await setSite();
+    trouble = "It doesn't answer.";
+    const id = await out();
+    // Its site has answered in this moment.
+    meanwhile.task = (row) =>
+      world.ledger.change(row, {
+        ...{ state: "known", known_at: day("09:00") },
+        result: JSON.stringify({ kind: "sent" }),
+      });
+    await run(name, seen(id));
+    expect(meanwhile.task).toBeUndefined();
+    expect(await read()).toBeNull();
+    expect(world.stateOf(id).status).toBe("DRAFT");
+  });
+
+  it.each(ends)(
+    "again and again is said, and nothing else: %s",
+    async (name) => {
+      await setSite();
+      trouble = "It doesn't answer.";
+      const id = await out();
+      await stopPublishing();
+      const always = async (row: Row) => {
+        await world.ledger.change(row, { token: crypto.randomUUID() });
+        meanwhile.task = always;
+      };
+      meanwhile.task = always;
+      const before = world.api.snapshot();
+      try {
+        await expect(run(name, seen(id))).rejects.toMatchObject(
+          refusal("CONFLICT", /still on the blog.*once more/),
+        );
+      } finally {
+        meanwhile.task = undefined;
+      }
+      expect(world.api.snapshot()).toEqual(before);
+      expect(await read()).not.toBeNull();
+    },
+  );
 });
 
 it("nobody can say that an article is there that isn't", async () => {

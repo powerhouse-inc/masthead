@@ -295,18 +295,30 @@ async function confirm(call: Deciding) {
   return decide(call, task, isDone, isTurnedOff());
 }
 
+/** A hand-over changes the row less often than that. */
+const TURNS = 5;
+
 /**
  * Takes the article from the readers, whose pages go by the row. It comes before
  * anything in the post, so the article is gone whatever happens then, and the
  * publisher finishes the rest.
+ *
+ * The locks don't stop a hand-over that is on its way: it writes down what it
+ * knows. Then the row is read again.
  */
 async function hide(ledger: Ledger, { at }: Pick<AtDelivery, "at">) {
   const { header, state } = at.post;
-  const rows = await ledger.rowsOf(header.id);
-  const row = inRound(rows, BLOG, state.global.publishRound);
-  if (!row || row.off_at !== null) return;
-  const off = { off_at: now(), off_by: at.actor.id, noted: false };
-  await ledger.change(row, off);
+  for (let turn = 0; turn < TURNS; turn++) {
+    const rows = await ledger.rowsOf(header.id);
+    const row = inRound(rows, BLOG, state.global.publishRound);
+    if (!row || row.off_at !== null) return;
+    const off = { off_at: now(), off_by: at.actor.id, noted: false };
+    if (await ledger.change(row, off)) return;
+  }
+  throw problem(
+    "CONFLICT",
+    "The article is still on the blog, as something else has happened to it at the same time. Take it down once more.",
+  );
 }
 
 /**
