@@ -1,47 +1,95 @@
 /**
- * The newsroom in Connect. It knows who is signed in. The rest comes with the
- * API: then this gets the publication, the posts and `actions` from the
- * Switchboard, and no view changes.
+ * The newsroom in Connect: one for each person and publication, on the
+ * Switchboard that the open drive comes from. When somebody else signs in, or
+ * another drive opens, there is a new one, which knows nothing of the last.
  */
 import {
+  getPHStore,
   openRenown,
   showPHModal,
   useLoginStatus,
   useRenownLoginMethods,
+  useSelectedDriveSafe,
+  useSwitchboards,
   useUser,
 } from "@powerhousedao/reactor-browser";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { modules } from "../../../integrations/registry.js";
+import { measureFile, pageAttention, putFile } from "./live/browser.js";
+import { createLiveNewsroom } from "./live/live-newsroom.js";
+import { deskAt } from "./live/renown-desk.js";
+import { findSwitchboard } from "./live/which-switchboard.js";
 import type { Newsroom, Snapshot } from "./newsroom.js";
 
-const MISSING = [
-  "This version of Masthead isn’t connected to the Switchboard yet. Update the package once a newer version is out.",
-];
+const NOT_HERE =
+  "This drive is only in this browser, and Masthead works on a Switchboard. Ask whoever runs yours for the address of its Masthead drive, and add it in Connect with “Create New Drive”, under “Add Drive”.";
 
-/** One that never changes. */
-const showing = (snapshot: Snapshot): Newsroom => ({
-  snapshot: () => snapshot,
-  subscribe: () => () => undefined,
+/** Whether this Connect can sign people in without leaving the page. */
+let hasMethods = false;
+/** As Connect's own button: in the page where it can, else at Renown. */
+const signIn = () =>
+  hasMethods ? showPHModal({ type: "login" }) : openRenown();
+
+const LOADING: Newsroom = showing({ status: "loading" });
+const SIGNED_OUT: Newsroom = showing({ status: "signed-out", signIn });
+const LOCAL_ONLY: Newsroom = showing({
+  ...{ status: "failed", message: NOT_HERE },
+  retry: () => window.location.reload(),
 });
 
+/** One that never changes. */
+function showing(snapshot: Snapshot): Newsroom {
+  return { snapshot: () => snapshot, subscribe: () => () => undefined };
+}
+
+/** Undefined as long as Connect can't tell, and null if there is none. */
+function useSwitchboardOf(driveId: string | undefined) {
+  const switchboards = useSwitchboards();
+  const [found, setFound] = useState<{ of: string; base: string | null }>();
+  useEffect(() => {
+    if (driveId === undefined || !switchboards) return;
+    return findSwitchboard(
+      () => switchboards.locate(driveId),
+      (base) => setFound({ of: driveId, base }),
+    );
+  }, [driveId, switchboards]);
+  return found?.of === driveId ? found?.base : undefined;
+}
+
 export function useConnectNewsroom(): Newsroom {
-  const user = useUser();
+  const address = useUser()?.address.toLowerCase();
   const status = useLoginStatus();
-  const hasMethods = useRenownLoginMethods().length > 0;
   const isSettling =
     status === undefined || status === "loading" || status === "checking";
-  const address = user?.address;
+  const methods = useRenownLoginMethods();
+  useEffect(() => {
+    hasMethods = methods.length > 0;
+  }, [methods]);
+  const [drive] = useSelectedDriveSafe();
+  const driveId = drive?.header.id;
+  const base = useSwitchboardOf(driveId);
+
+  const live = useMemo(
+    () =>
+      address !== undefined && driveId !== undefined && base
+        ? createLiveNewsroom({
+            ...{ base, driveId, modules },
+            desk: deskAt(address, () => getPHStore()?.renown ?? undefined),
+            attention: pageAttention,
+            ...{ put: putFile, measure: measureFile },
+            signIn,
+          })
+        : null,
+    [address, driveId, base],
+  );
+  // The person has gone, or has opened something else.
+  useEffect(() => () => live?.close(), [live]);
 
   return useMemo(() => {
-    if (address) {
-      const retry = () => window.location.reload();
-      return showing({ status: "not-ready", missing: MISSING, retry });
+    if (live) return live;
+    if (address === undefined && !isSettling) {
+      return SIGNED_OUT;
     }
-    if (isSettling) return showing({ status: "loading" });
-    return showing({
-      status: "signed-out",
-      // As Connect's own button: in the page where it can, else at Renown.
-      signIn: () =>
-        hasMethods ? showPHModal({ type: "login" }) : openRenown(),
-    });
-  }, [address, isSettling, hasMethods]);
+    return address !== undefined && base === null ? LOCAL_ONLY : LOADING;
+  }, [live, address, isSettling, base]);
 }
