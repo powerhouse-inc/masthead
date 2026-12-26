@@ -266,6 +266,26 @@ describe("what goes out", () => {
     ]);
   });
 
+  it("needs a public address for its images, but on the blog", async () => {
+    world.parts.mediaBase = () => "http://localhost:4001/media";
+    const body = "![A](https://a.example/a.png)";
+    const dev = await world.channel("dev");
+    const id = await world.post({
+      to: [
+        ["blog", "MAIN"],
+        [dev, "COPY"],
+      ],
+      body,
+    });
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, "blog").status).toBe("SENT");
+    expect(world.deliveryOf(id, dev)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/PUBLIC_URL\. Nothing was posted/) as string,
+    });
+    expect(world.engine.tries).toEqual([]);
+  });
+
   it("is nothing, once the copy is lost", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
     world.engine.fate = () => NOT_SENT;
