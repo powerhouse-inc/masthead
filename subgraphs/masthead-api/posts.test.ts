@@ -110,6 +110,9 @@ describe("a new post", () => {
     [{ destinations: [{ ...BLOG, delayMinutes: -1 }] }, "INVALID_DELAY"],
     [{ slot: { slotAt: "2020-01-06T08:00:00Z" } }, "INVALID"],
     [{ slot: { slotAt, slotId: "gone" } }, "INVALID"],
+    [{ title: "A".repeat(301) }, "TOO_MUCH"],
+    [{ brief: "A".repeat(20_001) }, "TOO_MUCH"],
+    [{ destinations: Array.from({ length: 31 }, () => BLOG) }, "TOO_MUCH"],
     [{ title: "A\0" }, "INVALID"],
     [{ brief: "\ud83d" }, "INVALID"],
   ])("isn't made from %o", async (args, code) => {

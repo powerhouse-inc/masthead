@@ -14,13 +14,51 @@ import {
 } from "document-model";
 import { z } from "zod";
 import type { ReviewRules } from "../../document-models/post/approval.js";
+import { LIMITS, tooLongIn, WHAT_TO_DO, type Limit } from "../../lib/limits.js";
 import { problem } from "./errors.js";
 import { DISCUSS, EDIT_POSTS, WRITE_POST } from "./permissions/policy.js";
 
-// ── form ──────────────────────────────────────────────────────────────────
+// ── how much ──────────────────────────────────────────────────────────────
 
-/** Enough for everything that somebody does to a post in one go. */
-const MOST = 100;
+export const tooMuch = (what: Limit) =>
+  problem("TOO_MUCH", WHAT_TO_DO[what], { what, most: LIMITS[what] });
+
+/** Whether it takes at most so many bytes. Stops as soon as it takes more. */
+function takesAtMost(value: unknown, bytes: number): boolean {
+  let left = bytes;
+  // Not by recursion: somebody could nest it a million times.
+  const open: unknown[] = [value];
+  while (left >= 0 && open.length > 0) {
+    const next = open.pop();
+    left -= typeof next === "string" ? Buffer.byteLength(next) : 1;
+    if (typeof next !== "object" || next === null) continue;
+    if (Array.isArray(next) && next.length > left) return false;
+    for (const key in next) {
+      left -= Array.isArray(next) ? 0 : Buffer.byteLength(key);
+      if (left < 0) return false;
+      open.push((next as Record<string, unknown>)[key]);
+    }
+  }
+  return left >= 0;
+}
+
+/** Refuses what is too much to even look at. */
+export function requireFew(sent: readonly unknown[]): void {
+  if (sent.length > LIMITS.actions) throw tooMuch("actions");
+  if (!takesAtMost(sent, LIMITS.bytes)) throw tooMuch("bytes");
+}
+
+/** Refuses texts and lists that a post has no room for. */
+export function requireRoom(
+  actions: readonly Pick<Action, "type" | "input">[],
+): void {
+  for (const { type, input } of actions) {
+    const what = tooLongIn(type, input);
+    if (what) throw tooMuch(what);
+  }
+}
+
+// ── form ──────────────────────────────────────────────────────────────────
 
 const text = z.string().min(1).max(200);
 /** Strict: the signature covers nothing else, so it would go in unnoticed. */
@@ -35,8 +73,7 @@ const Actions = z
       context: z.unknown().optional(),
     }),
   )
-  .min(1)
-  .max(MOST);
+  .min(1);
 
 /** The database takes no zero character, and no half of a surrogate pair. */
 function isStorable(value: unknown): boolean {
@@ -46,22 +83,21 @@ function isStorable(value: unknown): boolean {
   return (
     typeof value !== "object" ||
     value === null ||
-    Object.values(value).every(isStorable)
+    Object.entries(value).every((entry) => entry.every(isStorable))
   );
 }
 
 /** The actions, exactly as they came. */
 export function requireActions(sent: readonly unknown[]): Action[] {
-  if (!Actions.safeParse(sent).success) {
-    throw problem(
-      "BAD_ACTION",
-      "The app sent something that isn't a change to a post. Reload the page and try again.",
-    );
-  }
+  if (!Actions.safeParse(sent).success) throw badAction();
   return sent as Action[];
 }
 
-/** Refuses a text that the reactor would fail on, again and again. */
+/**
+ * Refuses a text that the database would refuse, again and again, and that the
+ * reactor would then write into the log. In an action that goes for its id, its
+ * signer and the names of its fields, too.
+ */
 export function requireStorable(texts: unknown): void {
   if (isStorable(texts)) return;
   throw problem(

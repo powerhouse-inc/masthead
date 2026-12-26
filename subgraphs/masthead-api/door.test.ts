@@ -9,6 +9,7 @@ import {
 } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
 import { Publication } from "../../document-models/publication/index.js";
+import { LIMITS } from "../../lib/limits.js";
 import { rulesOf } from "../../lib/publication.js";
 import * as approved from "./approved.js";
 import type { ApprovedVersion } from "./approved.js";
@@ -236,14 +237,110 @@ describe("the door", () => {
     await expect(stateOf(postId)).resolves.toMatchObject({ title: "Hello" });
   });
 
-  it.each([[[]], [Array.from({ length: 101 }, () => comment(bo))]])(
-    "refuses a batch that is empty or endless",
-    async (steps) => {
-      const postId = await newPost();
-      const list = await signedBy(bo, postId, steps);
-      await expectRefused(postId, () => send(postId, bo, list), "BAD_ACTION");
-    },
-  );
+  it("refuses a batch that is empty", async () => {
+    const postId = await newPost();
+    await expectRefused(postId, () => send(postId, bo, []), "BAD_ACTION");
+  });
+});
+
+describe("how much gets in at once", () => {
+  const code = "TOO_MUCH";
+
+  it("is counted before anybody looks at it", async () => {
+    const postId = await newPost();
+    const look = vi.fn(() => "global");
+    const trap = Object.defineProperty({}, "scope", {
+      get: look,
+      enumerable: true,
+    }) as Action;
+    const many = Array.from({ length: 101 }, () => trap);
+    const { what, most } = await expectRefused(
+      postId,
+      () => send(postId, bo, many),
+      code,
+      /in parts, 100 at most/,
+    );
+    expect({ what, most }).toEqual({ what: "actions", most: 100 });
+    expect(look).not.toHaveBeenCalled();
+    const list = await signedBy(
+      bo,
+      postId,
+      Array.from({ length: 100 }, () => comment(bo)),
+    );
+    await expect(send(postId, bo, list)).resolves.toMatchObject({
+      revision: 100,
+    });
+  });
+
+  it("is a megabyte, in whatever form it comes", async () => {
+    const postId = await newPost();
+    const [honest] = await signedBy(bo, postId, [comment(bo)]);
+    let deep: unknown = [];
+    for (let n = 0; n < 1_000_000; n++) deep = [deep];
+    for (const more of [
+      { text: "x".repeat(1_000_000) },
+      { text: "ü".repeat(500_000) },
+      { text: Array.from({ length: 1_000_000 }, () => 0) },
+      { ["x".repeat(1_000_000)]: 1 },
+      { text: deep },
+    ]) {
+      const input = { ...(honest.input as object), ...more };
+      const { what } = await expectRefused(
+        postId,
+        () => send(postId, bo, [{ ...honest, input }]),
+        code,
+        /1 MB\. Save it in parts/,
+      );
+      expect(what).toBe("bytes");
+    }
+  });
+
+  it("is the same for people without any business here", async () => {
+    const stranger = { id: PEOPLE.stranger };
+    const many = Array.from({ length: 101 }, () => ({}) as Action);
+    const answers = await Promise.all(
+      [await newPost(), "gone"].map((postId) =>
+        send(postId, stranger, many).catch((error: unknown) => error),
+      ),
+    );
+    expect(answers[0]).toMatchObject(refusal(code, /in parts/));
+    expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it("isn't more than a post can hold", async () => {
+    const postId = await newPost();
+    const long = "x".repeat(LIMITS.body);
+    await reactor.send(postId, bo.id, [edit(bo, { body: long })]);
+    const text = await signedBy(bo, postId, [edit(bo, { body: `${long}x` })]);
+    const { what, most } = await expectRefused(
+      postId,
+      () => send(postId, bo, text),
+      code,
+      /The text is too long\. Shorten it to 200,000/,
+    );
+    expect({ what, most }).toEqual({ what: "body", most: 200_000 });
+    const media = Array.from({ length: LIMITS.media + 1 }, (_, n) =>
+      actions.addMedia({
+        id: `m${n}`,
+        ref: `attachment://v1:${"0".repeat(64)}`,
+        kind: "IMAGE",
+        alt: "",
+        mimeType: "image/png",
+        bytes: 1,
+        aiGenerated: false,
+        by: bo,
+        at,
+      }),
+    );
+    const images = await signedBy(bo, postId, media);
+    await expectRefused(
+      postId,
+      () => send(postId, bo, images),
+      code,
+      /Remove one before/,
+    );
+    await reactor.send(postId, bo.id, media.slice(1));
+  });
 });
 
 describe("the post has to be ours", () => {

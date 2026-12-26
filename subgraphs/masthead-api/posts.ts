@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { Post } from "../../document-models/post/index.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { lastApproved } from "./approved.js";
-import { requireStorable } from "./door-checks.js";
+import { requireRoom, requireStorable } from "./door-checks.js";
 import { isAnswer } from "./errors.js";
 import { withLock } from "./locks.js";
 import {
@@ -169,6 +169,7 @@ const takeSlot = (asking: Asking, postId: string, slot: Time) =>
 
 function create(call: Asking & { args: NewPost }) {
   const { args, request, subgraph } = call;
+  requireRoom([{ type: "SET_UP", input: args }]);
   return withMember(subgraph, request, args.driveId, async (member) => {
     requireRole(member, "createPost");
     if (args.slot) requireRole(member, "schedule");

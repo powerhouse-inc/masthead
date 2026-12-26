@@ -119,6 +119,25 @@ describe("members", () => {
     ]);
   });
 
+  it("can't have a name that slows down or breaks the publication", async () => {
+    const { api, run } = await newsroom();
+    const before = api.snapshot();
+    for (const [name, code] of [
+      ["x".repeat(101), "TOO_MUCH"],
+      ["Bo\0b", "INVALID"],
+    ]) {
+      for (const [mutation, args, person] of [
+        ["mastheadRenameMember", { id: author }, author],
+        ["mastheadAddMember", SAM, admin],
+      ] as const) {
+        await expect(
+          run(mutation, { ...args, name }, person),
+        ).rejects.toMatchObject(refusal(code, /\.$/));
+      }
+    }
+    expect(api.snapshot()).toEqual(before);
+  });
+
   it("always include an admin", async () => {
     const { api, run } = await newsroom();
     const before = api.snapshot();

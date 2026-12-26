@@ -16,7 +16,9 @@ import {
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
+import { tooMuchAfter } from "../../lib/limits.js";
 import { rulesOf } from "../../lib/publication.js";
+import { requireCaller } from "./access.js";
 import { noteAccepted } from "./accepted.js";
 import { keepApproved } from "./approved.js";
 import { note, takenBy } from "./claims.js";
@@ -25,11 +27,14 @@ import {
   isCurrent,
   namesRules,
   requireActions,
+  requireFew,
   requirePeoplesActions,
+  requireRoom,
   requireRules,
   requireSignatures,
   requireStorable,
   signatureProblem,
+  tooMuch,
 } from "./door-checks.js";
 import { isAnswer, logFailure, problem } from "./errors.js";
 import { groupsIn } from "./permissions/find.js";
@@ -60,6 +65,8 @@ interface Sending extends Asking {
 async function send(call: Sending) {
   const { args, request, subgraph } = call;
   const { postId, expectedRevision = null } = args;
+  requireCaller(request, "work on this post");
+  requireFew(args.actions);
   const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
   return withPosts(call, [postId], alone, async ([at]) => {
     const actions = requireActions(args.actions);
@@ -83,7 +90,8 @@ async function send(call: Sending) {
     }
     requireRules(actions, rulesOf(at.publication.state.global));
     requireRevision(at, expectedRevision);
-    requireStorable(actions.map(({ input }) => input));
+    requireStorable(actions);
+    requireRoom(actions);
     const states = await play(actions, at, db);
     const { contentRevision } = states[states.length - 1];
     await noteSent(db, postId, actions, { madeOn, contentRevision });
@@ -145,6 +153,8 @@ async function play(
     if (action.type === "SUBMIT") requireReady(before, publication);
     post = rehearse(Post, post, [action]);
     const after = post.state.global;
+    const over = tooMuchAfter(before, after);
+    if (over) throw tooMuch(over);
     requireChannels(placesIn(action, after), publication);
     requireWorthApproving(action, after, publication);
     if (after.slug && after.slug !== before.slug) {
