@@ -1,0 +1,283 @@
+/* The run sheet on the Desk: the band, its line and the clock. The strip on
+   other screens is in strip.css. */
+@layer external-packages {
+  /* ── the line ───────────────────────────────────────────────────────── */
+
+  .mh-line {
+    position: absolute;
+    inset: auto 0 0;
+    height: 3px;
+    background: var(--mh-on-slab);
+  }
+  /* The thick piece is the time that is left. It gets shorter. */
+  .mh-fuse {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 0.0625rem;
+    height: 8px;
+    background: var(--mh-on-slab);
+    transform-origin: left;
+  }
+  .mh-now {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 8px;
+    height: 8px;
+    background: var(--mh-now, #cf1f0d);
+  }
+  /* Filled goes out, hollow doesn't yet. */
+  .mh-node {
+    position: absolute;
+    left: 0;
+    bottom: -7px;
+    z-index: 2;
+    width: 18px;
+    height: 18px;
+    margin-left: -9px;
+    border: 4px solid var(--mh-on-slab);
+    border-radius: 50%;
+    background: var(--mh-slab);
+
+    &[data-sure] {
+      background: var(--mh-on-slab);
+    }
+  }
+  .mh-bead {
+    position: absolute;
+    left: 0;
+    bottom: -3px;
+    z-index: 1;
+    width: 10px;
+    height: 10px;
+    margin-left: -5px;
+    border: 3px solid var(--mh-on-slab);
+    border-radius: 50%;
+    background: var(--mh-slab);
+
+    &[data-sure] {
+      background: var(--mh-on-slab);
+    }
+  }
+  /* Everything on the line glides with the time, a second at a time. */
+  .mh-moves {
+    transition: transform 1s linear;
+  }
+  [data-still] .mh-moves {
+    transition: none;
+  }
+
+  /* ── the band on the Desk ───────────────────────────────────────────── */
+
+  .mh-hero {
+    padding: 16px var(--mh-gutter) 0;
+  }
+  .mh-hero-top {
+    display: flex;
+    align-items: flex-end;
+    gap: 32px;
+  }
+  /* The numbers are the widths of 00:00, 0:00:00 and 00:00:00 in em. The 0 is
+     the widest digit, so whatever the clock says fits into its room. */
+  .mh-hero .mh-clock {
+    --room: clamp(445px, 59.75cqw, 1076px);
+    flex: none;
+    width: var(--room);
+    font-size: calc(var(--room) / 3.72);
+    white-space: nowrap;
+    text-indent: -0.043em;
+  }
+  .mh-hero .mh-clock[data-size="long"] {
+    font-size: calc(var(--room) / 4.84);
+  }
+  .mh-hero .mh-clock[data-size="wide"] {
+    font-size: calc(var(--room) / 5.71);
+  }
+  /* One clock at a time can glide: the strip's, if it is there. */
+  .mh-app:not(:has(.mh-strip)) .mh-hero .mh-clock {
+    view-transition-name: mh-clock;
+  }
+  .mh-hero-text {
+    flex: 1;
+    min-width: 0;
+    max-width: 660px;
+    padding-bottom: 24px;
+  }
+  .mh-hero-title {
+    display: inline-block;
+    font: 400 2.875rem/1 var(--mh-f-head);
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    text-wrap: balance;
+  }
+  a.mh-hero-title:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 5px;
+  }
+  .mh-hero-text p {
+    max-width: 58ch;
+    margin-top: 9px;
+    font-size: 1.0625rem;
+    line-height: 1.4;
+    text-wrap: pretty;
+  }
+  .mh-rail {
+    position: relative;
+    height: 18px;
+
+    & .mh-line {
+      height: 4px;
+    }
+    & .mh-fuse {
+      height: 16px;
+    }
+    & .mh-now {
+      width: 16px;
+      height: 16px;
+    }
+  }
+
+  /* ── what hangs from the line ───────────────────────────────────────── */
+
+  .mh-ruler {
+    position: relative;
+    height: 1.875rem;
+  }
+  .mh-tick {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    padding: 7px 0 0 6px;
+    border-left: 1.5px solid var(--mh-pencil-line);
+    color: var(--mh-ink-soft);
+    font-size: 0.78125rem;
+    line-height: 1;
+    white-space: nowrap;
+
+    &[data-day] {
+      color: var(--mh-ink);
+      font-weight: 600;
+    }
+    &[data-bare] {
+      height: 8px;
+      padding: 0;
+    }
+    &[data-now] {
+      padding-left: 0;
+      border: 0;
+    }
+  }
+  .mh-hanging {
+    position: relative;
+    height: 8.625rem;
+
+    & > li {
+      position: absolute;
+      left: 0;
+      top: 0;
+    }
+    & > li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: -1.875rem;
+      width: 2px;
+      height: 1.875rem;
+      background: var(--mh-pencil-line);
+    }
+    & > li[data-sure]::before {
+      background: var(--mh-ink);
+    }
+    & .mh-post {
+      height: 7.75rem;
+    }
+    & .mh-post-foot {
+      align-items: flex-end;
+    }
+    & .mh-post-foot > :last-child {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      text-align: right;
+    }
+  }
+
+  /* On a phone the line turns down. */
+  .mh-down {
+    position: relative;
+    padding: 0 var(--mh-gutter);
+
+    & > li {
+      position: relative;
+      padding: 14px 0 0 26px;
+    }
+    & > li::before {
+      content: "";
+      position: absolute;
+      left: 6px;
+      top: 0;
+      bottom: 0;
+      width: 4px;
+      background: var(--mh-ink);
+    }
+    & > li:last-child::before {
+      bottom: auto;
+      height: 28px;
+    }
+    & > li::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 24px;
+      width: 16px;
+      height: 16px;
+      border: 4px solid var(--mh-ink);
+      border-radius: 50%;
+      background: var(--mh-paper);
+    }
+    & > li[data-sure]::after {
+      background: var(--mh-ink);
+    }
+    & > li[data-rest] {
+      padding-top: 18px;
+    }
+    & > li[data-rest]::after {
+      left: 3px;
+      top: 26px;
+      width: 10px;
+      height: 10px;
+      border: 0;
+      background: var(--mh-ink);
+    }
+  }
+
+  @container mh (width <= 1280px) {
+    .mh-hero-title {
+      font-size: 2.375rem;
+    }
+    .mh-hero-text p {
+      font-size: 0.9375rem;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-hero-top {
+      display: block;
+    }
+    .mh-hero .mh-clock {
+      --room: calc(100cqw - 2 * var(--mh-gutter));
+      display: block;
+      /* As high as the largest size, or what is below would move. */
+      line-height: calc(var(--room) / 3.72 * 0.73);
+    }
+    .mh-hero-text {
+      padding: 20px 0 22px;
+    }
+    .mh-hero-title {
+      font-size: 2rem;
+    }
+  }
+}

@@ -16,7 +16,8 @@ import {
   NotSetUp,
   TwoMainPlaces,
 } from "../errors.js";
-import { assertNotFrozen, isBlank, type State } from "./checks.js";
+import { isBlank } from "../../complete.js";
+import { assertNotFrozen, type State } from "./checks.js";
 import { findMedia } from "./content.js";
 import { recordChange } from "./contributors.js";
 import { assertIds, byAndAt } from "./inputs.js";
