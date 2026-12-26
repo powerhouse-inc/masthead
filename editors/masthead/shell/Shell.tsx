@@ -1,0 +1,120 @@
+/** What stays while the screens change: the band, the keys and the palette. */
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import type { Place } from "../lib/place.js";
+import { titleOf } from "../lib/standing.js";
+import { useReady } from "../lib/use-newsroom.js";
+import { usePlace } from "../lib/use-place.js";
+import { useRun } from "../lib/use-run.js";
+import { useShortcuts } from "../lib/use-shortcuts.js";
+import { useToaster } from "../ui/index.js";
+import { VIEWS } from "../views/views.js";
+import { Bar, TabBar } from "./Bar.js";
+import { HeroShownContext } from "./hero-shown.js";
+import { Offline } from "./Offline.js";
+import { Palette } from "./Palette.js";
+import { Shortcuts } from "./Shortcuts.js";
+import { Strip } from "./Strip.js";
+
+export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
+  const place = usePlace();
+  const { undoLast } = useToaster();
+  const [isHeroShown, setHeroShown] = useState(place.view === "desk");
+  const [open, setOpen] = useState<"palette" | "shortcuts" | null>(null);
+  const openPalette = useCallback(() => setOpen("palette"), []);
+  const close = useCallback(() => setOpen(null), []);
+  useShortcuts(root, { openPalette, undo: undoLast });
+
+  const main = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const isDesk = place.view === "desk";
+  const showsStrip = !(isDesk && isHeroShown);
+  const { Component } = VIEWS[place.view];
+
+  return (
+    <>
+      <Moment root={root} />
+      <a
+        className="mh-skip"
+        href="#main"
+        onClick={(event) => {
+          event.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        Skip to the page
+      </a>
+      <Offline />
+      <div ref={scroller} className="mh-scroll">
+        <header className="mh-top mh-slab" data-over={isDesk || undefined}>
+          <Bar onFind={openPalette} onShortcuts={() => setOpen("shortcuts")} />
+          {showsStrip && <Strip />}
+        </header>
+        <Arrival place={place} main={main} scroller={scroller} />
+        <main ref={main} tabIndex={-1} className="flex-1 outline-none">
+          <HeroShownContext value={setHeroShown}>
+            <Suspense fallback={<Loading />}>
+              <Component place={place} />
+            </Suspense>
+          </HeroShownContext>
+        </main>
+      </div>
+      <TabBar />
+      {open === "palette" && <Palette onClose={close} />}
+      {open === "shortcuts" && <Shortcuts onClose={close} />}
+    </>
+  );
+}
+
+const Loading = () => (
+  <p role="status" className="px-(--mh-gutter) py-6 text-mh-ink-soft">
+    Loading
+  </p>
+);
+
+/** In the last minute and while something goes out, the band turns black. */
+function Moment({ root }: { root: RefObject<HTMLDivElement | null> }) {
+  const { isMoment } = useRun();
+  useLayoutEffect(() => {
+    root.current?.setAttribute("data-moment", isMoment ? "live" : "");
+  }, [root, isMoment]);
+  return null;
+}
+
+/** After a change of screens: starts at the top, and says where one is. */
+function Arrival({
+  place: { view, id },
+  main,
+  scroller,
+}: {
+  place: Place;
+  main: RefObject<HTMLElement | null>;
+  scroller: RefObject<HTMLDivElement | null>;
+}): ReactNode {
+  const { posts } = useReady();
+  const [said, setSaid] = useState("");
+  const shown = useRef(`${view} ${id}`);
+  const post = posts.find((one) => view === "post" && one.id === id);
+  const name = post ? titleOf(post) : VIEWS[view].name;
+  useEffect(() => {
+    const here = `${view} ${id}`;
+    if (shown.current === here) return;
+    shown.current = here;
+    scroller.current?.scrollTo(0, 0);
+    main.current?.focus({ preventScroll: true });
+    setSaid(name);
+  }, [view, id, name, main, scroller]);
+  return (
+    <p className="sr-only" aria-live="polite">
+      {said}
+    </p>
+  );
+}

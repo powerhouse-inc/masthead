@@ -1,0 +1,473 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fingerprint } from "../../../document-models/post/fingerprint.js";
+import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
+import { atDesk, done, refusal, value } from "../dev/testing.js";
+import type { Answer } from "./newsroom.js";
+import { afterConflict, revisionAfter } from "./revision.js";
+import { titleOf } from "./standing.js";
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse("2026-12-25T12:00:00Z") });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const desk = () => atDesk(sampleNewsroom());
+
+describe("what the API will refuse, too", () => {
+  it("is a review of a main post without an address", async () => {
+    const { actions, post } = desk();
+    const { contentRevision } = post("zip").state;
+    await value(actions.editPost("zip", { slug: null }, contentRevision));
+    expect((await refusal(actions.submit("zip"))).message).toBe(
+      "Give the post an address first, such as the-daily.",
+    );
+  });
+
+  it("is an address that another post has", async () => {
+    const { actions, post } = desk();
+    const { contentRevision } = post("zip").state;
+    const edit = actions.editPost(
+      "zip",
+      { slug: "sewing-machine" },
+      contentRevision,
+    );
+    expect((await refusal(edit)).message).toBe(
+      "“The sewing machine that outlived its factory” has this address already. Choose another one.",
+    );
+  });
+
+  it("is a time that the slot doesn't have", async () => {
+    const slot = { at: new Date("2027-01-17T11:00:00Z"), slotId: "7-10:00" };
+    expect((await refusal(desk().actions.schedule("bulb", slot))).code).toBe(
+      "INVALID",
+    );
+  });
+
+  it("is a place that doesn't exist, or a role it doesn't offer", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const { contentRevision } = post("zip").state;
+    const to = (channelId: string, role: "MAIN" | "POST" = "POST") => [
+      { channelId, role, delayMinutes: 0 },
+    ];
+    const set = (channelId: string, role?: "MAIN") =>
+      actions.setDestinations("zip", to(channelId, role), contentRevision);
+    expect(await refusal(set("nowhere"))).toMatchObject({ code: "INVALID" });
+    expect(await refusal(set("x", "MAIN"))).toMatchObject({
+      code: "INVALID",
+      message: expect.stringContaining("as the main place") as string,
+    });
+    expect(await value(set("x"))).toBe(contentRevision + 1);
+    const create = (channelId: string, role?: "MAIN") =>
+      actions.createPost({
+        title: "New",
+        status: "DRAFT",
+        destinations: to(channelId, role),
+      });
+    const count = room.snapshot().posts.length;
+    expect((await refusal(create("nowhere"))).code).toBe("INVALID");
+    expect((await refusal(create("x", "MAIN"))).code).toBe("INVALID");
+    expect(room.snapshot().posts).toHaveLength(count);
+  });
+
+  it("is a time zone or a language that nobody knows", async () => {
+    const { actions } = desk();
+    for (const change of [
+      { timezone: "Mars/Phobos" },
+      { timezone: "+02:00" },
+      { language: "not a language" },
+    ]) {
+      const { code } = await refusal(actions.updateSettings(change));
+      expect(code).toBe("INVALID");
+    }
+    const good = { timezone: "Europe/Berlin", language: "de-de" };
+    await value(actions.updateSettings(good));
+  });
+
+  it("is somebody without a wallet address", async () => {
+    const { actions } = desk();
+    const add = (address: string) =>
+      actions.addMember({ address, name: "Kim", role: "EDITOR" });
+    expect((await refusal(add("kim"))).code).toBe("INVALID");
+    await value(add(`0x${"Ab".repeat(20)}`));
+  });
+
+  it("is a change to something that isn't there", async () => {
+    const { actions } = desk();
+    const slot = { weekday: 1, time: "10:00" };
+    for (const change of [
+      () => actions.renameChannel("gone", "New name"),
+      () => actions.channelUse("gone"),
+      () => actions.saveSlot({ id: "gone", ...slot }),
+      () => actions.savePreset({ id: "gone", name: "P", destinations: [] }),
+    ]) {
+      const { code, message } = await refusal(change());
+      expect(code).toBe("REFUSED");
+      expect(message).toMatch(/doesn’t exist any more/);
+    }
+  });
+
+  it("is an author who looks after channels", async () => {
+    for (const me of ["mika", "dario"] as const) {
+      const { actions } = atDesk(sampleNewsroom(), me);
+      for (const act of [
+        actions.testChannel("x"),
+        actions.channelUse("x"),
+        actions.connectChannel("x", {}),
+        actions.addChannel("x", "Another X"),
+      ]) {
+        expect((await refusal(act)).code).toBe("FORBIDDEN");
+      }
+    }
+  });
+
+  it("is publishing now where a channel needs a sign-in", async () => {
+    const { actions } = desk();
+    expect((await refusal(actions.publishNow("tram"))).code).toBe("REFUSED");
+    expect((await done(actions.publishNow("bulb"))).ok).toBe(true);
+  });
+});
+
+describe("somebody's comment", () => {
+  it("doesn't stop an edit that was made before it", async () => {
+    const room = sampleNewsroom();
+    const { contentRevision } = atDesk(room).post("zip").state;
+    await value(atDesk(room, "dario").actions.comment("zip", "Nice."));
+    const { actions, post } = atDesk(room);
+    const next = await value(
+      actions.editPost("zip", { title: "Zips" }, contentRevision),
+    );
+    expect(next).toBe(contentRevision + 1);
+    expect(titleOf(post("zip"))).toBe("Zips");
+  });
+});
+
+describe("asking for a review again", () => {
+  it("takes an approved post back and submits it in one step", async () => {
+    const room = sampleNewsroom();
+    await value(
+      atDesk(room).actions.setReviewRules({
+        requiredApprovals: 2,
+        allowSelfApproval: false,
+      }),
+    );
+    await value(atDesk(room).actions.resubmit("bulb"));
+    const { actions, post } = atDesk(room, "dario");
+    expect(post("bulb").state.status).toBe("IN_REVIEW");
+    // Noor had approved it, and that still counts for the same text.
+    expect(await value(actions.approve(post("bulb")))).toBe("approved");
+  });
+});
+
+describe("a new post", () => {
+  it("is there also if its slot was taken meanwhile", async () => {
+    const { actions, post } = desk();
+    const slot = { at: new Date("2027-01-12T16:00:00Z"), slotId: "2-16:00" };
+    const { postId, withoutSlot } = await value(
+      actions.createPost({
+        title: "New",
+        status: "IDEA",
+        destinations: [],
+        slot,
+      }),
+    );
+    expect(withoutSlot).toMatchObject({ code: "SLOT_TAKEN" });
+    expect(post(postId).state.schedule).toBeNull();
+  });
+});
+
+describe("files", () => {
+  const file = new File(["film"], "film.mp4", { type: "video/mp4" });
+  const about = { alt: "A press", aiGenerated: false };
+
+  it("say how far they are, and can be stopped", async () => {
+    const { actions, post } = desk();
+    const seen: number[] = [];
+    const onProgress = (part: number) => void seen.push(part);
+    await value(actions.addMedia("zip", file, about, { onProgress }));
+    expect(seen.at(0)).toBe(0);
+    expect(seen.at(-1)).toBe(1);
+    expect(post("zip").state.media).toHaveLength(1);
+
+    const stop = new AbortController();
+    const upload = actions.addMedia("zip", file, about, {
+      signal: stop.signal,
+      onProgress: (part) => {
+        if (part >= 0.5) stop.abort();
+      },
+    });
+    expect((await refusal(upload)).code).toBe("CANCELLED");
+    expect(post("zip").state.media).toHaveLength(1);
+  });
+
+  it("have an address to show them at", async () => {
+    const { loadMedia, posts } = sampleNewsroom().snapshot();
+    const kettle = posts.find(({ id }) => id === "kettle")!;
+    expect(await value(loadMedia(kettle.state.media[0].ref))).toMatch(
+      /kettle\.svg$/,
+    );
+    expect((await refusal(loadMedia("attachment://v1:gone"))).code).toBe(
+      "FAILED",
+    );
+  });
+});
+
+describe("a new channel", () => {
+  const newChannel = (...input: [string, string, string?]) =>
+    desk().actions.addChannel(...input);
+
+  it("needs an address if people publish there by hand", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const add = (address?: string) =>
+      actions.addChannel("substack", "Second letter", address);
+    for (const address of [undefined, "", "http://letters.example"]) {
+      expect(await refusal(add(address))).toMatchObject({
+        code: "INVALID",
+        message:
+          "Enter the full address of your page there, starting with https://.",
+      });
+    }
+    const id = await value(add(" https://second.example/ "));
+    const { channels } = room.snapshot().publication.state;
+    expect(channels.find((channel) => channel.id === id)).toMatchObject({
+      settings: [{ key: "address", value: "https://second.example" }],
+      connectionState: "CONNECTED",
+    });
+  });
+
+  it("has none otherwise, and still has to be connected", async () => {
+    const extra = newChannel("x", "Second X", "https://x.example");
+    expect((await refusal(extra)).message).toBe(
+      "X takes no address. Leave it out.",
+    );
+    const room = sampleNewsroom();
+    const id = await value(atDesk(room).actions.addChannel("x", "Second X"));
+    const { channels } = room.snapshot().publication.state;
+    expect(channels.find((channel) => channel.id === id)?.connectionState).toBe(
+      "DISCONNECTED",
+    );
+  });
+
+  it("takes only links to that address", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    expect(post("letter41").state.destinations[0].channelId).toBe("substack");
+    const save = (url: string) => actions.saveLink("letter41", "substack", url);
+    const address = "https://letters.putright.example";
+    expect((await refusal(save("https://other.example/p/1"))).message).toBe(
+      "This link is not on letters.putright.example, the address set for Substack.",
+    );
+    expect((await refusal(save(`${address}/?a=1`))).message).toContain(
+      "start page",
+    );
+    await value(save(`${address}/p/letter-41`));
+  });
+
+  it("is one of the integrations there are", async () => {
+    expect((await refusal(newChannel("myspace", "Old"))).code).toBe("INVALID");
+  });
+});
+
+describe("edits", () => {
+  it("end in a conflict with oneself, if an answer got lost", async () => {
+    const { actions, post } = atDesk(sampleNewsroom());
+    const was = post("kettle").state;
+    const change = { body: "Noor's new paragraph." };
+    const edit = () => actions.editPost("kettle", change, was.contentRevision);
+    // It arrives, but Noor never hears of it, and sends it again.
+    await value(edit());
+    const error = await refusal(edit());
+    if (!("newer" in error)) throw new Error("It should be a conflict.");
+    const whose = (sent: typeof change) =>
+      afterConflict(
+        fingerprint(was),
+        fingerprint({ ...was, ...sent }),
+        fingerprint(error.newer.state),
+      );
+    expect(whose(change)).toBe("arrived");
+    expect(whose({ body: "Other words." })).toBe("theirs");
+  });
+
+  it("take no place out that a colleague has just changed", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const mine = post("zip").state.contentRevision;
+    const text = "Dario's teaser: {link}";
+    const dario = atDesk(room, "dario");
+    await value(dario.actions.editDestination("zip", "x", { text }, mine));
+    atDesk(room);
+    const removed = await refusal(actions.removeDestination("zip", "x", mine));
+    expect(removed).toMatchObject({ code: "CONFLICT", newer: { id: "zip" } });
+    const places = () => post("zip").state.destinations;
+    expect(places()).toContainEqual(expect.objectContaining({ text }));
+    // Once Noor has seen it, it can go.
+    const now = post("zip").state.contentRevision;
+    expect(await value(actions.removeDestination("zip", "x", now))).toBe(now);
+    expect(places().map(({ channelId }) => channelId)).not.toContain("x");
+  });
+
+  it("say what they were made on and what came out, media included", async () => {
+    const { actions, post } = desk();
+    const file = new File(["film"], "film.mp4", { type: "video/mp4" });
+    const about = { alt: "A press", aiGenerated: false };
+    const revision = () => post("zip").state.contentRevision;
+    const before = revision();
+    const added = await value(actions.addMedia("zip", file, about));
+    const { mediaId } = added;
+    expect(added).toEqual({
+      mediaId,
+      madeOn: before,
+      contentRevision: before + 1,
+    });
+    for (const edit of [
+      () => actions.describeMedia("zip", mediaId, "An old press"),
+      () => actions.setCover("zip", mediaId),
+      () => actions.setCover("zip", null),
+      () => actions.removeMedia("zip", mediaId),
+    ]) {
+      const madeOn = revision();
+      const revised = await value(edit());
+      expect(revised).toEqual({ madeOn, contentRevision: revision() });
+    }
+  });
+
+  it("never lose what a colleague has written meanwhile", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const mine = post("kettle").state.contentRevision;
+    const theirs = { body: "Dario's new paragraph." };
+    await value(atDesk(room, "dario").actions.editPost("kettle", theirs, mine));
+    // Noor hasn't seen it, and describes the image.
+    atDesk(room);
+    const [image] = post("kettle").state.media;
+    const revised = await value(
+      actions.describeMedia("kettle", image.id, "A kettle without screws"),
+    );
+    const next = revisionAfter(mine, revised, post("kettle"));
+    if (next.ok) throw new Error("It would overwrite Dario’s paragraph.");
+    expect(next.error).toMatchObject({
+      code: "CONFLICT",
+      newer: { state: { body: "Dario's new paragraph." } },
+    });
+    // The words are those of any other conflict.
+    const stale = actions.editPost("kettle", { body: "Noor's." }, mine);
+    expect((await refusal(stale)).message).toBe(next.error.message);
+  });
+
+  it("say whether a changed place is approved now", async () => {
+    const approve = async (requiredApprovals: number) => {
+      const room = sampleNewsroom();
+      const { actions, post } = atDesk(room);
+      const rules = { requiredApprovals, allowSelfApproval: false };
+      await value(actions.setReviewRules(rules));
+      // Sent to a channel that is switched off, it fails.
+      await value(actions.setChannelEnabled("bluesky", false));
+      await value(actions.sendAgain("glue", "bluesky"));
+      room.tick();
+      room.skip(2000);
+      room.tick();
+      const change = { text: "Glue, again {link}" };
+      await value(actions.changeRefused("glue", "bluesky", change));
+      const dario = atDesk(room, "dario");
+      return value(dario.actions.approveDestination(post("glue"), "bluesky"));
+    };
+    expect(await approve(1)).toBe("approved");
+    expect(await approve(2)).toBe("waiting");
+  });
+});
+
+describe("actions", () => {
+  it("never throw, whatever they get", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { actions } = desk();
+    const nothing = undefined as unknown as string;
+    const never = { at: new Date(Number.NaN) };
+    const broken: Promise<Answer<unknown>>[] = [
+      actions.editBrief("gone", "Hm."),
+      actions.approveDestination(desk().post("zip"), "x"),
+      actions.approveDestination(desk().post("zip"), "nowhere"),
+      actions.schedule("zip", never),
+      actions.saveLink("zip", nothing, nothing),
+      actions.saveSlot(undefined as never),
+      actions.addMember({} as never),
+      actions.connectChannel(nothing, {}),
+      actions.setReviewRules({} as never),
+      actions.addMedia("zip", undefined as never, undefined as never),
+    ];
+    for (const answering of broken) {
+      expect((await refusal(answering)).message).toMatch(/^[A-Z].{15}/);
+    }
+  });
+});
+
+describe("channels", () => {
+  it("say what removing them would change", async () => {
+    const { presets, postIds } = await value(desk().actions.channelUse("blog"));
+    expect(presets).toEqual([
+      { id: "blog-post", name: "Blog, teasers everywhere", disappears: true },
+      { id: "blog-only", name: "Blog only", disappears: true },
+    ]);
+    expect(postIds).toContain("sewing");
+    expect(postIds).not.toContain("hinge");
+  });
+
+  it("work again after a sign-in", async () => {
+    const { actions } = desk();
+    expect((await refusal(actions.testChannel("linkedin"))).message).toBe(
+      "LinkedIn needs a new sign-in.",
+    );
+    await value(actions.signInToChannel("linkedin"));
+    expect((await done(actions.testChannel("linkedin"))).ok).toBe(true);
+  });
+});
+
+describe("a text that a place can't take", () => {
+  it("is refused by the pretended channel, and can be changed then", async () => {
+    const room = sampleNewsroom();
+    const noor = atDesk(room);
+    const { contentRevision } = noor.post("battery").state;
+    const text = "Far too long. ".repeat(40);
+    await value(
+      noor.actions.editDestination("battery", "x", { text }, contentRevision),
+    );
+    const dario = atDesk(room, "dario").actions;
+    await value(dario.approve(noor.post("battery")));
+    room.skip(Date.parse("2027-01-12T16:00:01Z") - SAMPLE_NOW);
+    room.tick();
+    const { deliveries } = noor.post("battery").state;
+    expect(deliveries.find((one) => one.channelId === "x")).toMatchObject({
+      status: "FAILED",
+      error: expect.stringContaining("Shorten it.") as string,
+    });
+    expect(deliveries.find((one) => one.channelId === "bluesky")?.status).toBe(
+      "SENDING",
+    );
+    const change = { text: "Short." };
+    await value(atDesk(room).actions.changeRefused("battery", "x", change));
+  });
+});
+
+describe("the server", () => {
+  it("looks for what is due every 15 seconds", async () => {
+    const room = sampleNewsroom();
+    const { post } = atDesk(room);
+    const stop = room.start();
+    room.skip(Date.parse("2027-01-12T09:59:58Z") - SAMPLE_NOW);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(post("sewing").state.status).toBe("APPROVED");
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(post("sewing").state.deliveries[0].status).toBe("SENT");
+    stop();
+  });
+
+  it("keeps its time when this device's clock is set back", () => {
+    const room = sampleNewsroom();
+    vi.setSystemTime(Date.now() - 600_000);
+    room.snapshot().syncTime();
+    expect(Date.now() + room.snapshot().offset).toBe(SAMPLE_NOW);
+  });
+});

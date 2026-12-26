@@ -20,12 +20,8 @@ import {
   TitleNeeded,
   WrongStatus,
 } from "../errors.js";
-import {
-  assertComplete,
-  assertSameText,
-  assertStatus,
-  isBlank,
-} from "./checks.js";
+import { isBlank } from "../../complete.js";
+import { assertComplete, assertSameText, assertStatus } from "./checks.js";
 import { takeBackApprovals } from "./contributors.js";
 import {
   assertIds,

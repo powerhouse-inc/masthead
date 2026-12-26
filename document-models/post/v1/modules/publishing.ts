@@ -9,6 +9,7 @@ import {
 } from "../../../shared/checks.js";
 import {
   approvalState,
+  approvedTooLateAt,
   countCompletedAt,
   currentReviews,
   destinationApprovalState,
@@ -50,13 +51,13 @@ import {
   TitleNeeded,
   WrongStatus,
 } from "../errors.js";
+import { isBlank } from "../../complete.js";
 import {
   assertComplete,
   assertLinkFilled,
   assertSameText,
   assertSetUp,
   assertStatus,
-  isBlank,
   type State,
 } from "./checks.js";
 import {
@@ -203,11 +204,10 @@ export const postPublishing = postModel.module("publishing", {
         }
         assertSameText(input.contentHash, fingerprint(state));
         assertRequiredApprovals(input.rules.requiredApprovals);
-        const completedAt = countCompletedAt(state, input.rules);
         if (
           state.status !== "APPROVED" ||
           state.approvedAt == null ||
-          completedAt === null
+          countCompletedAt(state, input.rules) === null
         ) {
           const { changesRequestedBy } = approvalState(state, input.rules);
           throw new errors.NotApproved(
@@ -220,12 +220,8 @@ export const postPublishing = postModel.module("publishing", {
         if (isAfter(slotAt, input.at)) {
           throw new errors.NotDue(`The post goes out at ${slotAt}.`);
         }
-        // A post can become approved later than its count was completed, for
-        // example once somebody takes back a request for changes.
-        const late = [state.approvedAt, completedAt].find((time) =>
-          isAfter(time, slotAt),
-        );
-        if (late !== undefined) {
+        const late = approvedTooLateAt(state, input.rules, slotAt);
+        if (late !== null) {
           throw new errors.ApprovedTooLate(
             `The post was approved at ${late}, after its slot at ${slotAt}.`,
           );
