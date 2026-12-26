@@ -190,6 +190,22 @@ describe("a draft beside the one on the screen", () => {
         "Your post “Zips” is there already.",
       );
     });
+    it("was moved by somebody, and stays where they put it", async () => {
+      const { item, post } = await unheard(draft({ when: sunday }));
+      const to = Date.parse("2027-02-02T10:00:00Z");
+      await done(latest().actions.schedule(post.id, { at: new Date(to) }));
+      expect(says(item).text).toBe(
+        "Your post “Zips” is there already, but has been moved: it is planned on Tue 2 Feb at 10:00.",
+      );
+      expect(buttons(item)).toEqual(["Open it", "Start another", "Hide this"]);
+      // With another text to bring, the row says it, too.
+      const brief = "Holes.";
+      const changed = { ...item, draft: { ...item.draft, brief } };
+      expect(says(changed).text).toBe(
+        "Your post “Zips” is there with your earlier text, and has been moved: it is planned on Tue 2 Feb at 10:00.",
+      );
+      expect(buttons(changed)[0]).toBe("Bring it up to date");
+    });
     it("is nothing to tell an author, who can't choose one", async () => {
       newsroom.become("mika");
       const { item } = await unheard(draft({ when: sunday }));

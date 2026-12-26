@@ -65,13 +65,14 @@ export const hasItsWords = (
 
 /**
  * What is different about the post's time, or null if it is as was wanted. Only
- * for those who can choose one.
+ * for those who can choose one. It is moved if no try has asked for its slot:
+ * then it stays there, whatever is sent.
  */
 function otherTime(
-  { when }: NewDraft,
+  { when, attempt }: NewDraft,
   { state }: PostDoc,
   { room, now }: Pick<RowView, "room" | "now">,
-): string | null {
+): { says: string; isMoved: boolean } | null {
   if (!can(room.me.role, "schedule", false)) return null;
   const at = slotOf(state);
   // Where a publication has no slots, there is no next one to wish for.
@@ -83,9 +84,13 @@ function otherTime(
         ? at === when.at
         : at !== null || !hasSlots;
   if (isWanted) return null;
-  return at === null
-    ? "without a slot"
-    : `still planned ${room.times.whenAt(at, now)}`;
+  if (at === null) return { says: "without a slot", isMoved: false };
+  const planned = `planned ${room.times.whenAt(at, now)}`;
+  const isMoved = !attempt.tries.some(({ slot }) => slot?.at === at);
+  const says = isMoved
+    ? `has been moved: it is ${planned}`
+    : `still ${planned}`;
+  return { says, isMoved };
 }
 
 /** Whether nothing of the draft is lost if only the post is left. */
@@ -148,9 +153,10 @@ export function draftSays(
   if (hasItsWords(draft, found)) {
     const time = otherTime(draft, found, view);
     const hide = { does: "hide", label: "Hide this" } as const;
+    const canBring = time !== null && !time.isMoved;
     return {
-      text: `${post} is there already${time === null ? "" : `, but ${time}`}.`,
-      buttons: [...(time === null ? [] : [update]), open, ...another, hide],
+      text: `${post} is there already${time === null ? "" : `, but ${time.says}`}.`,
+      buttons: [...(canBring ? [update] : []), open, ...another, hide],
       postId,
     };
   }
@@ -158,7 +164,9 @@ export function draftSays(
     const text = `${post} is there, and was changed since.`;
     return { text, buttons: [open, APART, away], postId };
   }
-  const text = `${post} is there with your earlier text.`;
+  const time = otherTime(draft, found, view);
+  const moved = time?.isMoved ? `, and ${time.says}` : "";
+  const text = `${post} is there with your earlier text${moved}.`;
   return { text, buttons: [update, APART, away], postId };
 }
 
