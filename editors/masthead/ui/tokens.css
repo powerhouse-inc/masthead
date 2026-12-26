@@ -193,6 +193,11 @@
     outline: 3px solid var(--mh-focus);
     outline-offset: 2px;
   }
+  /* They get the focus only so that nothing around the app has it. */
+  .mh-app:focus,
+  .mh-scroll:focus {
+    outline: none;
+  }
   .mh ::selection {
     background: light-dark(#8cd3f7, #2f7ba3);
   }

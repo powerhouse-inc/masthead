@@ -6,6 +6,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { focusCard } from "./card-keys.js";
 import type { BoardMoves } from "./use-board-moves.js";
+import { isNowhere } from "../../lib/focus.js";
 
 const cardOf = (area: Element | null, id: string) =>
   area?.querySelector(`[data-movable="${CSS.escape(id)}"]`);
@@ -19,9 +20,7 @@ export function useBoardFocus(
   useEffect(() => {
     const id = asked.current;
     asked.current = opened?.postId ?? null;
-    if (opened || id === null || document.activeElement !== document.body) {
-      return;
-    }
+    if (opened || id === null || !isNowhere()) return;
     focusCard(cardOf(areaRef.current, id));
   }, [opened, areaRef]);
 

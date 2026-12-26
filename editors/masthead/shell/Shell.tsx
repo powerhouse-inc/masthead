@@ -9,6 +9,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { isNowhere } from "../lib/focus.js";
 import type { Place } from "../lib/place.js";
 import { titleOf } from "../lib/standing.js";
 import { useReady } from "../lib/use-newsroom.js";
@@ -35,6 +36,10 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
 
   const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  // Page Down and the screens' keys work from the start.
+  useEffect(() => {
+    if (isNowhere()) main.current?.focus({ preventScroll: true });
+  }, []);
   const isDesk = place.view === "desk";
   const showsStrip = !(isDesk && isHeroShown);
   const { Component } = VIEWS[place.view];
@@ -53,7 +58,8 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
         Skip to the page
       </a>
       <Offline />
-      <div ref={scroller} className="mh-scroll">
+      {/* So that Page Down scrolls after a click on the band, too. */}
+      <div ref={scroller} className="mh-scroll" tabIndex={-1}>
         <header className="mh-top mh-slab" data-over={isDesk || undefined}>
           <Bar onFind={openPalette} onShortcuts={() => setOpen("shortcuts")} />
           {showsStrip && <Strip />}
