@@ -67,6 +67,7 @@ export function IdeaLine({
           ideas={failed}
           onRetry={({ id, title }) => void retry(id, title)}
           onDrop={({ id }) => drop(id)}
+          onDone={() => input.current?.querySelector("input")?.focus()}
         />
       )}
     </div>

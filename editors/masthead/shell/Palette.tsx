@@ -35,6 +35,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
   };
   const [chosen, setChosen] = useState(0);
   const list = useRef<HTMLUListElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const listId = useId();
 
   const commands = useMemo(
@@ -95,6 +96,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       onClose={onClose}
     >
       <input
+        ref={input}
         role="combobox"
         aria-label="Find a post or do something"
         aria-expanded="true"
@@ -148,6 +150,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
             ideas={failed}
             onRetry={({ id, title }) => void retry(id, title)}
             onDrop={({ id }) => drop(id)}
+            onDone={() => input.current?.focus()}
           />
         </div>
       )}

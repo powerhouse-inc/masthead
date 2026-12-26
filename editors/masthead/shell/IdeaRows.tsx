@@ -7,10 +7,13 @@ export function IdeaRows({
   ideas,
   onRetry,
   onDrop,
+  onDone,
 }: {
   ideas: readonly IdeaItem[];
   onRetry: (idea: IdeaItem) => void;
   onDrop: (idea: IdeaItem) => void;
+  /** The row is gone, and with it what had the focus. */
+  onDone: () => void;
 }) {
   return (
     <ul role="status" className="grid gap-2">
@@ -21,14 +24,20 @@ export function IdeaRows({
           </span>
           <Button
             aria-label={`Try again: ${idea.title}`}
-            onClick={() => onRetry(idea)}
+            onClick={() => {
+              onRetry(idea);
+              onDone();
+            }}
           >
             Try again
           </Button>
           <IconButton
             icon="close"
             label={`Throw “${idea.title}” away`}
-            onClick={() => onDrop(idea)}
+            onClick={() => {
+              onDrop(idea);
+              onDone();
+            }}
           />
         </li>
       ))}
