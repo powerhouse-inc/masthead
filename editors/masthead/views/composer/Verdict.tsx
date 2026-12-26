@@ -140,14 +140,18 @@ export function Approve({
   // What has just come in isn't among what is to be read before the next pause.
   const isBehind = reading.foreign !== view.foreign;
   const whyNot = whyNotMine(state, room);
+  const missing = whyImagesWait(post);
   const why =
     whyNot ??
     (news.length > 0 || isBehind
       ? "Read what is new first."
       : isClash
         ? "Choose between the two versions of the text first."
-        : whyImagesWait(post));
-  if (toRead && whyNot === null && news.length === 0 && !isClash) {
+        : missing);
+  // Reading helps only where nothing else is in the way.
+  const isInTheWay =
+    whyNot !== null || news.length > 0 || isClash || missing !== null;
+  if (toRead && !isInTheWay) {
     return (
       <Button
         look="solid"

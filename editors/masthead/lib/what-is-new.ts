@@ -197,9 +197,11 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
   /** What was approved had a copy of its own, which may show something else. */
   function addOutside(channelId: string) {
     const old = version ? outsideIn(version).map(({ url }) => url) : [];
+    const alts = new Map(outsideIn(state).map(({ url, alt }) => [url, alt]));
     for (const { url } of post.outside) {
       if (old.includes(url)) continue;
-      const name = `the image from ${hostOf(url)}`;
+      const alt = alts.get(url)?.trim();
+      const name = `the image ${alt ? `“${alt}” ` : ""}from ${hostOf(url)}`;
       const none = { text: "", approved: "" };
       const about = { name, channelId, ...none, what: NEW_FILE, fileId: url };
       add({ key: `outside:${url}`, ...about });
