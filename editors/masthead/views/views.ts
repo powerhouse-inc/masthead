@@ -16,7 +16,7 @@ export interface Screen {
 }
 
 /** Loaded once somebody goes there. */
-const stand = (name: "Board" | "NewPost" | "Post") =>
+const stand = (name: "NewPost" | "Post") =>
   lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
 
 const Integrations = lazy(async () => ({
@@ -31,10 +31,14 @@ const Calendar = lazy(async () => ({
   default: (await import("./calendar/Calendar.js")).Calendar,
 }));
 
+const Board = lazy(async () => ({
+  default: (await import("./board/Board.js")).Board,
+}));
+
 export const VIEWS: Record<View, Screen> = {
   desk: { name: "Desk", Component: Desk },
   calendar: { name: "Calendar", Component: Calendar, staysPut: true },
-  board: { name: "Board", Component: stand("Board") },
+  board: { name: "Board", Component: Board },
   integrations: {
     name: "Integrations",
     Component: Integrations,

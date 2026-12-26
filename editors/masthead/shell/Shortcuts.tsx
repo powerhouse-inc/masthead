@@ -5,6 +5,7 @@ import { Dialog, Switch } from "../ui/index.js";
 const ALWAYS = [
   ["Ctrl K", "Find a post or do something"],
   ["Ctrl Z", "Take back what you just did, as long as Undo is offered"],
+  ["Arrows", "On the board, go from post to post"],
 ] as const;
 const LETTERS = [
   ["N", "New post"],
@@ -13,6 +14,7 @@ const LETTERS = [
   ["B", "Board"],
   ["I", "Integrations"],
   ["M", "Move the post that has the focus. The arrow keys choose where to"],
+  ["/", "Find a title on the board"],
 ] as const;
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {

@@ -1,12 +1,14 @@
 /** The first screen: what goes out next, what needs this person, and the gaps. */
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { holding, letGo, rowsOf, type Held } from "../../lib/held.js";
 import { needsOf, othersWait, type Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { slotOf, standing, titleOf } from "../../lib/standing.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { mayAsk } from "../../lib/verdicts.js";
 import { EmptyState, LinkButton } from "../../ui/index.js";
+import { ReadPanel } from "../ReadPanel.js";
 import { FirstSteps } from "./FirstSteps.js";
 import { Gaps } from "./Gaps.js";
 import { Hero } from "./Hero.js";
@@ -112,23 +114,42 @@ function Waiting() {
   const room = useRoom();
   const now = useMinute();
   const waiting = othersWait(posts, room);
-  if (waiting.length === 0) return null;
+  const [read, setRead] = useState<string | null>(null);
+  const close = useCallback(() => setRead(null), []);
+  const opened = posts.find(({ id }) => id === read);
+  if (waiting.length === 0 && !opened) return null;
   return (
-    <ul className="grid gap-1.5 border-t-[1.5px] border-mh-rule py-4 text-mh-ink-soft">
-      {waiting.map((post) => {
-        const at = slotOf(post.state);
-        const { text } = standing(post.state, room);
-        return (
-          <li key={post.id}>
-            “
-            <a className="mh-link" href={hrefOf("post", post.id)}>
-              {titleOf(post)}
-            </a>
-            ”{text.startsWith("Waits") ? ` w${text.slice(1)}` : `: ${text}`}
-            {at !== null && `, slot ${room.times.when(at, now)}`}.
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="grid gap-1.5 border-t-[1.5px] border-mh-rule py-4 text-mh-ink-soft">
+        {waiting.map((post) => {
+          const at = slotOf(post.state);
+          const { text } = standing(post.state, room);
+          return (
+            <li key={post.id}>
+              “
+              <a className="mh-link" href={hrefOf("post", post.id)}>
+                {titleOf(post)}
+              </a>
+              ”{text.startsWith("Waits") ? ` w${text.slice(1)}` : `: ${text}`}
+              {at !== null && `, slot ${room.times.when(at, now)}`}.
+              {mayAsk(post.state, room) && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="mh-link"
+                    aria-label={`Read “${titleOf(post)}”`}
+                    onClick={() => setRead(post.id)}
+                  >
+                    Read it
+                  </button>
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {opened && <ReadPanel post={opened} onClose={close} />}
+    </>
   );
 }

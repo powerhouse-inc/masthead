@@ -9,6 +9,11 @@
  */
 import { describe, expect, it } from "vitest";
 import { changed, compareChanges } from "../dev/compare-changes.js";
+import {
+  compareAsked,
+  compareBoard,
+  seenOnBoard,
+} from "../dev/compare-board.js";
 import { compareCalendar, seenInCalendar } from "../dev/compare-calendar.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
 import { compareReplan, replans } from "../dev/compare-replans.js";
@@ -28,7 +33,7 @@ describe("what the app says of a post is what the rules make of it", () => {
     let steps = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
       const newsroom = randomNewsroom(seed);
-      const other = dice(seed);
+      const changeDice = dice(seed);
       // Before anything else happens, too.
       for (let step = 0; step <= STEPS; step++) {
         if (step > 0 && !newsroom.step()) continue;
@@ -42,10 +47,15 @@ describe("what the app says of a post is what the rules make of it", () => {
           comparePlanned(stored, server, room, now);
           compareSending(stored, server, room, now);
           compareCalendar(stored, server, room, now);
+          compareBoard(stored, server, room, now);
+          compareAsked(stored, server, room, now);
+          // Much of it depends on who looks, so one more does.
+          const other = members[step % members.length].id;
+          compareBoard(stored, server, newsroom.roomOf(other), now);
           compareWords(stored, newsroom, room);
           compareWaiting(stored, newsroom, room, now);
           compareTold(stored, newsroom, now);
-          compareChanges(stored, other, room, now);
+          compareChanges(stored, changeDice, room, now);
         } catch (error) {
           if (error instanceof Error) {
             error.message = `Seed ${seed}, step ${step}: ${error.message}`;
@@ -60,6 +70,7 @@ describe("what the app says of a post is what the rules make of it", () => {
       ...seen,
       ...changed,
       ...seenInCalendar,
+      ...seenOnBoard,
     })) {
       expect(count, what).toBeGreaterThanOrEqual(5);
     }

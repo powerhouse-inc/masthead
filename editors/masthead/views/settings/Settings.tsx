@@ -37,7 +37,7 @@ export function Settings({ place: { id } }: { place: Place }) {
       <nav
         ref={nav}
         aria-label="Parts of the settings"
-        className="mh-jump"
+        className="mh-partjumps"
         style={{ top: band }}
       >
         {PARTS.map((part) => (

@@ -7,7 +7,10 @@ import {
   type SchemaBuilder,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
+import { keepAcceptedIn } from "./accepted.js";
+import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
 import { channelEntries } from "./channels.js";
+import { doorEntries } from "./door.js";
 import { connectionEntries, prepareChannels } from "./engine/connections.js";
 import { relationalSealKeys, setSealKeys } from "./engine/seal-store.js";
 import { relationalTries, setTries } from "./engine/tries.js";
@@ -15,7 +18,9 @@ import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
 import { withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
+import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
 import { start } from "./start.js";
@@ -36,7 +41,11 @@ export class MastheadApiSubgraph extends Subgraph {
       ...settingsEntries(schema),
       ...slotEntries(schema),
       ...channelEntries(schema),
+      ...postEntries(schema),
+      ...doorEntries(schema),
+      ...scheduleEntries(schema),
       ...connectionEntries(schema),
+      ...aiEntries(schema),
     ];
   }
 
@@ -45,6 +54,7 @@ export class MastheadApiSubgraph extends Subgraph {
       authorization: this.authorizationService,
       permissions: this.documentPermissionService,
     });
+    keepAcceptedIn(this.relationalDb);
     // Each channel's seal key and what was sent, in the API's own database.
     setSealKeys(relationalSealKeys(this.relationalDb));
     setTries(relationalTries(this.relationalDb));
@@ -52,6 +62,11 @@ export class MastheadApiSubgraph extends Subgraph {
     start()
       .then(() => prepareChannels(this))
       .catch((error: unknown) => logFailure("The start failed", error));
+    startAiApi(this);
     return Promise.resolve();
+  }
+
+  override onDisconnect(): Promise<void> {
+    return stopAiApi();
   }
 }

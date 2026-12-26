@@ -172,7 +172,7 @@
   /* ── settings ───────────────────────────────────────────────────────── */
 
   /* It stays below the band, which is as high as the app is wide. */
-  .mh-jump {
+  .mh-partjumps {
     position: sticky;
     z-index: 2;
     display: flex;

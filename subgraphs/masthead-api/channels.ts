@@ -11,9 +11,16 @@ import { ChannelNotFound } from "../../document-models/publication/v1/errors.js"
 import { moduleById } from "../../integrations/registry.js";
 import type { IntegrationModule } from "../../integrations/types.js";
 import { newChannel } from "../../lib/new-channel.js";
-import { requireMember, requireRole } from "./access.js";
+import {
+  lookTwice,
+  requireDrive,
+  requireMember,
+  requireRole,
+} from "./access.js";
 import { removeConnected } from "./engine/connections.js";
 import { problem, refusal } from "./errors.js";
+import type { PublicationDocument } from "./permissions/find.js";
+import { postsOf } from "./post-access.js";
 import { MastheadChannelUse } from "./schema.js";
 import {
   actions,
@@ -51,6 +58,22 @@ export function checkedSettings(
     seen.add(key);
     return { key, value };
   });
+}
+
+/** The posts of the publication that are to go to the channel. */
+async function unfinishedPostsOn(
+  channelId: string,
+  publication: PublicationDocument,
+): Promise<string[]> {
+  const found: string[] = [];
+  for (const post of await postsOf(publication)) {
+    const { destinations, status } = post.state.global;
+    if (status === "PUBLISHED" || status === "ARCHIVED") continue;
+    if (destinations.some((place) => place.channelId === channelId)) {
+      found.push(post.header.id);
+    }
+  }
+  return found;
 }
 
 export const channelEntries = <TSubgraph extends BaseSubgraph>(
@@ -143,7 +166,10 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
     args: { ...CALL, channelId: ph.OID({ required: true }) },
     type: ph.ref(MastheadChannelUse, { required: true }),
     resolve: async ({ args, request, subgraph }) => {
-      const member = await requireMember(subgraph, request, args.driveId);
+      const driveId = await requireDrive(subgraph, request, args.driveId);
+      const member = await lookTwice(driveId, () =>
+        requireMember(subgraph, request, driveId),
+      );
       requireRole(member, "manageChannels");
       const { presets } = member.publication.state.global;
       const left = rehearse(Publication, member.publication, [
@@ -155,6 +181,7 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
           if (after?.destinations.length === destinations.length) return [];
           return [{ id, name, disappears: after === undefined }];
         }),
+        postIds: await unfinishedPostsOn(args.channelId, member.publication),
       };
     },
   }),
