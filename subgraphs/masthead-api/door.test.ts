@@ -1577,6 +1577,20 @@ describe("an approval of a post that can't go out", () => {
 });
 
 describe("a post's address", () => {
+  it("is told how long it can be, however long it is", async () => {
+    const postId = await newPost();
+    for (const length of [81, 201, 5000]) {
+      const slug = "x".repeat(length);
+      const list = await signedBy(bo, postId, [edit(bo, { slug })]);
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list),
+        "INVALID_SLUG",
+        /up to 80 lowercase letters/,
+      );
+    }
+  });
+
   it("belongs to one post of the publication", async () => {
     const slug = slugs();
     const first = await newPost();
