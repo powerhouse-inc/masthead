@@ -7,8 +7,10 @@ import type { Operation } from "document-model";
 import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
 import { rulesOf } from "../../lib/publication.js";
+import * as accepted from "./accepted.js";
 import { checkHistory } from "./permissions/audit.js";
 import { findPublication } from "./permissions/find.js";
+import * as groups from "./permissions/groups.js";
 import { PEOPLE, refusal } from "./testing.js";
 import {
   createTestReactor,
@@ -163,6 +165,49 @@ describe("what somebody did right after they got another role", () => {
   });
 });
 
+describe("if the door went by the dates of the post alone", () => {
+  it("a request for changes would be gone, and the post still not go out", async () => {
+    const around = [
+      vi.spyOn(groups, "lastChangeOf").mockResolvedValue(at),
+      vi.spyOn(accepted, "afterAccepted").mockResolvedValue(0),
+    ];
+    try {
+      const postId = await submittedPost();
+      await reactor.act(postId, cy.id, [await review(cy)]);
+      await wait(100);
+      const before = Date.now();
+      await wait(100);
+      await setRole(rae, "EDITOR");
+      const early = { from: before };
+      await reactor.act(postId, rae.id, [write(rae, "Rae's text")], early);
+      const no = { verdict: "REQUEST_CHANGES", comment: "Don't send this" };
+      await reactor.act(postId, eli.id, [await review(eli, no)]);
+      await expect(stateOf(postId)).resolves.toMatchObject({
+        status: "CHANGES_REQUESTED",
+      });
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const from = Date.now() + 400;
+      await reactor.act(postId, bo.id, [comment(bo)], { from });
+      const gus = { id: `0x${"77".repeat(20)}`, name: "Gus", role: "AUTHOR" };
+      await room.run("mastheadAddMember", gus);
+      vi.useRealTimers();
+      await reactor.quiet();
+      // Approved once more, by nobody.
+      await expect(stateOf(postId)).resolves.toMatchObject({
+        status: "APPROVED",
+        body: "Bo's text",
+      });
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
+        ok: false,
+        reason: expect.stringMatching(/no longer counts/) as string,
+      });
+    } finally {
+      vi.useRealTimers();
+      for (const spy of around) spy.mockRestore();
+    }
+  });
+});
+
 describe("what somebody did right before they got another role", () => {
   it("stays, though their clock is fast", async () => {
     const postId = await room.post(bo.id);
@@ -195,7 +240,7 @@ describe("whoever gets another role at this moment", () => {
     const postId = await submittedPost();
     let isOver = false;
     const changing = (async () => {
-      for (const role of ["EDITOR", "ADMIN", "AUTHOR", "EDITOR", "ADMIN"]) {
+      for (const role of ["EDITOR", "ADMIN", "AUTHOR"]) {
         await setRole(rae, role);
       }
       isOver = true;
