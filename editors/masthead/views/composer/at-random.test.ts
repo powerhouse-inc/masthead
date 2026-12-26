@@ -110,7 +110,7 @@ class Page {
   offers: readonly Older[] = [];
   toast: { undo: () => void; until: number } | null = null;
   readonly desk: MemoryNewsroom;
-  private session = "";
+  session = "";
   private stop: () => void = () => undefined;
 
   constructor(
@@ -310,6 +310,7 @@ async function changePlaces(page: Page, draft: Draft) {
   const { by, desk, taken, fields } = page;
   const ready = desk.snapshot();
   const places = { draft, actions: ready.actions, room: roomOf(ready) };
+  const { session } = page;
   const isOut = by.random() < 0.8;
   const seen = isOut ? fields.get("text:x") : "";
   if (seen === undefined) return;
@@ -319,7 +320,8 @@ async function changePlaces(page: Page, draft: Draft) {
   if (!answer.ok) return;
   const mean = taken.out([seen]);
   const way = answer.value;
-  if (way === null) return;
+  // A page that has crashed meanwhile hears no answer, and offers no Undo.
+  if (way === null || page.session !== session) return;
   page.say(() => {
     const isOpen = page.draft === draft;
     const { state } = desk.snapshot().posts.find(({ id }) => id === POST)!;
