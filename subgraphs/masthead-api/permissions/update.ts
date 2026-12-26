@@ -4,9 +4,11 @@ import { publicationLock } from "../access.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
 import { datedAfter } from "../writes.js";
-import { blocked, existing, inPages } from "./by-id.js";
+import { existing, inPages } from "./by-id.js";
 import { allMarked, isOurs, madeFor, reserve } from "./create.js";
 import type { DriveId } from "./find.js";
+import { isBlocked } from "./own-id.js";
+import { parentsOf } from "./parents.js";
 import {
   grantsFrom,
   groupsOf,
@@ -31,9 +33,9 @@ export async function updatePolicies(): Promise<void> {
     try {
       await update(id);
     } catch (error) {
-      if (!blocked(error)) {
-        logFailure(`Document ${id} keeps its earlier policy for now`, error);
-      }
+      // The log says already which document is in the way.
+      if (isBlocked(error)) continue;
+      logFailure(`Document ${id} keeps its earlier policy for now`, error);
     }
   }
 }
@@ -58,6 +60,8 @@ async function update(id: string): Promise<void> {
     const document = await existing(id);
     const found = earlierPolicyOf(document);
     if (!found || !(await isOurs(document, found.today, driveId))) return;
+    // Also makes sure that the id can be written to.
+    await parentsOf(id);
     // Before the reactor allows it: what the Switchboard may do is for its key.
     await reserve(id, found.today);
     const handle = await switchboard().client.write.execute(

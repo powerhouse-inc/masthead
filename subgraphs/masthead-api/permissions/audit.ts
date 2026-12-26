@@ -15,7 +15,7 @@ import {
   type PHDocument,
 } from "document-model";
 import { logFailure } from "../errors.js";
-import { byId, isBlocked } from "./by-id.js";
+import { byId } from "./by-id.js";
 import { grantsAgain, isOurs, madeFor } from "./create.js";
 import { driveIsClosed } from "./drive.js";
 import {
@@ -26,6 +26,7 @@ import {
   isPostOf,
   type DriveId,
 } from "./find.js";
+import { isBlocked } from "./own-id.js";
 import {
   DISCUSS,
   EDIT_POSTS,

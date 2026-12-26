@@ -4,12 +4,12 @@
  * new as well. One that somebody else has made was open to everyone at first.
  */
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
-import { createAction, groupDocumentType } from "document-model";
+import { groupDocumentType } from "document-model";
 import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
 import { logFailure, problem } from "../errors.js";
 import { write } from "../writes.js";
-import { byId, existing, isDeleted } from "./by-id.js";
+import { byId, erase, existing, isDeleted } from "./by-id.js";
 import {
   forget,
   idOf,
@@ -254,25 +254,4 @@ export async function discardWithDrive(
 ): Promise<void> {
   const groups = Object.values(groupsIn(publication));
   for (const id of [...groups, publication.header.id]) await erase(id);
-}
-
-/**
- * Deletes a document, unless it is deleted already. The links to it stay, and
- * lead nowhere: `deleteDocument` takes them back as well, and fails with that
- * when the drive went first.
- */
-async function erase(documentId: string): Promise<void> {
-  if (await isDeleted(documentId)) return;
-  const { write } = switchboard().client;
-  const type = "DELETE_DOCUMENT";
-  const action = createAction(
-    type,
-    { documentId },
-    undefined,
-    undefined,
-    "document",
-  );
-  await (
-    await write.execute(documentId, "main", [action])
-  ).readable;
 }

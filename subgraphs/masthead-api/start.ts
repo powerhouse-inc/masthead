@@ -3,7 +3,7 @@ import { publicationLock } from "./access.js";
 import { logFailure } from "./errors.js";
 import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
-import { isBlocked, isDeleted } from "./permissions/by-id.js";
+import { isDeleted } from "./permissions/by-id.js";
 import { enforcement, testPermissions } from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
 import {
@@ -14,6 +14,7 @@ import {
 } from "./permissions/find.js";
 import { reconcileMembers } from "./permissions/groups.js";
 import { discardWithDrive } from "./permissions/new-publication.js";
+import { isBlocked } from "./permissions/own-id.js";
 import {
   introduced,
   isIntroduced,

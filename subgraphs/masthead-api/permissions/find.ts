@@ -10,7 +10,7 @@ import {
   publicationOfDrive,
   sharedIndex,
 } from "../../../processors/post-index/queries.js";
-import { blocked, byId, inPages } from "./by-id.js";
+import { byId, inPages } from "./by-id.js";
 import {
   allRemembered,
   isMarked,
@@ -21,6 +21,7 @@ import {
   remembered,
   rememberedByOtherKeys,
 } from "./create.js";
+import { withOwnId } from "./own-id.js";
 import { hangsOnlyUnder } from "./parents.js";
 import {
   groupPolicy,
@@ -141,11 +142,9 @@ export async function* documentsIn(
   while (cursor !== undefined) {
     const paging = { cursor, limit: 100 };
     const page: Awaited<ReturnType<typeof read.getOutgoingRelationshipEdges>> =
-      await read
-        .getOutgoingRelationshipEdges(driveId, "child", undefined, paging)
-        .catch((error: unknown) => {
-          throw blocked(error) ?? error;
-        });
+      await withOwnId(() =>
+        read.getOutgoingRelationshipEdges(driveId, "child", undefined, paging),
+      );
     ids.push(...page.results.map(({ targetId }) => targetId));
     cursor = page.nextCursor;
   }

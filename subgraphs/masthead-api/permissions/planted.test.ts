@@ -4,7 +4,11 @@
  */
 import { PGlite } from "@electric-sql/pglite";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
-import { creationActions } from "document-model";
+import {
+  createAction,
+  creationActions,
+  groupDocumentType,
+} from "document-model";
 import type { MockInstance } from "vitest";
 import { start } from "../start.js";
 import { createTestApi, PEOPLE, refusal } from "../testing.js";
@@ -116,13 +120,30 @@ describe("a stranger's document whose slug is one of our ids", () => {
     await expect(reactor.client.read.get(id)).rejects.toThrow(/Ambiguous/);
     return header.id;
   }
+  /** The same, and then deletes the document and keeps the slug. */
+  async function claimAndLeave(id: string): Promise<string> {
+    const blocker = await claim(id);
+    const input = { documentId: blocker, keepSlug: true };
+    const erase = createAction(
+      "DELETE_DOCUMENT",
+      input,
+      undefined,
+      undefined,
+      "document",
+    );
+    await expect(sam.attempt(blocker, [erase])).resolves.toBe("applied");
+    return blocker;
+  }
   /** What an administrator of the Switchboard does about it. */
   const remove = async (id: string) =>
     (await reactor.client.write.deleteDocument(id)).readable;
 
   const me = (driveId: string, person: string) =>
     reactor.run<{ reason: string | null }>("mastheadMe", { driveId }, person);
-  const BLOCKED = refusal("BLOCKED", /its log says which document to delete/);
+  const BLOCKED = refusal(
+    "BLOCKED",
+    /Try again.*its log says which document to delete/,
+  );
   const CANT_OPEN = {
     reason: expect.stringMatching(/^You can't open this drive/) as string,
   };
@@ -196,6 +217,58 @@ describe("a stranger's document whose slug is one of our ids", () => {
     });
     expect(logged()).toContainEqual(expect.stringContaining(blocker));
     await remove(blocker);
+  });
+
+  it.each(["drive", "publication", "group", "post"] as const)(
+    "is in nobody's way once it is deleted, though its slug was kept (%s)",
+    async (what) => {
+      const mine = await reactor.newsroom();
+      const { driveId, publicationId, groups } = mine;
+      const postId = await mine.post(PEOPLE.author);
+      const ids = {
+        drive: driveId,
+        publication: publicationId,
+        group: groups.editors,
+        post: postId,
+      };
+      const blocker = await claimAndLeave(ids[what]);
+      // An administrator can't help here any more.
+      await expect(remove(blocker)).rejects.toThrow(/was deleted/);
+      log.mockClear();
+      const before = (await reactor.findAll(groupDocumentType)).length;
+
+      const results = await Promise.all([
+        mine.run("mastheadUpdateSettings", { name: "New" }),
+        me(driveId, ada),
+        checkHistory(postId, publicationId),
+      ]);
+      expect(results).toMatchObject([
+        true,
+        { member: { role: "ADMIN" } },
+        { ok: true },
+      ]);
+      await expect(me(driveId, stranger)).resolves.toMatchObject(CANT_OPEN);
+      await expect(reactor.client.read.get(ids[what])).resolves.toBeDefined();
+      expect(await reactor.findAll(groupDocumentType)).toHaveLength(before);
+      expect(logged().filter((line) => line.includes("[masthead]"))).toEqual(
+        [],
+      );
+    },
+  );
+
+  it("isn't replaced by one of Masthead's own if that breaks off", async () => {
+    const { driveId } = await reactor.newsroom();
+    await claimAndLeave(driveId);
+    const { write } = reactor.client;
+    const gone = () => Promise.reject(new Error("the process is gone"));
+    vi.spyOn(write, "execute").mockImplementation(gone);
+    await expect(me(driveId, ada)).rejects.toThrow(/Something went wrong/);
+    vi.restoreAllMocks();
+    // Now one of Masthead's has the slug.
+    await expect(reactor.client.read.get(driveId)).rejects.toThrow(/Ambiguous/);
+    await expect(me(driveId, ada)).resolves.toMatchObject({
+      member: { role: "ADMIN" },
+    });
   });
 
   it("is never named if the id isn't that of a document of ours", async () => {

@@ -1,21 +1,20 @@
 /**
  * Reading documents whose ids we already hold. Most of the reactor's methods
  * take an id or a slug, and anybody can give a document of their own one of our
- * ids as its slug: `executeBatch` (6.3.9) doesn't look. The id then names two
- * documents, and those methods refuse it. `getMany`, and `find` with `ids`, know
- * no slugs. For what hangs under what, for a log and for every write there is
- * nothing like them: see `blocked`.
+ * ids as its slug. The id then names two documents, and those methods refuse
+ * it. `getMany`, and `find` with `ids`, know no slugs. For what only the others
+ * can do, see `own-id.ts`.
  */
 import type { ViewFilter } from "@powerhousedao/reactor";
-import type { PHDocument } from "document-model";
-import { isAnswer, logFailure, problem } from "../errors.js";
+import { createAction, type PHDocument } from "document-model";
+import { logFailure } from "../errors.js";
 import { switchboard } from "./switchboard.js";
 
 /** What is in the log already. */
 const logged = new Set<string>();
 
 /** For what is wrong with a document, and comes up again with every look. */
-function logOnce(what: string, error: unknown) {
+export function logOnce(what: string, error: unknown) {
   const about = `${what} ${String(error)}`;
   if (logged.has(about)) return;
   logged.add(about);
@@ -58,6 +57,27 @@ export async function isDeleted(id: string): Promise<boolean> {
   }
 }
 
+/**
+ * Deletes a document, unless it is deleted already. The links to it stay, and
+ * lead nowhere: `deleteDocument` takes them back as well, and fails with that
+ * when the drive went first.
+ */
+export async function erase(documentId: string): Promise<void> {
+  if (await isDeleted(documentId)) return;
+  const { write } = switchboard().client;
+  const type = "DELETE_DOCUMENT";
+  const action = createAction(
+    type,
+    { documentId },
+    undefined,
+    undefined,
+    "document",
+  );
+  await (
+    await write.execute(documentId, "main", [action])
+  ).readable;
+}
+
 /** How many documents are in memory at once, at most. */
 const PAGE = 20;
 
@@ -87,42 +107,3 @@ export async function* inPages(
     yield* documents;
   }
 }
-
-// ── an id that names two documents ────────────────────────────────────────
-
-const AMBIGUOUS =
-  /^Ambiguous identifier "(.+?)": .*slug for document ID "(.+?)"/;
-
-/** The id that names two documents, and the one that has it as its slug. */
-function claimed(error: unknown): { id: string; by: string } | undefined {
-  const message = error instanceof Error ? error.message : "";
-  const [, id, by] = AMBIGUOUS.exec(message) ?? [];
-  return id && by ? { id, by } : undefined;
-}
-
-/** Whether the reactor refused an id because it names two documents. */
-export const isClaimed = (error: unknown): boolean =>
-  claimed(error) !== undefined;
-
-/**
- * What to tell people if the reactor refuses an id of ours because of somebody
- * else's document, and nothing if it is about something else. The log names the
- * document, once. So never ask this about an id that may not be ours: anybody
- * could have an administrator delete whatever they like.
- */
-export function blocked(error: unknown) {
-  const claim = claimed(error);
-  if (!claim) return undefined;
-  logOnce(
-    `Document ${claim.id}`,
-    `another document has its id as a slug, so Masthead can't work with it. An administrator of the Switchboard can delete ${claim.by}`,
-  );
-  return problem(
-    "BLOCKED",
-    "Another document on this Switchboard has taken the id of a part of this publication, so nothing in it can be changed or published. Ask whoever runs this Switchboard: its log says which document to delete.",
-  );
-}
-
-/** Whether this is what `blocked` has said. */
-export const isBlocked = (error: unknown): error is Error =>
-  isAnswer(error) && error.extensions.code === "BLOCKED";

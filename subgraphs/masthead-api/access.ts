@@ -15,7 +15,6 @@ import { can, type Action, type Role } from "../../lib/roles.js";
 import { walletAddress } from "../../lib/typed.js";
 import { isAnswer, problem, refusal } from "./errors.js";
 import { withLock } from "./locks.js";
-import { blocked } from "./permissions/by-id.js";
 import { isMarked } from "./permissions/create.js";
 import { linkedProblem, stateOf } from "./permissions/drive.js";
 import {
@@ -26,6 +25,7 @@ import {
   type PublicationDocument,
 } from "./permissions/find.js";
 import { peopleIn } from "./permissions/groups.js";
+import { withOwnId } from "./permissions/own-id.js";
 import { switchboard } from "./permissions/switchboard.js";
 
 /** A person at work on a publication. */
@@ -88,15 +88,10 @@ async function allowed<T>(check: Promise<T>, message: string): Promise<T> {
 const askToBeAdded = ({ user }: Context) =>
   `Ask an admin of the publication to add you${user ? `, and give them your address: ${user.address.toLowerCase()}` : ""}.`;
 
-/** Why nobody can work in this drive of ours now, for those who may open it. */
-async function whyBlocked(driveId: string, { user }: Context) {
-  const { authorization, client } = switchboard();
-  if (!(await isMarked(driveId))) return undefined;
-  if (!(await authorization.canRead(driveId as DriveId, user?.address))) {
-    return undefined;
-  }
-  return client.read.resolveIdOrSlug(driveId).then(() => undefined, blocked);
-}
+/** Whether this is a drive of ours that the caller may open. */
+const isOpenTo = async (driveId: string, { user }: Context) =>
+  (await isMarked(driveId)) &&
+  switchboard().authorization.canRead(driveId as DriveId, user?.address);
 
 /**
  * The id of the drive that the caller names, if they may open it. A drive that
@@ -112,7 +107,10 @@ export async function requireDrive(
     subgraph.resolveCanonicalDocumentId(named, request),
     message,
   ).catch(async (error: unknown) => {
-    throw (await whyBlocked(named, request)) ?? error;
+    // Somebody may have claimed its id. Nobody else learns that it is there.
+    if (!(await isOpenTo(named, request))) throw error;
+    const { read } = switchboard().client;
+    return (await withOwnId(() => read.resolveIdOrSlug(named))) as DriveId;
   });
   await allowed(subgraph.assertCanRead(driveId, request), message);
   return driveId;

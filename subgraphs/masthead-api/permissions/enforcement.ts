@@ -10,9 +10,9 @@ import {
 import { groupDocumentType } from "@powerhousedao/shared/document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
-import { isClaimed } from "./by-id.js";
 import { forget, makeDocument, remember, remembered } from "./create.js";
 import { formerKeys } from "./find.js";
+import { isClaimed } from "./own-id.js";
 import { policyOf } from "./policy.js";
 import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
