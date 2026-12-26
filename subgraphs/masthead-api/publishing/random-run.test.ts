@@ -911,22 +911,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   };
   /** Whoever pastes a link is asked about it, and says that it works. */
   const answered = async ({ name, args }: Asked) => {
-    if (args.url) await api.run(name, args, editor).catch(() => {});
-    // A process that was killed keeps its locks, and whoever waits for one gives
-    // up after a real minute. By then, another run can be on.
-    if (hasEnded) return;
-    const word = args.url ? { hasOpened: true } : {};
     const { postId, channelId } = args as { postId: string; channelId: string };
     const asked: Asking = { from: Date.now() };
-    const before = slots.get(postId)!;
-    if (name === "mastheadRetryDelivery") {
-      const mine = wants(postId, channelId);
-      mine.from = asked.from;
-      return api.run(name, args, editor).finally(() => (mine.to = Date.now()));
-    }
-    // Without an answer, it can have counted or not.
-    const from = Math.min(before.from, asked.from);
-    if (name === "mastheadPublishNow") slots.set(postId, { from, to: asked });
     const said: Asking & { isTaken?: boolean } = asked;
     if (/Confirm|SaveLink/.test(name)) {
       const place = inRound(postId, channelId);
@@ -937,6 +923,21 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         saidOut.set(place, said);
       }
     }
+    // It can be taken at once, if the channel has an address.
+    if (args.url) await api.run(name, args, editor).catch(() => {});
+    // A process that was killed keeps its locks, and whoever waits for one gives
+    // up after a real minute. By then, another run can be on.
+    if (hasEnded) return;
+    const word = args.url ? { hasOpened: true } : {};
+    const before = slots.get(postId)!;
+    if (name === "mastheadRetryDelivery") {
+      const mine = wants(postId, channelId);
+      mine.from = asked.from;
+      return api.run(name, args, editor).finally(() => (mine.to = Date.now()));
+    }
+    // Without an answer, it can have counted or not.
+    const from = Math.min(before.from, asked.from);
+    if (name === "mastheadPublishNow") slots.set(postId, { from, to: asked });
     try {
       const answer = await api.run(name, { ...args, ...word }, editor);
       asked.to = Date.now();
