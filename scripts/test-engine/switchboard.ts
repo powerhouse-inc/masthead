@@ -26,8 +26,13 @@ export const sleep = (ms: number) =>
     setTimeout(go, ms);
   });
 
-/** For everything that this starts: nothing of it leaves the computer. */
+/**
+ * For everything that this starts: nothing of it leaves the computer. The
+ * Switchboard also loads code from the registry, in a thread that the guard
+ * doesn't reach, so nobody answers at the registry's address.
+ */
 const inside = (folder: string) => ({
+  PH_REGISTRY_URL: "http://127.0.0.1:9",
   NODE_OPTIONS: `--import=${new URL("no-way-out.ts", import.meta.url).href}`,
   MASTHEAD_OUTSIDE_LOG: join(folder, "outside.log"),
 });

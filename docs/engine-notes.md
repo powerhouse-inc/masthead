@@ -111,14 +111,14 @@ connection runs only with its own piece). The seal stops that, end to end:
 ## What binds a connection to its piece
 
 The engine binds a connection to a piece by the **package name only**. A step of
-any other piece gets `ConnectorMismatchError` and not the connection. For our
-names the engine always prefers the local installed bundle, also when a step asks
-for a version that doesn't exist, so a stranger's step with our connection runs
-**our** code, not theirs — and the seal then refuses it. `pnpm test:engine` runs
-all of these.
+any other piece gets `ConnectorMismatchError` and not the connection. A step of
+ours in the installed version runs the local bundle. For another version the
+engine asks the registry and npm, and falls back to the local bundle if nobody has
+it. So a stranger's step with our connection runs **our** code, not theirs — and
+the seal then refuses it. `pnpm test:engine` runs all of these.
 
 This holds only while nobody but us can publish `@froid1911/*` to the configured
-registry or to npm. If the environment's registry lets arbitrary users publish
+registry or to npm: a version that is only there would run in place of ours. If the environment's registry lets arbitrary users publish
 under our name, a signed-in person could run their own code with a channel's
 connection and read its secret; the seal would not help. Keep the registry's
 publish rights to us. (Reported to Powerhouse; see the report.)
@@ -170,7 +170,10 @@ publish rights to us. (Reported to Powerhouse; see the report.)
 
 ## Trying the real engine
 
-`pnpm test:engine` builds a copy of the project and runs it on this computer. The
-engine asks `registry.vetra.io`, npm and `cloud.activepieces.com` for the names of
-pieces, also of ours. The test refuses that (`scripts/test-engine/no-way-out.ts`)
-and prints who was asked for.
+`pnpm test:engine` builds a copy of the project and runs it on this computer. By
+itself, a Switchboard asks others: at the start it loads the lists of pieces from
+the registry (`registry.vetra.io`) and from `cloud.activepieces.com`, and it asks
+them and npm by name for every piece that isn't installed in the version that a
+step pins. The test gives it a registry where nobody answers, refuses every other
+connection that would leave the computer (`scripts/test-engine/no-way-out.ts`),
+and prints whom it refused.
