@@ -1,6 +1,11 @@
 /** Keeps what somebody types or has the focus on out from under the bars. */
 import { useLayoutEffect, type RefObject } from "react";
 
+type TextField = HTMLInputElement | HTMLTextAreaElement;
+const isTextField = (target: EventTarget | null): target is TextField =>
+  target instanceof HTMLTextAreaElement ||
+  (target instanceof HTMLInputElement && target.selectionEnd !== null);
+
 /** So much room there is around it, in pixels, for the ring of the focus. */
 const ROOM = 10;
 
@@ -51,7 +56,8 @@ function edgesOf(element: Element, room: number): Edges {
 
 /**
  * For a page with a bar that stays at its end, below the app's own on top. It
- * also tells the stylesheets how high the bar is, as `--mh-go`.
+ * follows the focus, the typing and the cursor in a text, and nothing else:
+ * whoever scrolls away stays there. It also tells the stylesheets how high the bar is, as `--mh-go`.
  */
 export function useKeepClear(
   part: RefObject<HTMLElement | null>,
@@ -67,43 +73,74 @@ export function useKeepClear(
     if (!page || !foot || !app || !scroller) return;
     let frame = 0;
 
-    function clear() {
+    /** How far it reaches over what is in view, above and below. */
+    function overlap() {
       const active = document.activeElement;
-      if (!page || !foot || !scroller || !active) return;
-      if (!page.contains(active) || foot.contains(active)) return;
+      if (!page || !foot || !scroller || !active) return null;
+      if (!page.contains(active) || foot.contains(active)) return null;
       const view = scroller.getBoundingClientRect();
       const head = scroller.querySelector(".mh-top");
       const start = head?.getBoundingClientRect().bottom ?? view.top;
       const isStuck = getComputedStyle(foot).position === "sticky";
       const end = isStuck ? foot.getBoundingClientRect().top : view.bottom;
       const { top, bottom } = edgesOf(active, end - start);
-      const above = top - ROOM - start;
-      const below = bottom + ROOM - end;
+      return { above: top - ROOM - start, below: bottom + ROOM - end };
+    }
+    function isInView(grown: number) {
+      const now = overlap();
+      return now !== null && now.above >= 0 && now.below <= grown;
+    }
+    function clear() {
+      const now = overlap();
+      if (!now) return;
       // The top comes first, if there isn't room for all of it.
-      if (above < 0) scroller.scrollBy(0, above);
-      else if (below > 0) scroller.scrollBy(0, Math.min(below, above));
+      if (now.above < 0) scroller?.scrollBy(0, now.above);
+      else if (now.below > 0) {
+        scroller?.scrollBy(0, Math.min(now.below, now.above));
+      }
     }
     /** After the browser has scrolled by itself. */
     const soon = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(clear);
     };
-    const observer = new ResizeObserver(() => {
-      app.style.setProperty("--mh-go", `${foot.offsetHeight}px`);
-      soon();
+    /** Only if a key has moved the cursor. Others scroll, or do nothing. */
+    function onKeyDown({ target }: KeyboardEvent) {
+      if (!isTextField(target)) return;
+      const { selectionStart, selectionEnd } = target;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const isMoved =
+          target.selectionStart !== selectionStart ||
+          target.selectionEnd !== selectionEnd;
+        if (isMoved) clear();
+      });
+    }
+    let height = foot.offsetHeight;
+    const footSize = new ResizeObserver(() => {
+      // It grows upwards. What it covers by that was in view until now.
+      const grown = foot.offsetHeight - height;
+      height = foot.offsetHeight;
+      app.style.setProperty("--mh-go", `${height}px`);
+      if (grown > 0 && isInView(grown)) soon();
     });
-    observer.observe(foot);
-    observer.observe(scroller);
+    // As when a phone's keyboard comes.
+    const pageSize = new ResizeObserver(() => {
+      if (isTextField(document.activeElement)) soon();
+    });
+    footSize.observe(foot);
+    pageSize.observe(scroller);
     page.addEventListener("focusin", soon);
     page.addEventListener("input", soon);
-    page.addEventListener("keyup", soon);
+    page.addEventListener("keydown", onKeyDown);
     return () => {
       cancelAnimationFrame(frame);
-      observer.disconnect();
+      footSize.disconnect();
+      pageSize.disconnect();
       app.style.removeProperty("--mh-go");
       page.removeEventListener("focusin", soon);
       page.removeEventListener("input", soon);
-      page.removeEventListener("keyup", soon);
+      page.removeEventListener("keydown", onKeyDown);
     };
   }, [part, bar, isPhone]);
 }
