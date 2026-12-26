@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
-import { shortAddress } from "../../lib/page-address.js";
+import { liveLink, shortAddress } from "../../lib/page-address.js";
 import { inSentence, placesOf, whyStuck } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { strandedPlaces, upcoming } from "../../lib/runsheet.js";
@@ -102,7 +102,8 @@ export function After({
             (one) => one.channelId === channelId,
           );
           if (!delivery) return [];
-          const { status, url } = delivery;
+          const { status } = delivery;
+          const link = liveLink(state, delivery);
           const isRed = TROUBLE.has(status) || stranded.includes(channelId);
           const isPending = status === "WAITING" || status === "QUEUED";
           const isHeld = isPending && whyStuck(state, channelId, room) !== null;
@@ -121,16 +122,14 @@ export function After({
                 >
                   {deliverySays(post, delivery, room, now)}
                 </p>
-                {/* Off the blog, its page is gone. The others stay there, and
-                    somebody may want to delete them now. */}
-                {url && (channelId !== "blog" || state.offBlogAt === null) && (
+                {link && (
                   <a
                     className="mh-link text-mh-sm"
-                    href={url}
+                    href={link}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {shortAddress(url)}
+                    {shortAddress(link)}
                   </a>
                 )}
                 {mayHandle ? (
