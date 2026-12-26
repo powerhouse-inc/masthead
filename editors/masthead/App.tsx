@@ -5,6 +5,7 @@ import { PlaceProvider } from "./lib/use-place.js";
 import { ReadyProvider, useSnapshot } from "./lib/use-newsroom.js";
 import { RunProvider } from "./lib/use-run.js";
 import { PHONE, PhoneContext, useWidth } from "./lib/use-width.js";
+import { cameTo } from "./lib/whose.js";
 import { Gate } from "./shell/Gate.js";
 import { HostContext, type Host } from "./shell/host.js";
 import { Shell } from "./shell/Shell.js";
@@ -30,6 +31,8 @@ export function App({ newsroom, host }: AppProps) {
   const snapshot = useSnapshot(newsroom);
   const [root, width] = useWidth<HTMLDivElement>("px");
   useEffect(() => void loadFonts(), []);
+  // Before anything below reads the address.
+  if (snapshot.status === "ready") cameTo(snapshot.me.id);
   return (
     <div ref={root} className="mh">
       <div className="mh-app">
