@@ -16,6 +16,7 @@ import { useReady } from "../lib/use-newsroom.js";
 import { usePlace } from "../lib/use-place.js";
 import { useRun } from "../lib/use-run.js";
 import { useShortcuts } from "../lib/use-shortcuts.js";
+import { useIsPhone } from "../lib/use-width.js";
 import { useToaster } from "../ui/index.js";
 import { loadScreens, VIEWS } from "../views/views.js";
 import { Bar, TabBar, TellNeeds } from "./Bar.js";
@@ -42,7 +43,10 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
   }, []);
   useEffect(loadScreens, []);
   const isDesk = place.view === "desk";
-  const showsStrip = !(isDesk && isHeroShown);
+  const isPhone = useIsPhone();
+  // On a phone, the text of a post needs the room more.
+  const showsStrip =
+    !(isDesk && isHeroShown) && !(isPhone && place.view === "post");
   const { Component } = VIEWS[place.view];
 
   return (
@@ -62,7 +66,11 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
       <Offline />
       {/* So that Page Down scrolls after a click on the band, too. */}
       <div ref={scroller} className="mh-scroll" tabIndex={-1}>
-        <header className="mh-top mh-slab" data-over={isDesk || undefined}>
+        <header
+          className="mh-top mh-slab"
+          data-over={isDesk || undefined}
+          data-bare={(!isDesk && !showsStrip) || undefined}
+        >
           <Bar onFind={openPalette} onShortcuts={() => setOpen("shortcuts")} />
           {showsStrip && <Strip />}
         </header>

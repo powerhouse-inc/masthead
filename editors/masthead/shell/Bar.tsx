@@ -26,17 +26,23 @@ export function TellNeeds() {
 }
 
 function PlaceLinks({ children }: { children: (place: Link) => ReactNode }) {
-  const { view } = usePlace();
+  const { view, opener } = usePlace();
   const count = useNeedCount();
   return PLACES.map((place) =>
     children({
       ...place,
       isHere: view === place.view,
+      isFrom: view === "post" && opener === place.view,
       count: place.view === "desk" && count > 0 ? count : null,
     }),
   );
 }
-type Link = (typeof PLACES)[number] & { isHere: boolean; count: number | null };
+type Link = (typeof PLACES)[number] & {
+  isHere: boolean;
+  /** The post on the screen was opened from there. */
+  isFrom: boolean;
+  count: number | null;
+};
 
 const Count = ({ count }: { count: number }) => (
   <span className="mh-count">
@@ -70,11 +76,12 @@ export function Bar({
       </div>
       <nav className="mh-nav" aria-label="Main">
         <PlaceLinks>
-          {({ view, label, isHere, count }) => (
+          {({ view, label, isHere, isFrom, count }) => (
             <a
               key={view}
               href={hrefOf(view)}
               aria-current={isHere ? "page" : undefined}
+              data-from={isFrom || undefined}
             >
               {label}
               {count !== null && <Count count={count} />}
@@ -123,6 +130,7 @@ export function TabBar() {
               key={place.view}
               href={hrefOf(place.view)}
               aria-current={place.isHere ? "page" : undefined}
+              data-from={place.isFrom || undefined}
             >
               <Icon name={place.icon} />
               {place.label}

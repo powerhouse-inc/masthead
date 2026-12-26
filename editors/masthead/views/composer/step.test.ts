@@ -39,13 +39,26 @@ describe("what stands in the way of a review", () => {
     const found = obstaclesOf(allProblems(state, noor.room), noor.room);
     expect(found).toEqual([
       { goal: "#title", text: "Add a title." },
-      { goal: "#slug", text: "Give the post an address." },
       {
         goal: "x#text",
         text: "X, Mastodon and Discord: Add {link} to the text, where the main post’s link goes.",
       },
     ]);
     expect(obstaclesOf(allProblems(kettle, noor.room), noor.room)).toEqual([]);
+  });
+});
+
+describe("an address that is missing", () => {
+  const asksFor = (change: Partial<PostState>) =>
+    obstaclesOf(
+      allProblems({ ...kettle, slug: null, ...change }, noor.room),
+      noor.room,
+    ).map(({ goal }) => goal);
+
+  it("is asked for only if the title won't make it by itself", () => {
+    expect(asksFor({})).toEqual(["#slug"]);
+    expect(asksFor({ title: "" })).toEqual(["#title"]);
+    expect(asksFor({ body: "" })).toEqual(["blog#text"]);
   });
 });
 

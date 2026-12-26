@@ -7,6 +7,7 @@ import {
   useState,
   type FocusEvent,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import {
   boardOf,
@@ -31,6 +32,7 @@ import {
   StatusMark,
   type MoveChoice,
 } from "../../ui/index.js";
+import { Example } from "../Example.js";
 import { OlderNote } from "../calendar/OlderNote.js";
 import { Archive } from "./Archive.js";
 import { BoardColumn, statusOf, type Extra } from "./BoardColumn.js";
@@ -61,6 +63,18 @@ const EMPTY: Record<Step, string> = {
   CHANGES_REQUESTED: "Nothing was sent back.",
   APPROVED: "Nothing is ready to go out.",
   OUT: "Nothing went out in the last two weeks.",
+};
+/** What a first week could bring. Nobody has to ask for changes at once. */
+const EXAMPLES: Partial<Record<(typeof STEPS)[number], ReactNode>> = {
+  IDEA: <Example>Why do bikes squeak?</Example>,
+  DRAFT: <Example note="Mon, 10:00">Five knots that hold</Example>,
+  IN_REVIEW: <Example note="Waits for you">The glue that let go</Example>,
+  APPROVED: (
+    <Example kind="ink" note="Goes out by itself">
+      A kettle, taken apart
+    </Example>
+  ),
+  OUT: <Example>Hello, readers</Example>,
 };
 /** For a phone, where the columns are too far apart to tap them. */
 const PLACES: readonly MoveChoice[] = [...STEPS, "ARCHIVED" as const].map(
@@ -207,7 +221,8 @@ export function Board({ place }: { place: Place }) {
             }
           >
             As an idea or a draft. Then it goes from left to right: somebody
-            reviews it, and once it is approved, it goes out at its slot.
+            reviews it, and once it is approved, it goes out at its slot. The
+            pale cards are examples.
           </EmptyState>
         )}
         {isPhone && !nothingFits && (
@@ -262,6 +277,7 @@ export function Board({ place }: { place: Place }) {
                       ? "last 2 weeks"
                       : undefined
                   }
+                  example={posts.length === 0 ? EXAMPLES[step] : undefined}
                   empty={
                     isFiltered
                       ? NOTHING_FITS

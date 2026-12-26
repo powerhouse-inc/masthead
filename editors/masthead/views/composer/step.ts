@@ -51,7 +51,16 @@ export function obstaclesOf(
   problems: readonly Problem[],
   room: Room,
 ): Obstacle[] {
-  const stops = grouped(problems.filter(({ level }) => level === "stop"));
+  const isStart = ({ code }: Problem) =>
+    code === "title-missing" || code === "no-text";
+  // The title makes the address as soon as there is some text.
+  const makesAddress = problems.some(isStart);
+  const stops = grouped(
+    problems.filter(
+      ({ level, code }) =>
+        level === "stop" && !(makesAddress && code === "address-missing"),
+    ),
+  );
   return stops.map(({ channelIds, message, code }): Obstacle => {
     const [first = null] = channelIds;
     const spot = code.startsWith("alt-") ? "alt" : spotOf({ code });
