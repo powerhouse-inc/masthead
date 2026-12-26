@@ -21,6 +21,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import type { Action, GlobalStateOf } from "document-model";
 import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
@@ -46,6 +47,10 @@ const folder = given ?? mkdtempSync(join(tmpdir(), "masthead-engine-"));
 const PATH = "/hooks/catch/4711/Xk29TfQvLm";
 const SIGNING_SECRET = "zebra-violin-quartz-harbor-91";
 
+/** As others see the Switchboard. Nobody is there: the tests ask the port. */
+const PUBLIC_URL = "https://masthead.example";
+const PACKAGE = `${PUBLIC_URL}/api/@froid1911/masthead`;
+
 const POST = {
   role: "POST",
   title: "Hello",
@@ -56,6 +61,30 @@ const POST = {
   tags: ["one"],
   media: [],
 };
+
+/** A site of one's own that nobody runs. */
+const SITE = "blog.example";
+
+/** A grey picture of this size, as any program would read it. */
+function pngOf(width: number, height: number): Buffer<ArrayBuffer> {
+  const chunk = (type: string, data: Buffer) => {
+    const named = Buffer.concat([Buffer.from(type, "latin1"), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(named));
+    return Buffer.concat([length, named, sum]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 0], 8);
+  return Buffer.concat([
+    Buffer.from("\x89PNG\r\n\x1a\n", "latin1"),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(Buffer.alloc((width + 1) * height, 150))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
 
 let renown: Awaited<ReturnType<typeof startRenown>>;
 let receiver: Awaited<ReturnType<typeof startReceiver>>;
@@ -78,6 +107,7 @@ const start = async (more: Record<string, string> = {}) => {
       DOCUMENT_PERMISSIONS_ENABLED: "true",
       ADMINS: people.root.address,
       MASTHEAD_FOUNDERS: people.ada.address,
+      PUBLIC_URL,
     },
   });
 };
@@ -840,6 +870,288 @@ describe("a post", () => {
     expect(arrivedOf(text)).toEqual([]);
   });
 
+  describe("on the blog", () => {
+    const BLOG = `${PACKAGE}/blog/the-daily`;
+    const FEEDS = ["/feed.xml", "/feed.json", "/sitemap.xml"];
+    const picture = pngOf(640, 360);
+    /** What a reader gets who isn't signed in. */
+    const read = async (address: string, options?: RequestInit) => {
+      expect(address.startsWith(PUBLIC_URL), address).toBe(true);
+      const answer = await switchboard.get(
+        address.slice(PUBLIC_URL.length),
+        options,
+      );
+      const bytes = Buffer.from(await answer.arrayBuffer());
+      return {
+        ...answer,
+        status: answer.status,
+        headers: answer.headers,
+        bytes,
+      };
+    };
+    const textAt = async (address: string) =>
+      (await read(address)).bytes.toString();
+    const ask = async <T>(query: string, variables: object = {}) => {
+      const { data, errors } = await switchboard.gql<Record<string, T>>(
+        ...(["masthead-blog", query, variables] as const),
+      );
+      if (!data) throw new Error(JSON.stringify(errors));
+      return Object.values(data)[0];
+    };
+    interface Article {
+      title: string;
+      html: string;
+      cover: { url: string; alt: string } | null;
+    }
+    const article = (slug: string) =>
+      ask<Article | null>(
+        `query ($s: String!) { mastheadArticle(blog: "the-daily", slug: $s) { title html cover { url alt } author canonicalUrl } }`,
+        { s: slug },
+      );
+
+    /** Eli's article with a picture, and a teaser. */
+    async function newArticle(slug: string, title: string, inSeconds: number) {
+      const { postId } = await api<{ postId: string }>(
+        `mutation ($d: String!, $o: String!, $t: String!) {
+          mastheadCreatePost(driveId: $d, origin: $o, title: $t, status: DRAFT) { postId }
+        }`,
+        { o: randomUUID(), t: title },
+        people.eli,
+      );
+      const { eli } = people;
+      const ref = await switchboard.upload(eli, picture, "image/png");
+      const who = { by: { id: eli.address }, at };
+      await act(
+        eli,
+        postId,
+        actions.editContent({ body: `Text of **${title}**.`, slug, ...who }),
+        actions.addMedia({
+          ...{ id: "cover", ref: ref as `attachment://v1:${string}` },
+          ...{ kind: "IMAGE", alt: `Picture of ${title}`, aiGenerated: false },
+          ...{ mimeType: "image/png", bytes: picture.length },
+          ...{ width: 640, height: 360, ...who },
+        }),
+        actions.setCover({ mediaId: "cover", ...who }),
+        actions.setDestinations({
+          destinations: [
+            { channelId: "blog", role: "MAIN", delayMinutes: 0 },
+            {
+              ...{ channelId: echo, role: "TEASER", delayMinutes: 0 },
+              text: `${title}: {link}`,
+            },
+          ],
+          ...who,
+        }),
+        actions.submit(who),
+      );
+      await approve(postId);
+      const slotAt = new Date(Date.now() + inSeconds * 1000).toISOString();
+      await api(
+        `mutation ($p: OID!, $s: DateTime!) { mastheadSchedule(postId: $p, slotAt: $s) ${CHANGE} }`,
+        { p: postId, s: slotAt },
+      );
+      return postId;
+    }
+    let postId: string;
+    let secretId: string;
+    let picturesAt: { blog: string; teaser: string };
+
+    it("nobody finds it, nor the publication, before its slot", async () => {
+      postId = await newArticle("hello", "Hello readers", 12);
+      secretId = await newArticle("secret-plan", "Secret plan", 7200);
+      const none = await textAt(`${PACKAGE}/blog/no-such-blog`);
+      for (const address of [BLOG, `${BLOG}/hello`, `${BLOG}/secret-plan`]) {
+        expect((await read(address)).status).toBe(404);
+        expect(await textAt(address)).toBe(none);
+      }
+      expect(await article("hello")).toBeNull();
+      expect(
+        await ask(`{ mastheadBlog(slug: "the-daily") { name } }`),
+      ).toBeNull();
+      expect((await stateOf(postId)).status).toBe("APPROVED");
+    });
+
+    it("a reader without a login gets it all at its slot, and the teaser its address", async () => {
+      await isOut(postId);
+      const page = await read(`${BLOG}/hello`);
+      expect(page.status).toBe(200);
+      expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+      expect(page.headers.get("content-security-policy")).toMatch(
+        /^default-src 'none'/,
+      );
+      expect(page.bytes.toString()).toContain(
+        "Text of <strong>Hello readers</strong>",
+      );
+      const etag = page.headers.get("etag")!;
+      const again = await read(`${BLOG}/hello`, {
+        headers: { "if-none-match": etag },
+      });
+      expect([again.status, again.bytes.length]).toEqual([304, 0]);
+      const head = await read(`${BLOG}/hello`, { method: "HEAD" });
+      expect([head.status, head.bytes.length]).toEqual([200, 0]);
+      for (const path of ["", ...FEEDS]) {
+        const text = await textAt(BLOG + path);
+        expect(text, path).toContain(`${BLOG}/hello`);
+      }
+
+      // The other package's subgraph has the same source.
+      const found = await article("hello");
+      expect(found).toMatchObject({
+        ...{ title: "Hello readers", author: "Eli" },
+        canonicalUrl: `${BLOG}/hello`,
+        cover: { alt: "Picture of Hello readers" },
+      });
+      const { url } = found!.cover!;
+      expect(page.bytes.toString()).toContain(`src="${url}"`);
+      const image = await read(url);
+      expect(image.status).toBe(200);
+      expect(Object.fromEntries(image.headers)).toMatchObject({
+        ...{ "content-type": "image/png", "x-content-type-options": "nosniff" },
+        "cache-control": "public, max-age=31536000, immutable",
+        "content-length": String(picture.length),
+      });
+      expect(image.bytes.equals(picture)).toBe(true);
+      const part = await read(url, { headers: { range: "bytes=10-19" } });
+      expect(part.status).toBe(206);
+      expect(part.bytes.equals(picture.subarray(10, 20))).toBe(true);
+
+      const [teaser, ...more] = arrivedOf("Hello readers");
+      expect(more).toEqual([]);
+      expect(teaser.text).toBe(`Hello readers: ${BLOG}/hello`);
+      const [file] = receiver.files.get(teaser.deliveryId)!;
+      expect(file).not.toBe(url);
+      expect((await read(file)).bytes.equals(picture)).toBe(true);
+      picturesAt = { blog: url, teaser: file };
+    });
+
+    it("gets nothing else of the publication", async () => {
+      const seen = [
+        ...(await Promise.all(
+          ["", "/hello", ...FEEDS].map((path) => textAt(BLOG + path)),
+        )),
+        JSON.stringify(
+          await ask(
+            `{ mastheadArticles(blog: "the-daily", first: 50) { items { slug title html markdown text tags author } next } }`,
+          ),
+        ),
+        JSON.stringify(
+          await ask(`{ mastheadTags(blog: "the-daily") { tag } }`),
+        ),
+      ].join("\n");
+      for (const secret of [
+        ...["ecret plan", "secret-plan", postId, secretId, driveId, hook, echo],
+        ...Object.values(people).map(({ address }) => address),
+      ]) {
+        expect(seen.toLowerCase()).not.toContain(secret.toLowerCase());
+      }
+      for (const path of [
+        "/secret-plan",
+        "?tag=x",
+        "?after=x",
+        "/..%2Fhello",
+      ]) {
+        expect((await read(BLOG + path)).status, path).toBe(404);
+      }
+      expect(await article("secret-plan")).toBeNull();
+      // Neither the documents and files themselves, nor what the API says.
+      const [{ ref }] = (await stateOf(secretId)).media;
+      const hash = ref.split(":").at(-1)!;
+      for (const id of [secretId, postId]) {
+        const file = `/attachments/${hash}?documentId=${id}`;
+        expect((await switchboard.get(file)).ok).toBe(false);
+      }
+      for (const [subgraph, query] of [
+        ["r", `{ document(identifier: "${secretId}") { document { state } } }`],
+        ["r", `{ document(identifier: "${driveId}") { document { state } } }`],
+        ["masthead-api", `{ mastheadSite(driveId: "${driveId}") { address } }`],
+        [
+          "masthead-api",
+          `{ mastheadDeliveries(postId: "${postId}") { postId } }`,
+        ],
+      ]) {
+        const { data, errors } = await switchboard.gql(subgraph, query);
+        expect(errors?.length, query).toBeGreaterThan(0);
+        expect(Object.values(data ?? {}).filter(Boolean)).toEqual([]);
+      }
+    });
+
+    it("stays there when the Switchboard starts anew", async () => {
+      await restart("SIGTERM");
+      expect((await read(`${BLOG}/hello`)).status).toBe(200);
+      expect((await article("hello"))?.title).toBe("Hello readers");
+      expect((await read(picturesAt.blog)).status).toBe(200);
+    });
+
+    it("is gone everywhere once it is taken down", async () => {
+      await api(
+        `mutation ($p: OID!) { mastheadTakeOffBlog(postId: $p) ${CHANGE} }`,
+        { p: postId },
+      );
+      expect((await read(`${BLOG}/hello`)).status).toBe(404);
+      expect(await article("hello")).toBeNull();
+      expect((await read(picturesAt.blog)).status).toBe(404);
+      for (const path of ["", ...FEEDS]) {
+        const page = await read(BLOG + path);
+        expect(page.status, path).toBe(200);
+        expect(page.bytes.toString(), path).not.toMatch(/hello/i);
+      }
+      // What another channel has shows the picture from here.
+      expect((await read(picturesAt.teaser)).status).toBe(200);
+    });
+
+    it("waits with its teaser for a site of one's own, and for nothing else", async () => {
+      const site = await api<{ secret: string | null }>(
+        `mutation ($d: String!) {
+          mastheadSetSite(driveId: $d, address: "https://${SITE}/{slug}", refreshUrl: "https://${SITE}/api/masthead") { secret }
+        }`,
+      );
+      expect(site.secret).toMatch(/^[\w-]{43}$/);
+      const id = await newArticle("at-home", "At home", 5);
+      await vi.waitFor(
+        async () => expect((await article("at-home"))?.title).toBe("At home"),
+        { timeout: 60_000, interval: 500 },
+      );
+      expect(await textAt(`${BLOG}/at-home`)).toContain(
+        `<link rel="canonical" href="https://${SITE}/at-home">`,
+      );
+      expect(await statusesOf(id)).toEqual(["SENDING", "WAITING"]);
+      // The site never answers.
+      await restart("SIGTERM", { MASTHEAD_TEST_MINUTES_AHEAD: "11" });
+      await vi.waitFor(
+        async () =>
+          expect(await statusesOf(id)).toEqual(["UNCLEAR", "WAITING"]),
+        { timeout: 60_000, interval: 500 },
+      );
+      expect((await article("at-home"))?.title).toBe("At home");
+      const { deliveries } = await api<{
+        deliveries: { at: string; where: string; error: string }[];
+      }>(
+        `query ($p: OID!) { mastheadDeliveries(postId: $p) { deliveries { at where error } } }`,
+        { p: id },
+      );
+      expect(deliveries[0]).toMatchObject({
+        where: `https://${SITE}/at-home`,
+        error: expect.stringMatching(/your site doesn't show it/) as string,
+      });
+      expect(arrivedOf("At home")).toEqual([]);
+      // The admin takes its address away, and the built-in page will do.
+      await api(
+        `mutation ($d: String!) { mastheadSetSite(driveId: $d) { address } }`,
+      );
+      await api(
+        `mutation ($p: OID!, $s: DateTime!) {
+          mastheadRetryDelivery(postId: $p, channelId: "blog", seenAt: $s) ${CHANGE}
+        }`,
+        { p: id, s: deliveries[0].at },
+      );
+      await isOut(id);
+      expect(arrivedOf("At home").map(({ text }) => text)).toEqual([
+        `At home: ${BLOG}/at-home`,
+      ]);
+      await restart("SIGTERM");
+    });
+  });
+
   it("goes out after an outage of ten minutes, and not after three hours", async () => {
     const due = await newPost(5);
     const later = await newPost(20 * 60);
@@ -866,7 +1178,9 @@ describe("in all of this", () => {
   it("the engine asked nobody outside but the public catalogue, in vain", () => {
     const refused = readFileSync(join(folder, "outside.log"), "utf8");
     // For its list of pieces, at each start. A new name here is a new leak.
-    expect([...new Set(refused.trim().split("\n"))]).toEqual([
+    expect([...new Set(refused.trim().split("\n"))].sort()).toEqual([
+      // The site that an admin has set.
+      SITE,
       "cloud.activepieces.com",
     ]);
   });

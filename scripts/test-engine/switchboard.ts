@@ -161,6 +161,38 @@ export async function startSwitchboard(options: {
     return answer;
   }
 
+  /** What a path of the Switchboard answers, with nobody signed in. */
+  const get = (path: string, options: RequestInit = {}) =>
+    fetch(`http://127.0.0.1:${port}${path}`, options);
+
+  /** Uploads a file as the app does, and gives its reference. */
+  async function upload(
+    person: Person,
+    bytes: Uint8Array<ArrayBuffer>,
+    mimeType: string,
+  ): Promise<string> {
+    const url = `http://127.0.0.1:${port}/attachments/reservations`;
+    const ask = async (path: string, options: RequestInit) => {
+      const authorization = `Bearer ${await person.token()}`;
+      const headers = { ...options.headers, authorization };
+      const response = await fetch(url + path, { ...options, headers });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`${response.status}: ${text}`);
+      return JSON.parse(text) as { reservationId: string; ref: string };
+    };
+    const { reservationId } = await ask("", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mimeType, fileName: "cover", extension: null }),
+    });
+    const { ref } = await ask(`/${reservationId}`, {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: bytes,
+    });
+    return ref;
+  }
+
   /** Has the trial do something, from its timer. */
   let count = 0;
   async function order<T>(what: string, order: object = {}): Promise<T> {
@@ -214,5 +246,5 @@ export async function startSwitchboard(options: {
     }
     await sleep(250);
   }
-  return { gql, order, stop, clear };
+  return { gql, get, upload, order, stop, clear };
 }
