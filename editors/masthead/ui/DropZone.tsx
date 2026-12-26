@@ -1,11 +1,6 @@
-import {
-  useEffect,
-  useRef,
-  useSyncExternalStore,
-  type HTMLAttributes,
-} from "react";
+import { useEffect, useRef, type HTMLAttributes } from "react";
 import { isCalm } from "../lib/use-place.js";
-import { useMoving } from "./moving-context.js";
+import { useMover, useMoving, useTarget } from "./moving-context.js";
 
 export interface DropZoneProps extends HTMLAttributes<HTMLDivElement> {
   /** Its key in the screen's `MoveRules`. */
@@ -18,17 +13,12 @@ export interface DropZoneProps extends HTMLAttributes<HTMLDivElement> {
  * why as soon as somebody aims at it.
  */
 export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
-  const { mover, rules } = useMoving();
-  const { subscribe } = mover;
+  const { mover } = useMoving();
   const element = useRef<HTMLDivElement>(null);
-  const held = useSyncExternalStore(subscribe, () => mover.held()?.id ?? null);
-  const how = useSyncExternalStore(subscribe, () => mover.held()?.how ?? null);
-  const isAim = useSyncExternalStore(
-    subscribe,
-    () => mover.held()?.aim === key,
-  );
-  const isTaking = useSyncExternalStore(subscribe, () => mover.isTaking(key));
-  const target = held === null ? null : rules.target(held, key);
+  const how = useMover((now) => now.held()?.how ?? null);
+  const isAim = useMover((now) => now.held()?.aim === key);
+  const isTaking = useMover((now) => now.isTaking(key));
+  const target = useTarget(key);
   const isHome = target?.isHome === true;
   const isOpen = target !== null && target.why === null && !isHome;
 

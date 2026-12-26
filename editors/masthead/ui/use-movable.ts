@@ -1,13 +1,8 @@
 /** For each thing that can be moved, within a `<Moving>`. */
-import {
-  useSyncExternalStore,
-  type HTMLAttributes,
-  type KeyboardEvent,
-  type PointerEvent,
-} from "react";
+import type { HTMLAttributes, KeyboardEvent, PointerEvent } from "react";
 import { hasLetters } from "../lib/use-letters.js";
 import { followPointer } from "./drag.js";
-import { useMoving } from "./moving-context.js";
+import { useMover, useMoving } from "./moving-context.js";
 
 export interface Movable {
   isHeld: boolean;
@@ -25,16 +20,9 @@ export interface Movable {
 
 export function useMovable(id: string): Movable {
   const { mover, rules } = useMoving();
-  const { subscribe } = mover;
-  const isHeld = useSyncExternalStore(subscribe, () => mover.held()?.id === id);
-  const isLanding = useSyncExternalStore(
-    subscribe,
-    () => mover.landing(id) !== null,
-  );
-  const isLanded = useSyncExternalStore(
-    subscribe,
-    () => mover.landed()?.id === id,
-  );
+  const isHeld = useMover((now) => now.held()?.id === id);
+  const isLanding = useMover((now) => now.landing(id) !== null);
+  const isLanded = useMover((now) => now.landed()?.id === id);
   function pick() {
     if (isHeld) mover.cancel();
     else mover.pickUp(id, "choose");
