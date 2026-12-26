@@ -225,16 +225,18 @@ export class Room {
    * if there is nothing before.
    */
   reach(from: number, had: number): number {
-    const older = [...this.entries.values()]
-      .flatMap(({ restsSince: at }) => (at !== null && at < had ? [at] : []))
-      .sort((one, other) => other - one);
-    const within = older.filter((at) => at >= from);
-    // Those of the same moment stay together.
-    const reached =
-      within.length > MOST_RESTING
-        ? within[MOST_RESTING - 1]
-        : Math.min(from, had);
-    return older.some((at) => at < reached) ? reached : 0;
+    const rest = [...this.entries.values()].flatMap(
+      ({ restsSince: at }) => at ?? [],
+    );
+    let reached = Math.min(from, had);
+    if (reached < had) {
+      const wanted = rest.filter((at) => at < had && at >= from);
+      // Those of the same moment stay together.
+      if (wanted.length > MOST_RESTING) {
+        reached = wanted.sort((one, other) => other - one)[MOST_RESTING - 1];
+      }
+    }
+    return rest.some((at) => at < reached) ? reached : 0;
   }
 
   /** Whether all that `since` gives is here. Otherwise it has to be read. */

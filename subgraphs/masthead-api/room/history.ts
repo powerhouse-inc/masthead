@@ -11,6 +11,7 @@ import {
   type Writers,
 } from "../../../lib/authors.js";
 import { wordsOf } from "../../../lib/words.js";
+import { logFailure } from "../errors.js";
 import { standingRows } from "../permissions/audit.js";
 import { switchboard } from "../permissions/switchboard.js";
 import type { PostDocument } from "../post-access.js";
@@ -70,7 +71,10 @@ const atFirst = (first: State): Writers =>
     input: { by: first.author },
   });
 
-/** Plays the rows, and says whose words the post holds after them. */
+/**
+ * Plays the rows, and says whose words the post holds after them. If one can't
+ * be played, it ends there: one post mustn't keep a whole publication away.
+ */
 async function played(
   start: State,
   writers: Writers,
@@ -79,10 +83,15 @@ async function played(
   let state = start;
   let since = performance.now();
   for (const { action } of rows) {
-    const document = Post.utils.createDocument({ global: state });
-    const next = Post.reducer(document, action).state.global;
-    writers = writersAfter(writers, state, next, action);
-    state = next;
+    try {
+      const document = Post.utils.createDocument({ global: state });
+      const next = Post.reducer(document, action).state.global;
+      writers = writersAfter(writers, state, next, action);
+      state = next;
+    } catch (error) {
+      logFailure("Whose words a post holds isn't known any more", error);
+      break;
+    }
     if (performance.now() - since > TURN_MS) {
       await pause();
       since = performance.now();

@@ -603,6 +603,31 @@ describe("after a restart", () => {
     expect(now.changedBy).toBe(eli.id);
   });
 
+  it("names nobody for words whose history can't be read, and shows the post", async () => {
+    const postId = await post();
+    await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
+    await reactor.send(postId, eli.id, [edit(eli, { body: "One two three" })]);
+    const { read } = switchboard().client;
+    const { getOperations } = read;
+    vi.spyOn(read, "getOperations").mockImplementation(async (...args) => {
+      const page = await getOperations.apply(read, args);
+      // The last one is something else than what it did.
+      const results = page.results.map((row) =>
+        JSON.stringify(row.action.input).includes("three")
+          ? { ...row, action: { ...row.action, input: null } }
+          : row,
+      );
+      return { ...page, results };
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const [shown] = (await ask()).posts;
+    expect(shown.state.body).toBe("One two three");
+    expect(shown.authors.body).toEqual([
+      { by: bo.id, length: 8 },
+      { by: null, length: 5 },
+    ]);
+  });
+
   it("finds posts from before there was a table", async () => {
     const postId = await post();
     const db = await postTables({ relationalDb: testDatabase });

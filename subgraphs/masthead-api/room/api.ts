@@ -97,7 +97,7 @@ async function askRoom(call: Asking) {
       gone: isKnown ? gone : [],
       here: room.presence.others(actor.id, (id) => !!room.memberOf(id)),
     };
-    room.forgetOld();
+    if (posts.length > 0) room.forgetOld();
     return answer;
   }
 }
