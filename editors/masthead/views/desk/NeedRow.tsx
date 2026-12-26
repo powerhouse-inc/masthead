@@ -10,9 +10,11 @@ import { capital, span } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
+  useLatest,
   useReady,
   useRoom,
 } from "../../lib/use-newsroom.js";
+import { RULES_STAY, rulesBack, settingBack } from "../../lib/setting-back.js";
 import { noWay, waitsFor } from "../../lib/waiting.js";
 import { restWords } from "../../shell/live.js";
 import { Button, LinkButton } from "../../ui/index.js";
@@ -287,13 +289,14 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
 }
 
 function Alone() {
-  const { actions, rules } = useReady();
+  const { actions } = useReady();
+  const { publication } = useRoom();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
-  const allow = (allowSelfApproval: boolean) =>
-    actions.setReviewRules({
-      requiredApprovals: rules.requiredApprovals,
-      allowSelfApproval,
-    });
+  const { requiredApprovals } = publication;
+  const was = { requiredApprovals, allowSelfApproval: false };
+  const made = { requiredApprovals, allowSelfApproval: true };
+  const back = rulesBack(was, made);
   return (
     <>
       <Why>
@@ -305,9 +308,14 @@ function Alone() {
           look="solid"
           busy={isBusy}
           onClick={() =>
-            void act(() => allow(true), {
+            void act(() => actions.setReviewRules(made), {
               done: "You can approve your own posts now.",
-              undo: () => allow(false),
+              undo: settingBack({
+                latest,
+                isMine: (now) => back(now) !== null,
+                stays: RULES_STAY,
+                back: (now) => actions.setReviewRules(back(now)!),
+              }),
             })
           }
         >

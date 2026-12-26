@@ -4,7 +4,14 @@ import type { Role } from "../../../../lib/roles.js";
 import { after, changes } from "../../lib/after.js";
 import { verdictsChanged } from "../../lib/consequences.js";
 import type { PublicationState } from "../../lib/newsroom.js";
-import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
+import { roleIn, roleStays, settingBack } from "../../lib/setting-back.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  useRoom,
+  wordsOf,
+} from "../../lib/use-newsroom.js";
 import { Avatar, Button, Field } from "../../ui/index.js";
 import { AddMember } from "./AddMember.js";
 import { MemberDialog, type MemberChange } from "./MemberDialog.js";
@@ -52,6 +59,7 @@ function MemberRow({
 }) {
   const ready = useReady();
   const room = useRoom();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
   const [asks, setAsks] = useState<MemberChange | null>(null);
   const [isRenaming, setRenaming] = useState(false);
@@ -69,7 +77,12 @@ function MemberRow({
     if (isMe || !isQuiet) return setAsks({ role: next });
     void act(() => ready.actions.setMemberRole(id, next), {
       done: `${name} is ${asRole(next)} now.`,
-      undo: () => ready.actions.setMemberRole(id, role),
+      undo: settingBack({
+        latest,
+        isMine: ({ members }) => roleIn(members, id) === next,
+        stays: roleStays(name),
+        back: () => ready.actions.setMemberRole(id, role),
+      }),
     });
   }
 
@@ -143,15 +156,23 @@ function Rename({
   onEnd: () => void;
 }) {
   const { actions } = useReady();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
   const [typed, setTyped] = useState(name);
   const [error, setError] = useState<string | null>(null);
   function save(event: FormEvent) {
     event.preventDefault();
     if (typed.trim() === name) return onEnd();
+    const next = typed.trim();
     void act(() => actions.renameMember(id, typed), {
-      done: `Everybody sees the name ${typed.trim()} now.`,
-      undo: () => actions.renameMember(id, name),
+      done: `Everybody sees the name ${next} now.`,
+      undo: settingBack({
+        latest,
+        isMine: ({ members }) =>
+          members.find((one) => one.id === id)?.name === next,
+        stays: "Somebody has changed this name since, so it stays as it is.",
+        back: () => actions.renameMember(id, name),
+      }),
       refused: (refusal) => setError(wordsOf(refusal)),
     }).then(({ ok }) => ok && onEnd());
   }

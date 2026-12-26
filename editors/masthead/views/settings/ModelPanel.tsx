@@ -7,7 +7,13 @@ import {
   type ReactNode,
 } from "react";
 import type { AiKind, AiOffer } from "../../lib/newsroom.js";
-import { useAct, useReady, wordsOf } from "../../lib/use-newsroom.js";
+import { settingBack } from "../../lib/setting-back.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  wordsOf,
+} from "../../lib/use-newsroom.js";
 import { Button, Field, Icon, SidePanel } from "../../ui/index.js";
 import { priceOf } from "./AiModels.js";
 
@@ -28,6 +34,7 @@ export function ModelPanel({
   onClose: () => void;
 }) {
   const { actions } = useReady();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
   const [query, setQuery] = useState("");
   // Empty stands for the Switchboard's own choice.
@@ -51,7 +58,12 @@ export function ModelPanel({
     if (isSame) return onClose();
     void act(() => actions.setAiSettings({ [field]: picked }), {
       done: `${name}: ${pickedModel?.name ?? picked} from now on.`,
-      undo: () => actions.setAiSettings({ [field]: chosenId ?? "" }),
+      undo: settingBack({
+        latest,
+        isMine: (now) => (now[field] ?? "") === picked,
+        stays: "Somebody has chosen another model since, so that one stays.",
+        back: () => actions.setAiSettings({ [field]: chosenId ?? "" }),
+      }),
       refused: (refusal) => setError(wordsOf(refusal)),
     }).then(({ ok }) => ok && onClose());
   }

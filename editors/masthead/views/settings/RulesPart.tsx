@@ -2,9 +2,16 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { after, changes } from "../../lib/after.js";
 import { verdictsChanged } from "../../lib/consequences.js";
+import { RULES_STAY, rulesBack, settingBack } from "../../lib/setting-back.js";
 import { teamSays } from "../../lib/team.js";
 import { useEdits } from "../../lib/use-edits.js";
-import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  useRoom,
+  wordsOf,
+} from "../../lib/use-newsroom.js";
 import { Checkbox, Field } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
 import { Part, Save } from "./Part.js";
@@ -13,6 +20,7 @@ import { useMayChange } from "./use-may.js";
 export function RulesPart() {
   const ready = useReady();
   const room = useRoom();
+  const latest = useLatest();
   const mayChange = useMayChange();
   const { act, isBusy } = useAct();
   const [error, setError] = useState<string | null>(null);
@@ -35,10 +43,15 @@ export function RulesPart() {
   function save(event: FormEvent) {
     event.preventDefault();
     if (!isChanged) return;
+    const back = rulesBack({ requiredApprovals, allowSelfApproval }, value);
     void act(() => ready.actions.setReviewRules(value), {
       done: "The review rules are saved.",
-      undo: () =>
-        ready.actions.setReviewRules({ requiredApprovals, allowSelfApproval }),
+      undo: settingBack({
+        latest,
+        isMine: (now) => back(now) !== null,
+        stays: RULES_STAY,
+        back: (now) => ready.actions.setReviewRules(back(now)!),
+      }),
       refused: (refusal) => setError(wordsOf(refusal)),
     }).then(({ ok }) => ok && reset());
   }

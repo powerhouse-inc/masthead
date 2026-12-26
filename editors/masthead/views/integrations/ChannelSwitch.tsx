@@ -1,9 +1,11 @@
 /** On and off for one channel. Asks first if a post would lose it. */
 import { useState } from "react";
 import type { Channel } from "../../lib/newsroom.js";
-import { useAct, useReady } from "../../lib/use-newsroom.js";
+import { settingBack } from "../../lib/setting-back.js";
+import { useAct, useLatest, useReady } from "../../lib/use-newsroom.js";
 import { Switch } from "../../ui/index.js";
 import { LeaveDialog, useLeaving } from "./LeaveDialog.js";
+import { leavingOf } from "./leaving.js";
 
 export function ChannelSwitch({
   channel,
@@ -15,6 +17,7 @@ export function ChannelSwitch({
   mayChange: boolean;
 }) {
   const { actions } = useReady();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
   const [asks, setAsks] = useState(false);
   const { lines } = useLeaving(channel.id, "off");
@@ -24,7 +27,20 @@ export function ChannelSwitch({
     if (!isOn && lines.length > 0) return setAsks(true);
     void act(() => actions.setChannelEnabled(id, isOn), {
       done: `${name} is ${isOn ? "on" : "off"}.`,
-      undo: () => actions.setChannelEnabled(id, !isOn),
+      undo: isOn
+        ? settingBack({
+            latest,
+            // Switching it off asks if a post would lose it, and Undo can't.
+            isMine() {
+              const now = latest();
+              if (now.status !== "ready") return false;
+              const at = Date.now() + now.offset;
+              return leavingOf(now, id, "off", at).lines.length === 0;
+            },
+            stays: `Posts go to ${name} by now, so it stays on.`,
+            back: () => actions.setChannelEnabled(id, false),
+          })
+        : () => actions.setChannelEnabled(id, true),
     });
   }
   return (

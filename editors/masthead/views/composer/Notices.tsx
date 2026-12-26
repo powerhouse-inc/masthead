@@ -10,7 +10,12 @@ import { Button, useToaster } from "../../ui/index.js";
 import type { Draft, DraftView, Kept, Leftover } from "./draft.js";
 import { useOlder } from "./drafts.js";
 import { fieldName } from "./naming.js";
-import { canRewrite, rewritesOf, withRewrite } from "./refused.js";
+import {
+  canRewrite,
+  joinRewrites,
+  rewritesOf,
+  withRewrite,
+} from "./refused.js";
 import { useRemembered } from "./remember.js";
 
 function Notice({
@@ -140,8 +145,11 @@ function LostRewrites({ post }: { post: PostDoc }) {
                   keep((now) => withRewrite(now, channelId, null));
                   say({
                     text: "Thrown away.",
+                    // Another one may have been begun since.
                     undo: () =>
-                      keep((now) => withRewrite(now, channelId, change)),
+                      keep((now) =>
+                        joinRewrites(withRewrite("", channelId, change), now),
+                      ),
                   });
                 }}
               >

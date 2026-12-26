@@ -88,12 +88,18 @@ export function useIdeas() {
     const answer = await sent;
     if (answer === null || !isOwn()) return false;
     if (answer.ok) {
-      const { postId } = answer.value;
+      const { postId, madeOn } = answer.value;
+      const seen = { status: "IDEA", contentRevision: madeOn } as const;
       say({
         text: `“${title}” is an idea now. You find it on the board.`,
         // Only editors may put a post away again.
         undo: can(me.role, "archive", false)
-          ? () => void act(() => actions.archive(postId), { done: "Undone." })
+          ? () =>
+              void act(
+                // Not once somebody has gone on with it.
+                () => actions.archive(postId, { ...seen, seenReviews: 0 }),
+                { done: "Undone." },
+              )
           : undefined,
       });
     } else if (!isMounted() && !isHere("new")) {

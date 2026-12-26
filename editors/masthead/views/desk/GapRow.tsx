@@ -98,7 +98,15 @@ function Invent({
               ? `“${title}” is an idea for ${times.when(at, now)}.`
               : `“${title}” is an idea now. An editor gives it a slot.`,
         // Only editors may put a post away again.
-        undo: mayPlan ? ({ postId }) => actions.archive(postId) : undefined,
+        undo: mayPlan
+          ? ({ postId, madeOn }) =>
+              // Not once somebody has gone on with it.
+              actions.archive(postId, {
+                status: "IDEA",
+                contentRevision: madeOn,
+                seenReviews: 0,
+              })
+          : undefined,
       },
     );
     setIdeas((left) => left?.filter((idea) => idea !== title) ?? null);
