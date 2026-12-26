@@ -262,7 +262,7 @@ describe("what sending again says", () => {
 describe("after Undo", () => {
   it("says so if the post needs a slot again", () => {
     const slot = steps.slot(at("16:00"), "noor", at("07:00"));
-    expect(undoneSays(post(slot))).toBe("Undone.");
+    expect(undoneSays(post(slot))).toBe("Undone for “A post”.");
     // It may have missed its slot before, and the document has forgotten that.
     expect(undoneSays(post())).toBe(
       "Undone. “A post” has no slot again and needs one.",

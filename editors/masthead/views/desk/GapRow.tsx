@@ -1,4 +1,5 @@
 /** A free slot with a one-click fix: an approved post, an idea, or a new post. */
+import { undoneFor } from "../../lib/said.js";
 import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Gap } from "../../lib/gaps.js";
@@ -107,6 +108,7 @@ function Invent({
                 seenReviews: 0,
               })
           : undefined,
+        undone: () => undoneFor(`“${title}”`),
       },
     );
     setIdeas((left) => left?.filter((idea) => idea !== title) ?? null);

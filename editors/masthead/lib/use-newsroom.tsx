@@ -21,6 +21,7 @@ import type {
   Snapshot,
 } from "./newsroom.js";
 import { roomOf, type Room } from "./room.js";
+import { undoneFor } from "./said.js";
 import { quoted } from "./standing.js";
 import { MINUTE } from "./time.js";
 
@@ -192,7 +193,11 @@ export function useAct(of?: PostDoc) {
           const now = latest();
           if (!ended.ok) refuse(ended.error);
           else if (undone && now.status === "ready") say({ text: undone(now) });
-          else say({ text: "Undone." });
+          else {
+            const posts = now.status === "ready" ? now.posts : [];
+            const post = posts.find(({ id }) => id === about?.id) ?? about;
+            say({ text: post ? undoneFor(quoted(post)) : "Undone." });
+          }
         };
         const ready = latest();
         // Without a snapshot there is nobody left to tell.

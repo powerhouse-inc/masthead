@@ -64,6 +64,12 @@ export const isAsLeft = ({ state: left }: PostDoc, { state }: PostDoc) =>
   state.reviews.length === left.reviews.length &&
   state.schedule?.slotAt === left.schedule?.slotAt;
 
+/** Why an Undo of a step stays away from it, or null if it is as it was left. */
+export const goneOnSays = (left: PostDoc, now: PostDoc): string | null =>
+  isAsLeft(left, now)
+    ? null
+    : `Somebody has gone on with ${quoted(now)} since, so it stays where it is.`;
+
 export interface Question {
   title: string;
   says: string;

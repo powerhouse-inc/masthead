@@ -1,7 +1,7 @@
 /** Moves posts from column to column: the one action that each move means. */
 import { useCallback, useMemo, useState } from "react";
 import {
-  isAsLeft,
+  goneOnSays,
   movedSays,
   sureOf,
   wayBack,
@@ -12,7 +12,6 @@ import { columnOf, type Column } from "../../lib/board.js";
 import type { MoveRules } from "../../lib/moving.js";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { stepSeen } from "../../lib/revision.js";
-import { quoted } from "../../lib/standing.js";
 import {
   useAct,
   useLatest,
@@ -54,8 +53,8 @@ export function useBoardMoves(perRow: number) {
         ready.status === "ready"
           ? ready.posts.find((post) => post.id === id)
           : undefined;
-      if (isNow && !isAsLeft(left, isNow)) {
-        const message = `Somebody has gone on with ${quoted(isNow)} since, so it stays where it is.`;
+      const message = isNow ? goneOnSays(left, isNow) : null;
+      if (message !== null) {
         return { ok: false, error: { code: "REFUSED", message } };
       }
       return back === "withdraw" || back === "archive"

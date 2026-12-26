@@ -7,6 +7,7 @@ import { createMade } from "./made.js";
 import { createOutbox } from "./outbox.js";
 import { hrefOf } from "./place.js";
 import { createTray, dropIdea, typeLine, type TrayStore } from "./tray.js";
+import { undoneFor } from "./said.js";
 import { ideaSays } from "./tray-words.js";
 import { useMounted } from "./use-mounted.js";
 import { useAct, useLatest, useReady, useRoom } from "./use-newsroom.js";
@@ -98,7 +99,7 @@ export function useIdeas() {
               void act(
                 // Not once somebody has gone on with it.
                 () => actions.archive(postId, { ...seen, seenReviews: 0 }),
-                { done: "Undone." },
+                { done: undoneFor(`“${title}”`) },
               )
           : undefined,
       });

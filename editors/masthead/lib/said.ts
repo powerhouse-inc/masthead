@@ -105,11 +105,14 @@ export function swappedSays(
   return `${plannedSays(post, room, now)} ${rest}`;
 }
 
-/** After Undo, with the post as it is then. */
+/** After Undo. Another post may be open by then. */
+export const undoneFor = (title: string): string => `Undone for ${title}.`;
+
+/** The same after a change of its slot, with the post as it is then. */
 export const undoneSays = (post: PostDoc): string =>
   slotOf(post.state) === null
     ? `Undone. ${quoted(post)} has no slot again and needs one.`
-    : "Undone.";
+    : undoneFor(quoted(post));
 
 /**
  * What a slot would mean for the post, before it gets it. `plannedSays` tells

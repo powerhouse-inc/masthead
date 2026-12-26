@@ -1,18 +1,25 @@
 /** The steps of a post, each saved first and said afterwards. */
-import { movedSays } from "../../lib/board-after.js";
+import { goneOnSays, movedSays } from "../../lib/board-after.js";
 import type { BoardMove } from "../../lib/board-moves.js";
-import type { Answer, PostDoc, Ready } from "../../lib/newsroom.js";
+import type { Answer, Answering, PostDoc, Ready } from "../../lib/newsroom.js";
 import { stepSeen } from "../../lib/revision.js";
 import { approvedSays, plannedSays } from "../../lib/said.js";
 import { quoted } from "../../lib/standing.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  useRoom,
+} from "../../lib/use-newsroom.js";
 import type { Draft } from "./draft.js";
+import { refusal } from "./saver.js";
 
 export type Steps = ReturnType<typeof useSteps>;
 
 export function useSteps(draft: Draft) {
   const { actions } = useReady();
   const room = useRoom();
+  const newest = useLatest();
   const { post } = draft.view();
   const { act, isBusy } = useAct(post);
   const { postId } = draft;
@@ -33,6 +40,16 @@ export function useSteps(draft: Draft) {
   const losesNothing =
     status === "PUBLISHED" || (status === "DRAFT" && !schedule);
 
+  /** Only the text that went back, and not what somebody has written since. */
+  const submitAgain = (left: PostDoc): Answering => {
+    const now = newest();
+    const posts = now.status === "ready" ? now.posts : [];
+    const message = goneOnSays(left, latest(posts));
+    return message === null
+      ? actions.submit(postId)
+      : Promise.resolve(refusal(message));
+  };
+
   return {
     isBusy,
     losesNothing,
@@ -40,12 +57,17 @@ export function useSteps(draft: Draft) {
       act(() => draft.step(() => actions.submit(postId)), {
         done: says("submit"),
       }),
-    withdraw: () =>
-      act(() => draft.step(() => actions.withdraw(postId, seen)), {
-        done: says("withdraw"),
+    withdraw() {
+      let left = post;
+      return act(() => draft.step(() => actions.withdraw(postId, seen)), {
+        done(value, ready, now) {
+          left = latest(ready.posts);
+          return says("withdraw")(value, ready, now);
+        },
         // Its approval doesn't come back with it.
-        undo: wasApproved ? undefined : () => actions.submit(postId),
-      }),
+        undo: wasApproved ? undefined : () => submitAgain(left),
+      });
+    },
     resubmit: () =>
       act(() => draft.step(() => actions.resubmit(postId, seen)), {
         done: says("resubmit"),
