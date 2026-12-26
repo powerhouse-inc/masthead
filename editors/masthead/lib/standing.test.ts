@@ -251,9 +251,14 @@ describe("an approved text that a place can't take", () => {
     const why = (change: Partial<typeof state>, channelId = "x") =>
       whyStuck({ ...state, ...change }, channelId, room);
     expect(why({})).toBe(
-      "X can’t get it like this. Its file has no description, and that can’t be changed any more. Leave X out, or send it with another file once X has refused it.",
+      "X can’t get it like this. Its file has no description, and that can’t be changed any more. Leave X out, or send it without the file once X has refused it.",
     );
     const [image] = state.media;
+    // There is another one that would do.
+    const mill = { ...image, id: "mill", alt: "A mill" };
+    expect(why({ media: [image, mill] })).toMatch(
+      /or send it with another file once X has refused it\.$/,
+    );
     const destinations = state.destinations.map((place) =>
       place.channelId === "x" ? { ...place, channelId: "discord" } : place,
     );
@@ -262,7 +267,7 @@ describe("an approved text that a place can't take", () => {
     );
     const long = { media: [{ ...image, alt: "Words. ".repeat(400) }] };
     expect(why({ ...long, destinations, deliveries }, "discord")).toBe(
-      "Discord can’t get it like this. The description of its file is too long, and that can’t be changed any more. Leave Discord out, or send it with another file once Discord has refused it.",
+      "Discord can’t get it like this. The description of its file is too long, and that can’t be changed any more. Leave Discord out, or send it without the file once Discord has refused it.",
     );
     const fine = { media: [{ ...image, alt: "An old press" }] };
     expect(why({ ...fine, title: "" }, "blog")).toBe(

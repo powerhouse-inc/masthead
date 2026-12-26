@@ -19,9 +19,12 @@ export function cameTo(personId: string) {
 /** Where to go on after a post, if it was this person who left from there. */
 export const spotOf = <Spot extends { whose: string; search: string }>(
   left: Spot | null,
-  { from, search = "" }: Place,
+  { view, from, opener, search = "" }: Place,
   personId: string,
 ): Spot | null =>
-  from === "post" && left?.whose === personId && left.search === search
+  from === "post" &&
+  opener === view &&
+  left?.whose === personId &&
+  left.search === search
     ? left
     : null;

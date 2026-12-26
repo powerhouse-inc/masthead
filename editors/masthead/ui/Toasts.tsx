@@ -36,6 +36,8 @@ export function useToaster(): Toaster {
 }
 
 const SHOWN_FOR = 8000;
+/** So long after one has gone, a click or a tap on Undo does nothing. */
+const DOUBLE = 400;
 
 /**
  * Says what has just happened, at the bottom left, the latest at the bottom. What
@@ -67,11 +69,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     },
     [show],
   );
+  /** When the last one went, and the next one took its place. */
+  const closedAt = useRef(-Infinity);
   const close = useCallback(
     (id: number, isByKey = false) => {
+      closedAt.current = performance.now();
       const { shown, waiting } = current.current;
       // Only who got there by keys goes on to the next one, and sees it.
-      passFocus(id, isByKey ? nextUndo(shown, id) : null);
+      passFocus(id, isByKey ? nextUndo(shown, id) : null, isByKey);
       const others = (toast: Shown) => toast.id !== id;
       show({ shown: shown.filter(others), waiting: waiting.filter(others) });
     },
@@ -79,6 +84,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
   const takeBack = useCallback(
     ({ id, undo }: Shown, isByKey: boolean) => {
+      // The second press of a double click is meant for the one before.
+      const isDouble = performance.now() - closedAt.current < DOUBLE;
+      if (isDouble && !isByKey) return;
       close(id, isByKey);
       undo?.();
     },

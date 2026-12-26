@@ -3,6 +3,7 @@
  * says that people want it to go out. This says what is in the way all the same:
  * the post as a whole, the text for one place, or its channel.
  */
+import { textAndMedia } from "../../../document-models/post/fingerprint.js";
 import {
   missingIn,
   type Missing,
@@ -142,17 +143,59 @@ const FIXED: Partial<Record<ProblemCode, string>> = {
   "alt-too-long": "The description of its file is too long",
 };
 
+/**
+ * What could go to the place instead of its file: another one of the post, or
+ * none. Null if neither would do. Nobody can add a file any more by then.
+ */
+function insteadOfFile(
+  state: PostState,
+  channelId: string,
+  room: Room,
+): "with another file" | "without the file" | null {
+  const place = state.destinations.find((one) => one.channelId === channelId);
+  if (!place) return null;
+  const own = textAndMedia(state, place).mediaId;
+  const works = (mediaId: string | null) => {
+    const change = { mediaId, withoutMedia: mediaId === null };
+    const destinations = state.destinations.map((one) =>
+      one === place ? { ...one, ...change } : one,
+    );
+    const fine = () => ({
+      enabled: true,
+      connected: true,
+      settings: room.channel(channelId)?.settings,
+    });
+    const all = problems({ ...state, destinations }, room.moduleOf, fine);
+    return !blocking(all).some(
+      (one) => one.channelId === channelId && /^(?:media|alt)-/.test(one.code),
+    );
+  };
+  if (state.media.some(({ id }) => id !== own && works(id))) {
+    return "with another file";
+  }
+  return works(null) ? "without the file" : null;
+}
+
 /** What is in the way of a post on its way, and what can still be done. */
-function whyLocked({ code, message }: Problem, channelId: string, room: Room) {
+function whyLocked(
+  state: PostState,
+  { code, message }: Problem,
+  channelId: string,
+  room: Room,
+) {
   const name = room.channelName(channelId);
   const fixed = FIXED[code];
   if (fixed === undefined) {
     const what = code.startsWith("media-") ? "file" : "text";
     return `${message} The ${what} is locked now, and can be changed once ${name} has refused it.`;
   }
-  const other = code.startsWith("alt-")
-    ? `, or send it with another file once ${name} has refused it`
-    : "";
+  const instead = code.startsWith("alt-")
+    ? insteadOfFile(state, channelId, room)
+    : null;
+  const other =
+    instead === null
+      ? ""
+      : `, or send it ${instead} once ${name} has refused it`;
   return `${fixed}, and that can’t be changed any more. Leave ${inSentence(channelId, room)} out${other}.`;
 }
 
@@ -166,7 +209,7 @@ export function whyUnfit(
   if (trouble === undefined) return null;
   const why =
     state.status === "PUBLISHING"
-      ? whyLocked(trouble, channelId, room)
+      ? whyLocked(state, trouble, channelId, room)
       : trouble.message;
   return `${room.channelName(channelId)} can’t get it like this. ${why}`;
 }

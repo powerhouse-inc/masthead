@@ -36,11 +36,14 @@ describe("what one person has looked for", () => {
       id: null,
       detail: null,
       from: "post",
+      opener: "board",
     } as const;
     expect(spotOf(left, back, "noor")).toBe(left);
     expect(spotOf(left, back, "mika")).toBeNull();
     expect(spotOf(left, { ...back, from: "desk" }, "noor")).toBeNull();
     expect(spotOf(left, { ...back, search: "find=a" }, "noor")).toBeNull();
     expect(spotOf(null, back, "noor")).toBeNull();
+    // The post was opened from the Desk, long after the board.
+    expect(spotOf(left, { ...back, opener: "desk" }, "noor")).toBeNull();
   });
 });

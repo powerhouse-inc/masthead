@@ -24,21 +24,30 @@ describe("the revision to name in the next edit", () => {
 });
 
 describe("a conflict", () => {
+  const old = { title: "Old", body: "Old words" };
+  const mine = { title: "Old", body: "New words" };
+
   it("is with oneself, if the text is the one that the edit was made on", () => {
-    expect(afterConflict("Old words", "New words", "Old words")).toBe("again");
+    expect(afterConflict(old, mine, old)).toBe("again");
   });
 
   it("is with oneself, if the edit is in and its answer got lost", () => {
-    expect(afterConflict("Old words", "New words", "New words")).toBe(
-      "arrived",
-    );
+    expect(afterConflict(old, mine, mine)).toBe("arrived");
     // Nothing is left to send of an edit that changes nothing.
-    expect(afterConflict("Words", "Words", "Words")).toBe("arrived");
+    expect(afterConflict(old, old, old)).toBe("arrived");
   });
 
-  it("is with somebody else, if the text is any other", () => {
-    expect(afterConflict("Old words", "New words", "Their words")).toBe(
+  it("is with somebody else, if any of the texts is another one", () => {
+    const theirs = { ...old, body: "Their words" };
+    expect(afterConflict(old, mine, theirs)).toBe("theirs");
+    expect(afterConflict(old, mine, { ...mine, title: "Theirs" })).toBe(
       "theirs",
     );
+  });
+
+  it("isn't with somebody else because of a file that has come in", () => {
+    const withFile = { "alt:new": "A mill" };
+    expect(afterConflict(old, mine, { ...mine, ...withFile })).toBe("arrived");
+    expect(afterConflict(old, mine, { ...old, ...withFile })).toBe("again");
   });
 });

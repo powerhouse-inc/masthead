@@ -57,12 +57,13 @@ export function useThingFocus(
     if (!app) return;
     let last: (Thing & { element: Element; isVisible: boolean }) | null = null;
     /** The focus is in a toast or a dialog, and comes back from there. */
-    let away: { isVisible: boolean } | null = null;
+    let away: { isVisible: boolean; isToast: boolean } | null = null;
 
     function onFocusIn({ target }: FocusEvent) {
       if (!(target instanceof Element)) return;
       const isVisible = target.matches(":focus-visible");
-      away = target.closest(OVER) ? { isVisible } : null;
+      const isToast = target.closest(".mh-toasts") !== null;
+      away = target.closest(OVER) ? { isVisible, isToast } : null;
       if (away) return;
       last = null;
       const id = target.closest<HTMLElement>("[data-movable]")?.dataset.movable;
@@ -85,8 +86,9 @@ export function useThingFocus(
       if (document.activeElement !== document.body) return;
       if (document.querySelector(OPEN)) return;
       if (away) {
-        const back = last ?? landed.current();
-        const { isVisible } = away;
+        const { isVisible, isToast } = away;
+        // A toast is about what was moved last. A dialog is about anything.
+        const back = last ?? (isToast ? landed.current() : null);
         away = null;
         // Nothing scrolls for somebody with a mouse or a thumb.
         if (back) focusOn(back.id, back.key, isVisible);

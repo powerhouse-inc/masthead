@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import type { Answer, PostDoc } from "./newsroom.js";
@@ -10,6 +9,7 @@ import {
   seenIn,
   stepSeen,
 } from "./revision.js";
+import { wordsOf } from "./words.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -487,9 +487,9 @@ describe("edits", () => {
     if (!("newer" in error)) throw new Error("It should be a conflict.");
     const whose = (sent: typeof change) =>
       afterConflict(
-        fingerprint(was),
-        fingerprint({ ...was, ...sent }),
-        fingerprint(error.newer.state),
+        wordsOf(was),
+        wordsOf({ ...was, ...sent }),
+        wordsOf(error.newer.state),
       );
     expect(whose(change)).toBe("arrived");
     expect(whose({ body: "Other words." })).toBe("theirs");

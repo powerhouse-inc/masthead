@@ -17,6 +17,17 @@ const isSeenIn = (box: HTMLElement | null) => {
   return !!box?.contains(active) && !!active?.matches(":focus-visible");
 };
 
+/** One Enter too many on these would start something nobody has asked for. */
+const STARTS = "button[type=submit], .mh-btn[data-look=solid]";
+
+function headingOf(element: HTMLElement): HTMLElement {
+  const screen = element.closest("main");
+  const heading = screen?.querySelector<HTMLElement>("h1");
+  if (!heading) return element;
+  heading.tabIndex = -1;
+  return heading;
+}
+
 /** `drawn` is what is in the box: it changes whenever something comes or goes. */
 export function useHold(drawn: unknown) {
   const box = useRef<HTMLDivElement>(null);
@@ -36,17 +47,24 @@ export function useHold(drawn: unknown) {
   }, [drawn]);
 
   /** Before the one with `id` is taken away. */
-  const passFocus = useCallback((id: number, next: number | null) => {
-    const active = document.activeElement;
-    const row = box.current?.querySelector(`[data-id="${id}"]`);
-    if (!(active instanceof HTMLElement) || !row?.contains(active)) return;
-    const to =
-      next === null
-        ? origin.current
-        : box.current?.querySelector<HTMLElement>(`[data-id="${next}"] button`);
-    if (to?.isConnected) to.focus({ preventScroll: true });
-    else active.blur();
-  }, []);
+  const passFocus = useCallback(
+    (id: number, next: number | null, isByKey: boolean) => {
+      const active = document.activeElement;
+      const row = box.current?.querySelector(`[data-id="${id}"]`);
+      if (!(active instanceof HTMLElement) || !row?.contains(active)) return;
+      const to =
+        next === null
+          ? isByKey && origin.current?.matches(STARTS)
+            ? headingOf(origin.current)
+            : origin.current
+          : box.current?.querySelector<HTMLElement>(
+              `[data-id="${next}"] button`,
+            );
+      if (to?.isConnected) to.focus({ preventScroll: true });
+      else active.blur();
+    },
+    [],
+  );
 
   const point = ({ pointerType, clientX, clientY }: PointerEvent) => {
     mouse.current = pointerType === "touch" ? null : { x: clientX, y: clientY };

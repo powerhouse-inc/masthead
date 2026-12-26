@@ -130,7 +130,13 @@ export function useKeepClear(
     });
     footSize.observe(foot);
     pageSize.observe(scroller);
-    page.addEventListener("focusin", soon);
+    /** One that comes back from a toast was here before, and nothing moves. */
+    const onFocusIn = ({ relatedTarget }: FocusEvent) => {
+      const isBack =
+        relatedTarget instanceof Element && relatedTarget.closest(".mh-toasts");
+      if (!isBack) soon();
+    };
+    page.addEventListener("focusin", onFocusIn);
     page.addEventListener("input", soon);
     page.addEventListener("keydown", onKeyDown);
     return () => {
@@ -138,7 +144,7 @@ export function useKeepClear(
       footSize.disconnect();
       pageSize.disconnect();
       app.style.removeProperty("--mh-go");
-      page.removeEventListener("focusin", soon);
+      page.removeEventListener("focusin", onFocusIn);
       page.removeEventListener("input", soon);
       page.removeEventListener("keydown", onKeyDown);
     };

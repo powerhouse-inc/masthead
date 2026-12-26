@@ -61,12 +61,14 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let shown = window.location.hash;
+    let opener: View | undefined;
     function onChange() {
       // Connect's router can announce the same address again.
       if (window.location.hash === shown) return;
       const { view: from } = placeIn(shown);
       shown = window.location.hash;
-      const place = { ...placeIn(shown), from };
+      if (from !== "post") opener = from;
+      const place = { ...placeIn(shown), from, opener };
       const isSameScreen = place.view === from;
       const next = () => setPlace(place);
       const canGlide = "startViewTransition" in document;

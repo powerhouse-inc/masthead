@@ -10,6 +10,7 @@ import type {
   SeenStep,
   SeenWithPlaces,
 } from "./newsroom.js";
+import { fieldsOf, isSaved, type Words } from "./words.js";
 
 const CONFLICTS = {
   text: "Somebody has changed this text at the same time.",
@@ -95,10 +96,10 @@ export const stepSeen = (state: PostState): SeenStep => ({
 
 /**
  * With whom a `CONFLICT` is. It can be with oneself: another change of one's own
- * was faster, or the edit did arrive and only its answer got lost. `was` is the
- * text that the edit was made on, `sent` what it made of it, and `now` the one in
- * `newer`. Compare either the `fingerprint` of the whole post, or the words of
- * every field, since the revision that you name next stands for all of them.
+ * was faster, or the edit did arrive and only its answer got lost. `was` are the
+ * texts that the edit was made on, `sent` what it made of them, and `now` those
+ * in `newer`, as `wordsOf` gives them. Only words are compared: a file that has
+ * come in meanwhile is nobody's text, and would make them look like another's.
  *
  * - `arrived`: the edit is in, and there is nothing left to send.
  * - `again`: nobody else has changed the text. Send the edit again.
@@ -106,9 +107,14 @@ export const stepSeen = (state: PostState): SeenStep => ({
  *
  * After the first two, name the revision of `newer`.
  */
-export const afterConflict = (
-  was: string,
-  sent: string,
-  now: string,
-): "arrived" | "again" | "theirs" =>
-  now === sent ? "arrived" : now === was ? "again" : "theirs";
+export function afterConflict(
+  was: Words,
+  sent: Words,
+  now: Words,
+): "arrived" | "again" | "theirs" {
+  // One that is only there now is that of a new place or file.
+  const known = fieldsOf(was).filter((field) => field in now);
+  const isAll = (other: Words) =>
+    known.every((field) => isSaved(field, now[field], other[field]));
+  return isAll(sent) ? "arrived" : isAll(was) ? "again" : "theirs";
+}
