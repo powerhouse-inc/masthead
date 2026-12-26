@@ -96,6 +96,43 @@ describe("sending again", () => {
     );
   });
 
+  it("counts from then on, however late it was", async () => {
+    const id = await sent([[x, "POST"]], REFUSED);
+    world.clock("15:00");
+    world.engine.isOn = false;
+    await run("mastheadRetryDelivery", seen(id));
+    expect(status(id)).toBe("QUEUED");
+    world.engine.isOn = true;
+    world.clock("16:59");
+    await scheduler.wake(id);
+    await scheduler.idle();
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("isn't given up on when a send hangs: it can be left out, and says so", async () => {
+    world.engine.accounts.set(x, "@ada");
+    const id = await world.post({
+      to: [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+    });
+    world.engine.fate = ({ channelId }) =>
+      channelId === x ? new Promise(() => {}) : SENT;
+    world.clock("09:00");
+    await scheduler.wake(id);
+    await vi.waitFor(() => expect(status(id, hook)).toBe("SENT"));
+    world.clock("10:01");
+    await scheduler.wake(id);
+    expect(status(id)).toBe("UNCLEAR");
+    await world.api.run("mastheadSkipDelivery", seen(id), editor);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "SKIPPED",
+      error: expect.stringMatching(/^This may be out on My x/) as string,
+    });
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+  });
+
   it("counts once, however often it is pressed", async () => {
     world.engine.accounts.set(x, "@ada");
     const id = await sent([[x, "POST"]], unclear(true));
@@ -859,6 +896,47 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     for (const post of [id, waiting, going]) await scheduler.wake(post);
     expect(world.engine.tries).toHaveLength(2);
   });
+
+  it.each(["webhook", "substack"])(
+    "a teaser that was overlooked asks, and doesn't go days later: %s",
+    async (moduleId) => {
+      vi.unstubAllEnvs();
+      const main = moduleId === "webhook" ? hook : letter;
+      const id = await world.post({
+        to: [
+          [main, "MAIN"],
+          [x, "TEASER", { delayMinutes: 10 }],
+        ],
+      });
+      world.engine.isOn = false;
+      world.clock("09:00");
+      await scheduler.wake(id);
+      await turnOff();
+      vi.setSystemTime(Date.parse(day("09:00")) + 72 * 60 * 60_000);
+      const url = "https://daily.substack.com/p/1";
+      const word = { ...seen(id, main), url };
+      // Asked about its link once, as nobody knows the webhook's address.
+      await world.api
+        .run("mastheadConfirmDelivery", word, editor)
+        .catch(() => {});
+      await world.api
+        .run("mastheadConfirmDelivery", { ...word, hasOpened: true }, editor)
+        .catch(() => {});
+      expect(status(id, main)).toBe("SENT");
+      world.engine.isOn = true;
+      await turnOn();
+      world.clock(11);
+      await scheduler.wake(id);
+      await scheduler.idle();
+      expect(world.engine.tries).toEqual([]);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        status: "FAILED",
+        error: expect.stringMatching(
+          /^This was due on 5 January at 10:10\. /,
+        ) as string,
+      });
+    },
+  );
 
   it("the link is needed for what others wait for, also then", async () => {
     vi.unstubAllEnvs();

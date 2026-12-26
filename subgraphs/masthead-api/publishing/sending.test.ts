@@ -581,11 +581,6 @@ describe("when it can't be sent right away", () => {
       expect(status(id)).toBe("UNCLEAR");
       expect(world.engine.tries).toHaveLength(1);
     });
-
-    it("can be left out, and says that it may be out", async () => {
-      const { id } = await hangs();
-      expect((await world.row(id, x)).unsure).toBe(true);
-    });
   });
 
   it("says that it waits in its channel's line, and is over after two hours", async () => {
