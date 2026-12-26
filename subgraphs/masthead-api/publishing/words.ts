@@ -15,6 +15,13 @@ export const NO_ANSWER_TEXT =
   "For an hour, the workflow engine hasn't been able to say what became of this post. Look at the channel before you send it again.";
 export const ENGINE_SILENT =
   "The workflow engine doesn't answer, so nothing goes out to channels. Whoever runs the Switchboard finds the reason in its log, and should restart it.";
+export const BLOG_SILENT =
+  "For an hour, the blog hasn't been able to say whether this article is there. Whoever runs the Switchboard finds the reason in its log. Send it again, or leave it out.";
+/** After "Nothing was sent." or before it. */
+export const NOT_READY =
+  "Masthead couldn't get this ready for its channel. Whoever runs the Switchboard finds the reason in its log.";
+export const NOT_HANDED_OVER =
+  "For an hour, Masthead couldn't hand this over to its channel. Nothing was posted. Send it again, or leave it out. If it fails once more, whoever runs the Switchboard finds the reason in its log.";
 export const LONG_ON_ITS_WAY =
   "This has been on its way for more than an hour. Other posts to this channel may be ahead of it. If it stays like this, ask whoever runs the Switchboard to look at its log and restart it: Masthead then finds out what became of the post.";
 export const ANOTHER_TEXT =

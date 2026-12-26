@@ -7,6 +7,7 @@ import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { isWithdrawn, waitsForLink } from "../../../lib/deliveries.js";
 import { modulesOf } from "../../../lib/publication.js";
 import { noteReconnect } from "../engine/connections.js";
+import { logFailure } from "../errors.js";
 import type { NewRow, Row } from "./ledger.js";
 import { isUnsure, meaningOf, type Known, type Meaning } from "./results.js";
 import {
@@ -181,7 +182,11 @@ export function createSettle(
         const isNew = status === "SENDING";
         if (isNew || (isPending(delivery) && result.kind === "sent")) {
           if (result.kind === "refused" && result.reconnect) {
-            await noteReconnect(at.publication, channelId);
+            await noteReconnect(at.publication, channelId).catch(
+              // The next refusal notes it. This result can't wait for that.
+              (error: unknown) =>
+                logFailure(`Channel ${channelId} can't be marked`, error),
+            );
           }
           const isOver =
             meaning.again !== undefined && pointsToMain(role) && isOff;

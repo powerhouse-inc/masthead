@@ -8,6 +8,7 @@ import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
 import { GRACE, releasable, releaseTime } from "../../../lib/deliveries.js";
 import { modulesOf, rulesOf } from "../../../lib/publication.js";
+import { logFailure } from "../errors.js";
 import {
   copyOf,
   inputOf,
@@ -49,7 +50,9 @@ import {
   NO_ANSWER_TEXT,
   NO_LINK_COMES,
   NOT_APPROVED_NOW,
+  NOT_HANDED_OVER,
   NOT_PUBLIC,
+  NOT_READY,
   NOTHING_POSTED,
   tooLate,
   troubleOf,
@@ -104,10 +107,10 @@ export function decisionOn(place: Place): Decision {
     return isStranded && from === null ? fail(NO_LINK_COMES) : wait;
   }
   if (row.not_before !== null && row.not_before > iso(now)) return wait;
-  const at = Date.parse(delivery.at);
-  // Before each repeat the engine is asked, and it hasn't said anything.
-  if (place.isTaken && row.unsure && now - at > NO_ANSWER) {
-    return fail(NO_ANSWER_TEXT);
+  // It was claimed again and again, and never got further.
+  if (place.isTaken && now - Date.parse(delivery.at) > NO_ANSWER) {
+    // Before a repeat the engine is asked, and it hasn't said anything.
+    return fail(row.unsure ? NO_ANSWER_TEXT : NOT_HANDED_OVER);
   }
   if (place.trouble) return fail(place.trouble);
 
@@ -131,8 +134,7 @@ export function decisionOn(place: Place): Decision {
   }
   if (kind === "handoff") return { kind: "ask" };
   const off = kind === "piece" && !place.isOn.ok ? place.isOn.reason : null;
-  // Its time, or when a person or the channel last wanted it to go.
-  const due = Math.max(from ?? 0, Date.parse(row.not_before ?? "") || 0, at);
+  const due = dueSince(from, row, delivery);
   if (now - due > GRACE) {
     const why =
       off === null ? undefined : `the workflow engine was off: ${off}`;
@@ -141,6 +143,24 @@ export function decisionOn(place: Place): Decision {
   if (off === null) return { kind: "claim", input };
   // It starts by itself, a little later than Masthead.
   return now - due > ENGINE_STARTS ? { kind: "wait", reason: off } : wait;
+}
+
+/** Its time, or when a person or the channel last wanted it to go. */
+const dueSince = (
+  from: number | null,
+  { not_before }: Pick<Row, "not_before">,
+  { at }: Delivery,
+) => Math.max(from ?? 0, Date.parse(not_before ?? "") || 0, Date.parse(at));
+
+/** The same if its copy can't be made ready, because something is broken. */
+export function whenBroken(place: Omit<Place, "copy">): Decision {
+  const { state, delivery, row, settings, now } = place;
+  const from = releaseTime(state, delivery.channelId, modulesOf(settings));
+  const waits = now - dueSince(from, row, delivery);
+  if (from === null || waits <= ENGINE_STARTS) return wait;
+  return waits > NO_ANSWER
+    ? fail(`${NOTHING_POSTED} ${NOT_READY}`)
+    : { kind: "wait", reason: NOT_READY };
 }
 
 const mainOf = ({ destinations, deliveries }: State): Delivery | undefined =>
@@ -202,22 +222,29 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       const isTaken = written.deliveries.some(
         (one) => one.channelId === channelId && one.status === "SENDING",
       );
-      const copy = await copyFor(at, delivery, sealed, moment);
-      if (!("problem" in copy) && copy.wanted.length > 0) {
-        step.wanted.push(...copy.wanted);
-        continue;
+      const place = {
+        ...{ state, delivery, isTaken, row, settings },
+        ...{ trouble: troubleOf(settings, channelId), isOn: moment.isOn },
+        ...{ mediaBase: parts.mediaBase(), now: Date.now() },
+      };
+      let copy: Found;
+      let next: Decision;
+      try {
+        copy = await copyFor(at, delivery, sealed, moment);
+        if (!("problem" in copy) && copy.wanted.length > 0) {
+          step.wanted.push(...copy.wanted);
+          continue;
+        }
+        next =
+          "problem" in copy
+            ? fail(copy.problem)
+            : decisionOn({ ...place, copy: copy.value });
+      } catch (error) {
+        // The other places don't wait for this one.
+        logFailure(`Post ${id} can't be made ready for ${channelId}`, error);
+        copy = { problem: NOT_READY };
+        next = whenBroken(place);
       }
-      const next =
-        "problem" in copy
-          ? fail(copy.problem)
-          : decisionOn({
-              ...{ state, delivery, isTaken, row, settings },
-              copy: copy.value,
-              trouble: troubleOf(settings, channelId),
-              isOn: moment.isOn,
-              mediaBase: parts.mediaBase(),
-              now: Date.now(),
-            });
       if (next.kind === "wait") {
         const { reason: error } = next;
         if (error && delivery.error !== error) {

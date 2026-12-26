@@ -3,7 +3,9 @@
  * engine is asked what became of it.
  */
 import { moduleById } from "../../../integrations/registry.js";
+import { within } from "../../../processors/post-index/patience.js";
 import { AskLater } from "../engine/runtime.js";
+import { logFailure } from "../errors.js";
 import { findPublication, type DriveId } from "../permissions/find.js";
 import type { Copy, inputOf } from "./copies.js";
 import type { Row } from "./ledger.js";
@@ -16,11 +18,19 @@ import {
   type PublisherParts,
 } from "./step.js";
 import {
+  BLOG_SILENT,
   NO_ANSWER_TEXT,
+  NOT_READY,
   NOTHING_POSTED,
   STOPPING,
   troubleOf,
 } from "./words.js";
+
+/** All that is asked before a hand-over, together. */
+const READY_LIMIT = 120 * SECOND;
+
+const isOnBlog = ({ moduleId }: Copy) =>
+  moduleById(moduleId)?.delivery.kind === "blog";
 
 export function createHandOver(
   parts: PublisherParts,
@@ -46,6 +56,32 @@ export function createHandOver(
     }
   }
 
+  /**
+   * What has to be known before a claimed delivery is handed over: that it still
+   * may be, and whose account it goes to. Undefined if nobody can say yet.
+   */
+  async function readyFor(
+    driveId: DriveId,
+    claim: Row,
+    isBlog: boolean,
+  ): Promise<Known | Pick<Row, "account" | "connection"> | undefined> {
+    const { channel_id: channelId, unsure } = claim;
+    // Somebody may have switched it off since.
+    const trouble = await troubleNow(driveId, channelId);
+    if (trouble) return { kind: "stopped", reason: trouble };
+    // The blog knows what it has, and asking it twice changes nothing.
+    if (unsure && !isBlog) {
+      const before = await askFor(claim, claim.claimed_at);
+      if (before === undefined || before.kind === "sent") return before;
+      const other = await otherAccount(claim);
+      if (other) return { kind: "stopped", reason: other };
+    }
+    return {
+      account: isBlog ? null : ((await engine.accountOf(channelId)) ?? null),
+      connection: (await parts.connectionOf(channelId)) ?? null,
+    };
+  }
+
   /** Hands a claimed delivery over, once. True if its result is known then. */
   async function handOver(
     { driveId, post, publication }: At,
@@ -54,22 +90,21 @@ export function createHandOver(
     input: ReturnType<typeof inputOf>,
   ): Promise<boolean> {
     const { channel_id: channelId, delivery_id: deliveryId, unsure } = claim;
-    const isBlog = moduleById(copy.moduleId)?.delivery.kind === "blog";
-    // Somebody may have switched it off since.
-    const trouble = await troubleNow(driveId, channelId);
-    if (trouble) return know(claim, { kind: "stopped", reason: trouble });
-    // The blog knows what it has, and asking it twice changes nothing.
-    if (unsure && !isBlog) {
-      const before = await askFor(claim, claim.claimed_at);
-      if (before?.kind === "sent") return know(claim, before);
-      if (before === undefined) return false;
-      const other = await otherAccount(claim);
-      if (other) return know(claim, { kind: "stopped", reason: other });
+    const isBlog = isOnBlog(copy);
+    let ready: Awaited<ReturnType<typeof readyFor>>;
+    try {
+      ready = await within(readyFor(driveId, claim, isBlog), READY_LIMIT);
+    } catch (error) {
+      logFailure(`A delivery to ${channelId} can't be made ready`, error);
+      // Certainly: it isn't handed over before all of that is known.
+      const reason = `Nothing was sent. ${NOT_READY}`;
+      return know(claim, { kind: "not-sent", reason });
     }
+    if (ready === undefined) return false;
+    if ("kind" in ready) return know(claim, ready);
     const handed = await ledger.change(claim, {
       ...{ state: "handed", handed_at: iso(), sends: claim.sends + 1 },
-      account: isBlog ? null : ((await engine.accountOf(channelId)) ?? null),
-      connection: (await parts.connectionOf(channelId)) ?? null,
+      ...ready,
     });
     // Somebody else has it: another process, or it is settled.
     if (!handed) return false;
@@ -147,27 +182,45 @@ export function createHandOver(
     }
   }
 
-  /** Asks about a delivery that was handed over, maybe by another process. */
+  /** What the blog or the engine says of a delivery that was handed over. */
+  async function answerOn(
+    row: Row,
+    copy: Copy | undefined,
+  ): Promise<Known | undefined> {
+    if (!copy || !isOnBlog(copy)) return askFor(row, row.claimed_at);
+    const answer = await parts.blog().publish({
+      ...{ postId: row.post_id, publicationId: row.publication_id, copy },
+      since: new Date(row.handed_at ?? 0),
+    });
+    return answer.kind === "running" ? undefined : answer;
+  }
+
+  /**
+   * Asks about a delivery that was handed over, maybe by another process. After
+   * an hour without an answer a person has to look, also if asking fails.
+   */
   async function ask(row: Row): Promise<boolean> {
-    const copies = await ledger.copiesOf(row.post_id, row.round);
-    const sealed = copies.find(
-      ({ channel_id, number }) =>
-        channel_id === row.channel_id && number === row.copy_number,
-    );
-    const copy = sealed && (JSON.parse(sealed.copy) as Copy);
+    const isOver =
+      Date.now() - Date.parse(row.handed_at ?? "") >= NO_ANSWER ||
+      row.handed_at === null;
+    let copy: Copy | undefined;
     let result: Known | undefined;
-    if (copy && moduleById(copy.moduleId)?.delivery.kind === "blog") {
-      const answer = await parts.blog().publish({
-        ...{ postId: row.post_id, publicationId: row.publication_id, copy },
-        since: new Date(row.handed_at ?? 0),
-      });
-      result = answer.kind === "running" ? undefined : answer;
-    } else {
-      result = await askFor(row, row.claimed_at);
+    try {
+      const copies = await ledger.copiesOf(row.post_id, row.round);
+      const sealed = copies.find(
+        ({ channel_id, number }) =>
+          channel_id === row.channel_id && number === row.copy_number,
+      );
+      copy = sealed && (JSON.parse(sealed.copy) as Copy);
+      result = await answerOn(row, copy);
+    } catch (error) {
+      if (!isOver) throw error;
+      logFailure(`Nobody can say what became of ${row.delivery_id}`, error);
     }
     if (result) return know(row, result);
-    if (Date.now() - Date.parse(row.handed_at ?? "") < NO_ANSWER) return false;
-    return know(row, { kind: "unclear", reason: NO_ANSWER_TEXT });
+    if (!isOver) return false;
+    const reason = copy && isOnBlog(copy) ? BLOG_SILENT : NO_ANSWER_TEXT;
+    return know(row, { kind: "unclear", reason });
   }
 
   /** Why a repeat would go somewhere else than the try before, if it would. */

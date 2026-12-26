@@ -1,5 +1,5 @@
 import type { Copy } from "./copies.js";
-import { decisionOn, type Place } from "./release.js";
+import { decisionOn, whenBroken, type Place } from "./release.js";
 import type { Delivery, PublicationState, State } from "./step.js";
 
 /** Publishing started then, and everything is seen from there. */
@@ -238,6 +238,12 @@ it.each<[string, Place, string, (string | RegExp)?]>([
   // ── what a crash has left ──
   ["it was claimed, and never sent", alone(5, {}, { isTaken: true }), "claim"],
   [
+    "but not for more than an hour",
+    alone(61, {}, { isTaken: true }),
+    "fail",
+    /For an hour.*Nothing was posted/,
+  ],
+  [
     "and an earlier try may be out",
     alone(61, {}, { isTaken: true, row: { unsure: true, not_before: null } }),
     "fail",
@@ -249,6 +255,20 @@ it.each<[string, Place, string, (string | RegExp)?]>([
   const said = "reason" in decision ? decision.reason : undefined;
   if (reason instanceof RegExp) expect(said).toMatch(reason);
   else expect(said).toBe(reason);
+});
+
+it.each<[string, Place, string, RegExp?]>([
+  ["isn't told before its time", alone(-1), "wait"],
+  ["nor in the first minutes", alone(2), "wait"],
+  ["then is, while it is tried again", alone(3), "wait", /couldn't get this/],
+  ["and is over after an hour", alone(61), "fail", /^Nothing was posted\./],
+  ["unless it waits for the link", pointing(61, {}), "wait"],
+])("a place that can't be made ready %s", (_, given, kind, reason) => {
+  const decision = whenBroken(given);
+  expect(decision.kind).toBe(kind);
+  const said = "reason" in decision ? decision.reason : undefined;
+  if (reason) expect(said).toMatch(reason);
+  else expect(said).toBeUndefined();
 });
 
 it("fills the main post's link in", () => {
