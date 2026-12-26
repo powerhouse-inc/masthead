@@ -41,6 +41,18 @@ Each channel's two documents are unlisted and hang only under that drive. They
 are found by a note in the permission tables, never by a title, so a stranger
 who guesses an id learns nothing.
 
+**A document's policy names the operations** that the Switchboard may run on it
+(`OPERATIONS` in `workflows.ts`). If a new version of Masthead uses others, the
+channels stay connected: a document with another list still counts as ours, as
+long as everything else in its policy is today's, and the start and the next send
+allow it today's operations. Any other change of that policy makes every channel
+"not connected", so it needs a way for the documents that exist.
+
+**Removing a channel disconnects it first**, under the same locks, and is refused
+while a post is going out there. At the start, connections whose channel is in no
+publication any more are taken down, once the engine runs. If a publication of
+ours can't be read then, none is: the secrets couldn't be brought back.
+
 ## Never twice, and after a crash
 
 - **One attempt.** The step sets `retry.maxAttempts: 1`; the policy's default
@@ -53,11 +65,20 @@ who guesses an id learns nothing.
   longer match, so the start (`prepare`) moves every channel's pin to the
   installed version and publishes the workflow again. A send does the same by
   itself if it finds a stale pin.
-- **No run means nothing was sent.** The engine writes a run before the step
-  starts. After a crash Masthead looks a delivery up by its id in the run list;
-  a `PENDING` run still goes out by itself. A run that merely says `FAILED` may
-  have been sent — `results.ts` sorts the outcomes, and a timeout, a crash or an
-  unknown error is **unclear**, never "not sent".
+- **"Not sent" and "refused" need a witness.** The engine writes a run before
+  its step starts, so after a crash Masthead looks a delivery up by its id in the
+  run list. But the journal loses runs: after 30 days
+  (`PH_WORKFLOWS_RUN_RETENTION_DAYS`), with the workflow of a channel that was
+  disconnected, and when a database is restored. So Masthead notes by itself how
+  many runs it has begun for each delivery (`tries.ts`), before the first one
+  waits for its turn and again before each one begins. If the journal has fewer,
+  if there is no note, or if a run says that it was a repeat and the one before
+  it is missing, only "sent" and "running" pass, and everything else is
+  **unclear**. The notes lie in the same database as the journal, so a backup has
+  both or neither.
+- **A run that says `FAILED` may have been sent.** `results.ts` sorts the
+  outcomes by the error's name. A timeout, a crash or an unknown error is
+  unclear. A `PENDING` run still goes out by itself, also after a restart.
 - **One send at a time per channel**, and never a second run of a delivery that
   is still going: `send` asks the engine first. A refused or unclear result that
   the process is already handling is not started again.
@@ -73,22 +94,34 @@ connection runs only with its own piece). The seal stops that, end to end:
   restart and Masthead can read it to sign) and mirrors it as the connection
   secret `mastheadSeal`, which the piece reads to check.
 - Every send carries a seal (`pieces/shared/seal.ts`) over the whole post and
-  the time, computed the same way on both sides. The piece refuses a post whose
-  seal is missing, wrong or expired. See `docs/pieces.md`, "Masthead's seal".
-- The table is the one that wins. A crash during connect leaves the channel off
-  (the workflow is enabled last), so a connecting again writes one key to both
-  and no approved post is ever refused for a mismatch.
+  the time, computed the same way on both sides. The piece contacts nobody if the
+  seal is missing, wrong or expired, and says `NotApproved`. That is no refusal
+  by the channel: the bridge makes it "not sent", or unclear on a repeat. See
+  `docs/pieces.md`, "Masthead's seal".
+- A seal holds as long as a run may wait in the engine before its step, and five
+  minutes more. Both come from `LONGEST_WAIT_SECONDS`. Within that time, a copy
+  of a run that somebody else starts would go out a second time, because the
+  piece looks for an earlier try only on a repeat. Nobody but Masthead can read a
+  run, so nobody can copy one.
+- The key in the table is the one that signs. Without it nothing is started: the
+  send says "not sent, connect the channel again", and so does the check. A crash
+  while connecting leaves the channel off, because the workflow is enabled last.
+  Connecting again writes one new key to both.
 
 ## What binds a connection to its piece
 
-The engine binds a connection to a piece by the **package name only**, and for
-our names it always prefers the local installed bundle, so a stranger's step
-with our connection runs **our** code, not theirs — and the seal then refuses
-it. This holds only while nobody but us can publish `@froid1911/*` to the
-configured registry or to npm. If the environment's registry lets arbitrary
-users publish under our name, a signed-in person could run their own code with a
-channel's connection and read its secret; the seal would not help. Keep the
-registry's publish rights to us. (Reported to Powerhouse; see the report.)
+The engine binds a connection to a piece by the **package name only**. A step of
+any other piece gets `ConnectorMismatchError` and not the connection. For our
+names the engine always prefers the local installed bundle, also when a step asks
+for a version that doesn't exist, so a stranger's step with our connection runs
+**our** code, not theirs — and the seal then refuses it. `pnpm test:engine` runs
+all of these.
+
+This holds only while nobody but us can publish `@froid1911/*` to the configured
+registry or to npm. If the environment's registry lets arbitrary users publish
+under our name, a signed-in person could run their own code with a channel's
+connection and read its secret; the seal would not help. Keep the registry's
+publish rights to us. (Reported to Powerhouse; see the report.)
 
 ## Two findings for whoever runs the environment
 
@@ -103,3 +136,41 @@ registry's publish rights to us. (Reported to Powerhouse; see the report.)
    `PH_WORKFLOWS_SECRETS_MASTER_KEY`, and set `PH_WORKFLOWS_SINGLETON_OWNER` to a
    steady name so a restart takes its workflows back at once. Ready-made pieces
    need npm reachable; ours don't.
+
+## What the publisher has to know
+
+- **`send` right after the claim, and `outcome` for everything that was left
+  `SENDING`.** A delivery that never reached `send` is unclear, because nobody
+  saw it. One that waited for its turn in `send` is "not sent".
+- **`running` can be the answer after a restart.** The post then goes out by
+  itself. Keep the delivery on `SENDING` and ask again. `AskLater` means the same:
+  nobody can say yet, never "not sent".
+- **Unclear stays unclear** under the same delivery id, whatever a later try says,
+  unless it turns out to be sent. A new id knows nothing of the old one, so only
+  a person may decide on it.
+- **After "not sent", use the same id, without `repeat`.** `repeat` says that an
+  earlier try may have gone out, and then "not sent" and "refused" become unclear
+  if the journal has no such try.
+- **After a refusal, use a new id**, also after `RateLimited`: the same id without
+  `repeat` only gives the old refusal back.
+- **`send` can take 15 minutes and more**, because it waits for the other posts of
+  the channel. Don't let one channel hold up the others.
+- **Look before each send whether the channel is still there and switched on.** The
+  engine knows neither. A channel that was removed has no connection any more, but
+  one that is switched off still sends.
+- **A new sign-in counts before `mastheadCheckChannel` runs**, so the account's
+  name in the publication can be old. Compare it with `accountOf`, which knows no
+  name from the moment somebody starts to sign in until the next check.
+- **`reconnect`** comes only if the service itself has ended the sign-in, or
+  nobody has signed in yet. If the service that renews it doesn't answer, the post
+  is "not sent" and can go out a little later.
+- **After a restored database** nobody can tell what went out since the backup.
+  Posts that went out then may look scheduled again. Turn publishing off before
+  you restore, and look at the channels.
+
+## Trying the real engine
+
+`pnpm test:engine` builds a copy of the project and runs it on this computer. The
+engine asks `registry.vetra.io`, npm and `cloud.activepieces.com` for the names of
+pieces, also of ours. The test refuses that (`scripts/test-engine/no-way-out.ts`)
+and prints who was asked for.
