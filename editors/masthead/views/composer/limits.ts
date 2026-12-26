@@ -1,6 +1,7 @@
 /** How long a text is for its place, and where it is too long. */
 import type { Composed } from "../../../../lib/compose.js";
 import type { IntegrationModule } from "../../../../integrations/types.js";
+import { countWords } from "../../lib/count-words.js";
 import type { Channel } from "../../lib/newsroom.js";
 
 export interface Length {
@@ -8,17 +9,6 @@ export interface Length {
   /** Null where a text can be as long as it wants. */
   max: number | null;
   unit: "words" | "characters" | "bytes";
-}
-
-const UNSPACED = /[\p{scx=Han}\p{scx=Hira}\p{scx=Kana}\p{scx=Thai}]/u;
-const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
-
-/** As people count them, also where there are no spaces between words. */
-export function countWords(text: string): number {
-  if (!UNSPACED.test(text)) return text.match(/[\p{L}\p{N}]\S*/gu)?.length ?? 0;
-  let count = 0;
-  for (const { isWordLike } of WORDS.segment(text)) if (isWordLike) count++;
-  return count;
 }
 
 export function limitOf(

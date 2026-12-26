@@ -19,6 +19,7 @@ import { liveNow, runSheet, upcoming } from "../lib/runsheet.js";
 import { approvedSays, plannedSays, sentAgainSays } from "../lib/said.js";
 import { goesOut, isApproved, look, standing } from "../lib/standing.js";
 import { MINUTE } from "../lib/time.js";
+import { whatIsNew } from "../lib/what-is-new.js";
 import { liveWords, progressOf, restWords } from "../shell/live.js";
 import { wordsIn, type RandomNewsroom } from "./random-newsroom.js";
 import {
@@ -48,6 +49,7 @@ export const seen = {
   offTheBlog: 0,
   writerMayNot: 0,
   severalWays: 0,
+  newInTabs: 0,
 };
 
 const PLANNED = ["IDEA", "DRAFT", "IN_REVIEW", "CHANGES_REQUESTED", "APPROVED"];
@@ -318,6 +320,7 @@ export function compareWords(
     }
     if (isApproved(state, room.rules)) expect(hasNews(coverage)).toBe(false);
   }
+  compareNews(stored, newsroom, room);
   if (!version) return;
   const isOther = fingerprint(version) !== fingerprint(state);
   expect(hasNews(coverage)).toBe(isOther);
@@ -334,5 +337,52 @@ export function compareWords(
     });
   if (joinedUp(version) !== joinedUp({ ...version, ...state })) {
     expect(seesNews(coverage)).toBe(true);
+    expect(whatIsNew(doc, room).onlySpace).toBe(false);
+  }
+}
+
+/**
+ * Whoever approves a post in the Composer sees one tab of it. So every word that
+ * nobody has approved is in a part that the review names, with its tab.
+ */
+function compareNews(stored: StoredPost, newsroom: RandomNewsroom, room: Room) {
+  const state = stateOf(stored);
+  if (state.publishingStartedAt != null) return;
+  const news = whatIsNew(asDoc(stored), room);
+  const { rules } = newsroom.server();
+  const isApproved = (word: string) => {
+    const { by, approvedBy } = newsroom.words.get(word)!;
+    const counts = [...approvedBy].filter(
+      (id) =>
+        rules.reviewers.includes(id) && (rules.allowSelfApproval || id !== by),
+    );
+    return counts.length >= rules.requiredApprovals;
+  };
+  const parts = new Map(news.parts.map((part) => [String(part.key), part]));
+  const compared = (key: string, text: string, channelIds: string[]) => {
+    const missing = wordsIn(text).filter((word) => !isApproved(word));
+    if (missing.length === 0) return;
+    seen.newInTabs++;
+    const part = parts.get(key);
+    expect(part?.newWords ?? 0, `${key}: ${text}`).toBeGreaterThanOrEqual(
+      missing.length,
+    );
+    if (part && !part.isHidden && part.channelId !== null) {
+      expect(channelIds).toContain(part.channelId);
+    }
+    for (const id of channelIds) expect(news.places).toContain(id);
+  };
+  compared("title", state.title, []);
+  const { destinations } = state;
+  const usesBody = destinations.filter(
+    ({ role, text }) => role !== "TEASER" && text == null,
+  );
+  const shows = usesBody.map(({ channelId }) => channelId);
+  compared("body", state.body, shows);
+  if (parts.has("body")) {
+    expect(parts.get("body")!.isHidden).toBe(shows.length === 0);
+  }
+  for (const { channelId, text } of destinations) {
+    if (text != null) compared(`text:${channelId}`, text, [channelId]);
   }
 }
