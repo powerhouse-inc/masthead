@@ -21,7 +21,7 @@ import { requireRoom, requireStorable } from "./door-checks.js";
 import { problem } from "./errors.js";
 import { requirePost } from "./post-access.js";
 import { postTables } from "./post-tables.js";
-import { moveAll, type Move } from "./replans.js";
+import { clockText, moveAll, requireSettled, type Move } from "./replans.js";
 import { roomFor } from "./room/rooms.js";
 import {
   MastheadSeenPostInput,
@@ -45,7 +45,7 @@ interface Replanning extends Call {
   args: {
     driveId: string;
     slot?: {
-      id?: string | null;
+      id: string;
       weekday: number;
       time: string;
       label?: string | null;
@@ -79,6 +79,7 @@ function replan(call: Replanning) {
         "The app has to send either a slot or settings. Reload the page and try again.",
       );
     }
+    requireSettled(drive.id);
     const before = publication.state.global;
     let step: PublicationAction;
     if (slot) {
@@ -132,8 +133,11 @@ function replan(call: Replanning) {
       moves.push({ postId, from, to: { slotAt, slotId } });
     }
     const move = () =>
-      moveAll(drive.id, publication, moves, actor.id, () =>
-        write(request, Publication, publication, [step]),
+      moveAll(
+        drive.id,
+        publication,
+        { moves, after: clockText(after), by: actor.id },
+        () => write(request, Publication, publication, [step]),
       );
     await (settings ? savingSettings(settings, publication, move) : move());
     return true;

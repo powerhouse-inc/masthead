@@ -579,6 +579,9 @@ export function createTestApi({
       store.interrupt = task;
     },
 
+    /** The half of the client that writes, for tests that replace a part. */
+    writes: store.write,
+
     /** Runs before each of the API's writes. */
     beforeEveryWrite: (task: (documentId: string) => unknown) => {
       store.watch = task;

@@ -180,9 +180,12 @@ export function requireRole(member: Member, action: Action, own = false) {
 /** The lock for everything that changes a drive's publication. */
 export const publicationLock = (driveId: DriveId) => `publication:${driveId}`;
 
-/** Before anything else happens there: what a crash has left half done. */
-export const settle = (driveId: DriveId): Promise<void> =>
-  settleReplan(driveId, publicationLock(driveId));
+/**
+ * Before anything else happens there: what a crash has left half done. Where
+ * that fails, only what can change slots or times tries again at once.
+ */
+export const settle = (driveId: DriveId, isNeeded = false): Promise<void> =>
+  settleReplan(driveId, publicationLock(driveId), isNeeded);
 
 /**
  * Looks once more, while nobody changes the publication, if the first look says
@@ -214,7 +217,7 @@ export async function withMember<T>(
 ): Promise<T> {
   requireCaller(request, "work on this publication");
   const id = await requireDrive(subgraph, request, driveId);
-  await settle(id);
+  await settle(id, true);
   return withLock(publicationLock(id), async () =>
     task(await requireMember(subgraph, request, driveId)),
   );

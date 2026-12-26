@@ -12,6 +12,7 @@ import {
   SlotNotFound,
 } from "../../document-models/publication/v1/errors.js";
 import { refusal } from "./errors.js";
+import { requireSettled } from "./replans.js";
 import { MastheadDestinationInput } from "./schema.js";
 import { actions, asMember, CALL, change, DONE } from "./shared.js";
 import { write } from "./writes.js";
@@ -52,7 +53,8 @@ export const slotEntries = <TSubgraph extends BaseSubgraph>(
     },
     type: ph.OID({ required: true }),
     resolve: (call) =>
-      asMember(call, "manageSlots", async ({ publication }) => {
+      asMember(call, "manageSlots", async ({ drive, publication }) => {
+        requireSettled(drive.id);
         const { weekday, time, label, presetId } = call.args;
         const { slots } = publication.state.global;
         const id = savedId(call.args.id, slots, SlotNotFound);
@@ -67,9 +69,10 @@ export const slotEntries = <TSubgraph extends BaseSubgraph>(
     args: { ...CALL, id: ph.OID({ required: true }) },
     type: DONE,
     resolve: (call) =>
-      change(call, "manageSlots", () => [
-        actions.removeSlot({ id: call.args.id }),
-      ]),
+      change(call, "manageSlots", (_, driveId) => {
+        requireSettled(driveId);
+        return [actions.removeSlot({ id: call.args.id })];
+      }),
   }),
 
   schema.mutation("mastheadSavePreset", {

@@ -279,7 +279,10 @@ mutation Swap($postA: OID!, $postB: OID!, $seen: MastheadSeenTimesInput) {
 }
 ```
 
-**A slot, or the time zone, together with the posts.** `slot` or `settings`, not both. `seen` is every post that `seenIn` in `lib/planned.ts` gives for the change, worked out by the server's time: `plannedIn`, then `replanned`, then `seenIn`. `REFUSED` has the `postId` of the first post that isn't so any more, for the page to name it. All of it happens, or nothing, also if the Switchboard stops in the middle.
+**A slot, or the time zone, together with the posts.** `slot` or `settings`, not both. `seen` is every post that `seenIn` in `lib/planned.ts` gives for the change, worked out by the server's time: `plannedIn`, then `replanned`, then `seenIn`. `REFUSED` has the `postId` of the first post that isn't so any more, for the page to name it. All of it happens, or nothing, also if the Switchboard stops in the middle: then the posts are put back before anybody asks again. `slot` needs the `id` of a slot that is there; a new one has no posts to move, and `mastheadSaveSlot` adds it.
+
+- **If posts can't be put back,** Masthead tries again until they are. Meanwhile slots, the time zone and the times of these posts answer `BUSY`, and everything else works. For a moment the copy can show some of these posts at their new times and the slot at its old one.
+- **A post that began to go out in the middle** stays at its new time. `around.warning` names it to admins for a week.
 
 ```graphql
 mutation Replan(
@@ -403,7 +406,7 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `workflowsNearby`    | `around.workflowsNearby`: true wherever the workflow engine runs, since everybody who can sign in may create documents there. False if whoever runs the Switchboard has set `MASTHEAD_TEAM_ONLY=true`: then don't warn |
 | `driveAddress`       | `around.driveAddress`                                                                                                                                                                                                  |
 | `blogAddress`        | `around.blogAddress`. With a site of the publication's own it has `{slug}` in it: cut that off to show it                                                                                                              |
-| `warning`            | `around.warning`                                                                                                                                                                                                       |
+| `warning`            | `around.warning`, for admins: who else can change the drive, and which posts a change of the slots has left behind                                                                                                     |
 | `older`              | `from`, and the argument `from`                                                                                                                                                                                        |
 | `loadMedia`          | See "Files"                                                                                                                                                                                                            |
 | `loadCopy`           | Comes with the publisher                                                                                                                                                                                               |

@@ -233,7 +233,11 @@ export const MastheadSeenTimesInput = ph.input("MastheadSeenTimesInput", {
 
 export const MastheadSlotChangeInput = ph.input("MastheadSlotChangeInput", {
   fields: {
-    id: ph.OID({ description: "Of the slot that it replaces." }),
+    id: ph.OID({
+      required: true,
+      description:
+        "Of the slot that it replaces. A new one has no posts to move: `mastheadSaveSlot` adds it.",
+    }),
     weekday: ph.Int({ required: true, description: "1 is Monday." }),
     time: ph.String({
       required: true,
