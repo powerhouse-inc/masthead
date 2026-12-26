@@ -202,7 +202,7 @@ An admin sets the site's address in Masthead, such as `https://blog.example.com/
 ```
 
 - `event` is `article.published`, `article.changed`, `article.removed`, or `blog.changed`, which has no `slug` and `url` and means all of it. There may be more one day.
-- Answer with a status from 200 to 299 within 10 seconds. Otherwise Masthead tries twice more, after 10 seconds and after a minute, with the same `id`. It follows no redirects.
+- Answer with a status from 200 to 299 within 10 seconds. Otherwise Masthead tries twice more, after 10 seconds and after a minute, with the same `id`, and for `article.removed` every hour for a day. It follows no redirects.
 - The body is a hint and not the article. Ask the API for what is there now.
 
 **Teasers wait for your site.** Masthead loads the article's address there until it answers without an error, for up to 10 minutes, and then asks an editor. A site that lets only browsers in, or is slow to build, holds back teasers, but not the article: the API has it before the call.

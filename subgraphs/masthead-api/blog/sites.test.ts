@@ -4,6 +4,7 @@ import { day } from "../publishing/testing.js";
 import { PEOPLE, testDatabase } from "../testing.js";
 import { createCalls, lastCall, type Calls } from "./calls.js";
 import { PATIENCE } from "./place.js";
+import { blogTables } from "./tables.js";
 import { createSites, type Sites } from "./sites.js";
 import { BLOGS, createBlogWorld, type BlogWorld } from "./testing.js";
 
@@ -49,6 +50,7 @@ beforeEach(async () => {
       },
       look: (address) => Promise.resolve(shows(address)),
       waits: [20, 20],
+      repeats: [30, 30],
     });
   calls = make();
   world.own.site = {
@@ -195,30 +197,95 @@ describe("a site that doesn't answer the call", () => {
     });
   });
 
-  it("holds up no other article, and no other site", async () => {
+  it("holds up no reader, and its own later calls only until it has answered", async () => {
     await setSite(ADDRESS, REFRESH);
     let go = () => {};
-    answers = [
-      () => new Promise((resolve) => (go = () => resolve(200))),
-      () => Promise.reject(new Error("gone")),
-    ];
+    answers = [() => new Promise((resolve) => (go = () => resolve(200)))];
     const [a, b] = [
       await due("a", [["blog", "MAIN"]]),
       await due("b", [["blog", "MAIN"]]),
     ];
     world.clock("09:00");
-    const first = world.publisher.look(a);
+    for (const id of [a, b]) await world.publisher.look(id);
     await vi.waitFor(() => expect(received).toHaveLength(1));
-    await world.publisher.look(b);
-    await vi.waitFor(() => expect(status(b)).toBe("SENT"));
-    expect(status(a)).toBe("SENDING");
-    // Readers have it already.
-    expect(await world.articles.one((await world.blog())!, "a")).not.toBeNull();
+    await vi.waitFor(async () => {
+      const blog = (await world.blog())!;
+      const { items } = await world.articles.list(blog, { first: 5 });
+      expect(items.map(({ slug }) => slug)).toEqual(["b", "a"]);
+    });
+    expect([status(a), status(b)]).toEqual(["SENDING", "SENDING"]);
     go();
-    await first;
     await world.publisher.idle();
-    await world.at("09:01", a);
-    expect(status(a)).toBe("SENT");
+    await calls.idle();
+    for (const id of [a, b]) await world.at("09:01", id);
+    expect([status(a), status(b)]).toEqual(["SENT", "SENT"]);
+    expect(events().map(([, slug]) => slug)).toEqual(["a", "b"]);
+  });
+});
+
+describe("the calls", () => {
+  /** Calls that wait, as many as given, for a publication with a site. */
+  async function waiting(publicationId: string, count: number) {
+    const refreshUrl = `https://${publicationId}.example/`;
+    await sites.save(publicationId, { address: null, refreshUrl });
+    const db = await blogTables(testDatabase);
+    const at = new Date().toISOString();
+    await db
+      .insertInto("calls")
+      .values(
+        Array.from({ length: count }, (_, i) => ({
+          ...{ id: crypto.randomUUID(), publication_id: publicationId },
+          ...{ post_id: null, event: "blog.changed", tries: 0, problem: null },
+          ...{ made_at: at, next_at: at, tried_at: null },
+          body: JSON.stringify({ event: publicationId, slug: String(i) }),
+        })),
+      )
+      .execute();
+  }
+
+  it("to one site go one after the other, and hold up no other site", async () => {
+    let [going, most] = [0, 0];
+    const slowly = () =>
+      new Promise<number>((go) => {
+        most = Math.max(most, ++going);
+        setTimeout(() => {
+          going--;
+          go(200);
+        }, 15);
+      });
+    answers = Array.from({ length: 63 }, () => slowly);
+    await waiting("slow", 60);
+    await waiting("other", 3);
+    await calls.settle();
+    await vi.waitFor(() =>
+      expect(received.filter(({ event }) => event === "other")).toHaveLength(3),
+    );
+    expect(
+      received.filter(({ event }) => event === "slow").length,
+    ).toBeLessThan(15);
+    // One to each of them.
+    expect(most).toBe(2);
+    await calls.idle();
+    expect(received).toHaveLength(63);
+  });
+
+  it("of an article that is gone go on for a day, and of others only three times", async () => {
+    await setSite(ADDRESS, REFRESH);
+    const id = await due("hello", [["blog", "MAIN"]]);
+    await world.at("09:00", id);
+    received.length = 0;
+    answers = [500, 500, 500, 500].map((code) => () => Promise.resolve(code));
+    const row = await world.row(id, "blog");
+    await world.ledger.change(row, { off_at: day("09:05") });
+    await calls.tell(id);
+    await vi.waitFor(() => expect(received).toHaveLength(4));
+    const { publicationId } = world;
+    await vi.waitFor(async () =>
+      expect(await lastCall(testDatabase, publicationId)).toMatchObject({
+        ...{ event: "article.removed", next_at: null, problem: null, tries: 5 },
+      }),
+    );
+    expect(new Set(received.map(({ body }) => body)).size).toBe(1);
   });
 });
 

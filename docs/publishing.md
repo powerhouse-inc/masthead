@@ -277,7 +277,8 @@ a channel stays, so its address can be kept for good.
 
 - **Calls** (`calls.ts`) go out when an article is published, changed or removed,
   and when the blog itself changes. Three tries, after 10 seconds and a minute,
-  and nobody waits for them. What there is to say is worked out from what the site
+  and nobody waits for them. A site that hasn't taken "removed" is called every
+  hour for a day. Each site gets one call at a time and holds up no other. What there is to say is worked out from what the site
   heard last, so after a crash the next start says it.
 - **The look:** once the site was called, the place loads the article's address
   there every 15 seconds. Teasers wait for that, and nothing else does: readers of

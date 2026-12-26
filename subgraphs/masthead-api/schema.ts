@@ -451,7 +451,8 @@ export const MastheadSiteCall = ph.object("MastheadSiteCall", {
     at: ph.DateTime({ required: true }),
     tries: ph.Int({ required: true }),
     ok: ph.Boolean({
-      description: "Whether the site has taken it. Null while it is tried.",
+      description:
+        "Whether the site has taken it. Null while it is tried: every hour for a day, if an article is gone.",
     }),
     problem: ph.String({ description: "Why the last try failed." }),
   },
@@ -480,7 +481,9 @@ export const MastheadSite = ph.object("MastheadSite", {
       description:
         "Only in the answer that has made it. It is never shown again.",
     }),
-    lastCall: ph.ref(MastheadSiteCall, { description: "For admins." }),
+    lastCall: ph.ref(MastheadSiteCall, {
+      description: "For editors and admins.",
+    }),
   },
 });
 

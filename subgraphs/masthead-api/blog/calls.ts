@@ -24,13 +24,19 @@ export type Calls = ReturnType<typeof createCalls>;
 const SECOND = 1000;
 /** How long a site gets for one answer. */
 const ANSWER_MS = 10 * SECOND;
+const HOUR = 3600 * SECOND;
 /** Between the tries. */
 const WAITS = [10 * SECOND, 60 * SECOND];
-/** So many calls are on their way at once, over all sites. */
-const TOGETHER = 4;
+/**
+ * After those, for an article that is gone. Its site may show it for as long as it
+ * hasn't heard.
+ */
+const REPEATS = Array.from({ length: 24 }, () => HOUR);
+/** So many calls are on their way at once: one to a site, never more. */
+const TOGETHER = 32;
 /** What is older says nothing that the site doesn't know by now. */
-const OLD_MS = 24 * 3600 * SECOND;
-const FORGOTTEN_MS = 30 * 24 * 3600 * SECOND;
+const OLD_MS = 26 * HOUR;
+const FORGOTTEN_MS = 30 * 24 * HOUR;
 
 /** Sends a signed call, and gives the status of the answer. */
 export async function sendCall(
@@ -90,6 +96,8 @@ function troubleIn(status: number): string | null {
   return `It answers with status ${status}.`;
 }
 
+const GONE = "article.removed";
+
 export interface CallsParts {
   relationalDb: IRelationalDb;
   shelf: Shelf;
@@ -100,6 +108,7 @@ export interface CallsParts {
   send?: typeof sendCall;
   look?: typeof lookAtPage;
   waits?: readonly number[];
+  repeats?: readonly number[];
 }
 
 export function createCalls({
@@ -111,9 +120,10 @@ export function createCalls({
   send = sendCall,
   look = lookAtPage,
   waits = WAITS,
+  repeats = REPEATS,
 }: CallsParts) {
   const tables = () => blogTables(relationalDb);
-  /** The calls that are on their way. */
+  /** The calls that are on their way, by publication. */
   const flying = new Map<string, Promise<void>>();
   /** Those of them that a post's article waits for. */
   const byPost = new Map<string, Promise<void>>();
@@ -131,7 +141,7 @@ export function createCalls({
     if (!site?.refresh_url) return;
     const event =
       now === OFF
-        ? "article.removed"
+        ? GONE
         : before === OFF
           ? "article.published"
           : "article.changed";
@@ -197,31 +207,43 @@ export function createCalls({
 
   // ── the calls ───────────────────────────────────────────────────────────
 
-  /** Begins what is due, and comes back for the rest. */
+  /**
+   * Begins the next call to each site that has none on its way, and comes back
+   * for the rest. A site that is slow holds up its own calls only.
+   */
   async function pump(): Promise<void> {
     if (isStopped) return;
     const db = await tables();
-    const waiting = await db
-      .selectFrom("calls")
+    const waiting = db.selectFrom("calls").where("next_at", "is not", null);
+    const now = new Date().toISOString();
+    const due = await waiting
+      .where("next_at", "<=", now)
+      .distinctOn("publication_id")
       .selectAll()
-      .where("next_at", "is not", null)
-      .orderBy("next_at")
-      .limit(200)
+      .orderBy("publication_id")
+      // News first, and then what the site hasn't taken.
+      .orderBy("tries")
+      .orderBy("made_at")
       .execute();
+    const later = await waiting
+      .where("next_at", ">", now)
+      .select("next_at")
+      .orderBy("next_at")
+      .limit(1)
+      .executeTakeFirst();
     clearTimeout(timer);
-    let soonest = Infinity;
-    for (const call of waiting) {
-      if (flying.has(call.id)) continue;
-      const wait = Date.parse(call.next_at!) - Date.now();
-      if (wait > 0) soonest = Math.min(soonest, wait);
+    for (const call of due.toSorted((a, b) =>
+      a.made_at < b.made_at ? -1 : 1,
+    )) {
       // Whichever ends first looks for the next one.
-      else if (flying.size < TOGETHER) begin(call);
+      if (flying.size >= TOGETHER) break;
+      if (!flying.has(call.publication_id)) begin(call);
     }
-    if (soonest < Infinity) again(soonest);
+    if (later?.next_at) again(Date.parse(later.next_at) - Date.now());
   }
 
   const again = (wait: number) => {
-    timer = setTimeout(() => void pumpSafely(), wait);
+    timer = setTimeout(() => void pumpSafely(), Math.max(wait, 0));
     timer.unref();
   };
   const pumpSafely = () =>
@@ -234,13 +256,13 @@ export function createCalls({
     const work = attempt(call)
       .catch((error: unknown) => logFailure("A call to a site", error))
       .then(() => {
-        flying.delete(call.id);
+        flying.delete(call.publication_id);
         if (byPost.get(call.post_id ?? "") === work) {
           byPost.delete(call.post_id ?? "");
         }
         return pumpSafely();
       });
-    flying.set(call.id, work);
+    flying.set(call.publication_id, work);
     if (call.post_id !== null) byPost.set(call.post_id, work);
   }
 
@@ -248,10 +270,11 @@ export function createCalls({
     const site = await sites.of(call.publication_id);
     const isOld = Date.now() - Date.parse(call.made_at) > OLD_MS;
     let problem: string | null;
+    const all = call.event === GONE ? [...waits, ...repeats] : waits;
     let tries = call.tries + 1;
     if (!site?.refresh_url || !site.secret || isOld) {
       problem = "It wasn't called: this is too old, or nobody wants it.";
-      tries = waits.length + 1;
+      tries = all.length + 1;
     } else {
       try {
         const hmac = createHmac("sha256", site.secret).update(call.body);
@@ -262,10 +285,10 @@ export function createCalls({
           error instanceof UnsafeAddress ? error.message : "It doesn't answer.";
       }
     }
-    const wait = waits.at(tries - 1);
+    const wait = all.at(tries - 1);
     const isOver = problem === null || wait === undefined;
-    if (problem !== null && isOver) {
-      logFailure(`A site wasn't told of ${call.event}`, problem);
+    if (problem !== null && (isOver || tries === waits.length + 1)) {
+      logFailure(`A site hasn't taken ${call.event}`, problem);
     }
     const db = await tables();
     await db

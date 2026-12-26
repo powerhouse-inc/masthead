@@ -234,6 +234,19 @@ describe("the site hears", () => {
     });
   });
 
+  it("and whoever may take an article down can see whether it did", async () => {
+    await setSite();
+    const id = await out();
+    await run("mastheadTakeOffBlog", { postId: id });
+    await vi.waitFor(async () =>
+      expect(await site(editor)).toMatchObject({
+        ...{ refreshUrl: null, hasSecret: null, secret: null },
+        lastCall: { event: "article.removed", ok: true },
+      }),
+    );
+    expect((await site(author)).lastCall).toBeNull();
+  });
+
   it("that the blog has another address, or is switched off and on", async () => {
     await out();
     await setSite();

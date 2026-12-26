@@ -36,17 +36,16 @@ async function siteFor(
     feedAddress: feedUrl(blog, "feed.xml", base),
     address: site?.address ?? null,
   };
-  if (!can(actor.role, "manageSettings", false)) {
-    return {
-      ...shown,
-      ...{ refreshUrl: null, hasSecret: null, secret: null, lastCall: null },
-    };
-  }
-  const last = site?.refresh_url && (await lastCall(relationalDb, id));
+  // Whoever may take an article down needs to know whether the site has heard.
+  const last =
+    site?.refresh_url && can(actor.role, "takeOffBlog", false)
+      ? await lastCall(relationalDb, id)
+      : undefined;
+  const isAdmin = can(actor.role, "manageSettings", false);
   return {
     ...shown,
-    refreshUrl: site?.refresh_url ?? null,
-    hasSecret: site?.secret != null,
+    refreshUrl: isAdmin ? (site?.refresh_url ?? null) : null,
+    hasSecret: isAdmin ? site?.secret != null : null,
     secret,
     lastCall: last
       ? {
