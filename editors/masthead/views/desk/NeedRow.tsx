@@ -16,7 +16,8 @@ import {
 import { noWay, waitsFor } from "../../lib/waiting.js";
 import { restWords } from "../../shell/live.js";
 import { Button, LinkButton } from "../../ui/index.js";
-import { Failed, HandOff, NoLink, Unclear } from "./DeliveryRows.js";
+import { Failed, NoLink, Unclear } from "./DeliveryRows.js";
+import { HandOff } from "./HandOff.js";
 import { Changes, Missed, Reapprove, Review } from "./PostRows.js";
 import { ReviewHere } from "./ReviewHere.js";
 import { Do, Frame, Why } from "./Row.js";

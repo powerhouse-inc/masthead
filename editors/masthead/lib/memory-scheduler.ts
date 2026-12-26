@@ -86,14 +86,17 @@ const record = (
     ),
   );
 
-/** `finish` finds out whether the channel works. */
-const FINE = { enabled: true, connected: true };
-
 function send(memory: Memory, { id, state }: PostDoc) {
   const now = new Date(memory.now());
   const due = releasable(state, memory.moduleOf, now);
   if (due.length === 0) return;
-  const found = blocking(problems(state, memory.moduleOf, () => FINE));
+  // `finish` finds out whether the channel works.
+  const fine = (channelId: string) => ({
+    enabled: true,
+    connected: true,
+    settings: memory.channel(channelId)?.settings,
+  });
+  const found = blocking(problems(state, memory.moduleOf, fine));
   for (const channelId of due) {
     // The real server asks as well before it sends anything.
     const problem = found.find((one) => one.channelId === channelId);

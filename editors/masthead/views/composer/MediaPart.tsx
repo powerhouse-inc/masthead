@@ -215,7 +215,8 @@ const Section = ({
   </section>
 );
 
-const Tile = ({
+/** One of the files, or going without. */
+export const Tile = ({
   isOn,
   label,
   onClick,

@@ -17,10 +17,13 @@ import { Do } from "./Row.js";
 export function ReviewHere({
   post,
   channelId,
+  isOpen = false,
 }: {
   post: PostDoc;
   /** Only this place, for a text that was changed on its way. */
   channelId?: string;
+  /** The post is open on this screen, so nothing leads there. */
+  isOpen?: boolean;
 }) {
   /** The post as it was opened. A verdict is about this text and no other. */
   const [read, setRead] = useState<PostDoc | null>(null);
@@ -56,7 +59,7 @@ export function ReviewHere({
     return () => cancelAnimationFrame(frame);
   }, [wanted, want, post.id, channelId, show]);
 
-  const open = (
+  const open = !isOpen && (
     <LinkButton href={hrefOf("post", post.id, channelId)}>
       Open the post
     </LinkButton>

@@ -16,6 +16,7 @@ import { slugFor } from "../../lib/slug.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { idIn, isPlace, type Field } from "../../lib/words.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
+import { After } from "./After.js";
 import { AskFirst } from "./AskFirst.js";
 import { Clashes } from "./Clashes.js";
 import { Details } from "./Details.js";
@@ -31,6 +32,8 @@ import { Places, tabId } from "./Places.js";
 import { PreviewPart, type Caret } from "./PreviewPart.js";
 import { NextStep } from "./NextStep.js";
 import { Plan, SlotButton } from "./Plan.js";
+import { RefusedPart, useRefusedChange } from "./RefusedPart.js";
+import { withChange } from "./refused.js";
 import { ReviewPart } from "./ReviewPart.js";
 import { Problems } from "./Problems.js";
 import { TextPart } from "./TextPart.js";
@@ -120,6 +123,8 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     post.state.author?.id === room.me.id,
   );
   const locked = !mayEdit || isLocked(post.state);
+  const isOut =
+    post.state.status === "PUBLISHING" || post.state.status === "PUBLISHED";
   const isFirst =
     place === null || placesOf(post.state).at(0)?.channelId === place.channelId;
 
@@ -157,6 +162,16 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
       return files.length > 0;
     },
     [uploads, target, say],
+  );
+
+  const mayHandle = can(room.me.role, "handleDelivery", false);
+  const [change, setChange, endChange] = useRefusedChange(post, place);
+  const previewed = useMemo(
+    () =>
+      change && openId && mayHandle
+        ? withChange(advice.typed, openId, change)
+        : advice.typed,
+    [change, openId, mayHandle, advice.typed],
   );
 
   const [isPlanning, setPlanning] = useState(false);
@@ -241,6 +256,18 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
               </div>
             )}
             {locked && <Locked post={post} mayEdit={mayEdit} />}
+            {change && place && mayHandle && (
+              <div className="mb-6">
+                <RefusedPart
+                  draft={draft}
+                  post={post}
+                  place={place}
+                  change={change}
+                  onChange={setChange}
+                  onDone={endChange}
+                />
+              </div>
+            )}
             <TextPart
               draft={draft}
               view={view}
@@ -276,7 +303,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
           <div className="mh-side">
             <section className="mh-cx-preview" aria-label="Preview">
               {place && (
-                <PreviewPart post={advice.typed} place={place} caret={caret} />
+                <PreviewPart post={previewed} place={place} caret={caret} />
               )}
             </section>
             <aside className="mh-cx-review" aria-label="Review">
@@ -289,7 +316,9 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 onWhose={setWhose}
                 onGo={goTo}
                 onPlan={openPlan}
-              />
+              >
+                {isOut && <After draft={draft} post={post} onGo={goTo} />}
+              </ReviewPart>
             </aside>
           </div>
         </div>

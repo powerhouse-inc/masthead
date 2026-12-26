@@ -1,34 +1,29 @@
 /** What a person has to do about a post that is on its way. */
-import { useState, type FormEvent } from "react";
-import { compose } from "../../../../lib/compose.js";
 import { waitsForLink } from "../../../../lib/deliveries.js";
+import { helpAfterRefusal, type Help } from "../../lib/after-refusal.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import {
-  ADDRESS_STAYS,
-  addressOf,
-  shortAddress,
-} from "../../lib/page-address.js";
 import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
 import { channelTrouble } from "../../lib/places.js";
-import { capital, delayText, joined } from "../../lib/time.js";
+import { capital, joined } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
   useReady,
   useRoom,
 } from "../../lib/use-newsroom.js";
-import { Button, Field, LinkButton } from "../../ui/index.js";
+import { Button, LinkButton } from "../../ui/index.js";
+import { LinkForm } from "./HandOff.js";
 import { Do, Quote, Why } from "./Row.js";
 
-interface Row {
+export interface Row {
   post: PostDoc;
   channelId: string;
 }
 
 /** The places that wait for the link of the main one, if this is it. */
-function useFollowers({ post: { state }, channelId }: Row) {
+export function useFollowers({ post: { state }, channelId }: Row) {
   const room = useRoom();
   const isMain = state.destinations.some(
     (place) => place.channelId === channelId && place.role === "MAIN",
@@ -97,7 +92,14 @@ export function Unclear({ post, channelId }: Row) {
   );
 }
 
-export function Failed({ post, channelId }: Row) {
+export function Failed({
+  post,
+  channelId,
+  onChange,
+}: Row & {
+  /** Where the text is on the same screen: shows it. */
+  onChange?: () => void;
+}) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
@@ -116,172 +118,106 @@ export function Failed({ post, channelId }: Row) {
         </Why>
         {last?.comment && <Quote>{last.comment}</Quote>}
         <Do>
-          <LinkButton look="solid" href={hrefOf("post", post.id, channelId)}>
+          <LinkButton
+            look="solid"
+            href={hrefOf("post", post.id, channelId)}
+            onClick={onChange}
+          >
             Change the text
           </LinkButton>
         </Do>
       </>
     );
   }
+  const helps = helpAfterRefusal(post.state, channelId, room);
+  const change = (label: string, look: "solid" | "line") => (
+    <LinkButton
+      key={label}
+      look={look}
+      href={hrefOf("post", post.id, channelId)}
+      onClick={onChange}
+    >
+      {label}
+    </LinkButton>
+  );
+  const buttonFor = (help: Help, isFirst: boolean) => {
+    const look = isFirst ? "solid" : "line";
+    switch (help) {
+      case "connect":
+        return (
+          <LinkButton
+            key={help}
+            look={look}
+            href={hrefOf("integrations", channelId)}
+          >
+            {trouble}
+          </LinkButton>
+        );
+      case "text":
+        return change("Change the text", look);
+      case "file":
+        return change("Choose another image, or none", look);
+      case "again":
+        return (
+          <Button
+            key={help}
+            look={look}
+            busy={isBusy}
+            onClick={() =>
+              void act(() => actions.sendAgain(post.id, channelId), {
+                done: (_, { posts }, now) =>
+                  sentAgainSays(
+                    posts.find(({ id }) => id === post.id) ?? post,
+                    channelId,
+                    room,
+                    now,
+                  ),
+              })
+            }
+          >
+            Send it again
+          </Button>
+        );
+      case "leave-out":
+        return (
+          <LeaveOut key={help} post={post} channelId={channelId} look={look} />
+        );
+    }
+  };
   return (
     <>
       <Why>{delivery?.error ?? `${name} didn’t take it.`}</Why>
-      <Do>
-        {trouble && (
-          <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
-            {trouble}
-          </LinkButton>
-        )}
-        <Button
-          look={trouble ? "line" : "solid"}
-          busy={isBusy}
-          onClick={() =>
-            void act(() => actions.sendAgain(post.id, channelId), {
-              done: (_, { posts }, now) =>
-                sentAgainSays(
-                  posts.find(({ id }) => id === post.id) ?? post,
-                  channelId,
-                  room,
-                  now,
-                ),
-            })
-          }
-        >
-          Send it again
-        </Button>
-        <LinkButton href={hrefOf("post", post.id, channelId)}>
-          Change the text
-        </LinkButton>
-      </Do>
+      <Do>{helps.map((help, index) => buttonFor(help, index === 0))}</Do>
     </>
   );
 }
 
-const COPIED_FOR = 4000;
-
-/** Copies with its headings and links, where the other side can take them. */
-async function copy(text: string, html?: string) {
-  if (html === undefined) return navigator.clipboard.writeText(text);
-  const as = (type: string, content: string) => new Blob([content], { type });
-  await navigator.clipboard.write([
-    new ClipboardItem({
-      "text/plain": as("text/plain", text),
-      "text/html": as("text/html", html),
-    }),
-  ]);
-}
-
-export function HandOff({ post, channelId }: Row) {
-  const room = useRoom();
-  const [copied, setCopied] = useState<"title" | "text" | "failed" | null>(
-    null,
-  );
-  const followers = useFollowers({ post, channelId });
-  const name = room.channelName(channelId);
-  const module = room.moduleOf(channelId);
-  const byHand = module?.delivery.kind === "handoff" ? module.delivery : null;
-
-  function take(what: "title" | "text") {
-    if (!module) return;
-    const { title, text, html } = compose(post.state, channelId, module);
-    const copying = what === "title" ? copy(title) : copy(text, html);
-    copying
-      .then(() => setCopied(what))
-      .catch(() => setCopied("failed"))
-      .finally(() => setTimeout(() => setCopied(null), COPIED_FOR));
-  }
-
-  const names = followers.map((place) => room.channelName(place.channelId));
-  return (
-    <>
-      <Why>
-        {byHand
-          ? `Publish it on ${name}, then bring back the link.`
-          : `It is on ${name}, but ${name} gave no link back. Look it up and paste it here.`}{" "}
-        {names.length > 0 &&
-          `The ${names.length > 1 ? "teasers" : "teaser"} on ${joined(names)} ${names.length > 1 ? "wait" : "waits"} for it.`}
-      </Why>
-      {byHand && (
-        <Do>
-          <Button icon="copy" onClick={() => take("title")}>
-            {copied === "title" ? "Copied" : "Copy the title"}
-          </Button>
-          <Button icon="copy" onClick={() => take("text")}>
-            {copied === "text" ? "Copied" : "Copy the text"}
-          </Button>
-          <LinkButton icon="out" away href={byHand.openUrl}>
-            Open {name}
-          </LinkButton>
-          <span role="status" className="sr-only">
-            {copied && copied !== "failed" ? `The ${copied} is copied.` : ""}
-          </span>
-        </Do>
-      )}
-      {copied === "failed" && (
-        <p className="mt-2 font-semibold text-mh-red">
-          This browser doesn’t let the app copy. Open the post and copy it
-          there.
-        </p>
-      )}
-      <LinkForm post={post} channelId={channelId} label="Save the link" />
-    </>
-  );
-}
-
-function LinkForm({ post, channelId, label }: Row & { label: string }) {
+/** Gives up on one place. What points to it goes with it. */
+export function LeaveOut({
+  post,
+  channelId,
+  look = "line",
+}: Row & { look?: "solid" | "line" | "quiet" }) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
-  const [url, setUrl] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [first] = useFollowers({ post, channelId }).toSorted(
-    (one, other) => one.delayMinutes - other.delayMinutes,
-  );
-  const channel = room.channel(channelId);
-  const address = channel && addressOf(channel);
-  // `first` is there only if something waits for the link.
-  const follow = (first as typeof first | undefined) && {
-    name: room.channelName(first.channelId),
-    delay: first.delayMinutes,
-  };
-
-  function save(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    void act(() => actions.saveLink(post.id, channelId, url.trim()), {
-      done: !follow
-        ? "Link saved."
-        : follow.delay === 0
-          ? `Link saved. ${follow.name} follows now.`
-          : `Link saved. ${follow.name} follows in ${delayText(follow.delay)}.`,
-      refused: ({ message }) => setError(message),
-    });
-  }
+  const followers = useFollowers({ post, channelId });
+  const name = room.channelName(channelId);
+  const names = joined(followers.map((one) => room.channelName(one.channelId)));
   return (
-    <form
-      className="mt-2.5 flex flex-wrap items-start gap-2"
-      onSubmit={save}
-      noValidate
+    <Button
+      look={look}
+      busy={isBusy}
+      onClick={() =>
+        void act(() => actions.skip(post.id, channelId), {
+          done: names
+            ? `Left ${name} out, and ${names} with it.`
+            : `Left ${name} out.`,
+        })
+      }
     >
-      <Field
-        label="Link of the published post"
-        hideLabel
-        type="url"
-        inputMode="url"
-        autoComplete="off"
-        placeholder={`${address ?? "https://…"}/…`}
-        hint={
-          address &&
-          `It has to be on ${shortAddress(address)}. ${ADDRESS_STAYS}`
-        }
-        value={url}
-        error={error}
-        onChange={(event) => setUrl(event.target.value)}
-      />
-      <Button look="solid" type="submit" busy={isBusy} busyLabel="Saving">
-        {label}
-      </Button>
-    </form>
+      {names ? `Leave ${name} out, with ${names}` : `Leave ${name} out`}
+    </Button>
   );
 }
 

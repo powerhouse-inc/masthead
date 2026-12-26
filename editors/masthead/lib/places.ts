@@ -175,7 +175,12 @@ function unfitTrouble(state: PostState, channelId: string, room: Room) {
   if (trouble === undefined) return null;
   const name = room.channelName(channelId);
   // Nobody can change it at the moment.
-  if (state.status === "PUBLISHING") return `${name} can’t take its text`;
+  if (state.status === "PUBLISHING") {
+    const isFile = /^(media|alt)-/.test(trouble.code);
+    return trouble.code === "title-missing"
+      ? `${name} can’t take it without a title`
+      : `${name} can’t take its ${isFile ? "image" : "text"}`;
+  }
   if (trouble.code === "title-missing") return TO_DO.TitleNeeded;
   return `${CHANGES[trouble.code] ?? "Change the text for"} ${name}`;
 }
