@@ -11,7 +11,7 @@ import { missedSlotOf, slotOf, turnOf } from "../../lib/standing.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk } from "../../lib/verdicts.js";
-import { Button } from "../../ui/index.js";
+import { Button, useSure } from "../../ui/index.js";
 import { AskForm } from "../desk/AskForm.js";
 import type { Draft, DraftView } from "./draft.js";
 import type { Goal } from "./goal.js";
@@ -19,7 +19,6 @@ import { Ledger } from "./Ledger.js";
 import { Notes } from "./Notes.js";
 import { useRemembered } from "./remember.js";
 import { maySubmit, obstaclesOf, stepOf } from "./step.js";
-import { Sure, type Question } from "./Sure.js";
 import { Judge, NotPart, Submit } from "./Verdict.js";
 import type { Reading } from "./use-reading.js";
 import { useSteps } from "./use-steps.js";
@@ -76,7 +75,7 @@ function Next(props: ReviewPartProps) {
   const { state } = post;
   const room = useRoom();
   const steps = useSteps(draft);
-  const [question, setQuestion] = useState<Question | null>(null);
+  const sure = useSure();
   const box = useRef<HTMLDivElement>(null);
   const part = useFocusKeeper<HTMLDivElement>(box);
   /** Somebody writes what should change. */
@@ -85,26 +84,19 @@ function Next(props: ReviewPartProps) {
   const mayBack = maySubmit(post, room);
   const { name } = room.publication;
 
+  async function takeBack() {
+    const question = {
+      title: "Take it back to draft?",
+      says: ["It doesn’t go out then, and needs another review before it can."],
+      yes: "Take it back",
+    };
+    if (state.status !== "APPROVED" || (await sure(question))) {
+      await steps.withdraw();
+    }
+  }
   const back = (state.status === "IN_REVIEW" || state.status === "APPROVED") &&
     mayBack && (
-      <Button
-        look="quiet"
-        onClick={() =>
-          state.status === "APPROVED"
-            ? setQuestion({
-                title: "Take it back to draft?",
-                says: (
-                  <p>
-                    It doesn’t go out then, and needs another review before it
-                    can.
-                  </p>
-                ),
-                yes: "Take it back",
-                act: () => void steps.withdraw(),
-              })
-            : void steps.withdraw()
-        }
-      >
+      <Button look="quiet" onClick={() => void takeBack()}>
         Take it back to draft
       </Button>
     );
@@ -124,7 +116,6 @@ function Next(props: ReviewPartProps) {
             <Judge
               {...props}
               steps={steps}
-              onSure={setQuestion}
               onAsk={() => setAsking(true)}
               started={[change[0], change[1]]}
             />
@@ -228,9 +219,6 @@ function Next(props: ReviewPartProps) {
           next
         )}
       </div>
-      {question && (
-        <Sure question={question} onClose={() => setQuestion(null)} />
-      )}
     </div>
   );
 }

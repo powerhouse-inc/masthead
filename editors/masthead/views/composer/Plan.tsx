@@ -14,12 +14,7 @@ import {
   titleOf,
 } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
-import {
-  useAct,
-  useMinute,
-  useReady,
-  useRoom,
-} from "../../lib/use-newsroom.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { usePlan } from "../../lib/use-plan.js";
 import { Button, Dialog } from "../../ui/index.js";
 import { Choice, Group } from "./Choice.js";
@@ -39,11 +34,10 @@ export function Plan({
   post: PostDoc;
   onClose: () => void;
 }) {
-  const { posts, actions } = useReady();
+  const { posts } = useReady();
   const room = useRoom();
   const now = useMinute();
-  const { moveTo, takeOff, isBusy } = usePlan();
-  const { act, isBusy: isSwapping } = useAct();
+  const { moveTo, swap, takeOff, isBusy } = usePlan();
   const steps = useSteps(draft);
   const { state } = post;
   const { times } = room;
@@ -93,26 +87,24 @@ export function Plan({
   const audiences = audiencesOf(state, room);
   const isSent = audiences.length > 0 && approved && target !== null;
 
+  const swapped = others.find(
+    (item) => chosen?.is === "swap" && item.post.id === chosen.otherId,
+  );
+
   async function go() {
     if (chosen === null || why !== null) return;
     if (chosen.is === "now") return done(await steps.publishNow());
     if (chosen.is === "none") return done(await takeOff(post));
-    if (chosen.is === "swap") {
-      const { otherId } = chosen;
-      return done(
-        await act(() => actions.swapSlots(post.id, otherId), {
-          done: "They have changed places.",
-          undo:
-            at === null ? undefined : () => actions.swapSlots(post.id, otherId),
-        }),
-      );
+    if (chosen.is === "swap" && swapped) {
+      return done(await swap(post, swapped.post, true));
     }
     if (target === null) return;
     const slot: SlotChoice = {
       at: new Date(target),
       ...(chosen.is === "slot" ? { slotId: chosen.slotId } : {}),
     };
-    done(await moveTo(post, slot));
+    // The dialog has said already whom it reaches.
+    done(await moveTo(post, slot, true));
   }
   const done = ({ ok }: { ok: boolean }) => {
     if (ok) onClose();
@@ -123,9 +115,6 @@ export function Plan({
     isOn: chosen !== null && keyOf(chosen) === keyOf(option),
     onPick: () => setChosen(option),
   });
-  const swapped = others.find(
-    (item) => chosen?.is === "swap" && item.post.id === chosen.otherId,
-  );
 
   return (
     <Dialog title="When does it go out?" onClose={onClose}>
@@ -265,7 +254,7 @@ export function Plan({
             <Button
               look="solid"
               type="submit"
-              busy={isBusy || isSwapping || steps.isBusy}
+              busy={isBusy || steps.isBusy}
               why={why ?? (chosen === null ? "Choose a time first." : null)}
             >
               {chosen?.is === "now"

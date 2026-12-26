@@ -1,21 +1,20 @@
 /** Asking for a review, and answering one. */
 import { useId } from "react";
-import { audienceSays, audiencesOf } from "../../lib/audience.js";
+import { inboxQuestion } from "../../lib/audience.js";
 import { whyImagesWait } from "../../lib/outside.js";
-import { slotOf, turnOf } from "../../lib/standing.js";
+import { turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk, whyNotMine } from "../../lib/verdicts.js";
 import { noWay } from "../../lib/waiting.js";
 import { newSays, readSays } from "../../lib/what-is-new.js";
-import { Button } from "../../ui/index.js";
+import { Button, useSure } from "../../ui/index.js";
 import { Started } from "../desk/AskForm.js";
 import { Quote } from "../desk/Row.js";
 import { isStuck } from "./draft.js";
 import { newsSays } from "./naming.js";
 import type { ReviewPartProps } from "./ReviewPart.js";
 import { maySubmit, obstaclesOf, withoutApproval } from "./step.js";
-import type { Question } from "./Sure.js";
 import { useToRead } from "./use-reading.js";
 import type { Steps } from "./use-steps.js";
 
@@ -112,8 +111,6 @@ export interface JudgeProps extends Pick<
   "draft" | "view" | "typed" | "problems" | "reading"
 > {
   steps: Steps;
-  /** Puts one more question before something that can't be taken back. */
-  onSure: (question: Question) => void;
 }
 
 /**
@@ -126,7 +123,6 @@ export function Approve({
   view,
   reading,
   steps,
-  onSure,
   describedBy,
   onApproved,
 }: Omit<JudgeProps, "draft" | "typed" | "problems"> & {
@@ -138,6 +134,7 @@ export function Approve({
   const { state } = post;
   const room = useRoom();
   const now = useMinute();
+  const sure = useSure();
   const toRead = useToRead(reading);
   const isClash = view.saving.is === "clash";
   // What has just come in isn't among what is to be read before the next pause.
@@ -166,24 +163,9 @@ export function Approve({
   const approve = async () => {
     if ((await steps.approve()).ok) onApproved?.();
   };
-  const audiences = audiencesOf(state, room);
-  const at = slotOf(state);
-  const ask = () => {
-    if (audiences.length === 0 || at === null) return void approve();
-    onSure({
-      title: "This goes to people’s inboxes",
-      says: (
-        <>
-          <p>{audienceSays(audiences)} An email can’t be taken back.</p>
-          <p>
-            Once everybody it takes has approved it, it goes out{" "}
-            {room.times.whenAt(at, now)}.
-          </p>
-        </>
-      ),
-      yes: "Approve it",
-      act: () => void approve(),
-    });
+  const ask = async () => {
+    const question = inboxQuestion(state, room, now, { is: "approve" });
+    if (question === null || (await sure(question))) await approve();
   };
   return (
     <Button
@@ -192,7 +174,7 @@ export function Approve({
       busy={steps.isBusy}
       busyLabel="Approving"
       why={why}
-      onClick={ask}
+      onClick={() => void ask()}
     >
       Approve
     </Button>

@@ -15,6 +15,7 @@ import { loadFonts } from "./ui/fonts.js";
 import { DraftsProvider } from "./views/composer/drafts.js";
 import { isPageOpen } from "./views/composer/keeper.js";
 import { LeftWords } from "./views/composer/LeftWords.js";
+import { SureProvider } from "./ui/Sure.js";
 import { ToastProvider } from "./ui/Toasts.js";
 
 export interface AppProps {
@@ -63,8 +64,10 @@ export function App({ newsroom, host }: AppProps) {
                   <PlaceProvider>
                     <ReadyProvider newsroom={newsroom} ready={snapshot}>
                       <RunProvider>
-                        <LeftWords />
-                        <Shell root={root} />
+                        <SureProvider>
+                          <LeftWords />
+                          <Shell root={root} />
+                        </SureProvider>
                       </RunProvider>
                     </ReadyProvider>
                   </PlaceProvider>

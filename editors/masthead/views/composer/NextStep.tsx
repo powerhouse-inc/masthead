@@ -12,7 +12,6 @@ import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
 import { Approve } from "./Verdict.js";
 import { maySubmit, obstaclesOf, stepOf } from "./step.js";
-import { Sure, type Question } from "./Sure.js";
 import type { Reading } from "./use-reading.js";
 import { useSteps } from "./use-steps.js";
 import { Stepper } from "./WhatIsNew.js";
@@ -60,7 +59,6 @@ export function NextStep(
 /** The button that approves, with what it covers, or what to read before. */
 function Verdict({ draft, view, reading }: NextStepProps) {
   const steps = useSteps(draft);
-  const [question, setQuestion] = useState<Question | null>(null);
   const covers = useRef<HTMLParagraphElement>(null);
   const part = useFocusKeeper<HTMLSpanElement>(covers);
   const id = useId();
@@ -69,16 +67,7 @@ function Verdict({ draft, view, reading }: NextStepProps) {
       <p ref={covers} id={id} data-verdict tabIndex={-1}>
         {newSays(reading.news, NAMED)}
       </p>
-      <Approve
-        view={view}
-        reading={reading}
-        steps={steps}
-        onSure={setQuestion}
-        describedBy={id}
-      />
-      {question && (
-        <Sure question={question} onClose={() => setQuestion(null)} />
-      )}
+      <Approve view={view} reading={reading} steps={steps} describedBy={id} />
     </span>
   );
 }

@@ -20,6 +20,7 @@ export { PostCard, PostMarks, TeaserCard } from "./PostCard.js";
 export { FollowTile, PostTile, TileFrame } from "./PostTile.js";
 export { FORGET, SecretField } from "./SecretField.js";
 export { StatusMark } from "./StatusMark.js";
+export { SureProvider, useSure, type Question } from "./Sure.js";
 export { Switch } from "./Switch.js";
 export { TabPanel, Tabs } from "./Tabs.js";
 export { useToaster } from "./Toasts.js";

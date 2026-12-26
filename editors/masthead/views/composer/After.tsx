@@ -9,14 +9,13 @@ import { strandedPlaces, upcoming } from "../../lib/runsheet.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { awaitsPlace, noWay, waitsFor } from "../../lib/waiting.js";
-import { Button, ChannelMark } from "../../ui/index.js";
+import { Button, ChannelMark, useSure } from "../../ui/index.js";
 import { Failed, LeaveOut, NoLink, Unclear } from "../desk/DeliveryRows.js";
 import { HandOff } from "../desk/HandOff.js";
 import { ReviewHere } from "../desk/ReviewHere.js";
 import type { Draft } from "./draft.js";
 import type { Goal } from "./goal.js";
 import { Ledger } from "./Ledger.js";
-import { Sure, type Question } from "./Sure.js";
 import { useSteps } from "./use-steps.js";
 
 const TROUBLE = new Set<Delivery["status"]>([
@@ -81,7 +80,7 @@ export function After({
   const room = useRoom();
   const now = useMinute();
   const steps = useSteps(draft);
-  const [question, setQuestion] = useState<Question | null>(null);
+  const sure = useSure();
   const { state } = post;
   const mayHandle = can(room.me.role, "handleDelivery", false);
   const stranded = strandedPlaces(state, room, now);
@@ -93,6 +92,19 @@ export function After({
   const isMainBlog = state.destinations.some(
     (one) => one.channelId === "blog" && one.role === "MAIN",
   );
+  async function takeOff() {
+    const teasers = isMainBlog
+      ? " Teasers that still wait don’t go out. What other places have stays there, with that link."
+      : "";
+    const isWanted = await sure({
+      title: "Take it off the blog?",
+      says: [
+        `Its page is gone then, and its link leads nowhere.${teasers} It can’t be put back.`,
+      ],
+      yes: "Take it off the blog",
+    });
+    if (isWanted) await steps.takeOffBlog();
+  }
   return (
     <div>
       <h2 className="font-semibold">Where it is now</h2>
@@ -157,28 +169,11 @@ export function After({
           <Button
             look="quiet"
             busy={steps.isBusy}
-            onClick={() =>
-              setQuestion({
-                title: "Take it off the blog?",
-                says: (
-                  <p>
-                    Its page is gone then, and its link leads nowhere.
-                    {isMainBlog &&
-                      " Teasers that still wait don’t go out. What other places have stays there, with that link."}{" "}
-                    It can’t be put back.
-                  </p>
-                ),
-                yes: "Take it off the blog",
-                act: () => void steps.takeOffBlog(),
-              })
-            }
+            onClick={() => void takeOff()}
           >
             Take it off the blog
           </Button>
         </div>
-      )}
-      {question && (
-        <Sure question={question} onClose={() => setQuestion(null)} />
       )}
     </div>
   );

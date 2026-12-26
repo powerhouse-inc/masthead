@@ -5,15 +5,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
+import { inboxQuestion } from "../../lib/audience.js";
 import { happenedTo } from "../../lib/happened.js";
 import type { PostDoc, Refusal } from "../../lib/newsroom.js";
 import { whyImagesWait } from "../../lib/outside.js";
 import { hrefOf } from "../../lib/place.js";
 import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
-import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
+import {
+  useAct,
+  useMinute,
+  useReady,
+  useRoom,
+  wordsOf,
+} from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
 import { mayAsk, whyNotApprove } from "../../lib/verdicts.js";
-import { Button, LinkButton } from "../../ui/index.js";
+import { Button, LinkButton, useSure } from "../../ui/index.js";
 import { useSeen } from "../../ui/use-seen.js";
 import { PostTexts } from "../PostTexts.js";
 import { useRemembered } from "../composer/remember.js";
@@ -229,6 +236,8 @@ function Approve({
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
+  const sure = useSure();
+  const now = useMinute();
   const [refusal, setRefusal] = useState<string | null>(null);
   const refused = inDialog
     ? (why: Refusal) => setRefusal(wordsOf(why))
@@ -236,6 +245,12 @@ function Approve({
 
   async function approve() {
     setRefusal(null);
+    const step =
+      channelId === undefined
+        ? ({ is: "approve" } as const)
+        : ({ is: "place", channelId } as const);
+    const question = inboxQuestion(read.state, room, now, step);
+    if (question && !(await sure(question))) return;
     /** The post as it is now: its slot may have changed while it was read. */
     const current = (posts: readonly PostDoc[]) =>
       posts.find(({ id }) => id === read.id) ?? read;
