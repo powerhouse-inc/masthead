@@ -91,14 +91,14 @@ async function planned(count = 2) {
     restart();
   };
   /** What the publisher does past this branch. */
-  const publish = (postId: string) => {
+  const publish = (postId: string, status = "PUBLISHING") => {
     const post = api
       .documents("masthead/post", driveId)
       .find(({ header }) => header.id === postId)!;
     const { global } = post.state as unknown as { global: object };
     const state = {
       ...post.state,
-      global: { ...global, status: "PUBLISHING" },
+      global: { ...global, status },
     };
     api.addDocument(driveId, { ...post, state });
     afterChange(postId);
@@ -450,6 +450,30 @@ describe("mastheadReplan", () => {
 
       vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 8 * 24 * HOUR });
       expect(await warningFor(admin)).toBeNull();
+    });
+
+    it("tells admins again if the same post stays behind a second time", async () => {
+      const { run, crashAfter, publish, hours, posts, room, moveTo } =
+        await planned();
+      const [first, second] = posts;
+      const warning = async () => (await room()).around!.warning;
+      await crashAfter(2);
+      publish(second);
+      expect(await warning()).toContain("at 10:00");
+      // Nothing of it went out after all, and everything is right again.
+      publish(second, "DRAFT");
+      await moveTo("10:00");
+      await moveTo("09:00");
+      expect(hours()).toEqual(agree);
+      // Then only the other one moves.
+      await run("mastheadUnschedule", { postId: first });
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 8 * 24 * HOUR });
+      expect(await warning()).toBeNull();
+      await run("mastheadUpdateSettings", { tagline: "A week later" });
+
+      await crashAfter(1);
+      publish(second);
+      expect(await warning()).toContain("at 10:00");
     });
   });
 
