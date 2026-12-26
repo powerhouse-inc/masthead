@@ -17,15 +17,17 @@ export function usePlace(): Place {
   return place;
 }
 
+/** For what isn't a link, such as the end of a form. Links use `hrefOf`. */
+export function goTo(href: string) {
+  window.location.hash = href;
+}
+
 /**
- * For what isn't a link, such as the end of a form. Links use `hrefOf`. With
- * `isInstead`, Back doesn't lead to the screen that one leaves.
+ * For a screen that turns its own pages. The address goes along, so a reload and
+ * a link lead to the page. Back leads to the screen before, and the focus stays
+ * where it is.
  */
-export function goTo(href: string, isInstead = false) {
-  if (!isInstead) {
-    window.location.hash = href;
-    return;
-  }
+export function turnTo(href: string) {
   // By itself, `replace` would start from a `<base>` that the page may have.
   const next = new URL(window.location.href);
   next.hash = href;

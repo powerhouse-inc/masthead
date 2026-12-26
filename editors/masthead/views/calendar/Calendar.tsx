@@ -12,7 +12,7 @@ import type { Place } from "../../lib/place.js";
 import { timeOf } from "../../lib/slot-moves.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useOlder } from "../../lib/use-older.js";
-import { goTo } from "../../lib/use-place.js";
+import { turnTo } from "../../lib/use-place.js";
 import { useIsPhone } from "../../lib/use-width.js";
 import { dayIn, firstWeekday, startOf } from "../../lib/weeks.js";
 import { Moving, TabPanel } from "../../ui/index.js";
@@ -64,7 +64,7 @@ export function Calendar({ place }: { place: Place }) {
   const way = useWay(period);
 
   const show = (next: Period) => {
-    if (next !== period) goTo(hrefOfPeriod(next, today), true);
+    if (next !== period) turnTo(hrefOfPeriod(next, today));
   };
   function onAim(key: string) {
     const at = timeOf(key);
@@ -83,6 +83,7 @@ export function Calendar({ place }: { place: Place }) {
       rules={rules}
       onAim={onAim}
       keys="Left and right choose a slot, up and down a week. Enter drops it."
+      hint={`Let go over a slot. Hold it at the left or right edge for another ${kind}.`}
     >
       <div className="mh-calendar">
         <CalendarHead
