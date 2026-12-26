@@ -232,6 +232,47 @@ describe("a drive that somebody has deleted", () => {
   });
 });
 
+describe("a publication without the note that it is finished", () => {
+  it("is named at the start, once somebody has taken the note away", async () => {
+    const { driveId, publicationId } = await reactor.create(ada);
+    const { permissions } = reactor;
+    const note = "masthead:publications";
+    await start();
+    expect(logged()).toEqual([]);
+    await permissions.revokePermission(publicationId, note);
+    await start();
+    expect(logged()).toEqual([
+      expect.stringMatching(
+        new RegExp(`${publicationId}: .*masthead:publications.*${driveId}`),
+      ),
+    ]);
+    await expect(isThere(publicationId)).resolves.toBe(true);
+    // Whoever runs the Switchboard puts back what the log says.
+    await permissions.grantPermission(publicationId, note, "READ", reactor.key);
+    log.mockClear();
+    await start();
+    expect(logged()).toEqual([]);
+    await expect(slugIn(driveId)).resolves.toBe("the-daily");
+  });
+
+  it("isn't named if it was never finished, or is deleted", async () => {
+    const { write } = reactor.client;
+    vi.spyOn(write, "addRelationship").mockRejectedValueOnce(
+      new Error("stopped"),
+    );
+    await expect(reactor.create(ada)).rejects.toThrow(/Try again/);
+    const { publicationId } = await reactor.create(sam);
+    await reactor.permissions.revokePermission(
+      publicationId,
+      "masthead:publications",
+    );
+    await remove(publicationId);
+    log.mockClear();
+    await start();
+    expect(logged()).toEqual([]);
+  });
+});
+
 describe("somebody with a right to write from an administrator", () => {
   /** What Powerhouse asks before it deletes a document: only this. */
   async function deleteAs(person: string, id: string) {

@@ -3,7 +3,11 @@
  * for checks and never for showing something to a caller: see `access.ts`.
  */
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
-import type { DocumentOf, PHDocument } from "document-model";
+import {
+  groupDocumentType,
+  type DocumentOf,
+  type PHDocument,
+} from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import {
@@ -22,12 +26,7 @@ import {
   rememberedByOtherKeys,
 } from "./create.js";
 import { hangsOnlyUnder } from "./parents.js";
-import {
-  groupPolicy,
-  groupsOf,
-  publicationPolicy,
-  type Groups,
-} from "./policy.js";
+import { groupsOf, policyOf, type Groups } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 export type PublicationDocument = DocumentOf<typeof Publication>;
@@ -59,6 +58,9 @@ export const isPost = (document: PHDocument): document is PostDocument =>
 /** What `remember` notes for every publication, once it is finished. */
 const FINISHED = "publications";
 
+/** The same, once more: to tell when somebody has taken that away. */
+const MADE = "all-publications";
+
 /** And under this, the one of each drive. */
 const ofDrive = (driveId: string) => `publication-of:${driveId}`;
 
@@ -73,6 +75,7 @@ export async function finish(
 ): Promise<void> {
   await remember(publicationId, ofDrive(driveId));
   await beforeLast();
+  await remember(publicationId, MADE);
   await remember(publicationId, FINISHED);
 }
 
@@ -165,6 +168,16 @@ export async function* documentsIn(
   }
 }
 
+/**
+ * The publications that were made, and that `findPublications` leaves out because
+ * they lack the note that they are finished. Nobody else notices that.
+ */
+export async function* withoutNote(): AsyncGenerator<PHDocument> {
+  const finished = new Set(await allRemembered(FINISHED));
+  const made = await allRemembered(MADE);
+  yield* inPages(made.filter((id) => !finished.has(id)));
+}
+
 /** The other keys whose publications are still on this Switchboard. */
 export async function formerKeys(): Promise<string[]> {
   const keys = new Set<string>();
@@ -179,7 +192,7 @@ async function isInPlace(publication: PublicationDocument): Promise<boolean> {
   const groups = groupsOf(publication.state.auth.grants);
   const driveId = madeFor(publication);
   if (!groups || !driveId) return false;
-  const policy = publicationPolicy(switchboard().host.key, groups);
+  const policy = policyOf(TYPE, switchboard().host.key, groups);
   if (!(await isOurs(publication, policy, driveId))) return false;
   return isFinished(publication.header.id);
 }
@@ -200,7 +213,7 @@ export async function isIntact(
 ): Promise<boolean> {
   const { host } = switchboard();
   const driveId = driveOf(publication);
-  const policy = groupPolicy(host.key);
+  const policy = policyOf(groupDocumentType, host.key);
   const checks = await Promise.all([
     hangsOnlyUnder(publication.header.id, driveId),
     ...Object.values(groupsIn(publication)).flatMap((id) => [

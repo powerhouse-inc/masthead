@@ -10,8 +10,10 @@ import {
   driveOf,
   findPublications,
   isIntact,
+  withoutNote,
   type PublicationDocument,
 } from "./permissions/find.js";
+import { madeFor } from "./permissions/create.js";
 import { reconcileMembers } from "./permissions/groups.js";
 import { discardWithDrive } from "./permissions/new-publication.js";
 import { keepFree } from "./permissions/own-id.js";
@@ -58,6 +60,12 @@ export async function start(): Promise<void> {
         error,
       );
     }
+  }
+  for await (const document of withoutNote()) {
+    logFailure(
+      `Publication ${document.header.id}`,
+      `the right named masthead:publications is gone, so nobody finds it any more, and its address is free for others. Only somebody who runs this Switchboard can have taken it away, or its creation broke off at the very end. To get the publication back, put this into the table DocumentPermission: its id, the userAddress masthead:publications, READ, and as grantedBy ${introduced().host?.key}. Its drive is ${madeFor(document)}`,
+    );
   }
   await updatePolicies();
 }
