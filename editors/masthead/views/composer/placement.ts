@@ -95,7 +95,7 @@ export function mainsFor(state: PostState, room: Room): MainChoice[] {
     .filter(
       ({ id }) => id !== old?.channelId && rolesAt(id, room).includes("MAIN"),
     )
-    .map(({ id, name }) => {
+    .map(({ id }) => {
       const trouble = channelTrouble(id, room);
       const isMute = room.moduleOf(id)?.content.returnsLink === "never";
       const why =
