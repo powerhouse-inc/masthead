@@ -3,7 +3,7 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
 import type { Role } from "../../../lib/roles.js";
-import type { PostDoc } from "./newsroom.js";
+import type { PostDoc, PostState } from "./newsroom.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -157,10 +157,16 @@ export interface WritingActions {
   removeMedia(postId: string, mediaId: string): Answering<Revised>;
   setCover(postId: string, mediaId: string | null): Answering<Revised>;
   submit(postId: string): Answering;
-  withdraw(postId: string): Answering;
+  /**
+   * Also takes an approved post back, and its approval with it. With `seen`, the
+   * status that the person saw, it ends in `REFUSED` if the post is at another
+   * step by now, so nobody throws away an approval that has just come in.
+   */
+  withdraw(postId: string, seen?: PostState["status"]): Answering;
   /** Takes an approved post back and asks for a review at once. */
   resubmit(postId: string): Answering;
-  archive(postId: string): Answering;
+  /** `seen` as in `withdraw`. */
+  archive(postId: string, seen?: PostState["status"]): Answering;
   restore(postId: string): Answering;
   comment(postId: string, text: string): Answering;
   removeComment(postId: string, commentId: string): Answering;
