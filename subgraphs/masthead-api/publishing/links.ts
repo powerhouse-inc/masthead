@@ -31,6 +31,9 @@ const isDraft = ({ pathname, searchParams, hostname }: URL) =>
   [...searchParams.keys()].some((name) => NOT_LIVE_QUERY.test(name)) ||
   /^(?:preview|draft)\./.test(hostname);
 
+/** A server is the same with and without its `www`. */
+const nameOf = ({ host }: URL) => host.replace(/^www\./, "");
+
 // ── what people were asked ────────────────────────────────────────────────
 
 /** An answer counts for so long, and after a restart it is asked for again. */
@@ -130,11 +133,16 @@ export async function checkedLink(
   if (isDraft(last)) {
     throw refused("This link leads to a draft or a preview. Publish it first.");
   }
-  // As many pages do whose post is gone, or was never there.
-  if (whereLeads(end, address ?? last.origin) === "start") {
+  // As many pages do whose post is gone, or was never there. It can be the start
+  // page of the channel, or of the server where the link ends.
+  const starts = [address ?? last.origin, last.origin];
+  if (starts.some((one) => whereLeads(end, one) === "start")) {
     throw refused(
       "This link leads to the start page, so there is no post at it. Publish the post there first, and check the link.",
     );
+  }
+  if (nameOf(last) !== nameOf(url)) {
+    return unsure(`This link leads on to ${last.host}.`);
   }
   return address === undefined ? unsure() : link;
 }

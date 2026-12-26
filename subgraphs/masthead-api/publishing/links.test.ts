@@ -114,6 +114,32 @@ describe("a pasted link", () => {
     await expect(check(LINK, all)).rejects.toMatchObject(refusal("LINK", why));
   });
 
+  it.each([
+    [letter, LINK, "https://other.example/p/our-day"],
+    [hook, "https://a.example/1", "https://other.example/1"],
+  ])(
+    "that ends on another server is asked about",
+    async (channel, link, end) => {
+      const all = { channel, key: newKey(), fetchPage: page(200, end) };
+      await expect(check(link, all)).rejects.toMatchObject(
+        refusal("LINK_UNSURE", /^This link leads on to other\.example\. /),
+      );
+      expect(await check(link, { ...all, hasOpened: true })).toBe(link);
+    },
+  );
+
+  it("can't end on the start page of another server", async () => {
+    const fetchPage = page(200, "https://substack.com/?from=x");
+    await expect(
+      check(LINK, { fetchPage, hasOpened: true }),
+    ).rejects.toMatchObject(refusal("LINK", /leads to the start page/));
+  });
+
+  it("may end with or without a www", async () => {
+    const fetchPage = page(200, LINK.replace("daily", "www.daily"));
+    expect(await check(LINK, { fetchPage })).toBe(LINK);
+  });
+
   it("can be a person's word where the server lets nobody look", async () => {
     const closed = vi.fn<Fetch>(() => Promise.reject(new Error("reset")));
     for (const fetchPage of [page(403), page(429), page(503), closed]) {
