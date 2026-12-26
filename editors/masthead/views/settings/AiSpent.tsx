@@ -247,7 +247,7 @@ function Budget({
       </div>
       {isChanged && isTooLow && (
         <p className="mh-notes" data-look="red">
-          {usd(usedUsd ?? 0)} is spent already, so nothing new would start
+          {usd(usedUsd)} is spent already, so nothing new would start
           before next month.
         </p>
       )}
