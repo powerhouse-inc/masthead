@@ -4,6 +4,7 @@ import type {
   ProcessorFilter,
 } from "@powerhousedao/reactor-browser";
 import type { PHDocumentHeader } from "document-model";
+import { introduceFiles } from "../../subgraphs/masthead-api/ai-api/runtime.js";
 import { introduce } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { PostIndex } from "./processor.js";
 
@@ -13,6 +14,8 @@ export const postIndexFactoryBuilder: ProcessorFactoryBuilder = (
   // A subgraph isn't told the Switchboard's key, and has no client of its own
   // outside a request. The API needs both.
   introduce({ host: module.host, client: module.client });
+  // For what AI makes: it saves files outside a request, too.
+  introduceFiles(module.attachments);
 
   return async (driveHeader: PHDocumentHeader) => {
     // Create a namespace for the processor and the provided drive id
