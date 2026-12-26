@@ -23,6 +23,7 @@ import { noteAccepted } from "./accepted.js";
 import { keepApproved } from "./approved.js";
 import { note, takenBy } from "./claims.js";
 import {
+  badAction,
   clockProblem,
   isCurrent,
   namesRules,
@@ -59,12 +60,13 @@ interface Sending extends Asking {
     postId: string;
     actions: readonly unknown[];
     expectedRevision?: number | null;
+    seenReviews?: number | null;
   };
 }
 
 async function send(call: Sending) {
   const { args, request, subgraph } = call;
-  const { postId, expectedRevision = null } = args;
+  const { postId } = args;
   requireCaller(request, "work on this post");
   requireFew(args.actions);
   const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
@@ -89,7 +91,7 @@ async function send(call: Sending) {
       return { ...(await changed(call, postId, before.madeOn)), ...before };
     }
     requireRules(actions, rulesOf(at.publication.state.global));
-    requireRevision(at, expectedRevision);
+    requireSeen(actions, at, args);
     requireStorable(actions);
     requireRoom(actions);
     const states = await play(actions, at, db);
@@ -121,16 +123,42 @@ function dependsOnOthers(sent: unknown): boolean {
   );
 }
 
-// ── revision ──────────────────────────────────────────────────────────────
+// ── what the caller has seen ──────────────────────────────────────────────
 
-function requireRevision({ post }: AtPost, expected: number | null): void {
-  const { contentRevision } = post.state.global;
-  if (expected === null || expected === contentRevision) return;
-  throw problem(
-    "CONFLICT",
-    "Somebody has changed this text at the same time, so nothing was changed. Compare both versions.",
-    { contentRevision },
-  );
+/**
+ * Refuses what was made on another text, or before a review that has come in
+ * since. Whoever takes a post back takes back its approval, too, so they always
+ * have to say what they have seen.
+ *
+ * Reviews are counted, since they are never removed, and have no part in the
+ * revision of the text. The number of operations would do for neither: it goes
+ * up with every comment, and can be another one in the caller's own reactor.
+ */
+function requireSeen(
+  actions: readonly Action[],
+  { post }: AtPost,
+  { expectedRevision, seenReviews }: Sending["args"],
+): void {
+  const { contentRevision, reviews } = post.state.global;
+  const takesBack = actions.some(({ type }) => type === "WITHDRAW");
+  if (takesBack && (expectedRevision == null || seenReviews == null)) {
+    throw badAction();
+  }
+  const now = { contentRevision, reviews: reviews.length };
+  if (expectedRevision != null && expectedRevision !== contentRevision) {
+    throw problem(
+      "CONFLICT",
+      "Somebody has changed this text at the same time, so nothing was changed. Compare both versions.",
+      now,
+    );
+  }
+  if (seenReviews != null && seenReviews !== reviews.length) {
+    throw problem(
+      "CONFLICT",
+      "Somebody has reviewed this post at the same time, so nothing was changed. Read the review first.",
+      now,
+    );
+  }
 }
 
 // ── what the actions would do ─────────────────────────────────────────────
@@ -277,7 +305,11 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       }),
       expectedRevision: ph.Int({
         description:
-          "The post's `contentRevision` that the change was made on. If the text has changed since, the answer is `CONFLICT`.",
+          "The post's `contentRevision` that the change was made on. If the text has changed since, the answer is `CONFLICT`, with the current `contentRevision` and the number of `reviews`.",
+      }),
+      seenReviews: ph.Int({
+        description:
+          "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. `WITHDRAW` needs this and `expectedRevision`: it takes back an approval.",
       }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),

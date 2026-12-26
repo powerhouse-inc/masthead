@@ -173,6 +173,7 @@ interface Sending {
   /** The way to the Switchboard, in milliseconds. */
   delay?: number;
   expectedRevision?: number;
+  seenReviews?: number;
 }
 
 interface Refused {
@@ -414,12 +415,20 @@ export async function createTestReactor({
     postId: string,
     by: string,
     steps: Step[],
-    { from, delay = 0, expectedRevision }: Sending = {},
+    { from, delay = 0, expectedRevision, seenReviews }: Sending = {},
   ): Promise<Changed> {
     const { signer: own } = await person(by);
+    const { global } = (await readPost(postId)).state;
     const actions = await signed(own, postId, await made(postId, steps, from));
     if (delay > 0) await new Promise((go) => setTimeout(go, delay));
-    const args = { postId, actions, expectedRevision };
+    const args = {
+      ...{ postId, actions, expectedRevision, seenReviews },
+      // Whoever takes a post back says what they have seen of it.
+      ...(actions.some(({ type }) => type === "WITHDRAW") && {
+        expectedRevision: expectedRevision ?? global.contentRevision,
+        seenReviews: seenReviews ?? global.reviews.length,
+      }),
+    };
     return api.run<Changed>("mastheadSend", args, by);
   }
 

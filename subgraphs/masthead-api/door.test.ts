@@ -238,7 +238,12 @@ describe("the door", () => {
       edit(bo, { title: "News" }),
       actions.withdraw({ by: bo, at }),
     ]);
-    await expectRefused(postId, () => send(postId, bo, list), "WRONG_STATUS");
+    const seen = { expectedRevision: 0, seenReviews: 0 };
+    await expectRefused(
+      postId,
+      () => send(postId, bo, list, seen),
+      "WRONG_STATUS",
+    );
     await expect(stateOf(postId)).resolves.toMatchObject({ title: "Hello" });
   });
 
@@ -1044,6 +1049,65 @@ describe("the revision that an edit was made on", () => {
         expectedRevision,
       }),
     ).resolves.toMatchObject({ contentRevision: expectedRevision + 1 });
+  });
+});
+
+describe("whoever takes a post back", () => {
+  const again = (by: { id: string }) => [
+    actions.withdraw({ by, at }),
+    submit(by),
+  ];
+
+  it("doesn't take back a review that they haven't seen", async () => {
+    for (const verdict of ["APPROVE", "REQUEST_CHANGES"]) {
+      const postId = await submittedPost();
+      const { contentRevision, reviews } = await stateOf(postId);
+      const seen = {
+        expectedRevision: contentRevision,
+        seenReviews: reviews.length,
+      };
+      // Eli's review lands while the call is on its way.
+      const comment = verdict === "APPROVE" ? null : "Too long";
+      await reactor.send(postId, eli.id, [review(eli, { verdict, comment })]);
+      const list = await signedBy(bo, postId, again(bo));
+      const more = await expectRefused(
+        postId,
+        () => send(postId, bo, list, seen),
+        "CONFLICT",
+        /reviewed .*Read the review/,
+      );
+      expect(more).toMatchObject({ contentRevision, reviews: 1 });
+    }
+  });
+
+  it("isn't kept from it by a comment, or by a review that they have seen", async () => {
+    const postId = await approvedPost();
+    const { contentRevision: expectedRevision } = await stateOf(postId);
+    await reactor.send(postId, eli.id, [comment(eli)]);
+    const list = await signedBy(bo, postId, again(bo));
+    const seen = { expectedRevision, seenReviews: 1 };
+    const once = await send(postId, bo, list, seen);
+    expect(once).toMatchObject({ status: "IN_REVIEW" });
+    // The very same call gets the same answer, though Cy has approved it since.
+    await reactor.send(postId, cy.id, [review(cy)]);
+    await expect(send(postId, bo, list, seen)).resolves.toMatchObject({
+      madeOn: once.madeOn,
+      status: "APPROVED",
+    });
+  });
+
+  it("has to say what they have seen", async () => {
+    const postId = await approvedPost();
+    const { contentRevision: expectedRevision } = await stateOf(postId);
+    const list = await signedBy(bo, postId, again(bo));
+    for (const seen of [{}, { expectedRevision }, { seenReviews: 1 }]) {
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list, seen),
+        "BAD_ACTION",
+        /Reload the page/,
+      );
+    }
   });
 });
 

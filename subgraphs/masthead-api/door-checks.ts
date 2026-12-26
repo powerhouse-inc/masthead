@@ -88,7 +88,7 @@ function isStorable(value: unknown): boolean {
   );
 }
 
-const badAction = () =>
+export const badAction = () =>
   problem(
     "BAD_ACTION",
     "The app sent something that isn't a change to a post. Reload the page and try again.",
