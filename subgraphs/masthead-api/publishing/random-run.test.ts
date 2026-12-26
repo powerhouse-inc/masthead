@@ -557,6 +557,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   }
   life.onEnd = () => {
     say("the process is killed");
+    asking.clear();
     void scheduler.stop();
     copier.stop();
     outside.crash();
@@ -731,13 +732,17 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     const word = args.url ? { hasOpened: true } : {};
     return api.run(name, { ...args, ...word }, editor);
   };
+  /** Requests that this process hasn't answered yet. */
+  const asking = new Set<Promise<void>>();
   const ask = ({ name, args }: Asked): void => {
     const label = `${name.slice(8)} ${shortOf(args.postId)} ${nameOf(String(args.channelId))}`;
-    void answered({ name, args }).then(
+    const task = answered({ name, args }).then(
       () => say(`${label}: ok`),
       (error: { extensions?: { code?: string } }) =>
         say(`${label}: ${error.extensions?.code ?? "?"}`),
     );
+    asking.add(task);
+    void task.finally(() => asking.delete(task));
   };
 
   function decide(postId: string, delivery: Delivery): Asked {
@@ -915,7 +920,9 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     const waiting = outside.line.splice(upTo(outside.line.length), 1).at(0);
     if (waiting && chance(60)) {
       // In an emergency, an admin switches the channel off.
-      if (chance(20)) await world.enable(waiting.channelId, false);
+      const isOff = chance(20) && world.enable(waiting.channelId, false);
+      // It is its turn all the same if that fails.
+      await Promise.resolve(isOff).catch(() => {});
       if (chance(20)) pass(150);
       return waiting.go();
     }
@@ -1033,6 +1040,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       // The index may have missed a change, but not for good.
       refresh();
       for (let n = 0; n < 3; n++) {
+        await Promise.all(asking);
         await round();
         await life.quiet();
         for (const { go } of outside.line.splice(0)) await go();
@@ -1041,42 +1049,40 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       }
     }
   };
-  if (wrong.length === 0) await calm();
-  checkClaims();
-
-  /** Whether everything that waits is before somebody's eyes. */
-  for (const [short, postId] of wrong.length === 0 ? owner : []) {
-    const state = stateOf(postId);
-    if (state.status !== "PUBLISHING") {
-      const { schedule } = state;
-      if (
-        mayStart(state) &&
-        schedule &&
-        Date.parse(schedule.slotAt) < Date.now()
-      ) {
-        fails(`${short} has a time that has passed, and nobody was told`);
+  /** What waits, and is before nobody's eyes. */
+  async function* stuck(): AsyncGenerator<string> {
+    for (const [short, postId] of owner) {
+      const state = stateOf(postId);
+      const { schedule, status, destinations, deliveries } = state;
+      const isPast =
+        schedule != null && Date.parse(schedule.slotAt) < Date.now();
+      if (mayStart(state) && isPast) {
+        yield `${short} has a time that has passed, and nobody was told`;
       }
-      continue;
-    }
-    const isAsked = (one?: Delivery) => one && ASKED.includes(one.status);
-    const main = state.destinations.find(({ role }) => role === "MAIN");
-    const first = state.deliveries.find(
-      (one) => one.channelId === main?.channelId,
-    );
-    for (const delivery of state.deliveries) {
-      if (isFinal(delivery) || isAsked(delivery)) continue;
-      const moduleOf = modulesOf(api.publication(driveId));
-      const waits =
-        /QUEUED|WAITING/.test(delivery.status) &&
-        releaseTime(state, delivery.channelId, moduleOf) === null &&
-        isAsked(first);
-      if (!waits) {
-        fails(
-          `${short} ${nameOf(delivery.channelId)} is stuck on ${delivery.status}: ${JSON.stringify([delivery, first, state.offBlogAt, (await kept.rowsOf(postId)).find((row) => row.channel_id === delivery.channelId)])}`,
-        );
+      if (status !== "PUBLISHING") continue;
+      const isAsked = (one?: Delivery) => one && ASKED.includes(one.status);
+      const main = destinations.find(({ role }) => role === "MAIN");
+      const first = deliveries.find((one) => one.channelId === main?.channelId);
+      for (const delivery of deliveries) {
+        if (isFinal(delivery) || isAsked(delivery)) continue;
+        const { channelId } = delivery;
+        const moduleOf = modulesOf(api.publication(driveId));
+        const waits =
+          /QUEUED|WAITING/.test(delivery.status) &&
+          releaseTime(state, channelId, moduleOf) === null &&
+          isAsked(first);
+        if (waits) continue;
+        const rows = await kept.rowsOf(postId);
+        const row = rows.find((one) => one.channel_id === channelId);
+        yield `${short} ${nameOf(channelId)} is stuck on ${delivery.status}: ${JSON.stringify([delivery, first, state.offBlogAt, row])}`;
       }
     }
   }
+  if (wrong.length === 0) await calm();
+  // A request from before the last kill can have come through at the very end.
+  if (wrong.length === 0 && !(await stuck().next()).done) await calm();
+  checkClaims();
+  if (wrong.length === 0) for await (const what of stuck()) fails(what);
 
   /** Nothing fails any more, so what a person wants to be sent is sent. */
   function checkWish(postId: string, channelId: string): void {
