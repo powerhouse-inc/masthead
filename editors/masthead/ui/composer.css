@@ -620,12 +620,15 @@
       border-top: 1.5px solid var(--mh-rule);
     }
   }
-  /* A long list of what is new never pushes the button out of sight. */
-  .mh-sign-next {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    background: var(--mh-paper);
+  /* A long list of what is new never pushes the button out of sight. Where the
+     columns are narrow, the bar at the lower edge sees to that. */
+  @container mh (width > 1280px) {
+    .mh-sign-next {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
+      background: var(--mh-paper);
+    }
   }
   .mh-do {
     display: grid;
