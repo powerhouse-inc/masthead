@@ -8,13 +8,13 @@
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { createHmac } from "node:crypto";
-import { sql, type Selectable } from "kysely";
+import type { Selectable } from "kysely";
 import { articleUrl } from "../../../lib/blog/links.js";
 import { safeFetch, UnsafeAddress } from "../../../lib/safe-fetch.js";
 import { logFailure } from "../errors.js";
 import { findPublication, type DriveId } from "../permissions/find.js";
 import { fetchPublic, Unusable } from "../publishing/files.js";
-import type { Placed, Shelf } from "./shelf.js";
+import { OFF, versionOf, type Placed, type Shelf } from "./shelf.js";
 import type { Sites } from "./sites.js";
 import { blogTables, type BlogDB } from "./tables.js";
 
@@ -100,9 +100,6 @@ export interface CallsParts {
   look?: typeof lookAtPage;
   waits?: readonly number[];
 }
-
-const OFF = "off";
-const versionOf = ({ round, number }: Placed) => `out ${round}.${number}`;
 
 export function createCalls({
   relationalDb,
@@ -304,25 +301,8 @@ export function createCalls({
     async changed(publicationId: string): Promise<void> {
       const site = await sites.of(publicationId);
       if (!site?.refresh_url) return;
-      const all = await shelf.everOut(publicationId);
-      const db = await tables();
-      const outNow = all.flatMap(({ placed, isOut }) =>
-        isOut ? [placed.post_id] : [],
-      );
       // It asks for everything anew, so it needs no call for each.
-      await db
-        .updateTable("articles")
-        .set({ told: OFF })
-        .where("publication_id", "=", publicationId)
-        .execute();
-      if (outNow.length > 0) {
-        await db
-          .updateTable("articles")
-          .set({ told: sql<string>`'out ' || "round" || '.' || "number"` })
-          .where("post_id", "in", outNow)
-          .execute();
-      }
-      const placed = all.at(0)?.placed;
+      const placed = await shelf.allTold(publicationId);
       const publication =
         placed && (await findPublication(placed.drive_id as DriveId));
       // Before the first article, readers don't know that there is a blog.

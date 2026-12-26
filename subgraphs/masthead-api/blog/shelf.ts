@@ -4,7 +4,7 @@
  * the ledger says so, whatever else is still to be written.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import type { Selectable } from "kysely";
+import { sql, type Selectable } from "kysely";
 import type { Copy } from "../publishing/copies.js";
 import type { Known } from "../publishing/results.js";
 import { publishingTables, type PublishingDB } from "../publishing/tables.js";
@@ -55,6 +55,11 @@ export function isOut(
   // Until it is out once more, a repeat leaves what readers have.
   return (row.unsure || row.copy_number === number) && mayBeOut(row);
 }
+
+/** What a site of one's own is told of an article, in a word. */
+export const versionOf = ({ round, number }: Placed) =>
+  `out ${round}.${number}`;
+export const OFF = "off";
 
 export const tagsOf = ({ tags }: Pick<Placed, "tags">) =>
   JSON.parse(tags) as string[];
@@ -124,25 +129,53 @@ export function createShelf(relationalDb: IRelationalDb) {
       .execute();
   }
 
+  /** Everything of a publication that was ever out, and whether it still is. */
+  async function everOut(
+    publicationId: string,
+  ): Promise<{ placed: Placed; isOut: boolean }[]> {
+    const found: { placed: Placed; isOut: boolean }[] = [];
+    let spot: Spot | undefined;
+    for (;;) {
+      const chunk = await after(publicationId, ALL, spot);
+      const out = new Set(await outOf(chunk));
+      found.push(
+        ...chunk.map((placed) => ({ placed, isOut: out.has(placed) })),
+      );
+      const last = chunk.at(-1);
+      if (!last || chunk.length < ALL) return found;
+      spot = { outAt: last.out_at, slug: last.slug };
+    }
+  }
+
   return {
     ofPost,
 
-    /** Everything of a publication that was ever out, and whether it still is. */
-    async everOut(
-      publicationId: string,
-    ): Promise<{ placed: Placed; isOut: boolean }[]> {
-      const found: { placed: Placed; isOut: boolean }[] = [];
-      let spot: Spot | undefined;
-      for (;;) {
-        const chunk = await after(publicationId, ALL, spot);
-        const out = new Set(await outOf(chunk));
-        found.push(
-          ...chunk.map((placed) => ({ placed, isOut: out.has(placed) })),
-        );
-        const last = chunk.at(-1);
-        if (!last || chunk.length < ALL) return found;
-        spot = { outAt: last.out_at, slug: last.slug };
+    everOut,
+
+    /**
+     * Notes that a site knows of everything as it is now. Gives the newest that
+     * was ever out.
+     */
+    async allTold(publicationId: string): Promise<Placed | undefined> {
+      const all = await everOut(publicationId);
+      const db = await own();
+      await db
+        .updateTable("articles")
+        .set({ told: OFF })
+        .where("publication_id", "=", publicationId)
+        .execute();
+      const out = all.flatMap(({ placed, isOut }) =>
+        isOut ? [placed.post_id] : [],
+      );
+      if (out.length > 0) {
+        await db
+          .updateTable("articles")
+          // As `versionOf` has it.
+          .set({ told: sql<string>`'out ' || "round" || '.' || "number"` })
+          .where("post_id", "in", out)
+          .execute();
       }
+      return all.at(0)?.placed;
     },
 
     /** The post's article, if readers see it. */
