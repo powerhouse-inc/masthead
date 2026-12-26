@@ -24,7 +24,6 @@ const go = async (page, hash) => {
   await page.evaluate((h) => (location.hash = h), hash);
   await page.waitForTimeout(800);
 };
-const toast = (page) => page.locator(".mh-toasts").innerText();
 
 await part("place", { hash: "#/post/kettle" }, async (page) => {
   await page.getByRole("button", { name: "Add a place" }).click();

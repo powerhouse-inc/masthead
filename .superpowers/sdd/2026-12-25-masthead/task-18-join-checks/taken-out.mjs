@@ -32,8 +32,6 @@ for (const [width, height, theme] of [
   await page.evaluate(() => (location.hash = "#/post/sewing"));
   await page.waitForTimeout(700);
   const words = lost.split(/\s+/).length;
-  const seen = async () =>
-    (await page.locator(".mh-cx-page").innerText()).replace(/\s+/g, " ");
   const button = page.getByRole("button", { name: /^(Read|Look at) the text/ });
   check(
     `${width}: the button names both, or what is left`,
