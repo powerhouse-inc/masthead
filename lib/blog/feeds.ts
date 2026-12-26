@@ -12,10 +12,12 @@ const element = (name: string, text: string) =>
 const idOf = (blog: Blog, article: Article) =>
   `urn:masthead:${encodeURIComponent(blog.slug.toWellFormed())}:${encodeURIComponent(article.slug.toWellFormed())}`;
 
-const latest = (articles: Article[]) =>
+const latest = (articles: Pick<Article, "updatedAt">[]) =>
   articles.length === 0
     ? null
-    : new Date(Math.max(...articles.map((a) => a.updatedAt.getTime())));
+    : new Date(
+        articles.reduce((last, a) => Math.max(last, a.updatedAt.getTime()), 0),
+      );
 
 /** RSS 2.0, with the full text of each article. */
 export function rssFeed(
@@ -98,7 +100,7 @@ export function jsonFeed(
  */
 export function sitemap(
   blog: Blog,
-  articles: Article[],
+  articles: Pick<Article, "slug" | "updatedAt" | "canonicalUrl">[],
   { base }: { base: string },
 ): string {
   const url = (address: string, changed: Date | null) =>

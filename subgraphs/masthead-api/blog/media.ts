@@ -154,7 +154,7 @@ function nothing(response: ServerResponse, status: 404 | 503): void {
     "cache-control": "no-store",
     "content-length": 0,
   };
-  if (status === 503) headers["retry-after"] = 30;
+  if (status === 503) headers["retry-after"] = "30";
   response.writeHead(status, headers).end();
 }
 
