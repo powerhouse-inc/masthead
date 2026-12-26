@@ -66,7 +66,17 @@ Connecting a channel works there as well, with the real form of each piece and p
 
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 
-Words that aren't saved are kept in the browser's `localStorage`, for each person and post. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.
+Words that aren't saved are kept in the browser's `localStorage`, for each person and post. That goes for the texts of a post, notes, half-written requests for changes, new texts for a place that has refused a post, and what somebody has begun on New post. If the browser is full or keeps nothing, the page says so and offers to copy them. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.
+
+On the dev page `newsroom` is there in the browser's console. Besides what the palette offers, it can:
+
+- `newsroom.deskOf("dario").snapshot().actions`: do something as a colleague, without leaving your own desk;
+- `newsroom.loseNextAnswer()`: carry out the next action, and lose its answer;
+- `newsroom.refuseNext("x")`: let a channel refuse the next post that it gets;
+- `newsroom.setPublishing(false)`: stop all publishing, as whoever runs the server can;
+- `newsroom.skip(milliseconds)`: set the clock ahead.
+
+An address with `gone` or `missing` in it is an image that Masthead can't copy, and one with `subscribers` in it a link that the server can't open.
 
 ## If something is missing
 
