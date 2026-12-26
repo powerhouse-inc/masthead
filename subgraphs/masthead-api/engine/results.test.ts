@@ -124,10 +124,7 @@ describe("a refusal", () => {
       "OAuthSignInRefused",
       "Refreshing the OAuth2 token failed; reconnect: Token endpoint refused (invalid_grant): x",
     ),
-    failed(
-      "OAuthError",
-      "Refreshing the OAuth2 token failed; reconnect: Token endpoint answered 503",
-    ),
+    failed("OAuthSignInRefused", "Stored OAuth2 token is malformed; reconnect"),
     failed(
       "Error",
       "This OAuth2 connection is not signed in; connect it first",
@@ -137,6 +134,26 @@ describe("a refusal", () => {
       kind: "refused",
       reason: expect.stringMatching(/^Nothing was sent\. .*Sign in/) as string,
       reconnect: true,
+    });
+  });
+});
+
+describe("an outage of the service that renews a sign-in", () => {
+  it.each([
+    "Token endpoint answered 503 with a body that is not JSON",
+    "Token endpoint timed out",
+    "Token endpoint refused (temporarily_unavailable): later",
+    "connect ECONNREFUSED 192.0.2.1:443",
+  ])("ends no sign-in, and the post can go out later: %s", (detail) => {
+    const run = failed(
+      "OAuthError",
+      `Refreshing the OAuth2 token failed; reconnect: ${detail}`,
+    );
+    expect(resultOf(run)).toEqual({
+      kind: "not-sent",
+      reason: expect.stringMatching(
+        /^Nothing was sent\. .*Send it again/,
+      ) as string,
     });
   });
 });

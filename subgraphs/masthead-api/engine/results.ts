@@ -104,16 +104,23 @@ const NOT_SEALED =
 const NOT_SEALED_AGAIN =
   "Masthead couldn't confirm this post to its channel, so this try didn't go out. An earlier try may have.";
 
-/** The engine renews a sign-in before it calls the piece. */
-const SIGN_IN_ENDED = new Set(["OAuthSignInRefused", "OAuthError"]);
+const NO_SIGN_IN = /^This OAuth2 connection is not signed in/;
+const NOT_SIGNED_IN =
+  "Nobody has signed in to this channel yet. Sign in in the settings.";
+const SIGN_IN_ENDED =
+  "The sign-in of this channel has ended. Sign in again in the settings.";
+const notRenewed = (what: string) =>
+  `The sign-in of this channel couldn't be renewed just now. ${what} in a moment. If that keeps happening, sign in again in the settings.`;
 
-/** What to do if the engine says that it can't use the sign-in. */
+/** What to do if the engine says, in a check, that it can't use the sign-in. */
 export function signInProblem(words: string): string | undefined {
-  if (/^This OAuth2 connection is not signed in/.test(words)) {
-    return "Nobody has signed in to this channel yet. Sign in in the settings.";
-  }
+  if (NO_SIGN_IN.test(words)) return NOT_SIGNED_IN;
+  if (/^Stored OAuth2 token is malformed/.test(words)) return SIGN_IN_ENDED;
   if (/^Refreshing the OAuth2 token failed/.test(words)) {
-    return "The sign-in of this channel has ended. Sign in again in the settings.";
+    // The one answer that says no to the sign-in itself.
+    return words.includes("(invalid_grant)")
+      ? SIGN_IN_ENDED
+      : notRenewed("Try again");
   }
   return undefined;
 }
@@ -162,11 +169,16 @@ function ofFailedStep(step: Step, isRepeat: boolean): SendResult {
     case "PieceWorkerExitError":
       return unclear("Sending broke off in the middle.");
   }
-  const signIn = signInProblem(words);
-  if (signIn || SIGN_IN_ENDED.has(name)) {
-    const reason = `${NOTHING} ${signIn ?? "Sign in to this channel again in the settings."}`;
-    return { kind: "refused", reason, reconnect: true };
-  }
+  // The engine renews a sign-in before it calls the piece.
+  const signInAgain = (why: string): SendResult => ({
+    kind: "refused",
+    reason: `${NOTHING} ${why}`,
+    reconnect: true,
+  });
+  if (name === "OAuthSignInRefused") return signInAgain(SIGN_IN_ENDED);
+  if (NO_SIGN_IN.test(words)) return signInAgain(NOT_SIGNED_IN);
+  // Also when nobody answered, which says nothing about the sign-in.
+  if (name === "OAuthError") return notSent(notRenewed("Send it again"));
   const before = BEFORE_THE_PIECE.get(name);
   return before
     ? notSent(before)

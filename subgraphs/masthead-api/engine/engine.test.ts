@@ -366,7 +366,14 @@ describe("checking a connection", () => {
 
   it.each([
     ["This OAuth2 connection is not signed in; connect it first", /^Nobody/],
-    ["Refreshing the OAuth2 token failed; reconnect: x", /has ended/],
+    [
+      "Refreshing the OAuth2 token failed; reconnect: Token endpoint refused (invalid_grant)",
+      /has ended/,
+    ],
+    [
+      "Refreshing the OAuth2 token failed; reconnect: Token endpoint timed out",
+      /couldn't be renewed.*Try again/,
+    ],
   ])("says what to do about %s", async (detail, words) => {
     const { channelId } = await connected();
     double.account = () => Promise.resolve({ ok: false, detail });
