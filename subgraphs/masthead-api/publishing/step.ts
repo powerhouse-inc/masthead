@@ -22,6 +22,14 @@ export type State = GlobalStateOf<typeof Post>;
 export type Delivery = State["deliveries"][number];
 export type PublicationState = GlobalStateOf<typeof Publication>;
 
+/**
+ * What is known of a post's history. "Later" means that it couldn't be read just
+ * now, which says nothing of the post, so it never ends anything.
+ */
+export type History =
+  | Awaited<ReturnType<typeof checkHistory>>
+  | { ok: false; later: string };
+
 export interface PublisherParts {
   ledger: Ledger;
   engine: Pick<
@@ -35,7 +43,7 @@ export interface PublisherParts {
   mediaBase: () => string;
   /** Gets a file, or a row that says why it can't be had. Never throws. */
   getFile: (wanted: Wanted, postId: string) => Promise<FileRow>;
-  checkHistory: typeof checkHistory;
+  checkHistory: (postId: string, publicationId: string) => Promise<History>;
   /** Another post of the publication that has the address on the blog. */
   addressTakenBy: (
     publicationId: string,
@@ -92,6 +100,8 @@ export interface Step {
   tasks: Task[];
   /** Files to get before the next look. */
   wanted: Wanted[];
+  /** Something couldn't be read just now, and is asked for again soon. */
+  isLater?: boolean;
   /** When to look again, in the time of `Date`, or null for not by itself. */
   next: number | null;
 }

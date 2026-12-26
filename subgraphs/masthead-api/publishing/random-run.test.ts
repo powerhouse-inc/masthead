@@ -43,6 +43,7 @@ import {
 } from "./images.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
 import { answeredNow, createWorld, type Place } from "./testing.js";
+import type { History } from "./step.js";
 import { Life, StepFailed, turn, type Fault } from "./testing-process.js";
 
 vi.mock("../../../processors/post-index/queries.js", { spy: true });
@@ -151,7 +152,10 @@ class Outside {
       of("sent") ??
       of("running") ??
       (of("unclear") || mine[mine.length - 1].input.repeat
-        ? { kind: "unclear", reason: "An earlier try may have gone out." }
+        ? {
+            ...of("unclear"),
+            ...{ kind: "unclear", reason: "An earlier try may have gone out." },
+          }
         : newest)
     );
   }
@@ -705,6 +709,14 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         Promise.resolve(String(outside.connections.get(id))),
       ),
       getFile: life.gate(world.parts.getFile),
+      checkHistory: life.gate((): Promise<History> => {
+        if (isCalm || isOver || !chance(8))
+          return Promise.resolve({ ok: true });
+        say("a history can't be read");
+        // For a moment, as after a failure, nobody expects anything of it.
+        life.failedAt = Date.now();
+        return Promise.resolve({ ok: false, later: "Not just now." });
+      }),
       sleep: life.gate(() => Promise.resolve()),
     });
     scheduler = createScheduler({
@@ -1185,10 +1197,11 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     });
     // After a failure, a post is left alone for up to ten minutes.
     if (life.fault || Date.now() - life.failedAt < 10 * MINUTE) return;
-    const { steps: before } = life;
+    const { steps: before, failedAt } = life;
     await round();
     await life.quiet();
     if (life.isDead || isOff || before === life.steps) return;
+    if (life.failedAt !== failedAt) return;
     for (const id of due) {
       if (stateOf(id).status === "APPROVED") {
         fails(`${shortOf(id)} was due, and a whole round has passed it over`);

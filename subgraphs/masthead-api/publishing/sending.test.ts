@@ -1389,6 +1389,44 @@ describe("what still has to hold after the start", () => {
     expect((await world.ledger.held(id))?.reason).toBe("Changed later.");
     expect(world.engine.tries).toHaveLength(1);
   });
+
+  describe("a changed text whose history can't be read just now", () => {
+    const later = "The Switchboard couldn't read all of this post.";
+
+    it("waits, says why after a while, and goes out then", async () => {
+      const id = await changedText();
+      world.history.mockResolvedValue({ ok: false, later });
+      const next = await world.at(1, id);
+      expect(next).toBeGreaterThan(Date.now() + 10_000);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{ status: "QUEUED", error: null },
+      });
+      await world.at(2, id);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{ status: "QUEUED", error: later },
+      });
+      expect(await world.ledger.held(id)).toBeUndefined();
+      world.history.mockResolvedValue({ ok: true });
+      await world.at(1, id);
+      expect(status(id)).toBe("SENT");
+      expect(world.engine.arrived.at(-1)?.input.text).toBe("Changed");
+    });
+
+    it("asks a person two hours after it was due", async () => {
+      const id = await changedText();
+      world.history.mockResolvedValue({ ok: false, later });
+      await world.at("10:59", id);
+      expect(status(id)).toBe("QUEUED");
+      await world.at("11:01", id);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        status: "FAILED",
+        error: expect.stringMatching(
+          /^This was due on 5 January at 10:00\..*couldn't read the post's history/,
+        ) as string,
+      });
+      expect(world.engine.tries).toHaveLength(1);
+    });
+  });
 });
 
 it("a change of the channel's settings meanwhile changes nothing of the copy", async () => {

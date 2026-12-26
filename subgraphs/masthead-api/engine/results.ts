@@ -276,10 +276,11 @@ export function outcomeOf(results: SendResult[]): SendResult | undefined {
     results.find((result) => result.kind === kind);
   const newest = results.at(0);
   const known = of("sent") ?? of("running");
-  if (known || !of("unclear")) return known ?? newest;
+  const unclear = results.find((result) => result.kind === "unclear");
+  if (known || !unclear) return known ?? newest;
   if (newest?.kind !== "refused" && newest?.kind !== "not-sent") return newest;
   return {
-    kind: "unclear",
+    ...{ kind: "unclear", ...(unclear.at && { at: unclear.at }) },
     reason: `An earlier try may have gone out. ${LOOK} The last try failed: ${newest.reason}`,
   };
 }

@@ -31,6 +31,10 @@ export interface Try {
   input: Omit<PublishInput, "deliveryId">;
 }
 
+const EARLIER = {
+  ...{ kind: "unclear" as const, reason: "An earlier try may have gone out." },
+};
+
 /** What a try comes to: whether it arrives, and what the engine says of it. */
 export interface Fate {
   arrives: boolean;
@@ -181,10 +185,11 @@ export class FakeEngine {
       all.find(({ says }) => says.kind === kind)?.says;
     const known = of("sent") ?? of("running");
     if (known) return known;
-    const isUnsure = of("unclear") || all.at(-1)?.isRepeat;
+    const unclear = of("unclear");
+    const isUnsure = unclear || all.at(-1)?.isRepeat;
     const newest = all.at(0)?.says;
     return newest && isUnsure && newest.kind !== "unclear"
-      ? { kind: "unclear", reason: "An earlier try may have gone out." }
+      ? { ...unclear, ...EARLIER }
       : newest;
   }
 }

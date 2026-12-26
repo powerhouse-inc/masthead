@@ -58,6 +58,7 @@ it waits for a network. The first line that doesn't hold ends it.
 |     | At most 2 hours late (`GRACE` in `lib/deliveries.ts`)       | `markMissed` (`TOO_LATE`)                                                    |
 |     | Approved before its slot                                    | `markMissed` (`NOT_APPROVED`)                                                |
 | 3   | `checkHistory`                                              | Held, for admins. Not tried again until somebody gives the post another time |
+|     | It could be read at all (`later`)                           | Asked again every 15 seconds. After 5 minutes admins are told                |
 | 4   | The approvals are enough under today's rules and members    | `returnToReview` with the reason, and then missed                            |
 | 5   | No problem that stops it, and its address is free           | `returnToReview` with the reason, and then missed                            |
 |     | There was a copy of each outside image when it was approved | The same, and the images are copied for the next review                      |
@@ -112,6 +113,9 @@ barrier, a copy with an image that isn't Masthead's own never goes.
 - A copy gets the next number when its files are in it, and when a **changed text**
   was approved. The old ones stay. Before a changed text is sealed, the history
   and the approval are checked again.
+- If the history can't be read just now, that is no answer: the place stays
+  `QUEUED`, says why after 2 minutes, and is asked for again. Two hours after it
+  was due it is `FAILED`, as everything is.
 - A post that says something else than its copy, without a change that people
   reviewed, changes nothing: the copy goes out.
 - If the copy is lost, nothing is sent, and the text says what to do.

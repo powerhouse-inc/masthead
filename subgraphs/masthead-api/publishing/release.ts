@@ -8,6 +8,7 @@ import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
 import { GRACE, releasable, releaseTime } from "../../../lib/deliveries.js";
 import { modulesOf, rulesOf } from "../../../lib/publication.js";
+import { sayOnce } from "../../../processors/post-index/patience.js";
 import { logFailure } from "../errors.js";
 import {
   copyOf,
@@ -62,6 +63,7 @@ import {
   tooLate,
   TRIED_IN_VAIN,
   troubleOf,
+  UNREAD,
   whereToLook,
 } from "./words.js";
 
@@ -178,6 +180,23 @@ export function whenBroken(place: Omit<Place, "copy">): Decision {
     : { kind: "wait", reason: NOT_READY };
 }
 
+/**
+ * The same if nobody can say just now whether its changed text may go. That is
+ * never a no, and only the time ends it.
+ */
+export function whenLater(
+  place: Omit<Place, "copy">,
+  reason: string,
+): Decision {
+  const { state, delivery, row, settings, now } = place;
+  const from = releaseTime(state, delivery.channelId, modulesOf(settings));
+  if (from === null || now < from) return wait;
+  if (row.not_before !== null && row.not_before > iso(now)) return wait;
+  const waits = now - (place.due ?? from);
+  if (waits > GRACE) return fail(tooLate(settings, now - waits, UNREAD));
+  return waits > ENGINE_STARTS ? { kind: "wait", reason } : wait;
+}
+
 const mainOf = ({ destinations, deliveries }: State): Delivery | undefined =>
   deliveries.find(({ channelId }) =>
     destinations.some(
@@ -189,7 +208,9 @@ const mainOf = ({ destinations, deliveries }: State): Delivery | undefined =>
 
 type Found =
   | { value: Copy; number: number; wanted: Wanted[]; row: Row }
-  | { problem: string };
+  | { problem: string }
+  /** Nobody can say just now, and why. */
+  | { later: string };
 
 interface Sealed {
   copies: SealedRow[];
@@ -247,14 +268,19 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       let next: Decision;
       try {
         copy = await copyFor(at, delivery, row, sealed, moment);
-        if (!("problem" in copy) && copy.wanted.length > 0) {
+        if ("value" in copy && copy.wanted.length > 0) {
           step.wanted.push(...copy.wanted);
           continue;
         }
-        next =
-          "problem" in copy
-            ? fail(copy.problem)
-            : decisionOn({ ...place, copy: copy.value });
+        if ("later" in copy) {
+          step.isLater = true;
+          next = whenLater(place, copy.later);
+        } else {
+          next =
+            "problem" in copy
+              ? fail(copy.problem)
+              : decisionOn({ ...place, copy: copy.value });
+        }
       } catch (error) {
         // The other places don't wait for this one.
         logFailure(`Post ${id} can't be made ready for ${channelId}`, error);
@@ -282,7 +308,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
         );
       } else if (next.kind === "ask") {
         steps.push(record(channelId, row, { status: "NEEDS_ACTION" }));
-      } else if (!("problem" in copy)) {
+      } else if ("value" in copy) {
         const claim = await ledger.change(copy.row, {
           ...{ state: "claimed", token: crypto.randomUUID(), noted: false },
           ...{ claimed_at: iso(), copy_number: copy.number },
@@ -338,6 +364,11 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       }
       const rules = rulesOf(settings);
       const history = await parts.checkHistory(id, at.publication.header.id);
+      if ("later" in history) {
+        const { later } = history;
+        sayOnce("A post's history couldn't be read", `${id}: ${later}`);
+        return { later };
+      }
       if (!history.ok) {
         await hold(at.post, history.reason, true);
         return { problem: history.reason };

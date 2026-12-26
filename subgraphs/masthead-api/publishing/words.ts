@@ -40,6 +40,8 @@ export const NOTHING_POSTED = "Nothing was posted.";
 export const OTHERS_TOOK_LONG = "other posts to this channel took so long.";
 /** The same, before what the last try has said. */
 export const TRIED_IN_VAIN = "every try until then failed. The last one:";
+export const UNREAD =
+  "Masthead couldn't read the post's history in all that time.";
 export const LINK_WAS_LATE = "the main post's link came too late for it.";
 export const STOPPING =
   "The Switchboard stopped before this was sent. It goes out after the start, if that is within two hours of its time. Otherwise Masthead asks you first.";

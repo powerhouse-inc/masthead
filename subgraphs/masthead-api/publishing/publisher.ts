@@ -204,6 +204,9 @@ export function createPublisher(
     }
     // Otherwise nothing new goes out until somebody has closed the drive.
     step.next = await nextTime(at, moment);
+    if (step.isLater) {
+      step.next = Math.max(step.next ?? 0, Date.now() + ASK_AGAIN);
+    }
     if (!moment.isClosed) {
       const again = Date.now() + HELD_AGAIN;
       step.next = Math.max(step.next ?? again, again);
