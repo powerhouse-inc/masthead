@@ -2,6 +2,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { after, changes } from "../../lib/after.js";
 import type { Slot } from "../../lib/newsroom.js";
+import { slotForm, typedOver, type SlotFields } from "../../lib/slot-form.js";
 import { joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { Button, Chip, Dialog, Field } from "../../ui/index.js";
@@ -13,8 +14,15 @@ import {
 } from "./SlotMoves.js";
 import { dayName, slotName, taken, WEEKDAYS } from "./week.js";
 
+const NEW: SlotFields = {
+  weekday: 1,
+  time: "10:00",
+  label: "",
+  presetId: "",
+};
+
 export function SlotDialog({
-  slot,
+  slot: opened,
   day,
   onClose,
 }: {
@@ -25,15 +33,26 @@ export function SlotDialog({
   const ready = useReady();
   const { publication } = useRoom();
   const { act, isBusy } = useAct();
-  const [days, setDays] = useState([day]);
-  const [time, setTime] = useState(slot?.time ?? "10:00");
-  const [label, setLabel] = useState(slot?.label ?? "");
-  const [presetId, setPresetId] = useState(slot?.presetId ?? "");
+  // As it is now: a colleague may change it while the form is open.
+  const current =
+    opened && publication.slots.find(({ id }) => id === opened.id);
+  const slot = current ?? opened;
+  const [typed, setTyped] = useState<Partial<SlotFields>>({});
+  const form = opened && slot ? slotForm(opened, slot, typed) : null;
+  const fields = form?.fields ?? { ...NEW, ...typed };
+  const [newDays, setDays] = useState([day]);
+  const { time, label, presetId } = fields;
+  const days = slot ? [fields.weekday] : newDays;
+  const type = (change: Partial<SlotFields>) =>
+    setTyped((before) =>
+      slot ? typedOver(before, slot, change) : { ...before, ...change },
+    );
   const [isRemoving, setRemoving] = useState(false);
   const [choice, setChoice] = useState<Choice>("stay");
   const [error, setError] = useState<string | null>(null);
 
-  const isSame = slot?.time === time && days[0] === slot.weekday;
+  const [weekday] = days;
+  const isSame = slot?.time === time && weekday === slot.weekday;
   const input = useMemo(
     () => ({
       time,
@@ -48,14 +67,16 @@ export function SlotDialog({
       ready,
       isRemoving
         ? changes.removeSlot({ id: slot.id })
-        : changes.saveSlot({ id: slot.id, weekday: days[0], ...input }),
+        : changes.saveSlot({ id: slot.id, weekday, ...input }),
     );
-  }, [ready, slot, isSame, isRemoving, days, input]);
+  }, [ready, slot, isSame, isRemoving, weekday, input]);
   const found = useSlotMoves(end);
 
   const twice = taken(publication.slots, days, time, slot?.id);
-  const why =
-    days.length === 0
+  const isGone = opened !== null && !current;
+  const why = isGone
+    ? "Somebody has removed this slot meanwhile."
+    : days.length === 0
       ? "Choose a day."
       : time === ""
         ? "Enter a time."
@@ -137,6 +158,11 @@ export function SlotDialog({
         noValidate
         onSubmit={(event) => void save(event)}
       >
+        <p role="status" className="font-semibold empty:-mt-4">
+          {!isBusy && slot && form?.isChanged
+            ? `Somebody has changed this slot while you had it open. It is now ${slotName(slot)}. The form shows that, except for what you have changed yourself.`
+            : null}
+        </p>
         <fieldset>
           <legend className="mh-label">
             {slot ? "On which day" : "On which days"}
@@ -151,7 +177,7 @@ export function SlotDialog({
                   isOn={isOn}
                   onClick={() => {
                     setError(null);
-                    if (slot) setDays([weekday]);
+                    if (slot) type({ weekday });
                     else if (isOn)
                       setDays(days.filter((other) => other !== weekday));
                     else
@@ -172,7 +198,7 @@ export function SlotDialog({
           type="time"
           value={time}
           onChange={(event) => {
-            setTime(event.target.value);
+            type({ time: event.target.value });
             setError(null);
           }}
         />
@@ -181,14 +207,14 @@ export function SlotDialog({
           placeholder="Long read"
           value={label}
           autoComplete="off"
-          onChange={(event) => setLabel(event.target.value)}
+          onChange={(event) => type({ label: event.target.value })}
         />
         <Field
           as="select"
           label="Where posts go"
           hint="A new post in this slot starts with these places. Planned posts keep theirs."
           value={presetId}
-          onChange={(event) => setPresetId(event.target.value)}
+          onChange={(event) => type({ presetId: event.target.value })}
         >
           <option value="">Whoever writes it chooses</option>
           {publication.presets.map(({ id, name }) => (
