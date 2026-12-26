@@ -35,9 +35,10 @@ export type ChannelStep =
 /** What each step does. The caller has checked the role. */
 export function channelSteps(
   memory: Memory,
-  forms: Readonly<Record<string, ConnectForm>>,
+  forms: Readonly<Partial<Record<string, ConnectForm>>>,
 ) {
-  const change = memory.changePublication;
+  const change: Memory["changePublication"] = (...steps) =>
+    memory.changePublication(...steps);
   /** Who has signed in at a service and hasn't been looked for. */
   const signedIn = new Set<string>();
   const channelOf = (id: string) => {

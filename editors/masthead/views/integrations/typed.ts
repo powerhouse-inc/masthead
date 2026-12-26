@@ -2,7 +2,7 @@
 import type { ConnectField, ConnectForm } from "../../lib/newsroom.js";
 
 /** By the name of the field. Never kept anywhere but on the screen. */
-export type Typed = Readonly<Record<string, string>>;
+export type Typed = Readonly<Partial<Record<string, string>>>;
 
 export const valueOf = (typed: Typed, { name, defaultValue }: ConnectField) =>
   typed[name] ?? defaultValue ?? "";
@@ -23,7 +23,10 @@ export function missingIn({ fields }: ConnectForm, typed: Typed): Typed {
 }
 
 /** Every field of the form, as the server wants it. */
-export const keysOf = ({ fields }: ConnectForm, typed: Typed): Typed =>
+export const keysOf = (
+  { fields }: ConnectForm,
+  typed: Typed,
+): Record<string, string> =>
   Object.fromEntries(
     fields.map((field) => [field.name, valueOf(typed, field).trim()]),
   );

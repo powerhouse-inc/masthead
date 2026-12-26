@@ -198,7 +198,7 @@ function OnOff({
         .map(({ at }) => ({ post, at })),
     )
     .sort((one, other) => (one.at ?? Infinity) - (other.at ?? Infinity));
-  const [first] = next;
+  const first = next.at(0);
   const rest = next.length - 1;
   return (
     <div className="flex items-start gap-4 border-y-[1.5px] border-mh-rule py-3">

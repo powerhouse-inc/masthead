@@ -11,7 +11,6 @@ export type LoadedForm =
 /** Null for what has none: the blog, and what people publish by hand. */
 export function useForm(moduleId: string | null): LoadedForm {
   const { actions } = useReady();
-  const { connectForm } = actions;
   const [loaded, setLoaded] = useState<LoadedForm>({ status: "loading" });
   const [tries, setTries] = useState(0);
   const retry = useCallback(() => {
@@ -21,7 +20,7 @@ export function useForm(moduleId: string | null): LoadedForm {
   useEffect(() => {
     if (moduleId === null) return;
     let isGone = false;
-    void connectForm(moduleId).then((answer) => {
+    void actions.connectForm(moduleId).then((answer) => {
       if (isGone) return;
       setLoaded(
         answer.ok
@@ -32,6 +31,6 @@ export function useForm(moduleId: string | null): LoadedForm {
     return () => {
       isGone = true;
     };
-  }, [connectForm, moduleId, tries, retry]);
+  }, [actions, moduleId, tries, retry]);
   return loaded;
 }

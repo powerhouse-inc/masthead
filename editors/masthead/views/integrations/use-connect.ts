@@ -59,7 +59,7 @@ export function useConnect(moduleId: string, known: Channel | undefined) {
     channelFor,
 
     /** Ends in whether the keys are good, or the person has to sign in next. */
-    async connect(form: ConnectForm, typed: Typed, name: string) {
+    connect: async (form: ConnectForm, typed: Typed, name: string) => {
       const channelId = await channelFor(name);
       if (channelId === null) return false;
       const next = await step(() =>
@@ -74,7 +74,7 @@ export function useConnect(moduleId: string, known: Channel | undefined) {
     }, [id, keep, step, actions]),
 
     /** Opens the service's own page. */
-    async signIn() {
+    signIn: async () => {
       if (id === null) return false;
       const end = await openAway(async () => {
         const next = await step(() => actions.signInToChannel(id));
