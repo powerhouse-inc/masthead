@@ -8,12 +8,15 @@ import {
   MemoryKeyStorage,
   RenownBuilder,
   RenownCryptoBuilder,
+  RenownCryptoSigner,
 } from "@renown/sdk/node";
+import type { Action } from "document-model";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire, findPackageJSON } from "node:module";
 import { pathToFileURL } from "node:url";
+import { signed } from "../../subgraphs/masthead-api/testing-reactor.js";
 
 interface Wallet {
   address: `0x${string}`;
@@ -42,6 +45,8 @@ export interface Person {
   address: string;
   /** For the header `Authorization`. It is valid for a few seconds only. */
   token: () => Promise<string>;
+  /** Signs what the person does to a document, as the app does. */
+  sign: (documentId: string, actions: Action[]) => Promise<Action[]>;
 }
 
 export async function startRenown(port: number) {
@@ -94,7 +99,13 @@ export async function startRenown(port: number) {
         .build();
       await issue(name, crypto.did);
       const address = addressOf(name);
-      return { address, token: () => crypto.getBearerToken(address) };
+      const user = { address, networkId: "eip155", chainId: 1 };
+      const signer = new RenownCryptoSigner(crypto, "masthead", user);
+      return {
+        address,
+        token: () => crypto.getBearerToken(address),
+        sign: (documentId, actions) => signed(signer, documentId, actions),
+      };
     },
 
     /** Signs a Switchboard in, as `ph login` does in its folder. */

@@ -18,9 +18,14 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Action, GlobalStateOf } from "document-model";
+import { fingerprint } from "../../document-models/post/fingerprint.js";
+import { Post } from "../../document-models/post/index.js";
 import type { SendResult } from "../../subgraphs/masthead-api/engine/results.js";
+import { dated } from "../../subgraphs/masthead-api/testing-reactor.js";
 import { startReceiver } from "./receiver.js";
 import { startRenown, type Person } from "./renown.js";
 import {
@@ -30,6 +35,8 @@ import {
   STRANGERS,
   type Switchboard,
 } from "./switchboard.js";
+
+const { actions } = Post;
 
 const PORT = Number(process.env.MASTHEAD_TEST_PORT ?? 20500);
 const given = process.env.MASTHEAD_TEST_FOLDER;
@@ -102,13 +109,17 @@ afterAll(async () => {
   else console.log(`What it wrote is in ${folder}`);
 });
 
-/** Calls Masthead's API as Ada, and returns the field's value. */
-async function api<T>(query: string, variables: object = {}): Promise<T> {
+/** Calls Masthead's API, as Ada if nobody else, and returns the field's value. */
+async function api<T>(
+  query: string,
+  variables: object = {},
+  person: Person = people.ada,
+): Promise<T> {
   const { data, errors } = await switchboard.gql<Record<string, T>>(
     "masthead-api",
     query,
     { d: driveId, c: channelId, ...variables },
-    people.ada,
+    person,
   );
   if (!data) throw new Error(JSON.stringify(errors));
   return Object.values(data)[0];
@@ -640,6 +651,212 @@ describe("the end of a connection", () => {
     await restart("SIGTERM");
     await vi.waitFor(async () => expect(await ids()).toEqual({}), 60_000);
     await expectNothingLeft();
+  });
+});
+
+describe("a post", () => {
+  /** Channels of their own: a main place, and one for its teasers. */
+  let hook: string;
+  let echo: string;
+  let posts = 0;
+  beforeAll(async () => {
+    [hook, echo] = [await addChannel(), await addChannel()];
+    for (const id of [hook, echo]) {
+      channelId = id;
+      expect(await connect()).toMatchObject({ state: "CONNECTED" });
+    }
+  });
+
+  type State = GlobalStateOf<typeof Post>;
+  const stateOf = async (postId: string) =>
+    (await switchboard.order<{ global: State }>("post", { postId })).global;
+  const statusesOf = async (postId: string) =>
+    (await stateOf(postId)).deliveries.map(({ status }) => status);
+  const CHANGE = "{ status }";
+
+  /** Signs the actions and sends them through the door, dated by its clock. */
+  async function act(person: Person, postId: string, ...steps: Action[]) {
+    // Whoever has changed something just before may be a moment ahead.
+    await sleep(50);
+    const from = Date.now();
+    const actions = await person.sign(
+      postId,
+      steps.map((step, index) => dated(step, from + index)),
+    );
+    const seen = (await stateOf(postId)).reviews.length;
+    return api(
+      `mutation ($p: OID!, $a: [JSONObject!]!, $s: Int) {
+        mastheadSend(postId: $p, actions: $a, seenReviews: $s) ${CHANGE}
+      }`,
+      { p: postId, a: actions, s: seen },
+      person,
+    );
+  }
+  async function approve(postId: string) {
+    return act(
+      people.ada,
+      postId,
+      actions.review({
+        ...{ id: randomUUID(), verdict: "APPROVE", at: "" },
+        contentHash: fingerprint(await stateOf(postId)),
+        rules: {
+          ...{ requiredApprovals: 1, allowSelfApproval: false },
+          reviewers: [people.ada.address, people.eli.address],
+        },
+        by: { id: people.ada.address },
+      }),
+    );
+  }
+
+  /** Eli's post with a teaser, which has a time in so many seconds. */
+  async function newPost(inSeconds: number, isApproved = true) {
+    const text = `Post ${++posts}`;
+    const { postId } = await api<{ postId: string }>(
+      `mutation ($d: String!, $o: String!) {
+        mastheadCreatePost(driveId: $d, origin: $o, title: "News", status: DRAFT) { postId }
+      }`,
+      { o: randomUUID() },
+      people.eli,
+    );
+    const who = { by: { id: people.eli.address }, at: "" };
+    await act(
+      people.eli,
+      postId,
+      actions.editContent({ body: text, slug: `post-${posts}`, ...who }),
+      actions.setDestinations({
+        destinations: [
+          { channelId: hook, role: "MAIN", delayMinutes: 0 },
+          {
+            ...{ channelId: echo, role: "TEASER", delayMinutes: 0 },
+            text: `${text}: {link}`,
+          },
+        ],
+        ...who,
+      }),
+      actions.submit(who),
+    );
+    if (isApproved) await approve(postId);
+    const slotAt = new Date(Date.now() + inSeconds * 1000);
+    await api(
+      `mutation ($p: OID!, $s: DateTime!) { mastheadSchedule(postId: $p, slotAt: $s) ${CHANGE} }`,
+      { p: postId, s: slotAt.toISOString() },
+    );
+    return { postId, text, slotAt: slotAt.getTime() };
+  }
+  /** What has arrived of a post, the oldest first. */
+  const arrivedOf = (text: string) =>
+    receiver.received.filter(
+      (one) => one.text === text || one.text.startsWith(`${text}: `),
+    );
+  const isOut = (postId: string) =>
+    vi.waitFor(
+      async () => expect((await stateOf(postId)).status).toBe("PUBLISHED"),
+      { timeout: 90_000, interval: 500 },
+    );
+
+  it("goes out by itself at its slot, and then its teaser with the link", async () => {
+    const { postId, text, slotAt } = await newPost(4);
+    await vi.waitFor(() => expect(arrivedOf(text)).toHaveLength(1), 40_000);
+    const late = Date.now() - slotAt;
+    console.log(`Arrived ${late} ms after its slot`);
+    expect(late).toBeGreaterThanOrEqual(0);
+    await isOut(postId);
+    const [main, teaser, ...more] = arrivedOf(text);
+    expect(more).toEqual([]);
+    expect(main).toMatchObject({ text, isSigned: true });
+    const [{ url }] = (await stateOf(postId)).deliveries;
+    expect(url).toMatch(/^https:\/\/blog\.example\/posts\/\d+$/);
+    expect(teaser).toMatchObject({ text: `${text}: ${url}`, isSigned: true });
+  });
+
+  it("goes out at once with 'publish now'", async () => {
+    const { postId, text } = await newPost(3600);
+    const before = Date.now();
+    await api(
+      `mutation ($p: OID!) { mastheadPublishNow(postId: $p) ${CHANGE} }`,
+      { p: postId },
+    );
+    await vi.waitFor(() => expect(arrivedOf(text)).toHaveLength(1), 40_000);
+    console.log(`Arrived ${Date.now() - before} ms after 'publish now'`);
+    await isOut(postId);
+    expect(arrivedOf(text)).toHaveLength(2);
+  });
+
+  it("whose first send is killed waits for a person, and then its teaser goes", async () => {
+    receiver.hold(true);
+    const { postId, text } = await newPost(2);
+    await vi.waitFor(() => expect(arrivedOf(text)).toHaveLength(1), 40_000);
+    await restart("SIGKILL");
+    receiver.hold(false);
+    await vi.waitFor(
+      async () =>
+        expect(await statusesOf(postId)).toEqual(["UNCLEAR", "WAITING"]),
+      { timeout: 90_000, interval: 500 },
+    );
+    // Nothing goes out again by itself.
+    await sleep(20_000);
+    expect(arrivedOf(text)).toHaveLength(1);
+    const { deliveries } = await api<{
+      deliveries: { at: string; canRetry: boolean; triedAt: string }[];
+    }>(
+      `query ($p: OID!) { mastheadDeliveries(postId: $p) { deliveries { at canRetry triedAt account error } } }`,
+      { p: postId },
+    );
+    expect(deliveries[0]).toMatchObject({
+      canRetry: true,
+      account: `127.0.0.1:${PORT + 2}`,
+      error: expect.stringMatching(/It was tried on .*, as 127/) as string,
+    });
+    // Ada has looked there, and it isn't.
+    await api(
+      `mutation ($p: OID!, $c: OID!, $s: DateTime!) {
+        mastheadRetryDelivery(postId: $p, channelId: $c, seenAt: $s) ${CHANGE}
+      }`,
+      { p: postId, c: hook, s: deliveries[0].at },
+    );
+    await isOut(postId);
+    const [first, second, teaser, ...more] = arrivedOf(text);
+    expect(more).toEqual([]);
+    expect(second.deliveryId).toBe(first.deliveryId);
+    repeated.add(first.deliveryId);
+    const [{ url }] = (await stateOf(postId)).deliveries;
+    expect(teaser.text).toBe(`${text}: ${url}`);
+  });
+
+  it("that is approved after its slot is missed", async () => {
+    const { postId, text } = await newPost(1, false);
+    await sleep(1500);
+    await approve(postId).catch(() => {});
+    await vi.waitFor(
+      async () =>
+        expect(await stateOf(postId)).toMatchObject({
+          missedReason: "NOT_APPROVED",
+          schedule: null,
+        }),
+      { timeout: 60_000, interval: 500 },
+    );
+    expect(arrivedOf(text)).toEqual([]);
+  });
+
+  it("goes out after an outage of ten minutes, and not after three hours", async () => {
+    const due = await newPost(5);
+    const later = await newPost(20 * 60);
+    await switchboard.stop("SIGKILL");
+    await start({ MASTHEAD_TEST_MINUTES_AHEAD: "10" });
+    await isOut(due.postId);
+    expect(arrivedOf(due.text)).toHaveLength(2);
+    expect((await stateOf(later.postId)).status).toBe("APPROVED");
+    await switchboard.stop("SIGKILL");
+    await start({ MASTHEAD_TEST_MINUTES_AHEAD: "180" });
+    await vi.waitFor(
+      async () =>
+        expect(await stateOf(later.postId)).toMatchObject({
+          missedReason: "TOO_LATE",
+          schedule: null,
+        }),
+      { timeout: 60_000, interval: 500 },
+    );
+    expect(arrivedOf(later.text)).toEqual([]);
   });
 });
 

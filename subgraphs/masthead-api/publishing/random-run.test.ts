@@ -227,9 +227,10 @@ async function play(seed: number, steps = STEPS) {
     const found = api
       .documents("masthead/post")
       .find(({ header }) => header.id === postId)!;
-    let post = Post.utils.createDocument(found.initialState as never);
+    if (!Post.utils.isDocumentOfType(found)) throw new Error("no post");
+    let post = Post.utils.createDocument(found.initialState);
     return opsOf(postId).some((action) => {
-      post = Post.reducer(post, action as never);
+      post = Post.reducer(post, action);
       const state = post.state.global;
       const place = state.destinations.find(
         (one) => one.channelId === channelId,
@@ -373,7 +374,8 @@ async function play(seed: number, steps = STEPS) {
   ]);
   const kept = { ...world.ledger };
   life.gateAll(world.ledger, Object.keys(world.ledger));
-  const engine = { ...outside };
+  const { available, accountOf, check, outcome, send } = outside;
+  const engine = { available, accountOf, check, outcome, send };
   life.gateAll(engine, ["available", "accountOf", "check", "outcome"]);
   // Its answer may take long, so it doesn't count as under way.
   engine.send = async (...args) => {
@@ -525,7 +527,7 @@ async function play(seed: number, steps = STEPS) {
     void api.run(name, args, editor).then(
       () => say(`${label}: ok`),
       (error: { extensions?: { code?: string } }) =>
-        say(`${label}: ${error.extensions?.code ?? String(error)}`),
+        say(`${label}: ${error.extensions?.code ?? "?"}`),
     );
   };
 
@@ -590,8 +592,9 @@ async function play(seed: number, steps = STEPS) {
       return ask({ name: "mastheadTakeOffBlog", args: { postId } });
     if (!mayStart(state)) return;
     if (state.status === "APPROVED") {
-      if (chance(30)) ask({ name: "mastheadPublishNow", args: { postId } });
-      else if (chance(30)) {
+      const what = upTo(3);
+      if (what === 0) ask({ name: "mastheadPublishNow", args: { postId } });
+      if (what === 1) {
         // It has to be approved again.
         const place = pick(state.destinations);
         const text = `${shortOf(postId)} v${++version}${place.role === "TEASER" ? " {link}" : ""}`;

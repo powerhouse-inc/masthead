@@ -47,12 +47,17 @@ const linkOf = (url: string | undefined) =>
 const LONGEST = 500;
 const LONGEST_REASON = 300;
 
+const segmenter = new Intl.Segmenter();
+
 /**
  * A text that is short enough. The middle goes: what happened is at the
  * beginning, and what to do about it at the end.
  */
 export function shortened(text: string, most = LONGEST): string {
-  const signs = [...cleanText(text)];
+  const signs = Array.from(
+    segmenter.segment(cleanText(text)),
+    (one) => one.segment,
+  );
   if (signs.length <= most) return signs.join("");
   const last = Math.floor(most / 3);
   const beginning = signs.slice(0, most - last - 3).join("");

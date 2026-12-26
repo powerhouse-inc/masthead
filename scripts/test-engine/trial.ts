@@ -49,11 +49,14 @@ interface Order {
     | "ids"
     | "loseKey"
     | "loseChannel"
+    | "post"
     | "fireWithSealOf";
   channelId: string;
   deliveryId: string;
   input: Omit<PublishInput, "deliveryId">;
   since: string;
+  /** For `post`. */
+  postId: string;
   /** For `loseChannel`. */
   publicationId: string;
   /** For `fireWithSealOf`: how old the seal is. */
@@ -121,6 +124,8 @@ export class EngineTrialSubgraph extends Subgraph {
           driveId: workflow?.state.global.driveId,
         };
       }
+      case "post":
+        return (await switchboard().client.read.get(order.postId)).state;
       case "loseKey":
         return sealKeys().remove(channelId);
       case "loseChannel": {

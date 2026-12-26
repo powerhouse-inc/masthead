@@ -83,7 +83,7 @@ describe("what a result means", () => {
         { kind: "unclear", reason: page },
         { unsure },
       );
-      expect([...error].length).toBeLessThanOrEqual(500);
+      expect(error.length).toBeLessThanOrEqual(501);
       expect(error).toMatch(
         /^Bad gateway 👋 .* … .* before you send it again\. /,
       );

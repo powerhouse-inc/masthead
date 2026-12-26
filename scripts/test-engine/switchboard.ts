@@ -33,7 +33,9 @@ export const sleep = (ms: number) =>
  */
 const inside = (folder: string) => ({
   PH_REGISTRY_URL: "http://127.0.0.1:9",
-  NODE_OPTIONS: `--import=${new URL("no-way-out.ts", import.meta.url).href}`,
+  NODE_OPTIONS: ["no-way-out.ts", "clock.ts"]
+    .map((name) => `--import=${new URL(name, import.meta.url).href}`)
+    .join(" "),
   MASTHEAD_OUTSIDE_LOG: join(folder, "outside.log"),
 });
 
