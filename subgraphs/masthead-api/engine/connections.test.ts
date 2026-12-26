@@ -1,6 +1,7 @@
-import type { DocumentOf } from "document-model";
+import type { DocumentOf, PHDocument } from "document-model";
 import { GraphQLError } from "graphql";
 import { Post } from "../../../document-models/post/index.js";
+import { Publication } from "../../../document-models/publication/index.js";
 import { createDocument, unmark } from "../permissions/create.js";
 import {
   findPublication,
@@ -16,7 +17,8 @@ import {
   refusal,
   type TestApi,
 } from "../testing.js";
-import { needsReconnect } from "./connections.js";
+import { needsReconnect, prepareChannels } from "./connections.js";
+import { createEngine } from "./engine.js";
 import { sealKeys, sealKeysInMemory, setSealKeys } from "./seal-store.js";
 import { EngineDouble } from "./testing.js";
 
@@ -369,6 +371,203 @@ describe("mastheadDisconnect", () => {
     expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
     await run("mastheadDisconnect", { channelId });
     expect(channel(channelId)?.connectionState).toBe("DISCONNECTED");
+  });
+});
+
+/** Every document that the engine works with, and every secret. */
+const leftOver = () => ({
+  secrets: double.secrets.size,
+  connections: api.documents("powerhouse/connection").length,
+  workflows: api.documents("powerhouse/workflow").length,
+});
+const NOTHING_LEFT = { secrets: 0, connections: 0, workflows: 0 };
+const ONE_LEFT = { secrets: 3, connections: 1, workflows: 1 };
+
+const host = () => ({ graphqlManager: double.graphqlManager });
+const POST = {
+  ...{ role: "POST" as const, title: "", text: "Hello", html: "" },
+  ...{ markdown: "", excerpt: "", tags: [], media: [] },
+};
+
+describe("removing a channel", () => {
+  const remove = (id: string, person?: string) =>
+    run("mastheadRemoveChannel", { id }, person);
+
+  it("disconnects it first, so nothing can be sent there any more", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(await remove(channelId)).toBe(true);
+    expect(channel(channelId)).toBeUndefined();
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+    const sent = await createEngine(host()).send(
+      channelId,
+      "delivery-000001",
+      POST,
+    );
+    expect(sent.kind).toBe("not-sent");
+    expect(double.sent).toEqual([]);
+  });
+
+  it("is refused while a post is going out there", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const sending = await postTo(channelId, "SENDING");
+    await expect(remove(channelId)).rejects.toMatchObject(
+      refusal("SENDING", /its way/),
+    );
+    expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+    expect(leftOver()).toEqual(ONE_LEFT);
+
+    sending.deliveries[0].status = "UNCLEAR";
+    expect(await remove(channelId)).toBe(true);
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+  });
+
+  it("leaves a channel that says so if it broke off, and can be repeated", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    breakNextWrite(api);
+    await expect(remove(channelId)).rejects.toMatchObject(
+      refusal("INTERNAL_SERVER_ERROR", /Try again/),
+    );
+    expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
+    expect(await remove(channelId)).toBe(true);
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+  });
+
+  it("needs the workflows only for a channel that is connected", async () => {
+    const [never, connected] = [await addChannel(), await addChannel()];
+    await connect(connected);
+    double.isOn = false;
+    expect(await remove(never)).toBe(true);
+    // Its secrets couldn't be deleted now, and nobody would find them again.
+    await expect(remove(connected)).rejects.toMatchObject(
+      refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED=true/),
+    );
+    expect(channel(connected)).toBeDefined();
+    expect(leftOver()).toEqual(ONE_LEFT);
+  });
+
+  it("also deletes what can't be used any more", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    // An admin of the Switchboard has linked it somewhere else.
+    const drive = api.addDrive({ owner: stranger });
+    const [{ header }] = api.documents("powerhouse/workflow");
+    api.linkLate(drive, header.id);
+    expect(await remove(channelId)).toBe(true);
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+  });
+
+  it("touches no connection of another publication, and is for admins", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const theirs = await api.create(stranger);
+    await expect(
+      run(
+        "mastheadRemoveChannel",
+        { id: channelId, driveId: theirs.driveId },
+        stranger,
+      ),
+    ).rejects.toMatchObject(refusal("CHANNEL_NOT_FOUND", /Reload/));
+    await expect(remove(channelId, editor)).rejects.toMatchObject({
+      extensions: { code: "FORBIDDEN" },
+    });
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+  });
+
+  it("leaves no connection that somebody makes at the same moment", async () => {
+    const channelId = await addChannel();
+    const [removed, connected] = await Promise.allSettled([
+      remove(channelId),
+      connect(channelId),
+    ]);
+    expect(removed.status).toBe("fulfilled");
+    expect(connected).toMatchObject({
+      status: "rejected",
+      reason: refusal("CHANNEL_NOT_FOUND", /Reload/),
+    });
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+  });
+});
+
+describe("a connection whose channel is gone", () => {
+  /** Removes it past the API, as an earlier version of Masthead did. */
+  async function lose(channelId: string) {
+    const me = await run<{ publicationId: string }>("mastheadMe");
+    await api.write(
+      me.publicationId,
+      Publication.actions.removeChannel({ id: channelId }),
+    );
+    expect(channel(channelId)).toBeUndefined();
+  }
+
+  it("can still be taken down by an admin", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await lose(channelId);
+    const disconnect = () => run("mastheadDisconnect", { channelId });
+    await expect(
+      run("mastheadDisconnect", { channelId }, editor),
+    ).rejects.toMatchObject({ extensions: { code: "FORBIDDEN" } });
+    expect(await disconnect()).toBe(true);
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+    await expect(disconnect()).rejects.toMatchObject(
+      refusal("CHANNEL_NOT_FOUND", /Reload/),
+    );
+  });
+
+  it("is taken down at the start, and no other", async () => {
+    const [stays, goes] = [await addChannel(), await addChannel()];
+    await connect(stays);
+    await connect(goes);
+    await lose(goes);
+    await prepareChannels(host());
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(await run("mastheadCheckChannel", { channelId: stays })).toEqual({
+      ...NOTHING,
+      state: "CONNECTED",
+      account: "@ada",
+    });
+  });
+
+  it("is taken down once the engine runs, which takes a while", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await lose(channelId);
+    double.isOn = false;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const over = prepareChannels(host());
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(leftOver()).toEqual(ONE_LEFT);
+    double.isOn = true;
+    await vi.advanceTimersByTimeAsync(30_000);
+    await over;
+    vi.useRealTimers();
+    expect(leftOver()).toEqual(NOTHING_LEFT);
+  });
+
+  it("stays as long as not every publication can be read", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const { publicationId } = await run<{ publicationId: string }>(
+      "mastheadMe",
+    );
+    const { read } = switchboard().client;
+    const find = read.find.bind(read);
+    vi.spyOn(read, "find").mockImplementation(async (...args) => {
+      const page = await find(...args);
+      const hidden = (one: PHDocument) =>
+        one.header.id === publicationId
+          ? { ...one, state: { auth: one.state.auth } }
+          : one;
+      return { ...page, results: page.results.map(hidden) } as typeof page;
+    });
+    // The start writes that to the log.
+    await expect(prepareChannels(host())).rejects.toThrow(/can't be read/);
+    expect(leftOver()).toEqual(ONE_LEFT);
   });
 });
 

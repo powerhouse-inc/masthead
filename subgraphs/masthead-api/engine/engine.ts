@@ -16,8 +16,10 @@ import { accountIn } from "./account.js";
 import {
   allWorkflows,
   apply,
+  channelsWithDocuments,
   deleteDocument,
   findDocument,
+  hasDocuments,
   needDocument,
 } from "./documents.js";
 import { lockedDrive } from "./drive.js";
@@ -51,6 +53,11 @@ export interface Engine {
 
   /** For the start: locks the drive, and moves the workflows to our version. */
   prepare(): Promise<void>;
+
+  /** Whether a channel has a connection, or what is left of one. */
+  hasConnection(channelId: string): Promise<boolean>;
+  /** Every channel that has one. */
+  channels(): Promise<string[]>;
 
   /** Saves how to sign in to a channel, in place of what was there. */
   connect(
@@ -458,6 +465,9 @@ export function createEngine(host: Host): Engine {
         }
       }
     },
+
+    channels: channelsWithDocuments,
+    hasConnection: hasDocuments,
 
     async connect({ id: channelId, moduleId }, fields) {
       const piece = pieceOf(moduleId);

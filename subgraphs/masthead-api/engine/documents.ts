@@ -32,6 +32,7 @@ const TYPES = {
   connection: "powerhouse/connection",
   workflow: "powerhouse/workflow",
 } as const satisfies Record<Kind, string>;
+const KINDS = Object.keys(TYPES) as Kind[];
 
 /**
  * The Switchboard changes it, as it does a group, by the operations of this
@@ -173,4 +174,26 @@ export async function allWorkflows(): Promise<Workflow[]> {
     }
   }
   return found;
+}
+
+/** Whether the channel has a document, also one that can't be used any more. */
+export async function hasDocuments(channelId: string): Promise<boolean> {
+  for (const kind of KINDS) {
+    if (await remembered(noteFor(kind, channelId))) return true;
+  }
+  return false;
+}
+
+/** The channels for which `hasDocuments` is true. */
+export async function channelsWithDocuments(): Promise<string[]> {
+  const found = new Set<string>();
+  for (const type of Object.values(TYPES)) {
+    for (const { state } of await findAll(type)) {
+      // Others have workflows here, too, and may write any channel in them.
+      const { global } = state as Partial<Connection["state"]>;
+      const { channelId } = global ?? {};
+      if (channelId && (await hasDocuments(channelId))) found.add(channelId);
+    }
+  }
+  return [...found];
 }

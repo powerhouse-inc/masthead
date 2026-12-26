@@ -20,6 +20,8 @@ import {
 } from "../access.js";
 import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
+import { isMarked } from "../permissions/create.js";
+import { enforcement } from "../permissions/enforcement.js";
 import {
   findAll,
   findPublication,
@@ -38,7 +40,7 @@ import { write } from "../writes.js";
 import { accountIn, readersIn } from "./account.js";
 import { createEngine, pieceOf, type Check, type Engine } from "./engine.js";
 import { formOf, redirectUri } from "./form.js";
-import { available } from "./runtime.js";
+import { available, type Host } from "./runtime.js";
 
 type Channel = GlobalStateOf<typeof Publication>["channels"][number];
 type State = Channel["connectionState"];
@@ -61,20 +63,33 @@ interface Task {
  * is written about it must be about what was done last.
  */
 async function onChannel<T>(
-  { args, request, subgraph }: ChannelCall,
+  call: ChannelCall,
   task: (given: Task) => Promise<T>,
 ): Promise<T> {
-  const member = await requireMember(subgraph, request, args.driveId);
-  requireRole(member, "manageChannels");
-  const channel = channelIn(member.publication, args.channelId);
-  if (!channel) throw refusal(new ChannelNotFound());
-  pieceOf(channel.moduleId);
-  const engine = createEngine(subgraph);
-  const { publication } = member;
-  return withLock(`connection:${channel.id}`, () =>
-    task({ engine, channel, publication }),
+  const find = async () => {
+    const publication = await publicationOf(call);
+    const channel = channelIn(publication, call.args.channelId);
+    if (!channel) throw refusal(new ChannelNotFound());
+    pieceOf(channel.moduleId);
+    return { channel, publication };
+  };
+  await find();
+  return whileMine(call.args.channelId, async () =>
+    // It may have been removed while this waited.
+    task({ engine: createEngine(call.subgraph), ...(await find()) }),
   );
 }
+
+/** The publication, for somebody who may manage its channels. */
+async function publicationOf({ args, request, subgraph }: Call) {
+  const member = await requireMember(subgraph, request, args.driveId);
+  requireRole(member, "manageChannels");
+  return member.publication;
+}
+
+/** Held for everything that connects a channel or takes its connection away. */
+const whileMine = <T>(channelId: string, task: () => Promise<T>) =>
+  withLock(`connection:${channelId}`, task);
 
 /**
  * What has to change for the channel to be in this state. `account` is left out
@@ -170,6 +185,102 @@ async function isPosting(
   return false;
 }
 
+/** Refuses while a post of the publication is going out on the channel. */
+async function requireQuiet(
+  publication: PublicationDocument,
+  channelId: string,
+): Promise<void> {
+  if (!(await isPosting(publication, channelId))) return;
+  throw problem(
+    "SENDING",
+    "A post to this channel is still on its way. Try again when it is out.",
+  );
+}
+
+/** Takes a channel's connection away, unless a post is going out there. */
+async function takeDown(
+  call: ChannelCall,
+  engine: Engine,
+  publication: PublicationDocument,
+): Promise<void> {
+  const { channelId } = call.args;
+  await requireQuiet(publication, channelId);
+  await honestly(call, engine.disconnect(channelId));
+  await record(call, "DISCONNECTED");
+}
+
+/**
+ * Removes a channel, which `remove` does, after its connection is gone. Without
+ * its channel, nobody would find a connection again, and it could still send.
+ */
+export async function removeConnected<T>(
+  { request, subgraph, args: { driveId, id } }: Call & { args: { id: string } },
+  remove: () => Promise<T>,
+): Promise<T> {
+  const call = { request, subgraph, args: { driveId, channelId: id } };
+  await publicationOf(call);
+  return whileMine(id, async () => {
+    const publication = await publicationOf(call);
+    const engine = createEngine(subgraph);
+    if (channelIn(publication, id) && (await engine.hasConnection(id))) {
+      await takeDown(call, engine, publication);
+    }
+    return remove();
+  });
+}
+
+/**
+ * Of these channels, those that are in no publication any more. Whatever looks
+ * like a publication counts: a connection that is taken down by mistake can't
+ * be brought back.
+ */
+async function withoutPublication(channelIds: string[]): Promise<string[]> {
+  if (channelIds.length === 0) return [];
+  const inUse = new Set<string>();
+  for (const document of await findAll(Publication.documentModel.global.id)) {
+    const { global } = document.state as Partial<PublicationDocument["state"]>;
+    if (global) for (const { id } of global.channels) inUse.add(id);
+    // Somebody else's may hide what it likes.
+    else if (await isMarked(document.header.id)) {
+      throw new Error(`Publication ${document.header.id} can't be read`);
+    }
+  }
+  return channelIds.filter((id) => !inUse.has(id));
+}
+
+const LOOK_AGAIN_MS = 5000;
+/** The engine starts by itself, later than Masthead. */
+const PATIENCE_MS = 5 * 60_000;
+
+async function isRunning(engine: Engine): Promise<boolean> {
+  for (let waited = 0; waited <= PATIENCE_MS; waited += LOOK_AGAIN_MS) {
+    if ((await engine.available()).ok) return true;
+    await new Promise<void>((go) => {
+      setTimeout(go, LOOK_AGAIN_MS).unref();
+    });
+  }
+  return false;
+}
+
+/**
+ * For the start: gets every channel ready, and takes down the connections whose
+ * channel is gone, as an earlier version of Masthead has left them.
+ */
+export async function prepareChannels(host: Host): Promise<void> {
+  const engine = createEngine(host);
+  await engine.prepare();
+  if (!(await enforcement()).ok) return;
+  // The connections first: a channel is in its publication before it has one.
+  const gone = await withoutPublication(await engine.channels());
+  if (gone.length === 0 || !(await isRunning(engine))) return;
+  for (const channelId of gone) {
+    await whileMine(channelId, () => engine.disconnect(channelId)).catch(
+      (error: unknown) =>
+        logFailure("A connection without a channel is still there", error),
+    );
+  }
+}
+
 /**
  * Marks a channel after a send that came back with `reconnect`. It locks the
  * publication, so never call it while holding that lock.
@@ -260,20 +371,31 @@ export const connectionEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadDisconnect", {
     description:
-      "Deletes a channel's connection with its secrets. The channel stays.",
+      "Deletes a channel's connection with its secrets. The channel stays. Also for a channel that is gone and has left its connection behind.",
     args: CHANNEL,
     type: DONE,
-    resolve: (call) =>
-      onChannel(call, async ({ engine, channel, publication }) => {
-        if (await isPosting(publication, channel.id)) {
-          throw problem(
-            "SENDING",
-            "A post to this channel is still on its way. Try again when it is out.",
-          );
-        }
-        await honestly(call, engine.disconnect(channel.id));
-        await record(call, "DISCONNECTED");
+    resolve: async (call) => {
+      const { channelId } = call.args;
+      const publication = await publicationOf(call);
+      if (!channelIn(publication, channelId)) {
+        const engine = createEngine(call.subgraph);
+        await whileMine(channelId, async () => {
+          if (
+            !(await engine.hasConnection(channelId)) ||
+            // It may as well be another publication's.
+            (await withoutPublication([channelId])).length === 0
+          ) {
+            throw refusal(new ChannelNotFound());
+          }
+          await requireQuiet(publication, channelId);
+          await engine.disconnect(channelId);
+        });
         return true;
-      }),
+      }
+      return onChannel(call, async ({ engine, publication }) => {
+        await takeDown(call, engine, publication);
+        return true;
+      });
+    },
   }),
 ];

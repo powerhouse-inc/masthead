@@ -8,8 +8,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { channelEntries } from "./channels.js";
-import { connectionEntries } from "./engine/connections.js";
-import { createEngine } from "./engine/engine.js";
+import { connectionEntries, prepareChannels } from "./engine/connections.js";
 import { relationalSealKeys, setSealKeys } from "./engine/seal-store.js";
 import { relationalTries, setTries } from "./engine/tries.js";
 import { logFailure, withPlainErrors } from "./errors.js";
@@ -51,7 +50,7 @@ export class MastheadApiSubgraph extends Subgraph {
     setTries(relationalTries(this.relationalDb));
     // Not waited for: the Switchboard serves other things, too.
     start()
-      .then(() => createEngine(this).prepare())
+      .then(() => prepareChannels(this))
       .catch((error: unknown) => logFailure("The start failed", error));
     return Promise.resolve();
   }
