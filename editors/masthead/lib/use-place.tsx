@@ -22,6 +22,18 @@ export function goTo(href: string) {
   window.location.hash = href;
 }
 
+/**
+ * For a screen that turns its own pages. The address goes along, so a reload and
+ * a link lead to the page. Back leads to the screen before, and the focus stays
+ * where it is.
+ */
+export function turnTo(href: string) {
+  // By itself, `replace` would start from a `<base>` that the page may have.
+  const next = new URL(window.location.href);
+  next.hash = href;
+  window.location.replace(next);
+}
+
 export const isCalm = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -33,9 +45,12 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
     function onChange() {
       // Connect's router can announce the same address again.
       if (window.location.hash === shown) return;
+      const isSameScreen =
+        placeIn(shown).view === placeIn(window.location.hash).view;
       shown = window.location.hash;
       const next = () => setPlace(placeIn(shown));
-      if (isCalm() || document.hidden || !("startViewTransition" in document)) {
+      const canGlide = "startViewTransition" in document;
+      if (isSameScreen || isCalm() || document.hidden || !canGlide) {
         return next();
       }
       // The clock glides from the Desk's band to the strip and back.

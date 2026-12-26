@@ -4,6 +4,8 @@ import {
   type MemoryNewsroom,
 } from "../lib/memory-newsroom.js";
 import { rulesOf } from "../lib/standing.js";
+import { DAY } from "../lib/time.js";
+import { busyPosts, withOlder } from "./busy.js";
 import { sampleModules } from "./modules.js";
 import { samplePosts } from "./sample-posts.js";
 import {
@@ -58,6 +60,25 @@ export function sampleNewsroom({
   const rules = rulesOf(publication.state.global);
   const posts = samplePosts(rules, sampleModuleOf);
   return createMemoryNewsroom({ publication, posts, me, ...common(delay) });
+}
+
+/** With some 200 posts, of which the newest and the unfinished come at first. */
+export function busyNewsroom({
+  me = "noor",
+  delay = 0,
+}: { me?: Person; delay?: number } = {}): MemoryNewsroom {
+  const publication = fullPublication();
+  const state = publication.state.global;
+  const rules = rulesOf(state);
+  const posts = [
+    ...samplePosts(rules, sampleModuleOf),
+    ...busyPosts(state, rules, sampleModuleOf, SAMPLE_NOW),
+  ];
+  return withOlder(
+    createMemoryNewsroom({ publication, posts, me, ...common(delay) }),
+    SAMPLE_NOW - 28 * DAY,
+    3 * delay,
+  );
 }
 
 /** Right after it was set up: one person, no posts and no slots. */

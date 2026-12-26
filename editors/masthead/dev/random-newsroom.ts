@@ -28,7 +28,7 @@ const { channels: SAMPLE } = base.publication.state;
 const DEV = { ...SAMPLE[0], id: "dev", moduleId: "dev", name: "DEV" };
 
 /** Numbers from 0 to 1 that look random (mulberry32). */
-function dice(seed: number) {
+export function dice(seed: number) {
   let state = seed;
   const next = () => {
     state = (state + 0x6d2b79f5) | 0;

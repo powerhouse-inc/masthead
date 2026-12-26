@@ -1,4 +1,4 @@
-import { nextFreeSlots, slotTimes } from "./slots.js";
+import { nextFreeSlots, slotAt, slotTimes } from "./slots.js";
 
 const slot = (id: string, weekday: number, time: string) => ({
   id,
@@ -195,5 +195,21 @@ describe("nextFreeSlots", () => {
     const times = nextFreeSlots(slots, "UTC", [], from, 100);
     expect(times).toHaveLength(26);
     expect(times.at(-1)?.at.toISOString()).toBe("2027-06-28T09:00:00.000Z");
+  });
+});
+
+describe("slotAt", () => {
+  const slots = [slot("sun", 7, "02:30"), slot("mon", 1, "09:00")];
+  const at = (time: string) => slotAt(slots, "Europe/Berlin", new Date(time));
+
+  it("knows the slot of a time, and that a time has none", () => {
+    expect(at("2027-01-11T08:00:00.000Z")).toBe("mon");
+    expect(at("2027-01-11T08:00:01.000Z")).toBeUndefined();
+    expect(at("2027-01-11T09:00:00.000Z")).toBeUndefined();
+  });
+
+  it("finds a slot where the clocks have moved it to", () => {
+    // 02:30 is skipped on that day, and the slot falls on 03:00.
+    expect(at("2027-03-28T01:00:00.000Z")).toBe("sun");
   });
 });

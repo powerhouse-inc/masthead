@@ -127,3 +127,53 @@ describe("words", () => {
     expect(capital("")).toBe("");
   });
 });
+
+describe("the hour that comes twice", () => {
+  const names = (zone: string, ...times: string[]) =>
+    times.map((time) => timesIn(zone).clockName(at(time)));
+
+  it("has two names, so nobody mixes them up", () => {
+    expect(
+      names(
+        "Europe/Berlin",
+        "2027-10-31T00:30:00Z",
+        "2027-10-31T01:30:00Z",
+        "2027-10-31T02:30:00Z",
+        "2027-10-30T00:30:00Z",
+      ),
+    ).toEqual(["02:30 (summer time)", "02:30", "03:30", "02:30"]);
+    expect(
+      names("America/New_York", "2027-11-07T05:30:00Z", "2027-11-07T06:30:00Z"),
+    ).toEqual(["01:30 (summer time)", "01:30"]);
+  });
+
+  it("may be half an hour", () => {
+    expect(
+      names(
+        "Australia/Lord_Howe",
+        "2027-04-03T14:45:00Z",
+        "2027-04-03T15:15:00Z",
+      ),
+    ).toEqual(["01:45 (summer time)", "01:45"]);
+  });
+
+  it("goes by UTC where it has nothing to do with summer", () => {
+    // Morocco sets its clocks back for Ramadan.
+    expect(
+      names(
+        "Africa/Casablanca",
+        "2027-02-07T01:30:00Z",
+        "2027-02-07T02:30:00Z",
+      ),
+    ).toEqual(["02:30 (UTC+1)", "02:30 (UTC)"]);
+  });
+
+  it("is named in sentences, too", () => {
+    const first = at("2027-10-31T00:30:00Z");
+    expect(timesIn("Europe/Berlin").whenAt(first, NOW)).toBe(
+      "on Sun 31 Oct at 02:30 (summer time)",
+    );
+    expect(timesIn("Europe/Berlin").isTwice(first)).toBe(true);
+    expect(timesIn("Europe/Berlin").isTwice(NOW)).toBe(false);
+  });
+});
