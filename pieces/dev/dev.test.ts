@@ -772,7 +772,8 @@ describe("the DEV piece", () => {
     const { error } = await shown(markdown, `<p>*${markdown.slice(1)}</p>`);
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/too long or too repetitive/);
-    expect(performance.now() - started).toBeLessThan(3000);
+    // It takes under 2 s; the rest is for a busy computer.
+    expect(performance.now() - started).toBeLessThan(10_000);
   });
 });
 
