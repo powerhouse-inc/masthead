@@ -310,6 +310,9 @@
         padding-left: 8px;
       }
     }
+    .mh-more > summary {
+      padding: 11px 0;
+    }
     /* The role goes beside the name, and the rest gets a line of its own. */
     .mh-place-text {
       & > h4 {

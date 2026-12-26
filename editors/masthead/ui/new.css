@@ -153,6 +153,10 @@
         justify-content: flex-end;
       }
     }
+    .mh-sooner {
+      min-height: 2.625rem;
+      margin-top: 2px;
+    }
     .mh-go {
       margin-inline: calc(-1 * var(--mh-gutter));
       padding-inline: var(--mh-gutter);
