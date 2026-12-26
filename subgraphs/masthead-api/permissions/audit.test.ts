@@ -1,5 +1,11 @@
 import { PGlite } from "@electric-sql/pglite";
-import { removeGrant, setGrant, type Action, type Grant } from "document-model";
+import {
+  removeGrant,
+  setGrant,
+  type Action,
+  type Grant,
+  type Operation,
+} from "document-model";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { withLock } from "../locks.js";
@@ -16,7 +22,7 @@ import {
   type TestReactor,
 } from "../testing-reactor.js";
 import { rehearse, write } from "../writes.js";
-import { checkHistory } from "./audit.js";
+import { checkHistory, judgedAnew } from "./audit.js";
 
 const { actions } = Post;
 
@@ -367,6 +373,41 @@ describe("an honest post that had bad luck", () => {
     await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
       ok: true,
     });
+  });
+});
+
+describe("a verdict that isn't what it was", () => {
+  /** A row as in the log. The ids of its actions are all that is looked at. */
+  const row = (index: number, id: string, more: Partial<Operation> = {}) =>
+    ({ index, skip: 0, action: { id }, ...more }) as Operation;
+  const [no, wrong] = [{ deniedReason: "no" }, { error: "no" }];
+
+  it("is found whether the reactor or the reducer has changed its mind", () => {
+    const before = [row(0, "a"), row(1, "b")];
+    for (const now of [no, wrong]) {
+      const after = [row(2, "a", { skip: 2 }), row(3, "b", now)];
+      expect(judgedAnew([...before, ...after])).toBe(before[1]);
+    }
+    // It isn't there at all any more.
+    expect(judgedAnew([...before, row(2, "a", { skip: 2 })])).toBe(before[1]);
+  });
+
+  it("is found the other way round, too", () => {
+    for (const once of [no, wrong]) {
+      const refused = row(0, "a", once);
+      expect(judgedAnew([refused, row(1, "a", { skip: 1 })])).toBe(refused);
+    }
+  });
+
+  it("isn't found where it only was repeated", () => {
+    const log = [row(0, "a"), row(1, "b", no), row(2, "c", wrong)];
+    const again = [
+      row(3, "a", { skip: 3 }),
+      row(4, "b", no),
+      row(5, "c", wrong),
+    ];
+    expect(judgedAnew(log)).toBeUndefined();
+    expect(judgedAnew([...log, ...again])).toBeUndefined();
   });
 });
 
