@@ -42,22 +42,32 @@ async function claimIn(error: unknown): Promise<Claim | undefined> {
 const TRIES = 5;
 
 /**
- * Does something that takes an id or a slug, with an id of ours: a read, or a
- * write up to the point where the reactor has accepted it. If somebody claims
- * the id, it is freed, and this is done again.
+ * What a task needs of the job that frees an id. A write goes on once that is
+ * stored. A read has to wait until it can be read, which takes longer, and gives
+ * others more time to claim the id again.
  */
-export async function withOwnId<T>(task: () => Promise<T>): Promise<T> {
+type Stage = "written" | "readable";
+
+/**
+ * Does something that takes an id or a slug, with an id of ours: a write up to
+ * the point where the reactor has accepted it, or a read, for which `needs` is
+ * "readable". If somebody claims the id, it is freed, and this is done again.
+ */
+export async function withOwnId<T>(
+  task: () => Promise<T>,
+  needs: Stage = "written",
+): Promise<T> {
   try {
     return await task();
   } catch (error) {
     const claim = await claimIn(error);
     if (!claim) throw error;
     // The others that wait for the same find it done.
-    return withLock(`own-id:${claim.id}`, () => insist(task));
+    return withLock(`own-id:${claim.id}`, () => insist(task, needs));
   }
 }
 
-async function insist<T>(task: () => Promise<T>): Promise<T> {
+async function insist<T>(task: () => Promise<T>, needs: Stage): Promise<T> {
   for (let tries = 0; ; tries++) {
     try {
       return await task();
@@ -70,7 +80,7 @@ async function insist<T>(task: () => Promise<T>): Promise<T> {
           "Somebody on this Switchboard keeps taking the id of a part of this publication, so this couldn't be done. Try again in a moment. If that doesn't help, ask whoever runs this Switchboard: its log says which document does it.",
         );
       }
-      await free(claim);
+      await free(claim, needs);
     }
   }
 }
@@ -85,7 +95,7 @@ export const isBlocked = (error: unknown): error is Error =>
  * gives it back when it is deleted. Both are one job: nobody sees it in between,
  * a crash leaves nothing behind, and two of them at once do no harm.
  */
-async function free({ id, by }: Claim): Promise<void> {
+async function free({ id, by }: Claim, needs: Stage): Promise<void> {
   const { read, write } = switchboard().client;
   const document = await read.newDocument(groupDocumentType);
   const { header } = document;
@@ -99,9 +109,8 @@ async function free({ id, by }: Claim): Promise<void> {
     "document",
   );
   const actions = [creation, deletion];
-  await (
-    await write.execute(header.id, "main", actions)
-  ).readable;
+  const freed = await write.execute(header.id, "main", actions);
+  await freed[needs];
   tell({ id, by });
   lookAgainLater(id);
 }
@@ -137,7 +146,7 @@ export async function keepFree(id: string): Promise<void> {
   } catch (error) {
     try {
       const claim = await claimIn(error);
-      if (claim && !resting.has(id)) await free(claim);
+      if (claim && !resting.has(id)) await free(claim, "readable");
     } catch (another) {
       logFailure(`Document ${id} couldn't be freed from a slug`, another);
     }
@@ -150,12 +159,12 @@ export async function keepFree(id: string): Promise<void> {
 const NAMED = 3;
 
 /** How often each id was freed, and from which documents, as far as named. */
-const freed = new Map<string, { times: number; from: Set<string> }>();
+const history = new Map<string, { times: number; from: Set<string> }>();
 
 /** Names each document once, but writes a few lines at most in a loop. */
 function tell({ id, by }: Claim): void {
-  const seen = freed.get(id) ?? { times: 0, from: new Set<string>() };
-  freed.set(id, seen);
+  const seen = history.get(id) ?? { times: 0, from: new Set<string>() };
+  history.set(id, seen);
   seen.times++;
   const isNew = !seen.from.has(by) && seen.from.size < NAMED;
   // The 10th time, the 100th, and so on.

@@ -353,8 +353,15 @@ async function operationsOf(
   while (cursor !== undefined) {
     const paging = { cursor, limit: 200 };
     const page: Awaited<ReturnType<typeof read.getOperations>> =
-      await withOwnId(() =>
-        read.getOperations(documentId, { scopes: [scope] }, undefined, paging),
+      await withOwnId(
+        () =>
+          read.getOperations(
+            documentId,
+            { scopes: [scope] },
+            undefined,
+            paging,
+          ),
+        "readable",
       );
     found.push(...page.results);
     cursor = page.nextCursor;

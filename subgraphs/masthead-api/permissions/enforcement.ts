@@ -151,7 +151,7 @@ async function probe(): Promise<string | undefined> {
         { address: MEMBER, key: "did:key:probe" },
       );
     const probeId = (await remembered(PROBE)) ?? (await createProbe());
-    const { evaluations } = await withOwnId(() => ask(probeId));
+    const { evaluations } = await withOwnId(() => ask(probeId), "readable");
     const [own, forged] = evaluations.map(({ decision }) => decision);
     return own === "allow" && forged === "deny" ? undefined : FLAGS;
   } catch (error) {
