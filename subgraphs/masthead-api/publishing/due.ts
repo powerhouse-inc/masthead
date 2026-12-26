@@ -55,13 +55,16 @@ export function dueOf(
   const delivery = state.deliveries.find((one) => one.channelId === channelId);
   if (!place || !delivery) return null;
   const own = rowOf(channelId)?.due_at ?? null;
-  const from = own === null ? firstDue(state, place, rowOf, moduleOf) : null;
-  const due = own === null ? from : Date.parse(own);
-  if (due === null) return null;
+  const first = firstDue(state, place, rowOf, moduleOf);
+  if (own === null && first === null) return null;
   // Whoever approves a changed text wants it to go from then on.
   const isChanged = delivery.contributors.length > 0;
   const word = isChanged && delivery.approved ? delivery.reviews.at(-1) : null;
-  return Math.max(due, word ? Date.parse(word.at) : 0);
+  // What a person wants can still have to wait for its main post.
+  return Math.max(
+    ...[own, word?.at].map((time) => (time ? Date.parse(time) : 0)),
+    first ?? 0,
+  );
 }
 
 /** By the post's time, or for what needs the main post's link, by that. */
