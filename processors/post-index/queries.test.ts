@@ -61,6 +61,24 @@ describe("the edges", () => {
     expect(nextLook(state as never)).toBe(later(7));
   });
 
+  it("looks at a teaser whose article was taken off the blog, to end it", () => {
+    const state = {
+      ...newPost("post-1").state.global,
+      ...{ status: "PUBLISHING", publishingStartedAt: SLOT },
+      offBlogAt: later(2),
+      destinations: [
+        { channelId: "blog", role: "MAIN", delayMinutes: 0 },
+        { channelId: "x", role: "TEASER", delayMinutes: 60 },
+      ],
+      deliveries: [
+        { channelId: "blog", status: "SENT", url: "https://a.de", at: SLOT },
+        { channelId: "x", status: "QUEUED", at: later(3), approved: true },
+      ],
+    };
+
+    expect(nextLook(state as never)).toBe(later(3));
+  });
+
   it("finds posts whose slot has passed without an approval, page by page", async () => {
     const index = await start();
     const { created, documents, processor, store } = index;

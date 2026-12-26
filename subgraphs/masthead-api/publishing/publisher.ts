@@ -678,10 +678,14 @@ export function createPublisher(parts: PublisherParts) {
           if (result.kind === "refused" && result.reconnect) {
             await noteReconnect(at.publication, channelId);
           }
-          steps.push(record(channelId, row, meaning));
+          const isOver =
+            meaning.again !== undefined && pointsToMain(role) && isOff;
+          steps.push(
+            record(channelId, row, isOver ? { status: "SKIPPED" } : meaning),
+          );
           after.push([
             row,
-            meaning.again
+            meaning.again && !isOver
               ? renewed(row, result, meaning.again)
               : { noted: true, unsure: isUnsure(row, result) },
           ]);

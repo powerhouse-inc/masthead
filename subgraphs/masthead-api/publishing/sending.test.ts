@@ -522,8 +522,8 @@ describe("a post with teasers", () => {
       await world.api.write(id, takeOffBlog(who));
       return NOT_SENT;
     };
+    // At once: nothing would make anybody look at it again.
     await world.at("09:30", id);
-    await world.at(1, id);
     expect(status(id)).toBe("SKIPPED");
     expect(world.stateOf(id).status).toBe("PUBLISHED");
     expect(world.engine.arrived).toEqual([]);

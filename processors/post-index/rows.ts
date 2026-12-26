@@ -58,7 +58,8 @@ export function nextLook(post: PostState): string | null {
     if (!destination || !approved) return [];
     const { role, delayMinutes } = destination;
     const delay = delayMinutes * MINUTE;
-    if (pointsToMain(role) && withdrawn) return [];
+    // It has nothing to point to any more, and somebody has to end it.
+    if (pointsToMain(role) && withdrawn) return [Date.parse(delivery.at)];
     // A teaser, and a copy that names the main post, go after its link.
     if (role !== "TEASER" && status !== "WAITING") return [start + delay];
     if (!sent) return [];
