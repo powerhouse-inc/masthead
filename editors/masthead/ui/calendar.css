@@ -455,6 +455,9 @@
       & > .mh-tile {
         flex: 1;
       }
+      & > .mh-link {
+        min-height: 2.75rem;
+      }
     }
     .mh-month-weekday {
       top: 6.25rem;
