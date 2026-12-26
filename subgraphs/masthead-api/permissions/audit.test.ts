@@ -368,30 +368,63 @@ describe("an honest post that had bad luck", () => {
       ok: true,
     });
   });
+});
 
-  it("passes when somebody was removed just after they did something", async () => {
+describe("a post of which something was taken back", () => {
+  const LOST = {
+    ok: false,
+    reason: expect.stringMatching(/no longer counts.* new post/) as string,
+  };
+  const eve = { id: `0x${"e7".repeat(20)}` };
+  beforeEach(() =>
+    room.run("mastheadAddMember", { ...eve, name: "Eve", role: "EDITOR" }),
+  );
+  /** Past the door, which lets nobody be that far ahead. */
+  const soon = (ms = 0) => Date.now() + 60_000 + ms;
+
+  it("is found when somebody was removed just after they did something", async () => {
     const postId = await room.post(ada.id);
-    const eve = { id: `0x${"e7".repeat(20)}` };
-    await room.run("mastheadAddMember", {
-      ...eve,
-      name: "Eve",
-      role: "EDITOR",
-    });
     const hello = actions.addComment({ id: "1", text: "Hello", by: eve, at });
     const bye = actions.addComment({ id: "2", text: "Bye", by: ada, at });
-    // Their clock is a minute ahead, so that the removal comes first for sure.
-    const soon = Date.now() + 60_000;
-    await reactor.play(postId, dated(hello, soon));
-    await reactor.play(postId, dated(bye, soon + 10));
+    await reactor.play(postId, dated(hello, soon()));
+    await reactor.play(postId, dated(bye, soon(10)));
     // By Eve's clock, that was before what she wrote. The reactor takes it back.
     await room.run("mastheadRemoveMember", eve);
-    await vi.waitFor(async () => {
-      const { comments } = (await reactor.readPost(postId)).state.global;
-      expect(comments).toMatchObject([{ id: "2" }]);
-    });
-    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
-      ok: true,
-    });
+    await reactor.quiet();
+    const { comments } = (await reactor.readPost(postId)).state.global;
+    expect(comments).toMatchObject([{ id: "2" }]);
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      LOST,
+    );
+    // Which one it was, and not a word of it.
+    expect(log).toHaveBeenLastCalledWith(
+      expect.stringMatching(/ADD_COMMENT .*doesn't any more/),
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toContain("Hello");
+  });
+
+  it("is found when a request for changes falls with it", async () => {
+    const { postId, on, play } = await newPost();
+    await play(
+      on("9:01", goTo(ada, "Ada's")),
+      on("9:02", actions.submit({ by: ada, at })),
+      on("9:03", review(cy)),
+      on("9:04", actions.editDestination({ ...x, text: "Eve's", by: eve, at })),
+      on("9:05", review(bo, "REQUEST_CHANGES")),
+    );
+    const { status } = (await reactor.readPost(postId)).state.global;
+    expect(status).toBe("CHANGES_REQUESTED");
+    // Dated before the last two.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 210_000 });
+    await room.run("mastheadRemoveMember", eve);
+    vi.useRealTimers();
+    await reactor.quiet();
+    const { global } = (await reactor.readPost(postId)).state;
+    expect(global.status).toBe("APPROVED");
+    await expect(mayStart(postId)).resolves.toBe(true);
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      LOST,
+    );
   });
 });
 
