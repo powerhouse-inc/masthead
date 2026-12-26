@@ -7,6 +7,7 @@ import {
   approvedSays,
   plannedSays,
   sentAgainSays,
+  undoneSays,
 } from "./said.js";
 import type { Room } from "./room.js";
 
@@ -224,5 +225,16 @@ describe("what sending again says", () => {
     expect(gone("x")).toBe(never);
     // Switched on again, it wouldn't get it either.
     expect(gone("x", off("x"))).toBe(never);
+  });
+});
+
+describe("after Undo", () => {
+  it("says so if the post needs a slot again", () => {
+    const slot = steps.slot(at("16:00"), "noor", at("07:00"));
+    expect(undoneSays(post(slot))).toBe("Undone.");
+    // It may have missed its slot before, and the document has forgotten that.
+    expect(undoneSays(post())).toBe(
+      "Undone. It has no slot again and needs one.",
+    );
   });
 });
