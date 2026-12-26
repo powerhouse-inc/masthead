@@ -246,10 +246,11 @@
     }
   }
 
-  @container mh (width <= 760px) {
-    .mh-pick {
-      min-height: 2.625rem;
-    }
+  /* The picker's own width decides, since it can stand in a narrow column. */
+  .mh-picker {
+    container: mh-picker / inline-size;
+  }
+  @container mh-picker (width <= 480px) {
     .mh-main {
       grid-template-columns: auto minmax(0, 1fr);
       padding: 18px;
@@ -293,12 +294,39 @@
         margin: -5px -8px 0 0;
       }
     }
+    /* The role goes beside the name, and the rest gets a line of its own. */
+    .mh-place-text {
+      & > h4 {
+        flex-basis: auto;
+      }
+    }
+    .mh-place-about {
+      flex-basis: 100%;
+    }
     .mh-add {
       .mh-wire & {
         padding-left: 24px;
       }
       .mh-wire &::before {
         width: 18px;
+      }
+    }
+  }
+
+  /* Room for thumbs. */
+  @container mh (width <= 760px) {
+    .mh-pick {
+      min-height: 2.625rem;
+    }
+    .mh-place-role {
+      margin: -11px 0;
+      padding: 11px 0;
+    }
+    .mh-more > summary {
+      padding: 11px 0;
+    }
+    .mh-add {
+      .mh-wire &::before {
         top: 34px;
       }
       .mh-wire &::after {
@@ -309,22 +337,6 @@
         padding-right: 14px;
         padding-left: 8px;
       }
-    }
-    .mh-more > summary {
-      padding: 11px 0;
-    }
-    /* The role goes beside the name, and the rest gets a line of its own. */
-    .mh-place-text {
-      & > h4 {
-        flex-basis: auto;
-      }
-    }
-    .mh-place-about {
-      flex-basis: 100%;
-    }
-    .mh-place-role {
-      margin: -11px 0;
-      padding: 11px 0;
     }
   }
 

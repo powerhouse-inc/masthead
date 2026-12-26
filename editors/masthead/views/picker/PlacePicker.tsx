@@ -120,7 +120,7 @@ export const PlacePicker = memo(function PlacePicker({
   const news = changed?.after === places ? changed : null;
 
   return (
-    <div ref={part}>
+    <div ref={part} className="mh-picker">
       <MainPlace
         places={places}
         main={main}
