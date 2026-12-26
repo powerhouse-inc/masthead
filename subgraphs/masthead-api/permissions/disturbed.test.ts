@@ -270,6 +270,28 @@ describe("somebody who writes to a document before its first grant", () => {
   });
 });
 
+it("is thrown away also if somebody claims the ids of what is half made", async () => {
+  const { write } = reactor.client;
+  const args = { name: "Half", origin: crypto.randomUUID() };
+  const known = await reactor.findAll(PUBLICATION);
+  vi.spyOn(write, "addRelationship").mockRejectedValueOnce(
+    new Error("stopped"),
+  );
+  await expect(reactor.create(ada, args)).rejects.toThrow(/Try again/);
+  const half = (await reactor.findAll(PUBLICATION)).find(
+    ({ header }) => !known.some((one) => one.header.id === header.id),
+  )!;
+  const { id } = half.header;
+  const theirs = await claimSlug(sam, id);
+  // It can't be finished, so the same call makes another one.
+  await reactor.permissions.setDocumentOwner(id, stranger);
+  const made = await reactor.create(ada, args);
+  expect(made.publicationId).not.toBe(id);
+  await expect(read(id)).resolves.toBeUndefined();
+  await expect(read(theirs)).resolves.toBeDefined();
+  expect(logged()).not.toContainEqual(expect.stringMatching(/Half-made/));
+});
+
 it("can't be forestalled by a document with the id of a new one", async () => {
   // Masthead leans on this: an id is made of what only whoever chose it knows.
   const origin = newOrigin();

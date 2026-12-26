@@ -4,11 +4,12 @@
  * to write.
  */
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
-import { groupDocumentType } from "document-model";
+import { createAction, groupDocumentType } from "document-model";
 import type { MockInstance } from "vitest";
 import { start } from "../start.js";
 import { PEOPLE, refusal } from "../testing.js";
 import {
+  claimSlug,
   createTestReactor,
   type Newsroom,
   type TestReactor,
@@ -39,6 +40,16 @@ const logged = () =>
 
 const remove = async (id: string) =>
   (await reactor.client.write.deleteDocument(id)).readable;
+/** The same without its links, which can't be taken back from a deleted drive. */
+const removeAlone = async (documentId: string) => {
+  const type = "DELETE_DOCUMENT";
+  const input = { documentId };
+  const action = createAction(type, input, undefined, undefined, "document");
+  const { write } = reactor.client;
+  await (
+    await write.execute(documentId, "main", [action])
+  ).readable;
+};
 const isThere = async (id: string) =>
   (await reactor.client.read.getMany([id])).length > 0;
 /** The slug of the publication in a drive. */
@@ -122,6 +133,40 @@ describe("a drive that somebody has deleted", () => {
     const next = await reactor.create(ada, { origin });
     expect(next.driveId).not.toBe(driveId);
     await expect(isThere(next.driveId)).resolves.toBe(true);
+  });
+
+  it("is gone for good, though somebody has claimed its id and those of the rest", async () => {
+    const { driveId, parts, postId } = await deleted();
+    const stranger = await reactor.person(sam);
+    // One of the groups was deleted by hand, too.
+    const [, group] = parts;
+    await removeAlone(group);
+    const theirs: string[] = [];
+    for (const id of [driveId, ...parts]) {
+      theirs.push(await claimSlug(stranger, id));
+    }
+    // Now each of these ids leads to a document of theirs.
+    await expect(reactor.client.read.get(driveId)).resolves.toMatchObject({
+      header: { id: theirs[0] },
+    });
+    const states = () => reactor.client.read.getMany(theirs);
+    const before = await states();
+
+    const other = await reactor.create(sam);
+    await expect(slugIn(other.driveId)).resolves.toBe("the-daily");
+    await start();
+    await expect(left(parts)).resolves.toBe(0);
+    await expect(isThere(postId)).resolves.toBe(true);
+    expect(logged()).toContainEqual(
+      expect.stringMatching(new RegExp(`${driveId}: it was deleted, so `)),
+    );
+    log.mockClear();
+    await start();
+    expect(logged()).toEqual([]);
+    const next = await reactor.create(ada, { origin });
+    expect(next.driveId).not.toBe(driveId);
+    await expect(isThere(next.driveId)).resolves.toBe(true);
+    await expect(states()).resolves.toEqual(before);
   });
 
   it("does so however often it breaks off", async () => {

@@ -111,9 +111,9 @@ export async function erase(documentId: string): Promise<void> {
     undefined,
     "document",
   );
-  const erased = await withOwnId(() =>
-    write.execute(documentId, "main", [action]),
-  );
+  const send = () => write.execute(documentId, "main", [action]);
+  // It may have lost its mark already.
+  const erased = await withOwnId(send, "written", documentId);
   await erased.readable;
 }
 

@@ -235,7 +235,8 @@ export async function deleteDocument(
     await before(id);
     await unmark(id);
     const { write } = switchboard().client;
-    const deleted = await withOwnId(() => write.deleteDocument(id));
+    const remove = () => write.deleteDocument(id);
+    const deleted = await withOwnId(remove, "written", id);
     await deleted.readable;
   }
   // Last, or a crash before it would leave the document behind for good.
