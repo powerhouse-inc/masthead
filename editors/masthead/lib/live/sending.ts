@@ -121,6 +121,8 @@ const asRepeated = ({ message, code, more }: Refused) =>
 export function createSender(line: Line) {
   const { api, watch, clock, now } = line;
   const last = new Map<string, Promise<unknown>>();
+  /** The date of one's own last change, which the copy may not have yet. */
+  const dates = new Map<string, number>();
 
   async function sendNow(
     postId: string,
@@ -134,6 +136,7 @@ export function createSender(line: Line) {
     let first = Math.max(
       Math.floor(clock.now()) - BEHIND,
       changedAt ? Date.parse(changedAt) + 1 : 0,
+      (dates.get(postId) ?? 0) + 1,
     );
     for (let tries = 1; ; tries++) {
       if (now() >= until) throw new NeverSent("");
@@ -142,10 +145,12 @@ export function createSender(line: Line) {
       const variables = { postId, actions, ...named };
       let left = now();
       try {
-        return await untilAnswered(line, until, (limit) => {
+        const change = await untilAnswered(line, until, (limit) => {
           left = now();
           return api.call<Change>(SEND, variables, { limit });
         });
+        dates.set(postId, first + steps.length - 1);
+        return change;
       } catch (error) {
         const isLate = error instanceof Refused && error.code === "CLOCK";
         if (!isLate || tries === TRIES) throw error;
