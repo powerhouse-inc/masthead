@@ -23,8 +23,9 @@ export class Life {
   end?: { step: number; isDone: boolean };
   /** The step that fails, before anything of it is done, or right after. */
   fault?: { step: number; isDone: boolean };
-  /** When one has failed last. */
+  /** When one has failed last, and how many have. */
   failedAt = 0;
+  failures = 0;
   onEnd: () => void = () => {};
   private number = 1;
   private open = 0;
@@ -45,6 +46,7 @@ export class Life {
       if (fails) {
         this.fault = undefined;
         this.failedAt = Date.now();
+        this.failures++;
       }
       // Made here, so that it says who has asked.
       const failure = fails && new StepFailed(`Step ${this.steps}`);

@@ -166,8 +166,12 @@ class Outside {
           ...{ channelId, deliveryId, input: structuredClone(input) },
           account: this.accounts.get(channelId),
         };
-        const first = this.runs.find((one) => one.deliveryId === deliveryId);
-        if (input.repeat && first && first.account !== run.account) {
+        // One that certainly sent nothing doesn't count.
+        const mayBeOut = this.runs.findLast(
+          (one) =>
+            one.deliveryId === deliveryId && one.says?.kind !== "not-sent",
+        );
+        if (input.repeat && mayBeOut && mayBeOut.account !== run.account) {
           this.fails("a repeat to another account");
         }
         this.runs.push(run);
@@ -990,6 +994,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     if (!life.isDead && !life.fault && chance(15)) {
       life.fault = { step: life.steps + 1 + upTo(80), isDone: chance(50) };
     }
+    const { failures } = life;
     const what = upTo(100);
     // The process that somebody talks to can be gone in the middle.
     const task =
@@ -1004,8 +1009,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
               : weather();
     task.catch((error: unknown) => {
       // The API has words of its own for what has just failed.
-      const isMeant =
-        error instanceof StepFailed || Date.now() - life.failedAt < MINUTE;
+      const isMeant = error instanceof StepFailed || life.failures > failures;
       if (!isMeant) fails(`a step broke: ${String(error)}`);
     });
     if (chance(70)) await life.quiet();
