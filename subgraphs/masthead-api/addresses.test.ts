@@ -145,9 +145,11 @@ describe("an address", () => {
 
   it("isn't entered if the publication would refuse it", async () => {
     const one = await api.create(admin);
-    await expect(change(one, { slug: "Not one!" })).rejects.toMatchObject(
-      refusal("INVALID_SLUG", /lowercase/),
-    );
+    for (const slug of ["Not one!", "x".repeat(300)]) {
+      await expect(change(one, { slug })).rejects.toMatchObject(
+        refusal("INVALID_SLUG", /lowercase/),
+      );
+    }
     await expect(change(one, { slug: "a\0b" })).rejects.toThrow();
     await expect(slugs()).resolves.toEqual(["the-daily"]);
   });
@@ -212,6 +214,26 @@ describe("a change of address that breaks off", () => {
     await expect(slugs()).resolves.toEqual(["news"]);
     await expect(at("news")).resolves.toMatchObject(holderOf(one));
   });
+});
+
+it("is another one if somebody got it just before the publication was finished", async () => {
+  const other = await api.create(stranger, { name: "Other" });
+  const { permissions } = api;
+  const grant = permissions.grantPermission.bind(permissions);
+  let isTaken = false;
+  vi.spyOn(permissions, "grantPermission").mockImplementation(
+    async (id, address, ...rest) => {
+      if (address === "masthead:all-publications" && !isTaken) {
+        isTaken = true;
+        await change(other, { slug: "the-daily" }, stranger);
+      }
+      return grant(id, address, ...rest);
+    },
+  );
+  const one = await api.create(admin);
+  expect(isTaken).toBe(true);
+  expect([slugOf(other), slugOf(one)]).toEqual(["the-daily", "the-daily-2"]);
+  await expect(at("the-daily-2")).resolves.toMatchObject(holderOf(one));
 });
 
 describe("publications from before the table", () => {
