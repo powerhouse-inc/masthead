@@ -11,6 +11,8 @@ import { isPublicAddress, safeFetch } from "./safe-fetch.js";
 
 /** What each name resolves to, instead of asking the network. */
 const names = vi.hoisted(() => new Map<string, string[][]>());
+/** Names that the name server can't look up right now. */
+const busy = vi.hoisted(() => new Set<string>());
 
 vi.mock("node:dns", async (original) => {
   const real = await original<typeof Dns>();
@@ -19,6 +21,12 @@ vi.mock("node:dns", async (original) => {
     _options: unknown,
     done: (error: Error | null, found?: unknown) => void,
   ) => {
+    if (busy.has(name)) {
+      done(
+        Object.assign(new Error(`EAI_AGAIN ${name}`), { code: "EAI_AGAIN" }),
+      );
+      return;
+    }
     const answers = names.get(name);
     // The next question gets the next answer, as with a name that changes.
     const answer =
@@ -370,6 +378,16 @@ describe("an address that somebody pasted", () => {
       name: "UnsafeAddress",
       message: "nobody.test can't be found. Check the address.",
     });
+  });
+
+  it("doesn't say so while the name server doesn't answer", async () => {
+    busy.add("later.test");
+    names.set("empty.test", [[]]);
+    for (const name of ["later.test", "empty.test"]) {
+      await expect(safeFetch(`https://${name}/`)).rejects.not.toMatchObject({
+        name: "UnsafeAddress",
+      });
+    }
   });
 });
 
