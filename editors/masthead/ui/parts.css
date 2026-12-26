@@ -141,4 +141,82 @@
     text-decoration-thickness: 1.5px;
     text-underline-offset: 3px;
   }
+
+  /* ── settings ───────────────────────────────────────────────────────── */
+
+  .mh-jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+
+    & a {
+      text-decoration: none;
+    }
+    & a[aria-current] {
+      border-color: var(--mh-ink);
+      color: var(--mh-ink);
+    }
+  }
+
+  /* The week as seven columns, or as seven lines where they would be thin. */
+  .mh-week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-left: 1.5px solid var(--mh-rule);
+
+    & > li {
+      display: grid;
+      align-content: start;
+      gap: 8px;
+      min-height: 9rem;
+      padding: 2px 8px 6px;
+      border-right: 1.5px solid var(--mh-rule);
+    }
+    & > li[data-free] h3 {
+      color: var(--mh-ink-soft);
+      font-weight: 400;
+    }
+  }
+  .mh-week-slots {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+  }
+  .mh-slot {
+    width: 100%;
+    padding: 8px 9px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 3px;
+    text-align: left;
+  }
+  button.mh-slot:hover {
+    background: var(--mh-wash);
+  }
+  @container mh (width <= 1100px) {
+    .mh-week {
+      grid-template-columns: minmax(0, 1fr);
+      border-left: 0;
+
+      & > li {
+        grid-template-columns: 92px minmax(0, 1fr);
+        min-height: 0;
+        padding: 8px 0;
+        border-right: 0;
+        border-top: 1.5px solid var(--mh-rule);
+      }
+      & h3 {
+        padding-top: 8px;
+      }
+    }
+    .mh-week-slots {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .mh-slot {
+      width: auto;
+      min-width: 6.5rem;
+      max-width: 100%;
+    }
+  }
 }

@@ -11,16 +11,20 @@ export interface Screen {
   /** Read out when it opens. */
   name: string;
   Component: ComponentType<{ place: Place }>;
-  /** What the id names lies over the screen, which stays as it is behind it. */
-  isOver?: boolean;
+  /** The id names a part of it, or something over it: it isn't another page. */
+  staysPut?: boolean;
 }
 
 /** Loaded once somebody goes there. */
-const stand = (name: "Calendar" | "Board" | "NewPost" | "Post" | "Settings") =>
+const stand = (name: "Calendar" | "Board" | "NewPost" | "Post") =>
   lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
 
 const Integrations = lazy(async () => ({
   default: (await import("./integrations/Integrations.js")).Integrations,
+}));
+
+const Settings = lazy(async () => ({
+  default: (await import("./settings/Settings.js")).Settings,
 }));
 
 export const VIEWS: Record<View, Screen> = {
@@ -30,9 +34,9 @@ export const VIEWS: Record<View, Screen> = {
   integrations: {
     name: "Integrations",
     Component: Integrations,
-    isOver: true,
+    staysPut: true,
   },
   new: { name: "New post", Component: stand("NewPost") },
   post: { name: "Post", Component: stand("Post") },
-  settings: { name: "Settings", Component: stand("Settings") },
+  settings: { name: "Settings", Component: Settings, staysPut: true },
 };

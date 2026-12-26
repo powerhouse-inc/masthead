@@ -69,16 +69,6 @@ export function NewPost({ place: { id } }: { place: Place }) {
   );
 }
 
-export const Settings = () => (
-  <Page title="Settings">
-    <Soon>
-      The publication’s name and style guide, its review rules, its weekly slots
-      and its members. You will add people here by their address, not by sharing
-      the drive in Connect.
-    </Soon>
-  </Page>
-);
-
 /** Read only until the composer comes. */
 export function Post({ place: { id } }: { place: Place }) {
   const { posts } = useReady();

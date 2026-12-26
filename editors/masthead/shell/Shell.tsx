@@ -101,8 +101,8 @@ function Arrival({
 }): ReactNode {
   const { posts } = useReady();
   const [said, setSaid] = useState("");
-  const { isOver } = VIEWS[view];
-  const here = isOver ? view : `${view} ${id}`;
+  const { staysPut } = VIEWS[view];
+  const here = staysPut ? view : `${view} ${id}`;
   const shown = useRef(here);
   const post = posts.find((one) => view === "post" && one.id === id);
   const name = post ? titleOf(post) : VIEWS[view].name;
