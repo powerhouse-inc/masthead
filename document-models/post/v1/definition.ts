@@ -81,8 +81,10 @@ export const Destination = ph.object("Destination", {
     role: ph.ref(DestinationRole, { required: true }),
     /** Null when it uses the post's body. */
     text: ph.String(),
-    /** Null when it uses the post's cover. */
+    /** Null when it uses the post's cover, or goes without media. */
     mediaId: ph.OID(),
+    /** It goes without an image or video, also if the post has a cover. */
+    withoutMedia: ph.Boolean({ required: true }),
     /** For a teaser: how long after the main post it goes. */
     delayMinutes: ph.Int({ required: true }),
   },

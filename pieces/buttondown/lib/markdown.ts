@@ -1,4 +1,5 @@
 import markdownit from "markdown-it";
+import { PLACEHOLDER } from "../../../integrations/buttondown/title.js";
 
 const md = markdownit();
 
@@ -13,11 +14,6 @@ const TEMPLATE_TAGS: Record<string, string> = {
   "{%": "{% templatetag openblock %}",
   "{#": "{% templatetag opencomment %}",
 };
-
-const PLACEHOLDER = /\{[{%#]/g;
-
-export const hasPlaceholder = (text: string): boolean =>
-  text.search(PLACEHOLDER) !== -1;
 
 /** Not escaped: with no backslash before it, or an even number of them. */
 const BARE = String.raw`(?<=(?:^|[^\\])(?:\\\\)*)`;

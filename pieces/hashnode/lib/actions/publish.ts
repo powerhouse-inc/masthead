@@ -1,32 +1,18 @@
 import {
   bytesOf,
   IMAGE,
-  MAX_TAGS,
   MAX_TEXT_BYTES,
 } from "../../../../integrations/hashnode/limits.js";
+import { tagsOf } from "../../../../integrations/hashnode/tags.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { httpsUrl } from "../../../shared/http.js";
 import { asText } from "../../../shared/markdown.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
-import { spellSigns } from "../../../shared/tags.js";
 import { graphql } from "../api.js";
 import { hashnodeAuth } from "../auth.js";
 import { blogOf } from "../blog.js";
 import { uploadCover } from "../cover.js";
-
-/** Hashnode names a tag by its slug, and creates those it doesn't know. */
-function tagsOf(tags: string[]) {
-  const bySlug = new Map<string, string>();
-  for (const tag of tags) {
-    const slug = spellSigns(tag.normalize("NFC"))
-      .toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
-      .replace(/^-+|-+$/g, "");
-    if (slug && !bySlug.has(slug)) bySlug.set(slug, tag.trim());
-  }
-  return [...bySlug].slice(0, MAX_TAGS).map(([slug, name]) => ({ slug, name }));
-}
 
 export const hashnodePublishAction = publishAction({
   auth: hashnodeAuth,

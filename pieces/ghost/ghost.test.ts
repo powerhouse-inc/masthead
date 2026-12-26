@@ -1,3 +1,4 @@
+import { ghost } from "../../integrations/ghost/module.js";
 import { createHmac } from "node:crypto";
 import type { PublishInput } from "../../integrations/types.js";
 import {
@@ -354,5 +355,23 @@ describe("the Ghost piece", () => {
     );
     expect(error?.name).toBe("Unclear");
     expect(requests).toHaveLength(1);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { title, excerpt, image } = ghost.content;
+
+  it("is what the piece refuses", async () => {
+    const long = { title: "a".repeat(256), excerpt: "👋".repeat(301) };
+    expect(title?.count(long.title)).toBeGreaterThan(title!.max);
+    expect(excerpt?.count(long.excerpt)).toBe(301);
+    for (const more of [{ title: long.title }, { excerpt: long.excerpt }]) {
+      expect((await send(more)).error?.name).toBe("PostRefused");
+    }
+    const alt = "👋".repeat(192);
+    expect(image.use !== "none" && image.countAlt?.(alt)).toBe(192);
+    const media = [{ ...WHOLE_INPUT.media[0], alt }];
+    expect((await send({ media })).error?.name).toBe("PostRefused");
   });
 });

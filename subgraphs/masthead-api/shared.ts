@@ -3,6 +3,7 @@ import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
 import { ph, type ActionOf } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import type { Action } from "../../lib/roles.js";
+import { languageTag, timezoneName } from "../../lib/typed.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { problem } from "./errors.js";
 import {
@@ -55,30 +56,22 @@ export const change = (
 
 // ── checks on settings ────────────────────────────────────────────────────
 
-export function checkedTimezone(timezone: string): string {
-  try {
-    // An offset such as +02:00 passes as well, but knows no summer time.
-    if (/^[+-]/.test(timezone)) throw new RangeError();
-    new Intl.DateTimeFormat("en", { timeZone: timezone });
-    return timezone;
-  } catch {
-    throw problem(
-      "UNKNOWN_TIMEZONE",
-      "This time zone isn't known. Choose one such as Europe/Berlin.",
-    );
-  }
+export function checkedTimezone(typed: string): string {
+  const timezone = timezoneName(typed);
+  if (timezone !== null) return timezone;
+  throw problem(
+    "UNKNOWN_TIMEZONE",
+    "This time zone isn't known. Choose one such as Europe/Berlin.",
+  );
 }
 
-/** The language in its usual spelling, such as `de-DE`. */
-export function checkedLanguage(language: string): string {
-  try {
-    return Intl.getCanonicalLocales(language)[0];
-  } catch {
-    throw problem(
-      "UNKNOWN_LANGUAGE",
-      "This language isn't known. Choose one by its code, such as en or de-DE.",
-    );
-  }
+export function checkedLanguage(typed: string): string {
+  const language = languageTag(typed);
+  if (language !== null) return language;
+  throw problem(
+    "UNKNOWN_LANGUAGE",
+    "This language isn't known. Choose one by its code, such as en or de-DE.",
+  );
 }
 
 const SLUG_LENGTH = 60;

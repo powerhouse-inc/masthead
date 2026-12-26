@@ -130,3 +130,56 @@ describe("asText", () => {
     });
   });
 });
+
+describe("a line that the parser reads with other white space", () => {
+  it.each([
+    "- One\n\tgoes on",
+    "1. One\n\t<b> goes on",
+    "> - One\n>\t{{ on }}",
+    "- a\n\n\tsecond <i>\n\tand on",
+    // The next line has the spaces that this one only seems to have.
+    "- o\n\t1\n  1",
+  ])("is found all the same: %j", (markdown) => {
+    for (const liquid of [false, true]) {
+      expect(() => asText(markdown, { liquid })).not.toThrow();
+    }
+  });
+
+  it("is still rewritten where it needs to be", () => {
+    expect(asText("- One\n\t<b> goes on")).toBe("- One\n\t&lt;b> goes on");
+  });
+
+  it("may hold a character that Markdown doesn't take", () => {
+    expect(asText("a\0 <b>\f.")).toBe("a &lt;b> .");
+  });
+});
+
+it("refuses none of many random lists, quotes, tables and code", () => {
+  const atoms = ["word", " ", "`", "```", "|", "<b>", "{{", "{%", "[a](b)"];
+  const more = ["![", "https://a.de/", "*", "\\", "\0", "\f", "\v", "---"];
+  const starts = ["", "- ", "1. ", "> ", "\t", "  ", "    ", "# ", "|", ": "];
+  let seed = 99;
+  const below = (n: number) => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  const some = (list: string[], most: number) =>
+    Array.from({ length: below(most) }, () => list[below(list.length)]).join(
+      "",
+    );
+  const refused: string[] = [];
+  for (let run = 0; run < 4000; run++) {
+    const markdown = Array.from(
+      { length: 1 + below(8) },
+      () => some(starts, 4) + some([...atoms, ...more], 5),
+    ).join("\n");
+    for (const liquid of [false, true]) {
+      try {
+        asText(markdown, { liquid });
+      } catch {
+        refused.push(markdown);
+      }
+    }
+  }
+  expect(refused).toStrictEqual([]);
+});

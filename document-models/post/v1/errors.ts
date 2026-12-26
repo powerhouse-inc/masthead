@@ -50,6 +50,11 @@ export const MediaNotFound = ph.error("MediaNotFound", {
   description: "The post has no media with the given id.",
 });
 
+export const MediaNotWanted = ph.error("MediaNotWanted", {
+  description:
+    "The destination is to go without media and would have media of its own.",
+});
+
 export const DestinationNotFound = ph.error("DestinationNotFound", {
   description: "The post doesn't go to the given channel.",
 });

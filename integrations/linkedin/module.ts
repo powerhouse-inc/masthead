@@ -1,6 +1,21 @@
 import { ourPiece } from "../piece.js";
-import type { IntegrationModule } from "../types.js";
-import { IMAGE, LINK_LENGTH, MAX_LENGTH, VIDEO } from "./limits.js";
+import type { IntegrationModule, TextLimit } from "../types.js";
+import {
+  DESCRIPTION_LENGTH,
+  IMAGE,
+  LINK_LENGTH,
+  MAX_LENGTH,
+  TITLE_LENGTH,
+  VIDEO,
+} from "./limits.js";
+
+/** A title and summary stand only on the card of a teaser's link. */
+const onCard = (max: number): TextLimit => ({
+  max,
+  count: (text) => text.trim().length,
+  beyond: "shortened",
+  applies: (role, media) => role === "TEASER" && media !== "VIDEO",
+});
 
 export const linkedin: IntegrationModule = {
   id: "linkedin",
@@ -16,6 +31,8 @@ export const linkedin: IntegrationModule = {
     links: "clickable",
     returnsLink: "always",
     canonical: false,
+    title: onCard(TITLE_LENGTH),
+    excerpt: onCard(DESCRIPTION_LENGTH),
     image: { use: "optional", ...IMAGE },
     video: { use: "optional", ...VIDEO },
   },

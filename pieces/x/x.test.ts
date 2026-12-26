@@ -1,4 +1,5 @@
 import type { PublishInput } from "../../integrations/types.js";
+import { x as xModule } from "../../integrations/x/module.js";
 import {
   MP4,
   oauthSignIn,
@@ -485,5 +486,20 @@ describe("the X connection", () => {
   it("says so when there is no credit", async () => {
     const result = await check(SCOPE, { status: 402, json: refusal("Empty") });
     expect((result as { error: string }).error).toMatch(/no credit left/);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { count, maxLength, maxLengthFor } = xModule.content;
+
+  it("has the piece's limit, with and without longer posts", async () => {
+    const text = "a".repeat(281);
+    expect(count(text)).toBeGreaterThan(maxLength!);
+    expect((await send({ text })).error?.name).toBe("PostRefused");
+    const longPosts = [{ key: "longPosts", value: "yes" }];
+    expect(count(text)).toBeLessThanOrEqual(maxLengthFor!(longPosts)!);
+    const long = await send({ text }, undefined, { longPosts: "yes" });
+    expect(long.error).toBeUndefined();
   });
 });
