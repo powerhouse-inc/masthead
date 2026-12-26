@@ -1,23 +1,12 @@
 /** Adding, changing and taking out places, each with what it says after. */
-import type {
-  Answer,
-  Destination,
-  DestinationChoice,
-  PostDoc,
-} from "../../lib/newsroom.js";
+import type { Answer, DestinationChoice, PostDoc } from "../../lib/newsroom.js";
 import { withPlace } from "../../lib/picking.js";
 import { delayText } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
-import { useMounted } from "../../lib/use-mounted.js";
-import { useAskFirst } from "./AskFirst.js";
+import { useAskFirst, useIsAskable } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
-import {
-  choiceOf,
-  choicesOf,
-  mainBack,
-  wholeChoiceOf,
-  withMain,
-} from "./placement.js";
+import { changeMain, takeOut, type WayBack } from "./place-changes.js";
+import { choiceOf, choicesOf } from "./placement.js";
 import { refusal } from "./saver.js";
 
 export function usePlaces(draft: Draft) {
@@ -25,8 +14,9 @@ export function usePlaces(draft: Draft) {
   const room = useRoom();
   const { act, isBusy } = useAct();
   const ask = useAskFirst();
-  const isMounted = useMounted();
+  const isAskable = useIsAskable();
   const { postId } = draft;
+  const places = { draft, actions, room };
 
   /** All places anew, made from those that the post has by then. */
   const set = (
@@ -36,44 +26,28 @@ export function usePlaces(draft: Draft) {
       actions.setDestinations(postId, next(state.destinations), revision),
     );
   /** Only with the text that is on the screen, never with a newer one. */
-  const without = (channelId: string, seen?: string) =>
+  const without = (channelId: string, seen: string) =>
     draft.change((on) => actions.removeDestination(postId, channelId, on), {
       takesAway: `text:${channelId}`,
-      ...(seen === undefined ? {} : { seen }),
+      seen,
     });
   /**
-   * Puts a place back, with its text. `approval` is the one that the person
-   * knew of when it went: if there is another by now, they are asked, as long
-   * as the post is on their screen. Whatever stops it, the text stays in sight.
+   * An Undo can take back an approval that has come in since. Then it asks, as
+   * long as the post is on the screen. Later on, nothing takes that back.
    */
-  async function putBack(place: Destination, approval: string | null) {
-    const { channelId } = place;
-    const name = room.channelName(channelId);
-    const answer = await draft.change(
-      (on, { state }) => {
-        if (state.destinations.some((one) => one.channelId === channelId)) {
-          const message = `Somebody has added ${name} again meanwhile, so it stays as they have it.`;
-          return Promise.resolve(refusal(message));
-        }
-        const back = wholeChoiceOf(place);
-        const all = [...state.destinations.map(choiceOf), back];
-        return actions.setDestinations(postId, all, on);
-      },
-      { approval },
+  const back = (way: WayBack | null) => {
+    if (way === null) return Promise.resolve(refusal("It stays as it is."));
+    if (!isAskable(postId)) return way.go(null);
+    return new Promise<Answer<number>>((resolve) =>
+      ask(
+        () => void way.go(draft.approval()).then(resolve),
+        () => {
+          way.leave();
+          resolve(refusal("It stays as it is."));
+        },
+      ),
     );
-    const text = place.text?.trim();
-    if (!answer.ok && text) draft.putAside(`text:${channelId}`, text);
-    return answer;
-  }
-  const askedBack = (place: Destination, approval: string | null) => () =>
-    !isMounted() || draft.approval() === approval
-      ? putBack(place, approval)
-      : new Promise<Answer<number>>((resolve) =>
-          ask(
-            () => void putBack(place, draft.approval()).then(resolve),
-            () => resolve(refusal("It stays as it is.")),
-          ),
-        );
+  };
 
   return {
     isBusy,
@@ -94,41 +68,20 @@ export function usePlaces(draft: Draft) {
           undo: () => without(channelId, ""),
         },
       ),
-    remove: (channelId: string) => {
-      const { state } = draft.view().post;
-      const place = state.destinations.find(
-        (one) => one.channelId === channelId,
-      );
-      // Putting it back takes the approval away, so nothing offers it lightly.
-      const mayUndo = place && state.status !== "APPROVED";
-      const approval = draft.approval();
-      return act(() => without(channelId), {
+    remove: (channelId: string) =>
+      act(() => takeOut(places, channelId), {
         done: `Took ${room.channelName(channelId)} out.`,
-        undo: mayUndo ? askedBack(place, approval) : undefined,
-      });
-    },
+        // Putting it back takes the approval away, so nothing offers it lightly.
+        mayUndo: (way) => way !== null,
+        undo: back,
+      }),
     /** Another main place. Teasers and copies stay, with their texts. */
-    setMain: (channelId: string) => {
-      const { state: before } = draft.view().post;
-      const name = room.channelName(channelId);
-      return act(
-        () =>
-          draft.change((on, { state: now }) =>
-            actions.setDestinations(
-              postId,
-              withMain(now, channelId, room) ?? now.destinations.map(choiceOf),
-              on,
-            ),
-          ),
-        {
-          done: `${name} is the main place now.`,
-          undo:
-            before.status === "APPROVED"
-              ? undefined
-              : () => set((now) => mainBack(before, now, channelId)),
-        },
-      );
-    },
+    setMain: (channelId: string) =>
+      act(() => changeMain(places, channelId), {
+        done: `${room.channelName(channelId)} is the main place now.`,
+        mayUndo: (way) => way !== null,
+        undo: back,
+      }),
     setRole: (channelId: string, role: DestinationChoice["role"]) =>
       act(() =>
         set((places) =>

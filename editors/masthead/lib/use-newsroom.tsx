@@ -126,6 +126,8 @@ export interface ActOptions<T> {
   done?: string | ((value: T, ready: Ready, now: number) => string);
   /** How to take it back. Leave it out where the documents have no way back. */
   undo?: (value: T) => Answering<unknown>;
+  /** False if there turned out to be no way back. */
+  mayUndo?: (value: T) => boolean;
   /** What to say after that, instead of `Undone.` `ready` holds it already. */
   undone?: (ready: Ready) => string;
   /** Shows the refusal where it belongs. Without it, a toast does. */
@@ -159,7 +161,7 @@ export function useAct() {
   const act = useCallback(
     async <T,>(
       task: () => Answering<T>,
-      { done, undo, undone, refused }: ActOptions<T> = {},
+      { done, undo, mayUndo, undone, refused }: ActOptions<T> = {},
     ): Promise<Answer<T>> => {
       const refuse = (refusal: Refusal) =>
         say({ text: wordsOf(refusal), isRefusal: true });
@@ -185,7 +187,10 @@ export function useAct() {
         say({
           text:
             typeof done === "function" ? done(value, ready, clock.now()) : done,
-          undo: undo && (() => void takeBack(undo(value))),
+          undo:
+            undo && mayUndo?.(value) !== false
+              ? () => void takeBack(undo(value))
+              : undefined,
         });
       }
       return answer;
