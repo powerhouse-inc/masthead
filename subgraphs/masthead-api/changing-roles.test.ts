@@ -144,7 +144,7 @@ describe("what somebody did right after they got another role", () => {
     // His clock is fast, and the reactor judges again what is later than a
     // change of members.
     await reactor.act(postId, bo.id, [comment(bo)], {
-      from: Date.now() + 400,
+      from: Date.now() + 90,
     });
     await room.run("mastheadAddMember", {
       id: `0x${"77".repeat(20)}`,
@@ -190,7 +190,7 @@ describe("if the door went by the dates of the post alone", () => {
         status: "CHANGES_REQUESTED",
       });
       vi.useFakeTimers({ toFake: ["Date"] });
-      const from = Date.now() + 400;
+      const from = Date.now() + 90;
       await reactor.act(postId, bo.id, [comment(bo)], { from });
       const gus = { id: `0x${"77".repeat(20)}`, name: "Gus", role: "AUTHOR" };
       await room.run("mastheadAddMember", gus);
@@ -216,7 +216,7 @@ describe("what somebody did right before they got another role", () => {
   it("stays, though their clock is fast", async () => {
     const postId = await room.post(bo.id);
     await reactor.act(postId, cy.id, [write(cy, "Cy's text")], {
-      from: Date.now() + 400,
+      from: Date.now() + 90,
     });
     const other = await room.post(bo.id);
     await setRole(cy, "AUTHOR");
@@ -230,7 +230,7 @@ describe("what somebody did right before they got another role", () => {
   it("stays, too, if they have to leave", async () => {
     const postId = await room.post(bo.id);
     await reactor.act(postId, cy.id, [write(cy, "Cy's text")], {
-      from: Date.now() + 400,
+      from: Date.now() + 90,
     });
     await room.run("mastheadRemoveMember", cy);
     await reactor.quiet();

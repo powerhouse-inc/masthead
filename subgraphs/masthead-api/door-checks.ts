@@ -194,8 +194,14 @@ export function requirePeoplesActions(actions: readonly Action[]): void {
 // ── date ──────────────────────────────────────────────────────────────────
 
 const BEHIND_MS = 60_000;
-/** The app dates by the server's clock, so it is never off by much. */
-export const AHEAD_MS = 500;
+/**
+ * The app dates by the server's clock, and a little behind it. Whoever is ahead
+ * makes all others wait until then, so with more than this, one person could
+ * keep them out of a post.
+ */
+export const AHEAD_MS = 100;
+/** Nothing but a clock that was put back gets a post this far ahead. */
+const PUT_BACK_MS = 2000;
 
 export interface Moment {
   /** The server's time. */
@@ -249,7 +255,7 @@ export function isCurrent(
 export const clockProblem = ({ now, after }: Moment, contentRevision: number) =>
   problem(
     "CLOCK",
-    Date.parse(after) >= now + AHEAD_MS
+    Date.parse(after) > now + PUT_BACK_MS
       ? `The Switchboard's clock was put back, so nothing can change here before ${after}. Try again then.`
       : "Somebody was faster, or this device's clock is off. Try again. If that doesn't help, set the clock.",
     { time: new Date(now).toISOString(), after, contentRevision },

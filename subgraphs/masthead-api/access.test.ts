@@ -33,6 +33,7 @@ const withWebhook = () => withChannel("webhook", ["address", "secret"]);
 const withX = () => withChannel("x", ["client_id", "client_secret"]);
 
 describe("who may do what", () => {
+  afterEach(() => void vi.useRealTimers());
   type Ids = Omit<Awaited<ReturnType<typeof room>>, "api" | "driveId">;
   const ALL = [admin, editor, author, reader, stranger];
   const slotAt = "2099-01-05T08:00:00.000Z";
@@ -78,7 +79,14 @@ describe("who may do what", () => {
     );
     const plan = { postId: approvedId, slotAt };
     await api.run("mastheadSchedule", plan, editor);
-    return { api, driveId, ...ids, postId, approvedId };
+    /** When something has happened in the newsroom last, at the latest. */
+    const last = Math.max(
+      Date.now(),
+      ...api
+        .documents("masthead/post", driveId)
+        .map(({ header }) => Date.parse(header.lastModifiedAtUtcIso)),
+    );
+    return { api, driveId, ...ids, postId, approvedId, last };
   }
 
   /** For each mutation, whom it lets through, and with which arguments. */
@@ -171,10 +179,11 @@ describe("who may do what", () => {
     // Whom the reactor lets do what is in `door.test.ts`.
     mastheadSend: {
       may: [admin, editor, author],
-      args: async ({ postId }, person) => {
+      args: async ({ postId, last }, person) => {
         const input = { id: "1", text: "Hm", by: { id: person }, at };
         // The dates of new policies run ahead when many are made in a row.
-        const comment = dated(Post.actions.addComment(input), Date.now() + 400);
+        vi.useFakeTimers({ toFake: ["Date"], now: last + 50 });
+        const comment = dated(Post.actions.addComment(input), last + 50);
         const signer = await newSigner(person);
         return { postId, actions: await signed(signer, postId, [comment]) };
       },
