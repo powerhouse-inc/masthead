@@ -1053,6 +1053,10 @@ describe("a post", () => {
         expect((await read(BLOG + path)).status, path).toBe(404);
       }
       expect(await article("secret-plan")).toBeNull();
+      // Not an address at all. It never gets as far as Masthead.
+      const odd = await read(`${BLOG}/%E0%A4%A`);
+      console.log(`A broken address: ${odd.status}`);
+      expect([400, 404, 500]).toContain(odd.status);
       // Neither the documents and files themselves, nor what the API says.
       const [{ ref }] = (await stateOf(secretId)).media;
       const hash = ref.split(":").at(-1)!;
