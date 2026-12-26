@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import type { Answer } from "./newsroom.js";
-import { revisionAfter } from "./revision.js";
+import { afterConflict, revisionAfter } from "./revision.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -272,6 +273,25 @@ describe("a new channel", () => {
 });
 
 describe("edits", () => {
+  it("end in a conflict with oneself, if an answer got lost", async () => {
+    const { actions, post } = atDesk(sampleNewsroom());
+    const was = post("kettle").state;
+    const change = { body: "Noor's new paragraph." };
+    const edit = () => actions.editPost("kettle", change, was.contentRevision);
+    // It arrives, but Noor never hears of it, and sends it again.
+    await value(edit());
+    const error = await refusal(edit());
+    if (!("newer" in error)) throw new Error("It should be a conflict.");
+    const whose = (sent: typeof change) =>
+      afterConflict(
+        fingerprint(was),
+        fingerprint({ ...was, ...sent }),
+        fingerprint(error.newer.state),
+      );
+    expect(whose(change)).toBe("arrived");
+    expect(whose({ body: "Other words." })).toBe("theirs");
+  });
+
   it("say what they were made on and what came out, media included", async () => {
     const { actions, post } = desk();
     const file = new File(["film"], "film.mp4", { type: "video/mp4" });

@@ -108,8 +108,8 @@ export interface Revised {
  * conflict like any other. `revisionAfter` in `revision.ts` decides that.
  *
  * Send the changes of one person one after another. A file that arrives while
- * an edit is on its way makes that edit a conflict with oneself. If `newer` has
- * the same words as the text that the edit was made on, send it again.
+ * an edit is on its way makes that edit a conflict with oneself, and so does an
+ * answer that got lost. `afterConflict` in `revision.ts` tells which it is.
  */
 export interface WritingActions {
   createPost(post: NewPost): Answering<CreatedPost>;
