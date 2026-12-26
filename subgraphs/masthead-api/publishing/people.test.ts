@@ -532,6 +532,54 @@ describe("taking an article off the blog", () => {
   });
 });
 
+it("a teaser that may be out says so when its article is taken off the blog", async () => {
+  world.engine.accounts.set(x, "@ada");
+  const id = await sent(
+    [
+      ["blog", "MAIN"],
+      [x, "TEASER"],
+    ],
+    unclear(true),
+  );
+  expect(status(id)).toBe("UNCLEAR");
+  // Wanted once more, and it can't go yet.
+  world.engine.isOn = false;
+  await run("mastheadRetryDelivery", seen(id));
+  expect(status(id)).toBe("QUEUED");
+  await run("mastheadTakeOffBlog", { postId: id });
+  expect(world.deliveryOf(id, x)).toMatchObject({
+    status: "SKIPPED",
+    error: expect.stringMatching(
+      /^This may be out on My x, .*tried on 5 January at 10:00, as @ada/,
+    ) as string,
+  });
+  expect(world.stateOf(id)).toMatchObject({
+    ...{ status: "PUBLISHED", offBlogAt: expect.any(String) as string },
+  });
+  expect(world.engine.tries).toHaveLength(1);
+});
+
+it("and also if a crash comes in between", async () => {
+  const id = await sent(
+    [
+      ["blog", "MAIN"],
+      [x, "TEASER"],
+    ],
+    unclear(true),
+  );
+  world.engine.isOn = false;
+  await run("mastheadRetryDelivery", seen(id));
+  world.api.beforeNextWrite(() => {
+    throw new Error("the process is gone");
+  });
+  await expect(run("mastheadTakeOffBlog", { postId: id })).rejects.toThrow();
+  await scheduler.wake(id);
+  expect(world.deliveryOf(id, x)).toMatchObject({
+    status: "SKIPPED",
+    error: expect.stringMatching(/may be out on My x/) as string,
+  });
+});
+
 describe("mastheadDeliveries", () => {
   it("gives what a person needs to decide", async () => {
     world.engine.accounts.set(x, "@ada");
