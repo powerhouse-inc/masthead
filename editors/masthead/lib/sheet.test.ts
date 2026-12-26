@@ -43,7 +43,15 @@ const rows = () =>
   tray
     .get()
     .drafts.filter(({ draft }) => draft.id !== sheet.get().draft.id)
-    .map((item) => ({ item, ...draftSays(item, latest().posts, "noor") }));
+    .map((item) => ({
+      item,
+      ...draftSays(item, {
+        posts: latest().posts,
+        room: roomOf(latest()),
+        now: SAMPLE_NOW,
+        mayStartAnother: sheet.mayStartAnother(),
+      }),
+    }));
 async function press(does: RowButton) {
   const [{ item, buttons }] = rows();
   expect(buttons.map((one) => one.does)).toContain(does);
@@ -121,11 +129,25 @@ it("Open it takes the draft away once the post has its words", async () => {
   expect(tray.get().drafts).toEqual([]);
 });
 
+it("another time is brought into the post, and Open it keeps it", async () => {
+  sheet.change({ when: { kind: "later" } });
+  arrive();
+  const post = () => latest().posts.at(-1)!.state;
+  expect(post().schedule).not.toBeNull();
+  const [{ item }] = rows();
+  sheet.press(item.draft.id, "open");
+  expect(tray.get().drafts).toHaveLength(1);
+  await press("update");
+  expect(post().schedule).toBeNull();
+  expect(words()).toEqual(["Post A/About A."]);
+  expect(tray.get().drafts).toEqual([]);
+});
+
 describe("Start another", () => {
   it("keeps the row, and what is on the screen", async () => {
     arrive();
-    await press("another");
-    expect(rows()).toHaveLength(1);
+    // There is a fresh one already.
+    expect(sheet.mayStartAnother()).toBe(false);
     type("Post C", "About C.");
     await press("another");
     expect(rows().map(({ text }) => text)).toEqual([

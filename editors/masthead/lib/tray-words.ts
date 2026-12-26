@@ -1,7 +1,10 @@
 /** What to say of a draft or an idea that isn't a post yet, and what to do. */
+import { can } from "../../../lib/roles.js";
 import { isAsLeft, oursIn, sameWords } from "./create-once.js";
 import type { NewDraft } from "./new-draft.js";
 import type { PostDoc } from "./newsroom.js";
+import type { Room } from "./room.js";
+import { slotOf } from "./standing.js";
 import type { DraftItem, IdeaItem } from "./tray.js";
 
 /**
@@ -29,6 +32,15 @@ export interface DraftWords {
   postId: string | null;
 }
 
+/** What a row is seen with. */
+export interface RowView {
+  posts: readonly PostDoc[];
+  room: Room;
+  now: number;
+  /** The one on the screen isn't a fresh one already. */
+  mayStartAnother: boolean;
+}
+
 const LONGEST = 40;
 
 /** Its title, or how its brief begins. */
@@ -51,6 +63,37 @@ export const hasItsWords = (
     destinations: places,
   });
 
+/**
+ * What is different about the post's time, or null if it is as was wanted. Only
+ * for those who can choose one.
+ */
+function otherTime(
+  { when, attempt }: NewDraft,
+  { state }: PostDoc,
+  { room, now }: Pick<RowView, "room" | "now">,
+): string | null {
+  if (!can(room.me.role, "schedule", false)) return null;
+  const at = slotOf(state);
+  const wasWanted = attempt.tries.at(-1)?.slot != null;
+  const isWanted =
+    when.kind === "later"
+      ? at === null
+      : when.kind === "at"
+        ? at === when.at
+        : at !== null || !wasWanted;
+  if (isWanted) return null;
+  return at === null
+    ? "without a slot"
+    : `still planned ${room.times.whenAt(at, now)}`;
+}
+
+/** Whether nothing of the draft is lost if only the post is left. */
+export const hasAllOfIt = (
+  draft: NewDraft,
+  post: PostDoc,
+  view: Pick<RowView, "room" | "now">,
+) => hasItsWords(draft, post) && otherTime(draft, post, view) === null;
+
 /** What is lost with the draft. */
 function lostWith({ title, brief }: NewDraft): string {
   const hasBrief = brief.trim() !== "";
@@ -72,8 +115,7 @@ const APART = { does: "apart", label: "Keep it as another post" } as const;
 
 export function draftSays(
   { draft, state, why }: DraftItem,
-  posts: readonly PostDoc[],
-  me: string,
+  view: RowView,
 ): DraftWords {
   const post = `Your post${nameOf(draft)}`;
   const away = {
@@ -92,24 +134,29 @@ export function draftSays(
     const goOn = { does: "go-on", label: "Go on with it" } as const;
     return { text, buttons: [goOn, away], postId: null };
   }
-  const found = oursIn(posts, draft.attempt, me);
+  const another = view.mayStartAnother ? [ANOTHER] : [];
+  const found = oursIn(view.posts, draft.attempt, view.room.me.id);
   if (!found) {
     const again = { does: "retry", label: "Try again" } as const;
     const text = `${post} may be there already.`;
-    return { text, buttons: [again, ANOTHER, away], postId: null };
+    return { text, buttons: [again, ...another, away], postId: null };
   }
   const postId = found.id;
   const open = { does: "open", label: "Open it" } as const;
+  const update = { does: "update", label: "Bring it up to date" } as const;
   if (hasItsWords(draft, found)) {
+    const time = otherTime(draft, found, view);
     const hide = { does: "hide", label: "Hide this" } as const;
-    const text = `${post} is there already.`;
-    return { text, buttons: [open, ANOTHER, hide], postId };
+    return {
+      text: `${post} is there already${time === null ? "" : `, but ${time}`}.`,
+      buttons: [...(time === null ? [] : [update]), open, ...another, hide],
+      postId,
+    };
   }
   if (!isAsLeft(found.state, draft.attempt.tries)) {
     const text = `${post} is there, and was changed since.`;
     return { text, buttons: [open, APART, away], postId };
   }
-  const update = { does: "update", label: "Bring it up to date" } as const;
   const text = `${post} is there with your earlier text.`;
   return { text, buttons: [update, APART, away], postId };
 }

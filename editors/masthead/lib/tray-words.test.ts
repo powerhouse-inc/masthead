@@ -7,7 +7,7 @@ import { openDraft, wantedFrom, type NewDraft } from "./new-draft.js";
 import { placeIn } from "./place.js";
 import { roomOf } from "./room.js";
 import type { DraftItem } from "./tray.js";
-import { draftSays, ideaSays } from "./tray-words.js";
+import { draftSays, ideaSays, type RowView } from "./tray-words.js";
 
 let newsroom: MemoryNewsroom;
 const latest = () => newsroom.snapshot();
@@ -21,16 +21,23 @@ const draft = (change: Partial<NewDraft> = {}): NewDraft => ({
   title: "Zips",
   ...change,
 });
+const viewOf = (change: Partial<RowView> = {}): RowView => ({
+  posts: latest().posts,
+  room: roomOf(latest()),
+  now: SAMPLE_NOW,
+  mayStartAnother: true,
+  ...change,
+});
 const says = (item: Omit<DraftItem, "why"> & { why?: string | null }) =>
-  draftSays({ why: null, ...item }, latest().posts, "noor");
+  draftSays({ why: null, ...item }, viewOf());
 
 beforeEach(() => {
   vi.useFakeTimers({ now: SAMPLE_NOW });
   newsroom = sampleNewsroom();
 });
 
-const buttons = (item: DraftItem) =>
-  draftSays(item, latest().posts, "noor").buttons.map(({ label }) => label);
+const buttons = (item: DraftItem, view = viewOf()) =>
+  draftSays(item, view).buttons.map(({ label }) => label);
 /** The try got through, and nobody heard of it. */
 async function unheard(zips = draft({ brief: "Sliders." })) {
   const attempt = freshAttempt();
@@ -124,6 +131,48 @@ describe("a draft beside the one on the screen", () => {
       "Keep it as another post",
       "Throw away title and brief",
     ]);
+  });
+
+  it("doesn't offer another one while the one on the screen is untouched", async () => {
+    const { item } = await unheard();
+    const view = viewOf({ mayStartAnother: false });
+    expect(buttons(item, view)).toEqual(["Open it", "Hide this"]);
+    const lost = { ...item, draft: draft() };
+    expect(buttons(lost, view)).toEqual(["Try again", "Throw away the title"]);
+  });
+
+  describe("with its words, but another time", () => {
+    const at = Date.parse("2027-01-17T10:00:00Z");
+    const slotId = "7-10:00";
+    const sunday = { kind: "at", at, slotId } as const;
+
+    it("is still planned, though it was to wait", async () => {
+      const { item } = await unheard(draft({ when: sunday }));
+      expect(says(item).text).toBe("Your post “Zips” is there already.");
+      const later = { ...item.draft, when: { kind: "later" as const } };
+      const changed = { ...item, draft: later };
+      expect(says(changed).text).toBe(
+        "Your post “Zips” is there already, but still planned on Sun 17 Jan at 10:00.",
+      );
+      expect(buttons(changed)).toEqual([
+        "Bring it up to date",
+        "Open it",
+        "Start another",
+        "Hide this",
+      ]);
+    });
+    it("has no slot, though it was to have one", async () => {
+      const { item } = await unheard(draft({ when: { kind: "later" } }));
+      const planned = { ...item, draft: { ...item.draft, when: sunday } };
+      expect(says(planned).text).toBe(
+        "Your post “Zips” is there already, but without a slot.",
+      );
+    });
+    it("is nothing to tell an author, who can't choose one", async () => {
+      newsroom.become("mika");
+      const { item } = await unheard(draft({ when: sunday }));
+      expect(says(item).text).toBe("Your post “Zips” is there already.");
+    });
   });
 
   it("says so if the post was changed since", async () => {

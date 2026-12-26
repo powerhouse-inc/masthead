@@ -82,7 +82,10 @@ export function useDraft(
     if (!answer.ok) {
       const failed = itemOf(tray.get(), sent);
       if (isHere("new") || !failed) return;
-      const { text } = draftSays({ ...failed, state: "refused" }, [], me);
+      const { text } = draftSays(
+        { ...failed, state: "refused" },
+        { posts: [], room, now, mayStartAnother: false },
+      );
       say({ text, isRefusal: true, link: BACK });
       return;
     }
@@ -127,6 +130,7 @@ export function useDraft(
     mayStartOver: opened.isBack && sheet.mayStartOver(),
     /** All that isn't on the screen. */
     beside: drafts.filter((one) => one.draft.id !== id),
+    mayStartAnother: item !== undefined,
     startAnother: sheet.another,
     startOver: () => {
       const gone = sheet.startOver();

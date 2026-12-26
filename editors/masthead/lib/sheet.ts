@@ -6,6 +6,7 @@ import { freshAttempt, oursIn } from "./create-once.js";
 import type { NewDraft, Opened } from "./new-draft.js";
 import type { Answer, CreatedPost, Snapshot } from "./newsroom.js";
 import { newNonce } from "./once.js";
+import { roomOf } from "./room.js";
 import type { Outbox } from "./outbox.js";
 import {
   changeDraft,
@@ -16,7 +17,7 @@ import {
   type DraftItem,
   type TrayStore,
 } from "./tray.js";
-import { hasItsWords, type RowButton } from "./tray-words.js";
+import { hasAllOfIt, type RowButton } from "./tray-words.js";
 
 export interface Pressed {
   /** The post to open. */
@@ -33,6 +34,8 @@ export interface Sheet {
   change: (to: Partial<NewDraft> | ((draft: NewDraft) => NewDraft)) => void;
   /** Null if it is on its way already, or a post. */
   send: () => Promise<Answer<CreatedPost> | null>;
+  /** Not while the one on the screen is as good as fresh. */
+  mayStartAnother: () => boolean;
   /** Begins a fresh one. What was on the screen stays in the tray. */
   another: () => void;
   /** The same, once what was on the screen is a post. */
@@ -88,13 +91,6 @@ export function createSheet({
     tray.set((all) => dropDraft(all, id));
     return gone;
   }
-  /** The post that this draft has become, as the snapshot has it. */
-  function postOf({ draft }: DraftItem) {
-    const ready = latest();
-    return ready.status === "ready"
-      ? oursIn(ready.posts, draft.attempt, ready.me.id)
-      : null;
-  }
 
   return {
     get: () => shown,
@@ -120,6 +116,7 @@ export function createSheet({
       if (answer?.ok) madeId = draft.id;
       return answer;
     },
+    mayStartAnother: isKept,
     another,
     fresh: () => show(open(null)),
     press(id, button) {
@@ -128,8 +125,11 @@ export function createSheet({
       if (!row) return nothing;
       switch (button) {
         case "open": {
-          const post = postOf(row);
-          if (post && hasItsWords(row.draft, post)) drop(id);
+          const ready = latest();
+          if (ready.status !== "ready") return nothing;
+          const post = oursIn(ready.posts, row.draft.attempt, ready.me.id);
+          const view = { room: roomOf(ready), now: Date.now() + ready.offset };
+          if (post && hasAllOfIt(row.draft, post, view)) drop(id);
           return { ...nothing, postId: post?.id ?? null };
         }
         case "retry":

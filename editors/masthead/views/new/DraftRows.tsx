@@ -1,7 +1,7 @@
 /** What was begun before and isn't on the screen, each with its next steps. */
 import type { DraftItem } from "../../lib/tray.js";
 import { draftSays } from "../../lib/tray-words.js";
-import { useReady } from "../../lib/use-newsroom.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button } from "../../ui/index.js";
 import type { DraftDesk } from "./use-draft.js";
 
@@ -9,16 +9,17 @@ import type { DraftDesk } from "./use-draft.js";
 const QUIET = ["another", "throw", "hide"];
 
 export function DraftRows({
-  desk: { beside, press },
+  desk: { beside, press, mayStartAnother },
   onDone,
 }: {
   desk: DraftDesk;
   /** The button may be gone, and with it the focus. */
   onDone: () => void;
 }) {
-  const { posts, me } = useReady();
+  const { posts } = useReady();
+  const view = { posts, room: useRoom(), now: useMinute(), mayStartAnother };
   const row = (item: DraftItem) => {
-    const { text, buttons } = draftSays(item, posts, me.id);
+    const { text, buttons } = draftSays(item, view);
     return (
       <li
         key={item.draft.id}

@@ -12,7 +12,7 @@ import { createOutbox } from "./outbox.js";
 import { placeIn } from "./place.js";
 import { roomOf } from "./room.js";
 import { createSheet } from "./sheet.js";
-import { createTray } from "./tray.js";
+import { createTray, itemOf } from "./tray.js";
 import { draftSays, type RowButton } from "./tray-words.js";
 
 const SEEDS = 60;
@@ -31,7 +31,8 @@ function dice(seed: number) {
 
 function person(seed: number) {
   const roll = dice(seed);
-  const newsroom = sampleNewsroom({ delay: 50 + roll(1500) });
+  const delay = 50 + roll(1500);
+  const newsroom = sampleNewsroom({ delay });
   const before = newsroom.snapshot().posts.length;
   /** The last words of each draft, without those that were thrown away. */
   const last = new Map<string, string>();
@@ -124,7 +125,12 @@ function person(seed: number) {
       const row = rows.at(roll(rows.length || 1));
       if (!row) return;
       const { posts } = newsroom.snapshot();
-      const { buttons } = draftSays(row, posts, "noor");
+      const { buttons } = draftSays(row, {
+        posts,
+        room: roomOf(newsroom.snapshot()),
+        now: Date.now() + newsroom.snapshot().offset,
+        mayStartAnother: sheet.mayStartAnother(),
+      });
       const button = buttons.at(roll(buttons.length || 1));
       if (!button) return;
       pressed.add(button.does);
@@ -145,15 +151,45 @@ function person(seed: number) {
       for (const { id } of now.tray.get().ideas) void now.outbox.retryIdea(id);
     },
     /** In the post itself, from somewhere else. */
-    write() {
+    write(postId?: string | null) {
       const made = newsroom.snapshot().posts.slice(before);
-      const post = made.at(roll(made.length || 1));
+      const post =
+        made.find(({ id }) => id === postId) ?? made.at(roll(made.length || 1));
       if (!post || post.state.status !== "DRAFT") return;
       const { contentRevision } = post.state;
       const body = `Text ${count++}`;
       void newsroom
         .snapshot()
         .actions.editPost(post.id, { body }, contentRevision);
+    },
+    /** A try that never arrives, and nobody hears that it didn't. */
+    cutOff() {
+      steps.type();
+      newsroom.setOnline(false);
+      void sheet.send();
+      steps.reload();
+    },
+    /**
+     * The second try breaks off after it has heard which post it is. Then
+     * somebody goes on with that post, and this person with the draft.
+     */
+    async overtaken() {
+      steps.type();
+      const id = shownId();
+      newsroom.setOnline(true);
+      newsroom.loseNextAnswer();
+      void sheet.send();
+      await vi.advanceTimersByTimeAsync(2 * delay);
+      steps.type();
+      void sheet.send();
+      await vi.advanceTimersByTimeAsync(delay + 10);
+      newsroom.loseNextAnswer();
+      await vi.advanceTimersByTimeAsync(3 * delay);
+      steps.write(itemOf(now.tray.get(), id)?.draft.attempt.postId);
+      await vi.advanceTimersByTimeAsync(2 * delay);
+      steps.type();
+      sheet = arrive();
+      steps.press();
     },
     lose: () => newsroom.loseNextAnswer(),
     network: () => newsroom.setOnline(roll(2) === 0),
@@ -167,11 +203,16 @@ function person(seed: number) {
   const names = Object.keys(steps) as (keyof typeof steps)[];
   const more = ["type", "send", "press", "network", "lose"] as const;
   // Mostly this, since only a try that nobody has heard of has all the buttons.
-  const often = [...names, ...more, ...more, "send", "send"] as const;
+  const often = [
+    ...names,
+    ...more,
+    ...more,
+    ...(["send", "send", "press", "press", "press", "cutOff"] as const),
+  ];
   return {
     async live() {
       for (let step = 0; step < STEPS; step++) {
-        steps[often[roll(often.length)]]();
+        await steps[often[roll(often.length)]]();
         await vi.advanceTimersByTimeAsync(roll(3) === 0 ? 0 : roll(2500));
       }
       // In the end everything can get through.
