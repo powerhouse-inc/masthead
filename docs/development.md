@@ -41,6 +41,27 @@ You need a wallet in your browser, such as MetaMask, and an internet connection.
 
 The settings are in the project already: the four flags in `connect.reactor.featureFlags` of `powerhouse.config.json`, and `auth` in `hosts/switchboard/host.js`.
 
+## The app alone
+
+To work on the interface you need no wallet, no Switchboard and no Connect:
+
+```bash
+pnpm app
+```
+
+It opens `http://localhost:5180/editors/masthead/dev/` with a sample publication. Its clock starts on Tuesday 12 January 2027 at 09:18, 41 minutes before a slot. The documents' own reducers decide what is allowed, and a reload starts over.
+
+The address says what to show, for example `?as=dario&theme=dark` or `?state=empty#/calendar`:
+
+- `as`: `noor` (admin), `dario` (editor), `mika` or `wren` (authors).
+- `state`: `sample`, `busy` (some 200 posts, the old ones load once you go back to them), `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `failed`.
+- `no-drive`: a new publication's drive doesn't open.
+- `primitives`: every button, field and menu on one page.
+
+Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, or type "jump" to see a post go out. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
+
+The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
+
 ## If something is missing
 
 Masthead tests at the start whether the permissions work, and refuses everything otherwise. The Switchboard's log says what to do, and so does this query at `http://localhost:7782/graphql/masthead-api`:

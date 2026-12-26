@@ -1,4 +1,5 @@
 import type { PublishInput } from "../../integrations/types.js";
+import { medium } from "../../integrations/medium/module.js";
 import {
   errorOf,
   PNG,
@@ -161,5 +162,23 @@ describe("the Medium piece", () => {
     const error = await errorOf(publish(server.address, input));
     expect(error.name).toBe("Unclear");
     expect(error.message).toMatch(/earlier try/);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { title, tags } = medium.content;
+
+  it("is sent as it is, and Medium's own rules apply to it", async () => {
+    // The piece cuts neither: what Medium then ignores is what is noted.
+    const long = "a".repeat(101);
+    const given = ["one", "b".repeat(26), "three", "four"];
+    const { post } = await send({ title: long, tags: given });
+    expect(post).toMatchObject({ title: long, tags: given });
+    expect(title!.count(long)).toBeGreaterThan(title!.max);
+    expect(tags!.lost(given, "")).toMatchObject({
+      tooMany: ["four"],
+      tooLong: [given[1]],
+    });
   });
 });

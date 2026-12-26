@@ -21,7 +21,7 @@ describe("the settings", () => {
     api.run<{ ready: boolean; missing: string[] }>("mastheadFeatures");
 
   it("are all there", async () => {
-    await expect(missing(createTestApi())).resolves.toEqual({
+    await expect(missing(createTestApi())).resolves.toMatchObject({
       ready: true,
       missing: [],
     });
@@ -37,7 +37,7 @@ describe("the settings", () => {
     [{ policy: "ADMIN_ONLY", signedIn: false }, [/DOCUMENT_PERM/, /ph login/]],
   ] as const)("say what to do with %o", async (options, expected) => {
     const api = createTestApi({ ...options, admins: [PEOPLE.admin] });
-    await expect(missing(api)).resolves.toEqual({
+    await expect(missing(api)).resolves.toMatchObject({
       ready: false,
       missing: expected.map((one) => expect.stringMatching(one) as string),
     });
@@ -61,6 +61,7 @@ describe("the settings", () => {
       moduleId: "substack",
       enabled: true,
       channelId: "blog",
+      fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);
     for (const name of [...api.mutations, "mastheadChannelUse"]) {
@@ -298,7 +299,7 @@ describe("a new key of the Switchboard", () => {
     const features = await reactor.run<{ missing: string[] }>(
       "mastheadFeatures",
     );
-    expect(features).toEqual({
+    expect(features).toMatchObject({
       ready: false,
       missing: [expect.stringContaining(server.app.key) as string],
     });

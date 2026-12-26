@@ -1,0 +1,171 @@
+/* A post as an object: black when it goes out by itself, blue when not. */
+@layer external-packages {
+  .mh-post {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 3px;
+    background: var(--mh-paper);
+    color: var(--mh-pencil);
+    text-decoration: none;
+
+    & .mh-hl {
+      display: -webkit-box;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      padding-bottom: 1px;
+      font-size: 1.0625rem;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 3;
+    }
+    & small {
+      font-size: 0.78125rem;
+      line-height: 1.3;
+    }
+    & small[data-urgent] {
+      color: var(--mh-red);
+      font-weight: 600;
+    }
+    & .mh-marks {
+      flex: none;
+      flex-wrap: nowrap;
+    }
+
+    &[data-idea] {
+      border-style: dashed;
+    }
+    /* Not approved, and less than a day left. */
+    &[data-soon] {
+      padding-left: 21px;
+    }
+    &[data-soon]::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 0;
+      width: 10px;
+      background: repeating-linear-gradient(
+        135deg,
+        var(--mh-pencil-line) 0 3px,
+        transparent 3px 7px
+      );
+    }
+    &[data-tone="ink"] {
+      border-color: var(--mh-ink);
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+    }
+    &[data-tone="ink"] .mh-mark {
+      border-color: var(--mh-on-ink-soft);
+      background: none;
+      color: var(--mh-on-ink);
+    }
+    &[data-tone="ink"] small[data-urgent] {
+      color: var(--mh-red-on-ink);
+    }
+    &[data-tone="held"] {
+      color: var(--mh-ink);
+    }
+    &[data-tone="out"] {
+      border-color: var(--mh-wash);
+      background: var(--mh-wash);
+      color: var(--mh-ink);
+    }
+    &[data-tone="out"] .mh-mark {
+      width: 18px;
+      border-color: transparent;
+      background: none;
+      color: var(--mh-ink);
+    }
+    &[data-red] {
+      border-color: var(--mh-red);
+    }
+  }
+  a.mh-post:hover {
+    box-shadow: 0 0 0 3px var(--mh-wash-strong);
+  }
+  a.mh-post[data-tone="ink"]:hover {
+    box-shadow: 0 0 0 3px var(--mh-pencil-line);
+  }
+  /* Arabic and Hebrew reach higher and lower. */
+  .mh-hl:dir(rtl) {
+    line-height: 1.35;
+  }
+  .mh-post-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: auto;
+  }
+
+  /* ── words, black and blue ──────────────────────────────────────────── */
+
+  .mh-pencil,
+  .mh-ink ins {
+    color: var(--mh-pencil);
+  }
+  /* Not by color alone. */
+  .mh-ink ins {
+    text-decoration: underline;
+    text-decoration-color: var(--mh-pencil-line);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
+  .mh-ink del {
+    color: var(--mh-red);
+    text-decoration-thickness: 1.5px;
+  }
+  .mh-break {
+    margin-inline: 2px;
+  }
+
+  .mh-media {
+    display: block;
+    width: 100%;
+    border-radius: 3px;
+    background: var(--mh-hatch);
+    object-fit: cover;
+  }
+
+  /* ── squares for slots ──────────────────────────────────────────────── */
+
+  .mh-square {
+    display: block;
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 3px;
+    background: var(--mh-hatch);
+
+    &[data-kind="ink"] {
+      border-color: var(--mh-ink);
+      background: var(--mh-ink);
+    }
+    /* Approved, and stays here all the same. */
+    &[data-held] {
+      border: 3px solid var(--mh-red);
+    }
+    &[data-kind="free"] {
+      display: grid;
+      place-items: center;
+      border: 1.5px dashed var(--mh-red);
+      background: none;
+      color: var(--mh-red);
+    }
+    &[data-kind="free"]:is(button, a):hover {
+      background: var(--mh-red-wash);
+    }
+    & svg {
+      width: 11px;
+      height: 11px;
+    }
+    &[data-size="s"] {
+      width: 13px;
+      height: 13px;
+    }
+  }
+}

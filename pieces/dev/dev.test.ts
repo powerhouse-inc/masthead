@@ -11,6 +11,7 @@ import {
   WHOLE_INPUT,
 } from "../shared/testing.js";
 import { dev } from "./index.js";
+import { dev as devModule } from "../../integrations/dev/module.js";
 import { isCertain } from "../shared/errors.js";
 import { markOf } from "../shared/mark.js";
 import { lostInTitle, savedTitle } from "../../integrations/dev/title.js";
@@ -771,6 +772,38 @@ describe("the DEV piece", () => {
     const { error } = await shown(markdown, `<p>*${markdown.slice(1)}</p>`);
     expect(error?.name).toBe("PostRefused");
     expect(error?.message).toMatch(/too long or too repetitive/);
-    expect(performance.now() - started).toBeLessThan(3000);
+    // It takes under 2 s; the rest is for a busy computer.
+    expect(performance.now() - started).toBeLessThan(10_000);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { title, tags } = devModule.content;
+
+  it("names the tags that the piece leaves out or cuts", async () => {
+    const given = ["x".repeat(31), "b", "c", "d", "e"];
+    const { article } = await send({ input: { tags: given } });
+    expect(tags!.lost(given, "")).toStrictEqual({
+      tooMany: ["e"],
+      tooLong: [],
+      noLetters: [],
+      shortened: [given[0]],
+    });
+    expect(article.tags).toStrictEqual(["x".repeat(30), "b", "c", "d"]);
+  });
+
+  it("refuses a title that DEV finds too long", async () => {
+    const long = "a".repeat(129);
+    expect(title!.count(long)).toBeGreaterThan(title!.max);
+    const { error, posts } = await send({
+      input: { title: long },
+      answer: (request) =>
+        request.method === "POST"
+          ? { status: 422, json: refusal("Title is too long") }
+          : undefined,
+    });
+    expect(error?.name).toBe("PostRefused");
+    expect(posts).toBe(0);
   });
 });

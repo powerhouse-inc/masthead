@@ -1,5 +1,6 @@
 import markdownit from "markdown-it";
 import type { PublishInput } from "../../integrations/types.js";
+import { buttondown as buttondownModule } from "../../integrations/buttondown/module.js";
 import { isCertain } from "../shared/errors.js";
 import {
   PNG,
@@ -786,5 +787,20 @@ describe("the Buttondown connection", () => {
     const { result } = await check(results);
     expect(result).toMatchObject({ valid: false });
     expect((result as { error: string }).error).toMatch(message);
+  });
+});
+
+/** The same input gives a problem before the review: see `lib/compose`. */
+describe("what the module says of it", () => {
+  const { title } = buttondownModule.content;
+
+  it("is what the piece refuses", async () => {
+    for (const bad of ["x".repeat(2001), "{{ a }}", "{% b %}", "{# c"]) {
+      expect(
+        title!.count(bad) > title!.max || title!.signs!(bad).length > 0,
+      ).toBe(true);
+      const { error } = await send(undefined, { title: bad });
+      expect(error?.name).toBe("PostRefused");
+    }
   });
 });

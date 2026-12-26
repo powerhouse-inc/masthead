@@ -24,6 +24,10 @@ import {
 } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
 import {
+  ConnectionV1,
+  WorkflowV1,
+} from "@powerhousedao/workflow/document-models";
+import {
   driveDocumentModelModule,
   driveDocumentType,
   type DocumentDriveDocument,
@@ -94,6 +98,8 @@ const PAGE = 2;
 const MODELS = [
   driveDocumentModelModule,
   ...groupModels,
+  ConnectionV1,
+  WorkflowV1,
   ...documentModels,
 ] as unknown as DocumentModelModule[];
 
@@ -201,6 +207,22 @@ class Store {
         options: { cursor: "0", limit: parents.length },
       };
     },
+    getOutgoingRelationshipEdges: async (
+      id: string,
+      _type: string,
+      _view: unknown,
+      { cursor }: { cursor: string },
+    ) => {
+      await moment();
+      const from = Number(cursor);
+      const all = [...(this.children.get(id) ?? [])];
+      return {
+        results: all
+          .slice(from, from + PAGE)
+          .map((targetId) => ({ sourceId: id, targetId })),
+        ...(from + PAGE < all.length && { nextCursor: String(from + PAGE) }),
+      };
+    },
     /** Nobody signs anything here, so there is nothing to tell from a log. */
     getOperations: async () => {
       await moment();
@@ -240,16 +262,17 @@ class Store {
       await moment();
       return this.written.has(id);
     },
-    deleteDocument: (id: string) =>
-      this.write.execute(id, "main", [
-        createAction(
-          "DELETE_DOCUMENT",
-          { documentId: id },
-          undefined,
-          undefined,
-          "document",
-        ),
-      ]),
+    deleteDocument: (id: string) => {
+      const type = "DELETE_DOCUMENT";
+      const action = createAction(
+        type,
+        { documentId: id },
+        undefined,
+        undefined,
+        "document",
+      );
+      return Promise.resolve(this.run(id, [action]));
+    },
     create: (document: PHDocument) => {
       this.written.set(document.header.id, document);
       return Promise.resolve(this.handle(document, []));
@@ -460,6 +483,9 @@ export function createTestApi({
   admins = [],
   signedIn = true,
   founders = "*",
+  graphqlManager = {
+    hasSubgraphHandler: () => false,
+  } as unknown as SubgraphArgs["graphqlManager"],
 }: {
   policy?: AuthorizationPolicy;
   /** Who administers the Switchboard, as in `ADMINS`. */
@@ -468,12 +494,15 @@ export function createTestApi({
   signedIn?: boolean;
   /** Who may create a publication, as in `MASTHEAD_FOUNDERS`. */
   founders?: string;
+  /** Has the workflow engine, for example of `engine/testing.ts`. */
+  graphqlManager?: SubgraphArgs["graphqlManager"];
 } = {}) {
   const store = new Store();
   const permissions = new Permissions();
   const client = store as unknown as IReactorClient;
   const rules = authorization(policy, admins, permissions, client.read);
   const args = {
+    graphqlManager,
     readClient: store.read,
     authorizationService: rules,
     documentPermissionService:
@@ -695,8 +724,8 @@ export async function createNewsroom(
 }
 
 /** A newsroom with a slot, a preset and a hand-off channel. */
-export async function furnished() {
-  const { api, driveId } = await createNewsroom();
+export async function furnished(options?: Parameters<typeof createTestApi>[0]) {
+  const { api, driveId } = await createNewsroom(options);
   const run = (name: string, args: object) =>
     api.run<string>(name, { driveId, ...args }, PEOPLE.admin);
   const channelId = await run("mastheadAddChannel", {

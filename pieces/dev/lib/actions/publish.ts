@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { MAX_TAGS } from "../../../../integrations/dev/limits.js";
+import { tagsOf } from "../../../../integrations/dev/tags.js";
 import {
   afterPosting,
   isCertain,
@@ -12,22 +12,10 @@ import { markOf } from "../../../shared/mark.js";
 import { asText } from "../../../shared/markdown.js";
 import { coverOf } from "../../../shared/media.js";
 import { type Found, publishAction } from "../../../shared/publish.js";
-import { spellSigns } from "../../../shared/tags.js";
 import { DEV, DEV_API, type DevSignIn, headersOf } from "../api.js";
 import { devAuth } from "../auth.js";
 import { checkDraft, checkTitle } from "../check.js";
 import { find, save } from "../draft.js";
-
-/** A tag of DEV is one word of letters and digits, at most 30. */
-function tagsOf(tags: string[]): string[] {
-  const words = tags.map((tag) =>
-    spellSigns(tag.normalize("NFC"))
-      .toLowerCase()
-      .replace(/[^\p{L}\p{N}]/gu, "")
-      .slice(0, 30),
-  );
-  return [...new Set(words.filter(Boolean))].slice(0, MAX_TAGS);
-}
 
 /** DEV keeps the address and loads the image from there, so it must be public. */
 function coverAddress(media: PublishInput["media"]): string | undefined {

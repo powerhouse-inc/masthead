@@ -10,7 +10,8 @@ import {
   NotYourComment,
   WrongStatus,
 } from "../errors.js";
-import { assertSetUp, assertStatus, isBlank, type State } from "./checks.js";
+import { isBlank } from "../../complete.js";
+import { assertSetUp, assertStatus, type State } from "./checks.js";
 import { assertIds, byAndAt } from "./inputs.js";
 
 function indexOfComment(state: State, id: string): number {

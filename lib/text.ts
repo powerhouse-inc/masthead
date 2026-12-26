@@ -9,9 +9,26 @@ const LINK = "{link}";
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
 
+/** Latin letters and their punctuation, of which each is a grapheme of its own. */
+const SIMPLE = /^[\n\x20-\x7e\u00a0-\u02ff\u2010-\u2027]*$/;
+
 export function countGraphemes(text: string): number {
+  // Much faster, and a long text is counted for several channels at once.
+  if (SIMPLE.test(text)) return text.length;
   return [...GRAPHEMES.segment(text)].length;
 }
+
+export const countCodePoints = (text: string) => Array.from(text).length;
+
+/** A line as an email's subject has it: single spaces, none around it. */
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * For platforms whose tags take no signs: C#, F# and C++ would all lose what
+ * sets them apart.
+ */
+export const spellSigns = (tag: string) =>
+  tag.replace(/(?<![\p{L}\p{N}])([cf])#/giu, "$1sharp").replaceAll("++", "pp");
 
 /**
  * A module's `count` for a platform that counts graphemes and gives every link
@@ -25,8 +42,10 @@ export function countWithLink(linkLength: number): (text: string) => number {
   };
 }
 
+/** What every link weighs on X. */
+const LINK_WEIGHT = 23;
 /** As long as a link on X, and never part of an address beside it. */
-const X_LINK = "·".repeat(23);
+const X_LINK = "·".repeat(LINK_WEIGHT);
 
 /**
  * The length as X counts it, with `{link}` as the link that takes its place.
@@ -36,8 +55,76 @@ const X_LINK = "·".repeat(23);
 export function countX(text: string): number {
   const weighed = text
     .replaceAll(LINK, X_LINK)
-    .replace(/\p{RGI_Emoji}/gv, "字");
-  return twitterText.parseTweet(weighed).weightedLength;
+    .replace(/\p{RGI_Emoji}/gv, "字")
+    .normalize();
+  // Every second part is a very long run. What stands around them is cut at
+  // spaces, which no address and no weight reaches across.
+  return weighed
+    .split(LONG_RUN)
+    .reduce(
+      (sum, part, at) => sum + (at % 2 === 1 ? boundOf(part) : weigh(part)),
+      0,
+    );
+}
+
+const weigh = (text: string) => twitterText.parseTweet(text).weightedLength;
+
+/**
+ * A run without spaces up to this long is counted by twitter-text as it is.
+ * Its search for addresses takes time by the square of the length, so it can't
+ * be given longer ones, nor a part of one: cut off from what stands before it,
+ * a part can hold a link that the whole doesn't.
+ */
+const LONG_RUN = /(?<!\S)(\S{2001,})/;
+
+/** What Chinese, Japanese and Korean are written with, which ends a path. */
+const WIDE = String.raw`\u3000-\u9fff\uac00-\ud7af\uff00-\uffef“”„«»`;
+/**
+ * An address whose start no other can reach: at the start of a run, or after
+ * what no path holds. twitter-text then says whether it is a link.
+ */
+const OWN_ADDRESS = new RegExp(
+  String.raw`(?<=^[([]*|[${WIDE}"<>])https?://[^/?#\s<>"]{1,255}(?:[/?#][^\s<>"${WIDE}]*)?`,
+  "gi",
+);
+/** X takes a longer one as text. */
+const MAX_ADDRESS = 4096;
+/** Every link has a dot before the ending of its domain. */
+const MAY_END_A_DOMAIN = /\.(?=[\p{L}\p{M}]{2})/gu;
+
+const weights = new Map<string, number>();
+function weightOf(sign: string): number {
+  let weight = weights.get(sign);
+  if (weight === undefined) weights.set(sign, (weight = weigh(sign)));
+  return weight;
+}
+
+/**
+ * For a very long run: never less than X counts. Each sign has its weight, and
+ * every place that could be a link counts as one on top. It is exact where the
+ * run has no dot before two letters, but for links that `OWN_ADDRESS` finds.
+ */
+function boundOf(run: string): number {
+  let sum = 0;
+  let from = 0;
+  const signs = (to: number) => {
+    const part = run.slice(from, to);
+    for (const sign of part) sum += weightOf(sign);
+    sum += (part.match(MAY_END_A_DOMAIN)?.length ?? 0) * LINK_WEIGHT;
+  };
+  for (const { index, 0: address } of run.matchAll(OWN_ADDRESS)) {
+    if (address.length > MAX_ADDRESS) continue;
+    const before = run.slice(Math.max(0, index - 1), index);
+    const link = twitterText
+      .extractUrlsWithIndices(before + address)
+      .find(({ indices }) => indices[0] === before.length);
+    if (!link) continue;
+    signs(index);
+    sum += LINK_WEIGHT;
+    from = index + link.url.length;
+  }
+  signs(run.length);
+  return sum;
 }
 
 type Range = [start: number, end: number];
@@ -60,14 +147,20 @@ const OPENERS: Partial<Record<string, string>> = {
 
 /** The address without the punctuation after it. A bracket it opened stays. */
 function trimAddress(address: string): string {
+  // How often each bracket stands in what is left. Counted once, as a long run
+  // of them would else be read once for each of its signs.
+  const left: Partial<Record<string, number>> = {};
+  for (const sign of address) left[sign] = (left[sign] ?? 0) + 1;
   let end = address.length;
   while (end > 0 && NOT_AT_END.test(address[end - 1])) {
     const closer = address[end - 1];
     const opener = OPENERS[closer];
     if (opener !== undefined) {
-      const part = address.slice(0, end);
-      if (part.split(opener).length >= part.split(closer).length) break;
+      if ((left[opener] ?? 0) >= left[closer]!) break;
+      left[closer]!--;
     }
+    // An opener that goes has no more say over the brackets before it.
+    else if (closer in left) left[closer]!--;
     end--;
   }
   return address.slice(0, end);
@@ -79,6 +172,18 @@ export const addressesIn = (text: string): Range[] =>
     index,
     index + trimAddress(match).length,
   ]);
+
+const HAS_HOST = /^https?:\/\/[^/?#]/i;
+
+/**
+ * Where the addresses with a host stand, for platforms that take marks.
+ * `https://` alone leads nowhere.
+ */
+export const linksIn = (text: string) =>
+  addressesIn(text).filter(([from, to]) => {
+    const address = text.slice(from, to);
+    return HAS_HOST.test(address) && URL.canParse(address);
+  });
 
 /** Where a text may not be cut: its links and `{link}`, in order. */
 function unbreakable(text: string): Range[] {
@@ -143,6 +248,27 @@ export function fit(
   max: number,
   count: (t: string) => number,
 ): string {
+  return cutTo(text, max, count, false);
+}
+
+/**
+ * As `fit`, for a platform that gets the shortened text in any case: a link
+ * that doesn't fit is cut away with what follows it. It never throws.
+ */
+export function shorten(
+  text: string,
+  max: number,
+  count: (t: string) => number,
+): string {
+  return cutTo(text, max, count, true);
+}
+
+function cutTo(
+  text: string,
+  max: number,
+  count: (t: string) => number,
+  mayDropLink: boolean,
+): string {
   if (count(text) <= max) return text;
   const whole = text.trimEnd();
   if (count(whole) <= max) return whole;
@@ -153,7 +279,9 @@ export function fit(
 
   /** `whole` from `from` to `to`, cut there, with its "…". */
   const cutOff = (from: number, to: number) => {
-    const part = whole.slice(from, to).replace(/[\s.,;:\-–—]+$/, "");
+    const part = whole
+      .slice(from, to)
+      .replace(/(?<![\s.,;:\-–—])[\s.,;:\-–—]+$/, "");
     // Apart from a link, so that "…" isn't read as part of its address.
     const afterLink =
       part === "" || links.some(([, end]) => end === from + part.length);
@@ -200,7 +328,8 @@ export function fit(
     );
   };
 
-  const kept = keptLink(whole, links);
+  let kept = keptLink(whole, links);
+  if (kept && mayDropLink && !fits(whole.slice(...kept))) kept = undefined;
   if (!kept) {
     const cut = longest(0, whole.length, (end) => cutOff(0, end));
     return cut ?? (fits("…") ? "…" : "");

@@ -39,8 +39,8 @@ const xOf = (document: typeof both) =>
 describe("Post v1 destinations", () => {
   it("sets where the post goes, as one change", () => {
     expect(stateOf(both).destinations).toStrictEqual([
-      { ...blog, text: null, mediaId: null },
-      { ...teaser, mediaId: null },
+      { ...blog, text: null, mediaId: null, withoutMedia: false },
+      { ...teaser, mediaId: null, withoutMedia: false },
     ]);
     expect(stateOf(both).contentRevision).toBe(1);
   });
@@ -91,6 +91,7 @@ describe("Post v1 destinations", () => {
     expect(state.destinations[1]).toStrictEqual({
       ...teaser,
       mediaId: "m1",
+      withoutMedia: false,
       delayMinutes: 5,
     });
     expect(state.contentRevision).toBe(3);

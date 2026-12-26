@@ -12,6 +12,7 @@ import type {
 import { Publication } from "../../document-models/publication/index.js";
 import { NotSetUp } from "../../document-models/publication/v1/errors.js";
 import { can, type Action, type Role } from "../../lib/roles.js";
+import { walletAddress } from "../../lib/typed.js";
 import { isAnswer, problem, refusal } from "./errors.js";
 import { withLock } from "./locks.js";
 import { blocked } from "./permissions/by-id.js";
@@ -34,13 +35,9 @@ export interface Member {
   drive: { id: DriveId };
 }
 
-const ADDRESS = /^0x[0-9a-f]{40}$/;
-
 /** A wallet address in lower case, or nothing if it isn't one. */
-export function asAddress(typed: string): string | undefined {
-  const address = typed.trim().toLowerCase();
-  return ADDRESS.test(address) ? address : undefined;
-}
+export const asAddress = (typed: string): string | undefined =>
+  walletAddress(typed) ?? undefined;
 
 // ── who is calling ────────────────────────────────────────────────────────
 

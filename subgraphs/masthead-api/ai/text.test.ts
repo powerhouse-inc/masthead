@@ -559,6 +559,15 @@ describe("teasers", () => {
     expect(performance.now() - start).toBeLessThan(2_000);
   });
 
+  it("are cut also where an address in one is longer than the limit", async () => {
+    const long = `Look: https://a.example/${"x".repeat(200)}. Link in bio.`;
+    const said = says({ teasers: [{ channel: 1, text: long }] });
+    test.answer(said, said);
+    const [only] = await ask([insta]);
+    expect(countGraphemes(only.text)).toBeLessThanOrEqual(100);
+    expect(only.text).toMatch(/Link in bio/);
+  });
+
   it("are asked for once more when two are the same or one is missing", async () => {
     test.answer(
       says({

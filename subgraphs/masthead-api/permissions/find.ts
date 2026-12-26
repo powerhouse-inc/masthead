@@ -6,7 +6,11 @@ import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import type { DocumentOf, PHDocument } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
-import { byId, inPages } from "./by-id.js";
+import {
+  publicationOfDrive,
+  sharedIndex,
+} from "../../../processors/post-index/queries.js";
+import { blocked, byId, inPages } from "./by-id.js";
 import {
   allRemembered,
   isMarked,
@@ -80,20 +84,74 @@ export async function* findPublications(): AsyncGenerator<PublicationDocument> {
 export async function findPublication(
   driveId: DriveId,
 ): Promise<PublicationDocument | undefined> {
+  const indexed = await fromIndex(driveId);
+  if (indexed) return indexed;
   const id = await remembered(ofDrive(driveId));
   if (id === undefined) return undefined;
   const { read } = switchboard().client;
   const { results } = await read.find({ ids: [id], type: TYPE });
   for (const document of results) {
-    if (
-      isPublication(document) &&
-      madeFor(document) === driveId &&
-      (await isInPlace(document))
-    ) {
-      return document;
-    }
+    const publication = await asPublicationOf(driveId, document);
+    if (publication) return publication;
   }
   return undefined;
+}
+
+/**
+ * The same by the index, if that names it. A row is only a hint, so whatever
+ * doesn't hold up, or can't be read, is left to the note.
+ */
+async function fromIndex(
+  driveId: DriveId,
+): Promise<PublicationDocument | undefined> {
+  try {
+    const index = sharedIndex();
+    const id = index && (await publicationOfDrive(index, driveId));
+    const document = id && (await byId(id));
+    return document ? await asPublicationOf(driveId, document) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The document, if it is the publication of this drive, and finished. */
+const asPublicationOf = async (
+  driveId: DriveId,
+  document: PHDocument,
+): Promise<PublicationDocument | undefined> =>
+  isPublication(document) &&
+  madeFor(document) === driveId &&
+  (await isInPlace(document))
+    ? document
+    : undefined;
+
+/**
+ * What hangs under a drive of ours and has this type, a few at a time, the first
+ * link first. That it hangs there says nothing of who has made it: `isPostOf`
+ * does, for posts.
+ */
+export async function* documentsIn(
+  driveId: DriveId,
+  type: string,
+): AsyncGenerator<PHDocument> {
+  const { read } = switchboard().client;
+  const ids: string[] = [];
+  // `find` with a parent looks at the first hundred only, and doesn't say so.
+  let cursor: string | undefined = "0";
+  while (cursor !== undefined) {
+    const paging = { cursor, limit: 100 };
+    const page: Awaited<ReturnType<typeof read.getOutgoingRelationshipEdges>> =
+      await read
+        .getOutgoingRelationshipEdges(driveId, "child", undefined, paging)
+        .catch((error: unknown) => {
+          throw blocked(error) ?? error;
+        });
+    ids.push(...page.results.map(({ targetId }) => targetId));
+    cursor = page.nextCursor;
+  }
+  for await (const document of inPages(ids)) {
+    if (document.header.documentType === type) yield document;
+  }
 }
 
 /** The other keys whose publications are still on this Switchboard. */
