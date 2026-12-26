@@ -177,6 +177,7 @@ interface Sending {
   expectedRevision?: number;
   seenReviews?: number;
   seenPlaces?: { channelId: string; delayMinutes?: number; at?: string }[];
+  seenBrief?: string;
 }
 
 interface Refused {
@@ -427,8 +428,8 @@ export async function createTestReactor({
     if (delay > 0) await new Promise((go) => setTimeout(go, delay));
     const args = {
       ...{ postId, actions },
-      // Whoever takes a post back, or changes a refused place, says what they
-      // have seen of it.
+      // Whoever takes a post back, or changes a refused place or the brief,
+      // says what they have seen of it.
       ...(actions.some(({ type }) => type === "WITHDRAW") && {
         expectedRevision: global.contentRevision,
         seenReviews: global.reviews.length,
@@ -438,6 +439,9 @@ export async function createTestReactor({
           channelId,
           at,
         })),
+      }),
+      ...(actions.some(({ type }) => type === "EDIT_BRIEF") && {
+        seenBrief: global.brief,
       }),
       ...seen,
     };
