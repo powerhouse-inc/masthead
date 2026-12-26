@@ -200,6 +200,7 @@ describe("the door", () => {
     await expect(send(postId, bo, list)).resolves.toEqual({
       postId,
       revision: 2,
+      changedAt: list[1].timestampUtcMs,
       madeOn: 0,
       contentRevision: 1,
       status: "DRAFT",
@@ -1620,7 +1621,11 @@ describe("somebody on a slow connection", () => {
     // Also after somebody has said something in between.
     await reactor.send(postId, eli.id, [comment(eli)]);
     const again = await send(postId, bo, list, expected);
-    expect(again).toEqual({ ...both[0], revision: both[0].revision + 1 });
+    expect(again).toEqual({
+      ...both[0],
+      revision: both[0].revision + 1,
+      changedAt: (await reactor.readPost(postId)).header.lastModifiedAtUtcIso,
+    });
   });
 
   it("gets the answer of the first time, though the text has changed since", async () => {

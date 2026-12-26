@@ -96,6 +96,10 @@ async function expectAgreement(postId: string): Promise<void> {
     subject: { address: PEOPLE.admin },
   });
   expect(there.state).toMatchObject({ global: here });
+  // By this the app knows what its copy holds. The number of operations can be
+  // another one, since the copy may have got the post before the groups.
+  const { header } = await reactor.readPost(postId);
+  expect(there.header.lastModifiedAtUtcIso).toBe(header.lastModifiedAtUtcIso);
   await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
     ok: true,
   });

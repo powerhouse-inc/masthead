@@ -15,6 +15,7 @@ afterAll(() => log.mockRestore());
 interface CreatedPost {
   postId: string;
   revision: number;
+  changedAt: string;
   withoutSlot: { code: string; message: string } | null;
 }
 const BLOG = { channelId: "blog", role: "MAIN", delayMinutes: 0 };
@@ -43,7 +44,7 @@ describe("a new post", () => {
     const { api, driveId, channelId } = await furnished();
     const create = creator(api, driveId);
     const destinations = [BLOG, { channelId, role: "COPY", delayMinutes: 30 }];
-    const { postId, ...answer } = await create({
+    const { postId, changedAt, ...answer } = await create({
       brief: "About the harbour",
       status: "IDEA",
       destinations,
@@ -54,6 +55,7 @@ describe("a new post", () => {
     });
     const [post] = postsIn(api, driveId);
     expect(post.header).toMatchObject({ id: postId, name: "Post" });
+    expect(changedAt).toBe(post.header.lastModifiedAtUtcIso);
     expect(post.state.global).toMatchObject({
       driveId,
       status: "IDEA",

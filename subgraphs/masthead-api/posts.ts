@@ -186,9 +186,10 @@ function create(call: Asking & { args: NewPost }) {
     const withoutSlot = args.slot && (await takeSlot(call, postId, args.slot));
     // Others may have written in it since an earlier call, and given it another
     // time. The caller has only ever seen what it began with.
-    const { revision, schedule } = await asItIs(call, postId);
+    const { revision, changedAt, schedule } = await asItIs(call, postId);
     return {
-      ...{ postId, revision, madeOn: contentRevision, contentRevision },
+      ...{ postId, revision, changedAt },
+      ...{ madeOn: contentRevision, contentRevision },
       ...{ slotAt: schedule?.slotAt, slotId: schedule?.slotId, withoutSlot },
     };
   });

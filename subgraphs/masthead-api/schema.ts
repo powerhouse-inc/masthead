@@ -137,7 +137,12 @@ export const MastheadPostChange = ph.object("MastheadPostChange", {
     revision: ph.Int({
       required: true,
       description:
-        "`header.revision.global` of the document. Once a copy of it has got this far, it holds the change.",
+        "`header.revision.global` on the Switchboard. A copy of the document can count more operations, so it doesn't tell what that holds.",
+    }),
+    changedAt: ph.DateTime({
+      required: true,
+      description:
+        "`header.lastModifiedAtUtcIso` of the document. Once a copy of it has got this far, it holds the change.",
     }),
     madeOn: ph.Int({
       required: true,
@@ -175,6 +180,7 @@ export const MastheadCreatedPost = ph.object("MastheadCreatedPost", {
   fields: {
     postId: ph.OID({ required: true }),
     revision: ph.Int({ required: true }),
+    changedAt: ph.DateTime({ required: true }),
     madeOn: ph.Int({ required: true, description: "As `contentRevision`." }),
     contentRevision: ph.Int({
       required: true,
