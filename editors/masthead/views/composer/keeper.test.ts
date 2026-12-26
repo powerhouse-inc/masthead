@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Kept } from "./draft.js";
-import { forgetPeople } from "../../lib/sign-out.js";
-import { createKeeper, forgetOthers } from "./keeper.js";
+import { createKeeper } from "./keeper.js";
 
 const kept = (title: string): Kept => ({
   at: 1,
@@ -45,43 +44,41 @@ describe("what the device keeps", () => {
     const first = page("a");
     first.keep("kettle", kept("Mine"));
     const second = page("b");
-    expect(await second.older("kettle")).toEqual([]);
+    expect(await second.all()).toEqual([]);
     alive.delete("a");
-    const [old] = await second.older("kettle");
+    const [old] = await second.all();
     expect(old.kept.title).toBe("Mine");
-    expect(await second.older("tram")).toEqual([]);
+    expect(old.postId).toBe("kettle");
     // Its own words don't take the place of the old ones.
     second.keep("kettle", kept("New"));
     second.keep("kettle", null);
-    expect(await second.older("kettle")).toHaveLength(1);
-    second.forget(old.key);
-    expect(await second.older("kettle")).toEqual([]);
+    expect(await second.all()).toHaveLength(1);
+    second.forget(old);
+    expect(await second.all()).toEqual([]);
   });
 
   it("shows nobody the words of another person", async () => {
     const { alive, page } = device();
     page("a", "dario").keep("kettle", kept("Dario’s"));
     alive.delete("a");
-    expect(await page("b", "noor").older("kettle")).toEqual([]);
+    expect(await page("b", "noor").all()).toEqual([]);
   });
 
-  it("is empty after somebody has signed out", async () => {
-    const { items, storage, alive, page } = device();
-    items.set("ph:theme", "dark");
-    items.set("masthead:letters", "off");
-    items.set("masthead:tray:putright:noor", "{}");
+  it("comes back after an Undo, also if there is no room for it by then", async () => {
+    const { storage, alive, page } = device();
     page("a").keep("kettle", kept("Mine"));
-    forgetPeople(storage);
-    expect([...items.keys()]).toEqual(["ph:theme", "masthead:letters"]);
-    // Somebody else had signed in here, and their page is gone.
-    page("a", "dario").keep("kettle", kept("Dario’s"));
-    page("b", "mika").keep("kettle", kept("Mika’s"));
     alive.delete("a");
-    await forgetOthers(storage, "noor", (one) =>
-      Promise.resolve(alive.has(one)),
-    );
-    expect([...items.keys()].filter((key) => /dario/.test(key))).toEqual([]);
-    expect([...items.keys()].filter((key) => /mika/.test(key))).toHaveLength(1);
+    const keeper = page("b");
+    const [old] = await keeper.all();
+    const back = keeper.forget(old);
+    expect(await keeper.all()).toEqual([]);
+    storage.setItem = () => {
+      throw new DOMException("Full", "QuotaExceededError");
+    };
+    back();
+    expect(await keeper.all()).toMatchObject([{ kept: { title: "Mine" } }]);
+    keeper.forget((await keeper.all())[0]);
+    expect(await keeper.all()).toEqual([]);
   });
 
   it("does without a storage that is full or broken", async () => {
@@ -92,6 +89,6 @@ describe("what the device keeps", () => {
       throw new DOMException("Full", "QuotaExceededError");
     };
     expect(keeper.keep("kettle", kept("Mine"))).toBe(false);
-    expect(await keeper.older("kettle")).toEqual([]);
+    expect(await keeper.all()).toEqual([]);
   });
 });

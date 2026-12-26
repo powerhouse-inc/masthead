@@ -1,7 +1,8 @@
 /**
  * Unsaved words on the device, until the server has them. Each open page keeps
  * its own, so two of them never write over each other. What a page that is gone
- * has left behind is offered to the same person.
+ * has left behind is offered to the same person, and to nobody else. Once they
+ * have signed out, it stays for seven days: see `lib/sign-out.ts`.
  */
 import type { Kept } from "./draft.js";
 
@@ -20,6 +21,7 @@ export interface KeeperOptions {
 
 export interface Older {
   key: string;
+  postId: string;
   kept: Kept;
 }
 
@@ -62,7 +64,7 @@ export function createKeeper(options: KeeperOptions) {
     }
   }
   /** For what doesn't fit back in. Then it is there as long as the page. */
-  const aside = new Map<string, Kept>();
+  const aside = new Map<string, Older>();
   return {
     /** False if this device can't keep it. */
     keep(postId: string, kept: Kept | null): boolean {
@@ -95,53 +97,53 @@ export function createKeeper(options: KeeperOptions) {
     /** What this page has kept of the post itself. */
     own: (postId: string): Kept | null =>
       read(storage, keyOf(publicationId, personId, postId, session)),
-    /** What pages that are gone have left of this post, the latest first. */
-    async older(postId: string): Promise<Older[]> {
-      const found: Older[] = [];
+    /**
+     * What pages that are gone have left, and what this one has kept of posts
+     * that aren't open any more, the latest first.
+     */
+    async all(): Promise<(Older & { isOwn: boolean })[]> {
+      const found = [...aside.values()].map((one) => ({
+        ...one,
+        isOwn: false,
+      }));
       for (const { key, parts } of keysIn(storage)) {
-        const [publication, person, post, other] = parts;
+        const [publication, person, postId, page] = parts;
         if (publication !== publicationId || person !== personId) continue;
-        if (post !== postId || other === session) continue;
-        if (await isAlive(other)) continue;
+        // A small text has a name after the post's.
+        if (postId.includes("/")) continue;
+        const isOwn = page === session;
+        if (!isOwn && (await isAlive(page))) continue;
         const kept = read(storage, key);
-        if (kept) found.push({ key, kept });
-      }
-      for (const [key, kept] of aside) {
-        if (key.startsWith(keyOf(publicationId, personId, postId))) {
-          found.push({ key, kept });
-        }
+        if (kept) found.push({ key, postId, kept, isOwn });
       }
       return found.sort((one, two) => two.kept.at - one.kept.at);
     },
+    /** For what the device has no room for. It is there as long as the page. */
+    hold(postId: string, kept: Kept) {
+      const key = keyOf(publicationId, personId, postId, session);
+      aside.set(key, { key, postId, kept });
+    },
     /** Throws it away. Ends in the way back. */
-    forget(key: string): () => void {
-      const before = storage.getItem(key);
-      const kept = aside.get(key) ?? read(storage, key);
+    forget({ key, postId, kept }: Older): () => void {
       storage.removeItem(key);
       aside.delete(key);
       return () => {
-        if (!kept) return;
-        try {
-          storage.setItem(key, before ?? JSON.stringify(kept));
-        } catch {
-          aside.set(key, kept);
+        if (!write(key, JSON.stringify(kept))) {
+          aside.set(key, { key, postId, kept });
         }
       };
     },
   };
 }
 
-/** For people who signed out while the app wasn't open. */
-export async function forgetOthers(
-  storage: Storage,
-  personId: string,
-  isAlive: IsAlive,
-) {
-  for (const { key, parts } of keysIn(storage)) {
-    if (parts[1] === personId) continue;
-    if (!(await isAlive(parts[3]))) storage.removeItem(key);
-  }
-}
+// Only on pages with https or on localhost.
+const locks = () => navigator.locks as LockManager | undefined;
+const nameOf = (session: string) => `masthead:page:${session}`;
+
+export const isPageOpen: IsAlive = async (session) => {
+  const all = await locks()?.query();
+  return Boolean(all?.held?.some(({ name }) => name === nameOf(session)));
+};
 
 /**
  * A name for this page that others can ask about. The browser lets go of the
@@ -155,19 +157,13 @@ export function openSession(): {
   const session = Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) =>
     n.toString(36),
   ).join("");
-  const nameOf = (one: string) => `masthead:page:${one}`;
-  // Only on pages with https or on localhost.
-  const locks = navigator.locks as LockManager | undefined;
   let end = () => {};
   const held = new Promise<void>((resolve) => (end = resolve));
-  void locks?.request(nameOf(session), () => held);
+  void locks()?.request(nameOf(session), () => held);
   return {
     session,
     end,
-    async isAlive(other) {
-      if (other === session) return true;
-      const all = await locks?.query();
-      return Boolean(all?.held?.some(({ name }) => name === nameOf(other)));
-    },
+    isAlive: (other) =>
+      other === session ? Promise.resolve(true) : isPageOpen(other),
   };
 }

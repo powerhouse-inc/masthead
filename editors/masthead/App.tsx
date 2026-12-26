@@ -1,7 +1,8 @@
 /** Masthead. Where its data comes from and where it runs is handed in. */
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
+import { forTheTab, onDevice } from "./lib/device.js";
 import type { Newsroom } from "./lib/newsroom.js";
-import { forgetPeople } from "./lib/sign-out.js";
+import { personIsHere, personLeft } from "./lib/sign-out.js";
 import { PlaceProvider } from "./lib/use-place.js";
 import { ReadyProvider, useSnapshot } from "./lib/use-newsroom.js";
 import { RunProvider } from "./lib/use-run.js";
@@ -11,6 +12,8 @@ import { HostContext, type Host } from "./shell/host.js";
 import { Shell } from "./shell/Shell.js";
 import { loadFonts } from "./ui/fonts.js";
 import { DraftsProvider } from "./views/composer/drafts.js";
+import { isPageOpen } from "./views/composer/keeper.js";
+import { LeftWords } from "./views/composer/LeftWords.js";
 import { ToastProvider } from "./ui/Toasts.js";
 
 export interface AppProps {
@@ -22,34 +25,40 @@ export function App({ newsroom, host }: AppProps) {
   const snapshot = useSnapshot(newsroom);
   const [root, width] = useWidth<HTMLDivElement>("px");
   useEffect(() => void loadFonts(), []);
-  const { status } = snapshot;
-  const wasReady = useRef(false);
+  const here = snapshot.status === "ready" ? snapshot.me.id : null;
+  const isOut = snapshot.status === "signed-out";
+  /** Who was here last. Their words are still theirs while nobody is. */
+  const [person, setPerson] = useState(here);
+  if (here !== null && here !== person) setPerson(here);
   useEffect(() => {
-    // What is kept here is only for whoever typed it.
-    if (status === "signed-out" && wasReady.current) {
-      forgetPeople(localStorage, sessionStorage);
+    for (const storage of [onDevice, forTheTab]) {
+      if (here !== null) {
+        void personIsHere(storage, here, Date.now(), isPageOpen);
+      } else if (isOut && person !== null) {
+        personLeft(storage, person, Date.now());
+      }
     }
-    wasReady.current = status === "ready";
-  }, [status]);
+  }, [here, isOut, person]);
   return (
     <div ref={root} className="mh">
       <div className="mh-app">
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
             <ToastProvider>
-              {snapshot.status === "ready" ? (
-                <PlaceProvider>
-                  <ReadyProvider newsroom={newsroom} ready={snapshot}>
-                    <RunProvider>
-                      <DraftsProvider key={snapshot.me.id} newsroom={newsroom}>
+              <DraftsProvider key={person} newsroom={newsroom}>
+                {snapshot.status === "ready" ? (
+                  <PlaceProvider>
+                    <ReadyProvider newsroom={newsroom} ready={snapshot}>
+                      <RunProvider>
+                        <LeftWords />
                         <Shell root={root} />
-                      </DraftsProvider>
-                    </RunProvider>
-                  </ReadyProvider>
-                </PlaceProvider>
-              ) : (
-                <Gate snapshot={snapshot} />
-              )}
+                      </RunProvider>
+                    </ReadyProvider>
+                  </PlaceProvider>
+                ) : (
+                  <Gate snapshot={snapshot} />
+                )}
+              </DraftsProvider>
             </ToastProvider>
           </PhoneContext>
         </HostContext>

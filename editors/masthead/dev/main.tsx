@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "../App.js";
 import type { Command } from "../lib/commands.js";
 import type { MemoryNewsroom } from "../lib/memory-newsroom.js";
-import type { Newsroom } from "../lib/newsroom.js";
+import type { Newsroom, Snapshot } from "../lib/newsroom.js";
 import { comingUp, runSheet } from "../lib/runsheet.js";
 import { roomOf } from "../lib/room.js";
 import type { Host } from "../shell/host.js";
@@ -24,6 +24,31 @@ const askedPerson = people.find((id) => id === asked.get("as")) ?? "noor";
 
 /** Somebody else beside them, at a desk in the same newsroom. */
 const askedOther = people.find((id) => id === asked.get("with"));
+
+/** A newsroom that one can sign out of, here or as if it were elsewhere. */
+function withDoor(newsroom: Newsroom) {
+  let isIn = true;
+  const listeners = new Set<() => void>();
+  const set = (next: boolean) => {
+    isIn = next;
+    for (const listener of [...listeners]) listener();
+  };
+  const out: Snapshot = { status: "signed-out", signIn: () => set(true) };
+  return {
+    signOut: () => set(false),
+    newsroom: {
+      snapshot: () => (isIn ? newsroom.snapshot() : out),
+      subscribe(onChange) {
+        listeners.add(onChange);
+        const stop = newsroom.subscribe(onChange);
+        return () => {
+          listeners.delete(onChange);
+          stop();
+        };
+      },
+    } satisfies Newsroom,
+  };
+}
 
 const inMemory = (newsroom: Newsroom): newsroom is MemoryNewsroom =>
   "become" in newsroom;
@@ -88,6 +113,7 @@ function DevPage() {
     Object.assign(window, { newsroom });
     return newsroom.start();
   }, [newsroom]);
+  const door = useMemo(() => withDoor(newsroom), [newsroom]);
   const host = useMemo<Host>(() => {
     const show = (state: State) => setNewsroom(newsroomFor(state, askedPerson));
     return {
@@ -98,19 +124,29 @@ function DevPage() {
         show("empty");
         return Promise.resolve();
       },
-      extras: toolsFor(newsroom, show),
+      signOut: () => Promise.resolve(door.signOut()),
+      extras: [
+        ...toolsFor(newsroom, show),
+        {
+          key: "signed-out-elsewhere",
+          label: "Sign out as in Connect, without the app knowing before",
+          hint: "Dev page",
+          isExtra: true,
+          run: door.signOut,
+        },
+      ],
     };
-  }, [theme, setTheme, newsroom]);
+  }, [theme, setTheme, newsroom, door]);
   const other = useMemo(
     () =>
       askedOther && inMemory(newsroom) ? newsroom.deskOf(askedOther) : null,
     [newsroom],
   );
-  if (!other) return <App newsroom={newsroom} host={host} />;
+  if (!other) return <App newsroom={door.newsroom} host={host} />;
   Object.assign(window, { other });
   return (
     <div className="grid h-full grid-cols-2 gap-1 bg-black">
-      <App newsroom={newsroom} host={host} />
+      <App newsroom={door.newsroom} host={host} />
       <App newsroom={other} host={host} />
     </div>
   );

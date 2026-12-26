@@ -127,6 +127,8 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
       texts.tryAgain();
       saver.retry();
     },
+    /** What isn't saved, as the device keeps it. */
+    kept: () => texts.toKeep(Date.now() + offset),
     isSaved: () =>
       texts.unsaved().length === 0 && texts.leftovers().length === 0,
 

@@ -4,6 +4,7 @@ import { useReady } from "../lib/use-newsroom.js";
 import { initialsOf } from "../ui/Avatar.js";
 import { Icon, Menu, type MenuItem } from "../ui/index.js";
 import { useHost } from "./host.js";
+import { useSignOut } from "./use-sign-out.js";
 
 export const ROLE_NAMES: Record<Role, string> = {
   ADMIN: "Admin",
@@ -15,6 +16,7 @@ export const ROLE_NAMES: Record<Role, string> = {
 export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const { me } = useReady();
   const { extras = [] } = useHost();
+  const { start: signOut, dialog } = useSignOut();
   const items: MenuItem[] = [];
   if (can(me.role, "manageSettings", false)) {
     items.push({
@@ -36,30 +38,36 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
         onSelect: run,
       })),
   );
+  if (signOut) {
+    items.push({ key: "sign-out", label: "Sign out", onSelect: signOut });
+  }
   return (
-    <Menu
-      label="You"
-      align="end"
-      note={
-        <>
-          <b className="block text-mh-md font-semibold text-mh-ink">
-            {me.name}
-          </b>
-          {ROLE_NAMES[me.role]}
-        </>
-      }
-      items={items}
-    >
-      {(trigger) => (
-        <button
-          {...trigger}
-          type="button"
-          className="mh-me"
-          aria-label={`You are ${me.name}. Open your menu`}
-        >
-          {initialsOf(me.name)}
-        </button>
-      )}
-    </Menu>
+    <>
+      <Menu
+        label="You"
+        align="end"
+        note={
+          <>
+            <b className="block text-mh-md font-semibold text-mh-ink">
+              {me.name}
+            </b>
+            {ROLE_NAMES[me.role]}
+          </>
+        }
+        items={items}
+      >
+        {(trigger) => (
+          <button
+            {...trigger}
+            type="button"
+            className="mh-me"
+            aria-label={`You are ${me.name}. Open your menu`}
+          >
+            {initialsOf(me.name)}
+          </button>
+        )}
+      </Menu>
+      {dialog}
+    </>
   );
 }

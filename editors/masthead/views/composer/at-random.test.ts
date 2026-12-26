@@ -318,10 +318,10 @@ function step(page: Page, count: () => string) {
     const one = by.pick(page.offers);
     page.offers = page.offers.filter((other) => other !== one);
     if (by.random() < 0.7) {
-      void draft.takeIn(one.kept).then(() => void page.drafts.forget(one.key));
+      void draft.takeIn(one.kept).then(() => void page.drafts.forget(one));
     } else {
       page.deed(textsOf(one.kept), () => {
-        const back = page.drafts.forget(one.key);
+        const back = page.drafts.forget(one);
         return () => {
           back();
           page.lookForOlder();
