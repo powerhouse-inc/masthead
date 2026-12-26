@@ -11,10 +11,11 @@ export interface Leftover {
   text: string;
   /**
    * The place or file is `gone`, the post is `locked` because it goes out, the
-   * words are of an `older` session and touch what was typed since, or an Undo
-   * has brought them back and they no longer fit.
+   * words are of an `older` session and touch what was typed since, they are too
+   * `close` to what has just come in, or an Undo has brought them back and they
+   * no longer fit.
    */
-  why: "gone" | "locked" | "older" | "undone";
+  why: "gone" | "locked" | "older" | "close" | "undone";
 }
 
 /** What the device keeps until the server has it. */

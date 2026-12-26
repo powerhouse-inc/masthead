@@ -1,7 +1,7 @@
 /** A file before it is in the post: what it shows, then on its way. */
 import { useId, type FormEvent } from "react";
 import { wordsOf } from "../../lib/use-newsroom.js";
-import { Button, Field } from "../../ui/index.js";
+import { Button, Field, useToaster } from "../../ui/index.js";
 import { useAskFirst } from "./AskFirst.js";
 import type { Upload, Uploads } from "./uploads.js";
 
@@ -17,12 +17,19 @@ export function UploadCard({
 }) {
   const box = useId();
   const ask = useAskFirst();
+  const { say } = useToaster();
   const isSending = state === "sending";
   const isVideo = file.type.startsWith("video/");
   const noun = isVideo ? "video" : "image";
+  async function send() {
+    const added = await uploads.send(id);
+    if (!added?.unused) return;
+    const text = `The ${noun} is in the post, but not used yet. ${wordsOf(added.unused)}`;
+    say({ text, isRefusal: true });
+  }
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    ask(() => void uploads.send(id));
+    ask(() => void send());
   }
   return (
     <form

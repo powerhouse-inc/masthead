@@ -17,7 +17,7 @@ import type {
   Seen,
 } from "../../lib/newsroom.js";
 import { revisionAfter } from "../../lib/revision.js";
-import { isSaved, type Field } from "../../lib/words.js";
+import { isSaved, wordsOf, type Field } from "../../lib/words.js";
 import {
   approvalOf,
   type DraftOptions,
@@ -154,11 +154,16 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
       const { takesAway, approval = approvalOf(seenNow().post.state) } =
         options;
       const { seen = takesAway && seenNow().words[takesAway] } = options;
+      const before = takesAway && wordsOf(seenNow().post.state)[takesAway];
       return enqueue(async () => {
+        /** What one had seen of it: on the screen, or as it is saved. */
+        const known = [seen, ...(takesAway && !options.seen ? [before] : [])];
         await saver.saveAll(true);
         for (let tries = 1; ; tries++) {
           const { state } = texts.post();
-          if (takesAway && !isSaved(takesAway, seen, texts.saved(takesAway))) {
+          // Words of one's own that aren't saved go along, and stay in sight.
+          const now = takesAway && texts.saved(takesAway);
+          if (takesAway && !known.some((one) => isSaved(takesAway, one, now))) {
             return refusal(
               "Somebody has just changed this text. Read it, then try again.",
             );
@@ -174,7 +179,8 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
           if (answer.ok) {
             const newest = next ?? texts.post();
             const now = revisionOf(answer.value, on.contentRevision, newest);
-            if (next) absorb(next, next.state.contentRevision === now);
+            const isOwn = next?.state.contentRevision === now;
+            if (next) absorb(next, isOwn ? "all" : "nothing");
             return answer;
           }
           if (!("newer" in answer.error) || tries >= TRIES) return answer;
@@ -293,6 +299,11 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
       const back = texts.drop(field, text);
       touched();
       return andBack(back);
+    },
+
+    /** Words that an Undo can't bring back into the post, beside it. */
+    putAside(field: Field, text: string) {
+      andBack((texts) => texts.leaveAgain([{ field, text, why: "undone" }]))();
     },
 
     /** Stops. What isn't saved stays on the device. */

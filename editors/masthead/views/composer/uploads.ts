@@ -36,6 +36,13 @@ export type Uploads = ReturnType<typeof createUploads>;
 
 let count = 0;
 
+/** A file that is in the post. */
+export interface Added {
+  mediaId: string;
+  /** Why it isn't the cover, or not at the place that it was meant for. */
+  unused: Refusal | null;
+}
+
 export function createUploads({
   draft,
   actions,
@@ -66,22 +73,24 @@ export function createUploads({
   ) {
     const now = draft();
     const act = actions();
-    if (!now || !act) return;
+    if (!now || !act) return null;
     const { postId } = now;
-    if (channelId !== null) {
-      await now.change(
-        (on) => act.editDestination(postId, channelId, { mediaId }, on),
-        { approval },
-      );
-    } else if (isCover || now.view().post.state.coverId == null) {
-      await now.change(
-        ({ seenReviews }) => act.setCover(postId, mediaId, seenReviews),
-        { approval },
-      );
-    }
+    const answer =
+      channelId !== null
+        ? await now.change(
+            (on) => act.editDestination(postId, channelId, { mediaId }, on),
+            { approval },
+          )
+        : isCover || now.view().post.state.coverId == null
+          ? await now.change(
+              ({ seenReviews }) => act.setCover(postId, mediaId, seenReviews),
+              { approval },
+            )
+          : null;
+    return answer?.ok === false ? answer.error : null;
   }
 
-  async function send(id: number): Promise<string | null> {
+  async function send(id: number): Promise<Added | null> {
     const one = all.find((candidate) => candidate.id === id);
     const now = draft();
     const act = actions();
@@ -110,9 +119,10 @@ export function createUploads({
     const last = all.find((candidate) => candidate.id === id);
     const alt = last?.alt.trim() ?? about.alt;
     drop(id);
-    if (alt !== about.alt) draft()?.write(`alt:${mediaId}`, alt);
-    await putToUse(mediaId, last ?? one, approval);
-    return mediaId;
+    // Somebody may have described it already, since it is in the post by now.
+    if (alt !== about.alt) draft()?.write(`alt:${mediaId}`, alt, about.alt);
+    const unused = await putToUse(mediaId, last ?? one, approval);
+    return { mediaId, unused };
   }
 
   return {
@@ -141,8 +151,8 @@ export function createUploads({
       id: number,
       more: Pick<Partial<Upload>, "alt" | "isAi" | "isCover">,
     ) => change(id, more),
-    /** Ends in the id of the file in the post, or null if it isn't there. */
-    send: (id: number): Promise<string | null> => {
+    /** Ends in null if it isn't in the post. */
+    send: (id: number): Promise<Added | null> => {
       const sending = send(id);
       running.add(sending);
       void sending.finally(() => running.delete(sending));

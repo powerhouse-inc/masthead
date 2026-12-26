@@ -101,6 +101,69 @@ describe("a file for a post", () => {
     expect(state().media).toHaveLength(2);
   });
 
+  it("never overwrites what a colleague has said about it meanwhile", async () => {
+    const { newsroom, uploads, state, draft } = desk("kettle");
+    const { actions } = newsroom.snapshot();
+    const addMedia = actions.addMedia.bind(actions);
+    vi.spyOn(actions, "addMedia").mockImplementation(async (...input) => {
+      const answer = await addMedia(...input);
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      return answer;
+    });
+    uploads.add([film()], null);
+    const [{ id }] = uploads.view();
+    uploads.describe(id, { alt: "A film" });
+    void uploads.send(id);
+    // The file is in the post, and its sender hasn't heard of it.
+    const dario = newsroom.deskOf("dario");
+    const there = () => state().media.find(({ alt }) => alt === "A film");
+    while (!there()) await vi.advanceTimersByTimeAsync(20);
+    uploads.describe(id, { alt: "A film of a kettle" });
+    const mediaId = there()!.id;
+    const { state: now } = dario
+      .snapshot()
+      .posts.find((post) => post.id === "kettle")!;
+    void dario
+      .snapshot()
+      .actions.describeMedia(
+        "kettle",
+        mediaId,
+        "Steam, filmed by Dario",
+        now.contentRevision,
+      );
+    await settled();
+    const field = `alt:${mediaId}` as const;
+    const { words, clashes } = draft.view();
+    const inSight = [
+      words[field],
+      ...(clashes.get(field)?.clashes ?? []).flatMap(({ mine, theirs }) => [
+        mine,
+        theirs,
+      ]),
+      ...draft.view().leftovers.map(({ text }) => text),
+    ].join(" ");
+    expect(inSight).toContain("Steam, filmed by Dario");
+    expect(inSight).toContain("kettle");
+  });
+
+  it("says if it is there, but couldn't be made the cover", async () => {
+    const { newsroom, uploads, draft } = desk("kettle");
+    uploads.add([film()], null);
+    const [{ id }] = uploads.view();
+    uploads.describe(id, { alt: "A film", isCover: true });
+    const { actions } = newsroom.snapshot();
+    vi.spyOn(actions, "setCover").mockResolvedValue({
+      ok: false,
+      error: { code: "FAILED", message: "No cover today." },
+    });
+    const sent = uploads.send(id);
+    await settled();
+    expect(await sent).toMatchObject({
+      unused: { message: "No cover today." },
+    });
+    expect(draft.view().post.state.media).toHaveLength(2);
+  });
+
   it("can be stopped, and is tried again after a failure", async () => {
     const { newsroom, uploads, state } = desk();
     uploads.add([film()], null);

@@ -20,6 +20,8 @@ import type { PostTexts } from "./texts.js";
 /** After this long without a key it saves, and at the latest after `MOST`. */
 const PAUSE = 800;
 const MOST = 6000;
+/** So long it waits for a word that is being composed. */
+const MOST_COMPOSED = 3000;
 /** How long to wait before trying again after a failure. */
 const AGAIN = [4000, 10_000, 30_000, 60_000];
 /** So many conflicts in a row, and it takes a break. */
@@ -68,6 +70,8 @@ export function createSaver(options: SaverOptions) {
   let agreedTo: string | null = null;
   let isRunning = false;
   let isComposing = false;
+  /** Since when a save waits for the end of a word. */
+  let waitsSince: number | null = null;
   let isClosed = false;
   /** Offline or signed out, when it last looked. */
   let isAway = !isThere();
@@ -98,13 +102,15 @@ export function createSaver(options: SaverOptions) {
   function saving(): Saving {
     const open = texts.unsaved();
     if (open.length === 0) return { is: "saved" };
-    if (sendable().length > 0) {
-      if (trouble) return { is: "unsaved", why: trouble };
-      return { is: isRunning ? "saving" : "waiting" };
-    }
+    // What asks somebody comes first, and stays while they type elsewhere.
     if (open.some(texts.isClash)) return { is: "clash" };
     const why = open.map(texts.refusalOf).find((one) => one !== undefined);
-    return why ? { is: "unsaved", why } : { is: "held" };
+    if (why) return { is: "unsaved", why };
+    if (isHeld() && open.some((field) => field !== "brief")) {
+      return { is: "held" };
+    }
+    if (trouble) return { is: "unsaved", why: trouble };
+    return { is: isRunning ? "saving" : "waiting" };
   }
 
   /** Why something isn't saved, or that all is. */
@@ -127,8 +133,11 @@ export function createSaver(options: SaverOptions) {
   // ── what others write ───────────────────────────────────────────────────
 
   /** False if the post is older than the one that is here. */
-  function absorb(next: PostDoc, quietly = false): boolean {
-    if (!texts.absorb(next, quietly)) return false;
+  function absorb(
+    next: PostDoc,
+    own?: Parameters<PostTexts["absorb"]>[1],
+  ): boolean {
+    if (!texts.absorb(next, own)) return false;
     revision = texts.post().state.contentRevision;
     // The field has to know before the next key.
     changed();
@@ -205,7 +214,7 @@ export function createSaver(options: SaverOptions) {
       for (const [field, text] of those) {
         texts.arrived(field, text, field === "brief" ? text : stored[field]);
       }
-      if (next) absorb(next, isOwn);
+      if (next) absorb(next, isOwn ? "text" : "nothing");
       return "done";
     }
     const { error } = answer;
@@ -262,8 +271,13 @@ export function createSaver(options: SaverOptions) {
     mostTimer = undefined;
   }
   const save = () => {
-    // Half a syllable of Japanese isn't worth saving.
-    if (isComposing) return plan();
+    // Half a syllable of Japanese isn't worth saving. But many phones compose
+    // every word, one after another, and theirs would never be saved.
+    if (isComposing) {
+      waitsSince ??= Date.now();
+      if (Date.now() - waitsSince < MOST_COMPOSED) return plan();
+    }
+    waitsSince = null;
     void enqueue(() => saveAll(false));
   };
   /** Saves soon, if there is anything to save. */

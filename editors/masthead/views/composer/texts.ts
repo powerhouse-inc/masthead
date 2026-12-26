@@ -109,14 +109,14 @@ export function createTexts(first: PostDoc, me: () => string) {
         // One's own unsaved words are too close to tell. They stay.
         const { text, clashes: open } = mergeField(field, from, now, to);
         words[field] = text;
-        for (const { theirs } of open) leave(field, "older", theirs);
+        for (const { theirs } of open) leave(field, "close", theirs);
       } else {
         words[field] = merged.text;
         if (merged.clashes.length > 0) base[field] = was.text;
         for (const { theirs } of merged.clashes) {
           // One's own words since then, which the server doesn't have.
           if (!holds(at(server, field), theirs)) {
-            leave(field, "older", theirs);
+            leave(field, "close", theirs);
           }
         }
       }
@@ -179,6 +179,18 @@ export function createTexts(first: PostDoc, me: () => string) {
       );
     }
     sent.delete(field);
+  }
+
+  /**
+   * Whether what was sent is in the text of the server, although nobody said so:
+   * it is, if putting it in changes nothing there. Others may have gone on with
+   * it since.
+   */
+  function hasArrived(field: Field, { text, base: from }: Moment, now: string) {
+    if (now === text) return true;
+    if (isSaved(field, text, from) || now === from) return false;
+    const both = mergeField(field, from, text, now);
+    return both.clashes.length === 0 && both.text === now;
   }
 
   /** Puts aside what has no place in the newer post any more. */
@@ -251,28 +263,34 @@ export function createTexts(first: PostDoc, me: () => string) {
     },
 
     /**
-     * Takes over the post as it is now. `quietly`: its text is one's own. False
-     * if that post is older than the one that is here.
+     * Takes over the post as it is now. `own`: what oneself has just changed in
+     * it, a text or a place. False if that post is older than the one that is
+     * here.
      */
-    absorb(next: PostDoc, quietly = false): boolean {
+    absorb(next: PostDoc, own: "nothing" | "text" | "all" = "nothing") {
       if (next.revision < post.revision) return false;
       const theirs = textsOf(next.state);
-      for (const [field, { text }] of [...sent]) {
-        // It may have arrived, although nobody said so.
-        if (theirs[field] === text) arrived(field, text);
+      for (const [field, one] of [...sent]) {
+        if (hasArrived(field, one, at(theirs, field))) arrived(field, one.text);
       }
       if (next !== post) {
-        const more = newsBetween(post, next, server, theirs, me());
-        if (!quietly) {
+        const isOwn = own !== "nothing";
+        const by = own === "text" ? null : me();
+        const more = newsBetween(post, next, server, theirs, by);
+        // No revision tells of a place that went at the same time.
+        if (own === "text" && more.some(({ what }) => what !== "words")) {
+          foreign++;
+        }
+        if (!isOwn) {
           if (fingerprintOf(next.state) !== fingerprintOf(post.state)) {
             foreign++;
           }
           news = withNews(news, more);
         } else {
-          // No revision tells of a brief, so it may still be somebody else's.
-          const isBrief = (one: News) =>
-            one.what === "words" && one.field === "brief";
-          news = withNews(news, more.filter(isBrief));
+          // Nor of a brief, so it may still be somebody else's.
+          const isTheirs = (one: News) =>
+            one.what !== "words" || one.field === "brief";
+          news = withNews(news, more.filter(isTheirs));
         }
       }
       putAside(theirs, isLocked(next.state));

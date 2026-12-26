@@ -66,12 +66,14 @@ export function newsBetween(
   after: PostDoc,
   known: Words,
   words: Words,
-  me: string,
+  /** Null if one's own is only a text, and all else is somebody else's. */
+  me: string | null,
 ): News[] {
   const news: News[] = [];
   const steps = after.state.contentRevision - before.state.contentRevision;
   // After several changes only the last one has a name.
-  const by = steps <= 1 && after.changedBy ? [after.changedBy] : [];
+  const by =
+    me !== null && steps <= 1 && after.changedBy ? [after.changedBy] : [];
   for (const [name, text = ""] of Object.entries(words)) {
     const field = name as Field;
     const was = known[field];

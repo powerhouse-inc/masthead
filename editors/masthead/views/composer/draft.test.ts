@@ -789,3 +789,111 @@ describe("places that have refused", () => {
     expect(rewriteOf("{broken", "x")).toBeNull();
   });
 });
+
+describe("what the second look at saving has found", () => {
+  it("takes a place out whose own text is held, without blaming anybody", async () => {
+    const newsroom = sampleNewsroom({ delay: 40 });
+    const noor = writer(newsroom, "noor", "sewing");
+    noor.draft.write("text:x", "Not saved, as the post is approved {link}");
+    noor.draft.saw(noor.draft.view());
+    await settled();
+    expect(show(noor.draft).saving.is).toBe("held");
+    const taken = takeOut(noor, "x");
+    await settled();
+    expect(await taken).toMatchObject({ ok: true });
+    const { state } = stored(newsroom, "sewing");
+    expect(state.destinations.map(({ channelId }) => channelId)).not.toContain(
+      "x",
+    );
+    // The words are still in sight.
+    expect(show(noor.draft).leftovers).toMatchObject([
+      { field: "text:x", why: "gone" },
+    ]);
+  });
+
+  it("still takes none out that a colleague has just changed", async () => {
+    const { noor, dario } = two();
+    noor.draft.saw(noor.draft.view());
+    dario.draft.write("text:x", "Dario's {link}");
+    await settled();
+    const taken = takeOut(noor, "x");
+    await settled();
+    expect(await taken).toMatchObject({ ok: false });
+  });
+
+  it("doesn't save a paragraph twice if its answer got lost", async () => {
+    const { newsroom, noor, dario } = two();
+    const { body } = stored(newsroom).state;
+    noor.draft.write("body", `${body}\n\nThanks for`);
+    noor.desk.loseNextAnswer();
+    await vi.advanceTimersByTimeAsync(900);
+    expect(stored(newsroom).state.body).toMatch(/Thanks for$/);
+    noor.draft.write("body", `${body}\n\nThanks for reading`);
+    dario.draft.look();
+    const now = stored(newsroom).state.body;
+    dario.draft.write("body", now.replace("Turn a kettle", "Turn the kettle"));
+    void dario.draft.flush();
+    await settled();
+    await settled();
+    const text = stored(newsroom).state.body;
+    expect(text).toMatch(/^Turn the kettle/);
+    expect(text.match(/Thanks for/g)).toHaveLength(1);
+    expect(text).toMatch(/Thanks for reading$/);
+  });
+
+  it("tells of a place that went while one's own text was saved", async () => {
+    const { noor, dario } = two(400);
+    noor.draft.write("title", "Mine");
+    await vi.advanceTimersByTimeAsync(900);
+    const { foreign } = show(noor.draft);
+    void takeOut(dario, "x");
+    await settled();
+    expect(show(noor.draft).news).toMatchObject([
+      { what: "place", channelId: "x", now: "gone" },
+    ]);
+    expect(show(noor.draft).foreign).toBeGreaterThan(foreign);
+    // One's own is no news.
+    const { length } = show(noor.draft).news;
+    void takeOut(noor, "mastodon");
+    noor.draft.write("title", "Mine again");
+    await settled();
+    expect(show(noor.draft).news).toHaveLength(length);
+  });
+
+  it("saves after a few seconds also while a word is being composed", async () => {
+    const { newsroom, noor } = two();
+    noor.draft.compose(true);
+    noor.draft.write("title", "みずのおと");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(stored(newsroom).state.title).not.toBe("みずのおと");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(stored(newsroom).state.title).toBe("みずのおと");
+    noor.draft.compose(false);
+  });
+
+  it("keeps asking about a clash while one types elsewhere", async () => {
+    const { noor, dario } = two();
+    noor.desk.setOnline(false);
+    noor.draft.write("title", "Noor's");
+    await settled();
+    dario.draft.write("title", "Dario's");
+    await settled();
+    noor.desk.setOnline(true);
+    await settled();
+    expect(show(noor.draft).saving.is).toBe("clash");
+    noor.draft.write("excerpt", "Something else.");
+    expect(show(noor.draft).saving.is).toBe("clash");
+    await vi.advanceTimersByTimeAsync(820);
+    expect(show(noor.draft).saving.is).toBe("clash");
+    await settled();
+    expect(show(noor.draft).words.excerpt).toBe("Something else.");
+  });
+
+  it("puts words aside that an Undo can't bring back", () => {
+    const { noor } = two();
+    noor.draft.putAside("text:x", "Worth keeping {link}");
+    expect(show(noor.draft).leftovers).toMatchObject([
+      { field: "text:x", text: "Worth keeping {link}", why: "undone" },
+    ]);
+  });
+});
