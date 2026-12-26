@@ -59,7 +59,7 @@ export interface InkFieldProps {
   onStart?: (area: HTMLTextAreaElement) => void;
   onType?: (text: string, before: string) => void;
   onEnter?: () => void;
-  onCaret?: (at: number) => void;
+  onCaret?: (caret: { before: string; length: number }) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
   onDrop?: (event: DragEvent<HTMLTextAreaElement>) => void;
@@ -160,11 +160,9 @@ export function InkField({
           const before = draft.view().words[field] ?? "";
           draft.write(field, typed);
           onType?.(typed, before);
-          onCaret?.(target.selectionStart);
+          onCaret?.(caretIn(target));
         }}
-        onSelect={({ currentTarget }) =>
-          onCaret?.(currentTarget.selectionStart)
-        }
+        onSelect={({ currentTarget }) => onCaret?.(caretIn(currentTarget))}
         onCompositionStart={() => draft.compose(true)}
         onCompositionEnd={() => draft.compose(false)}
         onBlur={() => {
@@ -188,6 +186,11 @@ export function InkField({
     </div>
   );
 }
+
+const caretIn = ({ value, selectionStart }: HTMLTextAreaElement) => ({
+  before: value.slice(0, selectionStart),
+  length: value.length,
+});
 
 const Line = memo(
   function Line({

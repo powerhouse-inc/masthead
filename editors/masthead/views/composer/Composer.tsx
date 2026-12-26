@@ -28,6 +28,7 @@ import { whyNotFile } from "./takes.js";
 import { Notices } from "./Notices.js";
 import { AddPlace, PlaceLine } from "./PlaceLine.js";
 import { Places, tabId } from "./Places.js";
+import { PreviewPart, type Caret } from "./PreviewPart.js";
 import { Problems } from "./Problems.js";
 import { TextPart } from "./TextPart.js";
 import { fieldOf } from "./typed.js";
@@ -103,7 +104,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const [place, choose] = useTab(post, tab);
   const [shown, setShown] = useState<View>("text");
   const [whose, setWhose] = useState<string | null>(null);
-  const [, setCaret] = useState(0);
+  const [caret, setCaret] = useState<Caret | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const openId = place?.channelId ?? null;
   const advice = useAdvice(view, openId);
@@ -247,7 +248,11 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             )}
           </section>
           <div className="mh-side">
-            <section className="mh-cx-preview" aria-label="Preview" />
+            <section className="mh-cx-preview" aria-label="Preview">
+              {place && (
+                <PreviewPart post={advice.typed} place={place} caret={caret} />
+              )}
+            </section>
             <aside className="mh-cx-review" aria-label="Review" />
           </div>
         </div>

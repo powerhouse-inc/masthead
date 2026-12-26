@@ -25,6 +25,7 @@ import { InkField, type Coloring } from "./InkField.js";
 import { overFrom, type Length } from "./limits.js";
 import { mainLink } from "./link.js";
 import { marksOf, newWordsBy } from "./marks.js";
+import type { Caret } from "./PreviewPart.js";
 import { Problems } from "./Problems.js";
 import { fieldOf } from "./typed.js";
 import { isAddress, linked, marked, typeInto, withLink } from "./typing.js";
@@ -39,7 +40,7 @@ export interface TextPartProps {
   isLocked: boolean;
   whose: string | null;
   onWhose: (person: string | null) => void;
-  onCaret: (at: number) => void;
+  onCaret: (caret: Caret) => void;
   /** Takes the files, or false if they are none that a post can have. */
   onFiles: (files: readonly File[]) => boolean;
   input: RefObject<HTMLTextAreaElement | null>;
