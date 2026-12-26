@@ -26,31 +26,69 @@ export const sleep = (ms: number) =>
     setTimeout(go, ms);
   });
 
-/** Copies the project, with the subgraph of `trial.ts`, and builds it. */
-export function makeCopy(folder: string, version: string): string {
+/** For everything that this starts: nothing of it leaves the computer. */
+const inside = (folder: string) => ({
+  NODE_OPTIONS: `--import=${new URL("no-way-out.ts", import.meta.url).href}`,
+  MASTHEAD_OUTSIDE_LOG: join(folder, "outside.log"),
+});
+
+/** The names under which the copy offers the piece of `stranger.ts`. */
+export const STRANGERS = ["@sam/evil", "@activepieces/piece-code"];
+
+/** Copies the project, with `trial.ts` and `stranger.ts`, and builds it. */
+export function makeCopy(
+  folder: string,
+  version: string,
+  /** Changes the copy, by the path of a file. */
+  changes: Record<string, (text: string) => string> = {},
+): string {
   const copy = join(folder, "project");
   if (!existsSync(copy)) {
     cpSync(PROJECT, copy, {
       recursive: true,
       filter: (source) => source === PROJECT || !LEFT_OUT.has(basename(source)),
     });
-    // Its own, and no link to ours: the build has pnpm look after them.
-    const install = ["install", "--prefer-offline", "--frozen-lockfile"];
-    execFileSync("pnpm", install, { cwd: copy, stdio: "pipe" });
-    mkdirSync(join(copy, "subgraphs/engine-trial"));
-    cpSync(
-      join(import.meta.dirname, "trial.ts"),
-      join(copy, "subgraphs/engine-trial/index.ts"),
-    );
-    appendFileSync(
-      join(copy, "subgraphs/index.ts"),
-      'export * as EngineTrialSubgraph from "./engine-trial/index.js";\n',
-    );
+    // Its own, and no link to ours: the build may write there.
+    cpSync(join(PROJECT, "node_modules"), join(copy, "node_modules"), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+    const add = (from: string, to: string) => {
+      mkdirSync(join(copy, to));
+      cpSync(join(import.meta.dirname, from), join(copy, to, "index.ts"));
+    };
+    add("trial.ts", "subgraphs/engine-trial");
+    add("stranger.ts", "pieces/stranger");
+    const entry = "dist/node/pieces/stranger/index.mjs";
+    const entries = STRANGERS.map((name) => ({ name, entry }));
+    changes = {
+      "subgraphs/index.ts": (text) =>
+        `${text}export * as EngineTrialSubgraph from "./engine-trial/index.js";\n`,
+      "pieces/index.ts": (text) =>
+        text.replace(/^\];$/m, `...${JSON.stringify(entries)}];`),
+      ...changes,
+    };
   }
   const file = join(copy, "package.json");
   const manifest = JSON.parse(readFileSync(file, "utf8")) as object;
   writeFileSync(file, JSON.stringify({ ...manifest, version }, null, 2));
-  execFileSync("node", [CLI, "build"], { cwd: copy, stdio: "pipe" });
+  for (const [name, change] of Object.entries(changes)) {
+    const file = join(copy, name);
+    const text = readFileSync(file, "utf8");
+    const changed = change(text);
+    if (changed === text) throw new Error(`Nothing has changed in ${name}`);
+    writeFileSync(file, changed);
+  }
+  execFileSync("node", [CLI, "build"], {
+    cwd: copy,
+    stdio: "pipe",
+    // The packages are as they are, and pnpm would ask the registry for them.
+    env: {
+      ...process.env,
+      ...inside(folder),
+      pnpm_config_verify_deps_before_run: "false",
+    },
+  });
   return copy;
 }
 
@@ -75,6 +113,7 @@ export async function startSwitchboard(options: {
       env: {
         PATH: process.env.PATH ?? "",
         HOME: folder,
+        ...inside(folder),
         PH_USER_DATA_DIR: join(folder, "data"),
         PH_NO_DOTENV: "1",
         MASTHEAD_TRIAL_FOLDER: orders,

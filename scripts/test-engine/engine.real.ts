@@ -7,9 +7,12 @@
  *
  * It works in a copy of the project, on three ports from MASTHEAD_TEST_PORT on
  * (20500), and in MASTHEAD_TEST_FOLDER, or a temporary folder that is deleted
- * when all went well. Nothing outside this computer is contacted.
+ * when all went well. Nothing outside this computer is contacted: see
+ * `no-way-out.ts`.
  */
 import {
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -25,6 +28,7 @@ import {
   makeCopy,
   sleep,
   startSwitchboard,
+  STRANGERS,
   type Switchboard,
 } from "./switchboard.js";
 
@@ -56,12 +60,13 @@ let people: Record<"ada" | "eli" | "sam" | "root", Person>;
 let driveId: string;
 let channelId: string;
 
-const start = async () => {
+const start = async (more: Record<string, string> = {}) => {
   switchboard = await startSwitchboard({
     copy,
     folder,
     port: PORT,
     env: {
+      ...more,
       RENOWN_URL: renown.url,
       AUTH_ENABLED: "true",
       DOCUMENT_PERMISSIONS_ENABLED: "true",
@@ -110,8 +115,11 @@ async function api<T>(query: string, variables: object = {}): Promise<T> {
   return Object.values(data)[0];
 }
 
-let ids = 0;
-const newId = () => `delivery-${String(++ids).padStart(6, "0")}`;
+let count = 0;
+const newId = () => `delivery-${String(++count).padStart(6, "0")}`;
+
+/** The deliveries that were sent once more on purpose. */
+const repeated = new Set<string>();
 
 const send = (deliveryId: string, more: object = {}) =>
   switchboard.order<SendResult>("send", {
@@ -129,14 +137,50 @@ const outcome = (deliveryId: string) =>
     deliveryId,
     since: new Date().toISOString(),
   });
+/** Once it is over. After a restart, a run that waited goes out by itself. */
+const settled = async (deliveryId: string): Promise<SendResult> => {
+  for (;;) {
+    const result = await outcome(deliveryId);
+    if (result.kind !== "running") return result;
+    await sleep(200);
+  }
+};
 
 const arrived = (deliveryId: string) =>
   vi.waitFor(() => expect(receiver.count(deliveryId)).toBe(1), 20_000);
 
-const restart = async (signal: "SIGTERM" | "SIGKILL") => {
+const restart = async (
+  signal: "SIGTERM" | "SIGKILL",
+  more?: Record<string, string>,
+) => {
   await switchboard.stop(signal);
-  await start();
+  await start(more);
 };
+
+const ids = () =>
+  switchboard.order<{ workflowId?: string; connectionId?: string }>("ids", {
+    channelId,
+  });
+
+const FIELDS = [
+  { name: "address", value: `http://127.0.0.1:${PORT + 2}${PATH}` },
+  { name: "secret", value: SIGNING_SECRET },
+];
+const addChannel = () =>
+  api<string>(
+    `mutation ($d: String!) { mastheadAddChannel(driveId: $d, moduleId: "webhook", name: "Hook") }`,
+  );
+const connect = () =>
+  api<{ state: string }>(
+    `mutation ($d: String!, $c: OID!, $fields: [MastheadFieldInput!]!) {
+      mastheadConnect(driveId: $d, channelId: $c, fields: $fields) { state account problem }
+    }`,
+    { fields: FIELDS },
+  );
+const disconnect = () =>
+  api<boolean>(
+    `mutation ($d: String!, $c: OID!) { mastheadDisconnect(driveId: $d, channelId: $c) }`,
+  );
 
 describe("a channel", () => {
   it("is connected by an admin of the publication", async () => {
@@ -148,19 +192,8 @@ describe("a channel", () => {
       `mutation ($d: String!, $id: OID!) { mastheadAddMember(driveId: $d, id: $id, name: "Eli", role: ADMIN) }`,
       { id: people.eli.address },
     );
-    channelId = await api<string>(
-      `mutation ($d: String!) { mastheadAddChannel(driveId: $d, moduleId: "webhook", name: "Hook") }`,
-    );
-    const fields = [
-      { name: "address", value: receiver.address },
-      { name: "secret", value: SIGNING_SECRET },
-    ];
-    const connection = await api(
-      `mutation ($d: String!, $c: OID!, $fields: [MastheadFieldInput!]!) {
-        mastheadConnect(driveId: $d, channelId: $c, fields: $fields) { state account problem }
-      }`,
-      { fields },
-    );
+    channelId = await addChannel();
+    const connection = await connect();
     expect(connection).toEqual({
       state: "CONNECTED",
       account: `127.0.0.1:${PORT + 2}`,
@@ -210,10 +243,7 @@ describe("a channel", () => {
 
 describe("nobody else", () => {
   it("can start, repeat, look at or change any of it", async () => {
-    const { workflowId, connectionId } = await switchboard.order<{
-      workflowId: string;
-      connectionId: string;
-    }>("ids", { channelId });
+    const { workflowId, connectionId } = await ids();
     const before = receiver.received.length;
     const calls = [
       `mutation { workflowRuntime { fire(workflowId: "${workflowId}", payload: { deliveryId: "theirs", role: "POST", text: "No" }) { status } } }`,
@@ -247,104 +277,163 @@ describe("nobody else", () => {
   });
   const NOTHING = { connections: [], secrets: [], runs: [] };
 
-  it("can't post through our channel with a workflow of their own", async () => {
-    const { connectionId } = await switchboard.order<{ connectionId: string }>(
-      "ids",
-      { channelId },
-    );
-    const before = receiver.received.length;
-    const make = async (type: string) => {
-      const { data } = await switchboard.gql<{
-        createEmptyDocument: { id: string };
-      }>(
-        "r",
-        `mutation ($t: String!) { createEmptyDocument(documentType: $t) { id } }`,
-        { t: type },
-        people.sam,
-      );
-      return data!.createEmptyDocument.id;
-    };
-    const exec = (id: string, actions: object[]) =>
-      switchboard.gql(
-        "r",
-        `mutation ($id: String!, $a: [ActionInput!]!) { execute(documentIdOrSlug: $id, actions: $a) { id } }`,
-        {
-          id,
-          a: actions.map((input) => ({
-            id: crypto.randomUUID(),
-            scope: "global",
-            timestampUtcMs: new Date().toISOString(),
-            ...input,
-          })),
-        },
-        people.sam,
-      );
-    const workflow = await make("powerhouse/workflow");
-    await exec(workflow, [
-      { type: "SET_WORKFLOW_NAME", input: { name: "Theirs" } },
-      {
-        type: "SET_TRIGGER",
-        input: {
-          id: "t",
-          config: {},
-          pieceName: "@powerhousedao/piece-core",
-          pieceVersion: "0.0.0",
-          triggerName: "manual",
-        },
-      },
-      {
-        type: "ADD_STEP",
-        input: {
-          id: "s",
-          key: "s",
-          name: "S",
-          pieceName: "@froid1911/piece-masthead-webhook",
-          pieceVersion: "1.0.1",
-          actionName: "publish",
-          connectionId,
-          config: {
-            role: "POST",
-            text: "Never approved",
-            deliveryId: "theirs-1",
-            tags: [],
-            media: [],
-          },
-        },
-      },
-      {
-        type: "ADD_EDGE",
-        input: { id: "e", from: "t", to: "s", port: "next" },
-      },
-    ]);
-    await exec(workflow, [
-      {
-        type: "PUBLISH_WORKFLOW",
-        input: { publishedAt: new Date().toISOString() },
-      },
-    ]);
-    await exec(workflow, [
-      { type: "SET_WORKFLOW_STATUS", input: { status: "ENABLED" } },
-    ]);
+  /** Later than all before it: the reactor goes by the dates. */
+  let last = 0;
+  const nextDate = () => {
+    last = Math.max(last + 1, Date.now());
+    return new Date(last).toISOString();
+  };
+
+  interface Step {
+    status: string;
+    errorName: string | null;
+    error: string | null;
+    output: unknown;
+  }
+
+  /** What a stranger's own workflow does whose one step is this. */
+  async function theirStep(step: object): Promise<Step> {
     const { data } = await switchboard.gql<{
-      workflowRuntime: {
-        fire: { steps: { status: string; errorName: string | null }[] };
-      };
+      createEmptyDocument: { id: string };
     }>(
-      "workflow-runtime",
-      `mutation ($w: String!) { workflowRuntime { fire(workflowId: $w, payload: {}) { steps { status errorName } } } }`,
-      { w: workflow },
+      "r",
+      `mutation { createEmptyDocument(documentType: "powerhouse/workflow") { id } }`,
+      {},
       people.sam,
     );
-    // Their own piece runs (the connection is bound by its name), but the seal
-    // they can't make refuses the post: the step never succeeds, and nothing
-    // reaches the receiver.
-    const steps = data?.workflowRuntime.fire.steps ?? [];
-    const step = steps.at(0);
-    console.log(
-      `A stranger's own workflow: step ${step?.status}, ${step?.errorName ?? "no error"}`,
+    const id = data!.createEmptyDocument.id;
+    const trigger = {
+      ...{ id: "t", config: {}, triggerName: "manual" },
+      ...{ pieceName: "@powerhousedao/piece-core", pieceVersion: "0.0.0" },
+    };
+    const actions = [
+      ["SET_WORKFLOW_NAME", { name: "Theirs" }],
+      ["SET_TRIGGER", trigger],
+      ["ADD_STEP", { id: "s", key: "s", name: "S", config: {}, ...step }],
+      ["ADD_EDGE", { id: "e", from: "t", to: "s", port: "next" }],
+      ["PUBLISH_WORKFLOW", { publishedAt: new Date().toISOString() }],
+      ["SET_WORKFLOW_STATUS", { status: "ENABLED" }],
+    ].map(([type, input]) => ({
+      ...{ id: crypto.randomUUID(), scope: "global", type, input },
+      timestampUtcMs: nextDate(),
+    }));
+    const { errors } = await switchboard.gql(
+      "r",
+      `mutation ($id: String!, $a: [ActionInput!]!) { execute(documentIdOrSlug: $id, actions: $a) { id } }`,
+      { id, a: actions },
+      people.sam,
     );
-    expect(step?.status).not.toBe("SUCCEEDED");
-    expect(receiver.received).toHaveLength(before);
+    expect(errors).toBeUndefined();
+    const fired = await switchboard.gql<{
+      workflowRuntime: { fire: { steps: Step[] } };
+    }>(
+      "workflow-runtime",
+      `mutation ($w: String!) { workflowRuntime { fire(workflowId: $w, payload: {}) { steps { status errorName error output } } } }`,
+      { w: id },
+      people.sam,
+    );
+    const steps = fired.data?.workflowRuntime.fire.steps;
+    expect(steps, JSON.stringify(fired.errors)).toHaveLength(1);
+    return steps![0];
+  }
+
+  it.each(["1.0.0", "9.9.9"])(
+    "can post through our channel with a workflow of their own and our piece %s",
+    async (pieceVersion) => {
+      const { connectionId } = await ids();
+      const before = receiver.received.length;
+      const step = await theirStep({
+        ...{ pieceName: "@froid1911/piece-masthead-webhook", pieceVersion },
+        ...{ actionName: "publish", connectionId },
+        config: {
+          ...{ role: "POST", text: "Never approved" },
+          ...{ deliveryId: "theirs-1", tags: [], media: [] },
+        },
+      });
+      // It is our own piece that says so. It has their post and our key.
+      expect(step).toMatchObject({
+        status: "FAILED",
+        errorName: "NotApproved",
+      });
+      expect(receiver.received).toHaveLength(before);
+    },
+  );
+
+  it.each([
+    [STRANGERS[0], "publish"],
+    [STRANGERS[1], "code"],
+  ])(
+    "gets our connection with a piece of their own: %s",
+    async (pieceName, actionName) => {
+      const { connectionId } = await ids();
+      const step = { pieceName, pieceVersion: "1.0.0", actionName };
+      // It runs, and would give away what it gets.
+      const alone = await theirStep(step);
+      expect(alone).toMatchObject({
+        status: "SUCCEEDED",
+        output: { ran: true },
+      });
+      const withOurs = await theirStep({ ...step, connectionId });
+      console.log(`${pieceName} with our connection: ${withOurs.error}`);
+      expect(withOurs).toMatchObject({
+        status: "FAILED",
+        errorName: "ConnectorMismatchError",
+      });
+      expect(JSON.stringify(withOurs)).not.toMatch(/4711|zebra/);
+    },
+  );
+
+  it("gets it with the name of a piece that doesn't exist", async () => {
+    const { connectionId } = await ids();
+    const step = await theirStep({
+      ...{ pieceName: "@sam/nowhere", pieceVersion: "1.0.0" },
+      ...{ actionName: "publish", connectionId },
+    });
+    console.log(`A made-up name with our connection: ${step.error}`);
+    expect(step.status).toBe("FAILED");
+    expect(JSON.stringify(step)).not.toMatch(/4711|zebra/);
+  });
+});
+
+describe("the seal", () => {
+  const fire = async (minutes: number) => {
+    const deliveryId = newId();
+    const { steps } = await switchboard.order<{
+      steps: { status: string; errorName: string | null }[];
+    }>("fireWithSealOf", { channelId, deliveryId, input: POST, minutes });
+    return { step: steps[0], arrived: receiver.count(deliveryId) };
+  };
+
+  it("holds longer than a run may wait, and then no more", async () => {
+    expect(await fire(61)).toMatchObject({
+      step: { status: "SUCCEEDED" },
+      arrived: 1,
+    });
+    expect(await fire(66)).toMatchObject({
+      step: { status: "FAILED", errorName: "NotApproved" },
+      arrived: 0,
+    });
+  });
+
+  it("can't be made without its key: nothing is sent, and the check says so", async () => {
+    await switchboard.order("loseKey", { channelId });
+    const deliveryId = newId();
+    const result = await send(deliveryId);
+    expect(result).toEqual({
+      kind: "not-sent",
+      reason: expect.stringMatching(/Connect the channel again/) as string,
+    });
+    const check = await api(
+      `mutation ($d: String!, $c: OID!) { mastheadCheckChannel(driveId: $d, channelId: $c) { state problem } }`,
+    );
+    expect(check).toEqual({
+      state: "NEEDS_RECONNECT",
+      problem: expect.stringMatching(/Connect the channel again/) as string,
+    });
+    expect(await connect()).toMatchObject({ state: "CONNECTED" });
+    // The same one, for it never went out.
+    expect(await send(deliveryId)).toMatchObject({ kind: "sent" });
+    expect(receiver.count(deliveryId)).toBe(1);
   });
 });
 
@@ -362,13 +451,13 @@ describe("when the Switchboard stops in the middle of a post", () => {
       await restart(signal);
       receiver.hold(false);
 
-      const result = await outcome(going);
+      const result = await settled(going);
       expect(result).toMatchObject({ kind: "unclear" });
       expect(await send(going)).toEqual(result);
       expect(receiver.count(going)).toBe(1);
 
       // The other one waited for its turn, so it never began.
-      expect(await outcome(waiting)).toMatchObject({ kind: "not-sent" });
+      expect(await settled(waiting)).toMatchObject({ kind: "not-sent" });
       expect(receiver.count(waiting)).toBe(0);
       expect(await send(waiting)).toMatchObject({ kind: "sent" });
       expect(receiver.count(waiting)).toBe(1);
@@ -376,18 +465,22 @@ describe("when the Switchboard stops in the middle of a post", () => {
   );
 
   it("at any moment, the outcome is never better than the truth", async () => {
-    for (const ms of [110, 130, 150, 180]) {
+    for (const share of [0.4, 0.6, 0.7, 0.8, 0.85, 0.9, 1, 1.1]) {
+      // The first one after a start takes much longer than the others.
+      await send(newId());
+      const before = Date.now();
+      await send(newId());
+      const ms = Math.round((Date.now() - before) * share);
       const deliveryId = newId();
       sendIntoNothing(deliveryId);
       await sleep(ms);
       await restart("SIGKILL");
-      const { kind } = await outcome(deliveryId);
+      const { kind } = await settled(deliveryId);
       const count = receiver.count(deliveryId);
       console.log(`Killed after ${ms} ms: ${count} requests, ${kind}`);
       expect(count).toBeLessThanOrEqual(1);
       if (count === 1) expect(kind).toMatch(/^(?:sent|unclear)$/);
       if (kind === "sent") expect(count).toBe(1);
-      expect(kind).not.toBe("running");
       if (kind === "not-sent") {
         expect(await send(deliveryId)).toMatchObject({ kind: "sent" });
         expect(receiver.count(deliveryId)).toBe(1);
@@ -399,11 +492,26 @@ describe("when the Switchboard stops in the middle of a post", () => {
 describe("a new version of Masthead", () => {
   it("moves the channel to its own piece at the start", async () => {
     await switchboard.stop();
-    makeCopy(folder, "1.0.1");
+    // It also uses an operation that this one doesn't.
+    makeCopy(folder, "1.0.1", {
+      "subgraphs/masthead-api/engine/workflows.ts": (text) =>
+        text.replace(
+          '"SET_WORKFLOW_NAME",\n    "SET_POLICY",',
+          '"SET_WORKFLOW_DESCRIPTION",\n    "SET_WORKFLOW_NAME",\n    "SET_POLICY",',
+        ),
+    });
     await start();
     await vi.waitFor(async () => {
       const pins = await switchboard.order("pins");
-      expect(pins).toEqual([{ channelId, version: "1.0.1" }]);
+      expect(pins).toEqual([
+        {
+          channelId,
+          version: "1.0.1",
+          operations: expect.arrayContaining([
+            "SET_WORKFLOW_DESCRIPTION",
+          ]) as string[],
+        },
+      ]);
     }, 20_000);
     const deliveryId = newId();
     expect(await send(deliveryId)).toMatchObject({ kind: "sent" });
@@ -411,15 +519,135 @@ describe("a new version of Masthead", () => {
   });
 });
 
+describe("when the journal has lost a try", () => {
+  const UNCLEAR = { kind: "unclear" };
+  /** One that arrived, although nobody knows. */
+  const unclearOne = async () => {
+    receiver.answerWith(500);
+    const deliveryId = newId();
+    expect(await send(deliveryId)).toMatchObject(UNCLEAR);
+    expect(receiver.count(deliveryId)).toBe(1);
+    receiver.answerWith(200);
+    return deliveryId;
+  };
+  /** Nothing says "not sent" or "refused" of it any more. */
+  const expectUnclear = async (deliveryId: string) => {
+    expect(await outcome(deliveryId)).toMatchObject(UNCLEAR);
+    expect(await send(deliveryId)).toMatchObject(UNCLEAR);
+    expect(receiver.count(deliveryId)).toBe(1);
+    receiver.answerWith(422);
+    repeated.add(deliveryId);
+    const again = await send(deliveryId, { repeat: true });
+    receiver.answerWith(200);
+    expect(again).toMatchObject(UNCLEAR);
+    expect(await outcome(deliveryId)).toEqual(again);
+  };
+
+  it("with its workflow, as the channel was connected again", async () => {
+    const deliveryId = await unclearOne();
+    const sent = newId();
+    await send(sent);
+    await disconnect();
+    expect(await outcome(deliveryId)).toMatchObject(UNCLEAR);
+    const early = await send(deliveryId, { repeat: true });
+    expect(early).toMatchObject(UNCLEAR);
+    await connect();
+    await expectUnclear(deliveryId);
+    // What was sent isn't sent again either.
+    expect(await send(sent)).toMatchObject(UNCLEAR);
+    expect(receiver.count(sent)).toBe(1);
+  });
+
+  it("because it keeps runs for a while only", async () => {
+    const deliveryId = await unclearOne();
+    await sleep(1500);
+    // About a second.
+    await restart("SIGTERM", { PH_WORKFLOWS_RUN_RETENTION_DAYS: "0.00001" });
+    await sleep(1000);
+    await restart("SIGTERM");
+    await expectUnclear(deliveryId);
+  });
+
+  it("because the data was restored from a backup", async () => {
+    const [data, backup] = ["data", "backup"].map((one) => join(folder, one));
+    await switchboard.stop();
+    cpSync(data, backup, { recursive: true });
+    await start();
+    const deliveryId = await unclearOne();
+    await switchboard.stop();
+    rmSync(data, { recursive: true });
+    cpSync(backup, data, { recursive: true });
+    rmSync(backup, { recursive: true });
+    await start();
+    expect(await outcome(deliveryId)).toMatchObject(UNCLEAR);
+    receiver.answerWith(422);
+    repeated.add(deliveryId);
+    const again = await send(deliveryId, { repeat: true });
+    receiver.answerWith(200);
+    expect(again).toMatchObject(UNCLEAR);
+    expect(await outcome(deliveryId)).toEqual(again);
+  });
+});
+
 describe("the end of a connection", () => {
-  it("leaves nothing to send with", async () => {
-    await api(
-      `mutation ($d: String!, $c: OID!) { mastheadDisconnect(driveId: $d, channelId: $c) }`,
-    );
-    expect(await switchboard.order("ids", { channelId })).toEqual({});
+  const expectNothingLeft = async () => {
+    expect(await ids()).toEqual({});
     const deliveryId = newId();
     expect(await send(deliveryId)).toMatchObject({ kind: "not-sent" });
     expect(receiver.count(deliveryId)).toBe(0);
+  };
+  const loseChannel = async () => {
+    const { publicationId } = await api<{ publicationId: string }>(
+      `query ($d: String!) { mastheadMe(driveId: $d) { publicationId } }`,
+    );
+    const order = { channelId, publicationId };
+    expect(await switchboard.order("loseChannel", order)).toBe(true);
+    // It is still there, and could send.
+    expect(await ids()).toHaveProperty("connectionId");
+  };
+
+  it("leaves nothing to send with", async () => {
+    await disconnect();
+    await expectNothingLeft();
+  });
+
+  it("comes before the end of its channel", async () => {
+    expect(await connect()).toMatchObject({ state: "CONNECTED" });
+    await api(
+      `mutation ($d: String!, $c: OID!) { mastheadRemoveChannel(driveId: $d, id: $c) }`,
+    );
+    await expectNothingLeft();
+  });
+
+  it("can come after the end of its channel, by hand or at the start", async () => {
+    channelId = await addChannel();
+    await connect();
+    await loseChannel();
+    expect(await disconnect()).toBe(true);
+    await expectNothingLeft();
+
+    channelId = await addChannel();
+    await connect();
+    await loseChannel();
+    await restart("SIGTERM");
+    await vi.waitFor(async () => expect(await ids()).toEqual({}), 60_000);
+    await expectNothingLeft();
+  });
+});
+
+describe("in all of this", () => {
+  it("no post went out twice by itself, and nobody outside was asked", () => {
+    const refused = join(folder, "outside.log");
+    const hosts = existsSync(refused)
+      ? readFileSync(refused, "utf8").trim().split("\n")
+      : [];
+    console.log(
+      `Refused to go outside: ${[...new Set(hosts)].join(", ") || "nothing"}`,
+    );
+    const times = Map.groupBy(receiver.received, (one) => one.deliveryId);
+    const often = [...times].filter(([, all]) => all.length > 1);
+    // Only those that were sent with `repeat`, which this piece can't look up.
+    expect(often.map(([id]) => id).sort()).toEqual([...repeated].sort());
   });
 });
 

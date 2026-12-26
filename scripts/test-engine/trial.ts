@@ -16,27 +16,48 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { Publication } from "../../document-models/publication/index.js";
 import type { PublishInput } from "../../integrations/types.js";
+import { sealOf, type Sealed } from "../../pieces/shared/seal.js";
 import {
   allWorkflows,
   findDocument,
 } from "../../subgraphs/masthead-api/engine/documents.js";
 import { createEngine } from "../../subgraphs/masthead-api/engine/engine.js";
+import { tell } from "../../subgraphs/masthead-api/engine/runtime.js";
 import {
   relationalSealKeys,
+  sealKeys,
   setSealKeys,
 } from "../../subgraphs/masthead-api/engine/seal-store.js";
 import {
   relationalTries,
   setTries,
 } from "../../subgraphs/masthead-api/engine/tries.js";
+import { payloadOf } from "../../subgraphs/masthead-api/engine/workflows.js";
+import {
+  serverOperations,
+  type Policy,
+} from "../../subgraphs/masthead-api/permissions/policy.js";
+import { switchboard } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 
 interface Order {
-  what: "send" | "outcome" | "pins" | "ids";
+  what:
+    | "send"
+    | "outcome"
+    | "pins"
+    | "ids"
+    | "loseKey"
+    | "loseChannel"
+    | "fireWithSealOf";
   channelId: string;
   deliveryId: string;
   input: Omit<PublishInput, "deliveryId">;
   since: string;
+  /** For `loseChannel`. */
+  publicationId: string;
+  /** For `fireWithSealOf`: how old the seal is. */
+  minutes: number;
 }
 
 export class EngineTrialSubgraph extends Subgraph {
@@ -89,6 +110,7 @@ export class EngineTrialSubgraph extends Subgraph {
         return (await allWorkflows()).map(({ state }) => ({
           channelId: state.global.channelId,
           version: state.global.published?.steps[0].pieceVersion,
+          operations: serverOperations(state.auth as unknown as Policy),
         }));
       case "ids": {
         const workflow = await findDocument("workflow", channelId);
@@ -98,6 +120,29 @@ export class EngineTrialSubgraph extends Subgraph {
           connectionId: connection?.header.id,
           driveId: workflow?.state.global.driveId,
         };
+      }
+      case "loseKey":
+        return sealKeys().remove(channelId);
+      case "loseChannel": {
+        // As a version of Masthead did that only removed it.
+        const { write } = switchboard().client;
+        const { removeChannel } = Publication.actions;
+        const handle = await write.execute(order.publicationId, "main", [
+          removeChannel({ id: channelId }),
+        ]);
+        return (await handle.readable).job.result?.allApplied;
+      }
+      case "fireWithSealOf": {
+        const workflow = await findDocument("workflow", channelId);
+        const connectionId = workflow?.state.global.steps[0].connectionId ?? "";
+        const key = (await sealKeys().get(channelId)) ?? "";
+        const payload = payloadOf({ ...input, deliveryId });
+        const issuedAt = Date.now() - order.minutes * 60_000;
+        const seal = sealOf(key, connectionId, payload as Sealed, issuedAt);
+        return tell(this, "fire", {
+          workflowId: workflow?.header.id,
+          payload: { ...payload, sealConnectionId: connectionId, seal },
+        });
       }
     }
   }
