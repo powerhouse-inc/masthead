@@ -204,7 +204,7 @@ export function slotRules(
     whyNot: (id) => whyFixed(byId.get(id), room, isOnline),
     paused: isOnline ? null : OFFLINE,
     nowhere:
-      "There is no slot to move it to. An admin sets the weekly slots in the settings.",
+      "There is no slot to move it to. An admin can add slots in the settings.",
     startOf,
     next(id, from, arrow: Arrow) {
       const at = timeOf(from);

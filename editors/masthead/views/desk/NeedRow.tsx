@@ -275,7 +275,7 @@ function Alone() {
     <>
       <Why>
         You are the only member, and nobody approves their own words. Allow
-        yourself to, or add somebody who reads along.
+        yourself to, or add a member who reads along.
       </Why>
       <Do>
         <Button

@@ -40,7 +40,7 @@ export function AddMember({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <SidePanel title="Add somebody" onClose={onClose}>
+    <SidePanel title="Add a member" onClose={onClose}>
       <form className="grid gap-5" noValidate onSubmit={save}>
         <ol className="mh-steps">
           <li>

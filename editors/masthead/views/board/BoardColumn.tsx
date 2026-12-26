@@ -107,7 +107,12 @@ export const BoardColumn = memo(function BoardColumn({
           </span>
           <span>
             {COLUMN_NAMES[step]}
-            {note && <small>{note}</small>}
+            {note && (
+              <>
+                {" "}
+                <small>{note}</small>
+              </>
+            )}
           </span>
           <span className="mh-col-count">
             {posts.length}

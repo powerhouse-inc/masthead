@@ -47,17 +47,23 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
   const { post } = view;
   const { status, reviews } = post.state;
   const isOut = status === "PUBLISHING" || status === "PUBLISHED";
+  // Once the post is on its way, all buttons for it go at once.
+  const headline = useRef<HTMLHeadingElement>(null);
+  const part = useFocusKeeper<HTMLDivElement>(headline);
   return (
-    <div className="mh-sign">
+    <div ref={part} className="mh-sign">
       {children}
       {!isOut && isMarked(post.state) && (
         <WhatIsNew reading={reading} post={typed} />
       )}
       <div>
-        <h2 className="font-semibold">Who approved whose words</h2>
+        <h2 ref={headline} tabIndex={-1} className="font-semibold outline-none">
+          Approvals
+        </h2>
         {reviews.length === 0 && status !== "IN_REVIEW" && !isOut ? (
           <p className="mt-2 text-mh-sm text-mh-ink-soft">
-            Nobody has read it yet. Blue and black begin with the first review.
+            No review yet. After the first one, new words are blue and approved
+            words black.
           </p>
         ) : (
           <Ledger state={post.state} whose={whose} onWhose={onWhose} />
