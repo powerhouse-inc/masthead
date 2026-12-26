@@ -1,11 +1,10 @@
 /** Where a post stands: who has to read it, what holds it up, how it looks. */
 import {
-  approvalState,
   approvedTooLateAt,
-  reviewsOfText,
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
+import { approvalState, reviewsOfText } from "./of-state.js";
 import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState, PublicationState } from "./newsroom.js";
 import {

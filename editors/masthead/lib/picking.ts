@@ -1,0 +1,308 @@
+/**
+ * Choosing where a post goes: what can be added, as what, and what a change does
+ * to the rest. Whatever goes in, a combination that the documents or the server
+ * would refuse never comes out. Channels that get nothing at the moment stay in
+ * it, since somebody can connect them until the post goes out; `channelTrouble`
+ * says what is wrong with them, and none is offered.
+ */
+import { waitsForLink } from "../../../lib/deliveries.js";
+import type { PlaceChoice } from "./newsroom.js";
+import { channelTrouble } from "./places.js";
+import type { Room } from "./room.js";
+import { joined } from "./time.js";
+
+export type { PlaceChoice };
+export type PlaceRole = PlaceChoice["role"];
+type Places = readonly PlaceChoice[];
+
+/** What somebody's change has done to other places, in sentences. */
+export interface Settled {
+  places: PlaceChoice[];
+  notes: string[];
+}
+
+/** So much later a place follows at first. */
+const FIRST_DELAY: Record<PlaceRole, number> = {
+  MAIN: 0,
+  TEASER: 30,
+  COPY: 0,
+  POST: 0,
+};
+
+/** In steps that people think in. The documents take up to seven days. */
+const DELAYS = [
+  0, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 480, 720, 1440, 2880, 4320,
+  10_080,
+];
+
+/** What is offered, in minutes, and the one that a place has already. */
+export const delaysFor = (minutes: number): number[] =>
+  [...new Set([...DELAYS, minutes])].sort((one, other) => one - other);
+
+export const mainIn = (places: Places) =>
+  places.find(({ role }) => role === "MAIN");
+
+const place = (
+  channelId: string,
+  role: PlaceRole,
+  delayMinutes = FIRST_DELAY[role],
+): PlaceChoice => ({ channelId, role, delayMinutes });
+
+// ── what works ────────────────────────────────────────────────────────────
+
+const givesNoLink = (channelId: string, room: Room) =>
+  room.moduleOf(channelId)?.content.returnsLink === "never";
+
+/** Whether the channel can follow this main place as a teaser or a copy. */
+function canFollow(
+  channelId: string,
+  role: "TEASER" | "COPY",
+  main: PlaceChoice | undefined,
+  room: Room,
+): boolean {
+  if (!main || main.channelId === channelId) return false;
+  return !(
+    givesNoLink(main.channelId, room) &&
+    waitsForLink({ channelId, role }, room.moduleOf)
+  );
+}
+
+/**
+ * What the channel can be in this post. As the main place it takes the place of
+ * the one that is there.
+ */
+export function rolesFor(
+  channelId: string,
+  places: Places,
+  room: Room,
+): PlaceRole[] {
+  const roles = room.moduleOf(channelId)?.content.roles ?? [];
+  const main = mainIn(places);
+  return roles.filter(
+    (role) =>
+      role === "MAIN" ||
+      role === "POST" ||
+      canFollow(channelId, role, main, room),
+  );
+}
+
+/** What people mean when they add the channel, or null if it can't be added. */
+function naturalRole(
+  channelId: string,
+  places: Places,
+  room: Room,
+): PlaceRole | null {
+  const isShort = room.moduleOf(channelId)?.content.shape === "short";
+  const wishes: PlaceRole[] = mainIn(places)
+    ? isShort
+      ? ["TEASER", "POST"]
+      : ["COPY", "TEASER", "POST"]
+    : isShort
+      ? ["POST"]
+      : ["MAIN", "POST"];
+  const roles = rolesFor(channelId, places, room);
+  return wishes.find((role) => roles.includes(role)) ?? null;
+}
+
+export interface Offer {
+  channelId: string;
+  /** What it becomes. */
+  role: PlaceRole;
+}
+
+/** The channels that can be added now. The main place is chosen by itself. */
+export function offers(places: Places, room: Room): Offer[] {
+  return room.publication.channels.flatMap(({ id: channelId }) => {
+    if (places.some((one) => one.channelId === channelId)) return [];
+    if (channelTrouble(channelId, room) !== null) return [];
+    const role = naturalRole(channelId, places, room);
+    return role === null || role === "MAIN" ? [] : [{ channelId, role }];
+  });
+}
+
+export interface MainOffer {
+  channelId: string;
+  /** What one gives up with it. */
+  but: string | null;
+}
+
+/** The channels that can be the main place, with the one that is. */
+export const mainOffers = (places: Places, room: Room): MainOffer[] =>
+  room.publication.channels.flatMap(({ id: channelId }) => {
+    const isOffered = rolesFor(channelId, places, room).includes("MAIN");
+    const isMain = mainIn(places)?.channelId === channelId;
+    if (!isOffered || (channelTrouble(channelId, room) !== null && !isMain)) {
+      return [];
+    }
+    const but = givesNoLink(channelId, room)
+      ? "Gives no link back, so nothing can point to it"
+      : null;
+    return [{ channelId, but }];
+  });
+
+// ── changes ───────────────────────────────────────────────────────────────
+
+const areOnTheirOwn = (names: string[]) =>
+  `${joined(names)} ${names.length > 1 ? "stand on their" : "stands on its"} own now`;
+
+/** Makes the combination one that works, and says what had to change. */
+export function settled(wanted: Places, room: Room): Settled {
+  const isThere = ({ channelId }: PlaceChoice) =>
+    room.moduleOf(channelId) !== undefined;
+  const here = wanted.filter(
+    (one, index) =>
+      isThere(one) &&
+      wanted.findIndex(({ channelId }) => channelId === one.channelId) ===
+        index,
+  );
+  const gone = wanted.filter((one) => !isThere(one)).length;
+  const main = here.find(
+    ({ channelId, role }) =>
+      role === "MAIN" && rolesFor(channelId, [], room).includes("MAIN"),
+  );
+  const alone: string[] = [];
+  const out: string[] = [];
+  const places = here.flatMap((one): PlaceChoice[] => {
+    const { channelId, role } = one;
+    if (one === main) return [place(channelId, "MAIN")];
+    const beside = main ? [main] : [];
+    if (role !== "MAIN" && rolesFor(channelId, beside, room).includes(role)) {
+      const { delayMinutes } = one;
+      return [{ channelId, role, delayMinutes }];
+    }
+    const next = naturalRole(channelId, beside, room);
+    if (next === null || next === "MAIN") {
+      out.push(room.channelName(channelId));
+      return [];
+    }
+    if (next === "POST") alone.push(room.channelName(channelId));
+    return [place(channelId, next)];
+  });
+  const because = main
+    ? `, because ${room.channelName(main.channelId)} gives no link back`
+    : "";
+  return {
+    places: main
+      ? places.toSorted(
+          (a, b) => Number(b.role === "MAIN") - Number(a.role === "MAIN"),
+        )
+      : places,
+    notes: [
+      ...(alone.length > 0 ? [`${areOnTheirOwn(alone)}${because}.`] : []),
+      ...(out.length > 0
+        ? [
+            `${joined(out)} ${out.length > 1 ? "are" : "is"} out, because a copy needs ${main ? "that link" : "a main place"}.`,
+          ]
+        : []),
+      ...(gone > 0
+        ? [
+            gone === 1
+              ? "One of its places is gone."
+              : `${gone} of its places are gone.`,
+          ]
+        : []),
+    ],
+  };
+}
+
+/** Another main place, or none. */
+export function withMain(
+  places: Places,
+  channelId: string | null,
+  room: Room,
+): Settled {
+  const old = mainIn(places);
+  if (channelId === (old?.channelId ?? null)) {
+    return { places: [...places], notes: [] };
+  }
+  const rest = places.filter(
+    (one) => one !== old && one.channelId !== channelId,
+  );
+  if (channelId === null) return settled(rest, room);
+  if (!rolesFor(channelId, [], room).includes("MAIN")) {
+    return { places: [...places], notes: [] };
+  }
+  const main = place(channelId, "MAIN");
+  const before = places.find((one) => one.channelId === channelId);
+  // It was a copy, so the two trade places.
+  const traded =
+    old &&
+    before?.role === "COPY" &&
+    rolesFor(old.channelId, [main], room).includes("COPY")
+      ? [place(old.channelId, "COPY", before.delayMinutes)]
+      : [];
+  // With a main post, short posts are there to point to it.
+  const followers = old
+    ? rest
+    : rest.map((one) =>
+        rolesFor(one.channelId, [main], room).includes("TEASER")
+          ? place(one.channelId, "TEASER")
+          : one,
+      );
+  return settled([main, ...followers, ...traded], room);
+}
+
+/** One place more, as what people mean by it. */
+export function withPlace(
+  places: Places,
+  channelId: string,
+  room: Room,
+): PlaceChoice[] {
+  const role = naturalRole(channelId, places, room);
+  if (role === null || places.some((one) => one.channelId === channelId)) {
+    return [...places];
+  }
+  if (role === "MAIN") return withMain(places, channelId, room).places;
+  return [...places, place(channelId, role)];
+}
+
+export function withoutPlace(
+  places: Places,
+  channelId: string,
+  room: Room,
+): Settled {
+  if (mainIn(places)?.channelId === channelId) {
+    return withMain(places, null, room);
+  }
+  const rest = places.filter((one) => one.channelId !== channelId);
+  return { places: rest, notes: [] };
+}
+
+/**
+ * Another role for one place. Nothing changes if it can't have it. As the main
+ * place it can push the old one out, which nobody has asked for, so it says so.
+ */
+export function withRole(
+  places: Places,
+  channelId: string,
+  role: PlaceRole,
+  room: Room,
+): Settled {
+  const current = places.find((one) => one.channelId === channelId);
+  const isPossible = rolesFor(channelId, places, room).includes(role);
+  if (!current || current.role === role || !isPossible) {
+    return { places: [...places], notes: [] };
+  }
+  if (role === "MAIN") {
+    const old = mainIn(places);
+    const next = withMain(places, channelId, room);
+    const isOut =
+      old && next.places.every((one) => one.channelId !== old.channelId);
+    if (!isOut) return next;
+    const note = `${room.channelName(old.channelId)} isn’t in it any more.`;
+    return { ...next, notes: [...next.notes, note] };
+  }
+  const next = places.map((one) =>
+    one === current ? place(channelId, role) : one,
+  );
+  return settled(next, room);
+}
+
+export const withDelay = (
+  places: Places,
+  channelId: string,
+  delayMinutes: number,
+): PlaceChoice[] =>
+  places.map((one) =>
+    one.channelId === channelId ? { ...one, delayMinutes } : one,
+  );

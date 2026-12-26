@@ -52,16 +52,21 @@ export function MoveBar({
         ) : (
           <p>{hint}</p>
         )}
-        {isChoosing &&
-          (under ? (
-            // Whoever hears the page uses no pointer.
-            <p aria-hidden="true">
-              {under.why === null && "Click: "}
-              <b>{under.place}.</b> {under.why ?? under.says}
-            </p>
-          ) : (
-            <p className="mh-movebar-keys">{keys}</p>
-          ))}
+        {isChoosing && (
+          // As high as it can get, or the bar would grow under the pointer, and
+          // take it off the place that it tells of.
+          <div className="mh-movebar-more">
+            {under ? (
+              // Whoever hears the page uses no pointer.
+              <p aria-hidden="true">
+                {under.why === null && "Click: "}
+                <b>{under.place}.</b> {under.why ?? under.says}
+              </p>
+            ) : (
+              <p className="mh-movebar-keys">{keys}</p>
+            )}
+          </div>
+        )}
       </div>
       {isListed && (
         <MoveChoices

@@ -11,6 +11,7 @@ import { boardRules, type BoardMove } from "../../lib/board-moves.js";
 import { columnOf, type Column } from "../../lib/board.js";
 import type { MoveRules } from "../../lib/moving.js";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
+import { stepSeen } from "../../lib/revision.js";
 import { titleOf } from "../../lib/standing.js";
 import {
   useAct,
@@ -58,7 +59,7 @@ export function useBoardMoves(perRow: number) {
         return { ok: false, error: { code: "REFUSED", message } };
       }
       return back === "withdraw" || back === "archive"
-        ? actions[back](id, state.status)
+        ? actions[back](id, stepSeen(state))
         : actions[back](id);
     },
     [actions, latest],
@@ -74,10 +75,10 @@ export function useBoardMoves(perRow: number) {
       const task = (): Answering => {
         switch (move.kind) {
           case "withdraw":
-          case "archive":
-            return actions[move.kind](id, state.status);
-          case "submit":
           case "resubmit":
+          case "archive":
+            return actions[move.kind](id, stepSeen(state));
+          case "submit":
           case "restore":
             return actions[move.kind](id);
           default:

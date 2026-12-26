@@ -19,6 +19,7 @@ import { liveNow, runSheet, upcoming } from "../lib/runsheet.js";
 import { approvedSays, plannedSays, sentAgainSays } from "../lib/said.js";
 import { goesOut, isApproved, look, standing } from "../lib/standing.js";
 import { MINUTE } from "../lib/time.js";
+import { whatIsNew } from "../lib/what-is-new.js";
 import { liveWords, progressOf, restWords } from "../shell/live.js";
 import { wordsIn, type RandomNewsroom } from "./random-newsroom.js";
 import {
@@ -48,7 +49,28 @@ export const seen = {
   offTheBlog: 0,
   writerMayNot: 0,
   severalWays: 0,
+  newInTabs: 0,
+  onAnotherDay: 0,
 };
+
+/** A moment on the clocks there, by the browser's own reckoning. */
+function momentIn(zone: string, at: number) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const of = (type: string) => parts.find((part) => part.type === type)!.value;
+  return {
+    zone,
+    day: `${of("weekday")} ${of("day")} ${of("month")}`,
+    clock: `${of("hour")}:${of("minute")}`,
+  };
+}
 
 const PLANNED = ["IDEA", "DRAFT", "IN_REVIEW", "CHANGES_REQUESTED", "APPROVED"];
 const isPlanned = ({ status }: PostState) => PLANNED.includes(status);
@@ -111,6 +133,12 @@ export function comparePlanned(
     if (typeof result === "number") {
       expect(due).toBe(result);
       if (result === at) expect(route).toContain(room.times.clock(at));
+      const when = momentIn(room.publication.timezone ?? "UTC", result);
+      const isLater = when.day !== momentIn(when.zone, at).day;
+      if (isLater) seen.onAnotherDay++;
+      // With its day, as soon as that isn't the one of the main post.
+      const says = isLater ? `on ${when.day} at ${when.clock}` : when.clock;
+      if (result > at) expect(route).toContain(says);
     } else if (result !== "never") expect(due).toBeNull();
   }
   // It is refused as a whole, so nothing of it goes anywhere.
@@ -193,6 +221,10 @@ export function compareSending(
   }
 }
 
+/** When a place gets it that has a time already. */
+const listedAt = (doc: ReturnType<typeof asDoc>, id: string, room: Room) =>
+  upcoming(doc, room).find(({ channelId }) => channelId === id)!.at!;
+
 /** What is said of each place that is still to come, one by one. */
 function comparePlaces(
   stored: StoredPost,
@@ -219,7 +251,15 @@ function comparePlaces(
             ? "at "
             : "waits for the link";
     const name = room.channelName(channelId);
-    expect(progressOf(place, state, room, now)).toContain(`${name}: ${real}`);
+    const says = progressOf(place, state, room, now);
+    if (real === "at ") {
+      const zone = room.publication.timezone ?? "UTC";
+      const next = listedAt(doc, channelId, room);
+      const when = momentIn(zone, next);
+      const isToday = when.day === momentIn(zone, now).day;
+      const day = isToday ? "" : `on ${when.day} `;
+      expect(says).toBe(`${name}: ${day}at ${when.clock}`);
+    } else expect(says).toContain(`${name}: ${real}`);
     const again = sentAgainSays(doc, channelId, room, now);
     expect(again.includes("on its way"), again).toBe(real === "next");
     expect(again.includes("There is no link"), again).toBe(
@@ -318,6 +358,7 @@ export function compareWords(
     }
     if (isApproved(state, room.rules)) expect(hasNews(coverage)).toBe(false);
   }
+  compareNews(stored, newsroom, room);
   if (!version) return;
   const isOther = fingerprint(version) !== fingerprint(state);
   expect(hasNews(coverage)).toBe(isOther);
@@ -334,5 +375,52 @@ export function compareWords(
     });
   if (joinedUp(version) !== joinedUp({ ...version, ...state })) {
     expect(seesNews(coverage)).toBe(true);
+    expect(whatIsNew(doc, room).onlySpace).toBe(false);
+  }
+}
+
+/**
+ * Whoever approves a post in the Composer sees one tab of it. So every word that
+ * nobody has approved is in a part that the review names, with its tab.
+ */
+function compareNews(stored: StoredPost, newsroom: RandomNewsroom, room: Room) {
+  const state = stateOf(stored);
+  if (state.publishingStartedAt != null) return;
+  const news = whatIsNew(asDoc(stored), room);
+  const { rules } = newsroom.server();
+  const isApproved = (word: string) => {
+    const { by, approvedBy } = newsroom.words.get(word)!;
+    const counts = [...approvedBy].filter(
+      (id) =>
+        rules.reviewers.includes(id) && (rules.allowSelfApproval || id !== by),
+    );
+    return counts.length >= rules.requiredApprovals;
+  };
+  const parts = new Map(news.parts.map((part) => [String(part.key), part]));
+  const compared = (key: string, text: string, channelIds: string[]) => {
+    const missing = wordsIn(text).filter((word) => !isApproved(word));
+    if (missing.length === 0) return;
+    seen.newInTabs++;
+    const part = parts.get(key);
+    expect(part?.newWords ?? 0, `${key}: ${text}`).toBeGreaterThanOrEqual(
+      missing.length,
+    );
+    if (part && !part.isHidden && part.channelId !== null) {
+      expect(channelIds).toContain(part.channelId);
+    }
+    for (const id of channelIds) expect(news.places).toContain(id);
+  };
+  compared("title", state.title, []);
+  const { destinations } = state;
+  const usesBody = destinations.filter(
+    ({ role, text }) => role !== "TEASER" && text == null,
+  );
+  const shows = usesBody.map(({ channelId }) => channelId);
+  compared("body", state.body, shows);
+  if (parts.has("body")) {
+    expect(parts.get("body")!.isHidden).toBe(shows.length === 0);
+  }
+  for (const { channelId, text } of destinations) {
+    if (text != null) compared(`text:${channelId}`, text, [channelId]);
   }
 }

@@ -89,14 +89,16 @@ export function coverageOf(post: PostDoc, room: Room): Coverage {
       : (place.text ?? from.body);
   };
   const places = placesOf(state).map((place): PlaceText => {
-    const { channelId, role } = place;
+    const { channelId } = place;
     const module = room.moduleOf(channelId);
     const old = before?.destinations.find((one) => one.channelId === channelId);
+    const roleOf = (one: Destination) =>
+      `${ROLES[one.role]}${one.withoutMedia ? ", without an image" : ""}`;
     return {
       channelId,
       moduleId: module?.id ?? null,
       name: room.channelName(channelId),
-      role: { text: ROLES[role], approved: old ? ROLES[old.role] : null },
+      role: { text: roleOf(place), approved: old ? roleOf(old) : null },
       text: textIn(state, place),
       approved: before && old ? textIn(before, old) : null,
       isLong: module ? module.content.shape === "article" : place.text == null,

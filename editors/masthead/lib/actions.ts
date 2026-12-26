@@ -3,7 +3,12 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
 import type { Role } from "../../../lib/roles.js";
+import type { AiActions } from "./ai-actions.js";
+import type { ChannelCheck, ChannelUse, ConnectForm } from "./connecting.js";
 import type { PostDoc, PostState } from "./newsroom.js";
+
+export type * from "./ai-actions.js";
+export type * from "./connecting.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -26,6 +31,19 @@ export type RefusalCode =
   | "INVALID"
   /** The person stopped it, such as an upload. */
   | "CANCELLED"
+  /** This can't be the link of the published post. The message says why. */
+  | "LINK"
+  /**
+   * The server can't open the link. A person has to, in a private window. If the
+   * post is there, the same call goes once more, with `hasOpened`.
+   */
+  | "LINK_UNSURE"
+  /** Other places wait for the link, so "it is there" needs it, too. */
+  | "LINK_NEEDED"
+  /** All that is left for this place is to leave it out. */
+  | "ONLY_SKIP"
+  /** Whoever runs the server has stopped publishing for now. */
+  | "PUBLISHING_OFF"
   | "SIGNED_OUT"
   | "OFFLINE"
   | "FAILED";
@@ -58,13 +76,29 @@ type SettingInput<K extends keyof typeof Publication.actions> = Parameters<
 export type DestinationChoice =
   ActionInput<"setDestinations">["destinations"][number];
 
+/** One place, without a text or an image of its own. */
+export type PlaceChoice = Pick<
+  DestinationChoice,
+  "channelId" | "role" | "delayMinutes"
+>;
+
 export interface NewPost {
   title: string;
   brief?: string;
   status: "IDEA" | "DRAFT";
-  destinations: readonly DestinationChoice[];
+  /** Texts and images of their own come later, with a signature. */
+  destinations: readonly PlaceChoice[];
   /** Only editors may choose one. */
   slot?: SlotChoice;
+  /**
+   * 16 to 200 random characters that stand for this one post. Sent again with
+   * the same ones, it ends in the post that is there already, as it is, and never
+   * makes a second. Only its slot is asked for again if it has none. As with
+   * every answer, the snapshot has to hold the post by then. Keep them with what
+   * the person has chosen until the answer is there: `createOnce` in
+   * `create-once.ts` does all of that.
+   */
+  origin?: string;
 }
 
 /** When a post goes out, and the slot that time comes from, if any. */
@@ -81,6 +115,10 @@ export interface SeenSlots {
 
 export interface CreatedPost {
   postId: string;
+  /** The `contentRevision` that it started with, however often it was asked for. */
+  madeOn: number;
+  /** The time that it really has. */
+  slot: SlotChoice | null;
   /** Why the post is there and has no slot, for example because it was taken. */
   withoutSlot: Refusal | null;
 }
@@ -91,6 +129,45 @@ export interface UploadOptions {
   onProgress?: (part: number) => void;
   /** Aborted, the upload ends in `CANCELLED`. */
   signal?: AbortSignal;
+  /** How many reviews the post had when somebody sent the file. */
+  seenReviews?: number;
+}
+
+/** What somebody had before them when they changed a post. */
+export interface Seen {
+  /** The text. */
+  contentRevision: number;
+  /** How many reviews there were, of whatever kind. */
+  seenReviews: number;
+}
+
+/**
+ * A place as somebody had it before them. What tells of a text or a review
+ * doesn't tell of a place: taking one out, or another delay, changes neither.
+ */
+export interface SeenPlace {
+  channelId: string;
+  delayMinutes?: number;
+  /** The `at` of its delivery, once there is one. */
+  at?: string;
+}
+
+/** For whoever sets all places at once: `seenIn` in `revision.ts`. */
+export interface SeenWithPlaces extends Seen {
+  /** Every place that the post had then. */
+  seenPlaces: readonly SeenPlace[];
+}
+
+/** Where a post was when somebody saw it: `stepSeen` in `revision.ts`. */
+export interface SeenStep extends Seen {
+  status: PostState["status"];
+}
+
+/** The address of something that a person has published. */
+export interface PostLink {
+  url: string;
+  /** Said by the person after a `LINK_UNSURE`: they have opened it. */
+  hasOpened?: boolean;
 }
 
 /** What a change was applied to, and what came out: two `contentRevision`s. */
@@ -101,18 +178,30 @@ export interface Revised {
 }
 
 /**
- * `editPost`, `setDestinations`, `editDestination` and `removeDestination` name
- * the `contentRevision` they were made on and end in the new one, for the next
- * edit to name. If the text has changed since, they end in `CONFLICT`, and no
- * teaser disappears that a colleague has just changed. Anything else that
- * happened to the post, such as a colleague's comment, doesn't stop them: the
- * newsroom sends them again by itself as long as the text is the same.
+ * `editPost`, `setDestinations`, `editDestination`, `removeDestination`,
+ * `describeMedia` and `removeMedia` name the `contentRevision` they were made on
+ * and end in the new one, for the next edit to name. If the text has changed
+ * since, they end in `CONFLICT`, and no teaser disappears that a colleague has
+ * just changed.
+ * Anything else that happened to the post, such as a colleague's comment,
+ * doesn't stop them: the newsroom sends them again by itself as long as the text
+ * is the same.
  *
- * `addMedia`, `describeMedia`, `removeMedia` and `setCover` name none, and go
- * through whatever others have written meanwhile. So they end in `Revised`. Name
- * the new revision in your next edit only if `madeOn` is the one you had.
- * Otherwise somebody else has changed the text, and it is a conflict like any
- * other. `revisionAfter` in `revision.ts` decides that.
+ * A change takes an approval back, and nobody may do that without knowing. So
+ * whoever changes a post in review, or an approved one, names `seenReviews` as
+ * well. If another review has come in since, it is a `CONFLICT`, too, and
+ * nothing has happened, although the text is the same: `isReviewSince` in
+ * `revision.ts` tells the two apart. Then the page asks first, if the post is
+ * approved now. An upload names them because it takes its time.
+ *
+ * A brief is no part of that text. So `editBrief` names the brief that it was
+ * made from, and ends in `CONFLICT` if there is another by now.
+ *
+ * `addMedia` and `setCover` name no text, and go through whatever others have
+ * written meanwhile. So they end in `Revised`. Name the new revision
+ * in your next edit only if `madeOn` is the one you had. Otherwise somebody else
+ * has changed the text, and it is a conflict like any other. `revisionAfter` in
+ * `revision.ts` decides that.
  *
  * Send the changes of one person one after another. A file that arrives while
  * an edit is on its way makes that edit a conflict with oneself, and so does an
@@ -123,26 +212,37 @@ export interface WritingActions {
   editPost(
     postId: string,
     change: Typed<ActionInput<"editContent">>,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
-  editBrief(postId: string, brief: string): Answering;
-  /** Each names a channel that exists, with a role that its module offers. */
+  editBrief(postId: string, brief: string, was: string): Answering;
+  /**
+   * Each names a channel that exists, with a role that its module offers. What
+   * is left out of a choice, such as its text, stays as it is.
+   *
+   * If one of the places in `seenPlaces` is gone by now, or has another delay,
+   * it is a `CONFLICT`. Otherwise a place would come back that a colleague has
+   * just taken out, without its text.
+   */
   setDestinations(
     postId: string,
     destinations: readonly DestinationChoice[],
-    contentRevision: number,
+    on: SeenWithPlaces,
   ): Answering<number>;
   editDestination(
     postId: string,
     channelId: string,
     change: Typed<ActionInput<"editDestination">>,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
   removeDestination(
     postId: string,
     channelId: string,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
+  /**
+   * After a `CONFLICT` the page calls it again with the same `file`. The newsroom
+   * keeps what has gone up for it, and repeats only the change of the post.
+   */
   addMedia(
     postId: string,
     file: File,
@@ -153,20 +253,33 @@ export interface WritingActions {
     postId: string,
     mediaId: string,
     alt: string,
+    on: number | Seen,
+  ): Answering<number>;
+  removeMedia(
+    postId: string,
+    mediaId: string,
+    on: number | Seen,
+  ): Answering<number>;
+  setCover(
+    postId: string,
+    mediaId: string | null,
+    seenReviews?: number,
   ): Answering<Revised>;
-  removeMedia(postId: string, mediaId: string): Answering<Revised>;
-  setCover(postId: string, mediaId: string | null): Answering<Revised>;
   submit(postId: string): Answering;
   /**
-   * Also takes an approved post back, and its approval with it. With `seen`, the
-   * status that the person saw, it ends in `REFUSED` if the post is at another
-   * step by now, so nobody throws away an approval that has just come in.
+   * Also takes an approved post back, and its approval with it. `seen` is what
+   * was on the screen, not the newest: if there is another text or review by now
+   * it ends in `CONFLICT`, and in `REFUSED` if the post is at another step. So
+   * nobody throws away an approval that has just come in.
    */
-  withdraw(postId: string, seen?: PostState["status"]): Answering;
-  /** Takes an approved post back and asks for a review at once. */
-  resubmit(postId: string): Answering;
+  withdraw(postId: string, seen: SeenStep): Answering;
+  /**
+   * Takes an approved post back and asks for a review at once. Pressed twice, or
+   * after somebody has approved it again, the second one has to change nothing.
+   */
+  resubmit(postId: string, seen: SeenStep): Answering;
   /** `seen` as in `withdraw`. */
-  archive(postId: string, seen?: PostState["status"]): Answering;
+  archive(postId: string, seen?: SeenStep): Answering;
   restore(postId: string): Answering;
   comment(postId: string, text: string): Answering;
   removeComment(postId: string, commentId: string): Answering;
@@ -205,28 +318,79 @@ export interface PlanActions {
    * now, or none.
    */
   swapSlots(postId: string, otherId: string, seen?: SeenSlots): Answering;
+  /**
+   * `REFUSED` with the words of `whyNotNow` in `now.ts`, which the page asks
+   * before it offers this. A newsroom decides by the same check.
+   */
   publishNow(postId: string): Answering;
 }
 
+/**
+ * What people decide about a place once the post is on its way. `seenAt` is the
+ * `at` of its delivery as they have it before them. If something has happened
+ * since, it ends in `CONFLICT`: a decision that arrives late could send a post a
+ * third time, though nobody has looked for it.
+ */
 export interface DeliveryActions {
-  /** After a look at the channel: the post is there. */
-  confirmSent(postId: string, channelId: string, url?: string): Answering;
-  /** After a look at the channel: it isn't there. Or it had failed. */
-  sendAgain(postId: string, channelId: string): Answering;
-  /** The link of what a person published by hand. */
-  saveLink(postId: string, channelId: string, url: string): Answering;
-  skip(postId: string, channelId: string): Answering;
+  /**
+   * After a look at the channel: the post is there. `LINK_NEEDED` if others wait
+   * for its link and none is given. With one, it is looked at as in `saveLink`.
+   */
+  confirmSent(
+    postId: string,
+    channelId: string,
+    seenAt: string,
+    link?: PostLink,
+  ): Answering;
+  /**
+   * After a look at the channel: it isn't there. Or it had failed. `ONLY_SKIP`
+   * if it points to an article that was taken down.
+   */
+  sendAgain(postId: string, channelId: string, seenAt: string): Answering;
+  /**
+   * The link of what a person published by hand. `LINK` if it can't be that, and
+   * `LINK_UNSURE` if somebody has to look.
+   */
+  saveLink(
+    postId: string,
+    channelId: string,
+    seenAt: string,
+    link: PostLink,
+  ): Answering;
+  skip(postId: string, channelId: string, seenAt: string): Answering;
   /** Changes the one text that a channel refused. */
   changeRefused(
     postId: string,
     channelId: string,
     change: Typed<ActionInput<"reopenDestination">>,
+    seenAt: string,
   ): Answering;
   takeOffBlog(postId: string): Answering;
 }
 
+/** A planned post as the person saw it before a change of the slots. */
+export interface SeenPost {
+  postId: string;
+  at: Date;
+  /** Where it moves along to, or null if it can't and stays. */
+  to: Date | null;
+}
+
 /** For admins. */
 export interface PublicationActions {
+  /**
+   * Changes a slot, or settings with another time zone, and moves the planned
+   * posts along with their slots: all of it or nothing. `seen` is every post in
+   * a slot that the change concerns, as `slotChange` in `slot-moves.ts` lists
+   * them. If one of them isn't as the person saw it any more, or another one has
+   * come, it is `REFUSED` with its name.
+   */
+  replan(
+    change:
+      | { settings: SettingInput<"updateSettings"> }
+      | { slot: Saved<SettingInput<"saveSlot">> },
+    seen: readonly SeenPost[],
+  ): Answering;
   updateSettings(change: SettingInput<"updateSettings">): Answering;
   setReviewRules(rules: SettingInput<"setReviewRules">): Answering;
   setAiSettings(change: SettingInput<"setAiSettings">): Answering;
@@ -250,20 +414,26 @@ export interface PublicationActions {
   ): Answering<string>;
   renameChannel(channelId: string, name: string): Answering;
   setChannelEnabled(channelId: string, enabled: boolean): Answering;
+  /** What connecting such a channel takes, as its piece says. */
+  connectForm(moduleId: string): Answering<ConnectForm>;
   /**
-   * Checks the keys with the service, then keeps them. They never come back out
-   * of the server.
+   * Keeps the keys in place of those that were there, and tries them. They never
+   * come back out of the server. Every field of the form is given, also one that
+   * hasn't changed, since nobody can read the old ones again.
+   *
+   * A service that says no is an answer with a `problem`, not a refusal: the
+   * channel has the new keys all the same, and needs others.
    */
   connectChannel(
     channelId: string,
     keys: Readonly<Record<string, string>>,
   ): Answering<ChannelCheck>;
   /**
-   * For services with a sign-in of their own. Ends in the address to open. The
-   * channel is connected once the person comes back from there.
+   * For services with a sign-in of their own. Ends in the address to open. Once
+   * the person is back from there, `testChannel` finds out whether it worked.
    */
   signInToChannel(channelId: string): Answering<{ address: string }>;
-  /** Posts nothing. */
+  /** Tries the connection, and counts a newsletter's readers. Posts nothing. */
   testChannel(channelId: string): Answering<ChannelCheck>;
   /** Deletes the keys. The channel stays, and gets nothing. */
   disconnectChannel(channelId: string): Answering;
@@ -276,24 +446,7 @@ export interface PublicationActions {
   removeMember(memberId: string): Answering;
 }
 
-export interface ChannelCheck {
-  /** Whose account it is, as the service says. */
-  account: string | null;
-}
-
-export interface ChannelUse {
-  /** Presets that lose the channel, or go because they lose their main place. */
-  presets: readonly { id: string; name: string; disappears: boolean }[];
-  /** Posts that aren't finished and go there. */
-  postIds: readonly string[];
-}
-
 type Saved<T extends { id: string }> = Omit<T, "id"> & { id?: string };
-
-export interface AiActions {
-  /** Titles that fit the publication and that it hasn't had yet. */
-  findIdeas(slot: SlotChoice): Answering<readonly string[]>;
-}
 
 export type Actions = WritingActions &
   ReviewActions &

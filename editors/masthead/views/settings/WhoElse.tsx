@@ -1,0 +1,40 @@
+/** For admins: who can read or change things past the list of members. */
+import { useReady } from "../../lib/use-newsroom.js";
+
+export function WhoElse() {
+  const { warning, workflowsNearby } = useReady();
+  if (warning === null && !workflowsNearby) return null;
+  return (
+    <div className="mh-notes max-w-[80ch]" data-look="red">
+      {warning !== null && <p>{warning}</p>}
+      {workflowsNearby && (
+        <>
+          <p>
+            Anyone who can sign in to this Switchboard and create workflows can
+            read your drafts.
+          </p>
+          {/* The same as docs/who-can-read-drafts.md. */}
+          <details className="mh-more">
+            <summary>What this means</summary>
+            <div className="mt-2 grid gap-1.75 text-mh-sm">
+              <p>
+                Workflows run on the same Switchboard. A workflow can be started
+                by every change to every document, and nothing asks whether its
+                owner may read that document.
+              </p>
+              <p>
+                So they can read drafts, comments and settings. They can’t
+                publish anything here, and they can’t read the keys of your
+                channels or of the AI.
+              </p>
+              <p>
+                If they aren’t to read them, ask whoever runs the Switchboard to
+                let fewer people sign in, or to give Masthead one of its own.
+              </p>
+            </div>
+          </details>
+        </>
+      )}
+    </div>
+  );
+}

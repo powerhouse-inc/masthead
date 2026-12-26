@@ -1,3 +1,4 @@
+import { stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blocking, problems } from "../../../lib/compose.js";
 import { goesTo } from "../dev/build-post.js";
@@ -93,7 +94,7 @@ describe("reviews", () => {
     await value(actions.editPost("sewing", { body }, state.contentRevision));
     expect(post("sewing").state.status).toBe("IN_REVIEW");
     expect(post("sewing").approved?.body).toBe(state.body);
-    await value(actions.withdraw("sewing"));
+    await value(actions.withdraw("sewing", stepSeen(post("sewing").state)));
     expect(post("sewing").approved?.body).toBe(state.body);
   });
 
@@ -229,7 +230,9 @@ describe("going out", () => {
   it("starts the teasers with the link that a person brings", async () => {
     const room = sampleNewsroom();
     const { actions, post } = atDesk(room);
-    const save = (url: string) => actions.saveLink("letter41", "substack", url);
+    const [{ at }] = post("letter41").state.deliveries;
+    const save = (url: string) =>
+      actions.saveLink("letter41", "substack", at, { url });
     expect((await refusal(save("letters.putright.example/p/1"))).message).toBe(
       "The link has to start with https://",
     );
@@ -309,4 +312,65 @@ describe("the sample's posts", () => {
     expect(written.length).toBeGreaterThan(5);
     expect(found).toEqual([]);
   });
+});
+
+describe("creating a post with an origin", () => {
+  const origin = "0123456789abcdef";
+  const slot = { at: new Date("2027-01-17T10:00:00Z"), slotId: "7-10:00" };
+  const post = {
+    title: "Zips",
+    status: "DRAFT",
+    destinations: [{ channelId: "x", role: "POST", delayMinutes: 0 }],
+  } as const;
+
+  it("ends in the same post, with the revision it started with", async () => {
+    vi.useFakeTimers({ now: SAMPLE_NOW });
+    const newsroom = sampleNewsroom();
+    const { actions } = newsroom.snapshot();
+    const first = await value(actions.createPost({ ...post, slot, origin }));
+    expect(first).toMatchObject({ withoutSlot: null, slot });
+    await value(
+      actions.editPost(first.postId, { body: "Text." }, first.madeOn),
+    );
+    await value(actions.schedule(first.postId, { at: new Date("2027-02-01") }));
+    const again = await value(actions.createPost({ ...post, slot, origin }));
+    // It names the time that it has by now.
+    expect(again).toEqual({
+      ...first,
+      slot: { at: new Date("2027-02-01"), slotId: undefined },
+    });
+  });
+
+  it("asks for the slot again if the post has none", async () => {
+    vi.useFakeTimers({ now: SAMPLE_NOW });
+    const newsroom = sampleNewsroom();
+    const { actions } = newsroom.snapshot();
+    const { postId } = await value(actions.createPost({ ...post, origin }));
+    const again = await value(actions.createPost({ ...post, slot, origin }));
+    expect(again).toMatchObject({ postId, slot, withoutSlot: null });
+    await value(actions.unschedule(postId));
+    const other = { ...post, title: "Other", slot, origin: `${origin}2` };
+    await value(actions.createPost(other));
+    const late = await value(actions.createPost({ ...post, slot, origin }));
+    expect(late.withoutSlot?.code).toBe("SLOT_TAKEN");
+    expect(late.slot).toBeNull();
+  });
+});
+
+it("stays with whoever is there while an action of somebody else ends", async () => {
+  vi.useFakeTimers({ now: SAMPLE_NOW });
+  const newsroom = sampleNewsroom({ delay: 1000 });
+  const seen: string[] = [];
+  // As a screen does: it reads the snapshot during the change.
+  newsroom.subscribe(() => seen.push(newsroom.snapshot().me.id));
+  const { actions } = newsroom.snapshot();
+  const post = { title: "Zips", status: "IDEA", destinations: [] } as const;
+  const made = actions.createPost(post);
+  await vi.advanceTimersByTimeAsync(100);
+  newsroom.become("dario");
+  const { postId } = await value(made);
+  expect(new Set(seen)).toEqual(new Set(["dario"]));
+  expect(newsroom.snapshot().me.id).toBe("dario");
+  const zips = newsroom.snapshot().posts.find(({ id }) => id === postId);
+  expect(zips?.state.author?.id).toBe("noor");
 });

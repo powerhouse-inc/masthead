@@ -15,7 +15,7 @@ import {
   type Look,
   type Standing,
 } from "./standing.js";
-import { capital, DAY } from "./time.js";
+import { capital } from "./time.js";
 import type { Day } from "./weeks.js";
 
 /** The columns, from an idea to what is out. */
@@ -291,12 +291,4 @@ function lineOf(
   }
   const isPlain = !urgent && text === STATUS_NAMES[state.status];
   return isPlain && state.status !== "PUBLISHING" ? null : { text, urgent };
-}
-
-/** A year from now or before, a day needs its year. */
-export function cardDate(at: number, now: number, { times }: Room): string {
-  const when = capital(times.when(at, now));
-  if (Math.abs(now - at) < 300 * DAY) return when;
-  const year = new Date(times.day(at) * DAY).getUTCFullYear();
-  return when.replace(", ", ` ${year}, `);
 }

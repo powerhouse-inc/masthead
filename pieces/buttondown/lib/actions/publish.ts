@@ -4,7 +4,11 @@ import {
 } from "../../../../integrations/buttondown/limits.js";
 import { placeholdersIn } from "../../../../integrations/buttondown/title.js";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { oneLine } from "../../../../lib/text.js";
+import {
+  imageInMarkdown,
+  inboxOf,
+  markdownForEmail,
+} from "../../../../lib/sent/buttondown.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { httpsUrl } from "../../../shared/http.js";
 import { coverForEmail, type MediaItem } from "../../../shared/media.js";
@@ -22,7 +26,6 @@ import {
   resultsOf,
 } from "../api.js";
 import { buttondownAuth } from "../auth.js";
-import { imageInMarkdown, markdownForEmail } from "../markdown.js";
 
 interface Email {
   id?: unknown;
@@ -89,7 +92,7 @@ function checkAudience(
 
 /** The subject, or a refusal if it can't be sent as it is. */
 function subjectOf({ title }: PublishInput): string {
-  const subject = oneLine(title);
+  const { subject } = inboxOf({ title, excerpt: "" });
   if (subject.length > SUBJECT_LENGTH) {
     throw new PostRefused(
       `The title has ${subject.length} characters, and Buttondown takes ${SUBJECT_LENGTH}. Nothing was sent. Shorten the title.`,
@@ -118,7 +121,7 @@ function contentOf(
   return {
     subject,
     body: body.filter(Boolean).join("\n\n"),
-    description: input.excerpt.trim(),
+    description: inboxOf(input).preview,
     canonical_url: input.canonicalUrl ?? "",
     image: cover?.url ?? "",
     metadata: { masthead_delivery: input.deliveryId },

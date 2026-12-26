@@ -30,12 +30,30 @@ export function MediaView({ media }: { media: Media }) {
       </p>
     );
   }
-  if (address === undefined) return <div className="mh-media" style={shape} />;
+  if (address === undefined) {
+    return (
+      <div
+        className="mh-media"
+        role="img"
+        aria-label={alt}
+        data-kind={kind}
+        style={shape}
+      />
+    );
+  }
   return kind === "IMAGE" ? (
-    <img className="mh-media" src={address} alt={alt} style={shape} />
+    <img
+      className="mh-media"
+      // Only what can be seen can be approved.
+      data-seen
+      src={address}
+      alt={alt}
+      style={shape}
+    />
   ) : (
     <video
       className="mh-media"
+      data-seen
       src={address}
       aria-label={alt}
       controls

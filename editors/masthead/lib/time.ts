@@ -3,7 +3,7 @@
  * words for them. Moments are milliseconds since 1970.
  */
 import { tzOffset } from "@date-fns/tz";
-import { slotTimes } from "../../../lib/slots.js";
+import { instantOf, slotTimes } from "../../../lib/slots.js";
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
@@ -98,13 +98,17 @@ export function timesIn(timezone: string | null | undefined) {
   /** `Thu 14 Jan`. */
   const fullDay = (at: number) =>
     `${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]}`;
+  const year = (at: number) => local(at).getUTCFullYear();
+  /** As `fullDay`, with its year if that isn't the one of `from`. */
+  const dateFrom = (at: number, from: number) =>
+    `${fullDay(at)}${year(at) === year(from) ? "" : ` ${year(at)}`}`;
 
   function dayName(at: number, now: number): string {
     const away = day(at) - day(now);
     if (away === 0) return "today";
     if (away === 1) return "tomorrow";
     if (away === -1) return "yesterday";
-    return fullDay(at);
+    return dateFrom(at, now);
   }
 
   return {
@@ -120,11 +124,26 @@ export function timesIn(timezone: string | null | undefined) {
     fullDay,
     dayName,
     when: (at: number, now: number) => `${dayName(at, now)}, ${clockName(at)}`,
+    /** `at 10:30`, or `on Sat 16 Jan at 10:30` if that isn't the day of `from`. */
+    clockAfter: (at: number, from: number) =>
+      day(at) === day(from)
+        ? `at ${clockName(at)}`
+        : `on ${dateFrom(at, from)} at ${clockName(at)}`,
     /** For the middle of a sentence. */
     whenAt(at: number, now: number) {
       const near = Math.abs(day(at) - day(now)) <= 1;
       return `${near ? "" : "on "}${dayName(at, now)} at ${clockName(at)}`;
     },
+    /**
+     * The moment at which the clocks there show this date and time, as fields
+     * for them write it. Null if one of them isn't filled in.
+     */
+    moment(date: string, time: string): number | null {
+      const wall = Date.parse(`${date}T${time}:00Z`);
+      return Number.isNaN(wall) ? null : instantOf(zone, wall);
+    },
+    /** The date of a moment there, as a field for dates takes it. */
+    date: (at: number) => local(at).toISOString().slice(0, 10),
     /** The start of every day from `from` up to but not at `to`. */
     midnights: (from: number, to: number) =>
       slotTimes(MIDNIGHTS, zone, new Date(from), new Date(to)).map(({ at }) =>

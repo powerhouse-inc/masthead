@@ -108,6 +108,19 @@ describe("what the band says of teasers", () => {
     );
   });
 
+  it("names the day of one that leaves on another", () => {
+    const { state } = onItsWay;
+    const destinations = state.destinations.map((one) => ({
+      ...one,
+      delayMinutes: one.role === "TEASER" ? 2 * 24 * 60 : 0,
+    }));
+    expect(
+      words(room, { ...onItsWay, state: { ...state, destinations } }),
+    ).toBe(
+      "The teaser on X goes out on Thu 14 Jan at 10:00, with a link to putright.example/a-post.",
+    );
+  });
+
   it("is why one can't go", () => {
     expect(words(withChannel(room, "x", { enabled: false }))).toBe(
       "X gets nothing until it is switched on.",

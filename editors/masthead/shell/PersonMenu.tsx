@@ -1,9 +1,10 @@
-import { can, type Role } from "../../../lib/roles.js";
+import type { Role } from "../../../lib/roles.js";
 import { hrefOf } from "../lib/place.js";
 import { useReady } from "../lib/use-newsroom.js";
 import { initialsOf } from "../ui/Avatar.js";
 import { Icon, Menu, type MenuItem } from "../ui/index.js";
 import { useHost } from "./host.js";
+import { useSignOut } from "./use-sign-out.js";
 
 export const ROLE_NAMES: Record<Role, string> = {
   ADMIN: "Admin",
@@ -15,17 +16,15 @@ export const ROLE_NAMES: Record<Role, string> = {
 export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const { me } = useReady();
   const { extras = [] } = useHost();
-  const items: MenuItem[] = [];
-  if (can(me.role, "manageSettings", false)) {
-    items.push({
+  const { start: signOut, dialog } = useSignOut();
+  const items: MenuItem[] = [
+    {
       key: "settings",
       label: "Settings",
       hint: "Slots, members, review rules",
       href: hrefOf("settings"),
       start: <Icon name="settings" />,
-    });
-  }
-  items.push(
+    },
     { key: "shortcuts", label: "Shortcuts", onSelect: onShortcuts },
     ...extras
       .filter(({ isExtra }) => !isExtra)
@@ -35,31 +34,37 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
         hint,
         onSelect: run,
       })),
-  );
+    ...(signOut
+      ? [{ key: "sign-out", label: "Sign out", onSelect: signOut }]
+      : []),
+  ];
   return (
-    <Menu
-      label="You"
-      align="end"
-      note={
-        <>
-          <b className="block text-mh-md font-semibold text-mh-ink">
-            {me.name}
-          </b>
-          {ROLE_NAMES[me.role]}
-        </>
-      }
-      items={items}
-    >
-      {(trigger) => (
-        <button
-          {...trigger}
-          type="button"
-          className="mh-me"
-          aria-label={`You are ${me.name}. Open your menu`}
-        >
-          {initialsOf(me.name)}
-        </button>
-      )}
-    </Menu>
+    <>
+      <Menu
+        label="You"
+        align="end"
+        note={
+          <>
+            <b className="block text-mh-md font-semibold text-mh-ink">
+              {me.name}
+            </b>
+            {ROLE_NAMES[me.role]}
+          </>
+        }
+        items={items}
+      >
+        {(trigger) => (
+          <button
+            {...trigger}
+            type="button"
+            className="mh-me"
+            aria-label={`You are ${me.name}. Open your menu`}
+          >
+            {initialsOf(me.name)}
+          </button>
+        )}
+      </Menu>
+      {dialog}
+    </>
   );
 }

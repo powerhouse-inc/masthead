@@ -160,3 +160,46 @@ describe("when words are marked at all", () => {
     expect(isMarked({ status: "CHANGES_REQUESTED", reviews: [{}] })).toBe(true);
   });
 });
+
+describe("the lines that are the same at both ends", () => {
+  /** The parts of each word, compared in one piece as a single line. */
+  const flat = (text: string) => text.replaceAll("\n", " ");
+  it("change nothing about which words are new", () => {
+    let seed = 11;
+    const next = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
+    const line = () =>
+      Array.from({ length: 1 + next(4) }, () => "abcdef"[next(6)]).join(" ");
+    for (let round = 0; round < 2000; round++) {
+      const lines = Array.from({ length: 1 + next(8) }, line);
+      const changed = lines.flatMap((one) => {
+        const roll = next(10);
+        return roll === 0
+          ? []
+          : roll === 1
+            ? [`${one} new`]
+            : roll === 2
+              ? [line(), one]
+              : [one];
+      });
+      const [old, text] = [lines.join("\n"), changed.join("\n")];
+      const parts = ink(text, old);
+      expect(parts.map((part) => part.text).join("")).toBe(text);
+      // Black words are words of the old text, in their order.
+      const black = parts
+        .filter(({ fresh }) => !fresh)
+        .map((part) => part.text);
+      const words = flat(old).split(" ");
+      let at = 0;
+      for (const word of flat(black.join("\n")).split(" ").filter(Boolean)) {
+        while (at < words.length && words[at] !== word) at++;
+        expect(at, `${round}: ${old} | ${text}`).toBeLessThan(words.length);
+        at++;
+      }
+      // Nothing is lost: old words are black or told as gone.
+      const kept = [...black, ...parts.map(({ gone }) => gone)].join("\n");
+      expect(flat(kept).split(" ").filter(Boolean).toSorted()).toEqual(
+        words.toSorted(),
+      );
+    }
+  });
+});

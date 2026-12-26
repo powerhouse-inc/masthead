@@ -30,6 +30,8 @@ export interface Place {
    * can't know it, and `usePlace` does.
    */
   from?: View;
+  /** The last screen that wasn't a post, as posts are opened from all of them. */
+  opener?: View;
 }
 
 const DESK: Place = { view: "desk", id: null, detail: null };
