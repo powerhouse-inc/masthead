@@ -45,6 +45,21 @@ describe("the app's own rules", () => {
     expect(foreign.filter((line) => !/: (--|from|to )/.test(line))).toEqual([]);
   });
 
+  it("belong to one file each, so that no two parts share a name by chance", () => {
+    const homes = new Map<string, Set<string>>();
+    // The tokens are for all, and their file gives nothing its looks.
+    const looks = styles.filter((file) => file !== "ui/tokens.css");
+    for (const file of looks) {
+      // A class alone at the start of a rule, which gives it its looks.
+      const names = read(file).matchAll(/^ {2}(\.mh-[\w-]+)(?: \{|,)$/gm);
+      for (const [, name] of names) {
+        homes.set(name, (homes.get(name) ?? new Set()).add(file));
+      }
+    }
+    const shared = [...homes].filter(([, files]) => files.size > 1);
+    expect(shared.map(([name, files]) => [name, ...files])).toEqual([]);
+  });
+
   it("are in the layer for packages, so Connect's order holds", () => {
     for (const file of styles) {
       const code = read(file).replace(/\/\*[\s\S]*?\*\//g, "");

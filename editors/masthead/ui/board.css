@@ -290,7 +290,7 @@
       opacity: 0.35;
     }
     /* Its head says so already, and what comes of it as well. */
-    & > .mh-rail,
+    & > .mh-verb-rail,
     & > .mh-press > .mh-verb {
       display: none;
     }
