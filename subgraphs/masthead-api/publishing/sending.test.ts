@@ -704,6 +704,70 @@ describe("a post with teasers", () => {
   });
 });
 
+describe("what still has to hold after the start", () => {
+  it("a teaser waits while others can change the publication", async () => {
+    const places: Place[] = [
+      ["blog", "MAIN"],
+      [x, "TEASER", { delayMinutes: 30 }],
+    ];
+    const id = await world.post({ to: places });
+    await world.at("09:00", id);
+    const { permissions } = world.api;
+    await permissions.setDocumentProtection(world.driveId, false);
+    expect(await world.at("09:30", id)).toBe(Date.parse(day("09:31")));
+    expect(world.engine.tries).toEqual([]);
+    expect(status(id)).toBe("WAITING");
+    expect((await world.ledger.held(id))?.passes).toBe(true);
+    await permissions.setDocumentProtection(world.driveId, true);
+    await world.at("09:40", id);
+    expect(status(id)).toBe("SENT");
+    expect(await world.ledger.held(id)).toBeUndefined();
+  });
+
+  /** A refused text that somebody has changed, and somebody else approved. */
+  async function changedText() {
+    const id = await sent(REFUSED);
+    const { editor, author } = PEOPLE;
+    const at = new Date().toISOString();
+    const { reopenDestination, reviewDestination } = Post.actions;
+    const change = { channelId: x, text: "Changed", by: { id: author }, at };
+    await world.api.write(id, reopenDestination(change));
+    const contentHash = destinationFingerprint(world.stateOf(id), x);
+    const review = { channelId: x, verdict: "APPROVE", contentHash } as const;
+    const rules = world.rulesNow();
+    await world.api.write(
+      id,
+      reviewDestination({ ...review, rules, by: { id: editor }, at }),
+    );
+    expect(status(id)).toBe("QUEUED");
+    return id;
+  }
+
+  it("a changed text needs an approval that counts by today's rules", async () => {
+    const id = await changedText();
+    const { setMemberRole } = Publication.actions;
+    const demoted = setMemberRole({ id: PEOPLE.editor, role: "AUTHOR" });
+    await world.api.write(world.publicationId, demoted);
+    await world.at(1, id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/isn't approved any more/) as string,
+    });
+    expect(world.engine.tries).toHaveLength(1);
+  });
+
+  it("a changed text needs a history that is sound", async () => {
+    const id = await changedText();
+    world.history.mockResolvedValue({ ok: false, reason: "Changed later." });
+    await world.at(1, id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      ...{ status: "FAILED", error: "Changed later." },
+    });
+    expect((await world.ledger.held(id))?.reason).toBe("Changed later.");
+    expect(world.engine.tries).toHaveLength(1);
+  });
+});
+
 it("a change of the channel's settings meanwhile changes nothing of the copy", async () => {
   const id = await sent(limited(60), SENT);
   const { updateSettings } = Publication.actions;
