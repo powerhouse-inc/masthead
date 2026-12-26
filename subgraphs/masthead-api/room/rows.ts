@@ -1,0 +1,132 @@
+/**
+ * The table `room`: which posts a publication has, since when each rests, and
+ * whose words it holds. With it a room needn't read thousands of documents after
+ * a restart, only those that something can still happen to.
+ *
+ * A row that says that a post rests has to be right, or nobody would look at the
+ * post again. So that is taken back before each change of it, and noted again
+ * only by somebody who has read it with nothing changed since.
+ */
+import type { Authors } from "../../../lib/authors.js";
+import { keptTables } from "../accepted.js";
+import { withLock } from "../locks.js";
+import type { PublicationDocument } from "../permissions/find.js";
+import type { PostDocument } from "../post-access.js";
+import type { PostsDB } from "../post-tables.js";
+
+export interface Row {
+  postId: string;
+  publicationId: string;
+  /** -1 while the post is being made. */
+  revision: number;
+  restsSince: string | null;
+  authors: Authors;
+  changedBy: string | null;
+}
+
+type Listed = Pick<Row, "postId" | "revision" | "restsSince">;
+type Stored = PostsDB["room"];
+
+/** How often each post was about to change since the start. */
+const changes = new Map<string, number>();
+export const changesOf = (postId: string): number => changes.get(postId) ?? 0;
+
+/** Writes to one row go one after another. */
+const inLine = <T>(postId: string, task: () => Promise<T>) =>
+  withLock(`room:${postId}`, task);
+
+/** Before a post changes: nobody can say any more that it rests. */
+export async function wakeRow(postId: string): Promise<void> {
+  changes.set(postId, changesOf(postId) + 1);
+  const db = await keptTables();
+  await inLine(postId, () =>
+    db
+      .updateTable("room")
+      .set({ rests_since: null })
+      .where("post_id", "=", postId)
+      .where("rests_since", "is not", null)
+      .execute(),
+  );
+}
+
+/** Before a post is made. What comes of it, a room looks up. */
+export async function beginRow(
+  publicationId: string,
+  postId: string,
+): Promise<void> {
+  const db = await keptTables();
+  await db
+    .insertInto("room")
+    .values({
+      ...{ post_id: postId, publication_id: publicationId, revision: -1 },
+      ...{ rests_since: null, authors: "{}", changed_by: null },
+    })
+    .onConflict((conflict) => conflict.doNothing())
+    .execute();
+}
+
+/**
+ * Saves what was read of a post. `seen` is how often it was about to change when
+ * it was read, and `before` the row from then.
+ */
+export async function saveRow(
+  { postId, publicationId, revision, restsSince, authors, changedBy }: Row,
+  seen: number,
+  before: Stored | undefined,
+): Promise<void> {
+  const row = {
+    publication_id: publicationId,
+    revision,
+    authors: JSON.stringify(authors),
+    changed_by: changedBy,
+  };
+  const isSame =
+    before?.revision === revision && before.rests_since === restsSince;
+  if (isSame) return;
+  const db = await keptTables();
+  await inLine(postId, async () => {
+    const now = {
+      ...row,
+      rests_since: changesOf(postId) === seen ? restsSince : null,
+    };
+    await db
+      .insertInto("room")
+      .values({ post_id: postId, ...now })
+      .onConflict((conflict) => conflict.column("post_id").doUpdateSet(now))
+      .execute();
+  });
+}
+
+/**
+ * All posts of a publication. `posts` finds them without the table, for a
+ * publication from before there was one, and for a database that was put back.
+ */
+export async function rowsFor(
+  { header: { id } }: PublicationDocument,
+  posts: () => Promise<PostDocument[]>,
+): Promise<Listed[]> {
+  const db = await keptTables();
+  const filled = await db
+    .selectFrom("room_filled")
+    .selectAll()
+    .where("publication_id", "=", id)
+    .executeTakeFirst();
+  if (!filled) {
+    for (const { header } of await posts()) await beginRow(id, header.id);
+    await db
+      .insertInto("room_filled")
+      .values({ publication_id: id })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute();
+  }
+  const rows = await db
+    .selectFrom("room")
+    .select(["post_id", "revision", "rests_since"])
+    .where("publication_id", "=", id)
+    .execute();
+  return rows.map((row) => ({
+    postId: row.post_id,
+    revision: row.revision,
+    restsSince: row.rests_since,
+  }));
+}

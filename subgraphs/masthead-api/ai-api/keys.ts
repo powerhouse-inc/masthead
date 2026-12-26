@@ -5,6 +5,7 @@
  */
 import { giveUp } from "../ai/jobs.js";
 import { VIDEO } from "../ai/problems.js";
+import { aiHasChanged } from "../room/facts.js";
 import type { Runtime } from "./runtime.js";
 import { open } from "./secrets.js";
 import { createSharedLock, type SharedLock } from "./shared-lock.js";
@@ -90,9 +91,13 @@ export function changeKey(
 ): Promise<void> {
   return locks.alone(publicationId, async () => {
     const lost = await lostBy(runtime, publicationId, key);
-    await store();
-    for (const job of lost) {
-      await giveUp(runtime.kit, job, VIDEO.keyChanged);
+    try {
+      await store();
+      for (const job of lost) {
+        await giveUp(runtime.kit, job, VIDEO.keyChanged);
+      }
+    } finally {
+      aiHasChanged(publicationId);
     }
   });
 }

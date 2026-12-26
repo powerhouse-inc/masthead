@@ -258,6 +258,8 @@ export async function createTestReactor({
     client.read,
   );
   const args = {
+    // Without a workflow engine, as in `testing.ts`.
+    graphqlManager: { hasSubgraphHandler: () => false },
     readClient: client.read,
     reactorClient: client,
     authorizationService: rules,

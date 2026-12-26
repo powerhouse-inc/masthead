@@ -46,6 +46,26 @@ export interface PostsDB {
     first: string;
     second: string;
   };
+  /**
+   * What the page's answer says of a post that its document doesn't, for every
+   * post of ours: see `room/`. The document has the last word.
+   */
+  room: {
+    post_id: string;
+    publication_id: string;
+    /** The `header.revision.global` that the row is about. -1 for none yet. */
+    revision: number;
+    /**
+     * Since when nothing has happened to a post that is out or put away. Null
+     * for all others, and while nobody knows.
+     */
+    rests_since: string | null;
+    /** `Authors`, as JSON. */
+    authors: string;
+    changed_by: string | null;
+  };
+  /** The publications whose posts are all in `room`. */
+  room_filled: { publication_id: string };
   /** Each version of a post that was approved: see `approved.ts`. */
   approved: {
     post_id: string;
@@ -125,6 +145,27 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("first", "text", (col) => col.notNull())
     .addColumn("second", "text", (col) => col.notNull())
     .addPrimaryKeyConstraint("swaps_key", ["post_a", "post_b"])
+    .execute();
+  await db.schema
+    .createTable("room")
+    .ifNotExists()
+    .addColumn("post_id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("revision", "integer", (col) => col.notNull())
+    .addColumn("rests_since", "varchar(32)")
+    .addColumn("authors", "text", (col) => col.notNull())
+    .addColumn("changed_by", "varchar(255)")
+    .execute();
+  await db.schema
+    .createIndex("room_by_publication")
+    .ifNotExists()
+    .on("room")
+    .column("publication_id")
+    .execute();
+  await db.schema
+    .createTable("room_filled")
+    .ifNotExists()
+    .addColumn("publication_id", "varchar(255)", (col) => col.primaryKey())
     .execute();
   await db.schema
     .createTable("approved")

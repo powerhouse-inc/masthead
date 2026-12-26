@@ -26,6 +26,7 @@ import {
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { up } from "./migrations.js";
 import { logFailure } from "../../subgraphs/masthead-api/errors.js";
+import { heardOf } from "../../subgraphs/masthead-api/room/news.js";
 import {
   patiently,
   sayOnce,
@@ -90,6 +91,19 @@ const says = (stored: object | undefined, row: object) =>
   Object.entries(row).every(
     ([column, value]) => (stored as Record<string, unknown>)[column] === value,
   );
+
+/** The rooms hear of what is done past the API, too, such as a deletion. */
+function tellRooms(operations: OperationWithContext[]): void {
+  for (const { operation, context } of operations) {
+    const { action, index } = operation;
+    if (action.type === "DELETE_DOCUMENT" || action.type === "PURGE_DOCUMENT") {
+      const { documentId } = Object(action.input) as { documentId?: string };
+      heardOf(documentId ?? context.documentId, null);
+    } else if (context.scope === "global") {
+      heardOf(context.documentId, index + 1);
+    }
+  }
+}
 
 /**
  * Keeps one row for every post and publication that the API has made. It never
@@ -169,6 +183,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   }
 
   onOperations(operations: OperationWithContext[]): Promise<void> {
+    tellRooms(operations);
     if (!this.ready) return Promise.resolve();
     return this.inTurn(async () => {
       if (!(await this.isChosen())) return;

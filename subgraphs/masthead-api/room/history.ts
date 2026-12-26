@@ -1,0 +1,155 @@
+/**
+ * Whose words a post holds, from its history. That takes every change that was
+ * ever made, so it goes on from where it was the last time, if it can.
+ */
+import type { GlobalStateOf, Operation } from "document-model";
+import { Post } from "../../../document-models/post/index.js";
+import {
+  authorsAfter,
+  NOBODY,
+  writersAfter,
+  type Writers,
+} from "../../../lib/authors.js";
+import { wordsOf } from "../../../lib/words.js";
+import { standingRows } from "../permissions/audit.js";
+import { switchboard } from "../permissions/switchboard.js";
+import type { PostDocument } from "../post-access.js";
+
+type State = GlobalStateOf<typeof Post>;
+
+/** A post as it was, and whose words it held then. */
+export interface Known extends Writers {
+  revision: number;
+  state: State;
+}
+
+/** Others get their turn after so long, also while a long history is read. */
+const TURN_MS = 10;
+
+const pause = () =>
+  new Promise<void>((go) => {
+    setImmediate(go);
+  });
+
+/** The rows of a scope from an index on, the oldest first. */
+async function rowsOf(
+  postId: string,
+  scope: string,
+  from: number,
+): Promise<Operation[]> {
+  const { read } = switchboard().client;
+  const found: Operation[] = [];
+  let cursor: string | undefined = String(from);
+  while (cursor !== undefined) {
+    const page = await read.getOperations(
+      postId,
+      { scopes: [scope] },
+      undefined,
+      { cursor, limit: 200 },
+    );
+    found.push(...page.results);
+    cursor = page.nextCursor;
+  }
+  return found;
+}
+
+/** The post as it was created. */
+async function firstOf(postId: string): Promise<State | undefined> {
+  for (const { action } of await rowsOf(postId, "document", 0)) {
+    const { initialState } = Object(action.input) as {
+      initialState?: { global?: State };
+    };
+    if (initialState?.global) return initialState.global;
+  }
+  return undefined;
+}
+
+/** Whose words they are at first: all of whoever has created the post. */
+const atFirst = (first: State): Writers =>
+  writersAfter(NOBODY, Post.utils.createDocument().state.global, first, {
+    input: { by: first.author },
+  });
+
+/** Plays the rows, and says whose words the post holds after them. */
+async function played(
+  start: State,
+  writers: Writers,
+  rows: readonly Operation[],
+): Promise<Known> {
+  let state = start;
+  let since = performance.now();
+  for (const { action } of rows) {
+    const document = Post.utils.createDocument({ global: state });
+    const next = Post.reducer(document, action).state.global;
+    writers = writersAfter(writers, state, next, action);
+    state = next;
+    if (performance.now() - since > TURN_MS) {
+      await pause();
+      since = performance.now();
+    }
+  }
+  return { ...writers, state, revision: 0 };
+}
+
+const areSame = (one: State, other: State) => {
+  const [mine, theirs] = [wordsOf(one), wordsOf(other)];
+  const fields = Object.keys({ ...mine, ...theirs }) as (keyof typeof mine)[];
+  return fields.every((field) => mine[field] === theirs[field]);
+};
+
+/**
+ * Whose words the post holds. If the history doesn't lead to this very text,
+ * nobody can tell of what is different, and it stays unnamed.
+ */
+export async function writersOf(
+  { header, state: { global: now } }: PostDocument,
+  known?: Known,
+): Promise<Writers> {
+  const { id } = header;
+  const { global: revision = 0 } = header.revision;
+  const until = (rows: Operation[]) =>
+    rows.filter(({ index }) => index < revision);
+  const standing = (rows: Operation[]) =>
+    standingRows(rows).filter(
+      ({ error, deniedReason }) => !error && !deniedReason,
+    );
+
+  if (known && known.revision <= revision) {
+    if (known.revision === revision) return known;
+    const rows = until(await rowsOf(id, "global", known.revision));
+    // Something was put in before what is known already.
+    const goesBack = rows.some(
+      ({ index, skip }) => index - skip < known.revision,
+    );
+    if (!goesBack) {
+      const end = await played(known.state, known, standing(rows));
+      if (areSame(end.state, now)) return end;
+    }
+  }
+  const first = await firstOf(id);
+  if (first) {
+    const rows = until(await rowsOf(id, "global", 0));
+    const end = await played(first, atFirst(first), standing(rows));
+    if (areSame(end.state, now)) return end;
+    return {
+      authors: authorsAfter(
+        end.authors,
+        wordsOf(end.state),
+        wordsOf(now),
+        null,
+      ),
+      changedBy: end.changedBy,
+    };
+  }
+  return known
+    ? {
+        authors: authorsAfter(
+          known.authors,
+          wordsOf(known.state),
+          wordsOf(now),
+          null,
+        ),
+        changedBy: known.changedBy,
+      }
+    : NOBODY;
+}

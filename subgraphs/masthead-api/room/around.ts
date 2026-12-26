@@ -1,0 +1,91 @@
+/**
+ * What surrounds a publication, and isn't in its documents: the AI, the workflow
+ * engine and the addresses.
+ */
+import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
+import { createHash } from "node:crypto";
+import { can } from "../../../lib/roles.js";
+import { aiStateFor, noAiYet, type AiState } from "../ai-api/state.js";
+import { available } from "../engine/runtime.js";
+import type { DriveId } from "../permissions/find.js";
+import { addressOf } from "../publications.js";
+import type { Actor, Room } from "./copy.js";
+import { aiVersion, known } from "./facts.js";
+import { siteAddressOf } from "./site.js";
+
+export interface Around {
+  ai: AiState;
+  workflowsMissing: string | null;
+  workflowsNearby: boolean;
+  driveAddress: string | null;
+  blogAddress: string | null;
+  warning: string | null;
+}
+
+const WORKFLOWS = "workflow-runtime";
+
+/** The Switchboard's own address, if it knows one that others can open. */
+function originOf({ http }: Partial<Pick<BaseSubgraph, "http">>) {
+  const address = http?.baseUrl;
+  return address && URL.canParse(address) ? address : null;
+}
+
+export async function aroundOf(
+  { request, subgraph }: { request: Context; subgraph: BaseSubgraph },
+  {
+    room,
+    driveId,
+    warning,
+  }: {
+    room: Room;
+    driveId: DriveId;
+    warning: string | null;
+  },
+  me: Actor,
+): Promise<Around> {
+  const { header, state } = room.publication;
+  const { slug, textModel, imageModel, videoModel } = state.global;
+  const { id } = header;
+  // With all that it depends on, so that a change is never answered with what
+  // was so before it.
+  const aiKey = [
+    ...["ai", id, me.role, aiVersion(id)],
+    ...[textModel, imageModel, videoModel],
+  ].join("\n");
+  const [ai, workflowsMissing, site] = await Promise.all([
+    known(
+      aiKey,
+      () => aiStateFor(subgraph, { ...me }, room.publication),
+      noAiYet,
+    ),
+    known(
+      "workflows",
+      async () => {
+        const engine = await available(subgraph);
+        return engine.ok ? null : engine.reason;
+      },
+      () => null,
+    ),
+    siteAddressOf(id),
+  ]);
+  const base = originOf(subgraph);
+  return {
+    ...{ ai, workflowsMissing },
+    // Whoever is signed in may create documents, and so workflows, on every
+    // Switchboard that Masthead runs on. Who can sign in, nobody can tell here.
+    workflowsNearby:
+      subgraph.graphqlManager?.hasSubgraphHandler(WORKFLOWS) ?? true,
+    driveAddress: request.headers.host ? addressOf(driveId, request) : null,
+    blogAddress:
+      site ??
+      (base && slug ? `${base}/blog/${encodeURIComponent(slug)}` : null),
+    warning: can(me.role, "manageMembers", false) ? warning : null,
+  };
+}
+
+/** To tell whether somebody has it already. */
+export const hashOf = (around: Around): string =>
+  createHash("sha256")
+    .update(JSON.stringify(around))
+    .digest("hex")
+    .slice(0, 12);

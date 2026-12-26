@@ -77,6 +77,7 @@ async function modelFor(to: Asked, kind: Kind) {
     const note = privacyOf(kind, model, to.env);
     return {
       model: model.id,
+      name: model.name,
       privacy: note.text,
       privacySource: note.source,
       providerMayKeep: model.providerMayKeep,
@@ -87,6 +88,7 @@ async function modelFor(to: Asked, kind: Kind) {
     if (!isAnswer(error)) throw error;
     return {
       model: chosenId(to, kind),
+      name: chosenId(to, kind),
       privacy: null,
       privacySource: null,
       providerMayKeep: null,
@@ -103,10 +105,17 @@ const ownKeyOf = (to: Asked) =>
     .where("publication_id", "=", ownerOf(to).publicationId)
     .executeTakeFirst();
 
-/** Whether AI is there for a publication, with whose key, and what isn't. */
-async function whatThereIs(to: Asked) {
+/**
+ * Whether AI is there for a publication, with whose key, and what isn't. The
+ * models come from the service, so whoever shows them only with a key can leave
+ * them out without one: then nobody outside is asked.
+ */
+export async function whatThereIs(to: Asked, onlyWithKey = false) {
   const { env, member } = to;
   const missing: string[] = [];
+  /** Why there is no AI, and why there can't be an own key. */
+  let whyNone: string | null = null;
+  let whyNoOwnKey: string | null = null;
   const own = await ownKeyOf(to);
   let key: "OWN" | "SERVER" | null = null;
   let isOpenRouter = true;
@@ -121,20 +130,24 @@ async function whatThereIs(to: Asked) {
     }
   } catch (error) {
     if (!isAnswer(error)) throw error;
-    missing.push(error.message);
+    whyNone = error.message;
+    missing.push(whyNone);
   }
-  if (isOpenRouter && !hasMasterKey(env) && !own) {
-    missing.push(
-      `An admin can't save a key of the publication's own until ${OPERATOR} sets ${MASTER_KEY}.`,
-    );
+  if (!isOpenRouter) whyNoOwnKey = ownKeyUnused().message;
+  else if (!hasMasterKey(env)) {
+    whyNoOwnKey = `An admin can't save a key of the publication's own until ${OPERATOR} sets ${MASTER_KEY}.`;
+    if (!own) missing.push(whyNoOwnKey);
   }
   if (!to.files()) {
     missing.push(
       `Images and videos have no place for their files. Ask ${OPERATOR} to look for post-index in the Switchboard's log.`,
     );
   }
+  const isShown = key !== null || !onlyWithKey;
   const allowed = async (kind: Kind) =>
-    can(member.actor.role, NEEDS[kind], false) ? modelFor(to, kind) : null;
+    isShown && can(member.actor.role, NEEDS[kind], false)
+      ? modelFor(to, kind)
+      : null;
   const [text, image, video] = await Promise.all(
     (["text", "image", "video"] as const).map(allowed),
   );
@@ -144,6 +157,8 @@ async function whatThereIs(to: Asked) {
     ownKeySet: own !== undefined,
     canSaveOwnKey: isOpenRouter && hasMasterKey(env),
     missing,
+    whyNone,
+    whyNoOwnKey,
     text,
     image,
     video,

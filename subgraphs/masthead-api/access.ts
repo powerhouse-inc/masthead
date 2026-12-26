@@ -49,8 +49,9 @@ export function requireCaller(request: Context, to: string): string {
 /**
  * Reads a document as the caller. The reactor leaves out what its policy
  * doesn't let them see, and this gives nothing if that is the content. Without
- * the `subject` a read would be the Switchboard's own, which sees everything:
- * no other place in the API reads a document to show it.
+ * the `subject` a read would be the Switchboard's own, which sees everything.
+ * Only `room/` reads documents like that to show them: one copy for all members,
+ * after it has found the caller in the groups that the policies name.
  */
 export async function readFor<TState extends PHBaseState>(
   { clients, user }: Context,
@@ -76,6 +77,13 @@ async function allowed<T>(check: Promise<T>, message: string): Promise<T> {
     throw error;
   }
 }
+
+/** For somebody who can open the drive, and has no business in it. */
+export const notAMember = (request: Context) =>
+  problem(
+    "NOT_A_MEMBER",
+    `You aren't a member of this publication. ${askToBeAdded(request)}`,
+  );
 
 /** Whom to ask, and what they need. An admin adds people by their address. */
 const askToBeAdded = ({ user }: Context) =>
@@ -146,12 +154,7 @@ export async function requireMember(
   const found = await requirePublication(drive.id, id);
   const publication = await readFor(request, Publication, found.header.id);
   const actor = publication?.state.global.members.find((one) => one.id === id);
-  if (!publication || !actor) {
-    throw problem(
-      "NOT_A_MEMBER",
-      `You aren't a member of this publication. ${askToBeAdded(request)}`,
-    );
-  }
+  if (!publication || !actor) throw notAMember(request);
   // The reactor goes by the group, and the API must never allow more.
   if (!(await peopleIn(groupsIn(found), actor.role)).includes(id)) {
     throw problem(

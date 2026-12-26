@@ -1,0 +1,609 @@
+/** What the page gets of a publication, on a real reactor. */
+import { fingerprint } from "../../../document-models/post/fingerprint.js";
+import { Post } from "../../../document-models/post/index.js";
+import {
+  withAnswer,
+  type PageCopy,
+  type RoomAnswer,
+} from "../../../lib/page-copy.js";
+import { rulesOf } from "../../../lib/publication.js";
+import { publicationLock } from "../access.js";
+import type { ApprovedVersion } from "../approved.js";
+import { withLock } from "../locks.js";
+import { findPublication } from "../permissions/find.js";
+import { switchboard } from "../permissions/switchboard.js";
+import { postTables } from "../post-tables.js";
+import { PEOPLE, refusal, testDatabase } from "../testing.js";
+import {
+  createTestReactor,
+  type Newsroom,
+  type Step,
+  type TestReactor,
+} from "../testing-reactor.js";
+import { afterChange, together } from "./news.js";
+import { setOutsideImages, type OutsideImage } from "./outside.js";
+import { forgetRooms } from "./rooms.js";
+
+const { actions } = Post;
+const at = "2026-01-01T00:00:00.000Z";
+const [ada, eli, bo, rae] = [
+  PEOPLE.admin,
+  PEOPLE.editor,
+  PEOPLE.author,
+  PEOPLE.reader,
+].map((id) => ({ id }));
+
+let reactor: TestReactor;
+let room: Newsroom;
+beforeAll(async () => {
+  reactor = await createTestReactor();
+}, 60_000);
+beforeEach(async () => {
+  room = await reactor.newsroom();
+});
+afterEach(() => {
+  setOutsideImages(undefined);
+  vi.restoreAllMocks();
+});
+afterAll(() => reactor.stop());
+
+const ask = (who = ada, args: object = {}) =>
+  reactor.run<RoomAnswer>(
+    "mastheadRoom",
+    { driveId: room.driveId, ...args },
+    who.id,
+  );
+/** Asks for what has changed since the copy, and puts it in. */
+const next = async (copy: PageCopy, who = ada) =>
+  withAnswer(copy, await ask(who, { since: copy.mark }));
+const first = async (who = ada) => withAnswer(null, await ask(who));
+
+const edit = (by: { id: string }, input: object): Step =>
+  actions.editContent({ ...input, by, at });
+const comment = (by: { id: string }): Step =>
+  actions.addComment({ id: crypto.randomUUID(), text: "Hm", by, at });
+const post = async (title = "Hello", by = bo) =>
+  (
+    await reactor.run<{ postId: string }>(
+      "mastheadCreatePost",
+      {
+        ...{ driveId: room.driveId, origin: crypto.randomUUID(), title },
+        status: "DRAFT",
+        destinations: [{ channelId: "blog", role: "MAIN", delayMinutes: 0 }],
+      },
+      by.id,
+    )
+  ).postId;
+const slug = () => `news-${crypto.randomUUID().slice(0, 8)}`;
+const review = async (by: { id: string }): Promise<Step> => {
+  const { reviewers, ...rules } = rulesOf(
+    (await findPublication(room.driveId))!.state.global,
+  );
+  return (state) =>
+    actions.review({
+      id: crypto.randomUUID(),
+      verdict: "APPROVE",
+      contentHash: fingerprint(state),
+      rules: { ...rules, reviewers: [...reviewers] },
+      by,
+      at,
+    });
+};
+async function approvedPost() {
+  const postId = await post();
+  await reactor.send(postId, bo.id, [
+    edit(bo, { title: "News", slug: slug(), body: "Bo wrote this." }),
+    actions.submit({ by: bo, at }),
+  ]);
+  await reactor.send(postId, eli.id, [await review(eli)]);
+  return postId;
+}
+
+describe("mastheadRoom", () => {
+  it("has the publication, its posts and who asks, as they are", async () => {
+    const postId = await approvedPost();
+    await reactor.send(postId, eli.id, [
+      edit(eli, { body: "Bo wrote this. Eli did, too." }),
+    ]);
+    const answer = await ask(bo);
+    const document = await reactor.readPost(postId);
+    const publication = await findPublication(room.driveId);
+    expect(answer).toMatchObject({
+      isAll: true,
+      from: null,
+      me: { id: bo.id, name: "Bo", role: "AUTHOR" },
+      publication: {
+        id: room.publicationId,
+        revision: publication!.header.revision.global,
+        state: publication!.state.global,
+        rules: { requiredApprovals: 1, allowSelfApproval: false },
+      },
+      ...{ gone: [], here: [] },
+    });
+    expect(answer.publication!.rules.reviewers.toSorted()).toEqual(
+      [ada.id, eli.id].sort(),
+    );
+    expect(Math.abs(Date.parse(answer.time) - Date.now())).toBeLessThan(2000);
+    expect(answer.posts).toEqual([
+      {
+        id: postId,
+        revision: document.header.revision.global,
+        changedAt: document.header.lastModifiedAtUtcIso,
+        state: document.state.global,
+        approved: await reactor.run<ApprovedVersion>(
+          "mastheadApproved",
+          { postId },
+          bo.id,
+        ),
+        authors: {
+          title: [{ by: bo.id, length: 4 }],
+          slug: [{ by: bo.id, length: 13 }],
+          ...{ excerpt: [], tags: [], brief: [], "text:blog": [] },
+          body: [
+            { by: bo.id, length: 15 },
+            { by: eli.id, length: 13 },
+          ],
+        },
+        changedBy: eli.id,
+        outside: [],
+      },
+    ]);
+  });
+
+  it("gives only what has changed since, and nothing if nothing has", async () => {
+    const [one, two] = [await post("One"), await post("Two")];
+    const all = await ask();
+    const same = await ask(ada, { since: all.mark });
+    expect(same).toMatchObject({
+      ...{ isAll: false, mark: all.mark, publication: null, around: null },
+      ...{ posts: [], gone: [] },
+    });
+    await reactor.send(two, eli.id, [comment(eli)]);
+    const news = await ask(ada, { since: all.mark });
+    expect(news.posts.map(({ id }) => id)).toEqual([two]);
+    expect(news.publication).toBeNull();
+    await room.run("mastheadSaveSlot", { weekday: 1, time: "09:00" });
+    const more = await ask(ada, { since: news.mark });
+    expect(more.posts).toEqual([]);
+    expect(more.publication?.state.slots).toHaveLength(1);
+    // From the first on, all of it.
+    const both = withAnswer(
+      withAnswer(null, all),
+      await ask(ada, { since: all.mark }),
+    );
+    expect(both.posts.get(one)).toBe(all.posts.find(({ id }) => id === one));
+    expect(both).toMatchObject({ publication: more.publication });
+  });
+
+  it("reads no document again if nothing has changed", async () => {
+    await post();
+    let copy = await first();
+    const { read } = switchboard().client;
+    // The look at the drive, which counts for a while.
+    await ask(ada, { since: copy.mark });
+    const spies = [
+      vi.spyOn(read, "get"),
+      vi.spyOn(read, "getMany"),
+      vi.spyOn(read, "find"),
+      vi.spyOn(read, "getOperations"),
+    ];
+    for (let count = 0; count < 5; count++) copy = await next(copy);
+    expect(spies.map(({ mock }) => mock.calls.length)).toEqual([0, 0, 0, 0]);
+  });
+
+  it("tells nobody but members anything, not even that something is there", async () => {
+    await post();
+    await reactor.permissions.grantPermission(
+      ...([room.driveId, PEOPLE.stranger, "READ", ada.id] as const),
+    );
+    await expect(ask({ id: PEOPLE.stranger })).rejects.toMatchObject(
+      refusal("NOT_A_MEMBER", /You aren't a member/),
+    );
+    const other = { id: `0x${"77".repeat(20)}` };
+    const [there, not] = await Promise.all(
+      [{}, { driveId: crypto.randomUUID() }].map((args) =>
+        ask(other, args).catch((error: unknown) => error),
+      ),
+    );
+    expect(there).toMatchObject(refusal("FORBIDDEN", /can't open this drive/));
+    expect((not as Error).message).toBe((there as Error).message);
+    await expect(
+      reactor.run("mastheadRoom", { driveId: room.driveId }),
+    ).rejects.toMatchObject(refusal("UNAUTHENTICATED", /Sign in/));
+  });
+
+  it("lets nobody in any more once they are removed, also with a mark", async () => {
+    const copy = await first(rae);
+    await room.run("mastheadRemoveMember", { id: rae.id });
+    await expect(next(copy, rae)).rejects.toMatchObject(
+      refusal("FORBIDDEN", /can't open this drive/),
+    );
+    // The right to open the drive alone isn't enough.
+    await reactor.permissions.grantPermission(
+      ...([room.driveId, rae.id, "READ", ada.id] as const),
+    );
+    await expect(next(copy, rae)).rejects.toMatchObject(
+      refusal("NOT_A_MEMBER", /You aren't a member/),
+    );
+  });
+
+  it("never says in the middle of a change of a role that somebody is out", async () => {
+    await ask(eli);
+    const roles = ["AUTHOR", "ADMIN", "EDITOR", "AUTHOR", "EDITOR"];
+    let isOver = false;
+    const asking = Promise.all(
+      Array.from({ length: 4 }, async () => {
+        const seen: string[] = [];
+        while (!isOver) {
+          seen.push((await ask(eli)).me.role);
+          // Here, a database answers without letting any timer go off.
+          await new Promise((go) => setTimeout(go, 2));
+        }
+        return seen;
+      }),
+    );
+    for (const role of roles) {
+      await room.run("mastheadSetMemberRole", { id: eli.id, role });
+      expect((await ask(eli)).me.role).toBe(role);
+    }
+    isOver = true;
+    expect(new Set((await asking).flat()).size).toBeGreaterThan(1);
+  });
+
+  it("gives everything again for a mark that it doesn't know", async () => {
+    const postId = await post();
+    const { mark } = await ask();
+    const [epoch, version, from, around] = mark.split(".");
+    for (const since of [
+      ...["", "x", "0.0.0", `${"0".repeat(8)}.${version}.${from}.${around}`],
+      `${epoch}.${Number(version) + 1000}.${from}.${around}`,
+      "'; drop table room; --",
+    ]) {
+      const answer = await ask(ada, { since });
+      expect(answer.isAll).toBe(true);
+      expect(answer.posts.map(({ id }) => id)).toEqual([postId]);
+      expect(answer.publication).not.toBeNull();
+      expect(answer.around).not.toBeNull();
+    }
+  });
+
+  it("holds somebody's own change with the very next question", async () => {
+    const posts = await Promise.all(["A", "B", "C", "D"].map((t) => post(t)));
+    await ask();
+    await Promise.all(
+      posts.map(async (postId, index) => {
+        const who = [ada, eli, bo, ada][index];
+        let copy = await first(who);
+        for (let round = 0; round < 6; round++) {
+          const body = `Round ${round}`;
+          const { revision } = await reactor.act(postId, who.id, [
+            edit(who, { body }),
+          ]);
+          copy = await next(copy, who);
+          const now = copy.posts.get(postId)!;
+          expect(now.state.body).toBe(body);
+          expect(now.revision).toBeGreaterThanOrEqual(revision);
+        }
+      }),
+    );
+  });
+
+  it("gives a new post at once, and a deleted one as gone", async () => {
+    let copy = await first();
+    const postId = await post();
+    copy = await next(copy);
+    expect(copy.posts.has(postId)).toBe(true);
+    // Only whoever runs the Switchboard can do that, past Masthead.
+    const { write } = switchboard().client;
+    await (
+      await write.deleteDocument(postId)
+    ).readable;
+    afterChange(postId);
+    const answer = await ask(ada, { since: copy.mark });
+    expect(answer.gone).toEqual([postId]);
+    expect(withAnswer(copy, answer).posts.has(postId)).toBe(false);
+    expect((await ask()).posts).toEqual([]);
+  });
+
+  it("goes on after a failure with nothing lost", async () => {
+    const postId = await post();
+    const copy = await first();
+    await reactor.send(postId, bo.id, [comment(bo)]);
+    const { read } = switchboard().client;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(read, "getMany").mockRejectedValueOnce(new Error("gone"));
+    await expect(next(copy)).rejects.toMatchObject(
+      refusal("INTERNAL_SERVER_ERROR", /Try again/),
+    );
+    const { posts } = await next(copy);
+    expect(posts.get(postId)?.state.comments).toHaveLength(1);
+  });
+
+  it("never holds half of what changes together", async () => {
+    const [one, two] = [await post("One"), await post("Two")];
+    let copy = await first();
+    // A change of before, which belongs in the next answer.
+    await reactor.send(one, bo.id, [comment(bo)]);
+    let isHalf = false;
+    await together(room.driveId, [one, two], async () => {
+      await reactor.send(one, bo.id, [edit(bo, { title: "Both" })]);
+      const middle = await next(copy);
+      isHalf = [one, two].some(
+        (id) => middle.posts.get(id)?.state.title === "Both",
+      );
+      expect(middle.posts.get(one)?.state.comments).toHaveLength(1);
+      copy = middle;
+      await reactor.send(two, bo.id, [edit(bo, { title: "Both" })]);
+    });
+    expect(isHalf).toBe(false);
+    copy = await next(copy);
+    expect([...copy.posts.values()].map(({ state }) => state.title)).toEqual([
+      ...["Both", "Both"],
+    ]);
+  });
+
+  it("shows what has become of images from other servers", async () => {
+    const postId = await post();
+    let state: OutsideImage["state"] = "COPYING";
+    const url = "https://example.com/a.png";
+    setOutsideImages(() => Promise.resolve([{ url, state, why: null }]));
+    let copy = await first();
+    const { revision, outside } = copy.posts.get(postId)!;
+    expect(outside).toEqual([{ url, state: "COPYING", why: null }]);
+    state = "COPIED";
+    afterChange(postId);
+    copy = await next(copy);
+    expect(copy.posts.get(postId)).toMatchObject({
+      revision,
+      outside: [{ url, state: "COPIED" }],
+    });
+    // Looked at again, and the same: nobody has to draw it again.
+    afterChange(postId);
+    expect((await ask(ada, { since: copy.mark })).posts).toEqual([]);
+  });
+});
+
+describe("what surrounds the publication", () => {
+  it("asks nobody outside for the AI's models without a key", async () => {
+    const outside = vi.spyOn(globalThis, "fetch");
+    await ask();
+    expect(outside).not.toHaveBeenCalled();
+  });
+
+  it("is there for everybody, and what is for admins only for them", async () => {
+    vi.spyOn(reactor.permissions, "loadPermissionSnapshots");
+    await reactor.permissions.grantPermission(
+      ...([room.driveId, PEOPLE.stranger, "WRITE", ada.id] as const),
+    );
+    const [mine, theirs] = [await ask(ada), await ask(bo)];
+    expect(mine.around).toMatchObject({
+      workflowsMissing: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
+      workflowsNearby: false,
+      driveAddress: `http://switchboard.example/d/${room.driveId}`,
+      blogAddress: null,
+      warning: expect.stringContaining(PEOPLE.stranger) as string,
+      ai: { key: null, videosLostOnNewKey: expect.any(Number) as number },
+    });
+    expect(theirs.around).toMatchObject({
+      warning: null,
+      ai: {
+        ...{ key: null, text: null, videosLostOnNewKey: null },
+        missing: expect.stringMatching(/key/) as string,
+      },
+    });
+  });
+
+  it("keeps settings of channels from those who don't manage them", async () => {
+    const id = (await room.run("mastheadAddChannel", {
+      moduleId: "substack",
+      name: "Letter",
+      address: "https://daily.substack.com",
+    })) as string;
+    const { actions: change } = (
+      await import("../../../document-models/publication/index.js")
+    ).Publication;
+    const address = {
+      key: "address",
+      value: "https://daily.substack.com",
+    };
+    const settings = [address, { key: "somethingElse", value: "x" }];
+    await (
+      await switchboard().client.write.execute(room.publicationId, "main", [
+        change.saveChannel({
+          ...{ id, moduleId: "substack", name: "Letter", settings },
+        }),
+      ])
+    ).readable;
+    afterChange(room.publicationId);
+    const seenBy = async (who: { id: string }) =>
+      (await ask(who)).publication!.state.channels.find(
+        (channel) => channel.id === id,
+      )!.settings;
+    await expect(seenBy(ada)).resolves.toEqual(settings);
+    await expect(seenBy(eli)).resolves.toEqual([address]);
+    await expect(seenBy(bo)).resolves.toEqual([address]);
+  });
+});
+
+describe("posts that rest", () => {
+  /** A publication whose posts were put away so many days ago, by its clock. */
+  async function archived(...days: number[]) {
+    const now = Date.now();
+    const goTo = (ago: number) => {
+      const then = now - ago * 86_400_000;
+      vi.useFakeTimers({
+        toFake: ["Date"],
+        now: then,
+        shouldAdvanceTime: true,
+      });
+    };
+    const ids = new Map<number, string>();
+    goTo(200);
+    room = await reactor.newsroom();
+    for (const ago of days.toSorted((one, other) => other - one)) {
+      goTo(ago);
+      const postId = await post(`${ago} days ago`);
+      await reactor.send(postId, ada.id, [
+        actions.archive({ by: ada, at }) as Step,
+      ]);
+      ids.set(ago, postId);
+    }
+    vi.useRealTimers();
+    // As after a restart, with nothing in memory but what the table says.
+    await ask();
+    forgetRooms();
+    return days.map((ago) => ids.get(ago)!);
+  }
+  afterEach(() => void vi.useRealTimers());
+  const daysAgo = (days: number) =>
+    new Date(Date.now() - days * 86_400_000).toISOString();
+  const idsIn = ({ posts }: RoomAnswer) => posts.map(({ id }) => id).sort();
+
+  it("are left out if that was long ago, until somebody asks for them", async () => {
+    const [old, older, recent] = await archived(40, 100, 3);
+    const open = await post("Open");
+    const start = await ask();
+    expect(idsIn(start)).toEqual([open, recent].sort());
+    expect(Date.parse(start.from!)).toBeCloseTo(Date.parse(daysAgo(28)), -4);
+
+    const more = await ask(ada, { since: start.mark, from: daysAgo(60) });
+    expect(more.isAll).toBe(false);
+    expect(idsIn(more)).toEqual([old]);
+    expect(Date.parse(more.from!)).toBeCloseTo(Date.parse(daysAgo(60)), -4);
+    // It stays so for this page, and for no other.
+    const later = await ask(ada, { since: more.mark });
+    expect(later).toMatchObject({ posts: [], from: more.from });
+    expect(idsIn(await ask(eli))).toEqual([open, recent].sort());
+
+    const rest = await ask(ada, { since: later.mark, from: daysAgo(3650) });
+    expect(idsIn(rest)).toEqual([older]);
+    expect(rest.from).toBeNull();
+  });
+
+  it("come back once something happens to them", async () => {
+    const [old] = await archived(40);
+    const { mark } = await ask();
+    await reactor.send(old, bo.id, [comment(bo)]);
+    expect(idsIn(await ask(ada, { since: mark }))).toEqual([old]);
+    // Also after a restart right after the change, before anybody has looked.
+    await reactor.send(old, ada.id, [actions.restore({ by: ada, at }) as Step]);
+    forgetRooms();
+    expect(idsIn(await ask())).toEqual([old]);
+  });
+
+  it("stay on a page after a restart, which gives everything again", async () => {
+    const ids = await archived(40, 50);
+    const start = await ask();
+    const page = await ask(ada, { since: start.mark, from: daysAgo(60) });
+    forgetRooms();
+    const answer = await ask(ada, { since: page.mark });
+    expect(answer.isAll).toBe(true);
+    expect(idsIn(answer)).toEqual(ids.sort());
+  });
+});
+
+describe("after a restart", () => {
+  it("whose words they are is still known, also of what nobody has asked about", async () => {
+    const postId = await post();
+    await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
+    const before = await ask();
+    await reactor.act(postId, eli.id, [edit(eli, { body: "One two three" })]);
+    await reactor.act(postId, bo.id, [comment(bo)]);
+    forgetRooms();
+    const [now] = (await ask()).posts;
+    expect(before.posts[0].authors.body).toEqual([{ by: bo.id, length: 7 }]);
+    expect(now.authors.body).toEqual([
+      { by: bo.id, length: 8 },
+      { by: eli.id, length: 5 },
+    ]);
+    expect(now.changedBy).toBe(eli.id);
+  });
+
+  it("finds posts from before there was a table", async () => {
+    const postId = await post();
+    const db = await postTables({ relationalDb: testDatabase });
+    const { publicationId } = room;
+    for (const table of ["room", "room_filled"] as const) {
+      await db
+        .deleteFrom(table)
+        .where("publication_id", "=", publicationId)
+        .execute();
+    }
+    forgetRooms();
+    const [found] = (await ask()).posts;
+    expect(found).toMatchObject({ id: postId, changedBy: bo.id });
+    expect(found.authors.title).toEqual([{ by: bo.id, length: 5 }]);
+  });
+
+  it("shows nothing of a post whose creation broke off", async () => {
+    const { write } = switchboard().client;
+    vi.spyOn(write, "addRelationship").mockRejectedValueOnce(new Error("off"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(post()).rejects.toThrow();
+    forgetRooms();
+    expect((await ask()).posts).toEqual([]);
+  });
+});
+
+describe("mastheadLookAt", () => {
+  const look = (who: { id: string }, args: object) =>
+    reactor.run<boolean>(
+      "mastheadLookAt",
+      { driveId: room.driveId, ...args },
+      who.id,
+    );
+  afterEach(() => void vi.useRealTimers());
+
+  it("tells the others who has a post open, and whether they write", async () => {
+    const postId = await post();
+    await look(eli, { postId, page: "a", isWriting: true });
+    await look(eli, { postId, page: "b" });
+    const seen = { postId, personId: eli.id };
+    expect((await ask(bo)).here).toEqual([{ ...seen, isWriting: true }]);
+    expect((await ask(eli)).here).toEqual([]);
+    await look(eli, { postId: null, page: "a" });
+    expect((await ask(bo)).here).toEqual([{ ...seen, isWriting: false }]);
+    // It changes nothing in the publication, and no mark.
+    const { mark } = await ask(bo);
+    await look(eli, { postId: null, page: "b" });
+    expect(await ask(bo, { since: mark })).toMatchObject({ mark, here: [] });
+  });
+
+  it("forgets it after half a minute", async () => {
+    const postId = await post();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    await look(eli, { postId });
+    vi.setSystemTime(Date.now() + 29_000);
+    expect((await ask(bo)).here).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 2_000);
+    expect((await ask(bo)).here).toEqual([]);
+  });
+
+  it("is for members, and for posts of their publication", async () => {
+    const postId = await post();
+    await expect(
+      look({ id: PEOPLE.stranger }, { postId }),
+    ).rejects.toMatchObject(refusal("FORBIDDEN", /can't open/));
+    const elsewhere = await reactor.newsroom();
+    await expect(
+      look(eli, { driveId: elsewhere.driveId, postId }),
+    ).rejects.toMatchObject(refusal("POST_NOT_FOUND", /isn't here/));
+    await look(rae, { postId });
+    await room.run("mastheadRemoveMember", { id: rae.id });
+    expect((await ask(bo)).here).toEqual([]);
+  });
+});
+
+it("waits for nobody who holds the publication", async () => {
+  const postId = await post();
+  const copy = await first();
+  await reactor.send(postId, bo.id, [comment(bo)]);
+  let finish = () => {};
+  const over = withLock(
+    publicationLock(room.driveId),
+    () => new Promise<void>((go) => (finish = go)),
+  );
+  expect((await next(copy)).posts.get(postId)?.state.comments).toHaveLength(1);
+  finish();
+  await over;
+});
