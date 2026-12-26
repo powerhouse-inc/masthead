@@ -6,6 +6,7 @@ import type {
   PostDoc,
 } from "../../lib/newsroom.js";
 import { withPlace } from "../../lib/picking.js";
+import { quoted } from "../../lib/standing.js";
 import { delayText } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useMounted } from "../../lib/use-mounted.js";
@@ -23,7 +24,8 @@ import { refusal } from "./saver.js";
 export function usePlaces(draft: Draft) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(draft.view().post);
+  const title = quoted(draft.view().post);
   const ask = useAskFirst();
   const isMounted = useMounted();
   const { postId } = draft;
@@ -89,7 +91,7 @@ export function usePlaces(draft: Draft) {
             ),
           ),
         {
-          done: `Added ${room.channelName(channelId)}.`,
+          done: `Added ${room.channelName(channelId)} to ${title}.`,
           // It has no text yet. One that somebody has written since stays.
           undo: () => without(channelId, ""),
         },
@@ -103,7 +105,7 @@ export function usePlaces(draft: Draft) {
       const mayUndo = place && state.status !== "APPROVED";
       const approval = draft.approval();
       return act(() => without(channelId), {
-        done: `Took ${room.channelName(channelId)} out.`,
+        done: `Took ${room.channelName(channelId)} out of ${title}.`,
         undo: mayUndo ? askedBack(place, approval) : undefined,
       });
     },
@@ -121,7 +123,7 @@ export function usePlaces(draft: Draft) {
             ),
           ),
         {
-          done: `${name} is the main place now.`,
+          done: `${name} is the main place of ${title} now.`,
           undo:
             before.status === "APPROVED"
               ? undefined
@@ -152,7 +154,7 @@ export function usePlaces(draft: Draft) {
             ),
           ),
         {
-          done: `${room.channelName(channelId)} follows ${delayMinutes === 0 ? "at once" : `after ${delayText(delayMinutes)}`} now.`,
+          done: `${room.channelName(channelId)} follows ${title} ${delayMinutes === 0 ? "at once" : `after ${delayText(delayMinutes)}`} now.`,
         },
       ),
   };

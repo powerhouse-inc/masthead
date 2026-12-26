@@ -100,6 +100,7 @@ function Arrival({
   scroller: RefObject<HTMLDivElement | null>;
 }): ReactNode {
   const { posts } = useReady();
+  const { moveOn } = useToaster();
   const [said, setSaid] = useState("");
   const { staysPut } = VIEWS[view];
   const here = staysPut ? view : `${view} ${id}`;
@@ -112,7 +113,8 @@ function Arrival({
     scroller.current?.scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
     setSaid(name);
-  }, [here, name, main, scroller]);
+    if (view === "post") moveOn();
+  }, [here, view, name, main, scroller, moveOn]);
   return (
     <p className="sr-only" aria-live="polite">
       {said}

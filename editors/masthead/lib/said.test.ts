@@ -41,18 +41,23 @@ const off = (id: string) => withChannel(room, id, { enabled: false });
 
 describe("what a request for changes says", () => {
   const by = (...ids: string[]) => ({
-    ...post().state,
-    author: { id: ids[0] },
-    contributors: ids.map((id) => ({ id, approvedBy: [] })),
+    ...post(),
+    state: {
+      ...post().state,
+      author: { id: ids[0] },
+      contributors: ids.map((id) => ({ id, approvedBy: [] })),
+    },
   });
 
   it("names whoever has to change it", () => {
-    expect(sentBackSays(by("mika", "noor"), room)).toBe("Sent back to Mika.");
+    expect(sentBackSays(by("mika", "noor"), room)).toBe(
+      "Sent “A post” back to Mika.",
+    );
     expect(sentBackSays(by("noor", "dario", "mika"), room)).toBe(
-      "Sent back to Dario and Mika.",
+      "Sent “A post” back to Dario and Mika.",
     );
     expect(sentBackSays(by("noor"), room)).toBe(
-      "Sent back. It is yours to change.",
+      "Sent “A post” back. It is yours to change.",
     );
   });
 });
@@ -61,21 +66,22 @@ describe("what an approval says", () => {
   it("says when the post goes out", () => {
     const done = post(slot("16:00"), approved("09:00"));
     expect(approvedSays("approved", done, room, NOW)).toBe(
-      "Approved. It goes out today at 16:00.",
+      "“A post” is approved. It goes out today at 16:00.",
     );
     expect(approvedSays("approved", done, off("x"), NOW)).toBe(
-      "Approved. It goes out today at 16:00. X gets nothing until it is switched on.",
+      "“A post” is approved. It goes out today at 16:00. X gets nothing until it is switched on.",
     );
     expect(approvedSays("approved", done, off("blog"), NOW)).toBe(
-      "Approved. Blog gets nothing until it is switched on. X waits for the link from the blog.",
+      "“A post” is approved. Blog gets nothing until it is switched on. X waits for the link from the blog.",
     );
   });
 
   it("says that it needs a slot, or a new one", () => {
     expect(approvedSays("approved", post(approved("09:00")), room, NOW)).toBe(
-      "Approved. It still needs a slot.",
+      "“A post” is approved. It still needs a slot.",
     );
-    const passed = "Approved, but its slot has passed. Choose a new one.";
+    const passed =
+      "“A post” is approved, but its slot has passed. Choose a new one.";
     // The server hasn't looked at the slot yet, and then it has.
     const late = post(slot("09:00"), approved("09:29"));
     expect(approvedSays("approved", late, room, NOW)).toBe(passed);
@@ -98,9 +104,11 @@ describe("what an approval says", () => {
       approved("09:00"),
     ];
     const set = post(slot("16:00"), ...open);
-    expect(approvedSays("approved", set, room, NOW)).toBe(`Approved. ${why}`);
+    expect(approvedSays("approved", set, room, NOW)).toBe(
+      `“A post” is approved. ${why}`,
+    );
     expect(approvedSays("approved", post(...open), room, NOW)).toBe(
-      `Approved. It still needs a slot. ${why}`,
+      `“A post” is approved. It still needs a slot. ${why}`,
     );
     expect(plannedSays(set, room, NOW)).toBe(
       `“A post” has its slot today at 16:00, and misses it unless it is changed. ${why}`,
@@ -111,11 +119,11 @@ describe("what an approval says", () => {
     const two = roomWith({ requiredApprovals: 2 }, "noor");
     const half = post(slot("16:00"), approved("09:00", two));
     expect(approvedSays("waiting", half, two, NOW)).toBe(
-      "Approved. It still waits for Dario.",
+      "You approved “A post”. It still waits for Dario.",
     );
     const three = roomWith({ requiredApprovals: 3 }, "noor");
     expect(approvedSays("waiting", half, three, NOW)).toBe(
-      "Approved. Too few others can approve it as well.",
+      "You approved “A post”. Too few others can approve it as well.",
     );
   });
 });
@@ -170,13 +178,17 @@ describe("what is said of a place whose text was changed", () => {
     );
 
   it("is when it goes there", () => {
-    expect(says("blog")).toBe("Approved. It goes to Blog now.");
-    expect(says("x")).toBe("Approved. It goes to X now.");
+    expect(says("blog")).toBe(
+      "The change to “A post” is approved. It goes to Blog now.",
+    );
+    expect(says("x")).toBe(
+      "The change to “A post” is approved. It goes to X now.",
+    );
     expect(says("x", Date.parse(at("09:25")))).toBe(
-      "Approved. It goes to X today at 09:30.",
+      "The change to “A post” is approved. It goes to X today at 09:30.",
     );
     expect(says("blog", NOW, off("blog"))).toBe(
-      "Approved. Blog gets nothing until it is switched on.",
+      "The change to “A post” is approved. Blog gets nothing until it is switched on.",
     );
   });
 
@@ -190,7 +202,7 @@ describe("what is said of a place whose text was changed", () => {
       yes("x"),
     );
     expect(approvedPlaceSays("approved", early, "x", room, NOW)).toBe(
-      "Approved. It goes to X once the link is here.",
+      "The change to “A post” is approved. It goes to X once the link is here.",
     );
   });
 
@@ -198,7 +210,7 @@ describe("what is said of a place whose text was changed", () => {
     const two = roomWith({ requiredApprovals: 2 }, "noor");
     const half = changed("x", yes("x", two));
     expect(approvedPlaceSays("waiting", half, "x", two, NOW)).toBe(
-      "Approved. It still waits for Dario.",
+      "You approved the change to “A post”. It still waits for Dario.",
     );
   });
 });
@@ -214,10 +226,10 @@ describe("what sending again says", () => {
 
   it("is that it is on its way, if it is", () => {
     expect(sentAgainSays(again, "blog", room, NOW)).toBe(
-      "It is on its way to Blog again.",
+      "“A post” is on its way to Blog again.",
     );
     expect(sentAgainSays(again, "blog", off("blog"), NOW)).toBe(
-      "Blog gets nothing until it is switched on.",
+      "“A post”: Blog gets nothing until it is switched on.",
     );
   });
 
@@ -240,7 +252,7 @@ describe("what sending again says", () => {
         NOW,
       );
     const never =
-      "There is no link to the main post, so X gets nothing. Leave X out.";
+      "“A post”: There is no link to the main post, so X gets nothing. Leave X out.";
     expect(gone("x")).toBe(never);
     // Switched on again, it wouldn't get it either.
     expect(gone("x", off("x"))).toBe(never);
@@ -253,7 +265,7 @@ describe("after Undo", () => {
     expect(undoneSays(post(slot))).toBe("Undone.");
     // It may have missed its slot before, and the document has forgotten that.
     expect(undoneSays(post())).toBe(
-      "Undone. It has no slot again and needs one.",
+      "Undone. “A post” has no slot again and needs one.",
     );
   });
 });

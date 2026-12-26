@@ -3,6 +3,7 @@ import { memo, useState, type ReactNode } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { channelTrouble, inSentence } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
+import { quoted } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { fieldsOf, type Field } from "../../lib/words.js";
@@ -73,6 +74,7 @@ export const Notices = memo(function Notices({
   const { say } = useToaster();
   const { older, takeIn, forget } = useOlder(draft);
   const { leftovers } = view;
+  const gone = `Your words for ${quoted(view.post)} are thrown away.`;
   return (
     <div id={NOTICES} className="grid gap-2 not-empty:mt-4">
       <LostRewrites post={view.post} />
@@ -82,7 +84,7 @@ export const Notices = memo(function Notices({
           kept={one.kept}
           fields={draft.stillNew(one.kept)}
           onTake={() => takeIn(one)}
-          onForget={() => say({ text: "Thrown away.", undo: forget(one) })}
+          onForget={() => say({ text: gone, undo: forget(one) })}
         />
       ))}
       {leftovers.map((left) => (
@@ -97,7 +99,7 @@ export const Notices = memo(function Notices({
                 look="quiet"
                 onClick={() => {
                   const undo = draft.drop(left.field, left.text);
-                  say({ text: "Thrown away.", undo });
+                  say({ text: gone, undo });
                 }}
               >
                 Throw it away
@@ -139,7 +141,7 @@ function LostRewrites({ post }: { post: PostDoc }) {
                 onClick={() => {
                   keep((now) => withRewrite(now, channelId, null));
                   say({
-                    text: "Thrown away.",
+                    text: `Your new text of ${quoted(post)} for ${name} is thrown away.`,
                     undo: () =>
                       keep((now) => withRewrite(now, channelId, change)),
                   });

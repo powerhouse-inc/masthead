@@ -6,7 +6,7 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { stepSeen } from "../../lib/revision.js";
 import { hrefOf } from "../../lib/place.js";
 import { whyRefused } from "../../lib/places.js";
-import { titleOf } from "../../lib/standing.js";
+import { quoted } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import {
   useAct,
@@ -50,7 +50,7 @@ export function Reapprove({ post }: { post: PostDoc }) {
           busyLabel="Sending"
           onClick={() =>
             void act(() => actions.resubmit(post.id, stepSeen(post.state)), {
-              done: `“${titleOf(post)}” is in review again.`,
+              done: `${quoted(post)} is in review again.`,
             })
           }
         >

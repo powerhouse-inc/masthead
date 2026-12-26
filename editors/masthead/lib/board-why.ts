@@ -8,10 +8,8 @@ import { channelStateIn } from "./channel-state.js";
 import { OFFLINE } from "./moving-slots.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { titleOf } from "./standing.js";
+import { quoted } from "./standing.js";
 import { noWay, waitOf, waitsFor } from "./waiting.js";
-
-export const quoted = (post: PostDoc) => `“${titleOf(post)}”`;
 
 const isOwn = ({ author }: PostState, { me }: Room) => author?.id === me.id;
 const mayWork = (state: PostState, room: Room) =>

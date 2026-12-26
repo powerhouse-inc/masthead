@@ -9,6 +9,7 @@ import type { Choice, Clash } from "./merge.js";
 import { fieldName, namesOf } from "./naming.js";
 import { CopyButton } from "./Notices.js";
 import { writersOf } from "./news.js";
+import { quoted } from "../../lib/standing.js";
 
 export function Clashes({
   draft,
@@ -40,6 +41,7 @@ export function Clashes({
           key={`${clash.mine} ${clash.theirs}`}
           clash={clash}
           theirName={capital(who)}
+          title={quoted(view.post)}
           mayKeepBoth={joins !== "line"}
           onChoose={(choice) => draft.settle(field, clash, choice)}
         />
@@ -51,11 +53,13 @@ export function Clashes({
 function Both({
   clash: { mine, theirs },
   theirName,
+  title,
   mayKeepBoth,
   onChoose,
 }: {
   clash: Clash;
   theirName: string;
+  title: string;
   mayKeepBoth: boolean;
   /** Ends in the way back, or in null if it isn't there like this any more. */
   onChoose: (choice: Choice) => (() => void) | null;
@@ -67,7 +71,7 @@ function Both({
       undo
         ? { text, undo }
         : {
-            text: "One of the two has just changed. Read them again, then choose.",
+            text: `${title}: One of the two has just changed. Read them again, then choose.`,
             isRefusal: true,
           },
     );
@@ -75,7 +79,7 @@ function Both({
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,230px),1fr))] gap-3">
       <Version name="Yours" text={mine} none="You took it out.">
-        <Button onClick={() => choose("mine", "Yours stays.")}>
+        <Button onClick={() => choose("mine", `Yours stays in ${title}.`)}>
           Keep mine
         </Button>
       </Version>
@@ -84,7 +88,9 @@ function Both({
         text={theirs}
         none={`${theirName} took it out.`}
       >
-        <Button onClick={() => choose("theirs", `${theirName}’s stays.`)}>
+        <Button
+          onClick={() => choose("theirs", `${theirName}’s stays in ${title}.`)}
+        >
           Take {theirName}’s
         </Button>
         {theirs && <CopyButton text={theirs} />}
@@ -93,7 +99,7 @@ function Both({
         <div className="col-span-full">
           <Button
             look="quiet"
-            onClick={() => choose("both", "Both are in the text now.")}
+            onClick={() => choose("both", `Both are in ${title} now.`)}
           >
             Keep both, one after the other
           </Button>

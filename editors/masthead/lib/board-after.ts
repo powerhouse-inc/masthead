@@ -1,10 +1,10 @@
 /** Before and after a move on the board: what gets lost, and the way back. */
 import type { BoardMove } from "./board-moves.js";
 import { COLUMN_NAMES, columnOf, isOlder } from "./board.js";
-import { quoted, whoReads, whyNotReady } from "./board-why.js";
+import { whoReads, whyNotReady } from "./board-why.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { slotOf } from "./standing.js";
+import { quoted, slotOf } from "./standing.js";
 
 export function archiveSays(
   state: PostState,

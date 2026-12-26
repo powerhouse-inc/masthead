@@ -11,6 +11,7 @@ import { draftSays, thrownSays, type RowButton } from "../../lib/tray-words.js";
 import { freeFor } from "../../lib/outbox.js";
 import { roomOf } from "../../lib/room.js";
 import { createSheet } from "../../lib/sheet.js";
+import { quoted } from "../../lib/standing.js";
 import { useMounted } from "../../lib/use-mounted.js";
 import {
   useLatest,
@@ -101,11 +102,17 @@ export function useDraft(
     const { postId, withoutSlot } = answer.value;
     const href = hrefOf("post", postId);
     const link = isShown ? undefined : { label: "Open it", href };
+    const ready = latest();
+    const post =
+      ready.status === "ready"
+        ? ready.posts.find(({ id }) => id === postId)
+        : undefined;
+    const name = post ? quoted(post) : "Your new post";
     if (withoutSlot) {
-      const text = `Your post is there, but without a slot. ${withoutSlot.message}`;
+      const text = `${name} is there, but without a slot. ${withoutSlot.message}`;
       say({ text, isRefusal: true, link });
     } else if (!isShown) {
-      say({ text: "Your new post is there.", link });
+      say({ text: `${name} is there.`, link });
     }
     if (!isShown) return;
     goTo(href, true);

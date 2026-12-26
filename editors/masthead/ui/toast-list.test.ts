@@ -4,6 +4,7 @@ import {
   lastUndo,
   MOST,
   nextUndo,
+  onNextPost,
   withToast,
   type Shown,
 } from "./toast-list.js";
@@ -113,5 +114,24 @@ describe("what was said", () => {
     expect(nextUndo(all, 2)).toBe(3);
     expect(nextUndo(all, 3)).toBe(1);
     expect(nextUndo(say([], "Alone.", { undo }), 1)).toBeNull();
+  });
+});
+
+describe("once another post is open", () => {
+  it("only what one can press is still there", () => {
+    const said = (id: number, text: string, more = {}): Shown => ({
+      ...{ id, text },
+      ...more,
+    });
+    const undone = said(1, "Moved.", { undo });
+    const no = said(2, "No.", { isRefusal: true });
+    const approved = said(3, "“One” is approved.");
+    const left = onNextPost({
+      shown: [undone, no, approved],
+      waiting: [said(4, "Saved.")],
+    });
+    expect(left).toEqual({ shown: [undone, no], waiting: [] });
+    // Nothing is drawn again for nothing.
+    expect(onNextPost(left)).toBe(left);
   });
 });

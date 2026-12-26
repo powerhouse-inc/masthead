@@ -4,7 +4,7 @@ import { useSure } from "../ui/Sure.js";
 import { inboxQuestion } from "./audience.js";
 import type { Answering, PostDoc, Ready, SlotChoice } from "./newsroom.js";
 import { plannedSays, swappedSays, undoneSays } from "./said.js";
-import { slotOf, titleOf } from "./standing.js";
+import { quoted, slotOf } from "./standing.js";
 import { useAct, useLatest, useReady, useRoom } from "./use-newsroom.js";
 import { wayBack, whyNoSwapBack, type PlanMove } from "./way-back.js";
 
@@ -71,6 +71,7 @@ export function usePlan() {
       if (!isAsked && !(await isWanted([{ post, at: to }]))) return LEFT;
       const move = { before: post, to, movedAt: Date.now() + offset };
       return act(() => actions.schedule(post.id, slot), {
+        about: post,
         done: (_, ready, moment) =>
           plannedSays(fresh(post, ready), room, moment),
         undo: () => back(move),
@@ -91,6 +92,7 @@ export function usePlan() {
       if (!isAsked && !(await isWanted(moves))) return LEFT;
       const seen = { at: dateOf(times.at), otherAt: dateOf(times.otherAt) };
       return act(() => actions.swapSlots(post.id, other.id, seen), {
+        about: post,
         done: (_, ready, moment) =>
           swappedSays(fresh(post, ready), fresh(other, ready), room, moment),
         undo: async () => {
@@ -110,7 +112,8 @@ export function usePlan() {
     (post: PostDoc) => {
       const move = { before: post, to: null, movedAt: Date.now() + offset };
       return act(() => actions.unschedule(post.id), {
-        done: `“${titleOf(post)}” has no slot now.`,
+        about: post,
+        done: `${quoted(post)} has no slot now.`,
         undo: () => back(move),
         undone: (ready) => undoneSays(fresh(post, ready)),
       });

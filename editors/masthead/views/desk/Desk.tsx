@@ -4,7 +4,7 @@ import { holding, letGo, rowsOf, type Held } from "../../lib/held.js";
 import { needsOf, othersWait, type Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
-import { slotOf, standing, titleOf } from "../../lib/standing.js";
+import { quoted, slotOf, standing, titleOf } from "../../lib/standing.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk } from "../../lib/verdicts.js";
 import { EmptyState, LinkButton } from "../../ui/index.js";
@@ -138,7 +138,7 @@ function Waiting() {
                   <button
                     type="button"
                     className="mh-link"
-                    aria-label={`Read “${titleOf(post)}”`}
+                    aria-label={`Read ${quoted(post)}`}
                     onClick={() => setRead(post.id)}
                   >
                     Read it

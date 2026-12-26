@@ -15,11 +15,13 @@ import type {
   Answer,
   Answering,
   Newsroom,
+  PostDoc,
   Ready,
   Refusal,
   Snapshot,
 } from "./newsroom.js";
 import { roomOf, type Room } from "./room.js";
+import { quoted } from "./standing.js";
 import { MINUTE } from "./time.js";
 
 /**
@@ -128,6 +130,8 @@ export interface ActOptions<T> {
   undo?: (value: T) => Answering<unknown>;
   /** What to say after that, instead of `Undone.` `ready` holds it already. */
   undone?: (ready: Ready) => string;
+  /** Whose name stands before a refusal in a toast, if not the hook's. */
+  about?: PostDoc;
   /** Shows the refusal where it belongs. Without it, a toast does. */
   refused?: (refusal: Refusal) => void;
 }
@@ -137,6 +141,14 @@ export const wordsOf = (refusal: Refusal): string =>
   "problems" in refusal && refusal.problems.length > 0
     ? `${refusal.message} ${refusal.problems[0].message}`
     : refusal.message;
+
+/** The same for a toast, which may outlive the page of the post it is about. */
+export function refusalSays(refusal: Refusal, about?: PostDoc): string {
+  const words = wordsOf(refusal);
+  return about === undefined || words.includes(quoted(about))
+    ? words
+    : `${quoted(about)}: ${words}`;
+}
 
 /** Actions don't throw. If one does, nobody should wait for it forever. */
 const BROKEN = {
@@ -149,9 +161,10 @@ const BROKEN = {
 
 /**
  * Runs an action, says how it ended and offers to take it back. `isBusy` is
- * true until the answer is there.
+ * true until the answer is there. `of` is the post that all of it is about, if
+ * it is about one.
  */
-export function useAct() {
+export function useAct(of?: PostDoc) {
   const { say } = useToaster();
   const { latest } = useDesk();
   const clock = useProvided(ClockContext);
@@ -159,10 +172,10 @@ export function useAct() {
   const act = useCallback(
     async <T,>(
       task: () => Answering<T>,
-      { done, undo, undone, refused }: ActOptions<T> = {},
+      { done, undo, undone, about = of, refused }: ActOptions<T> = {},
     ): Promise<Answer<T>> => {
       const refuse = (refusal: Refusal) =>
-        say({ text: wordsOf(refusal), isRefusal: true });
+        say({ text: refusalSays(refusal, about), isRefusal: true });
       setBusy(true);
       const answer = await task().catch(() => BROKEN);
       setBusy(false);
@@ -190,7 +203,7 @@ export function useAct() {
       }
       return answer;
     },
-    [say, latest, clock],
+    [say, latest, clock, of],
   );
   return { act, isBusy };
 }

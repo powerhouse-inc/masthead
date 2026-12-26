@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import type { Destination, PostDoc } from "../../lib/newsroom.js";
 import { inSentence } from "../../lib/places.js";
+import { quoted } from "../../lib/standing.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Field, MediaView } from "../../ui/index.js";
 import { problemsAt } from "./advice.js";
@@ -64,7 +65,7 @@ export function RefusedPart({
 }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const { state } = post;
   const name = inSentence(channelId, room);
   const module = room.moduleOf(channelId);
@@ -87,7 +88,9 @@ export function RefusedPart({
           changedParts(start, change),
           delivery?.at ?? "",
         ),
-      { done: "Changed. Once somebody has approved it, it goes there." },
+      {
+        done: `The text of ${quoted(post)} for ${name} is changed. Once somebody has approved it, it goes there.`,
+      },
     );
     if (answer.ok) onDone();
   }

@@ -6,7 +6,7 @@ import type { Arrow, MoveRules, Target } from "./moving.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { wouldSay } from "./said.js";
-import { slotOf, titleOf } from "./standing.js";
+import { quoted, slotOf, titleOf } from "./standing.js";
 import { capital, DAY } from "./time.js";
 
 /** The place of the posts without a slot. All others are the time of a slot. */
@@ -39,7 +39,7 @@ export function whyFixed(
 ): string | null {
   if (!post) return "This post isn’t there any more.";
   const frozen = FROZEN[post.state.status];
-  if (frozen !== undefined) return `“${titleOf(post)}” ${frozen}`;
+  if (frozen !== undefined) return `${quoted(post)} ${frozen}`;
   if (!can(me.role, "schedule", false)) {
     return "Editors and admins choose the slot.";
   }
@@ -91,7 +91,7 @@ export function slotRules(
     const fixed = whyFixed(other, room, isOnline);
     if (fixed !== null) return fixed;
     if (mine !== null && mine <= now) {
-      return `Its own slot has passed, so “${titleOf(other)}” can’t have it. Choose a free one.`;
+      return `Its own slot has passed, so ${quoted(other)} can’t have it. Choose a free one.`;
     }
     return { kind: "swap", other };
   }
@@ -100,7 +100,7 @@ export function slotRules(
     if (move.kind === "stay") return "It is there now.";
     const then = wouldSay(post, at, room);
     if (move.kind !== "swap") return then;
-    const title = `“${titleOf(move.other)}”`;
+    const title = quoted(move.other);
     const mine = slotOf(post.state);
     return mine === null
       ? `${then} ${title} loses this slot and has none then.`

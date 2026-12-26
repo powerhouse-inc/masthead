@@ -12,7 +12,7 @@ import { columnOf, type Column } from "../../lib/board.js";
 import type { MoveRules } from "../../lib/moving.js";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { stepSeen } from "../../lib/revision.js";
-import { titleOf } from "../../lib/standing.js";
+import { quoted } from "../../lib/standing.js";
 import {
   useAct,
   useLatest,
@@ -55,7 +55,7 @@ export function useBoardMoves(perRow: number) {
           ? ready.posts.find((post) => post.id === id)
           : undefined;
       if (isNow && !isAsLeft(left, isNow)) {
-        const message = `Somebody has gone on with “${titleOf(isNow)}” since, so it stays where it is.`;
+        const message = `Somebody has gone on with ${quoted(isNow)} since, so it stays where it is.`;
         return { ok: false, error: { code: "REFUSED", message } };
       }
       return back === "withdraw" || back === "archive"
@@ -88,6 +88,7 @@ export function useBoardMoves(perRow: number) {
       const back = wayBack(post, move, room);
       let left = post;
       const answer = await act(task, {
+        about: post,
         done(_, ready, moment) {
           left = ready.posts.find((one) => one.id === id) ?? post;
           return movedSays(move, left, room, moment);

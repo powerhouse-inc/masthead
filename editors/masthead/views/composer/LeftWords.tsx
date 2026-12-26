@@ -93,7 +93,10 @@ function Gone({ title, copy }: { title: string; copy: Older }) {
         <Button
           look="quiet"
           onClick={() =>
-            say({ text: "Thrown away.", undo: drafts.forget(copy) })
+            say({
+              text: `Your words for “${title}” are thrown away.`,
+              undo: drafts.forget(copy),
+            })
           }
         >
           Throw them away

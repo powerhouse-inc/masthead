@@ -5,6 +5,7 @@ import {
   addressOf,
   shortAddress,
 } from "../../lib/page-address.js";
+import { quoted } from "../../lib/standing.js";
 import { delayText, joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Field, LinkButton, MediaView } from "../../ui/index.js";
@@ -149,7 +150,7 @@ function Taken({
 export function LinkForm({ post, channelId, label }: Row & { label: string }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
   /** The server can't open it, so the person has to. */
@@ -171,10 +172,10 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
     const seenAt = seenAtOf({ post, channelId });
     void act(() => actions.saveLink(post.id, channelId, seenAt, link), {
       done: !follow
-        ? "Link saved."
+        ? `Saved the link to ${quoted(post)}.`
         : follow.delay === 0
-          ? `Link saved. ${follow.name} follows now.`
-          : `Link saved. ${follow.name} follows in ${delayText(follow.delay)}.`,
+          ? `Saved the link to ${quoted(post)}. ${follow.name} follows now.`
+          : `Saved the link to ${quoted(post)}. ${follow.name} follows in ${delayText(follow.delay)}.`,
       refused({ code, message }) {
         setUnsure(code === "LINK_UNSURE");
         if (code !== "LINK_UNSURE") setError(message);
