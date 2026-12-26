@@ -124,13 +124,15 @@
     font-size: 0.84375rem;
     animation: mh-grow var(--mh-move);
 
-    & button {
+    & button,
+    & a {
       font-weight: 600;
       text-decoration: underline;
       text-underline-offset: 3px;
       white-space: nowrap;
     }
-    & button:focus-visible {
+    & button:focus-visible,
+    & a:focus-visible {
       outline-color: var(--mh-on-ink);
     }
     &[data-kind="refusal"] {

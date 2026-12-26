@@ -13,6 +13,8 @@ export interface Toast {
   text: string;
   /** Takes it back. Leave it out where that isn't possible. */
   undo?: () => void;
+  /** Where to go on from here. */
+  link?: { label: string; href: string };
   /** Something wasn't done, and the text says why. It stays until closed. */
   isRefusal?: boolean;
 }
@@ -82,6 +84,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <button type="button" onClick={undoLast}>
                 Undo
               </button>
+            )}
+            {toast.link && (
+              <a href={toast.link.href} onClick={() => show(null)}>
+                {toast.link.label}
+              </a>
             )}
             {toast.isRefusal && (
               <button type="button" onClick={() => show(null)}>
