@@ -507,7 +507,7 @@ const hasLink = (address: string) => /\{link\}|%7Blink%7D/i.test(address);
 const isHttps = (address: string) =>
   /^https:\/\//i.test(address) && URL.canParse(address);
 
-/** For each place. Each can take 8 MB, and people look at all of them. */
+/** For each post. Each can take 8 MB, and people look at all of them. */
 export const MOST_OUTSIDE_IMAGES = 100;
 
 /**
@@ -539,7 +539,7 @@ function imageProblems(
   const others = images.filter(({ src }) => isHttps(src));
   for (const { src, shown } of others) {
     if (!fixedImages(markdown).includes(src)) continue;
-    const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line.`;
+    const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line, and take it out of code blocks.`;
     found.push(stop("image-address", message));
   }
   if (others.length > MOST_OUTSIDE_IMAGES) {
@@ -555,6 +555,29 @@ function imageProblems(
 /** A teaser without a text of its own is drafted from the title. */
 const isFromTitle = ({ role, text }: Destination) =>
   role === "TEASER" && text === null;
+
+/** The images from other servers in all places together, each once. */
+function outsideImagesOf(post: State, moduleOf: ModuleOf): string[][] {
+  return post.destinations.map((destination) => {
+    const content = moduleOf(destination.channelId)?.content;
+    if (content?.shape !== "article" || content.bodyImages === "left-out") {
+      return [];
+    }
+    return imagesIn(textAndMedia(post, destination).text)
+      .map(({ src }) => src)
+      .filter(isHttps);
+  });
+}
+
+function tooManyImages(post: State, moduleOf: ModuleOf): Problem[] {
+  const places = outsideImagesOf(post, moduleOf);
+  const count = new Set(places.flat()).size;
+  // One place that has too many alone says so itself.
+  const isSaid = places.some((one) => one.length > MOST_OUTSIDE_IMAGES);
+  if (count <= MOST_OUTSIDE_IMAGES || isSaid) return [];
+  const message = `The texts of this post have ${count} images from other servers together, and Masthead copies up to ${MOST_OUTSIDE_IMAGES} for each post. Take some out.`;
+  return [{ channelId: null, ...stop("image-address", message) }];
+}
 
 function contentProblems(
   post: State,
@@ -708,7 +731,8 @@ export function problems(
   const needsLink = post.destinations.some((destination) =>
     waitsForLink(destination, moduleOf),
   );
-  return post.destinations.flatMap((destination) => {
+  const whole = only === undefined ? tooManyImages(post, moduleOf) : [];
+  const ofPlaces = post.destinations.flatMap((destination) => {
     const { channelId, role } = destination;
     if (only !== undefined && channelId !== only) return [];
     const found: Problem[] = [];
@@ -755,4 +779,5 @@ export function problems(
     }
     return found;
   });
+  return [...whole, ...ofPlaces];
 }

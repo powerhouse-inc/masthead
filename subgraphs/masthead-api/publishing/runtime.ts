@@ -14,12 +14,20 @@ import { enforcement } from "../permissions/enforcement.js";
 import { postTables } from "../post-tables.js";
 import { blogPlace } from "./blog.js";
 import { fetchImage, getFile, lookAtFile } from "./files.js";
-import { createCopier, type Copier, type CopierParts } from "./images.js";
+import { createCleaner, type Cleaner } from "./image-cleanup.js";
+import {
+  createCopier,
+  MOST_AT_ONCE,
+  type Copier,
+  type CopierParts,
+} from "./images.js";
 import { relationalLedger, type Ledger } from "./ledger.js";
 import { createPublisher, type PublisherParts } from "./publisher.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
 import { settleSwap, settleSwaps } from "./swaps.js";
+import { readPost } from "./step.js";
 import { publishingTables } from "./tables.js";
+import { createTurns, type InTurn } from "./turns.js";
 
 export type Host = Pick<
   BaseSubgraph,
@@ -66,8 +74,15 @@ export function partsOf(host: Host): PublisherParts {
 
 const KEY = Symbol.for("masthead.publishing");
 const IMAGES = Symbol.for("masthead.images");
+const CLEANER = Symbol.for("masthead.image-cleaner");
+const TURNS = Symbol.for("masthead.image-turns");
 /** Kept on `globalThis`, so that a reload of the code ends the old one. */
-const holder = globalThis as { [KEY]?: Scheduler; [IMAGES]?: Copier };
+const holder = globalThis as {
+  [KEY]?: Scheduler;
+  [IMAGES]?: Copier;
+  [CLEANER]?: Cleaner;
+  [TURNS]?: InTurn;
+};
 
 /**
  * Begins to copy images from other servers for posts in review. It sends
@@ -75,9 +90,16 @@ const holder = globalThis as { [KEY]?: Scheduler; [IMAGES]?: Copier };
  */
 export function startCopying(
   host: Pick<Host, "relationalDb">,
-  parts: CopierParts = { ledger: ledgerOf(host), fetchImage, sleep },
+  parts: CopierParts = {
+    ...{ ledger: ledgerOf(host), fetchImage, sleep },
+    // What an older one still fetches counts, too.
+    inTurn: (holder[TURNS] ??= createTurns(MOST_AT_ONCE)),
+  },
 ): Copier {
-  holder[IMAGES]?.stop();
+  stopCopying();
+  const cleaner = createCleaner({ ledger: ledgerOf(host), readPost, sleep });
+  holder[CLEANER] = cleaner;
+  cleaner.start();
   const copier = createCopier(parts);
   holder[IMAGES] = copier;
   copier.start();
@@ -85,6 +107,8 @@ export function startCopying(
 }
 
 export function stopCopying(): void {
+  holder[CLEANER]?.stop();
+  holder[CLEANER] = undefined;
   holder[IMAGES]?.stop();
   holder[IMAGES] = undefined;
 }

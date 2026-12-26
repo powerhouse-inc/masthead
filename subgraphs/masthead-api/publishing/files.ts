@@ -145,11 +145,14 @@ export async function fetchPublic(
 }
 
 /** Fetches an image that the text shows from another server. */
-export async function fetchImage(address: string): Promise<Fetched> {
+export async function fetchImage(
+  address: string,
+  limitMs = IMAGE_MS,
+): Promise<Fetched> {
   const { answer } = await fetchPublic(address, {
     maxBytes: MOST_BYTES,
     // Nobody waits for it, and a large one takes its time.
-    signal: AbortSignal.timeout(IMAGE_MS),
+    signal: AbortSignal.timeout(limitMs),
   });
   const { ok, status, body, headers } = answer;
   if (!ok) {

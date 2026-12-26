@@ -3,7 +3,11 @@ import tls from "node:tls";
 import type { RequestListener } from "node:http";
 import type * as SafeFetch from "../../../lib/safe-fetch.js";
 import { certificateFor, startHttps } from "../../../lib/testing-https.js";
+import { testDatabase } from "../testing.js";
 import { fetchImage } from "./files.js";
+import { createCopier, MOST_AT_ONCE } from "./images.js";
+import { relationalLedger } from "./ledger.js";
+import { publishingTables } from "./tables.js";
 
 vi.mock("../../../lib/safe-fetch.js", async (original) => {
   const real = await original<typeof SafeFetch>();
@@ -58,3 +62,62 @@ it.each([true, false])(
     await expect(get()).rejects.toThrow("It is larger than 8 MB.");
   },
 );
+
+describe("a server that sends all but the last bytes", () => {
+  const ledger = relationalLedger(() => publishingTables(testDatabase));
+  const file = png(MEGABYTE);
+
+  it("takes no more memory for many posts, and holds up nobody else for long", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let open = 0;
+    let most = 0;
+    answer = (request, response) => {
+      if (request.url?.startsWith("/fast")) {
+        response.end(file);
+        return;
+      }
+      most = Math.max(most, ++open);
+      response.on("close", () => open--);
+      response.setHeader("content-length", file.length);
+      response.write(file.subarray(0, -1));
+    };
+    const want = (postId: string, names: string[]) =>
+      ledger.wantImages(
+        postId,
+        names.map((name) => ({
+          address: `https://localhost:${server.port}/${name}.png`,
+          shown: name,
+        })),
+      );
+    const slow = Array.from({ length: 12 }, (_, n) => `slow-${n}`);
+    for (const id of slow) {
+      await want(
+        id,
+        [1, 2, 3, 4].map((n) => `${id}-${n}`),
+      );
+    }
+    const limit = 500;
+    const copier = createCopier({
+      ...{ ledger, sleep: () => Promise.resolve() },
+      fetchImage: (address) => fetchImage(address, limit),
+    });
+    // As after a start: all of them at once.
+    const all = slow.map((id) => copier.copy(id));
+    await vi.waitFor(() => expect(open).toBe(MOST_AT_ONCE));
+    await want("fast", ["fast"]);
+    const start = performance.now();
+    await copier.copy("fast");
+    // It has waited for longer than a fetch may take, and that doesn't count.
+    expect(performance.now() - start).toBeGreaterThan(limit / 2);
+    expect(await ledger.imagesOf("fast")).toMatchObject([{ state: "copied" }]);
+    // Not even one of the others is through with its first image by then.
+    const others = await Promise.all(slow.map((id) => ledger.imagesOf(id)));
+    expect(others.flat().filter(({ tries }) => tries > 0).length).toBeLessThan(
+      others.flat().length / 2,
+    );
+    expect(most).toBe(MOST_AT_ONCE);
+    copier.stop();
+    await Promise.all(all);
+    expect(open).toBe(0);
+  });
+});

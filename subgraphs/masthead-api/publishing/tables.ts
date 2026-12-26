@@ -107,6 +107,8 @@ export interface PublishingDB {
     next_at: string;
     /** When the state last changed. */
     at: string;
+    /** Since when it is known to be in no text of the post any more. */
+    unused_since: string | null;
   };
   /** Posts that aren't sent, and why. */
   held: {
@@ -226,6 +228,7 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .addColumn("tries", "integer", (col) => col.notNull())
     .addColumn("next_at", "varchar(32)", (col) => col.notNull())
     .addColumn("at", "varchar(32)", (col) => col.notNull())
+    .addColumn("unused_since", "varchar(32)")
     .addPrimaryKeyConstraint("images_key", ["post_id", "key"])
     .execute();
   await db.schema

@@ -89,7 +89,7 @@ const nameFor = (address: string) => `${keyOf(address).slice(0, 8)}.png`;
 const copied = (address: string): ImageRow => ({
   ...{ post_id: "p", key: keyOf(address), address, shown: address },
   ...{ state: "copied", name: nameFor(address), problem: null, tries: 0 },
-  ...{ next_at: APPROVED, at: APPROVED },
+  ...{ next_at: APPROVED, at: APPROVED, unused_since: null },
 });
 
 describe("a copy", () => {
@@ -316,7 +316,7 @@ describe("the images in a copy's text", () => {
   const row = (rest: Partial<ImageRow> = {}): ImageRow => ({
     ...{ post_id: "p", key: keyOf(PHOTO), address: PHOTO, shown: PHOTO },
     ...{ state: "copied", name: "abc.png", problem: null, tries: 0 },
-    ...{ next_at: APPROVED, at: APPROVED, ...rest },
+    ...{ next_at: APPROVED, at: APPROVED, unused_since: null, ...rest },
   });
 
   it("are Masthead's own copies", () => {

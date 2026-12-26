@@ -187,7 +187,7 @@ export function withImagesOf(
     const shown = images
       .filter(({ source }) => left.includes(source.slice(4)))
       .map((image) => image.shown);
-    const problem = `An image in the text can't be replaced by its copy: ${shown.join(", ")}. Write it in one line.`;
+    const problem = `An image in the text can't be replaced by its copy: ${shown.join(", ")}. Write it in one line, and take it out of code blocks.`;
     return { copy, problems: [problem] };
   }
   const { html, text } = renderMarkdown(markdown);

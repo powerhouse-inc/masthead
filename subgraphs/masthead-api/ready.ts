@@ -66,10 +66,15 @@ export function requireReady(
   requireNone(post, publication, () => true);
 }
 
-/** The same for one place, while the others may be out already. */
+/**
+ * The same for one place, while the others may be out already. What the post has
+ * too much of counts here as well.
+ */
 export const requirePlaceReady = (
   post: PostState,
   publication: PublicationState,
   channelId: string,
 ): void =>
-  requireNone(post, publication, (found) => found.channelId === channelId);
+  requireNone(post, publication, (found) =>
+    [channelId, null].includes(found.channelId),
+  );
