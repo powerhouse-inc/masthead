@@ -1,23 +1,30 @@
 /** What was put away, above the columns as long as somebody looks at it. */
+import type { Column } from "../../lib/board.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { useIsPhone } from "../../lib/use-width.js";
 import { BoardCard } from "./BoardCard.js";
-import { useFirst } from "./BoardColumn.js";
+import { firstOf, ShowMore } from "./BoardColumn.js";
 
 const FEW = 12;
 const FEWER = 4;
 
 export function Archive({
   posts,
+  extra,
   keep,
+  onMore,
   isFiltered,
 }: {
   posts: readonly PostDoc[];
+  /** So many more than at first. */
+  extra: number;
   keep: string | null;
+  onMore: (column: Column, count: number) => void;
   isFiltered: boolean;
 }) {
   const isPhone = useIsPhone();
-  const { shown, showMore } = useFirst(posts, isPhone ? FEWER : FEW, keep);
+  const limit = (isPhone ? FEWER : FEW) + extra;
+  const { shown, left } = firstOf(posts, limit, keep);
   return (
     <section aria-label="Archive" className="mh-shelf">
       {posts.length === 0 ? (
@@ -35,7 +42,7 @@ export function Archive({
           ))}
         </ul>
       )}
-      {showMore}
+      <ShowMore left={left} column="ARCHIVED" onMore={onMore} />
     </section>
   );
 }

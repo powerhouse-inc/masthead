@@ -1,40 +1,49 @@
 /** A step on the way out, with the posts that stand there. */
-import { memo, useId, useState, type ReactNode } from "react";
+import { memo, useId, type ReactNode } from "react";
 import { COLUMN_NAMES, type Column, type Step } from "../../lib/board.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { DropZone, StatusMark, useTarget } from "../../ui/index.js";
 import { BoardCard } from "./BoardCard.js";
-
-/** So many more come with each press. */
-const MORE = 50;
 
 export const columnId = (step: Step) => `mh-column-${step}`;
 
 export const statusOf = (column: Column) =>
   column === "OUT" ? "PUBLISHED" : column;
 
+/** So many more come with each press. */
+const MORE = 50;
+
+/** How many more somebody has asked for, by column. */
+export type Extra = Partial<Record<Column, number>>;
+
 /** The first posts, and beyond them the one that somebody is busy with. */
-export function useFirst(
+export function firstOf(
   posts: readonly PostDoc[],
   limit: number,
   keep: string | null,
-) {
-  const [more, setMore] = useState(0);
-  const shown = posts.filter(
-    ({ id }, index) => index < limit + more || id === keep,
-  );
-  const left = posts.length - shown.length;
-  const showMore = left > 0 && (
+): { shown: PostDoc[]; left: number } {
+  const shown = posts.filter(({ id }, index) => index < limit || id === keep);
+  return { shown, left: posts.length - shown.length };
+}
+
+export const ShowMore = ({
+  left,
+  column,
+  onMore,
+}: {
+  left: number;
+  column: Column;
+  onMore: (column: Column, count: number) => void;
+}) =>
+  left > 0 && (
     <button
       type="button"
       className="mh-link justify-self-start text-mh-sm"
-      onClick={() => setMore(more + MORE)}
+      onClick={() => onMore(column, MORE)}
     >
       {left > MORE ? `Show ${MORE} of ${left} more` : `Show ${left} more`}
     </button>
   );
-  return { shown, showMore };
-}
 
 /** While a post is moved: what a drop does here, or why it isn't possible. */
 function ColumnSays({ step }: { step: Step }) {
@@ -60,6 +69,7 @@ export interface BoardColumnProps {
   limit: number;
   /** This one is always shown, since somebody has it in hand or in focus. */
   keep: string | null;
+  onMore: (column: Column, count: number) => void;
   /** Beside its name, such as how far it goes back. */
   note?: string;
   empty: string;
@@ -72,12 +82,13 @@ export const BoardColumn = memo(function BoardColumn({
   posts,
   limit,
   keep,
+  onMore,
   note,
   empty,
   children,
 }: BoardColumnProps) {
   const heading = useId();
-  const { shown, showMore } = useFirst(posts, limit, keep);
+  const { shown, left } = firstOf(posts, limit, keep);
   return (
     <DropZone
       target={step}
@@ -115,7 +126,7 @@ export const BoardColumn = memo(function BoardColumn({
         </ul>
       )}
       <div className="mh-col-foot">
-        {showMore}
+        <ShowMore left={left} column={step} onMore={onMore} />
         {children}
       </div>
     </DropZone>

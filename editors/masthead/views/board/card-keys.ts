@@ -12,8 +12,10 @@ const middleOf = (element: Element) => {
   return top + height / 2;
 };
 
-export const focusCard = (card: Element | null | undefined) =>
-  card?.querySelector("a")?.focus();
+export const focusCard = (
+  card: Element | null | undefined,
+  options?: FocusOptions,
+) => card?.querySelector("a")?.focus(options);
 
 /** The card that an arrow leads to from this one, or undefined. */
 export function cardBeside(

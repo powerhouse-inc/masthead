@@ -1,5 +1,6 @@
 /** All posts by how far they are. Moving one does the step that it means. */
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -13,6 +14,7 @@ import {
   isFiltering,
   recentFrom,
   STEPS,
+  type Column,
   type Step,
 } from "../../lib/board.js";
 import { hrefOfBoard, type BoardView } from "../../lib/board-view.js";
@@ -30,7 +32,7 @@ import {
 } from "../../ui/index.js";
 import { OlderNote } from "../calendar/OlderNote.js";
 import { Archive } from "./Archive.js";
-import { BoardColumn, statusOf } from "./BoardColumn.js";
+import { BoardColumn, statusOf, type Extra } from "./BoardColumn.js";
 import { BoardHead } from "./BoardHead.js";
 import { BoardJump } from "./BoardJump.js";
 import { focusCard, onCardKey } from "./card-keys.js";
@@ -39,6 +41,7 @@ import { ReadPanel } from "../ReadPanel.js";
 import { SureDialog } from "./SureDialog.js";
 import { useBoardMoves } from "./use-board-moves.js";
 import { useBoardView } from "./use-board-view.js";
+import { spotFor, useComeBack } from "./use-come-back.js";
 
 /** Narrower than this, six columns side by side have no room for a title. */
 const SIX = 1020;
@@ -114,8 +117,14 @@ export function Board({ place }: { place: Place }) {
   const moves = useBoardMoves(perRow);
   const { rules, opened, close } = moves;
   /** The card that somebody has used last. It is never behind "Show more". */
-  const [touched, setTouched] = useState<string | null>(null);
+  const [spot] = useState(() => spotFor(place));
+  const [touched, setTouched] = useState(spot?.id ?? null);
   const area = useRef<HTMLDivElement>(null);
+  const [extra, setExtra] = useState<Extra>(spot?.extra ?? {});
+  const onMore = useCallback((column: Column, count: number) => {
+    setExtra((all) => ({ ...all, [column]: (all[column] ?? 0) + count }));
+  }, []);
+  useComeBack(area, place, spot, { touched, extra });
   function touch({ target }: FocusEvent | PointerEvent) {
     const card = target instanceof Element && target.closest("[data-movable]");
     if (card instanceof HTMLElement) setTouched(card.dataset.movable ?? null);
@@ -170,7 +179,13 @@ export function Board({ place }: { place: Place }) {
           }
         />
         {view.showsArchived && (
-          <Archive posts={archived} keep={touched} isFiltered={isFiltered} />
+          <Archive
+            posts={archived}
+            extra={extra.ARCHIVED ?? 0}
+            keep={touched}
+            onMore={onMore}
+            isFiltered={isFiltered}
+          />
         )}
         {posts.length === 0 && (
           <EmptyState
@@ -223,8 +238,9 @@ export function Board({ place }: { place: Place }) {
                   key={step}
                   step={step}
                   posts={columns[step]}
-                  limit={limit}
+                  limit={limit + (extra[step] ?? 0)}
                   keep={touched}
+                  onMore={onMore}
                   note={
                     step === "OUT" && !isFiltered && !view.showsOlder
                       ? "last 2 weeks"

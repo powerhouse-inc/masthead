@@ -25,6 +25,11 @@ export interface Place {
    * Left out if there is nothing.
    */
   search?: string;
+  /**
+   * The screen before, if somebody came from there and not from outside. `placeIn`
+   * can't know it, and `usePlace` does.
+   */
+  from?: View;
 }
 
 const DESK: Place = { view: "desk", id: null, detail: null };
