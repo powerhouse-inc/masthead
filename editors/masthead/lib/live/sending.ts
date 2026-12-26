@@ -5,13 +5,7 @@
  */
 import type { Action } from "document-model";
 import type { Api } from "./api.js";
-import {
-  NeverSent,
-  NoAnswer,
-  NotLetIn,
-  Refused,
-  SignedOut,
-} from "./errors.js";
+import { NeverSent, NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 import { SEND } from "./queries.js";
 import type { ServerClock } from "./server-clock.js";
 import type { Watch } from "./watch.js";
@@ -81,7 +75,7 @@ const dated = (steps: readonly (Step & { id: string })[], first: number) =>
  * server, so it never knocks at a door behind which nobody is.
  */
 export async function untilAnswered<T>(
-  { watch, now }: Pick<Line, "watch" | "now">,
+  { watch, now }: { watch: Pick<Watch, "lost" | "fresh">; now: () => number },
   until: number,
   call: (limit: number) => Promise<T>,
 ): Promise<T> {

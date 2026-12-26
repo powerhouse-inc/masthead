@@ -81,12 +81,10 @@ function setting({ off = 0 } = {}) {
   return {
     ...{ door, watch, now },
     signOut: () => (isIn = false),
-    send: (...ids: string[]) =>
-      send("p", ids.map(comment), {}, now() + 60_000),
+    send: (...ids: string[]) => send("p", ids.map(comment), {}, now() + 60_000),
   };
 }
-const endOf = (task: Promise<unknown>) =>
-  task.catch((error: unknown) => error);
+const endOf = (task: Promise<unknown>) => task.catch((error: unknown) => error);
 
 describe("dates", () => {
   it.each([0, 240_000, -240_000, 3_600_000])(

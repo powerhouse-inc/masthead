@@ -5,13 +5,7 @@
 import type { PageCopy } from "../../../../lib/page-copy.js";
 import type { Answering, PostDoc } from "../newsroom.js";
 import type { CallOptions } from "./api.js";
-import {
-  NeverSent,
-  NoAnswer,
-  Refused,
-  SignedOut,
-  Unseen,
-} from "./errors.js";
+import { NeverSent, NoAnswer, Refused, SignedOut, Unseen } from "./errors.js";
 import { refusalFrom, type About } from "./refusing.js";
 import {
   createSender,
@@ -30,6 +24,18 @@ const LOOK = 3000;
 const LAST_LOOK = 5000;
 /** So long it looks for something new whose answer got lost. */
 const SEARCH = 10_000;
+
+/** The database takes no zero character, and no half of an emoji. */
+function isStorable(value: unknown): boolean {
+  if (typeof value === "string") {
+    return !value.includes("\0") && value.isWellFormed();
+  }
+  return (
+    typeof value !== "object" ||
+    value === null ||
+    Object.values(value).every(isStorable)
+  );
+}
 
 /** These can come in the middle of a change of somebody's role. */
 const MOMENTARY = new Set(["NOT_A_MEMBER", "POST_NOT_FOUND"]);
@@ -120,6 +126,9 @@ export function createWork(line: Line) {
 
   return {
     ...line,
+    /** Whose work it is. */
+    address: api.desk.address,
+    patience: PATIENCE,
     copy,
     call,
     held,
@@ -131,13 +140,21 @@ export function createWork(line: Line) {
       throw new Refused(message, "REFUSED");
     },
 
-    /** Signed by the person, and held by the copy once this ends. */
+    /**
+     * Signed by the person, and held by the copy once this ends. What can't be
+     * stored can't be signed, either.
+     */
     async send(
       until: number,
       postId: string,
       steps: readonly Step[],
       named: Named = {},
     ): Promise<Change> {
+      if (!isStorable(steps.map(({ input }) => input))) {
+        const message =
+          "The text has an invisible character that can’t be stored. Paste it again as plain text.";
+        throw new Refused(message, "INVALID");
+      }
       const change = await certain(until, () =>
         sendInLine(postId, steps, named, until),
       );

@@ -259,6 +259,11 @@ export function createWatch(options: WatchOptions) {
     /** Asks for as long as somebody looks at the page. */
     look(isOn: boolean) {
       if (isOn === (leave !== undefined)) return;
+      if (isOn && isGone) {
+        // Whether the person is here again, the first question finds out.
+        isGone = false;
+        closed = null;
+      }
       if (isOn) {
         leave = attention.subscribe(
           () => this.wake(),

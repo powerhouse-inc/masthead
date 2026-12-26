@@ -31,6 +31,12 @@ export type RefusalCode =
   | "SLOT_TAKEN"
   /** What was typed can't be right, such as a link to another site. */
   | "INVALID"
+  /**
+   * Another publication had this address before, and old links to it would lead
+   * here. Ask the person. If they want it all the same, the same call goes once
+   * more, with `takeOver`.
+   */
+  | "USED_BEFORE"
   /** The person stopped it, such as an upload. */
   | "CANCELLED"
   /** This can't be the link of the published post. The message says why. */
@@ -370,6 +376,11 @@ export interface DeliveryActions {
   takeOffBlog(postId: string): Answering;
 }
 
+export interface SettingsOptions {
+  /** Said by the person after a `USED_BEFORE`: they want the address anyway. */
+  takeOver?: boolean;
+}
+
 /** For admins. */
 export interface PublicationActions {
   /**
@@ -384,8 +395,12 @@ export interface PublicationActions {
       | { settings: SettingInput<"updateSettings"> }
       | { slot: Saved<SettingInput<"saveSlot">> },
     seen: readonly SeenPost[],
+    options?: SettingsOptions,
   ): Answering;
-  updateSettings(change: SettingInput<"updateSettings">): Answering;
+  updateSettings(
+    change: SettingInput<"updateSettings">,
+    options?: SettingsOptions,
+  ): Answering;
   setReviewRules(rules: SettingInput<"setReviewRules">): Answering;
   setAiSettings(change: SettingInput<"setAiSettings">): Answering;
   /** A slot or preset without an id is a new one. Ends in its id. */

@@ -30,7 +30,7 @@ const KINDS: Partial<Record<string, RefusalCode>> = {
   ...of("INVALID", [
     ...["INVALID_ADDRESS", "INVALID_FIELD", "ADDRESS_NOT_USED", "BLANK_NAME"],
     ...["FIELD_MISSING", "UNKNOWN_FIELD", "UNKNOWN_LANGUAGE", "UNKNOWN_MODULE"],
-    ...["UNKNOWN_TIMEZONE", "SLUG_TAKEN", "SLUG_USED_BEFORE", "TOO_MUCH"],
+    ...["UNKNOWN_TIMEZONE", "SLUG_TAKEN", "TOO_MUCH"],
     ...["AI_BAD_INPUT", "AI_TOO_LONG", "AI_NOT_TAKEN", "AI_BAD_ADDRESS"],
   ]),
   // Those that can pass, and those that nobody at the page can do much about.
@@ -57,6 +57,8 @@ const NOT_YET =
 export interface About {
   postId?: string;
   named?: Named;
+  /** It was a decision about one place of the post. */
+  isPlace?: boolean;
 }
 
 export interface Refusing {
@@ -76,7 +78,7 @@ function naming(message: string, other: unknown, copy: PageCopy | null) {
 
 async function conflict(
   { more, message }: Refused,
-  { postId, named }: About,
+  { postId, named, isPlace = false }: About,
   { latest }: Refusing,
 ): Promise<Refusal> {
   const newer = postId && (await latest())?.posts.get(postId);
@@ -85,7 +87,9 @@ async function conflict(
     more.brief === true ||
     (named?.expectedRevision !== undefined &&
       named.expectedRevision !== newer.state.contentRevision);
-  if (more.channelId !== undefined) return conflictWith(newer, "place");
+  if (isPlace || more.channelId !== undefined) {
+    return conflictWith(newer, "place");
+  }
   return conflictWith(newer, isText ? "text" : "review");
 }
 
@@ -118,6 +122,9 @@ export async function refusalFrom(
   }
 
   const { code, message, more } = error;
+  if (code === "SLUG_USED_BEFORE") {
+    return refusalOf({ code: "USED_BEFORE", message });
+  }
   if (code === "CONFLICT") return conflict(error, about, page);
   if (code === "PROBLEMS" && Array.isArray(more.problems)) {
     const problems = more.problems as Problem[];

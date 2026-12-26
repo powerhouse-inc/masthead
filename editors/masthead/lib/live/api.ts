@@ -65,7 +65,10 @@ export function createApi({
     return { authorization: `Bearer ${token}` };
   }
 
-  /** The whole answer, or an error of `errors.ts`. Always ends. */
+  /**
+   * The whole answer, or an error of `errors.ts`. Always ends. The path is one of
+   * the Switchboard's, or an address that it has given for a file.
+   */
   async function request<T>(
     path: string,
     init: RequestInit,
@@ -76,7 +79,7 @@ export function createApi({
     const timer = setTimeout(() => stop.abort(), limit);
     try {
       return await read(
-        await fetch(`${base}${path}`, {
+        await fetch(path.startsWith("/") ? `${base}${path}` : path, {
           ...init,
           ...{ signal: stop.signal, cache: "no-store", credentials: "omit" },
         }),
