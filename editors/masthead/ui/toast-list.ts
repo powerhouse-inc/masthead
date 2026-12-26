@@ -21,13 +21,21 @@ const hasButton = ({ undo, link, isRefusal }: Toast) =>
 
 /**
  * What only says something gives way to the next. What one can press stays
- * beside it, so that each thing keeps its own Undo.
+ * beside it, so that each thing keeps its own Undo. A refusal goes only for
+ * another one.
  */
-export const withToast = (
+export function withToast(
   shown: readonly Shown[],
   toast: Toast,
   id: number,
-): Shown[] => [...shown.filter(hasButton), { ...toast, id }].slice(-MOST);
+): Shown[] {
+  const all = [...shown.filter(hasButton), { ...toast, id }];
+  if (all.length > MOST) {
+    const other = all.findIndex(({ isRefusal }) => !isRefusal);
+    all.splice(Math.max(other, 0), 1);
+  }
+  return all;
+}
 
 /** What Ctrl+Z takes back: the last thing first. */
 export const lastUndo = (shown: readonly Shown[]): Shown | null =>

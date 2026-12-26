@@ -40,6 +40,19 @@ describe("what was said", () => {
     all = say(all, "Saved.");
     expect(texts(all)).toEqual(["No.", "It is there.", "Saved."]);
   });
+  it("never pushes a refusal out before something else", () => {
+    let all = say([], "No.", { isRefusal: true });
+    for (const text of ["1", "2", "3"]) all = say(all, text, { undo });
+    expect(texts(all)).toEqual(["No.", "2", "3"]);
+    all = say(all, "Nor that.", { isRefusal: true });
+    all = say(all, "And not that.", { isRefusal: true });
+    expect(texts(all)).toEqual(["No.", "Nor that.", "And not that."]);
+    // There is no room for anything else until one is closed.
+    expect(texts(say(all, "4", { undo }))).toEqual(texts(all));
+    // Among themselves the oldest goes first.
+    all = say(all, "Or that.", { isRefusal: true });
+    expect(texts(all)).toEqual(["Nor that.", "And not that.", "Or that."]);
+  });
   it("is taken back by the keys from the last one on", () => {
     let all = say([], "One is gone.", { undo });
     all = say(all, "Two is gone.", { undo });
