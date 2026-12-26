@@ -15,7 +15,13 @@ import {
 import type { Newsroom, Ready } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
 import { useToaster } from "../../ui/Toasts.js";
-import { createDraft, type Draft, type DraftView } from "./draft.js";
+import type { Field } from "../../lib/words.js";
+import {
+  createDraft,
+  type Draft,
+  type DraftView,
+  type Shift,
+} from "./draft.js";
 import {
   createKeeper,
   forgetOthers,
@@ -165,6 +171,26 @@ export const useDraftView = <D extends Draft | null>(
     draft?.subscribe ?? NOTHING,
     () => draft?.view() ?? null,
   ) as D extends Draft ? DraftView : DraftView | null;
+
+/**
+ * One text, for the field it is typed in. Only that field is drawn with every
+ * key, and all around it follows a moment later.
+ */
+export function useField(draft: Draft, field: Field): [string, Shift | null] {
+  const read =
+    <T,>(of: (view: DraftView) => T) =>
+    () =>
+      of(draft.view());
+  const value = useSyncExternalStore(
+    draft.subscribe,
+    read(({ words }) => words[field] ?? ""),
+  );
+  const shift = useSyncExternalStore(
+    draft.subscribe,
+    read(({ shifts }) => shifts.get(field) ?? null),
+  );
+  return [value, shift];
+}
 
 /** What an earlier page has left on this device and the post doesn't have. */
 export function useOlder(draft: Draft): {

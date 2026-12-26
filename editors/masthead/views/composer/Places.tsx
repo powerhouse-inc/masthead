@@ -1,5 +1,11 @@
 /** Where the post goes: a tab per place, on the line from the main one. */
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import type { Problem } from "../../../../lib/compose.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { placesOf } from "../../lib/places.js";
@@ -49,7 +55,7 @@ function stateOf(found: readonly Problem[], length: Length | undefined) {
   return { text: SHORT[stop.code] ?? fallback, isBad: !isEmpty };
 }
 
-export function Places({
+export const Places = memo(function Places({
   post,
   selected,
   onSelect,
@@ -158,6 +164,6 @@ export function Places({
       {children}
     </div>
   );
-}
+});
 
 export const tabId = (channelId: string) => `mh-tab-${channelId}`;

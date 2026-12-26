@@ -1,5 +1,5 @@
 /** What a person has to know before they go on writing. */
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import type { Room } from "../../lib/room.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
@@ -56,7 +56,7 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
-export function Notices({
+export const Notices = memo(function Notices({
   draft,
   view,
   onShow,
@@ -132,7 +132,7 @@ export function Notices({
       ))}
     </div>
   );
-}
+});
 
 const Excerpt = ({ text }: { text: string }) => (
   <p className="mt-1 max-h-40 max-w-[68ch] overflow-y-auto text-mh-sm whitespace-pre-line">

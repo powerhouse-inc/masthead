@@ -1,5 +1,5 @@
 /** Lengths and problems of what is typed, no more often than they have to be. */
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { compose, type Problem } from "../../../../lib/compose.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import type { Room } from "../../lib/room.js";
@@ -41,8 +41,7 @@ const PAUSE = 350;
 
 export function useAdvice(view: DraftView, openId: string | null): Advice {
   const room = useRoom();
-  const soon = useDeferredValue(view);
-  const typed = useMemo(() => asTyped(soon, room.me.id), [soon, room.me.id]);
+  const typed = useMemo(() => asTyped(view, room.me.id), [view, room.me.id]);
   const later = useSettled(typed, PAUSE);
   const isHere = typed.state.destinations.some(
     ({ channelId }) => channelId === openId,

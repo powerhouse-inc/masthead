@@ -1,5 +1,5 @@
 /** The post beside its text: address, summary, tags and brief. */
-import { useId, type ReactNode } from "react";
+import { memo, useId, type ReactNode } from "react";
 import type { Problem } from "../../../../lib/compose.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
@@ -18,7 +18,7 @@ interface DetailsProps {
   problems: readonly Problem[];
 }
 
-export function Details(props: DetailsProps) {
+export const Details = memo(function Details(props: DetailsProps) {
   const { view, problems } = props;
   const room = useRoom();
   const { state } = view.post;
@@ -73,7 +73,7 @@ export function Details(props: DetailsProps) {
       />
     </section>
   );
-}
+});
 
 function Detail({
   draft,
@@ -103,8 +103,6 @@ function Detail({
       <InkField
         draft={draft}
         field={field}
-        value={view.words[field] ?? ""}
-        shift={view.shifts.get(field)}
         coloring={coloring(field)}
         label={label}
         placeholder={isLocked && field !== "brief" ? "" : placeholder}

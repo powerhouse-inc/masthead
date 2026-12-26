@@ -1,6 +1,8 @@
 /** The text of the open place, with its keys, its length and what is wrong. */
 import {
+  memo,
   useId,
+  useMemo,
   type ClipboardEvent,
   type KeyboardEvent,
   type RefObject,
@@ -18,7 +20,7 @@ import { Clashes } from "./Clashes.js";
 import { Counter, InkKey, Writers } from "./Counter.js";
 import type { Draft, DraftView } from "./draft.js";
 import { InkField, type Coloring } from "./InkField.js";
-import { limitOf, overFrom } from "./limits.js";
+import { overFrom, type Length } from "./limits.js";
 import { mainLink } from "./link.js";
 import { marksOf, newWordsBy } from "./marks.js";
 import { Problems } from "./Problems.js";
@@ -41,7 +43,7 @@ export interface TextPartProps {
   input: RefObject<HTMLTextAreaElement | null>;
 }
 
-export function TextPart(props: TextPartProps) {
+export const TextPart = memo(function TextPart(props: TextPartProps) {
   const { place, view } = props;
   const field = place ? fieldOf(place, view.words) : "body";
   return field === null && place ? (
@@ -49,7 +51,7 @@ export function TextPart(props: TextPartProps) {
   ) : (
     <Editor {...props} field={field ?? "body"} />
   );
-}
+});
 
 function Editor({
   draft,
@@ -67,78 +69,28 @@ function Editor({
 }: TextPartProps & { field: Field }) {
   const room = useRoom();
   const id = useId();
-  const value = view.words[field] ?? "";
-  const colors = coloring(field);
   const { typed, lengths, here } = advice;
   const channelId = place?.channelId ?? "";
   const module = place ? room.moduleOf(channelId) : undefined;
   const isShort = module?.content.shape === "short";
   const isTeaser = place?.role === "TEASER";
+  const max = lengths.get(channelId)?.max ?? null;
 
   // Marked where it is too long, if what is typed is what is counted.
-  const isCounted = module && (field !== "body" || !isShort);
-  const settings = room.channel(channelId)?.settings ?? [];
-  const hasMedia = module
-    ? place !== null &&
-      typed.state.destinations.some((one) => one.channelId === channelId) &&
-      compose(typed.state, channelId, module).media !== null
-    : false;
-  const max = isCounted ? limitOf(module, settings, hasMedia) : null;
-  const over =
-    max !== null && module && module.content.counts !== "markdown"
-      ? overFrom(value, max, module.content.count)
-      : null;
+  const isCounted =
+    (field !== "body" || !isShort) && module?.content.counts !== "markdown";
+  const count = isCounted ? module?.content.count : undefined;
+  const overIn = useMemo(
+    () =>
+      max !== null && count
+        ? (text: string) => overFrom(text, max, count)
+        : undefined,
+    [max, count],
+  );
 
-  const { authors, saved, approved, isMarked, me } = colors;
-  const marks = isMarked
-    ? marksOf(value, {
-        approved,
-        isMarked,
-        authors: writtenBy(authors, saved, value, me),
-        over: null,
-        hasLink: false,
-      })
-    : [];
-  const hasNew = marks.some(({ fresh, text }) => fresh && text.trim() !== "");
-  const hasApproved = marks.some((one) => !one.fresh && one.text.trim() !== "");
-
-  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    // The app has taken it, such as Ctrl+K without marked words.
-    if (event.defaultPrevented) return;
-    if (isLocked || isShort || event.altKey || event.shiftKey) return;
-    if (!event.ctrlKey && !event.metaKey) return;
-    const {
-      value: text,
-      selectionStart: from,
-      selectionEnd: to,
-    } = event.currentTarget;
-    const make = {
-      b: () => marked(text, from, to, "**"),
-      i: () => marked(text, from, to, "_"),
-      k: () => linked(text, from, to),
-    }[event.key.toLowerCase()];
-    if (!make) return;
-    event.preventDefault();
-    typeInto(event.currentTarget, make());
-  }
-  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
-    if (isLocked) return;
-    const { clipboardData, currentTarget } = event;
-    const {
-      selectionStart: from,
-      selectionEnd: to,
-      value: text,
-    } = currentTarget;
-    const pasted = clipboardData.getData("text/plain");
-    if (!pasted && onFiles([...clipboardData.files])) {
-      return event.preventDefault();
-    }
-    if (isShort || from === to || !isAddress(pasted)) return;
-    event.preventDefault();
-    typeInto(currentTarget, linked(text, from, to, pasted));
-  }
-
+  const { onKeyDown, onPaste } = keysFor({ isLocked, isShort, onFiles });
   const name = place ? room.channelName(channelId) : "";
+  const refusal = view.refused.get(field);
   return (
     <>
       <Clashes draft={draft} view={view} field={field} />
@@ -156,9 +108,7 @@ function Editor({
         input={input}
         draft={draft}
         field={field}
-        value={value}
-        shift={view.shifts.get(field)}
-        coloring={colors}
+        coloring={coloring(field)}
         label={field === "body" ? "Text" : `Text for ${name}`}
         placeholder={
           field === "body" ? "Start writing" : `What should ${name} say?`
@@ -166,8 +116,8 @@ function Editor({
         isLocked={isLocked}
         className="mh-cx-body"
         isShort={field !== "body"}
-        isWrong={over !== null || view.refused.has(field)}
-        over={over}
+        isWrong={refusal !== undefined}
+        overIn={overIn}
         hasLink={isTeaser || place?.role === "COPY"}
         hasKeys={!isShort}
         whose={whose}
@@ -186,20 +136,22 @@ function Editor({
         }}
       />
       <div id={id} className="mt-4 grid gap-3">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-mh-sm">
-          <Counter length={lengths.get(channelId)} />
-          {isMarked && <InkKey hasNew={hasNew} hasApproved={hasApproved} />}
-          <Writers writers={newWordsBy(marks)} whose={whose} onShow={onWhose} />
-        </div>
-        {view.refused.has(field) && (
+        <Below
+          text={view.words[field] ?? ""}
+          coloring={coloring(field)}
+          length={lengths.get(channelId)}
+          whose={whose}
+          onWhose={onWhose}
+        />
+        {refusal && (
           <p role="alert" className="text-mh-sm font-semibold text-mh-red">
-            {view.refused.get(field)?.message}
+            {refusal.message}
           </p>
         )}
         <Problems found={here} spot="text" />
         {isTeaser && (
           <LinkHint
-            text={value}
+            text={view.words[field] ?? ""}
             says={mainLink(typed.state, room)?.says ?? null}
             isPlain={module?.content.links === "plain"}
             isLocked={isLocked}
@@ -207,7 +159,7 @@ function Editor({
               const area = input.current;
               if (!area) return;
               const isFocused = area.ownerDocument.activeElement === area;
-              const at = isFocused ? area.selectionStart : value.length;
+              const at = isFocused ? area.selectionStart : area.value.length;
               typeInto(area, withLink(area.value, at));
             }}
           />
@@ -216,6 +168,82 @@ function Editor({
     </>
   );
 }
+
+/** Bold, italic and links, and what a paste means. */
+function keysFor({
+  isLocked,
+  isShort,
+  onFiles,
+}: {
+  isLocked: boolean;
+  isShort: boolean;
+  onFiles: TextPartProps["onFiles"];
+}) {
+  function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    // The app has taken it, such as Ctrl+K without marked words.
+    if (event.defaultPrevented) return;
+    if (isLocked || isShort || event.altKey || event.shiftKey) return;
+    if (!event.ctrlKey && !event.metaKey) return;
+    const {
+      value,
+      selectionStart: from,
+      selectionEnd: to,
+    } = event.currentTarget;
+    const make = {
+      b: () => marked(value, from, to, "**"),
+      i: () => marked(value, from, to, "_"),
+      k: () => linked(value, from, to),
+    }[event.key.toLowerCase()];
+    if (!make) return;
+    event.preventDefault();
+    typeInto(event.currentTarget, make());
+  }
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (isLocked) return;
+    const { clipboardData, currentTarget } = event;
+    const { selectionStart: from, selectionEnd: to, value } = currentTarget;
+    const pasted = clipboardData.getData("text/plain");
+    if (!pasted && onFiles([...clipboardData.files])) {
+      return event.preventDefault();
+    }
+    if (isShort || from === to || !isAddress(pasted)) return;
+    event.preventDefault();
+    typeInto(currentTarget, linked(value, from, to, pasted));
+  }
+  return { onKeyDown, onPaste };
+}
+
+/** How long it is, what the colors say, and whose the new words are. */
+const Below = memo(function Below({
+  text,
+  coloring,
+  length,
+  whose,
+  onWhose,
+}: {
+  text: string;
+  coloring: Coloring;
+  length: Length | undefined;
+  whose: string | null;
+  onWhose: (person: string | null) => void;
+}) {
+  const { approved, isMarked, authors, saved, me } = coloring;
+  const marks = useMemo(() => {
+    if (!isMarked) return [];
+    const now = writtenBy(authors, saved, text, me);
+    const options = { approved, isMarked, authors: now };
+    return marksOf(text, { ...options, over: null, hasLink: false });
+  }, [text, approved, isMarked, authors, saved, me]);
+  const hasNew = marks.some((one) => one.fresh && one.text.trim() !== "");
+  const hasApproved = marks.some((one) => !one.fresh && one.text.trim() !== "");
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-mh-sm">
+      <Counter length={length} />
+      {isMarked && <InkKey hasNew={hasNew} hasApproved={hasApproved} />}
+      <Writers writers={newWordsBy(marks)} whose={whose} onShow={onWhose} />
+    </div>
+  );
+});
 
 /** What `{link}` becomes, or a way to put it in. */
 function LinkHint({

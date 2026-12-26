@@ -1,5 +1,13 @@
 /** Where a post is written, checked, approved and planned. */
-import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf, type Place } from "../../lib/place.js";
@@ -76,6 +84,8 @@ function useTab(post: PostDoc, asked: string | null) {
   return [open ?? null, choose] as const;
 }
 
+const noFiles = () => false;
+
 type View = "text" | "preview" | "review";
 const PHONE_VIEWS = [
   { id: "text", label: "Text" },
@@ -84,7 +94,9 @@ const PHONE_VIEWS = [
 ] as const;
 
 function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
-  const view = useDraftView(draft);
+  // The field that is typed in follows each key by itself. What is around it
+  // comes a moment later, and never holds up the next key.
+  const view = useDeferredValue(useDraftView(draft));
   const { post, words } = view;
   const room = useRoom();
   const [place, choose] = useTab(post, tab);
@@ -92,7 +104,8 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const [whose, setWhose] = useState<string | null>(null);
   const [, setCaret] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
-  const advice = useAdvice(view, place?.channelId ?? null);
+  const openId = place?.channelId ?? null;
+  const advice = useAdvice(view, openId);
   const coloring = useColoring(post);
   usePresence(post.id, words);
 
@@ -105,17 +118,29 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const isFirst =
     place === null || placesOf(post.state).at(0)?.channelId === place.channelId;
 
-  const show = (field: Field, by: readonly string[]) => {
-    if (isPlace(field)) choose(idIn(field));
-    setShown("text");
-    setWhose(by.find((id) => id !== room.me.id) ?? null);
-    if (field === "body" && place && fieldOf(place, words) !== "body") {
-      const main = post.state.destinations.find(
-        (one) => fieldOf(one, words) === "body",
+  const me = room.me.id;
+  const show = useCallback(
+    (field: Field, by: readonly string[]) => {
+      if (isPlace(field)) choose(idIn(field));
+      setShown("text");
+      setWhose(by.find((id) => id !== me) ?? null);
+      if (field !== "body") return;
+      const now = draft.view();
+      const places = placesOf(now.post.state);
+      const showing = places.filter(
+        (one) => fieldOf(one, now.words) === "body",
       );
-      if (main) choose(main.channelId);
-    }
-  };
+      if (!showing.some((one) => one.channelId === openId)) {
+        if (showing.length > 0) choose(showing[0].channelId);
+      }
+    },
+    [draft, choose, me, openId],
+  );
+
+  const addPlace = useMemo(
+    () => !locked && <AddPlace draft={draft} post={post} />,
+    [locked, draft, post],
+  );
 
   return (
     <div className="px-(--mh-gutter) pt-4 pb-20">
@@ -134,12 +159,12 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
       <Problems found={advice.all} spot="title" />
       <Places
         post={advice.typed}
-        selected={place?.channelId ?? null}
+        selected={openId}
         onSelect={choose}
         problems={advice.all}
         lengths={advice.lengths}
       >
-        {!locked && <AddPlace draft={draft} post={post} />}
+        {addPlace}
       </Places>
       <div className="mh-views">
         <Tabs
@@ -180,7 +205,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             whose={whose}
             onWhose={setWhose}
             onCaret={setCaret}
-            onFiles={() => false}
+            onFiles={noFiles}
             input={input}
           />
           {isFirst && (
@@ -202,7 +227,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   );
 }
 
-function Title({
+const Title = memo(function Title({
   draft,
   view,
   coloring,
@@ -218,7 +243,6 @@ function Title({
   /** Where Enter goes. */
   next: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const title = view.words.title ?? "";
   const { state, approved } = view.post;
   // Once somebody has read it, its address is no longer the title's shadow.
   const follows = useMemo(
@@ -237,8 +261,6 @@ function Title({
         <InkField
           draft={draft}
           field="title"
-          value={title}
-          shift={view.shifts.get("title")}
           coloring={coloring}
           label="Headline"
           placeholder="Headline"
@@ -247,9 +269,9 @@ function Title({
           whose={whose}
           spellCheck
           onEnter={() => next.current?.focus()}
-          onType={(typed) => {
-            const slug = view.words.slug ?? "";
-            if (follows && (slug === "" || slug === slugFor(title))) {
+          onType={(typed, before) => {
+            const slug = draft.view().words.slug ?? "";
+            if (follows && (slug === "" || slug === slugFor(before))) {
               draft.write("slug", slugFor(typed));
             }
           }}
@@ -262,7 +284,7 @@ function Title({
       )}
     </>
   );
-}
+});
 
 function Locked({ post, mayEdit }: { post: PostDoc; mayEdit: boolean }) {
   const room = useRoom();

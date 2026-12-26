@@ -15,7 +15,8 @@ import {
 } from "react";
 import { writtenBy, type Stretch } from "../../lib/authors.js";
 import type { Field } from "../../lib/words.js";
-import type { Draft, Shift } from "./draft.js";
+import type { Draft } from "./draft.js";
+import { useField } from "./drafts.js";
 import { isSameLine, linesOf, marksOf, type Mark } from "./marks.js";
 
 /** What the colors of a text are made from. */
@@ -32,9 +33,7 @@ export interface Coloring {
 export interface InkFieldProps {
   draft: Draft;
   field: Field;
-  value: string;
   coloring: Coloring;
-  shift?: Shift;
   label: string;
   placeholder?: string;
   /** Nobody can type in it, but it can be read and copied. */
@@ -43,7 +42,8 @@ export interface InkFieldProps {
   isLine?: boolean;
   isBoxed?: boolean;
   isWrong?: boolean;
-  over?: number | null;
+  /** Where a text gets too long for its place. */
+  overIn?: (text: string) => number | null;
   hasLink?: boolean;
   /** Ctrl+K makes a link of the marked words, instead of opening the palette. */
   hasKeys?: boolean;
@@ -55,7 +55,7 @@ export interface InkFieldProps {
   spellCheck?: boolean;
   lang?: string;
   input?: RefObject<HTMLTextAreaElement | null>;
-  onType?: (text: string) => void;
+  onType?: (text: string, before: string) => void;
   onEnter?: () => void;
   onCaret?: (at: number) => void;
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -66,16 +66,14 @@ export interface InkFieldProps {
 export function InkField({
   draft,
   field,
-  value,
   coloring,
-  shift,
   label,
   placeholder,
   isLocked,
   isLine = false,
   isBoxed = false,
   isWrong = false,
-  over = null,
+  overIn,
   hasLink = false,
   hasKeys = false,
   isShort = false,
@@ -92,6 +90,8 @@ export function InkField({
   onPaste,
   onDrop,
 }: InkFieldProps) {
+  const [value, shift] = useField(draft, field);
+  const over = useMemo(() => overIn?.(value) ?? null, [overIn, value]);
   const own = useRef<HTMLTextAreaElement>(null);
   const area = input ?? own;
   const { approved, isMarked, saved, authors, me } = coloring;
@@ -119,7 +119,7 @@ export function InkField({
     <div
       className={`mh-ed ${className}`}
       data-boxed={isBoxed || undefined}
-      data-wrong={isWrong || undefined}
+      data-wrong={isWrong || over !== null || undefined}
       data-locked={isLocked || undefined}
       data-short={isShort || undefined}
       lang={lang}
@@ -150,8 +150,9 @@ export function InkField({
             target.value = typed;
             target.setSelectionRange(at, at);
           }
+          const before = draft.view().words[field] ?? "";
           draft.write(field, typed);
-          onType?.(typed);
+          onType?.(typed, before);
           onCaret?.(target.selectionStart);
         }}
         onSelect={({ currentTarget }) =>
