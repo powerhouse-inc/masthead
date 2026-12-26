@@ -416,15 +416,48 @@ describe("channels", () => {
   });
 
   it("work again after a sign-in on the channel's own page", async () => {
-    const { actions } = desk();
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
     const before = await value(actions.testChannel("linkedin"));
-    expect(before).toMatchObject({ state: "NEEDS_RECONNECT" });
-    expect(before.problem).toMatch(/sign in/i);
+    expect(before).toMatchObject({
+      state: "NEEDS_RECONNECT",
+      needsKeys: false,
+      account: "Noor Halvorsen",
+    });
+    expect(before.problem).toMatch(/has ended/);
     const { address } = await value(actions.signInToChannel("linkedin"));
     expect(address).toMatch(/^https:/);
-    // Nobody knows of it until somebody looks.
+    // Whoever only opens the page hasn't signed in.
+    const away = await value(actions.testChannel("linkedin"));
+    expect(away.state).toBe("NEEDS_RECONNECT");
+    room.finishSignIn("linkedin");
     const after = await value(actions.testChannel("linkedin"));
     expect(after).toMatchObject({ state: "CONNECTED", problem: null });
+  });
+
+  it("need their keys again, not a sign-in, once Masthead has lost its own", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.breakChannel("x", "key");
+    const lost = await value(actions.testChannel("x"));
+    expect(lost).toMatchObject({ needsKeys: true, account: "@putright" });
+    expect(lost.problem).toMatch(/^Masthead has lost its key/);
+    await value(actions.signInToChannel("x"));
+    room.finishSignIn("x");
+    expect((await value(actions.testChannel("x"))).needsKeys).toBe(true);
+    const app = { client_id: "app", client_secret: "secret" };
+    await value(actions.connectChannel("x", app));
+    room.finishSignIn("x");
+    expect((await value(actions.testChannel("x"))).state).toBe("CONNECTED");
+  });
+
+  it("without a sign-in of their own need another key", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.breakChannel("discord", "sign-in");
+    const check = await value(actions.testChannel("discord"));
+    expect(check).toMatchObject({ needsKeys: true });
+    expect(check.problem).not.toMatch(/sign.?in/i);
   });
 });
 
@@ -504,8 +537,16 @@ describe("connecting a channel", () => {
     const { actions } = atDesk(room);
     room.setWorkflows(false);
     expect(room.snapshot().workflowsMissing).toMatch(/^[A-Z].*\.$/);
-    const { code } = await refusal(actions.connectForm("telegram"));
-    expect(code).toBe("REFUSED");
+    for (const act of [
+      actions.connectForm("telegram"),
+      actions.testChannel("x"),
+      // The keys are in the engine, so nobody could delete them.
+      actions.disconnectChannel("x"),
+      actions.removeChannel("x"),
+    ]) {
+      expect((await refusal(act)).code).toBe("REFUSED");
+    }
+    await value(actions.removeChannel("substack"));
   });
 
   it("isn't undone while a post is on its way there", async () => {

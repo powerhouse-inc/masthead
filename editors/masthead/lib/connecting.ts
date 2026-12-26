@@ -38,6 +38,11 @@ export interface ChannelCheck {
   problem: string | null;
   /** The keys are kept, and the person has to sign in at the service next. */
   signIn: boolean;
+  /**
+   * Only connecting again with keys helps, for example because Masthead has lost
+   * what it signs its posts with. Then a sign-in at the service changes nothing.
+   */
+  needsKeys: boolean;
 }
 
 export interface ChannelUse {

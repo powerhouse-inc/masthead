@@ -28,6 +28,7 @@ import {
   type StoredPost,
 } from "./memory-posts.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
+import { channelSteps, type Broken } from "./memory-channels.js";
 import { publicationActions } from "./memory-settings.js";
 import type {
   Actions,
@@ -113,6 +114,10 @@ export interface MemoryNewsroom extends Newsroom {
   setOnline(online: boolean): void;
   setAi(hasAi: boolean): void;
   setWorkflows(areOn: boolean): void;
+  /** The person has signed in on the page of a pretended service. */
+  finishSignIn(channelId: string): void;
+  /** Breaks a channel's connection. */
+  breakChannel(channelId: string, what: Broken): void;
 }
 
 /** What an action broke on is for developers, and people get an answer. */
@@ -249,13 +254,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     lookForDue(memory);
   };
 
+  const channels = channelSteps(memory, forms);
   const ai = memoryAi(memory, changed, ideas.length > 0, options.ai);
   const actions = neverThrowing({
     ...writingActions(memory),
     ...reviewActions(memory),
     ...planActions(memory),
     ...deliveryActions(memory),
-    ...publicationActions(memory, forms),
+    ...publicationActions(memory, channels),
     ...ai.actions,
   });
 
@@ -317,6 +323,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       online = next;
       changed();
     },
+    finishSignIn: (id) => channels.finishSignIn(id),
+    breakChannel: (id, what) => channels.break(id, what),
     setWorkflows(next) {
       workflows = next;
       changed();

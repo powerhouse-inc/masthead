@@ -23,14 +23,13 @@ const ACCOUNTS: Partial<Record<string, string>> = {
   webhook: "hooks.example",
 };
 
-export type ChannelStep =
-  | "form"
-  | "add"
-  | "connect"
-  | "signIn"
-  | "test"
-  | "disconnect"
-  | "remove";
+/**
+ * What is wrong with a connection: nobody has signed in yet, the sign-in or the
+ * key has ended, the key is refused, or Masthead has lost its own.
+ */
+export type Broken = "unfinished" | "sign-in" | "wrong" | "key";
+
+export type ChannelSteps = ReturnType<typeof channelSteps>;
 
 /** What each step does. The caller has checked the role. */
 export function channelSteps(
@@ -39,8 +38,8 @@ export function channelSteps(
 ) {
   const change: Memory["changePublication"] = (...steps) =>
     memory.changePublication(...steps);
-  /** Who has signed in at a service and hasn't been looked for. */
-  const signedIn = new Set<string>();
+  /** By channel. One that needs a sign-in and isn't in here: it has ended. */
+  const broken = new Map<string, Broken | null>();
   const channelOf = (id: string) => {
     const channel = memory.channel(id);
     if (!channel) throw new Refused("ChannelNotFound");
@@ -70,30 +69,70 @@ export function channelSteps(
     throw fail("REFUSED", message);
   }
 
-  function checked(
-    { id, moduleId, name }: Channel,
-    state: ChannelCheck["state"],
-    problem: string | null = null,
-  ): ChannelCheck {
-    const isNewsletter = memory.module(moduleId)?.category === "newsletter";
-    const isFine = state === "CONNECTED";
-    const known = memory.channel(id)?.accountLabel;
-    const account = isFine
-      ? (known ?? ACCOUNTS[moduleId] ?? "@putright")
-      : (known ?? null);
+  /** As the server says it, or null if nothing is wrong. */
+  function problemOf({ id, moduleId, name, connectionState }: Channel) {
+    const what =
+      broken.get(id) ??
+      (broken.has(id) || connectionState === "CONNECTED" ? null : "sign-in");
+    const form = forms[moduleId];
+    const secret = form?.fields.find((field) => field.secret)?.label ?? "key";
+    const wrong = `${name} doesn’t know this ${secret.toLowerCase()}. Copy it again, whole and without spaces, and connect once more.`;
+    switch (what) {
+      case null:
+        return null;
+      case "key":
+        return {
+          problem:
+            "Masthead has lost its key for this channel, and sends nothing without it. Connect the channel again under Integrations.",
+          needsKeys: true,
+        };
+      case "unfinished":
+        return {
+          problem:
+            "Nobody has signed in to this channel yet. Sign in under Integrations.",
+          needsKeys: false,
+        };
+      case "wrong":
+        return { problem: wrong, needsKeys: true };
+      case "sign-in":
+        return form?.signIn
+          ? {
+              problem:
+                "The sign-in of this channel has ended. Sign in again under Integrations.",
+              needsKeys: false,
+            }
+          : { problem: wrong, needsKeys: true };
+    }
+  }
+
+  /** Tries the connection, and writes down what came of it. */
+  function checked(channel: Channel): ChannelCheck {
+    const { id, moduleId } = channel;
+    const trouble = problemOf(channel);
+    const state = trouble ? "NEEDS_RECONNECT" : "CONNECTED";
+    const isLetter = memory.module(moduleId)?.category === "newsletter";
+    const known = memory.channel(id)?.accountLabel ?? null;
+    const account = trouble
+      ? known
+      : (known ?? ACCOUNTS[moduleId] ?? "@putright");
     change(actions.setChannelConnection({ id, state, accountLabel: account }));
-    const counts = isFine && isNewsletter;
+    const counts = !trouble && isLetter;
     return {
       state,
       account,
       readers: counts ? READERS : null,
       countedAt: counts ? memory.iso() : null,
-      problem:
-        isFine || problem !== null
-          ? problem
-          : `${name} no longer accepts the sign-in. Sign in again.`,
+      problem: trouble?.problem ?? null,
       signIn: false,
+      needsKeys: trouble?.needsKeys ?? false,
     };
+  }
+
+  /** The keys are the engine's, so without it nobody can delete them. */
+  function assertDeletable({ id, moduleId, connectionState }: Channel) {
+    assertQuiet(id);
+    const isPiece = memory.module(moduleId)?.delivery.kind === "piece";
+    if (isPiece && connectionState !== "DISCONNECTED") assertWorkflows();
   }
 
   return {
@@ -131,54 +170,58 @@ export function channelSteps(
         const labels = missing.map(({ label }) => label).join(", ");
         throw fail("INVALID", `Fill in what is missing: ${labels}.`);
       }
-      signedIn.delete(id);
+      // The old name goes with the old keys.
+      change(actions.setChannelConnection({ id, state: "DISCONNECTED" }));
       if (signIn) {
+        broken.set(id, "unfinished");
         const state = "NEEDS_RECONNECT";
-        change(
-          actions.setChannelConnection({ id, state: "DISCONNECTED" }),
-          actions.setChannelConnection({ id, state }),
-        );
+        change(actions.setChannelConnection({ id, state }));
         const nothing = { account: null, readers: null, countedAt: null };
-        return { state, ...nothing, problem: null, signIn: true };
+        const next = { problem: null, signIn: true, needsKeys: false };
+        return { state, ...nothing, ...next };
       }
       const secret = fields.find((field) => field.secret);
-      if (secret && typed(secret.name) === WRONG) {
-        const problem = `${channel.name} doesn’t know this ${secret.label.toLowerCase()}. Copy it again, whole and without spaces, and connect once more.`;
-        return checked(channel, "NEEDS_RECONNECT", problem);
-      }
-      signedIn.add(id);
-      return checked(channel, "CONNECTED");
+      const isWrong = secret && typed(secret.name) === WRONG;
+      broken.set(id, isWrong ? "wrong" : null);
+      return checked(channel);
     },
 
     signIn(id: string): { address: string } {
       assertWorkflows();
       channelOf(id);
-      signedIn.add(id);
       return { address: memory.signInPage(id) };
     },
 
     test(id: string): ChannelCheck {
       assertWorkflows();
       const channel = channelOf(id);
-      const { connectionState } = channel;
-      if (connectionState === "DISCONNECTED") {
+      if (channel.connectionState === "DISCONNECTED") {
         throw fail("REFUSED", `${channel.name} isn’t connected. Connect it.`);
       }
-      const isFine = connectionState === "CONNECTED" || signedIn.has(id);
-      return checked(channel, isFine ? "CONNECTED" : "NEEDS_RECONNECT");
+      return checked(channel);
     },
 
     disconnect(id: string) {
-      channelOf(id);
-      assertQuiet(id);
-      signedIn.delete(id);
+      assertDeletable(channelOf(id));
+      broken.delete(id);
       change(actions.setChannelConnection({ id, state: "DISCONNECTED" }));
     },
 
     remove(id: string) {
-      channelOf(id);
-      assertQuiet(id);
+      assertDeletable(channelOf(id));
       change(actions.removeChannel({ id }));
+    },
+
+    /** The person has signed in on the service's page. */
+    finishSignIn(id: string) {
+      if (broken.get(id) !== "key") broken.set(id, null);
+    },
+
+    /** Something happens to its connection. The next send finds out. */
+    break(id: string, what: Broken) {
+      broken.set(id, what);
+      const state = "NEEDS_RECONNECT";
+      change(actions.setChannelConnection({ id, state }));
     },
   };
 }

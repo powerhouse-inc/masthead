@@ -9,15 +9,11 @@ import {
   walletAddress,
 } from "../../../lib/typed.js";
 import { answer, fail } from "./memory-actions.js";
-import { channelSteps } from "./memory-channels.js";
+import type { ChannelSteps } from "./memory-channels.js";
 import type { Memory } from "./memory-newsroom.js";
 import { Refused } from "./memory-posts.js";
 import { replan } from "./memory-replan.js";
-import type {
-  ChannelUse,
-  ConnectForm,
-  PublicationActions,
-} from "./newsroom.js";
+import type { ChannelUse, PublicationActions } from "./newsroom.js";
 
 const { actions } = Publication;
 
@@ -34,9 +30,8 @@ function savedId(
 
 export function publicationActions(
   memory: Memory,
-  forms: Readonly<Record<string, ConnectForm>>,
+  steps: ChannelSteps,
 ): PublicationActions {
-  const steps = channelSteps(memory, forms);
   const onChannels = <T>(task: () => T) => allowed("manageChannels", task);
   /** For those whose role allows it, the task, and what it ends in. */
   const allowed = <T>(doing: Doing, task: () => T) =>
