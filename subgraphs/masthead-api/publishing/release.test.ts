@@ -1,7 +1,6 @@
-import { moduleById } from "../../../integrations/registry.js";
 import type { Copy } from "./copies.js";
 import { decisionOn, type Place } from "./release.js";
-import type { Delivery, State } from "./step.js";
+import type { Delivery, PublicationState, State } from "./step.js";
 
 /** Publishing started then, and everything is seen from there. */
 const START = Date.parse("2027-01-04T09:00:00.000Z");
@@ -41,6 +40,13 @@ const copy = (moduleId: string, more: Partial<Copy> = {}): Copy => ({
   ...more,
 });
 
+const settings = {
+  timezone: "Europe/Berlin",
+  channels: ["x", "dev", "blog", "substack"].map((id) => ({
+    ...{ id, moduleId: id, name: id },
+  })),
+} as unknown as PublicationState;
+
 const image: Copy["images"] = [
   { source: "src:https://a.example/a.png", shown: "a.png", name: "x.png" },
 ];
@@ -59,7 +65,7 @@ function alone(
       deliveries: [one],
     } as unknown as State,
     ...{ delivery: one, row: { unsure: false, not_before: null } },
-    ...{ copy: copy("x"), moduleOf: moduleById, trouble: undefined },
+    ...{ copy: copy("x"), settings, trouble: undefined, isTaken: false },
     ...{ isOn: { ok: true }, mediaBase: "https://media.example" },
     now: START + minutes * 60_000,
     ...more,
@@ -96,7 +102,6 @@ function pointing(
 }
 
 const off = { ok: false as const, reason: "Workflows are off." };
-const NOTHING = "Nothing was posted.";
 
 it.each<[string, Place, string, (string | RegExp)?]>([
   // ── when ──
@@ -184,7 +189,40 @@ it.each<[string, Place, string, (string | RegExp)?]>([
     "and after two hours it fails",
     alone(121, {}, { isOn: off }),
     "fail",
-    `${NOTHING} Workflows are off.`,
+    /due on 4 January at 10:00\. It wasn't sent, because the workflow engine was off: Workflows are off\. Send/,
+  ],
+  // ── too late ──
+  ["it goes up to two hours late", alone(120), "claim"],
+  ["and not after that", alone(120.1), "fail", /due on 4 January at 10:00/],
+  [
+    "which counts from the main post's link and the delay",
+    pointing(
+      190,
+      { url: "https://a.example/p/1", at: after(5) },
+      { delay: 65 },
+    ),
+    "claim",
+  ],
+  [
+    "so that a teaser isn't sent much later either",
+    pointing(
+      191,
+      { url: "https://a.example/p/1", at: after(5) },
+      { delay: 65 },
+    ),
+    "fail",
+    /due on 4 January at 11:10/,
+  ],
+  [
+    "from when the channel wanted it",
+    alone(180, {}, { row: { unsure: false, not_before: after(60) } }),
+    "claim",
+  ],
+  ["and from a person's last word", alone(500, { at: after(380) }), "claim"],
+  [
+    "but a person can publish by hand at any time",
+    alone(5000, {}, { copy: copy("substack") }),
+    "ask",
   ],
   [
     "the blog needs no engine",
@@ -198,14 +236,10 @@ it.each<[string, Place, string, (string | RegExp)?]>([
     "ask",
   ],
   // ── what a crash has left ──
-  ["it was claimed, and never sent", alone(5, { status: "SENDING" }), "claim"],
+  ["it was claimed, and never sent", alone(5, {}, { isTaken: true }), "claim"],
   [
     "and an earlier try may be out",
-    alone(
-      61,
-      { status: "SENDING" },
-      { row: { unsure: true, not_before: null } },
-    ),
+    alone(61, {}, { isTaken: true, row: { unsure: true, not_before: null } }),
     "fail",
     /Look at the channel/,
   ],

@@ -116,6 +116,22 @@ export const isFinal = ({ status }: Pick<Delivery, "status">) =>
 export const isPending = ({ status }: Pick<Delivery, "status">) =>
   status === "QUEUED" || status === "WAITING";
 
+/** The post says that it is on its way, and it was never handed over. */
+const isTaken = (rows: readonly Row[], { channelId, status }: Delivery) =>
+  status === "SENDING" &&
+  rows.some((row) => row.channel_id === channelId && row.state === "ready");
+
+/**
+ * The post with whatever a crash has left right before its hand-over in line
+ * again, so that nothing treats it as if it were on its way.
+ */
+export const inLineAgain = (state: State, rows: readonly Row[]): State => ({
+  ...state,
+  deliveries: state.deliveries.map((delivery) =>
+    isTaken(rows, delivery) ? { ...delivery, status: "QUEUED" } : delivery,
+  ),
+});
+
 // ── reading and writing ───────────────────────────────────────────────────
 
 export async function readPost(
@@ -144,12 +160,14 @@ export const record = (
     status,
     url,
     error,
+    at = iso(),
   }: Pick<Meaning, "url" | "error"> & {
     status: Delivery["status"];
+    at?: string;
   },
 ) =>
   actions.recordDelivery({
-    ...{ channelId, status, attempts: sends, at: iso() },
+    ...{ channelId, status, attempts: sends, at },
     url: url ?? null,
     // It can hold what a platform has answered.
     error: error == null ? null : shortened(error),

@@ -209,7 +209,9 @@ export function createSettle(
           steps.push(record(channelId, row, { status: "SENT" }));
         }
       }
-      if (isPending(delivery) && pointsToMain(role) && isOff) {
+      const isOpen =
+        isPending(delivery) || (status === "SENDING" && row.state === "ready");
+      if (isOpen && pointsToMain(role) && isOff) {
         steps.push(record(channelId, row, { status: "SKIPPED" }));
       }
       kept.push(row);

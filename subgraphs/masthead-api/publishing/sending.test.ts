@@ -429,7 +429,9 @@ describe("when it can't be sent right away", () => {
     await world.at("11:01", id);
     expect(world.deliveryOf(id, x)).toMatchObject({
       ...{ status: "FAILED", attempts: 0 },
-      error: expect.stringMatching(/Nothing was posted\. Workflows/) as string,
+      error: expect.stringMatching(
+        /^This was due on 5 January at 10:00\. It wasn't sent, because the workflow engine was off: Workflows aren't running\. Send it now/,
+      ) as string,
     });
     expect(world.engine.tries).toEqual([]);
   });
@@ -525,6 +527,144 @@ describe("when it can't be sent right away", () => {
       "SENDING",
       "SENDING",
     ]);
+  });
+});
+
+describe("after a long outage", () => {
+  const LATE =
+    /^This was due on 5 January at 10:\d\d\. It wasn't sent, because .*\. Send it now, or leave it out\.$/;
+
+  it("a teaser isn't sent by itself any more, and goes once a person wants it", async () => {
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER", { delayMinutes: 10 }],
+      ],
+    });
+    await world.at("09:00", id);
+    world.restart();
+    // Two hours count from the main post's link and the delay.
+    await world.at("11:11", id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      ...{ status: "FAILED", attempts: 0 },
+      error: expect.stringMatching(LATE) as string,
+    });
+    expect(world.engine.arrived).toHaveLength(1);
+    await world.says(id, x, "QUEUED");
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("but one that is less than two hours late is", async () => {
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER", { delayMinutes: 10 }],
+      ],
+    });
+    await world.at("09:00", id);
+    await world.at("11:09", id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("nor is what had started and not been handed over", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const change = vi.spyOn(world.ledger, "change");
+    change.mockRejectedValue(new Error("the process is gone"));
+    await world.at("09:00", id).catch(() => {});
+    change.mockRestore();
+    world.restart();
+    vi.setSystemTime(Date.parse(day("09:00")) + 5 * 24 * 60 * 60_000);
+    await world.at(0, id);
+    expect(world.deliveryOf(id, x).error).toMatch(LATE);
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("nor what waited for its next try", async () => {
+    const id = await sent(limited(600));
+    await world.at("11:11", id);
+    expect(world.deliveryOf(id, x).error).toMatch(/due on 5 January at 10:10/);
+  });
+
+  it("a try that a person wants late waits for an engine that is just starting", async () => {
+    const id = await sent(REFUSED);
+    await world.at("13:00", id);
+    await world.says(id, x, "QUEUED");
+    world.engine.isOn = false;
+    await world.at(0, id);
+    expect(status(id)).toBe("QUEUED");
+    world.engine.isOn = true;
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("the reason for waiting changes nothing of when it was due", async () => {
+    world.engine.isOn = false;
+    const id = await world.post({ to: [[x, "POST"]] });
+    await world.at("09:00", id);
+    for (const time of ["09:30", "10:00", "10:30", "10:59"]) {
+      const reason = `Off since ${time}.`;
+      const available = () => Promise.resolve({ ok: false as const, reason });
+      Object.assign(world.engine, { available });
+      await world.at(time, id);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{ status: "QUEUED", error: reason },
+      });
+    }
+    await world.at("11:01", id);
+    expect(world.deliveryOf(id, x).error).toMatch(/because .*Off since 10:59/);
+  });
+});
+
+describe("a crash right before the hand-over", () => {
+  /** The post says `SENDING`, and the row that nothing was handed over. */
+  async function claimed(to: Place[], channelId: string) {
+    const id = await world.post({ to });
+    const change = world.ledger.change.bind(world.ledger);
+    const spy = vi.spyOn(world.ledger, "change");
+    let isDead = false;
+    spy.mockImplementation((row, next) => {
+      if (row.channel_id === channelId && next.state === "handed") {
+        isDead = true;
+      }
+      return isDead ? new Promise(() => {}) : change(row, next);
+    });
+    world.clock("09:00");
+    void world.publisher.look(id);
+    await vi.waitFor(() => expect(isDead).toBe(true));
+    spy.mockRestore();
+    world.restart();
+    return id;
+  }
+
+  it("leaves a teaser that is cancelled with its article", async () => {
+    const id = await claimed(
+      [
+        ["blog", "MAIN"],
+        [x, "TEASER"],
+      ],
+      x,
+    );
+    expect(status(id)).toBe("SENDING");
+    const by = { id: PEOPLE.editor };
+    await world.api.write(
+      id,
+      Post.actions.takeOffBlog({ by, at: new Date().toISOString() }),
+    );
+    await world.at(1, id);
+    expect(status(id)).toBe("SKIPPED");
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("leaves a post that says why it waits", async () => {
+    const id = await claimed([[x, "POST"]], x);
+    world.engine.isOn = false;
+    await world.at(3, id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      ...{ status: "QUEUED", error: "Workflows aren't running." },
+    });
+    await world.at("11:01", id);
+    expect(status(id)).toBe("FAILED");
   });
 });
 

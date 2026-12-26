@@ -6,12 +6,7 @@ import { destinationApprovalState } from "../../../document-models/post/approval
 import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
 import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
-import {
-  GRACE,
-  releasable,
-  releaseTime,
-  type ModuleOf,
-} from "../../../lib/deliveries.js";
+import { GRACE, releasable, releaseTime } from "../../../lib/deliveries.js";
 import { modulesOf, rulesOf } from "../../../lib/publication.js";
 import {
   copyOf,
@@ -29,6 +24,7 @@ import type { FileRow, ImageRow, Row, SealedRow } from "./ledger.js";
 import {
   ASK_AGAIN,
   changed,
+  inLineAgain,
   isFinal,
   isPending,
   iso,
@@ -41,6 +37,7 @@ import {
   type IsOn,
   type Moment,
   type PostAction,
+  type PublicationState,
   type PublisherParts,
   type State,
   type Step,
@@ -54,6 +51,7 @@ import {
   NOT_APPROVED_NOW,
   NOT_PUBLIC,
   NOTHING_POSTED,
+  tooLate,
   troubleOf,
   whereToLook,
 } from "./words.js";
@@ -65,11 +63,14 @@ const ENGINE_STARTS = 120 * SECOND;
 
 /** What is known of a place whose row is `ready` and whose copy is whole. */
 export interface Place {
+  /** With what a crash has left in line again: see `inLineAgain`. */
   state: State;
   delivery: Delivery;
+  /** Whether the post itself still says that it is on its way. */
+  isTaken: boolean;
   row: Pick<Row, "unsure" | "not_before">;
   copy: Copy;
-  moduleOf: ModuleOf;
+  settings: PublicationState;
   /** Why its channel can't be used right now. */
   trouble: string | undefined;
   isOn: IsOn;
@@ -93,23 +94,21 @@ const fail = (reason: string): Decision => ({ kind: "fail", reason });
 
 /** The next thing for one place. Pure, so that it is the same after a crash. */
 export function decisionOn(place: Place): Decision {
-  const { state, delivery, row, copy, moduleOf, now } = place;
+  const { state, delivery, row, copy, settings, now } = place;
   const { channelId, status } = delivery;
+  const moduleOf = modulesOf(settings);
   const from = releaseTime(state, channelId, moduleOf);
   const main = mainOf(state);
-  if (
-    status !== "SENDING" &&
-    !releasable(state, moduleOf, new Date(now)).includes(channelId)
-  ) {
+  if (!releasable(state, moduleOf, new Date(now)).includes(channelId)) {
     const isStranded = main?.status === "SKIPPED" && status === "QUEUED";
     return isStranded && from === null ? fail(NO_LINK_COMES) : wait;
   }
   if (row.not_before !== null && row.not_before > iso(now)) return wait;
-  const isLost =
-    status === "SENDING" &&
-    row.unsure &&
-    now - Date.parse(delivery.at) > NO_ANSWER;
-  if (isLost) return fail(NO_ANSWER_TEXT);
+  const at = Date.parse(delivery.at);
+  // Before each repeat the engine is asked, and it hasn't said anything.
+  if (place.isTaken && row.unsure && now - at > NO_ANSWER) {
+    return fail(NO_ANSWER_TEXT);
+  }
   if (place.trouble) return fail(place.trouble);
 
   const link = main?.status === "SENT" ? (main.url ?? undefined) : undefined;
@@ -131,14 +130,17 @@ export function decisionOn(place: Place): Decision {
     return fail(NO_LINK_COMES);
   }
   if (kind === "handoff") return { kind: "ask" };
-  if (kind === "piece" && !place.isOn.ok) {
-    const { reason } = place.isOn;
-    const waits = now - (from ?? Date.parse(delivery.at));
-    if (waits > GRACE) return fail(`${NOTHING_POSTED} ${reason}`);
-    // It starts by itself, a little later than Masthead.
-    return waits > ENGINE_STARTS ? { kind: "wait", reason } : wait;
+  const off = kind === "piece" && !place.isOn.ok ? place.isOn.reason : null;
+  // Its time, or when a person or the channel last wanted it to go.
+  const due = Math.max(from ?? 0, Date.parse(row.not_before ?? "") || 0, at);
+  if (now - due > GRACE) {
+    const why =
+      off === null ? undefined : `the workflow engine was off: ${off}`;
+    return fail(tooLate(settings, due, why));
   }
-  return { kind: "claim", input };
+  if (off === null) return { kind: "claim", input };
+  // It starts by itself, a little later than Masthead.
+  return now - due > ENGINE_STARTS ? { kind: "wait", reason: off } : wait;
 }
 
 const mainOf = ({ destinations, deliveries }: State): Delivery | undefined =>
@@ -182,7 +184,8 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     moment: Moment,
   ): Promise<At> {
     const { id } = at.post.header;
-    const state = at.post.state.global;
+    const { global: written } = at.post.state;
+    const state = inLineAgain(written, rows);
     const settings = at.publication.state.global;
     const sealed = {
       copies: await ledger.copiesOf(id, state.publishRound),
@@ -195,8 +198,10 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     for (const delivery of state.deliveries) {
       const { channelId, status } = delivery;
       const row = rows.find(({ channel_id }) => channel_id === channelId);
-      const isOpen = isPending(delivery) || status === "SENDING";
-      if (!row || row.state !== "ready" || !isOpen) continue;
+      if (row?.state !== "ready" || !isPending(delivery)) continue;
+      const isTaken = written.deliveries.some(
+        (one) => one.channelId === channelId && one.status === "SENDING",
+      );
       const copy = await copyFor(at, delivery, sealed, moment);
       if (!("problem" in copy) && copy.wanted.length > 0) {
         step.wanted.push(...copy.wanted);
@@ -206,8 +211,8 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
         "problem" in copy
           ? fail(copy.problem)
           : decisionOn({
-              ...{ state, delivery, row, copy: copy.value },
-              moduleOf: modulesOf(settings),
+              ...{ state, delivery, isTaken, row, settings },
+              copy: copy.value,
               trouble: troubleOf(settings, channelId),
               isOn: moment.isOn,
               mediaBase: parts.mediaBase(),
@@ -215,8 +220,10 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
             });
       if (next.kind === "wait") {
         const { reason: error } = next;
-        if (error && delivery.error !== error && isPending(delivery)) {
-          steps.push(record(channelId, row, { status, error }));
+        if (error && delivery.error !== error) {
+          // Nothing has happened to it, so it is due since the same time.
+          const { at: since } = delivery;
+          steps.push(record(channelId, row, { status, error, at: since }));
         }
       } else if (next.kind === "fail") {
         const { reason } = next;
@@ -242,7 +249,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
           deliveryId: claim.delivery_id,
           run: () => handOver(at, claim, copy.value, next.input),
         });
-        if (status !== "SENDING") {
+        if (!isTaken) {
           const sends = claim.sends + 1;
           steps.push(record(channelId, { sends }, { status: "SENDING" }));
         }

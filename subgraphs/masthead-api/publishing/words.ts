@@ -49,13 +49,25 @@ export function troubleOf(
 export const nameOf = ({ channels }: PublicationState, channelId: string) =>
   channels.find(({ id }) => id === channelId)?.name ?? "The channel";
 
-/** When the last try was, and as whom, for somebody who looks for it. */
-export function whereToLook({ timezone }: PublicationState, row: Row): string {
-  const time = new Date(row.handed_at ?? row.claimed_at ?? row.known_at ?? 0);
-  if (time.getTime() === 0) return "";
-  const when = time.toLocaleString("en-GB", {
+/** Such as `5 January at 10:00`, by the publication's clocks. */
+const whenIs = ({ timezone }: PublicationState, time: number) =>
+  new Date(time).toLocaleString("en-GB", {
     ...{ day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" },
     timeZone: timezone ?? "UTC",
   });
-  return `It was tried on ${when}${row.account ? `, as ${row.account}` : ""}.`;
+
+/** When the last try was, and as whom, for somebody who looks for it. */
+export function whereToLook(settings: PublicationState, row: Row): string {
+  const time = row.handed_at ?? row.claimed_at ?? row.known_at;
+  if (time === null) return "";
+  const as = row.account ? `, as ${row.account}` : "";
+  return `It was tried on ${whenIs(settings, Date.parse(time))}${as}.`;
 }
+
+/** What is too late to go out by itself, and since when. */
+export const tooLate = (
+  settings: PublicationState,
+  due: number,
+  why = "Masthead wasn't publishing at that time.",
+) =>
+  `This was due on ${whenIs(settings, due)}. It wasn't sent, because ${why} Send it now, or leave it out.`;
