@@ -488,8 +488,7 @@ export function createEngine(host: Host): Engine {
           connectionActions(piece, form.authType, config),
         );
         // One key, to the table and to the connection, before the workflow is
-        // turned on: the table wins, and a crash leaves the channel off until
-        // it is connected again, so no approved post is ever refused.
+        // turned on. A crash leaves the channel off until it is connected again.
         const sealKey = newSealKey();
         await sealKeys().set(channelId, sealKey);
         await replaceSecrets(

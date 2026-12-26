@@ -237,12 +237,17 @@ export async function removeConnected<T>(
 async function withoutPublication(channelIds: string[]): Promise<string[]> {
   if (channelIds.length === 0) return [];
   const inUse = new Set<string>();
-  for (const document of await findAll(Publication.documentModel.global.id)) {
-    const { global } = document.state as Partial<PublicationDocument["state"]>;
-    if (global) for (const { id } of global.channels) inUse.add(id);
-    // Somebody else's may hide what it likes.
-    else if (await isMarked(document.header.id)) {
-      throw new Error(`Publication ${document.header.id} can't be read`);
+  for (const { header, state } of await findAll(
+    Publication.documentModel.global.id,
+  )) {
+    // Somebody else's can have anything in it, or hide it.
+    const { global } = state as { global?: { channels?: unknown } };
+    if (Array.isArray(global?.channels)) {
+      for (const channel of global.channels) {
+        inUse.add((Object(channel) as Channel).id);
+      }
+    } else if (await isMarked(header.id)) {
+      throw new Error(`Publication ${header.id} can't be read`);
     }
   }
   return channelIds.filter((id) => !inUse.has(id));

@@ -524,6 +524,13 @@ describe("a connection whose channel is gone", () => {
     await connect(stays);
     await connect(goes);
     await lose(goes);
+    // Somebody's document that only says it is a publication changes nothing.
+    const drive = api.addDrive({ owner: stranger });
+    for (const global of [{}, { channels: [null] }, undefined]) {
+      const fake = Publication.utils.createDocument();
+      Object.assign(fake.state, { global });
+      api.addDocument(drive, fake);
+    }
     await prepareChannels(host());
     expect(leftOver()).toEqual(ONE_LEFT);
     expect(await run("mastheadCheckChannel", { channelId: stays })).toEqual({
