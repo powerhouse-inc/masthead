@@ -12,6 +12,7 @@ import {
   requireCaller,
   requireDrive,
   requireMember,
+  settle,
   type Member,
 } from "./access.js";
 import { isAnswer, problem } from "./errors.js";
@@ -138,6 +139,7 @@ export async function withPosts<T>(
   task: (found: AtPost[]) => Promise<T>,
 ): Promise<T> {
   const driveId = await requireDriveOf(asking, postIds);
+  await settle(driveId);
   const run = [...new Set(postIds)].sort().reduceRight(
     (inner, id) => () => withLock(postLock(id), inner),
     async () =>

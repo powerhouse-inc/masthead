@@ -9,6 +9,7 @@ import { Publication } from "../../document-models/publication/index.js";
 import { problem } from "./errors.js";
 import { withLock } from "./locks.js";
 import { renameDrive } from "./permissions/drive.js";
+import { driveOf, type PublicationDocument } from "./permissions/find.js";
 import {
   actions,
   asMember,
@@ -21,6 +22,51 @@ import {
   slugsById,
 } from "./shared.js";
 import { write } from "./writes.js";
+
+export interface SettingsArgs {
+  name?: string | null;
+  tagline?: string | null;
+  slug?: string | null;
+  language?: string | null;
+  timezone?: string | null;
+  styleGuide?: string | null;
+}
+
+export const settingsStep = (args: SettingsArgs) =>
+  actions.updateSettings({
+    name: args.name,
+    tagline: args.tagline,
+    slug: args.slug,
+    language: args.language == null ? null : checkedLanguage(args.language),
+    timezone: args.timezone == null ? null : checkedTimezone(args.timezone),
+    styleGuide: args.styleGuide,
+  });
+
+/**
+ * Saves settings with `write`, while nobody else can take their address, and
+ * gives the drive its new name.
+ */
+export async function savingSettings(
+  { name, slug }: SettingsArgs,
+  publication: PublicationDocument,
+  write: () => Promise<void>,
+): Promise<true> {
+  const save = async () => {
+    await write();
+    if (name != null) await renameDrive(driveOf(publication), name.trim());
+    return true as const;
+  };
+  if (slug == null) return save();
+  return withLock(SLUGS, async () => {
+    const slugs = await slugsById();
+    slugs.delete(publication.header.id);
+    if (![...slugs.values()].includes(slug)) return save();
+    throw problem(
+      "SLUG_TAKEN",
+      "This address is taken on this Switchboard. Choose another one.",
+    );
+  });
+}
 
 export const settingsEntries = <TSubgraph extends BaseSubgraph>(
   schema: SchemaBuilder<TSubgraph>,
@@ -40,33 +86,11 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
     },
     type: DONE,
     resolve: (call) =>
-      asMember(call, "manageSettings", async ({ drive, publication }) => {
-        const { args, request } = call;
-        const update = actions.updateSettings({
-          name: args.name,
-          tagline: args.tagline,
-          slug: args.slug,
-          language:
-            args.language == null ? null : checkedLanguage(args.language),
-          timezone:
-            args.timezone == null ? null : checkedTimezone(args.timezone),
-          styleGuide: args.styleGuide,
-        });
-        const save = async () => {
-          await write(request, Publication, publication, [update]);
-          if (args.name != null) await renameDrive(drive.id, args.name.trim());
-          return true;
-        };
-        if (args.slug == null) return save();
-        return withLock(SLUGS, async () => {
-          const slugs = await slugsById();
-          slugs.delete(publication.header.id);
-          if (![...slugs.values()].includes(args.slug ?? "")) return save();
-          throw problem(
-            "SLUG_TAKEN",
-            "This address is taken on this Switchboard. Choose another one.",
-          );
-        });
+      asMember(call, "manageSettings", async ({ publication }) => {
+        const step = settingsStep(call.args);
+        return savingSettings(call.args, publication, () =>
+          write(call.request, Publication, publication, [step]),
+        );
       }),
   }),
 

@@ -20,7 +20,7 @@ import { write } from "./writes.js";
  * The id for something to save: a new one, or that of the one it replaces. It
  * must still exist, so saving a slot doesn't bring back a removed one.
  */
-function savedId(
+export function savedId(
   id: string | null | undefined,
   existing: { id: string }[],
   NotFound: typeof SlotNotFound | typeof PresetNotFound,

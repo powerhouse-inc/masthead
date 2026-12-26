@@ -131,6 +131,13 @@ describe("who may do what", () => {
       args: () => ({ id: admin, name: "Renamed" }),
     },
     mastheadRemoveMember: { may: [admin], args: () => ({ id: author }) },
+    mastheadReplan: {
+      may: [admin],
+      args: ({ slotId }) => ({
+        slot: { id: slotId, weekday: 2, time: "10:00" },
+        seen: [],
+      }),
+    },
     mastheadLookAt: {
       may: [admin, editor, author],
       args: ({ postId }) => ({ postId, isWriting: true }),

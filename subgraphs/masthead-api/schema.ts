@@ -231,6 +231,42 @@ export const MastheadSeenTimesInput = ph.input("MastheadSeenTimesInput", {
   fields: { a: ph.DateTime(), b: ph.DateTime() },
 });
 
+export const MastheadSlotChangeInput = ph.input("MastheadSlotChangeInput", {
+  fields: {
+    id: ph.OID({ description: "Of the slot that it replaces." }),
+    weekday: ph.Int({ required: true, description: "1 is Monday." }),
+    time: ph.String({
+      required: true,
+      description: "HH:MM in the publication's time zone.",
+    }),
+    label: ph.String(),
+    presetId: ph.OID(),
+  },
+});
+
+export const MastheadSettingsInput = ph.input("MastheadSettingsInput", {
+  description: "As the arguments of `mastheadUpdateSettings`.",
+  fields: {
+    name: ph.String(),
+    tagline: ph.String(),
+    slug: ph.String(),
+    language: ph.String(),
+    timezone: ph.String(),
+    styleGuide: ph.String(),
+  },
+});
+
+export const MastheadSeenPostInput = ph.input("MastheadSeenPostInput", {
+  description: "A planned post as somebody has seen it before a change.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    at: ph.DateTime({ required: true }),
+    to: ph.DateTime({
+      description: "Where it moves along to. Null if it can't, and stays.",
+    }),
+  },
+});
+
 // ── the approved version of a post, named as in the document ──────────────
 
 export const MastheadMediaKind = ph.enum("MastheadMediaKind", {

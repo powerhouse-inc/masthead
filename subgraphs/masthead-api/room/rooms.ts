@@ -6,6 +6,7 @@ import {
   requireCaller,
   requireDrive,
   requirePublication,
+  settle,
 } from "../access.js";
 import { withShared } from "../locks.js";
 import type { DriveId } from "../permissions/find.js";
@@ -134,6 +135,7 @@ export async function enter(
   const person = requireCaller(request, "work on this publication");
   const driveId = await requireDrive(subgraph, request, named);
   const { room, checked } = await roomOf(driveId, person);
+  await settle(driveId);
   await ready(room);
   if (!room.memberOf(person)) {
     await withShared(publicationLock(driveId), async () => {

@@ -64,6 +64,15 @@ export interface PostsDB {
     authors: string;
     changed_by: string | null;
   };
+  /** The changes of slots that have begun and aren't over: see `replans.ts`. */
+  replans: {
+    publication_id: string;
+    /** The `header.revision.global` that the publication had before. */
+    revision: number;
+    by_id: string;
+    /** The posts that move, as JSON. */
+    moves: string;
+  };
   /** The publications whose posts are all in `room`. */
   room_filled: { publication_id: string };
   /** Each version of a post that was approved: see `approved.ts`. */
@@ -145,6 +154,14 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("first", "text", (col) => col.notNull())
     .addColumn("second", "text", (col) => col.notNull())
     .addPrimaryKeyConstraint("swaps_key", ["post_a", "post_b"])
+    .execute();
+  await db.schema
+    .createTable("replans")
+    .ifNotExists()
+    .addColumn("publication_id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("revision", "integer", (col) => col.notNull())
+    .addColumn("by_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("moves", "text", (col) => col.notNull())
     .execute();
   await db.schema
     .createTable("room")

@@ -18,7 +18,10 @@ import {
   type PageCopy,
   type RoomAnswer,
 } from "../../../lib/page-copy.js";
+import { clockOf, plannedIn, seenIn } from "../../../lib/planned.js";
 import { rulesOf } from "../../../lib/publication.js";
+import { replanned } from "../../../lib/replan.js";
+import { slotTimes } from "../../../lib/slots.js";
 import { findPublication } from "../permissions/find.js";
 import { postTables } from "../post-tables.js";
 import { PEOPLE, testDatabase } from "../testing.js";
@@ -80,6 +83,8 @@ it(
       const copies = new Map<string, PageCopy>();
       /** The times that two posts have traded, which no answer may see half. */
       let traded: [string, string] | undefined;
+      /** Two posts in a weekly slot, which move along with it. */
+      let inSlot: string[] | undefined;
 
       /** One question at a time, as a page does it. */
       async function look(who: string): Promise<PageCopy> {
@@ -103,6 +108,19 @@ it(
             (id) => copy.posts.get(id)?.state.schedule?.slotAt,
           );
           expect(new Set(times).size).toBe(2);
+        }
+        if (inSlot) {
+          const { slots, timezone } = copy.publication.state;
+          for (const id of inSlot) {
+            const { slotAt, slotId } = copy.posts.get(id)!.state.schedule!;
+            const from = new Date(slotAt);
+            const falls = slotTimes(
+              ...([slots, timezone ?? "UTC", from] as const),
+              new Date(from.getTime() + 1),
+            );
+            // Its slot has never moved without it.
+            expect(falls.map((time) => time.slotId)).toContain(slotId);
+          }
         }
         copies.set(who, copy);
         return copy;
@@ -234,6 +252,31 @@ it(
         await room.run("mastheadSwapSlots", { postA, postB });
       }
 
+      /** Moves the slot of the two, as an admin who has just looked does it. */
+      async function move() {
+        const { posts: all, publication } = await ask(PEOPLE.admin);
+        const { state } = publication!;
+        const time = `${10 + upTo(10)}:${10 + upTo(50)}`;
+        const slot = { id: moving, weekday: 1 + upTo(7), time };
+        const slots = state.slots.map((one) =>
+          one.id === moving ? { ...one, ...slot } : one,
+        );
+        const now = Date.now();
+        const { posts: plan, taken } = plannedIn(all, rulesOf(state), now);
+        const after = clockOf({ ...state, slots });
+        const fates = replanned(plan, clockOf(state), after, now, taken);
+        const seen = seenIn(fates).map(({ postId, at, to }) => ({
+          ...{ postId, at: at.toISOString(), to: to?.toISOString() },
+        }));
+        // Two at once, and the second has seen what isn't so any more.
+        await room
+          .run("mastheadReplan", { slot, seen })
+          .catch((error: { extensions?: { code?: string } }) => {
+            expect(error.extensions?.code).toBe("REFUSED");
+            counts.refused++;
+          });
+      }
+
       // ── what has to be so in the end ────────────────────────────────────
 
       /** Without what only the order in which it came can change. */
@@ -283,9 +326,26 @@ it(
         const slotAt = new Date(Date.now() + (index + 1) * DAY).toISOString();
         await room.run("mastheadSchedule", { postId, slotAt });
       }
-      // The others change these, too, but nobody puts them away.
-      posts.splice(4, 2);
       traded = pair;
+      const moving = (await room.run("mastheadSaveSlot", {
+        ...{ weekday: 1, time: "12:00" },
+      })) as string;
+      const two = [await create(), await create()];
+      const first = slotTimes(
+        [{ id: moving, weekday: 1, time: "12:00" }],
+        "Europe/Berlin",
+        new Date(Date.now() + 20 * DAY),
+        new Date(Date.now() + 60 * DAY),
+      );
+      for (const [index, postId] of two.entries()) {
+        const slotAt = first[index].at.toISOString();
+        const slot = { slotAt, slotId: moving };
+        await room.run("mastheadSchedule", { postId, ...slot });
+      }
+      inSlot = two;
+      // Nobody else changes these four, or they could lose their times.
+      posts.splice(4, 4);
+      const planned = [...pair, ...two];
 
       for (let round = 1; round <= ROUNDS; round++) {
         isOver = false;
@@ -294,16 +354,16 @@ it(
           for (let count = 0; count < 3; count++) {
             await pick([
               ...[change, change, change, change, change],
-              ...[changeRole, comeAndGo, settings, slots, rules, trade],
+              ...[changeRole, comeAndGo, settings, slots, rules, trade, move],
               async () => void (await create()),
             ])();
           }
         });
         await Promise.all(running).finally(() => (isOver = true));
         await watching;
-        posts.push(...pair);
+        posts.push(...planned);
         await check();
-        posts.splice(posts.length - 2, 2);
+        posts.splice(posts.length - 4, 4);
       }
       if (process.env.MASTHEAD_ROUNDS) {
         process.stdout.write(`${JSON.stringify(counts)}\n`);

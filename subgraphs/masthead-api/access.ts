@@ -24,6 +24,7 @@ import {
   type PublicationDocument,
 } from "./permissions/find.js";
 import { peopleIn } from "./permissions/groups.js";
+import { settleReplan } from "./replans.js";
 import { switchboard } from "./permissions/switchboard.js";
 
 /** A person at work on a publication. */
@@ -179,6 +180,10 @@ export function requireRole(member: Member, action: Action, own = false) {
 /** The lock for everything that changes a drive's publication. */
 export const publicationLock = (driveId: DriveId) => `publication:${driveId}`;
 
+/** Before anything else happens there: what a crash has left half done. */
+export const settle = (driveId: DriveId): Promise<void> =>
+  settleReplan(driveId, publicationLock(driveId));
+
 /**
  * Looks once more, while nobody changes the publication, if the first look says
  * that the caller isn't in it: in the middle of a change of their role they are
@@ -209,6 +214,7 @@ export async function withMember<T>(
 ): Promise<T> {
   requireCaller(request, "work on this publication");
   const id = await requireDrive(subgraph, request, driveId);
+  await settle(id);
   return withLock(publicationLock(id), async () =>
     task(await requireMember(subgraph, request, driveId)),
   );
