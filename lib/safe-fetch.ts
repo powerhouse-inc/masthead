@@ -16,6 +16,11 @@ export class UnsafeAddress extends Error {
   override name = "UnsafeAddress";
 }
 
+/** What the server sends is longer than whoever asked wants to read. */
+export class TooLong extends UnsafeAddress {
+  override name = "TooLong";
+}
+
 /** The server answered with something that isn't a page. */
 export class OddAnswer extends Error {
   override name = "OddAnswer";
@@ -131,19 +136,20 @@ function checkedUrl(typed: string | URL, allowPrivate: boolean): URL {
 }
 
 const MEGABYTE = 1024 * 1024;
+/** So much is read, unless the caller sets another limit. */
 const MAX_BYTES = 5 * MEGABYTE;
 
 /** Statuses whose answer has no text, which `Response` insists on. */
 const WITHOUT_TEXT = new Set([204, 205, 304]);
 
-async function* limited(incoming: IncomingMessage) {
+async function* limited(incoming: IncomingMessage, maxBytes: number) {
   const { socket } = incoming;
   let size = 0;
   for await (const chunk of incoming as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BYTES) {
-      throw new UnsafeAddress(
-        `The page is too long: Masthead reads up to ${MAX_BYTES / MEGABYTE} MB.`,
+    if (size > maxBytes) {
+      throw new TooLong(
+        `The page is too long: Masthead reads up to ${maxBytes / MEGABYTE} MB.`,
       );
     }
     yield chunk;
@@ -160,8 +166,11 @@ async function* limited(incoming: IncomingMessage) {
 const UNREAD_MS = 2000;
 
 /** The text of an answer, which holds its connection only while it is read. */
-function textOf(incoming: IncomingMessage): ReadableStream<Uint8Array> {
-  const parts = limited(incoming);
+function textOf(
+  incoming: IncomingMessage,
+  maxBytes: number,
+): ReadableStream<Uint8Array> {
+  const parts = limited(incoming, maxBytes);
   const { socket } = incoming;
   let timer: NodeJS.Timeout;
   const waitForReader = () => {
@@ -193,7 +202,11 @@ function textOf(incoming: IncomingMessage): ReadableStream<Uint8Array> {
 }
 
 /** Throws where `Response` would, too: servers make statuses up, such as 999. */
-function responseOf(incoming: IncomingMessage, isHead: boolean): Response {
+function responseOf(
+  incoming: IncomingMessage,
+  isHead: boolean,
+  maxBytes: number,
+): Response {
   const { statusCode: status = 0, rawHeaders } = incoming;
   if (status < 200 || status > 599) {
     throw new OddAnswer(
@@ -209,7 +222,7 @@ function responseOf(incoming: IncomingMessage, isHead: boolean): Response {
     incoming.destroy();
     return new Response(null, { status, headers });
   }
-  return new Response(textOf(incoming), { status, headers });
+  return new Response(textOf(incoming, maxBytes), { status, headers });
 }
 
 /** How long a whole request may take, unless the caller sets a signal. */
@@ -233,10 +246,13 @@ export function safeFetch(
     method = "GET",
     headers = {},
     signal = AbortSignal.timeout(PATIENCE_MS),
+    maxBytes = MAX_BYTES,
   }: {
     method?: "GET" | "HEAD";
     headers?: Record<string, string>;
     signal?: AbortSignal;
+    /** Reading more than that of the text throws `TooLong`. */
+    maxBytes?: number;
   } = {},
   { allowPrivate = false }: { allowPrivate?: boolean } = {},
 ): Promise<Response> {
@@ -262,7 +278,7 @@ export function safeFetch(
     // What is thrown in here would reach nobody and stop the Switchboard.
     request.on("response", (incoming) => {
       try {
-        resolve(responseOf(incoming, method === "HEAD"));
+        resolve(responseOf(incoming, method === "HEAD", maxBytes));
       } catch (error) {
         reject(
           error instanceof OddAnswer

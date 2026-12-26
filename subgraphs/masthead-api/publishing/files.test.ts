@@ -49,10 +49,10 @@ describe("an image from another server", () => {
       new Response(null, { status: 302, headers: { location } });
     answers(to("/q.png"), to("https://b.example/r.png"), new Response(PNG));
     expect((await get()).problem).toBeNull();
-    expect(safeFetch.mock.calls).toEqual([
-      [ADDRESS],
-      ["https://a.example/q.png"],
-      ["https://b.example/r.png"],
+    expect(safeFetch.mock.calls.map(([address]) => address as string)).toEqual([
+      ADDRESS,
+      "https://a.example/q.png",
+      "https://b.example/r.png",
     ]);
     answers(...Array.from({ length: 9 }, () => to("/again")));
     expect((await get()).problem).toMatch(/p\.png can't be copied/);
@@ -62,7 +62,12 @@ describe("an image from another server", () => {
   it.each([
     [new Response("no", { status: 404 }), /status 404/],
     [new Response("<svg></svg>"), /isn't a JPEG/],
-    [new Response(new Uint8Array(8 * 1024 * 1024 + 1)), /larger than 8 MB/],
+    [
+      new Response(null, {
+        ...{ status: 302, headers: { location: "http://a.example/p.png" } },
+      }),
+      /p\.png can't be copied\. It leads on to an address that doesn't start with/,
+    ],
     [
       new Response(PNG, { headers: { "content-length": "99999999" } }),
       /larger than 8 MB/,
@@ -80,10 +85,14 @@ describe("an image from another server", () => {
   it("is tried again if its server doesn't answer", async () => {
     answers(
       new Error("reset"),
-      new Response("", { status: 503 }),
+      new Response("", { status: 429 }),
       new Response(PNG),
     );
     expect((await get()).problem).toBeNull();
+    answers(
+      ...Array.from({ length: 3 }, () => new Response("", { status: 503 })),
+    );
+    expect((await get()).problem).toMatch(/p\.png .*status 503/);
     answers(new Error("a"), new Error("b"), new Error("c"));
     expect((await get()).problem).toMatch(/p\.png .*doesn't answer/);
   });

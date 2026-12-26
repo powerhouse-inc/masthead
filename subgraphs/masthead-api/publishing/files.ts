@@ -10,7 +10,7 @@ import type { Media } from "./copies.js";
 import { imageFacts, isMp4 } from "../ai/files.js";
 import { logFailure } from "../errors.js";
 import type { FileRow } from "./ledger.js";
-import { safeFetch, UnsafeAddress } from "../../../lib/safe-fetch.js";
+import { safeFetch, TooLong, UnsafeAddress } from "../../../lib/safe-fetch.js";
 
 type Attachments = Pick<IProcessorHostModule["attachments"], "download">;
 
@@ -25,6 +25,9 @@ export function introduceAttachments(client: Attachments | undefined): void {
 
 /** Why a file can't be used, in words for people. Trying again won't help. */
 export class Unusable extends Error {}
+
+/** The same for what may work in a moment. */
+export class Passing extends Error {}
 
 export type Fetched = Omit<FileRow, "post_id" | "source" | "at">;
 
@@ -110,47 +113,59 @@ export async function lookAtFile(
 }
 
 const MOST_BYTES = 8 * 1024 * 1024;
+/** With all its redirects. */
+const IMAGE_MS = 60_000;
+const TOO_LARGE = "It is larger than 8 MB.";
+/** Too slow, or too much at once. It may work in a moment, as after a 500. */
+const PASSES = new Set([408, 425, 429]);
 const REDIRECTS = 5;
-
-/** Reads a text or image up to a limit, and gives nothing if it is longer. */
-async function whole(answer: Response): Promise<Uint8Array | undefined> {
-  if (Number(answer.headers.get("content-length") ?? 0) > MOST_BYTES) {
-    await answer.body?.cancel();
-    return undefined;
-  }
-  if (!answer.body) return new Uint8Array();
-  const bytes = await firstBytes(answer.body, MOST_BYTES + 1);
-  return bytes.length > MOST_BYTES ? undefined : bytes;
-}
 
 /** Follows redirects, each checked like the first address, and says where to. */
 export async function fetchPublic(
   address: string,
+  options: Parameters<typeof safeFetch>[1] = {},
 ): Promise<{ answer: Response; url: string }> {
   let url = address;
   for (let hop = 0; ; hop++) {
-    const answer = await safeFetch(url);
+    const answer = await safeFetch(url, options);
     const to = answer.headers.get("location");
     if (answer.status < 300 || answer.status > 399 || !to) {
       return { answer, url };
     }
     await answer.body?.cancel();
     if (hop === REDIRECTS) throw new Unusable("It leads from one to the next.");
-    url = new URL(to, url).href;
+    const next = URL.parse(to, url);
+    if (next?.protocol !== "https:") {
+      throw new Unusable(
+        "It leads on to an address that doesn't start with https://.",
+      );
+    }
+    url = next.href;
   }
 }
 
 /** Fetches an image that the text shows from another server. */
 export async function fetchImage(address: string): Promise<Fetched> {
-  const { answer } = await fetchPublic(address);
-  if (!answer.ok) {
-    await answer.body?.cancel();
-    const text = `Its server answered with status ${answer.status}.`;
-    // It may work in a moment.
-    throw answer.status >= 500 ? new Error(text) : new Unusable(text);
+  const { answer } = await fetchPublic(address, {
+    maxBytes: MOST_BYTES,
+    // Nobody waits for it, and a large one takes its time.
+    signal: AbortSignal.timeout(IMAGE_MS),
+  });
+  const { ok, status, body, headers } = answer;
+  if (!ok) {
+    await body?.cancel();
+    const text = `Its server answered with status ${status}.`;
+    throw status >= 500 || PASSES.has(status)
+      ? new Passing(text)
+      : new Unusable(text);
   }
-  const bytes = await whole(answer);
-  if (!bytes) throw new Unusable("It is larger than 8 MB.");
+  if (Number(headers.get("content-length") ?? 0) > MOST_BYTES) {
+    await body?.cancel();
+    throw new Unusable(TOO_LARGE);
+  }
+  const bytes = await answer.bytes().catch((error: unknown) => {
+    throw error instanceof TooLong ? new Unusable(TOO_LARGE) : error;
+  });
   const facts = imageFacts(bytes);
   if (!facts) throw new Unusable("It isn't a JPEG, PNG, WebP or GIF image.");
   const { type, width, height } = facts;
@@ -209,7 +224,9 @@ export async function getFile(
         ? error.message
         : kind === "ref"
           ? "The Switchboard couldn't read the post's image or video."
-          : "Its server doesn't answer.";
+          : error instanceof Passing
+            ? error.message
+            : "Its server doesn't answer.";
       return {
         ...{ name: newName(""), post_id: postId, source, mime_type: "" },
         ...{ bytes: 0, width: null, height: null, data: null },
