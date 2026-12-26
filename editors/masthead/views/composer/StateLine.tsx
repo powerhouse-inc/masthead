@@ -19,6 +19,7 @@ import { fieldsOf, type Field } from "../../lib/words.js";
 import { Button, StatusMark, useToaster } from "../../ui/index.js";
 import { keepCaretInView } from "./caret.js";
 import { isStuck, type Draft, type DraftView } from "./draft.js";
+import { useUploads } from "./drafts.js";
 import { fieldName, namesOf } from "./naming.js";
 import { writersOf } from "./news.js";
 import { CopyButton, NOTICES } from "./Notices.js";
@@ -106,6 +107,7 @@ function Line({
 }) {
   const room = useRoom();
   const line = useRef<HTMLDivElement>(null);
+  const [files] = useUploads(draft.postId);
   const { post, saving } = view;
   const isMissed = missedSlotOf(post.state, room.rules) !== null;
 
@@ -153,7 +155,11 @@ function Line({
             {view.words.title?.trim() || titleOf(post)}
           </span>
           <span className="text-mh-ink-soft">
-            {saving.is === "saved" ? "Saved" : "Saving"}
+            {saving.is !== "saved"
+              ? "Saving"
+              : files.length > 0
+                ? "The text is saved. A file isn’t added yet"
+                : "Saved"}
           </span>
         </>
       )}
