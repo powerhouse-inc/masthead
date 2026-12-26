@@ -5,7 +5,7 @@ import { whyImagesWait } from "../../lib/outside.js";
 import { turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
-import { mayAsk, whyNotMine } from "../../lib/verdicts.js";
+import { mayAsk, whyNotMine, whyNotReady } from "../../lib/verdicts.js";
 import { noWay } from "../../lib/waiting.js";
 import { newSays, readSays } from "../../lib/what-is-new.js";
 import { Button, useSure } from "../../ui/index.js";
@@ -140,7 +140,7 @@ export function Approve({
   // What has just come in isn't among what is to be read before the next pause.
   const isBehind = reading.foreign !== view.foreign;
   const whyNot = whyNotMine(state, room);
-  const missing = whyImagesWait(post);
+  const missing = whyImagesWait(post) ?? whyNotReady(state, room);
   const why =
     whyNot ??
     (news.length > 0 || isBehind
@@ -211,9 +211,10 @@ export function Judge({
         {noWay(state, room) ?? turnOf(state, room)}{" "}
         {withoutApproval(state, room, now)}
       </p>
-      {obstacles.length > 0 && (
+      {/* For who approves, it stands below the button. */}
+      {obstacles.length > 0 && !isMine && (
         <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
-          Approved like this, not all of it could go out. {obstacles[0].text}
+          It can’t go out like this. {obstacles[0].text}
         </p>
       )}
       {news.length > 0 && isMine && (

@@ -1,8 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom } from "../dev/sample.js";
-import { atDesk, roomFor, value } from "../dev/testing.js";
+import { atDesk, refusal, roomFor, value } from "../dev/testing.js";
 import { roomOf } from "./room.js";
-import { hasApproved, mayAsk, whyNotApprove, whyNotMine } from "./verdicts.js";
+import {
+  hasApproved,
+  mayAsk,
+  whyNotApprove,
+  whyNotMine,
+  whyNotReady,
+} from "./verdicts.js";
 
 const [noor, dario, mika] = (["noor", "dario", "mika"] as const).map(roomFor);
 // Noor's words, in review.
@@ -21,6 +27,25 @@ describe("a yes", () => {
       "You can’t approve your own words.",
     );
     expect(whyNotApprove(kettle, mika.room)).toMatch(/^Authors write/);
+  });
+});
+
+describe("a post that can't go out", () => {
+  it("gets no yes, from the page or from the server", async () => {
+    const newsroom = sampleNewsroom();
+    const { actions } = atDesk(newsroom);
+    expect(whyNotReady(kettle, dario.room)).toBeNull();
+    await value(actions.setChannelEnabled("x", false));
+    const desk = atDesk(newsroom, "dario");
+    const room = roomOf(newsroom.snapshot());
+    const why = "It can’t go out like this. X is switched off.";
+    expect(whyNotReady(desk.post("kettle").state, room)).toContain(why);
+    expect(whyNotReady(kettle, room, "mastodon")).toBeNull();
+    expect(
+      await refusal(desk.actions.approve(desk.post("kettle"))),
+    ).toMatchObject({ code: "PROBLEMS" });
+    // It can still be sent back.
+    await value(desk.actions.requestChanges(desk.post("kettle"), "Not X."));
   });
 });
 

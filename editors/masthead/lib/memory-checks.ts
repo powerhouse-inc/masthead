@@ -6,14 +6,21 @@ import type { DestinationChoice, PostDoc, PostState } from "./newsroom.js";
 import { titleOf } from "./standing.js";
 
 /** Nothing may stand in the way of a review. */
-export function assertReady(memory: Memory, { state }: PostDoc) {
-  const found = blocking(problems(state, memory.moduleOf, memory.channelState));
+export function assertReady(
+  memory: Memory,
+  { state }: PostDoc,
+  /** Only this one place, whose text was changed on its way. */
+  channelId?: string,
+) {
+  const found = blocking(
+    problems(state, memory.moduleOf, memory.channelState),
+  ).filter((one) => channelId === undefined || one.channelId === channelId);
   const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-  if (hasMain && !state.slug) {
+  if (hasMain && !state.slug && channelId === undefined) {
     throw fail("REFUSED", "Give the post an address first, such as the-daily.");
   }
   if (found.length > 0) {
-    const message = "This post isn’t ready for a review yet.";
+    const message = "This post isn’t ready yet.";
     throw new Failed({ code: "PROBLEMS", message, problems: found });
   }
 }

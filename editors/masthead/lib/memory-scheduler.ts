@@ -116,7 +116,10 @@ function finish(memory: Memory, { id, state }: PostDoc) {
     if (status !== "SENDING") continue;
     if (memory.now() - Date.parse(since) < SENDING) continue;
     const channel = memory.channel(channelId);
-    if (channel?.enabled && channel.connectionState === "CONNECTED") {
+    if (channel && memory.isRefusing(channelId)) {
+      const error = `${channel.name} didn’t take it: it has had these words already. Nothing was posted.`;
+      record(memory, id, channelId, { status: "FAILED", error, attempts });
+    } else if (channel?.enabled && channel.connectionState === "CONNECTED") {
       const url = linkOf(channel, state.slug ?? id, memory);
       record(memory, id, channelId, { status: "SENT", url, attempts });
     } else {

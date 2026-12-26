@@ -329,6 +329,10 @@ export function reviewActions(memory: Memory): ReviewActions {
     const waits =
       comment === undefined ? whyImagesWait(memory.post(read.id)) : null;
     if (waits !== null) throw fail("REFUSED", waits);
+    // As the server does: a yes says that this may go out.
+    if (comment === undefined) {
+      assertReady(memory, memory.post(read.id), channelId);
+    }
     return change(memory, read.id, "review", ({ by, at }) => [
       verdict(
         { by, at, comment, rules: memory.rules(), read: read.state },

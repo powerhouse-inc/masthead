@@ -7,8 +7,11 @@ import {
   approvalState,
   destinationApprovalState,
 } from "../../../document-models/post/approval.js";
+import { blocking, problems } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
+import { channelStateIn } from "./channel-state.js";
 import type { PostState } from "./newsroom.js";
+import { problemSays } from "./now.js";
 import type { Room } from "./room.js";
 import { approversOf } from "./standing.js";
 import { awaitsPlace, awaitsReviewBy, noWay, waitsFor } from "./waiting.js";
@@ -67,4 +70,26 @@ export function whyNotApprove(
   if (why === null || !mayReview(room)) return why;
   const who = waitsFor(state, room, channelId);
   return `${why} ${who === null ? noWay(state, room, channelId) : `It waits for ${who}.`}`;
+}
+
+/**
+ * What would stop the post, or one place of it, although everybody has approved
+ * it. A yes says that this may go out, so the server takes none before that.
+ */
+export function whyNotReady(
+  state: PostState,
+  room: Room,
+  channelId?: string,
+): string | null {
+  const isWhole = channelId === undefined;
+  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
+  const first = blocking(
+    problems(state, room.moduleOf, channelStateIn(room)),
+  ).find((one) => isWhole || one.channelId === channelId);
+  const what = first
+    ? problemSays(first, room.channelName)
+    : isWhole && hasMain && !state.slug
+      ? "Give the post an address."
+      : null;
+  return what && `It can’t go out like this. ${what}`;
 }

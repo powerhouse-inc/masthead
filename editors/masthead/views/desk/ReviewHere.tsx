@@ -19,7 +19,7 @@ import {
   wordsOf,
 } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
-import { mayAsk, whyNotApprove } from "../../lib/verdicts.js";
+import { mayAsk, whyNotApprove, whyNotReady } from "../../lib/verdicts.js";
 import { Button, LinkButton, useSure } from "../../ui/index.js";
 import { useSeen } from "../../ui/use-seen.js";
 import { PostTexts } from "../PostTexts.js";
@@ -194,7 +194,8 @@ export function ReviewHere({
                   hasChanged
                     ? "Read the new text first."
                     : (whyNotApprove(post.state, room, channelId) ??
-                      whyImagesWait(post))
+                      whyImagesWait(post) ??
+                      whyNotReady(post.state, room, channelId))
                 }
                 inDialog={inDialog}
                 onEnd={() => {

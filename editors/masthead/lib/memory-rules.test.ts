@@ -619,6 +619,7 @@ describe("edits", () => {
           at(post("glue"), "bluesky"),
         ),
       );
+      await value(actions.setChannelEnabled("bluesky", true));
       const dario = atDesk(room, "dario");
       return value(dario.actions.approveDestination(post("glue"), "bluesky"));
     };
@@ -838,22 +839,20 @@ describe("a text that a place can't take", () => {
   it("is refused by the pretended channel, and can be changed then", async () => {
     const room = sampleNewsroom();
     const noor = atDesk(room);
-    const { contentRevision } = noor.post("battery").state;
-    const text = "Far too long. ".repeat(40);
-    await value(
-      noor.actions.editDestination("battery", "x", { text }, contentRevision),
-    );
+    room.refuseNext("x");
     const dario = atDesk(room, "dario").actions;
     await value(dario.approve(noor.post("battery")));
     room.skip(Date.parse("2027-01-12T16:00:01Z") - SAMPLE_NOW);
     room.tick();
+    room.skip(1400);
+    room.tick();
     const { deliveries } = noor.post("battery").state;
     expect(deliveries.find((one) => one.channelId === "x")).toMatchObject({
       status: "FAILED",
-      error: expect.stringContaining("Shorten it.") as string,
+      error: expect.stringContaining("didn’t take it") as string,
     });
     expect(deliveries.find((one) => one.channelId === "bluesky")?.status).toBe(
-      "SENDING",
+      "SENT",
     );
     const change = { text: "Short." };
     const seenAt = at(noor.post("battery"), "x");
