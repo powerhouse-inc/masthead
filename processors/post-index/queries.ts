@@ -157,20 +157,6 @@ export async function publicationOfDrive(
   return found?.id;
 }
 
-/** The drives of the publications that have this slug, as the index knows it. */
-export async function publicationsAt(
-  db: Index,
-  slug: string,
-): Promise<string[]> {
-  const found = await db
-    .selectFrom("publications")
-    .select("drive_id")
-    .where("slug", "=", text(slug))
-    .orderBy("id")
-    .execute();
-  return found.map(({ drive_id }) => drive_id);
-}
-
 /**
  * When the last sweep that looked at everything ended. The index sweeps every
  * `SWEEP_EVERY`: after much longer, it can't be relied on.

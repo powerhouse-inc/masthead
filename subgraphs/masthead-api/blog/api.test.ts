@@ -122,7 +122,9 @@ const seen = (postId: string) => ({
   seenAt: world.deliveryOf(postId, "blog").at,
 });
 const read = async (slug = "hello") => {
-  const blog = await articlesSource().blog("the-daily");
+  // Not always "the-daily": other tests have left that behind.
+  const at = world.api.publication(world.driveId).slug ?? "";
+  const blog = await articlesSource().blog(at);
   return blog && articlesSource().one(blog, slug);
 };
 

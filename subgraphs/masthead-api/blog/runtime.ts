@@ -5,13 +5,16 @@
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import { articleUrl } from "../../../lib/blog/links.js";
 import { setArticlesSource } from "../../../lib/blog/source.js";
+import { shareLookAgain } from "../../../processors/post-index/queries.js";
 import { logFailure } from "../errors.js";
 import { findPublication, type DriveId } from "../permissions/find.js";
 import { setBlogPlace } from "../publishing/blog.js";
 import { ledgerOf, mediaBaseOf } from "../publishing/runtime.js";
 import { createArticles } from "./articles.js";
 import { createCalls, type Calls, type CallsParts } from "./calls.js";
+import { createDirectory } from "./directory.js";
 import { mediaHandler } from "./media.js";
+import { createNames } from "./names.js";
 import { pageRoutes } from "./pages.js";
 import { createBlogPlace } from "./place.js";
 import { createShelf } from "./shelf.js";
@@ -25,6 +28,7 @@ export const blogBaseOf = ({ http }: Pick<Host, "http">): string =>
 
 interface Running {
   calls: Calls;
+  forget: (publicationId: string) => void;
   end: () => Promise<void>;
 }
 const KEY = Symbol.for("masthead.blog");
@@ -41,18 +45,23 @@ export async function startBlog(
   const base = () => blogBaseOf(host);
   const shelf = createShelf(relationalDb);
   const sites = createSites(relationalDb);
+  const names = createNames(relationalDb);
+  const directory = createDirectory({ relationalDb, sites, names });
   const ledger = ledgerOf(host);
-  const calls = createCalls({ relationalDb, shelf, sites, base, ...parts });
-  const articles = createArticles({
-    shelf,
-    siteAddressOf: async (id) => (await sites.of(id))?.address ?? null,
-    mediaBase: () => mediaBaseOf(host),
+  const calls = createCalls({
+    ...{ relationalDb, shelf, directory, sites, base, ...parts },
   });
+  const mediaBase = () => mediaBaseOf(host);
+  const articles = createArticles({ shelf, directory, mediaBase });
   setArticlesSource(articles);
-  setBlogPlace(createBlogPlace({ ledger, shelf, articles, site: calls, base }));
+  setBlogPlace(
+    createBlogPlace({ ledger, shelf, directory, articles, site: calls, base }),
+  );
+  // After each write of the API's, and each operation that the index sees.
+  const forgetNoMore = shareLookAgain(directory.forget);
 
   const method = ["GET", "HEAD"] as const;
-  const file = mediaHandler({ shelf, ledger });
+  const file = mediaHandler({ shelf, directory, ledger });
   const routes = [
     // By itself, so that a video that nobody watches to its end is no error.
     http.nodeRoute({
@@ -70,7 +79,9 @@ export async function startBlog(
   ];
   holder[KEY] = {
     calls,
+    forget: directory.forget,
     end: async () => {
+      forgetNoMore();
       for (const route of routes) route.dispose();
       setArticlesSource(null);
       setBlogPlace(undefined);
@@ -100,9 +111,11 @@ const aside = (tell: (calls: Calls) => Promise<void>): void => {
 export const tellSite = (postId: string): void =>
   aside((calls) => calls.tell(postId));
 
-/** After the blog has moved, or was switched on or off. */
-export const tellSiteOfBlog = (publicationId: string): void =>
+/** After the blog or its site has moved, or the blog was switched on or off. */
+export function tellSiteOfBlog(publicationId: string): void {
+  holder[KEY]?.forget(publicationId);
   aside((calls) => calls.changed(publicationId));
+}
 
 /** What sites have missed while the Switchboard was down. */
 export const settleSites = (): void => aside((calls) => calls.settle());

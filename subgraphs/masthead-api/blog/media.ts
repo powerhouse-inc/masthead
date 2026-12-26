@@ -18,7 +18,6 @@ import {
   type Gate,
 } from "../../../lib/blog/gate.js";
 import { logFailure } from "../errors.js";
-import { findPublication, type DriveId } from "../permissions/find.js";
 import { switchboard } from "../permissions/switchboard.js";
 import type { Copy } from "../publishing/copies.js";
 import { openFile } from "../publishing/files.js";
@@ -29,12 +28,13 @@ import {
   type Answer,
   type AnswerLimits,
 } from "./answers.js";
-import { isSwitchedOn } from "./articles.js";
+import type { Directory } from "./directory.js";
 import { filesIn } from "./files.js";
 import { BLOG, mayBeOut, type Shelf } from "./shelf.js";
 
 export interface MediaParts {
   shelf: Shelf;
+  directory: Pick<Directory, "of">;
   ledger: Pick<Ledger, "rowsOf" | "copiesOf" | "filesOf" | "file">;
 }
 
@@ -48,13 +48,14 @@ interface File extends Omit<FileRow, "data"> {
 
 /** The file that an address leads to, if whoever asks may have it. */
 export async function fileAt(
-  { shelf, ledger }: MediaParts,
+  parts: MediaParts,
   name: string,
 ): Promise<File | undefined> {
+  const { shelf, ledger } = parts;
   if (!NAME.test(name)) return undefined;
   const forReaders = await shelf.fileFor(name);
   const file = forReaders
-    ? await ofArticle(shelf, forReaders)
+    ? await ofArticle(parts, forReaders)
     : await ofChannel(ledger, shelf, name);
   if (file === undefined) return undefined;
   const files = await ledger.filesOf(file.post_id);
@@ -66,14 +67,14 @@ export async function fileAt(
 
 /** As long as readers see the article, in the version that has the file. */
 async function ofArticle(
-  shelf: Shelf,
+  { shelf, directory }: MediaParts,
   { post_id, file }: { post_id: string; file: string },
 ) {
   const placed = await shelf.outOfPost(post_id);
   const copy = placed && (await shelf.copyOf(placed));
   if (!copy || !filesIn(copy).includes(file)) return undefined;
-  const publication = await findPublication(placed.drive_id as DriveId);
-  if (!publication || !isSwitchedOn(publication)) return undefined;
+  const where = await directory.of(placed.publication_id);
+  if (!where?.isOn) return undefined;
   return { post_id, name: file };
 }
 

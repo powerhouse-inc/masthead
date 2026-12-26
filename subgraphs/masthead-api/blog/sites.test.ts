@@ -38,6 +38,7 @@ beforeEach(async () => {
   const make = () =>
     createCalls({
       ...{ relationalDb: testDatabase, shelf: world.shelf, sites },
+      directory: world.directory,
       base: () => BLOGS,
       send: async (url, body, signature) => {
         received.push({
@@ -65,6 +66,7 @@ afterEach(async () => {
 async function setSite(address: string | null, refreshUrl: string | null) {
   await sites.save(world.publicationId, { address, refreshUrl });
   world.own.address = address;
+  world.directory.forget(world.publicationId);
 }
 async function due(slug: string, to: Parameters<BlogWorld["post"]>[0]["to"]) {
   world.clock("08:00");

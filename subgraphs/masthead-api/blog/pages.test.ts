@@ -1,4 +1,3 @@
-import { Publication } from "../../../document-models/publication/index.js";
 import { createGate } from "../../../lib/blog/gate.js";
 import { sealCursor } from "../../../lib/blog/links.js";
 import { elements, xml } from "../../../lib/blog/testing.js";
@@ -118,14 +117,9 @@ describe("a reader", () => {
   });
 
   it("finds an article at the address that the blog had before", async () => {
-    const move = async (slug: string) => {
-      const update = Publication.actions.updateSettings({ slug });
-      await world.api.write(world.publicationId, update);
-      await world.reindex();
-    };
-    await move("the-old-one");
+    await world.change({ slug: "the-old-one" });
     await out("hello");
-    await move("the-new-one");
+    await world.change({ slug: "the-new-one" });
     for (const [from, to] of [
       ["the-old-one/hello", "the-new-one/hello"],
       ["the-old-one/feed.xml", "the-new-one/feed.xml"],

@@ -41,6 +41,12 @@ export interface BlogDB {
     /** The name in the ledger. */
     file: string;
   };
+  /** The addresses that blogs had before: see `names.ts`. */
+  names: {
+    slug: string;
+    publication_id: string;
+    left_at: string;
+  };
   /** The sites of one's own. */
   sites: {
     publication_id: string;
@@ -104,7 +110,6 @@ async function open(relationalDb: IRelationalDb): Promise<BlogTables> {
   for (const [name, columns] of [
     ["articles_by_time", ["publication_id", "out_at", "slug"]],
     ["articles_by_slug", ["publication_id", "slug"]],
-    ["articles_by_blog", ["blog_slug", "out_at"]],
   ] as const) {
     await db.schema
       .createIndex(name)
@@ -119,6 +124,14 @@ async function open(relationalDb: IRelationalDb): Promise<BlogTables> {
     .addColumn("name", "varchar(64)", (col) => col.primaryKey())
     .addColumn("post_id", "varchar(255)", (col) => col.notNull())
     .addColumn("file", "varchar(64)", (col) => col.notNull())
+    .execute();
+  await db.schema
+    .createTable("names")
+    .ifNotExists()
+    .addColumn("slug", "varchar(255)", (col) => col.notNull())
+    .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("left_at", "varchar(32)", (col) => col.notNull())
+    .addPrimaryKeyConstraint("names_key", ["slug", "publication_id"])
     .execute();
   await db.schema
     .createTable("sites")

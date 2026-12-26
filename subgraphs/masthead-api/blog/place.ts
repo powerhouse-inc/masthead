@@ -23,7 +23,8 @@ import type { BlogPlace } from "../publishing/blog.js";
 import type { Copy } from "../publishing/copies.js";
 import type { Ledger, Row, SealedRow } from "../publishing/ledger.js";
 import type { Known } from "../publishing/results.js";
-import { isSwitchedOn, type BlogArticles } from "./articles.js";
+import type { BlogArticles } from "./articles.js";
+import { isSwitchedOn, type Directory } from "./directory.js";
 import { BLOG, type Shelf } from "./shelf.js";
 
 /** How long an article may take to show, before a person is asked. */
@@ -42,6 +43,7 @@ export interface SiteParts {
 export interface PlaceParts {
   ledger: Pick<Ledger, "rowsOf" | "copiesOf">;
   shelf: Shelf;
+  directory: Pick<Directory, "add" | "forget">;
   articles: BlogArticles;
   site: SiteParts;
   /** Where the built-in blogs live. */
@@ -110,7 +112,8 @@ const HIDDEN =
 type Article = Parameters<BlogPlace["publish"]>[0];
 
 export function createBlogPlace(parts: PlaceParts): BlogPlace {
-  const { ledger, shelf, articles, site, base, limits = LIMITS } = parts;
+  const { ledger, shelf, directory, articles, site, base } = parts;
+  const { limits = LIMITS } = parts;
 
   /** Puts the article where readers find it, and gives the blog that has it. */
   async function show(article: Article): Promise<SendResult | { blog: Blog }> {
@@ -136,6 +139,8 @@ export function createBlogPlace(parts: PlaceParts): BlogPlace {
       main_url: linkOfMain(copy, rows, await ledger.copiesOf(postId, round)),
       out_at: since.toISOString(),
     });
+    await directory.add(publicationId, driveOf(publication));
+    directory.forget(publicationId);
     // As a reader would come to it.
     const blog = await articles.blog(blogSlug);
     const found = blog && (await articles.one(blog, slug));

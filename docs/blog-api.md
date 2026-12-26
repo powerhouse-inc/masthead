@@ -20,6 +20,8 @@ Anyone can call this API, so one request is limited. Past a limit, the field ans
 
 Requests can't be batched.
 
+**When many ask at once,** some fields answer with the error code `TOO_BUSY`, and the answer has status 503 and `Retry-After`. Ask again after so many seconds. A site that keeps answers, as the example below does, seldom sees it.
+
 ## A Switchboard that refuses strangers
 
 With `REQUIRE_AUTHENTICATED_CALLER=true`, this address has to be exempt:
@@ -158,7 +160,7 @@ query {
 - `author` and `cover` can be `null`.
 - **A cover can be a video.** Then its `mimeType` starts with `video/`, and it belongs in a `<video>`.
 - Pictures and videos, also those in `html`, come from the Switchboard. Their addresses never change what they show. Once the article is taken down, they answer with 404, so a site that keeps copies should ask again now and then.
-- If the publication gets another slug, the old one still answers, with the new one in `slug`, until another publication takes it.
+- If the publication gets another slug, the old one still answers, with the new one in `slug`. That ends only if somebody gives the old one to another publication on purpose, and that publishes something.
 
 ## Tags
 

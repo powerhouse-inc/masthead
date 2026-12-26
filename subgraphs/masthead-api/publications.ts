@@ -16,6 +16,7 @@ import {
   requireDrive,
   requirePublication,
 } from "./access.js";
+import { createNames } from "./blog/names.js";
 import { problem, refusal } from "./errors.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
 import { askToFound, mayFound } from "./founders.js";
@@ -87,7 +88,7 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       me: ph.ref(MastheadFounderInput, { required: true }),
     },
     type: ph.ref(MastheadNewPublication, { required: true }),
-    resolve: async ({ args, request }) => {
+    resolve: async ({ args, request, subgraph }) => {
       const founder = requireCaller(request, "create a publication");
       if (!mayFound(founder)) {
         throw problem("NOT_A_FOUNDER", askToFound(founder));
@@ -103,7 +104,12 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       requireRoom([{ type: "SET_UP", ...args }]);
       return withLock(SLUGS, async () => {
         const slugs = await slugsById();
-        const slug = freeSlug(input.name, new Set(slugs.values()));
+        // Not one that old links lead to, either.
+        const old = await createNames(subgraph.relationalDb).all();
+        const slug = freeSlug(
+          input.name,
+          new Set([...slugs.values(), ...old.map((one) => one.slug)]),
+        );
         // Refused input must not leave anything behind.
         const setUp = (driveId: string) =>
           rehearse(Publication, Publication.utils.createDocument(), [

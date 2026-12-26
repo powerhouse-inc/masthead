@@ -226,14 +226,28 @@ article that is sent once more never disappears meanwhile, and keeps its date.
 | ----------------------- | ----------------------------------------------------------------------- |
 | `articles`              | Which sealed copy is a post's article, and when it first went out       |
 | `files`                 | The names under which readers get an article's files                    |
+| `names`                 | The addresses that blogs had before                                     |
 | `sites`                 | The address of a site of one's own, what to call there, and the secret  |
 | `calls`                 | The calls to it, for 30 days. `articles.told` is what it has heard last |
 
 **The publication** is shown as it was sealed with the newest article: its name,
 tagline, language and time zone. Its document only says where the blog is and
-whether it is on. Before the first article is out, there is no blog. If it gets
-another address, the old one leads there for as long as no other publication has
-it.
+whether it is on. Before the first article is out, there is no blog.
+
+**Old addresses** (`names.ts`) go on leading to the blog that had them. Another
+publication gets one only if its admin insists, and a new one never by itself. Its
+own first article then ends the old links.
+
+**What readers may cost.** Everything public, that is pages, files and the public
+subgraph, goes through one gate (`lib/blog/gate.ts`). 4 requests work at once, 100
+wait for up to 3 seconds, and whoever comes then gets 503 with `Retry-After`. So
+those who write and publish never wait behind a crowd. Where a blog is and whether
+it is on are in memory (`directory.ts`), and the list of what was ever out
+(`shelf.ts`). Whether an article is out is asked of the ledger each time.
+
+At most 200 files go out at once. One that stands still for a minute ends, and for
+5 seconds only if somebody else needs the place. Pictures from the database are in
+memory once for all who read them, 64 MB together at most.
 
 **Old and new pages:** a page may be kept for a minute (`max-age=60`) by whatever
 stands between the Switchboard and its readers. The Switchboard itself never
@@ -243,8 +257,7 @@ answers with an article that was taken down.
 
 `GET media/<name>` serves them, whole or in parts. An uploaded file goes through
 piece by piece, however large it is. An image that was copied from another server
-has 8 MB at most and comes from the database at once. Each file has two kinds of
-names, and neither leads to the other:
+has 8 MB at most and comes from the database. Each file has two kinds of names, and neither leads to the other:
 
 - **Channels** get the name in the ledger. It works while a channel has the post
   in hand, and for good once the post is out there or may be: what is on a platform

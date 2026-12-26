@@ -1,4 +1,3 @@
-import { Publication } from "../../../document-models/publication/index.js";
 import { PEOPLE } from "../testing.js";
 import { day, unclear } from "../publishing/testing.js";
 import { BLOGS, createBlogWorld, MEDIA, type BlogWorld } from "./testing.js";
@@ -181,30 +180,25 @@ describe("the blog", () => {
 
   it("is called what it was when an article last went out", async () => {
     await out("hello");
-    const rename = Publication.actions.updateSettings({ name: "Not yet out" });
-    await world.api.write(world.publicationId, rename);
+    await world.change({ name: "Not yet out" });
     expect((await world.blog())?.name).toBe("The Daily");
     await out("next", "10:00");
     expect((await world.blog())?.name).toBe("Not yet out");
   });
 
   it("is still found at an address that it had before", async () => {
-    const move = async (slug: string) => {
-      const update = Publication.actions.updateSettings({ slug });
-      await world.api.write(world.publicationId, update);
-      await world.reindex();
-    };
     // Other tests have had "the-daily".
-    await move("the-morning");
+    await world.change({ slug: "the-morning" });
     const id = await world.post({ to: [["blog", "MAIN"]], slug: "hello" });
     await world.at("09:00", id);
-    await move("the-nightly");
-    const blog = await world.articles.blog("the-morning");
-    expect(blog?.slug).toBe("the-nightly");
-    expect(await world.articles.one(blog!, "hello")).not.toBeNull();
-    // Nothing went out there, so nobody was ever told of it.
-    await move("the-weekly");
-    expect(await world.articles.blog("the-nightly")).toBeNull();
+    for (const slug of ["the-nightly", "the-weekly"]) {
+      await world.change({ slug });
+    }
+    for (const before of ["the-morning", "the-nightly"]) {
+      const blog = await world.articles.blog(before);
+      expect(blog?.slug).toBe("the-weekly");
+      expect(await world.articles.one(blog!, "hello")).not.toBeNull();
+    }
   });
 
   it.each(["", "The-Daily", "the-daily\0", "../x", "-", "a".repeat(9999)])(

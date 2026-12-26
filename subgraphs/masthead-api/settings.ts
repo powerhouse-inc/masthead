@@ -6,6 +6,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
+import { createNames } from "./blog/names.js";
 import { tellSiteOfBlog } from "./blog/runtime.js";
 import { problem } from "./errors.js";
 import { withLock } from "./locks.js";
@@ -35,6 +36,10 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
       slug: ph.String({
         description: "Part of the blog's address, unique on this Switchboard.",
       }),
+      takeOver: ph.Boolean({
+        description:
+          "Takes the address although another blog had it before. Without that, the answer is `SLUG_USED_BEFORE`.",
+      }),
       language: ph.String(),
       timezone: ph.String(),
       styleGuide: ph.String(),
@@ -42,7 +47,8 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
     type: DONE,
     resolve: (call) =>
       asMember(call, "manageSettings", async ({ drive, publication }) => {
-        const { args, request } = call;
+        const { args, request, subgraph } = call;
+        const names = createNames(subgraph.relationalDb);
         const update = actions.updateSettings({
           name: args.name,
           tagline: args.tagline,
@@ -54,11 +60,12 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
           styleGuide: args.styleGuide,
         });
         const save = async () => {
-          await write(request, Publication, publication, [update]);
           const { slug } = publication.state.global;
-          if (args.slug != null && args.slug !== slug) {
-            tellSiteOfBlog(publication.header.id);
-          }
+          const { id } = publication.header;
+          const isMoving = args.slug != null && args.slug !== slug;
+          if (isMoving) await names.leave(id, slug);
+          await write(request, Publication, publication, [update]);
+          if (isMoving) tellSiteOfBlog(id);
           if (args.name != null) await renameDrive(drive.id, args.name.trim());
           return true;
         };
@@ -66,11 +73,16 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
         return withLock(SLUGS, async () => {
           const slugs = await slugsById();
           slugs.delete(publication.header.id);
-          if (![...slugs.values()].includes(args.slug ?? "")) return save();
-          throw problem(
-            "SLUG_TAKEN",
-            "This address is taken on this Switchboard. Choose another one.",
-          );
+          const slug = args.slug ?? "";
+          if ([...slugs.values()].includes(slug)) {
+            throw problem(
+              "SLUG_TAKEN",
+              "This address is taken on this Switchboard. Choose another one.",
+            );
+          }
+          const { id } = publication.header;
+          await names.requireUnused(id, slug, args.takeOver ?? false);
+          return save();
         });
       }),
   }),

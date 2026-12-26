@@ -8,15 +8,15 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import { up } from "../../../processors/post-index/migrations.js";
-import { shareIndex } from "../../../processors/post-index/queries.js";
-import type { DB } from "../../../processors/post-index/schema.js";
-import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import { Publication } from "../../../document-models/publication/index.js";
 import { testDatabase } from "../testing.js";
 import { createWorld } from "../publishing/testing.js";
 import { createArticles } from "./articles.js";
+import { createDirectory } from "./directory.js";
+import { createNames } from "./names.js";
 import { createBlogPlace, type SiteParts } from "./place.js";
 import { createShelf } from "./shelf.js";
+import { createSites } from "./sites.js";
 
 export const SWITCHBOARD =
   "https://switchboard.example/api/@froid1911/masthead";
@@ -36,37 +36,29 @@ export async function createBlogWorld() {
   const world = await createWorld();
   const { publicationId, driveId } = world;
 
-  const index = (await testDatabase.createNamespace(
-    `index_${publicationId}`,
-  )) as unknown as IRelationalDb<DB>;
-  await up(index);
-  shareIndex(index);
-  /** What the processor does after every change of the publication. */
-  const reindex = async () => {
-    const { slug, name } = world.api.publication(driveId);
-    const row = { slug, name, updated_at: new Date().toISOString() };
-    await index
-      .insertInto("publications")
-      .values({ id: publicationId, drive_id: driveId, ...row })
-      .onConflict((clash) => clash.column("id").doUpdateSet(row))
-      .execute();
-  };
-  await reindex();
-
   /** The site of one's own, if the test sets one. */
   const own: { address: string | null; site: SiteParts } = {
     address: null,
     site: NO_SITE,
   };
   const shelf = createShelf(testDatabase);
-  const articles = createArticles({
-    shelf,
-    siteAddressOf: () => Promise.resolve(own.address),
-    mediaBase: () => MEDIA,
+  const sites = createSites(testDatabase);
+  const directory = createDirectory({
+    relationalDb: testDatabase,
+    names: createNames(testDatabase),
+    sites: {
+      ...sites,
+      of: async (id) => {
+        const site = await sites.of(id);
+        const none = { publication_id: id, refresh_url: null, secret: null };
+        return { ...none, ...site, address: own.address };
+      },
+    },
   });
+  const articles = createArticles({ shelf, directory, mediaBase: () => MEDIA });
   const place = createBlogPlace({
     limits: { step: 2000, look: 50 },
-    ...{ ledger: world.ledger, shelf, articles, base: () => BLOGS },
+    ...{ ledger: world.ledger, shelf, directory, articles, base: () => BLOGS },
     site: {
       tell: (id) => own.site.tell(id),
       hasCalled: (id) => own.site.hasCalled(id),
@@ -77,12 +69,26 @@ export async function createBlogWorld() {
 
   return {
     ...world,
-    ...{ index, reindex, own, shelf, articles, place },
+    ...{ own, shelf, directory, articles, place },
     /** Those of the world that change what they return. */
     get publisher() {
       return world.publisher;
     },
     restart: () => world.restart(),
+    /** As after a write of the API's, which the tests' own writes aren't. */
+    enable: async (id: string, enabled: boolean) => {
+      await world.enable(id, enabled);
+      directory.forget(publicationId);
+    },
+    change: async (update: { slug?: string; name?: string }) => {
+      const { slug } = world.api.publication(driveId);
+      if (update.slug) {
+        await createNames(testDatabase).leave(publicationId, slug);
+      }
+      const action = Publication.actions.updateSettings(update);
+      await world.api.write(publicationId, action);
+      directory.forget(publicationId);
+    },
     /** The blog as a reader finds it. */
     async blog() {
       const { slug } = world.api.publication(driveId);

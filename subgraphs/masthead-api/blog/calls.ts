@@ -12,8 +12,8 @@ import type { Selectable } from "kysely";
 import { articleUrl } from "../../../lib/blog/links.js";
 import { safeFetch, UnsafeAddress } from "../../../lib/safe-fetch.js";
 import { logFailure } from "../errors.js";
-import { findPublication, type DriveId } from "../permissions/find.js";
 import { fetchPublic, Unusable } from "../publishing/files.js";
+import type { Directory } from "./directory.js";
 import { OFF, versionOf, type Placed, type Shelf } from "./shelf.js";
 import type { Sites } from "./sites.js";
 import { blogTables, type BlogDB } from "./tables.js";
@@ -93,6 +93,7 @@ function troubleIn(status: number): string | null {
 export interface CallsParts {
   relationalDb: IRelationalDb;
   shelf: Shelf;
+  directory: Pick<Directory, "of">;
   sites: Sites;
   /** Where the built-in blogs live. */
   base: () => string;
@@ -104,6 +105,7 @@ export interface CallsParts {
 export function createCalls({
   relationalDb,
   shelf,
+  directory,
   sites,
   base,
   send = sendCall,
@@ -133,8 +135,8 @@ export function createCalls({
         : before === OFF
           ? "article.published"
           : "article.changed";
-    const publication = await findPublication(placed.drive_id as DriveId);
-    const blogSlug = publication?.state.global.slug ?? placed.blog_slug;
+    const where = await directory.of(publication_id);
+    const blogSlug = where?.slug ?? placed.blog_slug;
     const url = articleUrl(
       { slug: blogSlug, siteAddress: site.address },
       slug,
@@ -302,11 +304,9 @@ export function createCalls({
       const site = await sites.of(publicationId);
       if (!site?.refresh_url) return;
       // It asks for everything anew, so it needs no call for each.
-      const placed = await shelf.allTold(publicationId);
-      const publication =
-        placed && (await findPublication(placed.drive_id as DriveId));
+      await shelf.allTold(publicationId);
       // Before the first article, readers don't know that there is a blog.
-      const blog = publication?.state.global.slug;
+      const blog = (await directory.of(publicationId))?.slug;
       if (!blog) return;
       await note({
         ...{ publication_id: publicationId, post_id: null },
