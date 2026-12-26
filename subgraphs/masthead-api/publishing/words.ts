@@ -15,6 +15,8 @@ export const NO_ANSWER_TEXT =
   "For an hour, the workflow engine hasn't been able to say what became of this post. Look at the channel before you send it again.";
 export const LONG_ON_ITS_WAY =
   "This has been on its way for more than an hour. Other posts to this channel may be ahead of it. If it stays like this, ask whoever runs the Switchboard to look at its log and restart it: Masthead then finds out what became of the post.";
+export const ANOTHER_TEXT =
+  "Change the text of this place, and have it reviewed, or leave the place out.";
 export const NOTHING_POSTED = "Nothing was posted.";
 export const NO_LINK_COMES =
   "The main post has no link that could be put in place of {link}. Leave this place out.";

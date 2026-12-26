@@ -18,6 +18,7 @@ import type { SendResult } from "../engine/results.js";
 import { AskLater } from "../engine/runtime.js";
 import { createNewsroom, PEOPLE, testDatabase } from "../testing.js";
 import type { BlogArticle, BlogPlace } from "./blog.js";
+import { createCopier, wantForReview } from "./images.js";
 import { relationalLedger, type FileRow } from "./ledger.js";
 import { createPublisher, type PublisherParts } from "./publisher.js";
 import { publishingTables } from "./tables.js";
@@ -300,6 +301,7 @@ export async function createWorld() {
       }),
       Post.actions.submit(who),
     );
+    await copyImages(postId);
     if (isApproved) await approve(postId);
     if (slotAt) await schedule(postId, slotAt);
     return postId;
@@ -325,6 +327,27 @@ export async function createWorld() {
     ...{ mime_type: "image/png", bytes: 3, width: 1, height: 1 },
     ...{ data: "AAAA", problem: null, at: now(), ...rest },
   });
+  /** What another server shows at an address right now, or an error. */
+  const showing = {
+    at: (address: string): string | Error => `the image at ${address}`,
+  };
+  const copier = createCopier({
+    ledger,
+    fetchImage: (address) => {
+      const data = showing.at(address);
+      if (data instanceof Error) return Promise.reject(data);
+      const { post_id: _, source: __, at: ___, ...fetched } = file("", "");
+      return Promise.resolve({ ...fetched, data });
+    },
+    sleep: () => Promise.resolve(),
+  });
+  /** As the door has them copied for a post in review. */
+  async function copyImages(postId: string): Promise<void> {
+    const publication = api.publication(driveId);
+    await wantForReview(ledger, postId, stateOf(postId), publication);
+    await copier.copy(postId);
+  }
+
   const parts: PublisherParts = {
     ...{ ledger, engine, blog: () => blog, checkHistory: history },
     connectionOf: (id) => Promise.resolve(engine.connections.get(id)),
@@ -357,6 +380,7 @@ export async function createWorld() {
     },
     ...{ stateOf, deliveryOf, approve, post, schedule, rulesNow, file, clock },
     ...{ engine, blog, history, ledger, parts },
+    ...{ showing, copier, copyImages },
     publisher: createPublisher(parts),
     /** Sets the clock, looks at the post, and waits until nothing is going. */
     async at(time: string | number, postId: string): Promise<number | null> {

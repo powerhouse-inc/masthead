@@ -112,6 +112,36 @@ it("keeps files, and lists them without their bytes", async () => {
   expect(await ledger.filesOf("files-1")).toEqual([rest]);
   expect(await ledger.file("abc.png")).toEqual(file);
   expect(await ledger.file("abd.png")).toBeUndefined();
+  await ledger.dropFile("abc.png");
+  expect(await ledger.filesOf("files-1")).toEqual([]);
+});
+
+it("never replaces the copy of an image", async () => {
+  const [a, b] = ["a", "b"].map((name) => ({
+    ...{ address: `https://a.example/${name}.png`, shown: name },
+  }));
+  await ledger.wantImages("images-1", []);
+  await ledger.wantImages("images-1", [a, b]);
+  const [first] = (await ledger.imagesOf("images-1")).filter(
+    ({ shown }) => shown === "a",
+  );
+  expect(first).toMatchObject({ ...a, state: "wanted", name: null, tries: 0 });
+  expect(await ledger.postsWantingImages()).toContain("images-1");
+
+  const copied = { state: "copied", name: "one.png" } as const;
+  expect(await ledger.changeImage(first, copied)).toMatchObject(copied);
+  // Another process has fetched it, too.
+  const other = { ...copied, name: "two.png" };
+  expect(await ledger.changeImage(first, other)).toBeUndefined();
+  expect(await ledger.changeImage(first, { state: "failed" })).toBeUndefined();
+  await ledger.wantImages("images-1", [a]);
+  const names = async () =>
+    (await ledger.imagesOf("images-1")).map(({ name }) => name).toSorted();
+  expect(await names()).toEqual([null, "one.png"]);
+  const rows = await ledger.imagesOf("images-1");
+  const second = rows.find(({ shown }) => shown === "b")!;
+  await ledger.changeImage(second, { state: "failed", problem: "No." });
+  expect(await ledger.postsWantingImages()).not.toContain("images-1");
 });
 
 it("holds a post for one reason at a time", async () => {

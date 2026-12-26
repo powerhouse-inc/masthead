@@ -9,7 +9,12 @@ import { textAndMedia } from "../document-models/post/fingerprint.js";
 import type { PostState } from "../document-models/post/v1/definition.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
 import { waitsForLink, type ModuleOf } from "./deliveries.js";
-import { imagesIn, inMarkdown, renderMarkdown } from "./markdown.js";
+import {
+  fixedImages,
+  imagesIn,
+  inMarkdown,
+  renderMarkdown,
+} from "./markdown.js";
 import { fillLink } from "./text.js";
 
 type State = SourceOf<typeof PostState>;
@@ -50,6 +55,8 @@ export type ProblemCode =
   | "link-not-clickable"
   | "image-address"
   | "image-copied"
+  /** Only the API knows it. */
+  | "image-not-copied"
   | "image-left-out"
   | "media-missing"
   | "media-type"
@@ -499,7 +506,7 @@ const isHttps = (address: string) =>
 
 /**
  * What becomes of the images in an article. Those from other servers are copied
- * into Masthead's media when the article is sealed.
+ * once the post is in review.
  */
 function imageProblems(
   markdown: string,
@@ -524,8 +531,13 @@ function imageProblems(
       ),
     );
   const others = images.filter(({ src }) => isHttps(src));
+  for (const { src, shown } of others) {
+    if (!fixedImages(markdown).includes(src)) continue;
+    const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line.`;
+    found.push(stop("image-address", message));
+  }
   if (others.length > 0) {
-    const message = `The text has images from other servers: ${list(others)}. A copy of each will be used.`;
+    const message = `The text has images from other servers: ${list(others)}. Masthead copies each once the post is sent for review, and the copies go out.`;
     found.push({ level: "note", code: "image-copied", message });
   }
   return found;

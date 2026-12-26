@@ -10,9 +10,16 @@ import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { cleanLine, cleanText } from "../../../lib/blog/escape.js";
-import { imagesIn, renderMarkdown, withImages } from "../../../lib/markdown.js";
+import { renderMarkdown, withImages } from "../../../lib/markdown.js";
 import { publishInput } from "../../../lib/publish-input.js";
-import type { FileRow, SealedRow } from "./ledger.js";
+import type { Wanted } from "./files.js";
+import { imagesFrom, isSeen } from "./images.js";
+import {
+  keyOf,
+  type FileRow,
+  type ImageRow,
+  type SealedRow,
+} from "./ledger.js";
 
 type PostState = GlobalStateOf<typeof Post>;
 type PublicationState = GlobalStateOf<typeof Publication>;
@@ -55,7 +62,7 @@ export interface Copy {
   isCanonical: boolean;
   media: CopiedMedia[];
   images: CopiedImage[];
-  /** Images from other servers have to be fetched after that. */
+  /** Images from other servers have to be copied before that. */
   approvedAt: string;
   /** What a reader sees besides the text. */
   facts: {
@@ -113,12 +120,9 @@ export function copyOf(
       ...{ ...file, source: url, name: null, alt: cleanText(file.alt) },
       ...{ width: width ?? null, height: height ?? null },
     })),
-    images:
-      isArticle && content.bodyImages !== "left-out"
-        ? imagesIn(made.markdown).map(({ src, shown }) => ({
-            ...{ source: `src:${src}`, shown, name: null },
-          }))
-        : [],
+    images: imagesFrom(post, place, module).map(({ src, shown }) => ({
+      ...{ source: `src:${src}`, shown, name: null },
+    })),
     approvedAt,
     facts: {
       publication: { name, slug, tagline, language, timezone },
@@ -142,57 +146,32 @@ export const sealedRow = (
   copy: JSON.stringify(copy),
 });
 
-type File = Omit<FileRow, "data">;
-
 /** Whether all its files are there, and its text names no other server's. */
 export const isComplete = ({ media, images }: Copy): boolean =>
   [...media, ...images].every(({ name }) => name !== null);
 
-export interface Filled {
-  copy: Copy;
-  /** What has to be looked at or fetched first, by its source. */
-  needs: string[];
-  /** Why it can't go, in words for people. */
-  problems: string[];
-}
-
 /**
- * The copy with the names of its files. `since` is when this look began: what
- * couldn't be had before is tried once more.
+ * The copy with Masthead's own copies of the images in its text, or why that
+ * can't be, in words for people. Only an image counts that was there when the
+ * text was approved: nobody has seen another one.
  */
-export function withFiles(
+export function withImagesOf(
   copy: Copy,
-  files: readonly File[],
-  since: string,
-): Filled {
-  const needs: string[] = [];
+  rows: readonly ImageRow[],
+): { copy: Copy; problems: string[] } {
   const problems: string[] = [];
-  const named = <T extends { source: string; name: string | null }>(
-    one: T,
-  ): T => {
-    const file = files
-      .filter(({ source }) => source === one.source)
-      .filter(({ problem, at }) =>
-        problem === null
-          ? // The content of a file of ours never changes.
-            one.source.startsWith("ref:") || at >= copy.approvedAt
-          : at >= since,
-      )
-      .toSorted((a, b) => (a.at < b.at ? 1 : -1))
-      .at(0);
-    if (!file) needs.push(one.source);
-    else if (file.problem !== null) problems.push(file.problem);
-    else return { ...one, name: file.name };
-    return one;
-  };
-  const media = copy.media.map(named);
-  const images = copy.images.map(named);
-  const next = { ...copy, media, images };
-  if (needs.length > 0 || problems.length > 0) {
-    // As it was, so that nothing of it is taken for complete.
-    return { copy, needs: [...new Set(needs)], problems };
-  }
-  if (images.length === 0) return { copy: next, needs, problems };
+  const images = copy.images.map((image) => {
+    const key = keyOf(image.source.slice(4));
+    const row = rows.find((one) => one.key === key);
+    if (row?.name && isSeen(row, copy.approvedAt)) {
+      return { ...image, name: row.name };
+    }
+    problems.push(
+      `Masthead has no copy of the image ${image.shown} that anybody could have approved.`,
+    );
+    return image;
+  });
+  if (images.length === 0 || problems.length > 0) return { copy, problems };
   const addresses = new Map(
     images.map(({ source, name }) => [source.slice(4), PLACEHOLDER + name]),
   );
@@ -205,10 +184,47 @@ export function withFiles(
       .filter(({ source }) => left.includes(source.slice(4)))
       .map((image) => image.shown);
     const problem = `An image in the text can't be replaced by its copy: ${shown.join(", ")}. Write it in one line.`;
-    return { copy, needs, problems: [problem] };
+    return { copy, problems: [problem] };
   }
-  const { html } = renderMarkdown(markdown);
-  return { copy: { ...next, markdown, html }, needs, problems };
+  const { html, text } = renderMarkdown(markdown);
+  return { copy: { ...copy, images, markdown, html, text }, problems };
+}
+
+export interface Filled {
+  copy: Copy;
+  /** What has to be looked at first. */
+  needs: Wanted[];
+  /** Why it can't go, in words for people. */
+  problems: string[];
+}
+
+/**
+ * The copy with the names of the post's own files. `since` is when this look
+ * began: what couldn't be had before is tried once more.
+ */
+export function withFiles(
+  copy: Copy,
+  files: readonly Omit<FileRow, "data">[],
+  since: string,
+): Filled {
+  const needs: Wanted[] = [];
+  const problems: string[] = [];
+  const media = copy.media.map((one) => {
+    if (one.name !== null) return one;
+    const file = files
+      .filter(({ source }) => source === one.source)
+      // The content of a file never changes, and a failure may pass.
+      .filter(({ problem, at }) => problem === null || at >= since)
+      .toSorted((a, b) => (a.at < b.at ? 1 : -1))
+      .at(0);
+    if (!file) needs.push({ source: one.source, media: one });
+    else if (file.problem !== null) problems.push(file.problem);
+    else return { ...one, name: file.name };
+    return one;
+  });
+  // As it was, so that nothing of it is taken for complete.
+  const isWhole = needs.length + problems.length === 0;
+  return { copy: isWhole ? { ...copy, media } : copy, needs, problems };
 }
 
 /** A copy that would go out with a `{link}` in it. Then it doesn't go. */

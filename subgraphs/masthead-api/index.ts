@@ -20,8 +20,14 @@ import { enforcement, withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { imageEntries } from "./publishing/image-api.js";
 import { deliveryEntries } from "./publishing/people.js";
-import { beginPublishing, stopPublishing } from "./publishing/runtime.js";
+import {
+  beginPublishing,
+  startCopying,
+  stopCopying,
+  stopPublishing,
+} from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -48,6 +54,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...scheduleEntries(schema),
       ...connectionEntries(schema),
       ...deliveryEntries(schema),
+      ...imageEntries(schema),
       ...aiEntries(schema),
     ];
   }
@@ -66,7 +73,10 @@ export class MastheadApiSubgraph extends Subgraph {
       .then(async () => {
         // Nothing goes out where the roles aren't enforced.
         const isReady = (await enforcement()).ok;
-        if (isReady && !this.isOver) await beginPublishing(this);
+        if (isReady && !this.isOver) {
+          startCopying(this);
+          await beginPublishing(this);
+        }
         await prepareChannels(this);
       })
       .catch((error: unknown) => logFailure("The start failed", error));
@@ -78,6 +88,7 @@ export class MastheadApiSubgraph extends Subgraph {
 
   override async onDisconnect(): Promise<void> {
     this.isOver = true;
+    stopCopying();
     await Promise.all([stopPublishing(), stopAiApi()]);
   }
 }

@@ -21,10 +21,11 @@ import {
   sealedRow,
   takesLink,
   withFiles,
+  withImagesOf,
   type Copy,
 } from "./copies.js";
 import type { Wanted } from "./files.js";
-import type { FileRow, Row, SealedRow } from "./ledger.js";
+import type { FileRow, ImageRow, Row, SealedRow } from "./ledger.js";
 import {
   ASK_AGAIN,
   changed,
@@ -46,6 +47,7 @@ import {
   type Task,
 } from "./step.js";
 import {
+  ANOTHER_TEXT,
   LOST_COPY,
   NO_ANSWER_TEXT,
   NO_LINK_COMES,
@@ -155,6 +157,7 @@ type Found =
 interface Sealed {
   copies: SealedRow[];
   files: Omit<FileRow, "data">[];
+  images: ImageRow[];
 }
 
 interface Next {
@@ -184,6 +187,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     const sealed = {
       copies: await ledger.copiesOf(id, state.publishRound),
       files: await ledger.filesOf(id),
+      images: await ledger.imagesOf(id),
     };
     const steps: PostAction[] = [];
     const claimed: Task[] = [];
@@ -254,7 +258,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
   async function copyFor(
     at: At,
     delivery: Delivery,
-    { copies, files }: Sealed,
+    { copies, files, images }: Sealed,
     { since }: Moment,
   ): Promise<Found> {
     const { id } = at.post.header;
@@ -292,6 +296,14 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       copy = copyOf(state, settings, channelId, approvedAt);
       isNew = true;
     }
+    if (copy.images.some(({ name }) => name === null)) {
+      const own = withImagesOf(copy, images);
+      if (own.problems.length > 0) {
+        const problem = `${own.problems.join(" ")} ${NOTHING_POSTED} ${ANOTHER_TEXT}`;
+        return { problem };
+      }
+      copy = own.copy;
+    }
     const filled = withFiles(copy, files, since);
     if (filled.problems.length > 0) {
       const problem = `${filled.problems.join(" ")} ${NOTHING_POSTED}`;
@@ -305,11 +317,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     }
     return {
       ...{ value: filled.copy, number },
-      wanted: filled.needs.map((source) => ({
-        source,
-        shown: copy.images.find((one) => one.source === source)?.shown ?? "",
-        media: copy.media.find((one) => one.source === source),
-      })),
+      wanted: filled.needs,
     };
   }
 

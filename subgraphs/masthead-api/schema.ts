@@ -561,3 +561,38 @@ export const MastheadDeliveries = ph.object("MastheadDeliveries", {
     }),
   },
 });
+
+export const MastheadImageState = ph.enum("MastheadImageState", {
+  values: ["COPYING", "COPIED", "FAILED"],
+});
+
+export const MastheadOutsideImage = ph.object("MastheadOutsideImage", {
+  description:
+    "An image from another server in a post's text. Masthead's copy of it is what goes out.",
+  fields: {
+    address: ph.String({
+      required: true,
+      description: "As the text has it. Goes back with a question about it.",
+    }),
+    state: ph.ref(MastheadImageState, { required: true }),
+    reason: ph.String({
+      description:
+        "Why there is no copy, or why it takes longer. Null if all is well.",
+    }),
+    copiedAt: ph.DateTime({
+      description: "An approval counts only if it comes after that.",
+    }),
+    mimeType: ph.String(),
+    size: ph.Int({ description: "In bytes." }),
+    width: ph.Int(),
+    height: ph.Int(),
+  },
+});
+
+export const MastheadImageFile = ph.object("MastheadImageFile", {
+  fields: {
+    mimeType: ph.String({ required: true }),
+    size: ph.Int({ required: true, description: "In bytes." }),
+    data: ph.String({ required: true, description: "In base64." }),
+  },
+});

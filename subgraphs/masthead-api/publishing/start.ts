@@ -12,7 +12,8 @@ import { blocking, problems, type ProblemCode } from "../../../lib/compose.js";
 import { firstDeliveries, GRACE } from "../../../lib/deliveries.js";
 import { channelsOf, modulesOf, rulesOf } from "../../../lib/publication.js";
 import type { PublicationDocument } from "../permissions/find.js";
-import { copyOf, sealedRow } from "./copies.js";
+import { copyOf, sealedRow, withImagesOf } from "./copies.js";
+import { missingImages, outsideImages } from "./images.js";
 import type { SealedRow } from "./ledger.js";
 import { shortened } from "./results.js";
 import {
@@ -104,7 +105,9 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     }
 
     const reason =
-      reasonAgainst(state, rules) ?? (await problemsOf(state, publication, id));
+      reasonAgainst(state, rules) ??
+      (await problemsOf(state, publication, id)) ??
+      (await imagesMissing(state, publication, id));
     if (reason) {
       // Its time has passed with it, so it is missed, too.
       const back = actions.returnToReview({
@@ -149,6 +152,23 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     return undefined;
   }
 
+  /** Images that nobody can have approved, as there was no copy of them. */
+  async function imagesMissing(
+    state: State,
+    publication: PublicationDocument,
+    postId: string,
+  ): Promise<string | undefined> {
+    const all = state.destinations.map(({ channelId }) => channelId);
+    const images = outsideImages(state, publication.state.global, all);
+    const missing = await missingImages(
+      ...([ledger, postId, images, state.approvedAt!] as const),
+    );
+    if (missing.length === 0) return undefined;
+    // For the review that follows.
+    await ledger.wantImages(postId, images);
+    return `${missing.slice(0, 3).join(" ")} It has to be approved with its images.`;
+  }
+
   /** Seals every place, and starts. Whatever a crash leaves is done again. */
   async function start(at: At): Promise<At> {
     const { post, publication } = at;
@@ -158,10 +178,12 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     const moduleOf = modulesOf(settings);
     const round = state.publishRound + 1;
     const places = firstDeliveries(state.destinations, moduleOf);
+    const images = await ledger.imagesOf(id);
     const sealed = state.destinations
       .filter(({ channelId }) => moduleOf(channelId))
       .map(({ channelId }): SealedRow => {
-        const copy = copyOf(state, settings, channelId, state.approvedAt!);
+        const made = copyOf(state, settings, channelId, state.approvedAt!);
+        const { copy } = withImagesOf(made, images);
         return sealedRow(state, id, channelId, { round, number: 1 }, copy);
       });
     await ledger.seal(sealed);

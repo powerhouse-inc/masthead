@@ -15,8 +15,10 @@ import {
   LinkLeft,
   takesLink,
   withFiles,
+  withImagesOf,
   type Copy,
 } from "./copies.js";
+import { keyOf, type ImageRow } from "./ledger.js";
 
 type PostState = GlobalStateOf<typeof Post>;
 type PublicationState = GlobalStateOf<typeof Publication>;
@@ -193,51 +195,76 @@ describe("a copy", () => {
 });
 
 describe("the files of a copy", () => {
-  const PHOTO = "https://a.example/p.png";
-  const body = `Look: ![A cat](${PHOTO})`;
-  const withCover = { media: [cover], coverId: "m1", body };
-  const [ref, src] = [`ref:${cover.ref}`, `src:${PHOTO}`];
+  const media = [cover];
+  const withCover = { media, coverId: "m1" };
+  const ref = `ref:${cover.ref}`;
 
   it("are asked for, and then in it under their own names", () => {
     const first = copy("blog", withCover);
     expect(isComplete(first)).toBe(false);
     expect(() => inputOf(first, undefined, BASE)).toThrow(/lacks/);
     const asked = withFiles(first, [], LOOK);
-    expect(asked).toEqual({ copy: first, needs: [ref, src], problems: [] });
+    expect(asked).toMatchObject({ copy: first, problems: [] });
+    expect(asked.needs).toMatchObject([
+      { source: ref, media: { mimeType: "image/png", bytes: 3 } },
+    ]);
 
-    const files = [file(ref, { name: "one.png" }), file(src)];
+    // The content of our own files never changes.
+    const at = "2026-01-05T07:00:00.000Z";
+    const files = [file(ref, { name: "one.png", at })];
     const { copy: whole, needs, problems } = withFiles(first, files, LOOK);
     expect([needs, problems, isComplete(whole)]).toEqual([[], [], true]);
-    const input = inputOf(whole, undefined, BASE);
-    expect(input.html).toBe(
-      `<p>Look: <img src="${BASE}/abc.png" alt="A cat"></p>\n`,
-    );
-    expect(input.markdown).toBe(`Look: ![A cat](${BASE}/abc.png)`);
-    expect(input.media).toEqual([
+    expect(inputOf(whole, undefined, BASE).media).toEqual([
       {
         ...{ url: `${BASE}/one.png`, kind: "IMAGE", mimeType: "image/png" },
         ...{ bytes: 3, alt: "A cat", aiGenerated: true, width: 4, height: 5 },
       },
     ]);
-  });
-
-  it("are fetched anew after another approval, but for our own", () => {
-    const at = "2026-01-05T07:59:59.999Z";
-    const files = [file(ref, { at }), file(src, { at })];
-    expect(withFiles(copy("blog", withCover), files, LOOK).needs).toEqual([
-      src,
-    ]);
+    expect(withFiles(whole, [], LOOK).needs).toEqual([]);
   });
 
   it("are tried again after a failure, but once in each look", () => {
     const failed = (at: string) =>
       withFiles(
-        copy("blog", { body }),
-        [file(src, { problem: "No.", at })],
+        copy("blog", withCover),
+        [file(ref, { problem: "No.", at })],
         LOOK,
       );
     expect(failed(LOOK)).toMatchObject({ needs: [], problems: ["No."] });
-    expect(failed(APPROVED)).toMatchObject({ needs: [src], problems: [] });
+    expect(failed(APPROVED).problems).toEqual([]);
+    expect(failed(APPROVED).needs).toHaveLength(1);
+  });
+});
+
+describe("the images in a copy's text", () => {
+  const PHOTO = "https://a.example/p.png";
+  const body = `Look: ![A cat](${PHOTO})`;
+  const row = (rest: Partial<ImageRow> = {}): ImageRow => ({
+    ...{ post_id: "p", key: keyOf(PHOTO), address: PHOTO, shown: PHOTO },
+    ...{ state: "copied", name: "abc.png", problem: null, tries: 0 },
+    ...{ next_at: APPROVED, at: APPROVED, ...rest },
+  });
+
+  it("are Masthead's own copies", () => {
+    const { copy: own, problems } = withImagesOf(copy("blog", { body }), [
+      row(),
+    ]);
+    expect([problems, isComplete(own)]).toEqual([[], true]);
+    const input = inputOf(own, undefined, BASE);
+    expect(input.html).toBe(
+      `<p>Look: <img src="${BASE}/abc.png" alt="A cat"></p>\n`,
+    );
+    expect(input.markdown).toBe(`Look: ![A cat](${BASE}/abc.png)`);
+  });
+
+  it.each([
+    ["there is none", []],
+    ["it isn't copied yet", [row({ state: "wanted", name: null })]],
+    ["it came after the approval", [row({ at: LOOK })]],
+  ])("have to be what people approved: %s", (_, rows) => {
+    const { copy: own, problems } = withImagesOf(copy("blog", { body }), rows);
+    expect(isComplete(own)).toBe(false);
+    expect(problems).toEqual([expect.stringContaining(PHOTO)]);
   });
 
   it("stay out where the place takes no images in its text", () => {
@@ -251,11 +278,7 @@ describe("the files of a copy", () => {
 
   it("can't be left at the other server", () => {
     const text = `> ![A\n> cat](${PHOTO})`;
-    const { problems } = withFiles(
-      copy("blog", { body: text }),
-      [file(src)],
-      LOOK,
-    );
+    const { problems } = withImagesOf(copy("blog", { body: text }), [row()]);
     expect(problems).toEqual([expect.stringContaining(PHOTO)]);
   });
 });

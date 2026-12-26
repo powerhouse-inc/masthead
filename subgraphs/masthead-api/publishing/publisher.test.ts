@@ -299,52 +299,87 @@ describe("what goes out", () => {
     });
   });
 
-  it("has images of its own, or the place says which one is missing", async () => {
-    const body = "![A](https://a.example/a.png) ![B](https://b.example/b.png)";
+  it("has the images that were there when it was approved, whatever their server shows later", async () => {
     const dev = await world.channel("dev");
+    let shows = "first";
+    world.showing.at = () => shows;
+    const id = await world.post({
+      ...{ to: [[dev, "MAIN"]], body: "![A](https://a.example/a.png)" },
+    });
+    shows = "another";
+    await world.copyImages(id);
+    await world.at("09:00", id);
+    const { markdown } = world.engine.arrived[0].input;
+    expect(markdown).not.toContain("a.example");
+    const [, name] =
+      /^!\[A\]\(https:\/\/switchboard\.example\/media\/([\w.-]+)\)$/.exec(
+        markdown,
+      )!;
+    expect((await world.ledger.file(name))?.data).toBe("first");
+    expect(world.parts.getFile).not.toHaveBeenCalled();
+  });
+
+  it("goes back to review if nobody can have seen its images", async () => {
+    const id = await world.post({
+      ...{ to: [["blog", "MAIN"]], body: "![A](https://a.example/a.png)" },
+    });
+    // As after a restore of the documents alone.
+    vi.spyOn(world.ledger, "imagesOf").mockResolvedValueOnce([]);
+    await world.at("09:00", id);
+    expect(world.stateOf(id)).toMatchObject({
+      ...{ status: "IN_REVIEW", missedReason: "NOT_APPROVED" },
+      returnReason: expect.stringMatching(
+        /a\.example\/a\.png is still being copied.*approved with its images/,
+      ) as string,
+    });
+    expect(world.blog.asked).toEqual([]);
+  });
+
+  it("needs the post's own files, or the place says what is wrong", async () => {
+    const media = {
+      ...{ id: "m1", ref: "attachment://v1:abc" as const, alt: "A cat" },
+      ...{ kind: "IMAGE" as const, mimeType: "image/png", bytes: 3 },
+      aiGenerated: false,
+    };
+    const who = { by: { id: PEOPLE.author }, at: day("08:00") };
     const id = await world.post({
       to: [
         ["blog", "MAIN"],
-        [dev, "COPY"],
-        [x, "POST", { text: "Hi" }],
+        [hook, "POST", { text: "Hi" }],
       ],
-      body,
+      steps: [
+        actions.addMedia({ ...media, ...who }),
+        actions.setCover({ mediaId: "m1", ...who }),
+      ],
     });
     vi.mocked(world.parts.getFile).mockImplementation(({ source }, postId) =>
       Promise.resolve(
-        world.file(postId, source, {
-          problem: source.includes("b.png") ? "The image b.png is gone." : null,
-        }),
+        world.file(postId, source, { problem: "The file is gone." }),
       ),
     );
     await world.at("09:00", id);
     expect(world.deliveryOf(id, "blog")).toMatchObject({
-      ...{
-        status: "FAILED",
-        error: "The image b.png is gone. Nothing was posted.",
-      },
+      ...{ status: "FAILED", error: "The file is gone. Nothing was posted." },
     });
-    expect(world.deliveryOf(id, x).status).toBe("SENT");
     // Somebody wants it once more, and now it is there.
     vi.mocked(world.parts.getFile).mockImplementation(({ source }, postId) =>
       Promise.resolve(world.file(postId, source)),
     );
-    const again = {
-      status: "QUEUED",
-      attempts: 0,
-      by,
-      at: day("09:01"),
-    } as const;
-    await world.api.write(
-      id,
-      actions.recordDelivery({ channelId: "blog", ...again }),
-      actions.recordDelivery({ channelId: dev, ...again }),
-    );
+    for (const channelId of ["blog", hook]) {
+      const again = { status: "QUEUED", attempts: 0, by } as const;
+      await world.api.write(
+        id,
+        actions.recordDelivery({ channelId, ...again, at: day("09:01") }),
+      );
+    }
     await world.at("09:01", id);
     expect(world.stateOf(id).status).toBe("PUBLISHED");
-    const { markdown, canonicalUrl } = world.engine.arrived.at(-1)!.input;
-    expect(markdown).not.toContain("a.example");
-    expect(markdown).toMatch(/!\[A\]\(https:\/\/switchboard\.example\/media\//);
-    expect(canonicalUrl).toMatch(/^https:\/\/daily\.example\/news-/);
+    expect(world.engine.arrived.at(-1)!.input.media).toEqual([
+      expect.objectContaining({
+        url: expect.stringMatching(
+          /^https:\/\/switchboard\.example\/media\//,
+        ) as string,
+      }),
+    ]);
   });
 });

@@ -4,6 +4,7 @@
  * seen it as it is. `docs/publishing.md` has the states.
  */
 import type { Insertable, Selectable } from "kysely";
+import { createHash } from "node:crypto";
 import type { PublishingDB, PublishingTables } from "./tables.js";
 
 export type Row = Selectable<PublishingDB["deliveries"]>;
@@ -14,6 +15,7 @@ export type NewRow = Pick<
   Partial<Row>;
 export type SealedRow = Selectable<PublishingDB["sealed"]>;
 export type FileRow = Selectable<PublishingDB["media"]>;
+export type ImageRow = Selectable<PublishingDB["images"]>;
 export type Held = Selectable<PublishingDB["held"]>;
 
 export interface Ledger {
@@ -38,11 +40,35 @@ export interface Ledger {
   filesOf(postId: string): Promise<Omit<FileRow, "data">[]>;
   file(name: string): Promise<FileRow | undefined>;
 
+  /** The images of a post that were ever wanted, the first ones first. */
+  imagesOf(postId: string): Promise<ImageRow[]>;
+  /** Notes images to copy. One that is noted already stays as it is. */
+  wantImages(
+    postId: string,
+    images: readonly Pick<ImageRow, "address" | "shown">[],
+  ): Promise<void>;
+  /** The posts with an image that is still to be copied. */
+  postsWantingImages(): Promise<string[]>;
+  /**
+   * Changes an image that is to be copied, or has failed, and gives it as it is
+   * then. Undefined if there is a copy already, which nothing can change.
+   */
+  changeImage(
+    row: Pick<ImageRow, "post_id" | "key">,
+    to: Partial<Omit<ImageRow, "post_id" | "key" | "address" | "shown">>,
+  ): Promise<ImageRow | undefined>;
+  /** Forgets a file that nothing names. */
+  dropFile(name: string): Promise<void>;
+
   hold(held: Held): Promise<void>;
   letGo(postId: string): Promise<void>;
   held(postId: string): Promise<Held | undefined>;
   heldIn(publicationId: string): Promise<Held[]>;
 }
+
+/** Of an image's address. */
+export const keyOf = (address: string): string =>
+  createHash("sha256").update(address).digest("hex");
 
 const FRESH = {
   state: "ready",
@@ -179,6 +205,61 @@ export function relationalLedger(
         .selectFrom("media")
         .selectAll()
         .where("name", "=", name)
+        .executeTakeFirst();
+    },
+
+    async dropFile(name) {
+      const db = await open();
+      await db.deleteFrom("media").where("name", "=", name).execute();
+    },
+
+    async imagesOf(postId) {
+      const db = await open();
+      return db
+        .selectFrom("images")
+        .selectAll()
+        .where("post_id", "=", postId)
+        .orderBy("at")
+        .orderBy("key")
+        .execute();
+    },
+
+    async wantImages(post_id, images) {
+      if (images.length === 0) return;
+      const db = await open();
+      const at = new Date().toISOString();
+      const rows = images.map(({ address, shown }) => ({
+        ...{ post_id, key: keyOf(address), address, shown },
+        ...{ state: "wanted" as const, name: null, problem: null },
+        ...{ tries: 0, next_at: at, at },
+      }));
+      await db
+        .insertInto("images")
+        .values(rows)
+        .onConflict((clash) => clash.columns(["post_id", "key"]).doNothing())
+        .execute();
+    },
+
+    async postsWantingImages() {
+      const db = await open();
+      const rows = await db
+        .selectFrom("images")
+        .select("post_id")
+        .distinct()
+        .where("state", "=", "wanted")
+        .execute();
+      return rows.map(({ post_id }) => post_id);
+    },
+
+    async changeImage({ post_id, key }, to) {
+      const db = await open();
+      return db
+        .updateTable("images")
+        .set(to)
+        .where("post_id", "=", post_id)
+        .where("key", "=", key)
+        .where("state", "!=", "copied")
+        .returningAll()
         .executeTakeFirst();
     },
 

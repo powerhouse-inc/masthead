@@ -342,3 +342,17 @@ export function withImages(
   }
   return { markdown: text, left: [...left] };
 }
+
+const fixed = recent(
+  (markdown) =>
+    withImages(markdown, (src) =>
+      /^https:/i.test(src) ? "https://masthead.invalid/copy" : src,
+    ).left,
+);
+
+/**
+ * The addresses of the images that no copy can take the place of, because of
+ * how they are written.
+ */
+export const fixedImages = (markdown: string): readonly string[] =>
+  markdown.includes("![") ? fixed(markdown) : [];

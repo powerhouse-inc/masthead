@@ -1,22 +1,24 @@
-import type { FileRow } from "./ledger.js";
-
 const { safeFetch } = vi.hoisted(() => ({ safeFetch: vi.fn() }));
 vi.mock("../../../lib/safe-fetch.js", async (original) => ({
   ...(await original()),
   safeFetch,
 }));
 const { UnsafeAddress } = await import("../../../lib/safe-fetch.js");
-const { fetchImage, getFile, introduceAttachments, lookAtFile } =
-  await import("./files.js");
+const {
+  fetchImage,
+  getFile,
+  introduceAttachments,
+  isForGood,
+  lookAtFile,
+  whyNot,
+} = await import("./files.js");
 
 const PNG = new Uint8Array(40);
 PNG.set(Buffer.from("\x89PNG\r\n\x1a\n", "latin1"));
 PNG.set([0, 0, 0, 4, 0, 0, 0, 5], 16);
 
-const parts = { lookAtFile, fetchImage, sleep: vi.fn(async () => {}) };
 const ADDRESS = "https://a.example/p.png";
-const get = (): Promise<FileRow> =>
-  getFile({ source: `src:${ADDRESS}`, shown: "p.png" }, "post-1", parts);
+const get = () => fetchImage(ADDRESS);
 const answers = (...list: (Response | Error)[]) => {
   safeFetch.mockReset();
   for (const one of list) {
@@ -27,7 +29,6 @@ const answers = (...list: (Response | Error)[]) => {
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  parts.sleep.mockClear();
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -37,9 +38,8 @@ describe("an image from another server", () => {
     answers(new Response(PNG, { headers }));
     const file = await get();
     expect(file).toMatchObject({
-      ...{ post_id: "post-1", source: `src:${ADDRESS}`, problem: null },
       ...{ mime_type: "image/png", bytes: 40, width: 4, height: 5 },
-      data: Buffer.from(PNG).toString("base64"),
+      ...{ data: Buffer.from(PNG).toString("base64"), problem: null },
     });
     expect(file.name).toMatch(/^[\w-]{24}\.png$/);
   });
@@ -48,60 +48,53 @@ describe("an image from another server", () => {
     const to = (location: string) =>
       new Response(null, { status: 302, headers: { location } });
     answers(to("/q.png"), to("https://b.example/r.png"), new Response(PNG));
-    expect((await get()).problem).toBeNull();
+    await get();
     expect(safeFetch.mock.calls.map(([address]) => address as string)).toEqual([
       ADDRESS,
       "https://a.example/q.png",
       "https://b.example/r.png",
     ]);
     answers(...Array.from({ length: 9 }, () => to("/again")));
-    expect((await get()).problem).toMatch(/p\.png can't be copied/);
+    await expect(get()).rejects.toThrow("from one to the next");
     expect(safeFetch).toHaveBeenCalledTimes(6);
   });
 
+  const status = (code: number) => new Response("no", { status: code });
   it.each([
-    [new Response("no", { status: 404 }), /status 404/],
-    [new Response("<svg></svg>"), /isn't a JPEG/],
+    [status(404), true, "Its server answered with status 404."],
+    [status(429), false, "Its server answered with status 429."],
+    [status(503), false, "Its server answered with status 503."],
+    [new Error("reset"), false, "Its server doesn't answer."],
+    [new Response("<svg></svg>"), true, "It isn't a JPEG"],
     [
       new Response(null, {
         ...{ status: 302, headers: { location: "http://a.example/p.png" } },
       }),
-      /p\.png can't be copied\. It leads on to an address that doesn't start with/,
+      ...([true, "It leads on to an address that doesn't start with"] as const),
     ],
     [
       new Response(PNG, { headers: { "content-length": "99999999" } }),
-      /larger than 8 MB/,
+      ...([true, "It is larger than 8 MB."] as const),
     ],
-    [new UnsafeAddress("This address is private."), /private/],
-  ])("can't be used, and which one and why is said (%#)", async (one, why) => {
-    answers(one);
-    expect(await get()).toMatchObject({
-      problem: expect.stringMatching(why) as string,
-      data: null,
-    });
-    expect(safeFetch).toHaveBeenCalledTimes(1);
-  });
-
-  it("is tried again if its server doesn't answer", async () => {
-    answers(
-      new Error("reset"),
-      new Response("", { status: 429 }),
-      new Response(PNG),
-    );
-    expect((await get()).problem).toBeNull();
-    answers(
-      ...Array.from({ length: 3 }, () => new Response("", { status: 503 })),
-    );
-    expect((await get()).problem).toMatch(/p\.png .*status 503/);
-    answers(new Error("a"), new Error("b"), new Error("c"));
-    expect((await get()).problem).toMatch(/p\.png .*doesn't answer/);
-  });
+    [new UnsafeAddress("This address is private."), true, "This address is"],
+  ])(
+    "can't be used, and why is said, and whether for good (%#)",
+    async (one, isOver, why) => {
+      answers(one);
+      const error: unknown = await get().catch((caught: unknown) => caught);
+      expect(whyNot(error)).toContain(why);
+      expect(isForGood(error)).toBe(isOver);
+    },
+  );
 });
 
 describe("a file of the post", () => {
   const said = { mimeType: "image/png", bytes: 40, kind: "IMAGE" as const };
+  const sleep = vi.fn(async () => {});
   const look = (media = said) =>
-    getFile({ source: "ref:attachment://v1:a", shown: "", media }, "p", parts);
+    getFile({ source: "ref:attachment://v1:a", media }, "p", {
+      ...{ lookAtFile, sleep },
+    });
   const download = vi.fn();
   const holds = (sizeBytes: number, bytes: Uint8Array) =>
     download.mockImplementation(() =>
@@ -130,6 +123,13 @@ describe("a file of the post", () => {
     ]) {
       expect((await look(other)).problem).toMatch(/isn't what the post says/);
     }
+  });
+
+  it("is looked at again if that failed for a moment", async () => {
+    holds(40, PNG);
+    download.mockRejectedValueOnce(new Error("busy"));
+    expect((await look()).problem).toBeNull();
+    expect(sleep).toHaveBeenCalled();
   });
 
   it("has to be uploaded whole", async () => {

@@ -1,8 +1,8 @@
 /**
  * The files of what goes out. Those that people uploaded are looked at before
  * they are sent, since a post only claims what they are. Images from other
- * servers are copied, so that a reader gets what was approved, and nobody else
- * learns who reads it.
+ * servers are fetched for `images.ts`, so that nobody else learns who reads
+ * the post.
  */
 import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
 import { randomBytes } from "node:crypto";
@@ -176,17 +176,27 @@ export async function fetchImage(address: string): Promise<Fetched> {
   };
 }
 
-/** What is looked at: an image of the text, or a file of the post. */
+/** Whether another try would end the same. */
+export const isForGood = (error: unknown): boolean =>
+  error instanceof Unusable || error instanceof UnsafeAddress;
+
+/** Why an image can't be copied, in words for people. */
+export const whyNot = (error: unknown): string =>
+  isForGood(error) || error instanceof Passing
+    ? (error as Error).message
+    : "Its server doesn't answer.";
+
+// ── files that people have uploaded ───────────────────────────────────────
+
+/** What is looked at before it goes out: a file of the post. */
 export interface Wanted {
+  /** `ref:` and the reference. */
   source: string;
-  /** As a person knows it. */
-  shown: string;
-  media?: Pick<Media, "mimeType" | "bytes" | "kind">;
+  media: Pick<Media, "mimeType" | "bytes" | "kind">;
 }
 
 export interface FileParts {
   lookAtFile: typeof lookAtFile;
-  fetchImage: typeof fetchImage;
   sleep: (ms: number) => Promise<void>;
 }
 
@@ -194,43 +204,33 @@ export interface FileParts {
 const WAITS = [1000, 4000];
 
 /**
- * Gets a file, or says why that can't be, as a row to keep. A failure that may
- * pass is tried again twice.
+ * Looks at a file, or says why it can't be used, as a row to keep. A failure
+ * that may pass is tried again twice.
  */
 export async function getFile(
-  { source, shown, media }: Wanted,
+  { source, media }: Wanted,
   postId: string,
   parts: FileParts,
 ): Promise<FileRow> {
-  const [kind, address] = [source.slice(0, 3), source.slice(4)];
-  const get = () =>
-    kind === "ref" && media
-      ? parts.lookAtFile(address, postId, media)
-      : parts.fetchImage(address);
   const at = () => new Date().toISOString();
-  const what = kind === "ref" ? "" : `The image ${shown} can't be copied. `;
   for (let turn = 0; ; turn++) {
     try {
-      return { ...(await get()), post_id: postId, source, at: at() };
+      const file = await parts.lookAtFile(source.slice(4), postId, media);
+      return { ...file, post_id: postId, source, at: at() };
     } catch (error) {
-      const isFinal =
-        error instanceof Unusable || error instanceof UnsafeAddress;
-      if (!isFinal && turn < WAITS.length) {
+      const isOver = isForGood(error);
+      if (!isOver && turn < WAITS.length) {
         await parts.sleep(WAITS[turn]);
         continue;
       }
-      if (!isFinal) logFailure("A file for a post couldn't be had", error);
-      const why = isFinal
-        ? error.message
-        : kind === "ref"
-          ? "The Switchboard couldn't read the post's image or video."
-          : error instanceof Passing
-            ? error.message
-            : "Its server doesn't answer.";
+      if (!isOver) logFailure("A file for a post couldn't be had", error);
+      const problem = isOver
+        ? (error as Error).message
+        : "The Switchboard couldn't read the post's image or video.";
       return {
         ...{ name: newName(""), post_id: postId, source, mime_type: "" },
         ...{ bytes: 0, width: null, height: null, data: null },
-        ...{ problem: what + why, at: at() },
+        ...{ problem, at: at() },
       };
     }
   }
