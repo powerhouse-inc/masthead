@@ -28,26 +28,26 @@ A paid call's `request` is 16 to 200 letters, digits, `-` or `_`, random, one fo
 
 ## Is AI there
 
-`mastheadFeatures { ai aiMissing }`: whether the Switchboard has a key of its own, and what its operator can still set. No sign-in, no `driveId`.
+`mastheadFeatures { ai aiMissing }` (query): whether the Switchboard has a key of its own, and what its operator can still set. No sign-in, no `driveId`.
 
-| Call         | Arguments | Answer                                                                                                         |
-| ------------ | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `mastheadAi` | none      | `{ available key ownKeySet canSaveOwnKey missing videosLostOnNewKey videosLostOnKeyRemoval text image video }` |
+| Call         | Arguments | Answer                                                                                                                |
+| ------------ | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| `mastheadAi` | none      | query: `{ available key ownKeySet canSaveOwnKey missing videosLostOnNewKey videosLostOnKeyRemoval text image video }` |
 
 - `key`: `OWN`, `SERVER` or null. `missing`: sentences to show.
 - `text`, `image`, `video`: `{ model privacy privacySource providerMayKeep problem aspectRatios resolutions seconds audioChoice takesImage }`, or null if the role may not use that kind. Show `privacy` where the person uses AI. With `problem`, the model can't be used and the choices are null.
 - **Offer only what the model has.** `aspectRatios` (such as `"16:9"`) and `resolutions` (such as `"720p"`, `"1K"`) are what `shape` and `resolution` may be; an empty list means there is no choice, so send none. `seconds` (video only) are the lengths. `audioChoice` (video only): whether sound can be switched off. `takesImage`: whether it can start from an image. For text all five are null.
 - `videosLostOnNewKey`, `videosLostOnKeyRemoval` (admins, else null): how many videos being made would be given up by saving a key other than the one in use, or by removing the own key.
 
-## Text (all paid)
+## Text (all mutations, all paid)
 
-| Call (mutation)     | Arguments                                                                                             | Answer                                                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `mastheadAiIdeas`   | `theme: String!`, `recentTitles: [String!]!`, `count: Int!`                                           | `{ ideas { title brief newLinks } notes }`                                         |
-| `mastheadAiDraft`   | `brief: String!`                                                                                      | `{ title text excerpt tags gaps newLinks notes }`                                  |
-| `mastheadAiRewrite` | `text: String!`, `selection: String`, `instruction: String!`                                          | `{ text gaps newLinks notes }`: `text` takes the place of the selection, or of all |
-| `mastheadAiTeasers` | `title: String!`, `excerpt: String!`, `text: String!`, `channelIds: [String!]!`, `withMedia: Boolean` | `{ teasers { channelId text gaps newLinks } notes }`. A channel may be missing     |
-| `mastheadAiCheck`   | `title: String!`, `excerpt: String!`, `text: String!`                                                 | `{ remarks { quote remark } notes }`                                               |
+| Call                | Arguments                                                                                             | Answer                                                                                       |
+| ------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `mastheadAiIdeas`   | `theme: String!`, `recentTitles: [String!]!`, `count: Int!`                                           | mutation: `{ ideas { title brief newLinks } notes }`                                         |
+| `mastheadAiDraft`   | `brief: String!`                                                                                      | mutation: `{ title text excerpt tags gaps newLinks notes }`                                  |
+| `mastheadAiRewrite` | `text: String!`, `selection: String`, `instruction: String!`                                          | mutation: `{ text gaps newLinks notes }`: `text` takes the place of the selection, or of all |
+| `mastheadAiTeasers` | `title: String!`, `excerpt: String!`, `text: String!`, `channelIds: [String!]!`, `withMedia: Boolean` | mutation: `{ teasers { channelId text gaps newLinks } notes }`. A channel may be missing     |
+| `mastheadAiCheck`   | `title: String!`, `excerpt: String!`, `text: String!`                                                 | mutation: `{ remarks { quote remark } notes }`                                               |
 
 The text is the page's, saved or not. Name, tagline, language and style guide come from the publication. Show `notes`, `gaps` and `newLinks` beside Apply.
 
@@ -71,12 +71,12 @@ With `{ "driveId": "…", "request": "1f6c0a52-7d0e-4a53-9a3b-2f6f0c2f9b11", "br
 
 First the prompt, which the person writes or has drafted and can edit; then the images.
 
-| Call                        | Arguments                                                                                                                                                 | Answer                                                                      |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `mastheadAiPlanImagePrompt` | `title: String!`, `excerpt: String!`, `text: String!`                                                                                                     | free: a plan; `characters` says how much of the text goes in                |
-| `mastheadAiImagePrompt`     | `title: String!`, `excerpt: String!`, `text: String!`, `acceptedMaxUsd: Float!`                                                                           | paid, a text call: `{ prompt notes }`                                       |
-| `mastheadAiPlanImages`      | `count: Int!`, `shape: String`, `channelId: OID`, `resolution: String`, `withImage: Boolean`                                                              | free: a plan                                                                |
-| `mastheadAiImages`          | `count: Int!`, `prompt: String!`, `acceptedMaxUsd: Float!`, `shape: String`, `channelId: OID`, `resolution: String`, `fromRef: String`, `fromPostId: OID` | paid: `{ images { ref mimeType bytes width height } prompt problem notes }` |
+| Call                        | Arguments                                                                                                                                                 | Answer                                                                                |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `mastheadAiPlanImagePrompt` | `title: String!`, `excerpt: String!`, `text: String!`                                                                                                     | query, free: a plan; `characters` says how much of the text goes in                   |
+| `mastheadAiImagePrompt`     | `title: String!`, `excerpt: String!`, `text: String!`, `acceptedMaxUsd: Float!`                                                                           | mutation, paid as a text call: `{ prompt notes }`                                     |
+| `mastheadAiPlanImages`      | `count: Int!`, `shape: String`, `channelId: OID`, `resolution: String`, `withImage: Boolean`                                                              | query, free: a plan                                                                   |
+| `mastheadAiImages`          | `count: Int!`, `prompt: String!`, `acceptedMaxUsd: Float!`, `shape: String`, `channelId: OID`, `resolution: String`, `fromRef: String`, `fromPostId: OID` | mutation, paid: `{ images { ref mimeType bytes width height } prompt problem notes }` |
 
 - Only the first 6,000 characters of the post's text go into the prompt.
 - A **plan** is `{ model maxUsd usualUsd limitUsd leftUsd serverLimitReached fits characters aspectRatio resolution seconds audio note keyNote }`. `maxUsd` is the most the call can cost; `usualUsd` may be null. `fits` says whether this call would be let through now, by the publication's budget and, on the server's key, by the Switchboard's: disable the button if not. Another call can still be first. Show money rounded **up** to the cent.
@@ -176,11 +176,11 @@ mutation Images(
 
 ## Videos
 
-| Call                  | Arguments                                                                                                                                                                        | Answer                                                   |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `mastheadAiPlanVideo` | `seconds: Int!`, `shape: String`, `channelId: OID`, `resolution: String`, `audio: Boolean`, `withImage: Boolean`                                                                 | free: a plan, with `seconds`, `audio` and `keyNote`      |
-| `mastheadAiVideo`     | `postId: OID!`, `prompt: String!`, `seconds: Int!`, `shape: String`, `channelId: OID`, `resolution: String`, `audio: Boolean`, `firstFrameRef: String`, `acceptedMaxUsd: Float!` | paid: a video                                            |
-| `mastheadAiVideos`    | `postId: OID!`                                                                                                                                                                   | query: the caller's own videos of the post, newest first |
+| Call                  | Arguments                                                                                                                                                                        | Answer                                                     |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `mastheadAiPlanVideo` | `seconds: Int!`, `shape: String`, `channelId: OID`, `resolution: String`, `audio: Boolean`, `withImage: Boolean`                                                                 | query, free: a plan, with `seconds`, `audio` and `keyNote` |
+| `mastheadAiVideo`     | `postId: OID!`, `prompt: String!`, `seconds: Int!`, `shape: String`, `channelId: OID`, `resolution: String`, `audio: Boolean`, `firstFrameRef: String`, `acceptedMaxUsd: Float!` | mutation, paid: a video                                    |
+| `mastheadAiVideos`    | `postId: OID!`                                                                                                                                                                   | query: the caller's own videos of the post, newest first   |
 
 - **Always ask the person before a video.** The person writes the prompt; there is no drafting of one.
 - `firstFrameRef`: one's own image, or one of this post's.
@@ -264,9 +264,9 @@ For the caller's own requests. `state`: `RUNNING`, `DONE` (the field named by `a
 | --------------------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `mastheadAiModels`    | `kind: MastheadAiKind!`                    | query: `[{ id name maxUsd priceFor privacy privacySource providerMayKeep isDefault isChosen }]`, those that keep nothing first. `kind`: `TEXT`, `IMAGE`, `VIDEO`. Choose with `mastheadSetAiSettings` |
 | `mastheadAiBudget`    | none                                       | query: `{ month usedUsd reservedUsd limitUsd leftUsd serverLimitReached failedVideos { reservationId postId countedUsd correctedUsd createdAt } }`. The month is UTC                                  |
-| `mastheadAiCorrect`   | `reservationId: OID!`, `actualUsd: Float!` | what a failed video really cost. `true`                                                                                                                                                               |
-| `mastheadAiSetKey`    | `key: String!`                             | the publication's own OpenRouter key: tried once at no cost, stored encrypted, never given back. `true`                                                                                               |
-| `mastheadAiRemoveKey` | none                                       | removes it. `true`                                                                                                                                                                                    |
+| `mastheadAiCorrect`   | `reservationId: OID!`, `actualUsd: Float!` | mutation: what a failed video really cost. `true`                                                                                                                                                     |
+| `mastheadAiSetKey`    | `key: String!`                             | mutation: the publication's own OpenRouter key: tried once at no cost, stored encrypted, never given back. `true`                                                                                     |
+| `mastheadAiRemoveKey` | none                                       | mutation: removes it. `true`                                                                                                                                                                          |
 
 **Before saving or removing a key**, ask `mastheadAi` and, if `videosLostOnNewKey` or `videosLostOnKeyRemoval` is above 0, say so: "N videos that are being made can't be fetched after this. They still count toward the budget." Those videos become `UNCLEAR`. Saving the own key that is in use again loses none.
 

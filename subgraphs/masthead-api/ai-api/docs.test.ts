@@ -57,3 +57,20 @@ it("gives every call of the AI with the types of its arguments", () => {
     }
   }
 });
+
+it("says of every call whether it is a query or a mutation", () => {
+  for (const [kind, root] of [
+    ["query", schema.getQueryType()],
+    ["mutation", schema.getMutationType()],
+  ] as const) {
+    for (const name of Object.keys(root?.getFields() ?? {})) {
+      if (!name.startsWith("mastheadAi")) continue;
+      const row = docs
+        .split("\n")
+        .find((line) => new RegExp(`^\\| \`${name}\` +\\|`).test(line));
+      // The answer's cell begins with it.
+      expect(row, name).toMatch(new RegExp(`\\| ${kind}[,:]`));
+    }
+  }
+  expect(docs).toContain("`mastheadFeatures { ai aiMissing }` (query)");
+});
