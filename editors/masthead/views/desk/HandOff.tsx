@@ -1,10 +1,6 @@
 /** What a person publishes by hand, and the link that they bring back. */
 import { useState, type FormEvent } from "react";
-import {
-  ADDRESS_STAYS,
-  addressOf,
-  shortAddress,
-} from "../../lib/page-address.js";
+import { addressOf, shortAddress } from "../../lib/page-address.js";
 import { quoted } from "../../lib/standing.js";
 import { delayText, joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
@@ -200,8 +196,7 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
           autoComplete="off"
           placeholder={`${address ?? "https://…"}/…`}
           hint={
-            address &&
-            `It has to be on ${shortAddress(address)}. ${ADDRESS_STAYS}`
+            address && `The link has to start with ${shortAddress(address)}.`
           }
           value={url}
           error={error}

@@ -1,6 +1,7 @@
 /** The headline, whose address follows it until somebody has read the post. */
 import { memo, type RefObject } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { outOf } from "../../lib/payoff.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { useAddress } from "./address.js";
 import { Clashes } from "./Clashes.js";
@@ -65,7 +66,7 @@ export function Locked({ post, mayEdit }: { post: PostDoc; mayEdit: boolean }) {
     status === "ARCHIVED"
       ? "Archived posts can’t be changed."
       : status === "PUBLISHING" || status === "PUBLISHED"
-        ? "The text is locked, because it is going out or already out."
+        ? `It is ${status === "PUBLISHED" || outOf(post.state) ? "out" : "going out"}, so the text is locked.`
         : !mayEdit
           ? `Only ${room.shortName(author)} and editors can change this text.`
           : null;

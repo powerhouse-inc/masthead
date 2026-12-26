@@ -81,7 +81,7 @@ export const STATUS_NAMES: Record<PostState["status"], string> = {
   CHANGES_REQUESTED: "Changes asked for",
   APPROVED: "Approved",
   PUBLISHING: "Going out",
-  PUBLISHED: "Published",
+  PUBLISHED: "Out",
   ARCHIVED: "Archived",
 };
 

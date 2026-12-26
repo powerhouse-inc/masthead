@@ -123,7 +123,7 @@ describe("where a post stands, in a few words", () => {
     expect(says("solder")).toBe("Missed its slot!");
     expect(says("zip")).toBe("Draft");
     expect(says("piano")).toBe("Idea");
-    expect(says("hinge")).toBe("Published");
+    expect(says("hinge")).toBe("Out");
     expect(says("holiday")).toBe("Archived");
   });
 

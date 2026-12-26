@@ -155,7 +155,7 @@ describe("how far each place has got", () => {
     );
 
   it("says when a place gets it, from when it was sent again", () => {
-    expect(of(onItsWay, "10:05")).toEqual(["Blog: posted", "X: at 10:25"]);
+    expect(of(onItsWay, "10:05")).toEqual(["Blog: out", "X: at 10:25"]);
     const again = asDoc(
       buildPost(
         {
@@ -180,7 +180,7 @@ describe("how far each place has got", () => {
         steps.delivered("x", "QUEUED", at("12:50")),
       ),
     );
-    expect(of(again, "12:50")).toEqual(["Blog: posted", "X: next"]);
+    expect(of(again, "12:50")).toEqual(["Blog: out", "X: next"]);
   });
 
   it("says that a place is held up, or waits for the link", () => {

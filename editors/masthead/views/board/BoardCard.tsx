@@ -13,7 +13,8 @@ export const BoardCard = memo(function BoardCard({ post }: { post: PostDoc }) {
   const { at, line, lacksSlot, ...look } = cardOf(post.state, room, now);
   const { author, status } = post.state;
   const isArchived = status === "ARCHIVED";
-  const date = at === null ? null : capital(room.times.when(at, now));
+  const when = at === null ? null : room.times.when(at, now);
+  const date = when && (isArchived ? when : capital(when));
   return (
     <TileFrame post={post} look={look} size="l">
       <small data-urgent={lacksSlot || undefined}>
@@ -24,7 +25,7 @@ export const BoardCard = memo(function BoardCard({ post }: { post: PostDoc }) {
               ? "Needs a slot"
               : "No slot"
           : isArchived
-            ? `Went out ${date}`
+            ? `Out since ${date}`
             : date}
       </small>
       <span className="mh-card-foot">

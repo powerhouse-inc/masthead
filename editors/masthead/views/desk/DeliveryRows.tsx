@@ -130,7 +130,7 @@ export function Unclear({ post, channelId }: Row) {
                     seenAtOf({ post, channelId }),
                   ),
                 {
-                  done: `${quoted(post)} counts as posted on ${name}.`,
+                  done: `${quoted(post)} counts as out on ${name}.`,
                   refused(why) {
                     if (why.code === "LINK_NEEDED") setLinkNeeded(true);
                     else say({ text: refusalSays(why, post), isRefusal: true });

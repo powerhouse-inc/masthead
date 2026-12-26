@@ -14,7 +14,7 @@ describe("the next step", () => {
     expect(stepOf(kettle, dario.room)).toBe("judge");
     expect(stepOf(kettle, noor.room)).toBe("wait");
     expect(withoutApproval(kettle, noor.room, SAMPLE_NOW)).toBe(
-      "Without that, it stays here tomorrow at 12:00.",
+      "If nobody approves it by tomorrow, 12:00, it won’t go out.",
     );
   });
 

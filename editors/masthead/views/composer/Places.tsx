@@ -48,10 +48,10 @@ const SHORT: Partial<Record<Problem["code"], string>> = {
 const OUT: Partial<
   Record<Delivery["status"], { text: string; isBad?: boolean }>
 > = {
-  SENT: { text: "Posted" },
+  SENT: { text: "Out" },
   SENDING: { text: "Going out" },
   SKIPPED: { text: "Left out" },
-  FAILED: { text: "Not posted", isBad: true },
+  FAILED: { text: "Failed", isBad: true },
   UNCLEAR: { text: "Look if it is there", isBad: true },
   NEEDS_ACTION: { text: "Waits for a person", isBad: true },
   NEEDS_APPROVAL: { text: "Needs an approval", isBad: true },

@@ -88,5 +88,5 @@ export function withoutApproval(
   const at = slotOf(state);
   if (at === null) return "It has no slot yet.";
   if (at <= now) return "Its slot has passed.";
-  return `Without that, it stays here ${room.times.whenAt(at, now)}.`;
+  return `If nobody approves it by ${room.times.when(at, now)}, it won’t go out.`;
 }

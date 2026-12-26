@@ -66,7 +66,12 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
             words black.
           </p>
         ) : (
-          <Ledger state={post.state} whose={whose} onWhose={onWhose} />
+          <>
+            <p className="text-mh-sm text-mh-ink-soft">
+              Who approved whose words
+            </p>
+            <Ledger state={post.state} whose={whose} onWhose={onWhose} />
+          </>
         )}
       </div>
       {!isOut && <Next key={draft.postId} {...props} />}
@@ -152,8 +157,8 @@ function Next(props: ReviewPartProps) {
           <>
             {obstacles.length > 0 && (
               <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
-                {obstacles[0].text} Once it is on its way, neither its title nor
-                a description can be changed any more.
+                {obstacles[0].text} After it goes out, you can’t change the
+                title or descriptions.
               </p>
             )}
             <p>
