@@ -48,6 +48,7 @@ Now `sendTo` in `pieces/shared/platforms-testing.ts` redirects every `https` req
 ### Critical
 
 **C1, approving words that were never shown.**
+
 - `lib/what-is-new.ts` names every new part with its tab, and what was taken out, from `coverageOf`. The review lists them, new tabs are blue with their count ("12 new"), and arrows step through all of them.
 - The button leads to what hasn't been on the screen: "Read Mastodon, 12 new words". A line counts once all of it has been in view for a quarter of a second, with nothing on top of it. Scrolling past doesn't count.
 - "Noor's words" opens the first tab that has some. Below 1281 px a bar keeps button and sentence in view.
@@ -55,6 +56,7 @@ Now `sendTo` in `pieces/shared/platforms-testing.ts` redirects every `https` req
 - Saw: the review's case at all three widths and both themes; a new word 2,000 px down; a paragraph gone at the end; a new place; a text that no tab shows; a first review by keyboard; 14 and 30 quick presses, which don't approve; a colleague's change after everything was read.
 
 **C2, C4 and I5, previews against pieces.**
+
 - The steps of the pieces moved to `lib/sent/`, and the previews are made from them. Mailchimp and Buttondown, DEV, Medium and WordPress, tags, `{link}`, cards and the AI mark are right now.
 - Two more untruths are gone: the summary that Medium never gets, and an author's name that no piece sends.
 - Kept test `previews/as-sent.test.tsx`: for all 15 modules with a piece, 60 random posts go through the real piece to a pretended platform and into the preview, and both have to say the same. I ran it once with 1,500 posts each. Of six faults that I put in, five failed the comparison. The sixth made the file fail to load, so it shows nothing.
@@ -65,28 +67,28 @@ Now `sendTo` in `pieces/shared/platforms-testing.ts` redirects every `https` req
 
 ### Important
 
-| Point | Now | Test | Saw |
-| --- | --- | --- | --- |
-| I1 | A chosen slot stays chosen on the way to the button | browser only | by keyboard |
-| I2 | "Now" is disabled by the check that decides afterwards: "LinkedIn isn't connected." | `now.test.ts`, every sample post under five settings | yes |
-| I3 | Summary, tags and address get the keyboard on the first tab. The place's own tab shows the note, with a way there | `step.test.ts`, `goal.test.ts` | 1440 and 390 px |
+| Point | Now                                                                                                               | Test                                                 | Saw             |
+| ----- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | --------------- |
+| I1    | A chosen slot stays chosen on the way to the button                                                               | browser only                                         | by keyboard     |
+| I2    | "Now" is disabled by the check that decides afterwards: "LinkedIn isn't connected."                               | `now.test.ts`, every sample post under five settings | yes             |
+| I3    | Summary, tags and address get the keyboard on the first tab. The place's own tab shows the note, with a way there | `step.test.ts`, `goal.test.ts`                       | 1440 and 390 px |
 
 ### Minor, look and wishes
 
-| Point | Now | Test |
-| --- | --- | --- |
-| M1 | Each problem is said once | `placement.test.ts` (`grouped`) |
-| M2, my part | Nobody is told to remove a place from a post that is out | browser |
-| M3 | Off the blog, only the blog's link goes | `page-address.test.ts` |
-| M4 | A taken time names the other post, a passed slot is let go, and other years are named | `planning.test.ts`, `time.test.ts` |
-| M5, first line | Every unsuitable file is named | `media.test.ts` |
-| M6 | "Load image from example.com". Not one request before the press, one after it | `images.test.ts` |
-| M7 | Names, `www.`, full stops and spaces as on each platform. "Show more" on X. A note says whom X and Mastodon notify | `lib/sent/sent.test.ts` |
-| M8, M9 | The address hint is true for Substack. The phone's views name a panel that exists | browser |
-| Look 2 | Consequence and button stay in view in the slot menu | browser |
-| Look 3, 4, 6 | Underlines and arrows; "Main place ▾"; "Switch X on" | `after-refusal.test.ts` for 6 |
-| Main place | Changed in one go. Teasers and copies keep their texts, the old main place gets a copy | `placement.test.ts`, on the store |
-| Hand-off | Summary, image and description as well. A copy has the main post's link | `hand-over.test.ts` |
+| Point          | Now                                                                                                                | Test                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| M1             | Each problem is said once                                                                                          | `placement.test.ts` (`grouped`)    |
+| M2, my part    | Nobody is told to remove a place from a post that is out                                                           | browser                            |
+| M3             | Off the blog, only the blog's link goes                                                                            | `page-address.test.ts`             |
+| M4             | A taken time names the other post, a passed slot is let go, and other years are named                              | `planning.test.ts`, `time.test.ts` |
+| M5, first line | Every unsuitable file is named                                                                                     | `media.test.ts`                    |
+| M6             | "Load image from example.com". Not one request before the press, one after it                                      | `images.test.ts`                   |
+| M7             | Names, `www.`, full stops and spaces as on each platform. "Show more" on X. A note says whom X and Mastodon notify | `lib/sent/sent.test.ts`            |
+| M8, M9         | The address hint is true for Substack. The phone's views name a panel that exists                                  | browser                            |
+| Look 2         | Consequence and button stay in view in the slot menu                                                               | browser                            |
+| Look 3, 4, 6   | Underlines and arrows; "Main place ▾"; "Switch X on"                                                               | `after-refusal.test.ts` for 6      |
+| Main place     | Changed in one go. Teasers and copies keep their texts, the old main place gets a copy                             | `placement.test.ts`, on the store  |
+| Hand-off       | Summary, image and description as well. A copy has the main post's link                                            | `hand-over.test.ts`                |
 
 ## Checks on `81a064d`
 

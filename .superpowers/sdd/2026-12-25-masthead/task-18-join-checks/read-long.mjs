@@ -34,7 +34,12 @@ for (const [width, height, theme] of [
       "battery",
       [
         { channelId: "blog", role: "MAIN", delayMinutes: 0 },
-        ...all.map((one) => ({ ...one, role: "TEASER", delayMinutes: 30 })),
+        ...all.map((one) => ({
+          ...one,
+          role: "TEASER",
+          delayMinutes: 30,
+          text: `Read it on ${one.channelId}: {link}`,
+        })),
       ],
       post.state.contentRevision,
     );
