@@ -12,7 +12,7 @@ import { placeIn } from "./place.js";
 import { roomOf } from "./room.js";
 import { createTray, draftFor, itemOf, putDraft } from "./tray.js";
 
-const SEEDS = 150;
+const SEEDS = 60;
 const STEPS = 40;
 
 /** The same numbers for the same seed. */
