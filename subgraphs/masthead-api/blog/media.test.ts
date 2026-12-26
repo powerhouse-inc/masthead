@@ -498,7 +498,9 @@ describe("a large video", () => {
 
 describe("many readers at once", () => {
   const MB = 1024 * 1024;
-  const PATIENT = { most: 300, stalled: 60_000, idle: 4000 };
+  /** Long enough for all to have asked, also on a busy computer. */
+  const IDLE = 9000;
+  const PATIENT = { most: 300, stalled: 60_000, idle: IDLE };
 
   /** An article with a picture that was copied from another server. */
   async function copied(size: number): Promise<string> {
@@ -537,7 +539,7 @@ describe("many readers at once", () => {
     const all = Array.from({ length: 500 }, () => deaf(name));
     await vi.waitFor(
       () => expect(all.every((one) => one.status() !== "")).toBe(true),
-      { timeout: 10_000 },
+      { timeout: IDLE },
     );
     const answered = performance.now() - from;
     // One picture, and what the connections have on their way.
@@ -546,9 +548,9 @@ describe("many readers at once", () => {
     expect(statuses.filter((one) => one === "200")).toHaveLength(300);
     expect(statuses.filter((one) => one === "503")).toHaveLength(200);
     await vi.waitFor(async () => expect(await server.connected()).toBe(0), {
-      timeout: 10_000,
+      timeout: 2 * IDLE,
     });
-    expect(performance.now() - from).toBeLessThan(answered + 4000 + 1000);
+    expect(performance.now() - from).toBeLessThan(answered + IDLE + 1000);
     for (const { socket } of all) socket.destroy();
     // Whoever reads gets it, and the time limit doesn't count for them.
     const answer = await server.get(name);

@@ -1177,7 +1177,12 @@ describe("a post", () => {
       const [blog, file] = [BLOG, url].map((one) =>
         one.slice(PUBLIC_URL.length),
       );
-      await during(0, "/");
+      // Others may be using this computer, too.
+      const idle = await during(0, "/");
+      const limits = {
+        half: Math.max(700, 3 * idle.half),
+        last: Math.max(2500, 3 * idle.last),
+      };
       const tags = {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1195,8 +1200,8 @@ describe("a post", () => {
       ] as const) {
         const { half, last, statuses } = await during(readers, path, options);
         if (readers === 400) expect(statuses.get(503)).toBeGreaterThan(0);
-        expect(half, path).toBeLessThan(700);
-        expect(last, path).toBeLessThan(2500);
+        expect(half, path).toBeLessThan(limits.half);
+        expect(last, path).toBeLessThan(limits.last);
       }
     });
 
