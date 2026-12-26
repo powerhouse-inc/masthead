@@ -31,7 +31,7 @@ const props = {
 
 export const devAuth = PieceAuth.CustomAuth({
   description:
-    "Sign in to dev.to and open https://dev.to/settings/extensions. Scroll to “DEV Community API Keys”, enter Masthead as the description and press “Generate API Key”. Copy the key that appears.",
+    "Masthead publishes with a key that you make on DEV. That is free. 1. Sign in to dev.to and open https://dev.to/settings/extensions. 2. Scroll to “DEV Community API Keys”, enter Masthead as the description and press “Generate API Key”. 3. Copy the key that appears into this form.",
   required: true,
   props,
   ...connectionChecks<DevSignIn>({

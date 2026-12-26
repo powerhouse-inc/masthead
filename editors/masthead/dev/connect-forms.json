@@ -1,13 +1,13 @@
 {
   "mastodon": {
-    "description": "You make the access token yourself. On your Mastodon server, open Preferences, then Development, and press New application. Enter Masthead as its name, tick profile, write:statuses and write:media, and submit. Then open the application and copy “Your access token”.",
+    "description": "Masthead posts with an access token that you make yourself. That is free. 1. Open your Mastodon server in the browser, open Preferences, then Development, and press New application. 2. Enter Masthead as its name. 3. Tick profile, write:statuses and write:media, and submit. 4. Open the application and copy “Your access token” into this form. 5. Enter the address of your server, such as https://mastodon.social.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "address",
         "label": "Server address",
-        "description": "Where you use Mastodon in the browser, such as https://mastodon.social.",
+        "description": "Where you use Mastodon in the browser.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -50,7 +50,7 @@
     ]
   },
   "dev": {
-    "description": "Sign in to dev.to and open https://dev.to/settings/extensions. Scroll to “DEV Community API Keys”, enter Masthead as the description and press “Generate API Key”. Copy the key that appears.",
+    "description": "Masthead publishes with a key that you make on DEV. That is free. 1. Sign in to dev.to and open https://dev.to/settings/extensions. 2. Scroll to “DEV Community API Keys”, enter Masthead as the description and press “Generate API Key”. 3. Copy the key that appears into this form.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
@@ -67,14 +67,14 @@
     ]
   },
   "wordpress": {
-    "description": "You make an application password in WordPress. Sign in to your site's admin pages, open Users, then Profile, and scroll to Application Passwords. Enter Masthead as the name, press Add New Application Password and copy the password shown. It works only for sites on https.",
+    "description": "Masthead publishes as a user of your site. That is free with your own WordPress site. On WordPress.com, it works only on plans that allow plugins. 1. Sign in to your site's admin pages as the user who is to publish. The role has to be Author or higher. 2. Open Users, then Profile, and scroll to Application Passwords. They work only for sites on https. 3. Enter Masthead as the name and press Add New Application Password. 4. Copy the password that is shown into this form. 5. Enter the address of your site's front page, such as https://example.com, and the name you sign in with.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "address",
         "label": "Site address",
-        "description": "The front page of your site, starting with https://, such as https://example.com.",
+        "description": "With https:// at the start.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -84,7 +84,7 @@
       {
         "name": "username",
         "label": "User name",
-        "description": "The name you sign in to WordPress with. A user with the role Author is enough.",
+        "description": "The name you sign in to WordPress with. Posts appear under this user.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -114,14 +114,14 @@
     ]
   },
   "ghost": {
-    "description": "You make the key in Ghost. In Ghost Admin, open Settings, then Integrations, and press Add custom integration. Name it Masthead. Then copy the Admin API key and the API URL shown there.",
+    "description": "Masthead publishes with a key that you make in Ghost. On Ghost(Pro), that needs the Publisher plan or higher. 1. Open Ghost Admin, then Settings, then Integrations, and press Add custom integration. 2. Name it Masthead. 3. Copy the API URL that is shown there, such as https://example.ghost.io, into this form. 4. Copy the Admin API key as well. It is the longer one with a colon in it, not the Content API key.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "address",
         "label": "API URL",
-        "description": "The API URL of your integration, such as https://example.ghost.io.",
+        "description": "With https:// at the start, as Ghost shows it.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -131,7 +131,7 @@
       {
         "name": "adminKey",
         "label": "Admin API key",
-        "description": "The longer key with a colon in it, not the Content API key. It lets Masthead write posts and upload images.",
+        "description": "It lets Masthead write posts and upload images.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -141,7 +141,7 @@
     ]
   },
   "hashnode": {
-    "description": "Posting from outside needs a paid Pro plan on your blog: in the blog's dashboard, open Billing and choose Upgrade to Pro. Then make a token: open https://hashnode.com/settings/developer (Account Settings, Developer), create a new personal access token and copy it.",
+    "description": "Masthead publishes with a token that you make on Hashnode. This costs money: posting from outside needs a Pro plan on your blog. 1. In your blog's dashboard, open Billing and choose Upgrade to Pro. 2. Open https://hashnode.com/settings/developer. It is under Account Settings, Developer. 3. Create a new personal access token and copy it into this form. 4. Enter the address where your blog is read, such as yourname.hashnode.dev or your own domain.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
@@ -158,7 +158,7 @@
       {
         "name": "blog",
         "label": "Blog address",
-        "description": "Where your blog is read, such as yourname.hashnode.dev or your own domain.",
+        "description": "Where your readers find it.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -168,14 +168,14 @@
     ]
   },
   "medium": {
-    "description": "Only for people who already have an integration token: Medium gives out no new ones. Yours is in your Medium settings, https://medium.com/me/settings, under Security and apps, then Integration tokens. Without a token, use “Medium (import)”.",
+    "description": "Only for people who already have an integration token: Medium gives out no new ones. Without one, use “Medium (import)”. 1. Open https://medium.com/me/settings and choose Security and apps. 2. Open Integration tokens. 3. Copy the token that you made before into this form.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "token",
         "label": "Integration token",
-        "description": "A token you made before. It lets Masthead publish in your name. You can revoke it in the same place.",
+        "description": "It lets Masthead publish in your name. You can revoke it in the same place.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -185,14 +185,14 @@
     ]
   },
   "webhook": {
-    "description": "Masthead sends each post to this address. When you connect, it sends a test with the event \"ping\", which can start your workflow with an empty post. So let the workflow continue only if event is post.published.",
+    "description": "Masthead sends each post to an address of yours. With Zapier, Make or n8n, it can go on from there to other services. 1. In Zapier, Make or n8n, make a workflow that starts with a webhook. 2. Copy the webhook's address into this form. 3. Make up a signing secret: any long, random text. If the other side checks signatures, enter the same text there. 4. Let the workflow continue only if event is post.published. When you connect, Masthead sends a test with the event ping, which could start it with an empty post.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "address",
         "label": "Address",
-        "description": "Where posts go. It starts with https://. In Zapier, Make or n8n, copy the address of the webhook that starts your workflow. A path you chose yourself, such as /articles, is no secret; the signing secret is.",
+        "description": "It starts with https://. Treat one from Zapier or Make like a password. A path you chose yourself, such as /articles, is no secret; the signing secret is.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -202,7 +202,7 @@
       {
         "name": "secret",
         "label": "Signing secret",
-        "description": "Any long, random text. If the other side checks signatures, enter the same text there. The header X-Masthead-Signature is sha256= and then the HMAC of the body with this secret, in hexadecimal.",
+        "description": "For whoever builds the other side: the header X-Masthead-Signature is sha256= and then the HMAC of the body with this secret, in hexadecimal.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -212,14 +212,14 @@
     ]
   },
   "bluesky": {
-    "description": "Masthead signs in with an app password, which you make in Bluesky and can delete there at any time.",
+    "description": "Masthead signs in with an app password. That is free, and you can delete it in Bluesky at any time. 1. Open https://bsky.app/settings/app-passwords. In Bluesky, it is under Settings, Privacy and security, App passwords. 2. Press Add App Password and name it Masthead. 3. Leave “Allow access to your direct messages” off. 4. Copy the password that is shown into this form. 5. Enter your handle, as your profile shows it after the @, such as name.bsky.social.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "handle",
         "label": "Handle",
-        "description": "Your name on Bluesky, such as name.bsky.social, as your profile shows it after the @. It decides which server gets your app password, so type it exactly.",
+        "description": "It decides which server gets your app password, so type it exactly.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -229,7 +229,7 @@
       {
         "name": "appPassword",
         "label": "App password",
-        "description": "Not your own password. Open https://bsky.app/settings/app-passwords (in Bluesky: Settings, Privacy and security, App passwords) and press Add App Password. Name it Masthead, leave “Allow access to your direct messages” off, and copy the password shown.",
+        "description": "Not your own password.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -259,14 +259,14 @@
     ]
   },
   "telegram": {
-    "description": "Masthead posts through a bot of your own. Make one with @BotFather. Then add it to your channel as an administrator that may post messages and needs no other right, or to your group as a member.",
+    "description": "Masthead posts through a bot of your own. That is free and takes a few minutes. 1. In Telegram, open a chat with @BotFather, send /newbot and follow the questions. 2. BotFather then gives you a token, such as 123456:ABC-def. Copy it into this form. 3. Open your channel or group in Telegram and add the bot. In a channel, make it an administrator that may post messages and needs no other right. In a group, a member is enough. 4. Enter the name of the channel or group below, such as @mychannel.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "botToken",
         "label": "Bot token",
-        "description": "In Telegram, open a chat with @BotFather, send /newbot and follow the questions. BotFather then gives you the token, such as 123456:ABC-def. More: https://core.telegram.org/bots/features#creating-a-new-bot",
+        "description": "From @BotFather, after /newbot. Whoever knows it can post as your bot, so treat it like a password.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -276,7 +276,7 @@
       {
         "name": "chat",
         "label": "Channel or group",
-        "description": "Its name, such as @mychannel. A private one has a number instead, such as -1001234567890: add the bot, write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in your browser and look for “chat”, then “id”.",
+        "description": "Such as @mychannel. A private one has a number instead: write a new message there, open https://api.telegram.org/bot<your token>/getUpdates in a private window, and look for “chat”, then “id”: -1001234567890.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -286,14 +286,14 @@
     ]
   },
   "discord": {
-    "description": "Masthead posts through a webhook of one channel. It can do nothing else on your server. You need the permission to manage webhooks to make one.",
+    "description": "Masthead posts through a webhook, which is an address for one channel. That is free, and it can do nothing else on your server. 1. Open Discord as somebody who may manage webhooks on your server. 2. Open your server's settings, then Integrations, and press Create Webhook. 3. Choose the channel to post to. 4. Copy the webhook's address and paste it into this form.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "webhookUrl",
         "label": "Webhook address",
-        "description": "In Discord, open your server's settings, then Integrations, and press Create Webhook. Choose the channel to post to, and copy the webhook's address. Help: https://support.discord.com/hc/en-us/articles/228383668",
+        "description": "Whoever knows it can post to the channel, so treat it like a password.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -313,14 +313,14 @@
     ]
   },
   "slack": {
-    "description": "Masthead posts through a Slack app of your own, which needs chat:write to post and files:write to send images and videos. If you also add channels:read (groups:read for a private channel), connecting checks that the app is in the channel.",
+    "description": "Masthead posts through a Slack app of your own. That is free, and your workspace may want an admin to approve it. 1. Open https://api.slack.com/apps and press Create New App. 2. Choose Pick features and press Continue. Enter a name such as Masthead, choose your workspace, and press Continue until you can press Create. If Slack asks, press Create Anyway. 3. Open OAuth & Permissions. Under Bot Token Scopes, add chat:write, which lets it post, and files:write, for images and videos. 4. Press Install to Workspace. 5. Copy the bot token, which starts with xoxb-, into this form. 6. Open Slack in your browser and go to the channel. Copy the last part of the address, such as C0123ABCD, into this form. 7. In that channel, write /invite @ and your app's name.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "botToken",
         "label": "Bot token",
-        "description": "Open https://api.slack.com/apps and press Create New App. Choose Pick features, press Continue, enter a name such as Masthead, choose your workspace, press Continue until you can press Create, and press it (and Create Anyway, if Slack asks). Then, under OAuth & Permissions, add chat:write and files:write to the Bot Token Scopes, press Install to Workspace, and copy the bot token, which starts with xoxb-. Guide: https://docs.slack.dev/app-management/quickstart-app-settings",
+        "description": "It starts with xoxb-. Treat it like a password.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -330,7 +330,7 @@
       {
         "name": "channel",
         "label": "Channel id",
-        "description": "Open Slack in your browser and go to the channel. The id is the last part of the address, such as C0123ABCD in app.slack.com/client/E123ABC456/C0123ABCD. Then write /invite @ and your app's name in the channel.",
+        "description": "The end of app.slack.com/client/E123ABC456/C0123ABCD, for example. If your app also has channels:read, or groups:read for a private channel, connecting checks that it is in the channel.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -423,14 +423,14 @@
     ]
   },
   "mailchimp": {
-    "description": "Each post goes out as an email to this audience, and an email can't be taken back. Connecting sends nothing. The API key gives access to your whole Mailchimp account, because Mailchimp has no smaller permission, and it stops working after a year.",
+    "description": "Each post goes out as an email to your audience, and an email can't be taken back. Connecting sends nothing. 1. In Mailchimp, click your profile icon and choose Profile. 2. Open Extras, then API keys, and press Create A Key. 3. Copy the whole key into this form, with the part at its end such as -us21. Mailchimp shows it only once. 4. Enter the name of your audience, as you see it in Mailchimp under Audience. 5. Enter who the email comes from. The domain of the address must be verified in Mailchimp: profile icon, Account, Domains.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "apiKey",
         "label": "API key",
-        "description": "In Mailchimp, click your profile icon and choose Profile. Open Extras, then API keys, and press Create A Key. Copy the whole key, with the part at its end such as -us21. Mailchimp shows it only once.",
+        "description": "It gives access to your whole Mailchimp account, because Mailchimp has no smaller permission. It stops working after a year; then make another one.",
         "required": true,
         "secret": true,
         "type": "TEXT",
@@ -440,7 +440,7 @@
       {
         "name": "audience",
         "label": "Audience",
-        "description": "Its name, as you see it in Mailchimp under Audience. If two have the same name, enter the audience ID instead: More options, Audience settings.",
+        "description": "If two have the same name, enter the audience ID instead: More options, Audience settings.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -470,7 +470,7 @@
       {
         "name": "fromEmail",
         "label": "Sender's email address",
-        "description": "Answers go there as well. Its domain must be verified in Mailchimp: profile icon, Account, Domains.",
+        "description": "Answers go there as well.",
         "required": true,
         "secret": false,
         "type": "TEXT",
@@ -480,14 +480,14 @@
     ]
   },
   "buttondown": {
-    "description": "Each post goes out as an email to all your subscribers, and an email can't be taken back. Connecting sends nothing.",
+    "description": "Each post goes out as an email to all your subscribers, and an email can't be taken back. Connecting sends nothing. 1. Open https://buttondown.com/keys. In Buttondown, it is under API, Keys. 2. Make a key and call it Masthead. 3. Give it write access to emails and to sending, and read access to subscribers and to newsletter settings. 4. Copy the key into this form.",
     "signIn": false,
     "callbackAddress": null,
     "fields": [
       {
         "name": "apiKey",
         "label": "API key",
-        "description": "In Buttondown, open API, then Keys, or go to https://buttondown.com/keys. Make a key called Masthead and give it write access to emails and to sending, and read access to subscribers and to newsletter settings. Your primary key works too, but may do everything.",
+        "description": "Your primary key works too, but may do everything.",
         "required": true,
         "secret": true,
         "type": "TEXT",

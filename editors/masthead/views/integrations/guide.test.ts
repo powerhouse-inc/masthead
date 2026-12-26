@@ -35,13 +35,45 @@ describe("what to do at the service first", () => {
   });
 });
 
+describe("the guide of every piece", () => {
+  const all = Object.entries(forms);
+
+  it("is steps for somebody who has never done it", () => {
+    for (const [id, { description }] of all) {
+      const { intro, steps } = guideOf(description);
+      expect(steps.length, id).toBeGreaterThanOrEqual(3);
+      expect(intro.length, id).toBeGreaterThan(20);
+      expect(intro.length, id).toBeLessThan(260);
+      // What a scope or an endpoint is called belongs into a step.
+      expect(intro, id).not.toMatch(/[a-z]+:[a-z]+/);
+      for (const step of steps) expect(step, id).toMatch(/^\p{Lu}.*\.$/u);
+    }
+  });
+
+  it("leaves short hints for the fields", () => {
+    for (const [id, { fields }] of all) {
+      for (const { name, description } of fields) {
+        const length = description?.length ?? 0;
+        expect(length, `${id} ${name}: ${description}`).toBeLessThan(215);
+      }
+    }
+  });
+
+  it("never puts a token into an address that a browser remembers", () => {
+    const { chat } = Object.fromEntries(
+      forms.telegram.fields.map(({ name, description }) => [name, description]),
+    );
+    expect(chat).toMatch(/private window/);
+  });
+});
+
 describe("addresses in a text", () => {
   it("become links, without the sign after them", () => {
     const text = "Open https://bsky.app/settings/app-passwords (in Bluesky).";
     expect(linked(text)).toEqual([
       { text: "Open " },
       {
-        text: "bsky.app/settings/app-passwords",
+        text: "https://bsky.app/settings/app-passwords",
         href: "https://bsky.app/settings/app-passwords",
       },
       { text: " (in Bluesky)." },
@@ -57,6 +89,13 @@ describe("addresses in a text", () => {
     expect(linked("It starts with https://. In Zapier")).toEqual([
       { text: "It starts with https://. In Zapier" },
     ]);
+  });
+
+  it("stay as they are written, and examples lead nowhere", () => {
+    const text = "The front page, such as https://example.com, of your site.";
+    expect(linked(text)).toEqual([{ text }]);
+    const ghost = "Copy the API URL, such as https://example.ghost.io.";
+    expect(linked(ghost)).toEqual([{ text: ghost }]);
   });
 
   it("are whole in every text of a piece", () => {
@@ -82,6 +121,14 @@ describe("the notes", () => {
       );
       expect(says, name).toBe(true);
     }
+  });
+});
+
+describe("what it costs", () => {
+  it("is said in all cases, such as another plan on WordPress.com", () => {
+    const { first } = notesOf(module("wordpress").notes);
+    expect(first.some((note) => note.includes("WordPress.com"))).toBe(true);
+    expect(first.some((note) => note.startsWith("Free"))).toBe(true);
   });
 });
 

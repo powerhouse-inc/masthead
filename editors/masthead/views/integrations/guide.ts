@@ -30,17 +30,20 @@ export interface Part {
   href?: string;
 }
 
-/** An address, unless something has to be filled in, such as `<your token>`. */
-const ADDRESS = /https:\/\/[^\s<>“”"]*[\p{L}\p{N}/](?![^\s]*<)/gu;
+/**
+ * An address that leads somewhere: no example, which follows `such as`, and none
+ * where something has to be filled in, such as `<your token>`.
+ */
+const ADDRESS = /(?<!such as )https:\/\/[^\s<>“”"]*[\p{L}\p{N}/](?![^\s]*<)/gu;
 
-/** The text in parts, with its addresses as links. */
+/** The text in parts, with its addresses as links. They stay as written. */
 export function linked(text: string): Part[] {
   const parts: Part[] = [];
   let from = 0;
   for (const { index, 0: href } of text.matchAll(ADDRESS)) {
     if (!URL.canParse(href)) continue;
     if (index > from) parts.push({ text: text.slice(from, index) });
-    parts.push({ text: href.replace(/^https:\/\/(www\.)?/, ""), href });
+    parts.push({ text: href, href });
     from = index + href.length;
   }
   if (from < text.length) parts.push({ text: text.slice(from) });
@@ -59,9 +62,12 @@ export function notesOf(notes: readonly string[]): {
     const first = notes.slice(0, SHOWN);
     return { first, more: notes.slice(SHOWN) };
   }
-  const first = new Set(notes.slice(0, SHOWN - 1));
-  const cost = notes.find((note) => COST.test(note));
-  first.add(cost ?? notes[SHOWN - 1]);
+  // All of the costs, as far as there is room, then what comes first anyway.
+  const byCost = [
+    ...notes.filter((note) => COST.test(note)),
+    ...notes.filter((note) => !COST.test(note)),
+  ];
+  const first = new Set(byCost.slice(0, SHOWN));
   return {
     first: notes.filter((note) => first.has(note)),
     more: notes.filter((note) => !first.has(note)),

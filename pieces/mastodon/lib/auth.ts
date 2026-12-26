@@ -65,8 +65,7 @@ async function checkScopes(signIn: MastodonSignIn) {
 const props = {
   address: Property.ShortText({
     displayName: "Server address",
-    description:
-      "Where you use Mastodon in the browser, such as https://mastodon.social.",
+    description: "Where you use Mastodon in the browser.",
     required: true,
   }),
   accessToken: PieceAuth.SecretText({
@@ -90,7 +89,7 @@ const props = {
 
 export const mastodonAuth = PieceAuth.CustomAuth({
   description:
-    "You make the access token yourself. On your Mastodon server, open Preferences, then Development, and press New application. Enter Masthead as its name, tick profile, write:statuses and write:media, and submit. Then open the application and copy “Your access token”.",
+    "Masthead posts with an access token that you make yourself. That is free. 1. Open your Mastodon server in the browser, open Preferences, then Development, and press New application. 2. Enter Masthead as its name. 3. Tick profile, write:statuses and write:media, and submit. 4. Open the application and copy “Your access token” into this form. 5. Enter the address of your server, such as https://mastodon.social.",
   required: true,
   props,
   ...connectionChecks<MastodonSignIn>({

@@ -9,13 +9,12 @@ const props = {
   handle: Property.ShortText({
     displayName: "Handle",
     description:
-      "Your name on Bluesky, such as name.bsky.social, as your profile shows it after the @. It decides which server gets your app password, so type it exactly.",
+      "It decides which server gets your app password, so type it exactly.",
     required: true,
   }),
   appPassword: PieceAuth.SecretText({
     displayName: "App password",
-    description:
-      "Not your own password. Open https://bsky.app/settings/app-passwords (in Bluesky: Settings, Privacy and security, App passwords) and press Add App Password. Name it Masthead, leave “Allow access to your direct messages” off, and copy the password shown.",
+    description: "Not your own password.",
     required: true,
   }),
   service: Property.ShortText({
@@ -34,7 +33,7 @@ const props = {
 
 export const blueskyAuth = PieceAuth.CustomAuth({
   description:
-    "Masthead signs in with an app password, which you make in Bluesky and can delete there at any time.",
+    "Masthead signs in with an app password. That is free, and you can delete it in Bluesky at any time. 1. Open https://bsky.app/settings/app-passwords. In Bluesky, it is under Settings, Privacy and security, App passwords. 2. Press Add App Password and name it Masthead. 3. Leave “Allow access to your direct messages” off. 4. Copy the password that is shown into this form. 5. Enter your handle, as your profile shows it after the @, such as name.bsky.social.",
   required: true,
   props,
   ...connectionChecks<BlueskySignIn>({

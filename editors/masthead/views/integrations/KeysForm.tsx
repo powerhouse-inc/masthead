@@ -3,9 +3,9 @@ import { useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { IntegrationModule } from "../../../../integrations/types.js";
 import type { Channel, ConnectForm } from "../../lib/newsroom.js";
-import { Button, Field, LinkButton } from "../../ui/index.js";
+import { Button, Field } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
-import { guideOf } from "./guide.js";
+import { guideOf, linked } from "./guide.js";
 import { KeyFields } from "./KeyFields.js";
 import { useLeaving } from "./LeaveDialog.js";
 import { Prose } from "./Prose.js";
@@ -150,6 +150,8 @@ function HowTo({
 }) {
   const { intro, steps } = guideOf(description);
   const host = setupUrl && URL.parse(setupUrl)?.host.replace(/^www\./, "");
+  // The step that leads to the right page has the link already.
+  const isLinked = steps.some((step) => linked(step).some(({ href }) => href));
   return (
     <div className="grid gap-3">
       <h3 className="mh-hl text-mh-h-md">How to connect it</h3>
@@ -169,12 +171,18 @@ function HowTo({
           ))}
         </ol>
       )}
-      {host && (
-        <div>
-          <LinkButton href={setupUrl} icon="out" away>
-            Open {host}
-          </LinkButton>
-        </div>
+      {host && !isLinked && (
+        <p className="text-mh-sm">
+          More about it:{" "}
+          <a
+            className="mh-link"
+            href={setupUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {host}
+          </a>
+        </p>
       )}
     </div>
   );
