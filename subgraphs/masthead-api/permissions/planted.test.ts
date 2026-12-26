@@ -18,7 +18,9 @@ import {
   ConnectionV1,
   WorkflowV1,
 } from "@powerhousedao/workflow/document-models";
+import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
 import { findDocument, needDocument } from "../engine/documents.js";
+import { requirePostToRead } from "../post-access.js";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { start } from "../start.js";
@@ -37,8 +39,11 @@ import {
   findPublications,
   type PublicationDocument,
 } from "./find.js";
-import { withOwnId } from "./own-id.js";
+import { keepFree, withOwnId } from "./own-id.js";
 import { introduce, introduced } from "./switchboard.js";
+
+// Some tests let somebody loop for seconds, and wait until it is over.
+vi.setConfig({ testTimeout: 60_000 });
 
 const { admin: ada, stranger } = PEOPLE;
 
@@ -239,6 +244,31 @@ describe("a stranger's document whose slug is one of our ids", () => {
     },
   );
 
+  it("doesn't keep Connect from what a member has only looked at", async () => {
+    const { driveId, publicationId, postId } = await atWork();
+    const looks: [string, () => Promise<unknown>][] = [
+      [driveId, () => me(driveId, ada)],
+      [publicationId, () => me(driveId, ada)],
+      [postId, () => requirePostToRead(asking, postId)],
+    ];
+    const asking = {
+      request: {
+        user: { address: ada, chainId: 1, networkId: "eip155" },
+        clients: { read: reactor.client.read },
+        headers: {},
+      } as unknown as Context,
+      subgraph: {
+        resolveCanonicalDocumentId: (id: string) => Promise.resolve(id),
+        canReadDocument: () => Promise.resolve(true),
+      } as unknown as BaseSubgraph,
+    };
+    for (const [id, look] of looks) {
+      await claim(id);
+      await look();
+      await vi.waitFor(async () => expect(await isClaimed(id)).toBe(false));
+    }
+  });
+
   it.each(["drive", "publication", "group", "post"] as const)(
     "isn't either once it is deleted, though its slug was kept (%s)",
     async (what) => {
@@ -285,8 +315,14 @@ describe("a stranger's document whose slug is one of our ids", () => {
     await me("the-daily", ada);
     await start();
     expect(logged()).toEqual([]);
+    // Not even if somebody asks for it: only our mark counts.
     const { read } = reactor.client;
+    await keepFree(theirs);
+    await expect(
+      withOwnId(() => read.resolveIdOrSlug(theirs), "readable"),
+    ).rejects.toThrow(/Ambiguous/);
     await expect(read.resolveIdOrSlug(slugs[0])).rejects.toThrow(/Ambiguous/);
+    expect(logged()).toEqual([]);
     await expect(read.resolveIdOrSlug(slugs[1])).resolves.toBe(blockers[1]);
   });
 
@@ -340,7 +376,7 @@ describe("a stranger's document whose slug is one of our ids", () => {
       async () => expect(await isClaimed(ids.drive)).toBe(false),
       { timeout: 15_000, interval: 500 },
     );
-  }, 60_000);
+  });
 
   it("isn't more of a hindrance if it is always a new one", async () => {
     const { publicationId, work } = await atWork();
