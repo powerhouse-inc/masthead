@@ -172,6 +172,10 @@ describe("who may do what", () => {
       may: [admin],
       args: () => ({ monthlyBudgetUsd: 5 }),
     },
+    mastheadSetSite: {
+      may: [admin],
+      args: () => ({ address: "https://blog.example.com/{slug}" }),
+    },
     mastheadAddMember: {
       may: [admin],
       args: () => ({ id: stranger, name: "Sam", role: "ADMIN" }),

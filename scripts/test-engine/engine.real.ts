@@ -882,12 +882,7 @@ describe("a post", () => {
         options,
       );
       const bytes = Buffer.from(await answer.arrayBuffer());
-      return {
-        ...answer,
-        status: answer.status,
-        headers: answer.headers,
-        bytes,
-      };
+      return { status: answer.status, headers: answer.headers, bytes };
     };
     const textAt = async (address: string) =>
       (await read(address)).bytes.toString();

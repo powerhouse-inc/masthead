@@ -172,24 +172,25 @@ export async function startSwitchboard(options: {
     mimeType: string,
   ): Promise<string> {
     const url = `http://127.0.0.1:${port}/attachments/reservations`;
-    const ask = async (path: string, options: RequestInit) => {
+    const ask = async (
+      [method, path, type]: [string, string, string],
+      body: BodyInit,
+    ) => {
       const authorization = `Bearer ${await person.token()}`;
-      const headers = { ...options.headers, authorization };
-      const response = await fetch(url + path, { ...options, headers });
+      const headers = { "content-type": type, authorization };
+      const response = await fetch(url + path, { method, headers, body });
       const text = await response.text();
       if (!response.ok) throw new Error(`${response.status}: ${text}`);
       return JSON.parse(text) as { reservationId: string; ref: string };
     };
-    const { reservationId } = await ask("", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mimeType, fileName: "cover", extension: null }),
-    });
-    const { ref } = await ask(`/${reservationId}`, {
-      method: "PUT",
-      headers: { "content-type": "application/octet-stream" },
-      body: bytes,
-    });
+    const { reservationId } = await ask(
+      ["POST", "", "application/json"],
+      JSON.stringify({ mimeType, fileName: "cover", extension: null }),
+    );
+    const { ref } = await ask(
+      ["PUT", `/${reservationId}`, "application/octet-stream"],
+      bytes,
+    );
     return ref;
   }
 

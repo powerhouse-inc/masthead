@@ -43,8 +43,7 @@ export const blogUrl = (
   blog: Pick<Blog, "slug">,
   base: string,
   after?: string,
-): string =>
-  withQuery(`${base}/${part(blog.slug)}`, { after });
+): string => withQuery(`${base}/${part(blog.slug)}`, { after });
 
 /** The built-in page of a tag. A query, as a tag may have any character. */
 export const tagUrl = (
