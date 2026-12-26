@@ -38,7 +38,7 @@ import {
 } from "./images.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
 import { createWorld, type Place } from "./testing.js";
-import { Life, turn } from "./testing-process.js";
+import { Life, StepFailed, turn } from "./testing-process.js";
 
 vi.mock("../../../processors/post-index/queries.js", { spy: true });
 vi.mock("./files.js", async (original) => ({
@@ -154,7 +154,8 @@ class Outside {
     return new Promise((resolve, reject) => {
       const go = async () => {
         const wasOff = this.isSwitchedOff(channelId);
-        const reason = await stop?.();
+        // As the bridge does if nobody can say.
+        const reason = await stop?.().catch(() => "Nobody can say.");
         if (reason !== undefined) return resolve({ kind: "not-sent", reason });
         if (wasOff && this.isSwitchedOff(channelId)) {
           this.fails("a send to a channel that is switched off");
@@ -883,6 +884,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         Date.parse(schedule.slotAt) <= Date.now()
       );
     });
+    // After a failure, a post is left alone for up to ten minutes.
+    if (life.fault || Date.now() - life.failedAt < 10 * MINUTE) return;
     const { steps: before } = life;
     await round();
     await life.quiet();
@@ -963,6 +966,9 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     if (!life.isDead && !life.end && chance(12)) {
       life.end = { step: life.steps + 1 + upTo(250), isDone: chance(50) };
     }
+    if (!life.isDead && !life.fault && chance(15)) {
+      life.fault = { step: life.steps + 1 + upTo(80), isDone: chance(50) };
+    }
     const what = upTo(100);
     // The process that somebody talks to can be gone in the middle.
     const task =
@@ -975,7 +981,12 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
             : what < 95
               ? Promise.resolve(pass(pick([0, 1, 1, 3, 10, 30])))
               : weather();
-    task.catch((error: unknown) => fails(`a step broke: ${String(error)}`));
+    task.catch((error: unknown) => {
+      // The API has words of its own for what has just failed.
+      const isMeant =
+        error instanceof StepFailed || Date.now() - life.failedAt < MINUTE;
+      if (!isMeant) fails(`a step broke: ${String(error)}`);
+    });
     if (chance(70)) await life.quiet();
     else for (let n = upTo(12); n > 0; n--) await turn();
     if (life.isDead) await revive();
@@ -991,7 +1002,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   // ── the end: the world is fine again, and everything has to come to one ─
 
   isOver = true;
-  life.end = undefined;
+  [life.end, life.fault] = [undefined, undefined];
   await life.quiet();
   // Whoever has turned publishing off turns it on again, and restarts it.
   if (isOff && !life.isDead) life.kill();
