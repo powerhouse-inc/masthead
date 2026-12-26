@@ -8,7 +8,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { keepAcceptedIn } from "./accepted.js";
-import { siteEntries } from "./blog/api.js";
+import { beforeReaders, siteEntries } from "./blog/api.js";
 import { settleSites, startBlog, stopBlog } from "./blog/runtime.js";
 import { channelEntries } from "./channels.js";
 import { doorEntries } from "./door.js";
@@ -35,7 +35,7 @@ export class MastheadApiSubgraph extends Subgraph {
   static override getSchema(
     builder: SchemaBuilder<MastheadApiSubgraph>,
   ): readonly SubgraphSchemaEntry<MastheadApiSubgraph>[] {
-    const plain = withPlainErrors(builder);
+    const plain = beforeReaders(withPlainErrors(builder));
     const schema = withEnforcement(plain);
     return [
       ...statusEntries(plain),

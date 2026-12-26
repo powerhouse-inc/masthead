@@ -1,7 +1,8 @@
 /**
- * Lets only a few readers' requests work at once. Pages, files and the public
- * subgraph share one gate, since they share a database and a process with those
- * who write and publish: these never wait behind a crowd.
+ * Lets only a few readers' requests work at once, and only one while somebody
+ * works in the app. Pages, files and the public subgraph share one gate, since
+ * they share a database and a process with those who write and publish: these
+ * never wait behind a crowd.
  */
 
 /** There are more readers than the Switchboard serves right now. */
@@ -17,33 +18,67 @@ export interface GateLimits {
   atOnce: number;
   /** How many wait for their turn. Whoever comes then is turned away. */
   waiting: number;
-  /** How long one waits, in milliseconds. */
+  /** How long one waits. All times are in milliseconds. */
   patience: number;
   /** How long one works. A query that hangs would close the gate for good. */
   limit: number;
+  /** While somebody works in the app: the time between two readers. */
+  breath: number;
+  /** How long one call of the app has this precedence, at most. */
+  ahead: number;
 }
 
 const LIMITS: GateLimits = {
   atOnce: 4,
-  waiting: 100,
+  waiting: 200,
   patience: 3_000,
   limit: 30_000,
+  breath: 25,
+  ahead: 2_000,
 };
 
 export type Gate = ReturnType<typeof createGate>;
 
 export function createGate(given: Partial<GateLimits> = {}) {
-  const { atOnce, waiting, patience, limit } = { ...LIMITS, ...given };
+  const limits = { ...LIMITS, ...given };
   const queue: (() => void)[] = [];
-  let working = 0;
+  let inside = 0;
+  /** How many calls of the app go before the readers. */
+  let first = 0;
+  let isResting = false;
+
+  const hasRoom = () => !isResting && inside < (first > 0 ? 1 : limits.atOnce);
+
+  function letIn(): void {
+    while (hasRoom()) {
+      const next = queue.shift();
+      if (!next) return;
+      inside++;
+      next();
+    }
+  }
+
+  function leave(): void {
+    inside--;
+    if (first === 0) {
+      letIn();
+      return;
+    }
+    // Whoever works gets to the database and the processor meanwhile.
+    isResting = true;
+    setTimeout(() => {
+      isResting = false;
+      letIn();
+    }, limits.breath);
+  }
 
   /** Resolves once it is one's turn. */
-  const turn = (): Promise<void> => {
-    if (working < atOnce) {
-      working++;
+  function turn(): Promise<void> {
+    if (queue.length === 0 && hasRoom()) {
+      inside++;
       return Promise.resolve();
     }
-    if (queue.length >= waiting) return Promise.reject(new TooBusy());
+    if (queue.length >= limits.waiting) return Promise.reject(new TooBusy());
     return new Promise((go, turnAway) => {
       const enter = () => {
         clearTimeout(timer);
@@ -52,27 +87,21 @@ export function createGate(given: Partial<GateLimits> = {}) {
       const timer = setTimeout(() => {
         queue.splice(queue.indexOf(enter), 1);
         turnAway(new TooBusy());
-      }, patience);
+      }, limits.patience);
       queue.push(enter);
     });
-  };
-
-  /** Gives one's place to the next, who needs no counting. */
-  const leave = () => {
-    const next = queue.shift();
-    if (next) next();
-    else working--;
-  };
+  }
 
   return {
-    /** Runs the task when it is its turn, or throws `TooBusy`. */
+    /** Runs a reader's task when it is its turn, or throws `TooBusy`. */
     async run<T>(task: () => Promise<T>): Promise<T> {
       await turn();
       let timer: NodeJS.Timeout | undefined;
       const late = new Promise<never>((_, fail) => {
         timer = setTimeout(
-          () => fail(new Error(`A reader's request took over ${limit} ms`)),
-          limit,
+          () =>
+            fail(new Error(`A reader's request took over ${limits.limit} ms`)),
+          limits.limit,
         );
       });
       try {
@@ -80,6 +109,25 @@ export function createGate(given: Partial<GateLimits> = {}) {
       } finally {
         clearTimeout(timer);
         leave();
+      }
+    },
+
+    /** Runs what somebody does in the app, at once and before the readers. */
+    async before<T>(work: () => T | Promise<T>): Promise<T> {
+      first++;
+      let isAhead = true;
+      const end = () => {
+        if (!isAhead) return;
+        isAhead = false;
+        first--;
+        letIn();
+      };
+      const timer = setTimeout(end, limits.ahead);
+      try {
+        return await work();
+      } finally {
+        clearTimeout(timer);
+        end();
       }
     },
   };

@@ -68,6 +68,52 @@ describe("the gate for readers", () => {
     expect(await next).toBe("next");
   });
 
+  it("lets one in at a time while somebody works, with a breath between", async () => {
+    const { begun, ends, task } = tasks();
+    const gate = createGate({ atOnce: 3, waiting: 5, breath: 30 });
+    let done = () => {};
+    const work = gate.before(
+      () => new Promise<string>((go) => (done = () => go("saved"))),
+    );
+    const all = [0, 1, 2].map((n) => gate.run(task(n)));
+    await turn();
+    expect(begun).toEqual([0]);
+    ends[0]();
+    await turn();
+    // Whatever the other one needs next comes first.
+    expect(begun).toEqual([0]);
+    await vi.waitFor(() => expect(begun).toEqual([0, 1]));
+    // Then there is room for all again, at once.
+    done();
+    expect(await work).toBe("saved");
+    await turn();
+    expect(begun).toEqual([0, 1, 2]);
+    ends[1]();
+    ends[2]();
+    await Promise.all(all);
+  });
+
+  it("doesn't hold readers back for long, however long somebody's call takes", async () => {
+    const { begun, ends, task } = tasks();
+    const gate = createGate({ atOnce: 2, waiting: 5, breath: 1000, ahead: 40 });
+    const work = gate.before(() => new Promise<void>(() => {}));
+    const all = [0, 1].map((n) => gate.run(task(n)));
+    await turn();
+    expect(begun).toEqual([0]);
+    await vi.waitFor(() => expect(begun).toEqual([0, 1]));
+    ends[0]();
+    ends[1]();
+    await Promise.all(all);
+    void work;
+  });
+
+  it("gives whoever works their own failure", async () => {
+    const gate = createGate({ atOnce: 1, waiting: 5 });
+    const fails = gate.before(() => Promise.reject(new Error("no")));
+    await expect(fails).rejects.toThrow("no");
+    expect(await gate.run(() => Promise.resolve("in"))).toBe("in");
+  });
+
   it("is one for all copies of this module", async () => {
     vi.resetModules();
     const other = await import("./gate.js");

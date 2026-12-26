@@ -379,7 +379,7 @@ it("asks to come back when too many readers are there", async () => {
   const { source } = memoryArticles(blog(), many);
   setArticlesSource(source);
   const ends: (() => void)[] = [];
-  const busy = Array.from({ length: 104 }, () =>
+  const busy = Array.from({ length: 204 }, () =>
     publicGate().run(() => new Promise<void>((go) => ends.push(go))),
   );
   const looked = vi.spyOn(source, "blog");

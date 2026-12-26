@@ -1,3 +1,4 @@
+import { publicGate } from "../../../lib/blog/gate.js";
 import { articlesSource } from "../../../lib/blog/source.js";
 import { blogPlace } from "../publishing/blog.js";
 import {
@@ -385,4 +386,11 @@ it("nobody can say that an article is there that isn't", async () => {
     { postId: id },
   );
   expect(deliveries[0].canConfirm).toBe(false);
+});
+
+it("whoever works in the app goes before the readers", async () => {
+  const before = vi.spyOn(publicGate(), "before");
+  await setSite();
+  await site(author);
+  expect(before).toHaveBeenCalledTimes(2);
 });

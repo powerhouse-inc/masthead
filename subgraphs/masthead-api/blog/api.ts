@@ -6,6 +6,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { can } from "../../../lib/roles.js";
+import { publicGate } from "../../../lib/blog/gate.js";
 import { blogUrl, feedUrl } from "../../../lib/blog/links.js";
 import {
   lookTwice,
@@ -56,6 +57,22 @@ async function siteFor(
       : null,
   };
 }
+
+const first =
+  <TCall, TResult>(resolve: (call: TCall) => TResult | Promise<TResult>) =>
+  (call: TCall): Promise<TResult> =>
+    publicGate().before(() => resolve(call));
+
+/** The builders for the API's schema, whose calls go before those of readers. */
+export const beforeReaders = <TSubgraph extends BaseSubgraph>(
+  schema: SchemaBuilder<TSubgraph>,
+): SchemaBuilder<TSubgraph> => ({
+  ...schema,
+  query: (name, spec) =>
+    schema.query(name, { ...spec, resolve: first(spec.resolve) }),
+  mutation: (name, spec) =>
+    schema.mutation(name, { ...spec, resolve: first(spec.resolve) }),
+});
 
 export const siteEntries = <TSubgraph extends BaseSubgraph>(
   schema: SchemaBuilder<TSubgraph>,
