@@ -24,7 +24,7 @@ import {
   type TestReactor,
 } from "../../subgraphs/masthead-api/testing-reactor.js";
 import { createDatabase } from "./testing-database.js";
-import { postIndexFactoryBuilder } from "./factory.js";
+import { postIndexFactoryBuilder, stopHealing } from "./factory.js";
 import { PostIndex } from "./processor.js";
 import {
   duePosts,
@@ -58,6 +58,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await stopHealing();
   await reactor.stop();
   await database.destroy();
 });

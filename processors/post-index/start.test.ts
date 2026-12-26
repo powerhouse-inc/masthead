@@ -8,9 +8,9 @@ import {
   publicKeyOf,
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { Permissions } from "../../subgraphs/masthead-api/testing-permissions.js";
-import { postIndexFactoryBuilder } from "./factory.js";
+import { postIndexFactoryBuilder, stopHealing } from "./factory.js";
 import type { PostIndex } from "./processor.js";
-import { lastSweep } from "./queries.js";
+import { lastSweep, lookAgain } from "./queries.js";
 import type { DB } from "./schema.js";
 import { createDatabase } from "./testing-database.js";
 import { KEY } from "./testing.js";
@@ -23,6 +23,7 @@ const PATIENCE = {
   longest: 40,
   limit: 10_000,
   tellAfter: 100,
+  healAfter: 100,
 };
 
 const databases: IRelationalDb[] = [];
@@ -30,6 +31,7 @@ const running: PostIndex[] = [];
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  await stopHealing();
   for (const processor of running.splice(0)) await processor.onDisconnect();
   for (const database of databases.splice(0)) await database.destroy();
 });
@@ -87,6 +89,8 @@ function switchboardOf({ database = createDatabase(), key = KEY } = {}) {
     auth: { creator: key, grants: drivePolicy(key).grants },
   };
   const loads = { now: 0, most: 0, ids: [] as string[] };
+  /** Drives that are deleted. */
+  const gone = new Set<string>();
   const view = {
     getMany: async ([id]: string[]) => {
       fault.step();
@@ -96,7 +100,7 @@ function switchboardOf({ database = createDatabase(), key = KEY } = {}) {
       loads.now -= 1;
       return [{ state, header: { id, documentType: "other" } }];
     },
-    exists: (ids: string[]) => Promise.resolve(ids.map(() => true)),
+    exists: (ids: string[]) => Promise.resolve(ids.map((id) => !gone.has(id))),
     hasRelationship: () => Promise.resolve(false),
   };
   const list = permissions.getUserDocuments.bind(permissions);
@@ -137,6 +141,7 @@ function switchboardOf({ database = createDatabase(), key = KEY } = {}) {
       timeout: 10_000,
     });
   return {
+    gone,
     database,
     permissions,
     fault,
@@ -284,5 +289,94 @@ describe("drives that look like the API's before any note", () => {
 
     expect(api.loads.ids).toHaveLength(5);
     expect(api.loads.most).toBe(1);
+  });
+});
+
+/** A start before the API, with the note of an earlier one. */
+async function restart(noted: string) {
+  const before = switchboardOf();
+  before.introduceAll();
+  await before.note(noted);
+  await before.factory()(noted);
+  await before.isUp();
+  for (const processor of running.splice(0)) await processor.onDisconnect();
+  const store = await before.database.createNamespace<DB>(
+    "masthead_post_index",
+  );
+  await store.deleteFrom("notes").where("name", "=", "last-sweep").execute();
+  const now = switchboardOf({ database: before.database });
+  now.forgetApi();
+  return now;
+}
+
+describe("a note of a drive that is gone", () => {
+  it("doesn't refuse the API's drive", async () => {
+    const api = await restart("lost");
+    api.gone.add("lost");
+
+    expect(await api.factory()("system")).toHaveLength(1);
+  });
+
+  it("still refuses others while that drive exists", async () => {
+    const api = await restart("system");
+
+    expect(await api.factory()("copy")).toEqual([]);
+  });
+});
+
+describe("the API's drive without a processor", () => {
+  const healed = async (api: ReturnType<typeof switchboardOf>) => {
+    const log = quiet();
+    api.introduceAll();
+    await api.note("system");
+    await api.isUp();
+    expect(log.mock.calls.map(String).join()).toContain("Restart");
+    // It takes what the API writes, too.
+    expect(() => lookAgain("post-1")).not.toThrow();
+  };
+
+  it("is looked after once the API is there: an unreadable header", async () => {
+    const api = switchboardOf();
+    api.forgetApi();
+    // No note yet, and the host couldn't read the header.
+    expect(await api.factory()("system", {})).toEqual([]);
+    expect(await lastSweep(api.store())).toBeUndefined();
+
+    await healed(api);
+  });
+
+  it("is looked after once the API is there: a note of another", async () => {
+    const api = await restart("other");
+
+    expect(await api.factory()("system")).toEqual([]);
+    expect(await lastSweep(api.store())).toBeUndefined();
+
+    await healed(api);
+  });
+
+  it("is left alone while it has one", async () => {
+    const log = quiet();
+    const api = switchboardOf();
+    api.introduceAll();
+    await api.note("system");
+    await api.factory()("system");
+    await api.isUp();
+    await sleep(200);
+
+    expect(log).not.toHaveBeenCalled();
+  });
+});
+
+describe("many publication drives at a restart", () => {
+  it("leave no processor behind, also with a slow database", async () => {
+    const api = await restart("system");
+    api.fault.state.late = 20;
+    const drive = api.factory({ ...PATIENCE, hostWait: 1_000 });
+
+    const made = await Promise.all(
+      Array.from({ length: 100 }, (_, n) => drive(`publication-${n}`)),
+    );
+
+    expect(made.flat()).toEqual([]);
   });
 });
