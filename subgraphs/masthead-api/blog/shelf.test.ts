@@ -1,6 +1,7 @@
 import type { Copy } from "../publishing/copies.js";
 import { day } from "../publishing/testing.js";
 import { PEOPLE } from "../testing.js";
+import { PATIENCE } from "./place.js";
 import { isOut } from "./shelf.js";
 import { createBlogWorld, type BlogWorld } from "./testing.js";
 
@@ -102,6 +103,28 @@ describe("the blog's place", () => {
       publishedAt: new Date(day("09:00")),
       updatedAt: new Date(day("10:00")),
     });
+  });
+
+  it("is asked again while the database is down, and then a person is told", async () => {
+    const id = await out();
+    const [{ copy }] = await world.ledger.copiesOf(id, 1);
+    const ask = (ago: number) =>
+      world.place.publish({
+        ...{ postId: id, publicationId: world.publicationId },
+        copy: JSON.parse(copy) as Copy,
+        since: new Date(Date.now() - ago),
+      });
+    for (const rowsOf of [
+      () => Promise.reject(new Error("db: secret")),
+      () => new Promise<never>(() => {}),
+    ]) {
+      vi.spyOn(world.ledger, "rowsOf").mockImplementation(rowsOf);
+      await expect(ask(PATIENCE - 1)).rejects.toThrow();
+      expect(await ask(PATIENCE)).toEqual({
+        kind: "unclear",
+        reason: expect.stringMatching(/couldn't put the article/) as string,
+      });
+    }
   });
 
   it("doesn't bring back what was taken off", async () => {
