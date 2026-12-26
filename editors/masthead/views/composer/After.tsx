@@ -14,6 +14,7 @@ import { Failed, LeaveOut, NoLink, Unclear } from "../desk/DeliveryRows.js";
 import { HandOff } from "../desk/HandOff.js";
 import { ReviewHere } from "../desk/ReviewHere.js";
 import type { Draft } from "./draft.js";
+import type { Goal } from "./goal.js";
 import { Ledger } from "./Ledger.js";
 import { Sure, type Question } from "./Sure.js";
 import { useSteps } from "./use-steps.js";
@@ -75,7 +76,7 @@ export function After({
 }: {
   draft: Draft;
   post: PostDoc;
-  onGo: (channelId: string | null) => void;
+  onGo: (goal: Goal) => void;
 }) {
   const room = useRoom();
   const now = useMinute();
@@ -120,7 +121,9 @@ export function After({
                 >
                   {deliverySays(post, delivery, room, now)}
                 </p>
-                {url && state.offBlogAt === null && (
+                {/* Off the blog, its page is gone. The others stay there, and
+                    somebody may want to delete them now. */}
+                {url && (channelId !== "blog" || state.offBlogAt === null) && (
                   <a
                     className="mh-link text-mh-sm"
                     href={url}
@@ -192,7 +195,7 @@ function ToDo({
   post: PostDoc;
   delivery: Delivery;
   isHeld: boolean;
-  onGo: (channelId: string | null) => void;
+  onGo: (goal: Goal) => void;
 }) {
   const room = useRoom();
   switch (status) {

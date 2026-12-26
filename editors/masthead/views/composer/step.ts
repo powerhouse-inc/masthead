@@ -7,7 +7,9 @@ import type { Room } from "../../lib/room.js";
 import { isApproved, slotOf } from "../../lib/standing.js";
 import { joined } from "../../lib/time.js";
 import { awaitsReviewBy, ledgerOf } from "../../lib/waiting.js";
-import { grouped, lacksAddress } from "./advice.js";
+import { problemSays } from "../../lib/now.js";
+import { grouped, lacksAddress, spotOf } from "./advice.js";
+import { goalAt, type Goal } from "./goal.js";
 
 export type Step =
   /** Ask for a review, for the first time or again. */
@@ -40,8 +42,8 @@ export function stepOf(state: PostState, room: Room): Step {
 }
 
 export interface Obstacle {
-  /** Where it can be changed, or null for the post itself. */
-  channelId: string | null;
+  /** Where it can be changed: see `goal.ts`. */
+  channelId: Goal;
   text: string;
 }
 
@@ -53,20 +55,21 @@ export function obstaclesOf(
 ): Obstacle[] {
   const stops = grouped(problems.filter(({ level }) => level === "stop"));
   const found = stops.map(({ channelIds, message, code }): Obstacle => {
-    const names = joined(channelIds.map((id) => room.channelName(id)));
-    // A missing title or text is the post's, wherever it was noticed.
-    const isShared = code === "title-missing" || names === "";
+    const [first = null] = channelIds;
+    const spot = code.startsWith("alt-") ? "alt" : spotOf({ code });
+    // A missing title is the post's, wherever it was noticed.
+    const isShared = code === "title-missing" || first === null;
+    const names = () => joined(channelIds.map(room.channelName));
     return {
-      channelId: isShared ? null : (channelIds.at(0) ?? null),
-      text:
-        isShared || message.startsWith(names)
-          ? message
-          : `${names}: ${message}`,
+      channelId: goalAt(first, spot),
+      text: isShared
+        ? message
+        : problemSays({ channelId: first, message }, names),
     };
   });
-  return lacksAddress(state)
-    ? [...found, { channelId: null, text: "Give the post an address." }]
-    : found;
+  if (!lacksAddress(state)) return found;
+  const text = "Give the post an address.";
+  return [...found, { channelId: goalAt(null, "address"), text }];
 }
 
 /** Why this person can't approve it, or null if they can. */

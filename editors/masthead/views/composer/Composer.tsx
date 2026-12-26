@@ -20,6 +20,7 @@ import { AskFirst } from "./AskFirst.js";
 import { Details } from "./Details.js";
 import { isLocked, type Draft } from "./draft.js";
 import { useDraft, useDraftView, useUploads } from "./drafts.js";
+import { focusAt, readGoal, type Goal } from "./goal.js";
 import { Head } from "./Head.js";
 import { MediaPart } from "./MediaPart.js";
 import { whyNotFile } from "./takes.js";
@@ -37,7 +38,7 @@ import { RefusedPart, useRefusedChange } from "./RefusedPart.js";
 import { withChange } from "./refused.js";
 import { ReviewPart } from "./ReviewPart.js";
 import { stepOf } from "./step.js";
-import { Problems } from "./Problems.js";
+import { Problems, ProblemsElsewhere } from "./Problems.js";
 import { TextPart } from "./TextPart.js";
 import { Locked, Title } from "./Title.js";
 import { fieldOf } from "./typed.js";
@@ -217,18 +218,21 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const [isPlanning, setPlanning] = useState(false);
   const openPlan = useCallback(() => setPlanning(true), []);
   /** To what stands in the way, on a phone in another view. */
+  const firstId = placesOf(post.state).at(0)?.channelId ?? null;
   const goTo = useCallback(
-    (channelId: string | null) => {
-      if (channelId !== null) choose(channelId);
+    (goal: Goal) => {
+      const { channelId, part } = readGoal(goal);
+      const isField = channelId === null && part !== "title";
+      const tab = isField ? firstId : channelId;
+      if (tab !== null) choose(tab);
       setShown("text");
-      const field = channelId === null ? "mh-cx-title" : tabId(channelId);
-      requestAnimationFrame(() => {
-        const element = document.getElementById(field);
-        element?.scrollIntoView({ block: "center" });
-        (element?.querySelector("textarea") ?? element)?.focus();
-      });
+      if (part === null) {
+        const button = document.getElementById(tabId(tab ?? ""));
+        button?.scrollIntoView({ block: "center" });
+        button?.focus();
+      } else if (page.current) focusAt(page.current, part, channelId);
     },
-    [choose],
+    [choose, firstId],
   );
 
   const addPlace = useMemo(
@@ -309,6 +313,9 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                   mayEdit={!locked}
                 />
                 <Problems found={advice.here} spot="place" />
+                {!isFirst && (
+                  <ProblemsElsewhere found={advice.here} onGo={goTo} />
+                )}
               </div>
             )}
             {locked && <Locked post={post} mayEdit={mayEdit} />}

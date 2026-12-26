@@ -10,6 +10,7 @@ import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
+import type { Goal } from "./goal.js";
 import { Ledger } from "./Ledger.js";
 import { Notes } from "./Notes.js";
 import { ReadFirst } from "./ReadFirst.js";
@@ -30,8 +31,8 @@ export interface ReviewPartProps {
   reading: Reading;
   whose: string | null;
   onWhose: (person: string | null) => void;
-  /** Goes to the place, or to the post itself. */
-  onGo: (channelId: string | null) => void;
+  /** Goes to where something can be changed. */
+  onGo: (goal: Goal) => void;
   /** Opens the choice of a slot. */
   onPlan: () => void;
   /** Where it is, once it is on its way. */
