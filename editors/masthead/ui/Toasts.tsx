@@ -71,10 +71,8 @@ export function ToastProvider({
   }, [person, show]);
   /** What was read out while it still waited. */
   const [spoken, setSpoken] = useState({ id: 0, text: "" });
-  useLayoutEffect(() => {
-    const next = isHeld ? unspoken(said.waiting, spoken.id) : null;
-    if (next) setSpoken({ id: next.id, text: next.text });
-  }, [said, isHeld, spoken.id]);
+  const unheard = isHeld ? unspoken(said.waiting, spoken.id) : null;
+  if (unheard) setSpoken({ id: unheard.id, text: unheard.text });
   // A new one would move the others away from under the pointer or the focus,
   // so it comes in once they are free.
   useLayoutEffect(() => {
