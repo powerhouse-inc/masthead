@@ -49,7 +49,7 @@ export function Submit({
     ({ verdict }) => verdict === "REQUEST_CHANGES",
   );
   const isAgain = state.status === "CHANGES_REQUESTED";
-  const obstacles = obstaclesOf(typed.state, problems, room);
+  const obstacles = obstaclesOf(problems, room);
   const isOpen = view.saving.is === "clash";
   const { isUpToMe, says } = beforeReview(state, room);
   if (!maySubmit(view.post, room)) {
@@ -214,7 +214,7 @@ export function Judge({
   const covers = useId();
   const [words, setWords] = started;
   const isMine = whyNotMine(state, room) === null;
-  const obstacles = obstaclesOf(typed.state, problems, room);
+  const obstacles = obstaclesOf(problems, room);
   return (
     <>
       <p>

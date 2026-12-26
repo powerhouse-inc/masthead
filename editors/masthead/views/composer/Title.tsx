@@ -1,8 +1,8 @@
 /** The headline, whose address follows it until somebody has read the post. */
-import { memo, useMemo, type RefObject } from "react";
+import { memo, type RefObject } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
-import { slugFor } from "../../lib/slug.js";
 import { useRoom } from "../../lib/use-newsroom.js";
+import { useAddress } from "./address.js";
 import { Clashes } from "./Clashes.js";
 import type { Draft } from "./draft.js";
 import { InkField } from "./InkField.js";
@@ -23,12 +23,7 @@ export const Title = memo(function Title({
   /** Where Enter goes. */
   next: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const { state, approved } = view.post;
-  // Once somebody has read it, its address is no longer the title's shadow.
-  const follows = useMemo(
-    () => state.reviews.length === 0 && approved === null,
-    [state, approved],
-  );
+  const follow = useAddress(draft, view, locked);
   const refusal = view.refused.get("title");
   return (
     <>
@@ -49,12 +44,7 @@ export const Title = memo(function Title({
           whose={whose}
           spellCheck
           onEnter={() => next.current?.focus()}
-          onType={(typed, before) => {
-            const slug = draft.view().words.slug ?? "";
-            if (follows && (slug === "" || slug === slugFor(before))) {
-              draft.write("slug", slugFor(typed));
-            }
-          }}
+          onType={follow}
         />
       </h1>
       {refusal && (

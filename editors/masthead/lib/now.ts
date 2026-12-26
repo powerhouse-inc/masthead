@@ -8,6 +8,7 @@ import {
   problems,
   type ChannelOf,
   type Problem,
+  type ProblemCode,
 } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
 import { channelStateIn } from "./channel-state.js";
@@ -15,12 +16,16 @@ import type { PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { isApproved } from "./standing.js";
 
+/** What the whole post lacks, wherever it was noticed. */
+export const isOfPost = (code: ProblemCode) =>
+  code === "title-missing" || code === "address-missing";
+
 /** A problem in a sentence of its own, away from the place it is about. */
 export function problemSays(
-  { channelId, message }: Pick<Problem, "channelId" | "message">,
+  { channelId, code, message }: Pick<Problem, "channelId" | "code" | "message">,
   channelName: (channelId: string) => string,
 ): string {
-  if (channelId === null) return message;
+  if (channelId === null || isOfPost(code)) return message;
   const name = channelName(channelId);
   if (message.startsWith("This channel ")) {
     return message.replace("This channel", name);

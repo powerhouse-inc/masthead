@@ -17,17 +17,14 @@ export type GoalPart =
   | "media"
   | "alt";
 
-const SHARED: Partial<Record<Spot | "address", GoalPart>> = {
+const SHARED: Partial<Record<Spot, GoalPart>> = {
   title: "title",
   summary: "excerpt",
   tags: "tags",
   address: "slug",
 };
 
-export function goalAt(
-  channelId: string | null,
-  spot: Spot | "address" | "alt",
-): Goal {
+export function goalAt(channelId: string | null, spot: Spot | "alt"): Goal {
   const shared = spot === "alt" ? undefined : SHARED[spot];
   if (shared) return `#${shared}`;
   if (channelId === null) return null;

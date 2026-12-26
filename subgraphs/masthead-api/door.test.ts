@@ -1482,23 +1482,37 @@ describe("what a post needs before others review it", () => {
     await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: true });
   });
 
-  it("is an address, if it has a main place", async () => {
+  it("is an address, if it goes to the blog", async () => {
     const postId = await newPost();
     await reactor.send(postId, bo.id, [
       edit(bo, { title: "News", body: "Text" }),
       goTo(bo, {}),
     ]);
     const list = await signedBy(bo, postId, [submit(bo)]);
-    await expectRefused(
+    const { problems } = await expectRefused(
       postId,
       () => send(postId, bo, list),
-      "REFUSED",
-      /address/,
+      "PROBLEMS",
     );
+    expect(problems).toMatchObject([
+      { channelId: "blog", code: "address-missing" },
+    ]);
     await reactor.send(postId, bo.id, [
       goTo(bo, { channelId: toots, role: "POST" }),
       submit(bo),
     ]);
+  });
+
+  it("isn't an address, if it is a letter", async () => {
+    const postId = await newPost();
+    await reactor.send(postId, bo.id, [
+      edit(bo, { title: "Letter 42", body: "Text" }),
+      goTo(bo, { channelId: letter }),
+      submit(bo),
+    ]);
+    const list = await signedBy(eli, postId, [review(eli)]);
+    await send(postId, eli, list);
+    expect((await stateOf(postId)).status).toBe("APPROVED");
   });
 });
 
@@ -1523,12 +1537,14 @@ describe("an approval of a post that can't go out", () => {
     const postId = await submittedPost();
     await reactor.send(postId, bo.id, [edit(bo, { slug: null })]);
     const list = await signedBy(eli, postId, [review(eli)]);
-    await expectRefused(
+    const { problems } = await expectRefused(
       postId,
       () => send(postId, eli, list),
-      "REFUSED",
-      /no address/,
+      "PROBLEMS",
     );
+    expect(problems).toMatchObject([
+      { channelId: "blog", level: "stop", code: "address-missing" },
+    ]);
     const other = await submittedPost();
     await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: false });
     const late = await signedBy(eli, other, [review(eli)]);

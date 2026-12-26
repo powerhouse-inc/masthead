@@ -36,24 +36,22 @@ describe("what stands in the way of a review", () => {
         one.role === "TEASER" ? { ...one, text: "No link" } : one,
       ),
     };
-    const found = obstaclesOf(state, allProblems(state, noor.room), noor.room);
+    const found = obstaclesOf(allProblems(state, noor.room), noor.room);
     expect(found).toEqual([
       { goal: "#title", text: "Add a title." },
+      { goal: "#slug", text: "Give the post an address." },
       {
         goal: "x#text",
         text: "X, Mastodon and Discord: Add {link} to the text, where the main post's link goes.",
       },
-      { goal: "#slug", text: "Give the post an address." },
     ]);
-    expect(
-      obstaclesOf(kettle, allProblems(kettle, noor.room), noor.room),
-    ).toEqual([]);
+    expect(obstaclesOf(allProblems(kettle, noor.room), noor.room)).toEqual([]);
   });
 });
 
 describe("where something can be changed", () => {
   const goalOf = (state: PostState, room = noor.room) =>
-    obstaclesOf(state, allProblems(state, room), room).map(({ goal }) => goal);
+    obstaclesOf(allProblems(state, room), room).map(({ goal }) => goal);
   const ghost = withChannel(noor.room, "discord", {
     moduleId: "ghost",
     name: "Ghost",

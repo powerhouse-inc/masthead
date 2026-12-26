@@ -102,7 +102,7 @@ function Next(props: ReviewPartProps) {
     );
   const mayPlan = can(room.me.role, "schedule", false);
   const at = slotOf(state);
-  const obstacles = obstaclesOf(typed.state, problems, room);
+  const obstacles = obstaclesOf(problems, room);
 
   const step = stepOf(state, room);
   const next = (() => {

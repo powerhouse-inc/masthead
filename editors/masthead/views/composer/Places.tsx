@@ -12,6 +12,7 @@ import { placesOf } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
 import type { WhatIsNew } from "../../lib/what-is-new.js";
 import { isMarked } from "../../lib/ink.js";
+import { isOfPost } from "../../lib/now.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { ChannelMark } from "../../ui/index.js";
 import { spotOf } from "./advice.js";
@@ -34,6 +35,7 @@ const SHORT: Partial<Record<Problem["code"], string>> = {
   "main-without-link": "Gives no link",
   "no-text": "No text yet",
   "title-missing": "No title yet",
+  "address-missing": "No address yet",
   "title-too-long": "Title too long",
   "title-signs": "Change the title",
   "link-missing": "No link in it",
@@ -64,7 +66,7 @@ function stateOf(found: readonly Problem[], length: Length | undefined) {
   if (!stop) return { text, isBad: false };
   if (stop.code === "too-long") return { text, isBad: true };
   // Nobody has done anything wrong before they have started.
-  const isEmpty = stop.code === "no-text" || stop.code === "title-missing";
+  const isEmpty = stop.code === "no-text" || isOfPost(stop.code);
   const fallback =
     spotOf(stop) === "media" ? "Change the file" : "Has to change";
   return { text: SHORT[stop.code] ?? fallback, isBad: !isEmpty };

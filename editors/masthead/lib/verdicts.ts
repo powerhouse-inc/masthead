@@ -118,14 +118,9 @@ export function whyNotReady(
   channelId?: string,
 ): string | null {
   const isWhole = channelId === undefined;
-  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
   const first = blocking(
     problems(state, room.moduleOf, channelStateIn(room)),
   ).find((one) => isWhole || one.channelId === channelId);
-  const what = first
-    ? problemSays(first, room.channelName)
-    : isWhole && hasMain && !state.slug
-      ? "Give the post an address."
-      : null;
-  return what && `It can’t go out like this. ${what}`;
+  if (!first) return null;
+  return `It can’t go out like this. ${problemSays(first, room.channelName)}`;
 }

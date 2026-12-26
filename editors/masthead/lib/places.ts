@@ -122,6 +122,7 @@ function textTroubles(state: PostState, room: Room): Troubles {
 const CHANGES: Partial<Record<ProblemCode, string>> = {
   "role-not-offered": "Choose another role for",
   "main-without-link": "Choose another role for",
+  "address-missing": "Add an address for",
   "alt-missing": "Add a description for",
   "alt-too-long": "Shorten the description for",
   "media-missing": "Add an image or video for",
@@ -137,6 +138,7 @@ const CHANGES: Partial<Record<ProblemCode, string>> = {
  */
 const FIXED: Partial<Record<ProblemCode, string>> = {
   "title-missing": "It has no title",
+  "address-missing": "It has no address",
   "role-not-offered": "It has the wrong role there",
   "main-without-link": "It has the wrong role there",
   "alt-missing": "Its file has no description",

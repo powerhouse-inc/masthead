@@ -39,8 +39,7 @@ export function NextStep(
   const steps = useSteps(draft);
   const step = stepOf(view.post.state, room);
   const isReady =
-    maySubmit(view.post, room) &&
-    obstaclesOf(typed.state, problems, room).length === 0;
+    maySubmit(view.post, room) && obstaclesOf(problems, room).length === 0;
   return (
     <span ref={spot} className="mh-only-narrow">
       {step === "judge" && view.news.length === 0 && <Verdict {...props} />}

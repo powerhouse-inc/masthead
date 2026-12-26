@@ -9,7 +9,14 @@ import type { PostState } from "../../lib/newsroom.js";
 import type { Room } from "../../lib/room.js";
 
 /** The part of the screen that a problem is shown at. */
-export type Spot = "place" | "title" | "text" | "summary" | "tags" | "media";
+export type Spot =
+  | "place"
+  | "title"
+  | "address"
+  | "text"
+  | "summary"
+  | "tags"
+  | "media";
 
 const SPOTS: Record<ProblemCode, Spot> = {
   "no-destination": "place",
@@ -20,6 +27,7 @@ const SPOTS: Record<ProblemCode, Spot> = {
   "main-without-link": "place",
   "no-text": "text",
   "title-missing": "title",
+  "address-missing": "address",
   "title-too-long": "title",
   "title-cut": "title",
   "title-signs": "title",
@@ -62,10 +70,6 @@ export const problemsAt = (
   room: Room,
 ): Problem[] =>
   stopsFirst(problems(state, room.moduleOf, channelStateIn(room), channelId));
-
-/** A post with a main place needs an address before anybody reviews it. */
-export const lacksAddress = ({ destinations, slug }: PostState): boolean =>
-  !slug && destinations.some(({ role }) => role === "MAIN");
 
 /** Each sentence once, with the places it is about, stops before notes. */
 export function grouped(

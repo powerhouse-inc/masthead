@@ -194,6 +194,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       at: iso(),
     }),
     actions.editContent({
+      slug: "the-post",
       body: `${written(author.id)} ${written(author.id)}`,
       by: author,
       at: iso(),
@@ -351,7 +352,9 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     }
     if (destinations.length === 0 || chance(0.25)) {
       return play(
-        actions.editContent({ title: chance(0.7) ? "" : title, by, at }),
+        chance(0.3)
+          ? actions.editContent({ slug: chance(0.7) ? null : "a-post", by, at })
+          : actions.editContent({ title: chance(0.7) ? "" : title, by, at }),
       );
     }
     // Teasers most of all: they are still to come when the main post is out.

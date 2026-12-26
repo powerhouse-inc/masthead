@@ -80,11 +80,8 @@ export function compareComposer(
     state.status,
   );
   if (isWhole) {
-    const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-    const isStopped =
-      blocking(problems(state, moduleOf, channelOf)).length > 0 ||
-      (hasMain && !state.slug);
-    const listed = obstaclesOf(state, allProblems(state, room), room);
+    const isStopped = blocking(problems(state, moduleOf, channelOf)).length > 0;
+    const listed = obstaclesOf(allProblems(state, room), room);
     expect(listed.length > 0, "what stands in the way").toBe(isStopped);
     expect(whyNotReady(state, room) !== null, "why it can't go out").toBe(
       isStopped,

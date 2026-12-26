@@ -21,6 +21,8 @@ const x: IntegrationModule = {
   ...blog,
   id: "x",
   name: "X",
+  // The address on the blog is no business of others.
+  delivery: substack.delivery,
   content: {
     ...blog.content,
     shape: "short",
@@ -126,7 +128,7 @@ const post = (rest: Partial<State> = {}): State => ({
   updatedAt: null,
   status: "DRAFT",
   title: "Hello",
-  slug: null,
+  slug: "hello",
   excerpt: "Short",
   body: "Some **bold** [news](https://a.de/n).",
   tags: ["a", "b"],
@@ -346,6 +348,18 @@ describe("problems", () => {
     expect(check({ destinations, title: " " })).toStrictEqual(
       one(channelId, "title-missing", "Add a title."),
     );
+  });
+
+  it("wants an address where the blog is among the places, and only there", () => {
+    const missing = one("blog", "address-missing", "Give the post an address.");
+    expect(check({ destinations: [main, teaser], slug: null })).toStrictEqual(
+      missing,
+    );
+    const copy = destination("blog", "COPY");
+    const letter = destination("substack", "MAIN");
+    const both = check({ destinations: [letter, copy], slug: "" });
+    expect(both).toContainEqual(missing[0]);
+    expect(check({ destinations: [letter], slug: null })).toStrictEqual([]);
   });
 
   it("needs no title for a short post of its own", () => {
@@ -1162,7 +1176,7 @@ describe("compose and the fingerprint", () => {
 
   // `compose` gives no slug, and nothing of a file that no channel gets.
   it.each<[string, (state: State) => void]>([
-    ["the slug", (state) => (state.slug = "hello")],
+    ["the slug", (state) => (state.slug = "goodbye")],
     ["a file that nothing uses", (state) => state.media.push(image("spare"))],
   ])("counts %s, which no channel is given here", (_, change) => {
     const before = post({ media: [image("m")], coverId: "m" });

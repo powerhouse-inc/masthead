@@ -3,7 +3,7 @@ import { memo, useId, type ReactNode } from "react";
 import type { Problem } from "../../../../lib/compose.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
-import { lacksAddress } from "./advice.js";
+import { isOnBlog } from "./address.js";
 import type { Draft, DraftView } from "./draft.js";
 import { Clashes } from "./Clashes.js";
 import { InkField, type Coloring } from "./InkField.js";
@@ -23,13 +23,6 @@ export const Details = memo(function Details(props: DetailsProps) {
   const { view, problems } = props;
   const room = useRoom();
   const { state } = view.post;
-  const isOnBlog = state.destinations.some(
-    ({ channelId }) => room.moduleOf(channelId)?.delivery.kind === "blog",
-  );
-  const lacks = lacksAddress({
-    ...state,
-    slug: view.words.slug?.trim() || null,
-  });
   return (
     <section
       aria-label="About the post"
@@ -50,12 +43,11 @@ export const Details = memo(function Details(props: DetailsProps) {
           field="slug"
           label="Address"
           isLine
-          hint={[
-            isOnBlog
+          hint={
+            isOnBlog(state, room)
               ? `On the blog: …/${room.publication.slug ?? "blog"}/${view.words.slug?.trim() || "such-as-this"}`
-              : "Only the blog uses it, and this post doesn’t go there.",
-            ...(lacks ? ["It needs one before a review."] : []),
-          ].join(" ")}
+              : "Not needed: this post doesn’t go to the blog."
+          }
           placeholder="such-as-this"
         />
         <Detail

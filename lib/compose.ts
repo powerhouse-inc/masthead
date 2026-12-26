@@ -37,6 +37,7 @@ export type ProblemCode =
   | "main-without-link"
   | "no-text"
   | "title-missing"
+  | "address-missing"
   | "title-too-long"
   | "title-cut"
   | "title-signs"
@@ -565,6 +566,10 @@ function contentProblems(
     content.shape === "article" || role === "MAIN" || role === "COPY";
   if (needsTitle && post.title.trim() === "") {
     add("title-missing", "Add a title.");
+  }
+  // It is part of an article's own address, and no other place uses it.
+  if (module.delivery.kind === "blog" && !post.slug) {
+    add("address-missing", "Give the post an address.");
   }
   const { maxLengthWithMedia } = content;
   const maxLength = content.maxLengthFor?.(settings) ?? content.maxLength;

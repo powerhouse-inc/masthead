@@ -6,6 +6,7 @@ import { blocking, problems } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
 import { channelStateIn } from "./channel-state.js";
 import { OFFLINE } from "./moving-slots.js";
+import { problemSays } from "./now.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { quoted } from "./standing.js";
@@ -45,14 +46,7 @@ export function whyStays(
 export function whyNotReady(state: PostState, room: Room): string | null {
   const found = blocking(
     problems(state, room.moduleOf, channelStateIn(room)),
-  ).map(({ channelId, code, message }) => {
-    const name = channelId === null ? "" : room.channelName(channelId);
-    // A missing title is the post's, wherever it was noticed.
-    const isNamed = code === "title-missing" || message.startsWith(name);
-    return isNamed ? message : `${name}: ${message}`;
-  });
-  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-  if (hasMain && !state.slug) found.push("Give the post an address.");
+  ).map((problem) => problemSays(problem, room.channelName));
   if (found.length === 0) return null;
   const [first, ...rest] = new Set(found);
   const more = rest.length === 0 ? "" : ` And ${rest.length} more.`;

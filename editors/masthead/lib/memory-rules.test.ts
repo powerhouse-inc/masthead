@@ -27,13 +27,22 @@ const at = ({ state }: PostDoc, channelId: string) =>
   state.deliveries.find((one) => one.channelId === channelId)!.at;
 
 describe("what the API will refuse, too", () => {
-  it("is a review of a main post without an address", async () => {
+  it("is a review of a post for the blog without an address", async () => {
+    const { actions, post } = desk();
+    const { contentRevision } = post("kettle").state;
+    await value(actions.editPost("kettle", { slug: null }, contentRevision));
+    expect(await refusal(actions.submit("kettle"))).toMatchObject({
+      code: "PROBLEMS",
+      problems: [{ code: "address-missing" }],
+    });
+  });
+
+  it("isn’t a review of a letter without one", async () => {
     const { actions, post } = desk();
     const { contentRevision } = post("zip").state;
     await value(actions.editPost("zip", { slug: null }, contentRevision));
-    expect((await refusal(actions.submit("zip"))).message).toBe(
-      "Give the post an address first, such as the-daily.",
-    );
+    await value(actions.submit("zip"));
+    expect(post("zip").state.status).toBe("IN_REVIEW");
   });
 
   it("is an address that another post has", async () => {

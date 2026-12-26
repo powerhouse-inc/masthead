@@ -34,7 +34,7 @@ const post = (
   updatedAt: null,
   status: "DRAFT",
   title: "Hello",
-  slug: null,
+  slug: "hello",
   excerpt: "Short",
   body: "Some news.",
   tags: [],
