@@ -1,7 +1,7 @@
 import { IMAGE } from "../../../../integrations/medium/limits.js";
 import { tagsOf } from "../../../../integrations/medium/tags.js";
+import { storyOf } from "../../../../lib/sent/medium.js";
 import { afterPosting, Unclear } from "../../../shared/errors.js";
-import { escapeHtml } from "../../../shared/html.js";
 import { checkAnswer, httpsUrl, request } from "../../../shared/http.js";
 import { coverOf, fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
@@ -47,13 +47,7 @@ export const mediumPublishAction = publishAction({
     const { id } = await userOf(auth.props);
     const image = file && (await upload(auth.props, file));
     const tags = tagsOf(input.tags);
-    // The title of a story is part of its content.
-    const content = [
-      `<h1>${escapeHtml(input.title)}</h1>`,
-      image &&
-        `<figure><img src="${escapeHtml(image)}" alt="${escapeHtml(cover.alt)}"></figure>`,
-      input.html,
-    ];
+    const picture = image ? { url: image, alt: cover.alt } : undefined;
 
     // The one request that puts the story online. Medium knows no key for a
     // repeated request.
@@ -64,7 +58,7 @@ export const mediumPublishAction = publishAction({
       json: {
         title: input.title,
         contentFormat: "html",
-        content: content.filter(Boolean).join("\n"),
+        content: storyOf(input, picture),
         ...(tags.length > 0 && { tags }),
         ...(input.canonicalUrl && { canonicalUrl: input.canonicalUrl }),
         publishStatus: "public",

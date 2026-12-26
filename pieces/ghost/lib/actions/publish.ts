@@ -4,6 +4,7 @@ import {
   MAX_EXCERPT,
   MAX_TITLE,
 } from "../../../../integrations/ghost/limits.js";
+import { tagsOf } from "../../../../integrations/ghost/tags.js";
 import type { PublishInput } from "../../../../integrations/types.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { checkAnswer, httpsUrl } from "../../../shared/http.js";
@@ -29,12 +30,6 @@ function checkLengths({ title, excerpt, media }: PublishInput) {
     }
   }
 }
-
-/** A name that starts with `#` would make a hidden tag. */
-const tagsOf = (tags: string[]) =>
-  [...new Set(tags.map((tag) => tag.trim().replace(/^#+/, "")))]
-    .filter(Boolean)
-    .map((name) => ({ name }));
 
 async function upload(api: ReturnType<typeof connect>, file: File) {
   const form = new FormData();
@@ -114,7 +109,7 @@ export const ghostPublishAction = publishAction({
     checkLengths(input);
     const file = cover && (await fetchMedia(cover, IMAGE));
     const image = file && (await upload(api, file));
-    const tags = tagsOf(input.tags);
+    const tags = tagsOf(input.tags).map((name) => ({ name }));
 
     // The one request that puts the post online. No newsletter is named, so
     // Ghost sends no email. It gives a repeated slug a number.

@@ -1,4 +1,10 @@
-import type { PublishInput } from "../../../integrations/types.js";
+/**
+ * The email that Mailchimp sends, for the piece and for its preview. So it is
+ * pure, and imports nothing of a server.
+ */
+import { PREVIEW_LENGTH } from "../../integrations/mailchimp/limits.js";
+import type { PublishInput } from "../../integrations/types.js";
+import { oneLine, shorten } from "../text.js";
 
 const ESCAPES: Record<string, string> = {
   "&": "&amp;",
@@ -60,19 +66,48 @@ blockquote { margin: 0 0 18px; padding-left: 16px; border-left: 3px solid #ccccc
 pre { white-space: pre-wrap; font-size: 14px; }
 td, th { padding: 4px 8px; }`;
 
+/** One line of at most `max` characters, cut at a word. */
+export const shortLine = (text: string, max: number): string =>
+  shorten(oneLine(text), max, ({ length }) => length);
+
+/** What stands in people's inboxes, before they open it. */
+export const inboxOf = ({
+  title,
+  excerpt,
+}: Pick<PublishInput, "title" | "excerpt">) => ({
+  subject: withoutMergeTags(oneLine(title)),
+  preview: withoutMergeTags(shortLine(excerpt, PREVIEW_LENGTH)),
+});
+
+/** What the email holds, in this order, with the cover below the title. */
+export const partsOf = ({
+  title,
+  html,
+  link,
+  canonicalUrl,
+}: Pick<PublishInput, "title" | "html" | "link" | "canonicalUrl">) => ({
+  title: withoutMergeTags(title.trim()),
+  html: withoutMergeTags(withoutPictures(html)),
+  /** Where "Read it online" leads. */
+  online: canonicalUrl ?? link,
+});
+
 /** The email, as HTML that mail programs can show and as plain text. */
 export function emailOf(
-  { title, html, text, link, canonicalUrl }: PublishInput,
+  input: Pick<
+    PublishInput,
+    "title" | "html" | "text" | "link" | "canonicalUrl"
+  >,
   cover: { url: string; alt: string } | undefined,
 ): { html: string; plain_text: string } {
-  const online = canonicalUrl ?? link;
+  const { title, html, online } = partsOf(input);
   const picture =
     cover &&
     `<p><img src="${escape(cover.url)}" alt="${escape(cover.alt)}" width="600" style="display:block; width:100%; max-width:600px; height:auto; border:0;"></p>`;
   const written = [
-    `<h1>${escape(title.trim())}</h1>`,
+    `<h1>${escape(title)}</h1>`,
     picture,
-    withoutPictures(html),
+    html,
     online && `<p><a href="${escape(online)}">Read it online</a></p>`,
   ];
   return {
@@ -97,8 +132,8 @@ ${withoutMergeTags(written.filter(Boolean).join("\n"))}
 </html>`,
     // Mailchimp adds its footer to the HTML, and here it wants the same said.
     plain_text: [
-      withoutMergeTags(title.trim()),
-      withoutMergeTags(text),
+      title,
+      withoutMergeTags(input.text),
       online && `Read it online: ${withoutMergeTags(online)}`,
       "Unsubscribe: *|UNSUB|*\n*|LIST:ADDRESSLINE|*",
     ]

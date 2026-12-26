@@ -1,10 +1,10 @@
 import {
   IMAGE,
-  PREVIEW_LENGTH,
   SUBJECT_LENGTH,
 } from "../../../../integrations/mailchimp/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { oneLine, shorten } from "../../../../lib/text.js";
+import { emailOf, inboxOf, shortLine } from "../../../../lib/sent/mailchimp.js";
+import { oneLine } from "../../../../lib/text.js";
 import {
   afterPosting,
   isCertain,
@@ -24,10 +24,6 @@ import {
   segmentOf,
 } from "../api.js";
 import { mailchimpAuth } from "../auth.js";
-import { emailOf, withoutMergeTags } from "../email.js";
-
-const shortLine = (text: string, max: number) =>
-  shorten(oneLine(text), max, ({ length }) => length);
 
 /** How Mailchimp calls a campaign that nobody has sent yet. */
 const DRAFT = "save";
@@ -282,10 +278,11 @@ export const mailchimpPublishAction = publishAction({
       if (!goesTo(recipients, wanted, itself)) throw changedByHand();
     }
 
+    const inbox = inboxOf(input);
     const settings = {
       title: `${shortLine(subject, 60)}${markOf(input)}`,
-      subject_line: withoutMergeTags(subject),
-      preview_text: withoutMergeTags(shortLine(input.excerpt, PREVIEW_LENGTH)),
+      subject_line: inbox.subject,
+      preview_text: inbox.preview,
       from_name: signIn.fromName.trim(),
       reply_to: signIn.fromEmail.trim(),
       auto_footer: true,

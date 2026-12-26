@@ -1,13 +1,11 @@
 import {
   ALT_LENGTH,
-  DESCRIPTION_LENGTH,
   IMAGE,
   MAX_IMAGES,
-  TITLE_LENGTH,
   VIDEO,
 } from "../../../../integrations/linkedin/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
-import { shorten } from "../../../../lib/text.js";
+import { linkedinCard } from "../../../../lib/sent/cards.js";
 import { afterPosting, PostRefused, Unclear } from "../../../shared/errors.js";
 import { fetchMedia } from "../../../shared/media.js";
 import { publishAction } from "../../../shared/publish.js";
@@ -16,28 +14,18 @@ import { linkedinAuth } from "../auth.js";
 import { littleText } from "../little-text.js";
 import { uploadImage, uploadVideo } from "../upload.js";
 
-const shortened = (text: string, max: number) =>
-  shorten(text.trim(), max, ({ length }) => length);
-
-/**
- * What stands below the text: files, or a card for the link. LinkedIn doesn't
- * look at a link itself, so the card has only what is given here.
- */
-function contentOf(
-  { link, title, excerpt, media }: PublishInput,
-  urns: readonly string[],
-) {
+/** What stands below the text: files, or a card for the link. */
+function contentOf(input: PublishInput, urns: readonly string[]) {
+  const { media } = input;
   const files = urns.map((id, index) => ({ id, altText: media[index].alt }));
   if (files.length > 1) return { multiImage: { images: files } };
   const file = files.at(0);
-  if (!link || media[0]?.kind === "VIDEO") return file && { media: file };
-  const description = shortened(excerpt, DESCRIPTION_LENGTH);
-  const heading = shortened(title, TITLE_LENGTH);
+  const card = linkedinCard(input);
+  if (!card) return file && { media: file };
+  const { description, ...rest } = card;
   return {
     article: {
-      source: link,
-      // "…" alone is what is left of a title that is one long link.
-      title: heading && heading !== "…" ? heading : new URL(link).hostname,
+      ...rest,
       ...(description && { description }),
       ...(file && { thumbnail: file.id, thumbnailAltText: file.altText }),
     },
