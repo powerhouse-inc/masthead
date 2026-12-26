@@ -58,7 +58,7 @@ The address says what to show, for example `?as=dario&theme=dark` or `?state=emp
 - `no-drive`: a new publication's drive doesn't open.
 - `primitives`: every button, field and menu on one page.
 
-Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, type "jump" to see a post go out, or "lose" to have the next thing done without an answer, as when a connection breaks. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
+Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, type "jump" to see a post go out, or type "lose" to have the next thing done without an answer, as when a connection breaks. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
 
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 

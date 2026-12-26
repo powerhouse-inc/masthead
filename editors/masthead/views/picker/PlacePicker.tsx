@@ -46,15 +46,13 @@ export const PlacePicker = memo(function PlacePicker({
     const wanted = nextFocus.current;
     nextFocus.current = [];
     for (const key of wanted) {
-      const element = part.current?.querySelector<HTMLElement>(
-        `[data-focus="${CSS.escape(key)}"], [data-focus="${CSS.escape(key)}"] button`,
+      const found = part.current?.querySelector<HTMLElement>(
+        `[data-focus="${CSS.escape(key)}"]`,
       );
-      if (element) {
-        const button = element.matches("button, select")
-          ? element
-          : element.querySelector<HTMLElement>("button");
-        return (button ?? element).focus({ preventScroll: true });
-      }
+      if (!found) continue;
+      // A chip is in a frame of its own.
+      const target = found.querySelector<HTMLElement>("button") ?? found;
+      return target.focus({ preventScroll: true });
     }
   }, [places]);
 
