@@ -1,5 +1,4 @@
 /** Once it is on its way: where it is by now, and what needs a person. */
-import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
 import { liveLink, shortAddress } from "../../lib/page-address.js";

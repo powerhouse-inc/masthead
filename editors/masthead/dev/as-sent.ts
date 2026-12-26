@@ -52,7 +52,7 @@ export function fileIn(
   { media }: PublishInput,
   files: Record<string, Buffer>,
 ): SentFile | null {
-  const [file] = media;
+  const file = media.at(0);
   if (!file) return null;
   const address = encodeURIComponent(file.mimeType);
   const isSent = all.some(

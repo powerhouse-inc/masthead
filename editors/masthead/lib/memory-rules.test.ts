@@ -229,7 +229,9 @@ describe("a step that somebody was faster with", () => {
     ]) {
       expect(await refusal(step())).toMatchObject({
         code: "CONFLICT",
-        message: expect.stringMatching(/^Somebody has reviewed this post/),
+        message: expect.stringMatching(
+          /^Somebody has reviewed this post/,
+        ) as string,
       });
     }
     // Neither is a text that isn't on their screen taken back.
@@ -240,7 +242,9 @@ describe("a step that somebody was faster with", () => {
     );
     expect(await refusal(actions.withdraw("kettle", read))).toMatchObject({
       code: "CONFLICT",
-      message: expect.stringMatching(/^Somebody has changed this text/),
+      message: expect.stringMatching(
+        /^Somebody has changed this text/,
+      ) as string,
     });
     await value(actions.withdraw("kettle", stepSeen(post("kettle").state)));
   });
@@ -262,7 +266,9 @@ describe("places that a colleague has just changed", () => {
       await refusal(actions.setDestinations("kettle", all, on)),
     ).toMatchObject({
       code: "CONFLICT",
-      message: expect.stringMatching(/^Somebody has changed .* this place/),
+      message: expect.stringMatching(
+        /^Somebody has changed .* this place/,
+      ) as string,
     });
     const { destinations } = post("kettle").state;
     expect(destinations.some(({ channelId }) => channelId === "x")).toBe(false);

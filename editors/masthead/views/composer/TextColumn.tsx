@@ -59,7 +59,7 @@ export function TextColumn({
         </ReadArea>
       )}
       {isLocked && <Locked post={post} mayEdit={mayEdit} />}
-      {change && place && setChange && (
+      {change && place && (
         <div className="mb-6">
           <RefusedPart
             draft={draft}

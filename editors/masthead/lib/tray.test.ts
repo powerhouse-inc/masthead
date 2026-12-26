@@ -104,7 +104,7 @@ describe("what somebody has begun on New post", () => {
     device.state.isFull = true;
     tray.set((all) => ({ ...all, line: "Half an idea" }));
     expect(begunIn(tray)).toMatchObject([
-      { isKept: false, text: expect.stringMatching(/can’t keep it/) },
+      { isKept: false, text: expect.stringMatching(/can’t keep it/) as string },
       { isKept: false },
     ]);
   });

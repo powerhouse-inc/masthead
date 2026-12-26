@@ -162,8 +162,8 @@ describe("a device that is full", () => {
     const left = drafts.saveAll();
     await settled();
     expect(await left).toMatchObject([
-      { isKept: false, text: expect.stringMatching(/copy them\.$/) },
-      { isKept: false, text: expect.stringMatching(/copy it\.$/) },
+      { isKept: false, text: expect.stringMatching(/copy them\.$/) as string },
+      { isKept: false, text: expect.stringMatching(/copy it\.$/) as string },
     ]);
     device.isFull = false;
     inside.setOnline(false);
@@ -292,7 +292,7 @@ describe("signing out", () => {
     const left = drafts.saveAll();
     await settled();
     expect(await left).toMatchObject([
-      { text: expect.stringMatching(/doesn’t answer/) },
+      { text: expect.stringMatching(/doesn’t answer/) as string },
     ]);
   });
 });

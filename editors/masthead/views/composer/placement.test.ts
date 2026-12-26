@@ -111,7 +111,7 @@ describe("the places of a post", () => {
         mediaId: null,
         ...one,
         withoutMedia: false,
-        delayMinutes: one.delayMinutes ?? 0,
+        delayMinutes: Number(one.delayMinutes),
       }));
     const roleOf = (all: typeof next, id: string) =>
       all.find((one) => one.channelId === id)?.role;
