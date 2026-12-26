@@ -185,6 +185,21 @@ describe("withImages", () => {
     expect(swap(text)).toEqual({ markdown: text, left: [PHOTO] });
   });
 
+  it("gives up in time if the same images stand in code again and again", () => {
+    const line = Array.from(
+      { length: 80 },
+      (_, n) => `![a](https://a.example/${n}.png)`,
+    ).join(" ");
+    const code = Array(80).fill(line).join("\n");
+    const start = performance.now();
+    const { left } = withImages(`\`\`\`\n${code}\n\`\`\`\n\n${line}`, (src) =>
+      src.replace("a.example", "b.example"),
+    );
+    expect(left.length).toBeGreaterThan(0);
+    // It took 15 seconds, while nothing else could happen.
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+
   it("keeps an image where it is if there is no other address", () => {
     const text = `![x](${PHOTO})`;
     expect(withImages(text, (src) => src)).toEqual({

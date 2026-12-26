@@ -301,8 +301,12 @@ function movedAtOnce(text: string, addressOf: AddressOf): string | undefined {
   return isRight ? result : undefined;
 }
 
-/** One by one takes a second for so many, as the text is read for each. */
-const MOST_ONE_BY_ONE = 60;
+/**
+ * One by one, the text is read again and again. So many characters take about a
+ * third of a second, for all images together. It is no time limit, because the
+ * checks before a review and the publisher have to come to the same.
+ */
+const MOST_READ = 10_000_000;
 
 /**
  * The text with each image at the address that `addressOf` gives for its `src`,
@@ -324,22 +328,28 @@ export function withImages(
     });
   // A new address isn't moved once more.
   const moved = new Set<string>();
-  let tries = 0;
+  let read = 0;
   for (let image = toMove(); image; image = toMove()) {
     const src = srcOf(image);
-    if (++tries > MOST_ONE_BY_ONE) {
-      left.add(src);
-      continue;
+    if (read > MOST_READ) {
+      // What is left of them is left at once.
+      for (const other of allImages(text).map(srcOf)) {
+        if (addressOf(other) !== other && !moved.has(other)) left.add(other);
+      }
+      break;
     }
     const address = addressOf(src);
-    const count = (one: string, where: string) =>
-      allImages(where).filter((other) => srcOf(other) === one).length;
+    read += text.length;
+    const count = (one: string, where: string) => {
+      read += where.length;
+      return allImages(where).filter((other) => srcOf(other) === one).length;
+    };
     const [before, others] = [count(src, text), count(address, text)];
     const { raw } = image;
     const next = rewritten(image, address);
     let isMoved = false;
     // The same signs can also stand in a code block, where they mean nothing.
-    for (let at = text.indexOf(raw); raw && at !== -1;) {
+    for (let at = text.indexOf(raw); raw && at !== -1 && read <= MOST_READ;) {
       const changed = text.slice(0, at) + next + text.slice(at + raw.length);
       if (
         count(src, changed) === before - 1 &&
