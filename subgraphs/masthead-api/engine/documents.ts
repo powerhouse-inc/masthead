@@ -22,7 +22,7 @@ import {
 } from "../permissions/create.js";
 import { byId, existing } from "../permissions/by-id.js";
 import { documentsIn } from "../permissions/find.js";
-import { withOwnId } from "../permissions/own-id.js";
+import { freeNow, withOwnId } from "../permissions/own-id.js";
 import { hangsOnlyUnder } from "../permissions/parents.js";
 import {
   groupPolicy,
@@ -138,6 +138,8 @@ export async function findDocument<TKind extends Kind>(
   if (!document || !driveId || !(await isSound(document, kind, driveId))) {
     return undefined;
   }
+  // The engine is only told the id, and looks for the document by itself.
+  await freeNow(document.header.id);
   return document as Kinds[TKind];
 }
 

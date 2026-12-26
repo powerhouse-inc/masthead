@@ -24,8 +24,16 @@ interface Claim {
   by: string;
 }
 
+/**
+ * How the reactor refuses it. The id is ours, and what has no quotation mark in
+ * it. The other document's can be anything: once, whoever made a document chose
+ * its id.
+ */
 const AMBIGUOUS =
-  /^Ambiguous identifier "(.+?)": .*slug for document ID "(.+?)"/;
+  /^Ambiguous identifier "([^"]+)": matches both .* and slug for document ID "([^]*)$/;
+
+/** Enough of a document's id to find it, on one line. */
+const legible = (id: string) => JSON.stringify(id.slice(0, 80)).slice(1, -1);
 
 /**
  * The claim that made the reactor refuse an id, if the id is that of a document
@@ -34,8 +42,9 @@ const AMBIGUOUS =
  */
 async function claimIn(error: unknown): Promise<Claim | undefined> {
   const message = error instanceof Error ? error.message : "";
-  const [, id, by] = AMBIGUOUS.exec(message) ?? [];
-  return id && by && (await isMarked(id)) ? { id, by } : undefined;
+  const [, id, rest] = AMBIGUOUS.exec(message) ?? [];
+  if (!id || !rest || !(await isMarked(id))) return undefined;
+  return { id, by: legible(rest.replace(/"\. Please use [^"]*$/, "")) };
 }
 
 /** Somebody has to be very quick to claim an id again that often in between. */
@@ -114,6 +123,13 @@ async function free({ id, by }: Claim, needs: Stage): Promise<void> {
   tell({ id, by });
   lookAgainLater(id);
 }
+
+/**
+ * Makes sure that others who look for a document of ours by id or slug find it
+ * right now, such as the workflow engine. For Connect, see `keepFree`.
+ */
+export const freeNow = (id: string): Promise<string> =>
+  withOwnId(() => switchboard().client.read.resolveIdOrSlug(id), "readable");
 
 // ── for Connect ───────────────────────────────────────────────────────────
 

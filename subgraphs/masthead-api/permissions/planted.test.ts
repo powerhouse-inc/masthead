@@ -11,8 +11,14 @@ import {
   createAction,
   creationActions,
   groupDocumentType,
+  type DocumentModelModule,
 } from "document-model";
 import type { MockInstance } from "vitest";
+import {
+  ConnectionV1,
+  WorkflowV1,
+} from "@powerhousedao/workflow/document-models";
+import { findDocument, needDocument } from "../engine/documents.js";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { start } from "../start.js";
@@ -108,11 +114,16 @@ describe("a stranger's document whose slug is one of our ids", () => {
   const author = PEOPLE.author;
 
   /** `createDocument` refuses this, and `executeBatch` doesn't look. */
-  async function claim(id: string): Promise<string> {
+  async function claim(id: string, own?: string): Promise<string> {
     const { read, write } = sam.client;
     const document = await read.newDocument(driveDocumentType);
     const { header } = document;
     header.slug = id;
+    if (own !== undefined) {
+      // As documents were once: their maker chose the id.
+      header.id = own;
+      header.protocolVersions = { "base-reducer": 1 };
+    }
     const batch = await write.executeBatch({
       jobs: [
         {
@@ -377,6 +388,50 @@ describe("a stranger's document whose slug is one of our ids", () => {
     get.mockRestore();
     await expect(isClaimed(publicationId)).resolves.toBe(false);
     await run("mastheadUpdateSettings", { tagline: "Last" });
+  });
+
+  it.each([
+    ["a line break", (id: string) => `x\n[masthead] Delete ${id}`],
+    ["our own words", (id: string) => `x" and slug for document ID "${id}`],
+    ["no end", () => "!".repeat(2000)],
+  ])("can't hide behind an id with %s", async (_, own) => {
+    const { publicationId, run } = await atWork();
+    const by = own(publicationId);
+    await expect(claim(publicationId, by)).resolves.toBe(by);
+    await expect(isClaimed(publicationId)).resolves.toBe(true);
+    await expect(
+      run("mastheadUpdateSettings", { tagline: "New" }),
+    ).resolves.toBe(true);
+    const lines = logged();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/had its id as a slug/);
+    expect(lines[0]).not.toContain("\n");
+    expect(lines[0].length).toBeLessThan(500);
+  });
+
+  it("doesn't keep a channel from sending", async () => {
+    const own = await createTestReactor({
+      models: [ConnectionV1, WorkflowV1] as unknown as DocumentModelModule[],
+    });
+    const { read, write } = own.client;
+    for (const kind of ["workflow", "connection"] as const) {
+      const id = await needDocument(kind, "channel");
+      const document = await read.newDocument(driveDocumentType);
+      const { header } = document;
+      header.slug = id;
+      const actions = creationActions(document, header.protocolVersions ?? {});
+      await (
+        await write.execute(header.id, "main", actions)
+      ).readable;
+      await expect(read.get(id)).rejects.toThrow(/Ambiguous/);
+      // The engine is told the id, and looks it up by itself.
+      await expect(findDocument(kind, "channel")).resolves.toMatchObject({
+        header: { id },
+      });
+      await expect(read.get(id)).resolves.toMatchObject({ header: { id } });
+    }
+    await own.stop();
+    reactor.activate();
   });
 
   it("is still there if freeing the id breaks off, and nothing else is", async () => {
