@@ -82,7 +82,7 @@ export const sameWish = (one: Wanted, other: Wanted) =>
  * Whether the post holds only what these tries have put in it. They may have
  * broken off in the middle, so each part counts by itself.
  */
-function isAsLeft(state: PostState, tries: readonly Wanted[]): boolean {
+export function isAsLeft(state: PostState, tries: readonly Wanted[]): boolean {
   const isEmpty =
     state.body === "" &&
     state.excerpt === "" &&

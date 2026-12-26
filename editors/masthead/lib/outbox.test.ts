@@ -31,7 +31,7 @@ const pass = (milliseconds: number) =>
   vi.advanceTimersByTimeAsync(milliseconds);
 const reload = () => {
   tray = createTray(() => store, "tray");
-  outbox = createOutbox(latest, tray);
+  outbox = createOutbox(latest, tray, "noor");
 };
 /** What a screen begins with, as if it was opened now. */
 const opened = (change: Partial<NewDraft> = {}) => {
@@ -193,6 +193,89 @@ it("a copy of the tab makes posts of its own", async () => {
   void outbox.sendDraft(copy.id);
   await pass(2 * SLOW);
   expect(titles()).toEqual(["Post A", "Post B"]);
+});
+
+it("a copy of the tab has tries of its own also after a refusal", async () => {
+  const a = opened({ title: "Post A" });
+  put(a);
+  newsroom.setOnline(false);
+  void outbox.sendDraft(a.id);
+  await pass(SLOW);
+  newsroom.setOnline(true);
+  const firstOutbox = outbox;
+  reload();
+  const copy = opened();
+  expect(copy.title).toBe("Post A");
+  void firstOutbox.sendDraft(a.id);
+  await pass(4 * SLOW);
+  put({ ...copy, title: "Post B" });
+  void outbox.sendDraft(copy.id);
+  await pass(4 * SLOW);
+  expect(titles()).toEqual(["Post A", "Post B"]);
+});
+
+it("the next draft isn't offered the slot of one that is on its way", async () => {
+  const a = opened({ title: "Post A" });
+  put(a);
+  void outbox.sendDraft(a.id);
+  await pass(100);
+  const b = opened({ title: "Post B" });
+  put(b);
+  const sent = outbox.sendDraft(b.id);
+  await pass(4 * SLOW);
+  const answer = await sent;
+  expect(answer?.ok && answer.value.withoutSlot).toBeNull();
+  const [first, second] = added().map(({ state }) => state.schedule?.slotAt);
+  expect(first).toBeTruthy();
+  expect(second).toBeTruthy();
+  expect(second).not.toBe(first);
+});
+
+describe("an action that throws", () => {
+  const broken = () => {
+    const ready = latest();
+    const createPost = () => Promise.reject(new Error("Broken."));
+    return { ...ready, actions: { ...ready.actions, createPost } };
+  };
+  it("is a try that nobody has heard of", async () => {
+    outbox = createOutbox(broken, tray, "noor");
+    const a = opened({ title: "Post A" });
+    put(a);
+    const sent = outbox.sendDraft(a.id);
+    const idea = outbox.saveIdea("Lint");
+    await pass(SLOW);
+    expect((await sent)?.ok).toBe(false);
+    expect((await idea)?.ok).toBe(false);
+    expect(items()).toEqual(["Post A: unheard"]);
+    expect(tray.get().ideas[0].state).toBe("unheard");
+  });
+});
+
+describe("somebody else at the same page", () => {
+  it("sends nothing that isn't theirs", async () => {
+    void outbox.saveIdea("First idea");
+    void outbox.saveIdea("Second idea");
+    const a = opened({ title: "Post A" });
+    put(a);
+    await pass(100);
+    // The first is on its way, and the second hasn't left yet.
+    newsroom.become("dario");
+    void outbox.sendDraft(a.id);
+    await pass(20 * SLOW);
+    expect(titles()).toEqual(["First idea"]);
+    expect(added()[0].state.author?.id).toBe("noor");
+    // Nobody could look whether the first is right, so it waits for Noor.
+    const left = tray.get().ideas.map(({ title, state }) => [title, state]);
+    expect(left).toEqual([
+      ["First idea", "unheard"],
+      ["Second idea", "refused"],
+    ]);
+    expect(items()).toEqual(["Post A: refused"]);
+    newsroom.become("noor");
+    void outbox.sendDraft(a.id);
+    await pass(4 * SLOW);
+    expect(titles()).toContain("Post A");
+  });
 });
 
 describe("ideas", () => {

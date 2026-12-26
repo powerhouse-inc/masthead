@@ -1,26 +1,24 @@
-/** What was begun before and isn't on the screen, each with its next step. */
+/** What was begun before and isn't on the screen, each with its next steps. */
 import type { DraftItem } from "../../lib/tray.js";
 import { draftSays } from "../../lib/tray-words.js";
 import { useReady } from "../../lib/use-newsroom.js";
 import { Button } from "../../ui/index.js";
 import type { DraftDesk } from "./use-draft.js";
 
+/** What only closes a row looks quieter than what goes on. */
+const QUIET = ["another", "throw", "hide"];
+
 export function DraftRows({
-  desk: { beside, openPost, retry, goOn, drop },
+  desk: { beside, press },
   onDone,
 }: {
   desk: DraftDesk;
-  /** After a row is gone, and with it what had the focus. */
+  /** The button may be gone, and with it the focus. */
   onDone: () => void;
 }) {
   const { posts, me } = useReady();
   const row = (item: DraftItem) => {
-    const { text, next, postId } = draftSays(item, posts, me.id);
-    const isMaybe = item.state === "unheard";
-    const and = (task: () => void) => () => {
-      task();
-      onDone();
-    };
+    const { text, buttons } = draftSays(item, posts, me.id);
     return (
       <li
         key={item.draft.id}
@@ -29,20 +27,20 @@ export function DraftRows({
         <span className="min-w-0 flex-[1_1_260px] font-semibold wrap-anywhere">
           {text}
         </span>
-        {next !== null && (
-          <span className="flex flex-wrap gap-2">
-            {next === "open" && postId !== null && (
-              <Button onClick={() => openPost(item, postId)}>Open it</Button>
-            )}
-            {next === "retry" && (
-              <Button onClick={and(() => retry(item))}>Try again</Button>
-            )}
-            {next === "go-on" && (
-              <Button onClick={and(() => goOn(item))}>Go on with it</Button>
-            )}
-            <Button look="quiet" onClick={and(() => drop(item))}>
-              {isMaybe ? "Start another" : "Throw it away"}
-            </Button>
+        {buttons.length > 0 && (
+          <span className="flex flex-wrap gap-x-1 gap-y-2">
+            {buttons.map(({ does, label }) => (
+              <Button
+                key={does}
+                look={QUIET.includes(does) ? "quiet" : "line"}
+                onClick={() => {
+                  press(item, does);
+                  if (does !== "open") onDone();
+                }}
+              >
+                {label}
+              </Button>
+            ))}
           </span>
         )}
       </li>

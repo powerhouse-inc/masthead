@@ -59,22 +59,28 @@ function cutOff<T extends DraftItem | IdeaItem>(item: T, attempt: Attempt): T {
     : { ...item, state: "refused", why: NOT_SENT };
 }
 
+/**
+ * What is surely no post begins anew, since a copy of the tab has the same
+ * origin and may make another post with it.
+ */
+const attemptOf = ({ state }: DraftItem | IdeaItem, attempt: Attempt) =>
+  state === "unheard" ? attempt : freshAttempt();
+
 function read(store: () => Store, key: string): Tray {
   try {
     const value: unknown = JSON.parse(store().getItem(key) ?? "null");
     if (!isTray(value)) return EMPTY;
     return {
       ...value,
-      drafts: value.drafts.map((item) =>
-        // Never sent, so nobody knows its origin. A copy of the tab has it, too.
-        item.draft.attempt.tries.length === 0
-          ? {
-              ...cutOff(item, item.draft.attempt),
-              draft: { ...item.draft, attempt: freshAttempt() },
-            }
-          : cutOff(item, item.draft.attempt),
-      ),
-      ideas: value.ideas.map((item) => cutOff(item, item.attempt)),
+      drafts: value.drafts.map((kept) => {
+        const item = cutOff(kept, kept.draft.attempt);
+        const attempt = attemptOf(item, item.draft.attempt);
+        return { ...item, draft: { ...item.draft, attempt } };
+      }),
+      ideas: value.ideas.map((kept) => {
+        const item = cutOff(kept, kept.attempt);
+        return { ...item, attempt: attemptOf(item, item.attempt) };
+      }),
     };
   } catch {
     return EMPTY;
@@ -150,6 +156,15 @@ export const dropDraft = (tray: Tray, id: string): Tray => ({
   ...tray,
   drafts: tray.drafts.filter(({ draft }) => draft.id !== id),
 });
+
+/** The times that other drafts ask for at this moment. */
+export const takenBy = ({ drafts }: Tray, exceptId: string): number[] =>
+  drafts.flatMap(({ draft, state }) => {
+    const slot = draft.attempt.tries.at(-1)?.slot;
+    return state === "sending" && draft.id !== exceptId && slot
+      ? [slot.at]
+      : [];
+  });
 
 // ── ideas ─────────────────────────────────────────────────────────────────
 

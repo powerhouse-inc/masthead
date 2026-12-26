@@ -1,18 +1,23 @@
 /**
- * Somebody types, sends, leaves, comes back and reloads on a connection that
- * breaks at any moment. Whatever the order: each draft and each idea is there
- * once in the end, with the last words that were typed for it.
+ * Somebody types, sends, leaves, comes back, reloads and presses every button
+ * there is, on a connection that breaks at any moment. Whatever the order: in
+ * the end each draft and each idea is there once, in its last words, but for
+ * those that were thrown away by a button that says so.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
-import { openDraft, type NewDraft } from "./new-draft.js";
+import { openDraft } from "./new-draft.js";
 import type { Actions, Answering, Ready } from "./newsroom.js";
 import { createOutbox } from "./outbox.js";
 import { placeIn } from "./place.js";
 import { roomOf } from "./room.js";
-import { createTray, draftFor, itemOf, putDraft } from "./tray.js";
+import { createSheet } from "./sheet.js";
+import { createTray } from "./tray.js";
+import { draftSays, type RowButton } from "./tray-words.js";
 
 const SEEDS = 60;
+/** Which buttons of the rows were pressed, over all seeds. */
+const pressed = new Set<RowButton>();
 const STEPS = 40;
 
 /** The same numbers for the same seed. */
@@ -28,8 +33,14 @@ function person(seed: number) {
   const roll = dice(seed);
   const newsroom = sampleNewsroom({ delay: 50 + roll(1500) });
   const before = newsroom.snapshot().posts.length;
-  /** The last title of each draft, and all ideas. */
-  const wanted = new Map<string, string>();
+  /** The last words of each draft, without those that were thrown away. */
+  const last = new Map<string, string>();
+  const typedEver = new Set(["DRAFT ", ""]);
+  /**
+   * Those that were kept beside their post. A change may still have been on its
+   * way to that post, and then both have the same words.
+   */
+  const apart = new Set<string>();
   const ideas: string[] = [];
   let kept = new Map<string, string>();
   let count = 0;
@@ -65,44 +76,84 @@ function person(seed: number) {
       return { ...ready, actions };
     };
     const tray = createTray(() => store, "tray");
-    const outbox = createOutbox(latest, tray);
-    return { tray, outbox, end: () => (hasEnded = true) };
+    const outbox = createOutbox(latest, tray, "noor");
+    return { tray, outbox, latest, end: () => (hasEnded = true) };
   }
   let now = page(kept);
-  const open = (): NewDraft =>
-    openDraft({
-      place: placeIn("#/new"),
-      kept: draftFor(now.tray.get()),
-      last: null,
-      room: roomOf(newsroom.snapshot()),
-    }).draft;
-  /** What the screen holds, which may be older than what the tray knows. */
-  let form = open();
+  /** The screen, which is there anew whenever somebody comes back to it. */
+  const arrive = () =>
+    createSheet({
+      latest: now.latest,
+      tray: now.tray,
+      outbox: now.outbox,
+      open: (draft) =>
+        openDraft({
+          place: placeIn("#/new"),
+          kept: draft,
+          last: null,
+          room: roomOf(newsroom.snapshot()),
+        }),
+    });
+  let sheet = arrive();
+  const shownId = () => sheet.get().draft.id;
 
   const steps = {
     type() {
-      // A draft that has become a post has left the screen by then.
-      if (wanted.has(form.id) && !itemOf(now.tray.get(), form.id)) {
-        form = open();
-      }
-      form = { ...form, title: `Draft ${count++}` };
-      if (roll(3) === 0) form = { ...form, when: { kind: "later" } };
-      wanted.set(form.id, form.title);
-      now.tray.set((all) => putDraft(all, form));
+      const typed =
+        roll(2) === 0
+          ? { title: `Draft ${count++}` }
+          : { brief: `Brief ${count++}` };
+      const more = roll(3) === 0 ? { when: { kind: "later" as const } } : {};
+      sheet.change({ ...typed, ...more });
+      const { title, brief } = sheet.get().draft;
+      last.set(shownId(), `DRAFT ${title}/${brief}`);
+      typedEver.add(`DRAFT ${title}`).add(brief);
     },
-    send: () => void now.outbox.sendDraft(form.id),
-    other() {
-      form = open();
+    send: () => void sheet.send(),
+    leave: () => (sheet = arrive()),
+    another: () => sheet.another(),
+    startOver() {
+      const gone = sheet.startOver();
+      if (gone && roll(2) === 0) sheet.back(gone);
+      else if (gone) last.delete(gone.draft.id);
+    },
+    press() {
+      const rows = now.tray
+        .get()
+        .drafts.filter(({ draft }) => draft.id !== shownId());
+      const row = rows.at(roll(rows.length || 1));
+      if (!row) return;
+      const { posts } = newsroom.snapshot();
+      const { buttons } = draftSays(row, posts, "noor");
+      const button = buttons.at(roll(buttons.length || 1));
+      if (!button) return;
+      pressed.add(button.does);
+      const { gone, isSent } = sheet.press(row.draft.id, button.does);
+      if (isSent) void sheet.send();
+      if (button.does === "apart") apart.add(row.draft.id);
+      // Undo, half of the time.
+      if (gone && roll(2) === 0) sheet.back(gone);
+      else if (gone && button.label.startsWith("Throw away")) {
+        last.delete(gone.draft.id);
+      }
     },
     idea() {
       ideas.push(`Idea ${count++}`);
       void now.outbox.saveIdea(ideas.at(-1)!);
     },
-    again() {
-      for (const { draft } of now.tray.get().drafts) {
-        void now.outbox.sendDraft(draft.id);
-      }
+    ideaAgain() {
       for (const { id } of now.tray.get().ideas) void now.outbox.retryIdea(id);
+    },
+    /** In the post itself, from somewhere else. */
+    write() {
+      const made = newsroom.snapshot().posts.slice(before);
+      const post = made.at(roll(made.length || 1));
+      if (!post || post.state.status !== "DRAFT") return;
+      const { contentRevision } = post.state;
+      const body = `Text ${count++}`;
+      void newsroom
+        .snapshot()
+        .actions.editPost(post.id, { body }, contentRevision);
     },
     lose: () => newsroom.loseNextAnswer(),
     network: () => newsroom.setOnline(roll(2) === 0),
@@ -110,11 +161,13 @@ function person(seed: number) {
       now.end();
       kept = new Map(kept);
       now = page(kept);
-      form = open();
+      sheet = arrive();
     },
   };
   const names = Object.keys(steps) as (keyof typeof steps)[];
-  const often = [...names, "type", "send", "type", "send"] as typeof names;
+  const more = ["type", "send", "press", "network", "lose"] as const;
+  // Mostly this, since only a try that nobody has heard of has all the buttons.
+  const often = [...names, ...more, ...more, "send", "send"] as const;
   return {
     async live() {
       for (let step = 0; step < STEPS; step++) {
@@ -125,7 +178,10 @@ function person(seed: number) {
       for (let turn = 0; turn < 6; turn++) {
         newsroom.setOnline(true);
         await vi.advanceTimersByTimeAsync(60_000);
-        steps.again();
+        for (const { draft } of now.tray.get().drafts) {
+          void now.outbox.sendDraft(draft.id);
+        }
+        steps.ideaAgain();
       }
       await vi.advanceTimersByTimeAsync(60_000);
     },
@@ -134,13 +190,21 @@ function person(seed: number) {
       newsroom
         .snapshot()
         .posts.slice(before)
-        .map(({ state }) => `${state.status} ${state.title}`)
-        .sort(),
+        .map(({ state: { status, title, brief } }) =>
+          status === "IDEA" ? `IDEA ${title}` : `DRAFT ${title}/${brief}`,
+        )
+        // Sent before anybody has typed anything.
+        .filter((words) => words !== "DRAFT /"),
+    /** What has to be there, and how often it may be. */
     wanted: () =>
-      [
-        ...[...wanted.values()].map((title) => `DRAFT ${title}`),
-        ...ideas.map((title) => `IDEA ${title}`),
-      ].sort(),
+      new Map([
+        ...[...last].map(([id, words]): [string, number] => [
+          words,
+          apart.has(id) ? 2 : 1,
+        ]),
+        ...ideas.map((title): [string, number] => [`IDEA ${title}`, 1]),
+      ]),
+    typedEver,
   };
 }
 
@@ -152,13 +216,34 @@ it("ends with everything there once, in its last words", async () => {
   for (let seed = 1; seed <= SEEDS; seed++) {
     const one = person(seed);
     await one.live();
-    expect(one.left(), `seed ${seed}`).toEqual({
-      drafts: [],
-      ideas: [],
-      line: "",
-    });
-    expect(one.made(), `seed ${seed}`).toEqual(one.wanted());
-    most = Math.max(most, one.made().length);
+    const which = `seed ${seed}`;
+    expect(one.left(), which).toEqual({ drafts: [], ideas: [], line: "" });
+    const made = one.made();
+    const wanted = one.wanted();
+    for (const [words, most] of wanted) {
+      const times = made.filter((other) => other === words).length;
+      expect(times, `${which}: ${words}`).toBeGreaterThanOrEqual(1);
+      expect(times, `${which}: ${words}`).toBeLessThanOrEqual(most);
+    }
+    // More is there only if a draft was thrown away, or kept beside its post.
+    const others = made.filter((words) => !wanted.has(words));
+    for (const words of others) {
+      // By its parts, since a change can break off between the two.
+      const isTyped = words.split("/").every((part) => one.typedEver.has(part));
+      expect(isTyped, `${which}: ${words}`).toBe(true);
+    }
+    most = Math.max(most, made.length);
   }
-  expect(most).toBeGreaterThan(8);
+  expect(most).toBeGreaterThan(6);
+  // Enough of it happened for this to mean something.
+  expect([...pressed].sort()).toEqual([
+    "another",
+    "apart",
+    "go-on",
+    "hide",
+    "open",
+    "retry",
+    "throw",
+    "update",
+  ]);
 }, 120_000);

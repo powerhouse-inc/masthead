@@ -11,6 +11,8 @@
  *   only `online` changes. People have half-written texts in the app, and they
  *   are lost as soon as it is taken away. It leaves `ready` only when the person
  *   signs out or may no longer be here.
+ * - Every action ends. If no answer comes within a minute or so, it ends in
+ *   `FAILED`. Ideas wait for each other, so one without an end would stop all.
  * - Refusals read as `refusalOf` in `refusals.ts` puts them, but for `CONFLICT`
  *   and `PROBLEMS`, which a newsroom has to handle before it: see `actions.ts`.
  */

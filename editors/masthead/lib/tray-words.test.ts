@@ -21,7 +21,7 @@ const draft = (change: Partial<NewDraft> = {}): NewDraft => ({
   title: "Zips",
   ...change,
 });
-const says = (item: Omit<DraftItem, "why"> & { why?: string }) =>
+const says = (item: Omit<DraftItem, "why"> & { why?: string | null }) =>
   draftSays({ why: null, ...item }, latest().posts, "noor");
 
 beforeEach(() => {
@@ -29,22 +29,37 @@ beforeEach(() => {
   newsroom = sampleNewsroom();
 });
 
+const buttons = (item: DraftItem) =>
+  draftSays(item, latest().posts, "noor").buttons.map(({ label }) => label);
+/** The try got through, and nobody heard of it. */
+async function unheard(zips = draft({ brief: "Sliders." })) {
+  const attempt = freshAttempt();
+  newsroom.loseNextAnswer();
+  const wanted = wantedFrom(zips, [], roomOf(latest()), SAMPLE_NOW);
+  await done(createOnce(latest, wanted, attempt));
+  const item: DraftItem = {
+    draft: { ...zips, attempt },
+    state: "unheard",
+    why: null,
+  };
+  return { item, post: latest().posts.at(-1)! };
+}
+
 describe("a draft beside the one on the screen", () => {
   it("says how far it is", () => {
-    expect(says({ draft: draft(), state: "sending" })).toEqual({
+    const item = { draft: draft(), why: null };
+    expect(says({ ...item, state: "sending" })).toEqual({
       text: "Your post “Zips” is on its way.",
-      next: null,
+      buttons: [],
       postId: null,
     });
-    expect(says({ draft: draft(), state: "open" })).toMatchObject({
-      text: "Your post “Zips” isn’t finished.",
-      next: "go-on",
-    });
+    expect(says({ ...item, state: "open" }).text).toBe(
+      "Your post “Zips” isn’t finished.",
+    );
     const why = "This time has passed. Choose a later one.";
-    expect(says({ draft: draft(), state: "refused", why })).toMatchObject({
-      text: `Your post “Zips” isn’t there yet. ${why}`,
-      next: "go-on",
-    });
+    expect(says({ ...item, state: "refused", why }).text).toBe(
+      `Your post “Zips” isn’t there yet. ${why}`,
+    );
   });
 
   it("has a name also without a title", () => {
@@ -53,39 +68,80 @@ describe("a draft beside the one on the screen", () => {
       "Your post without a title isn’t finished.",
     );
     const brief = "Why the slider fails before the teeth, and how to check it.";
-    expect(
-      says({ draft: draft({ title: "", brief }), state: "open" }).text,
-    ).toBe(
+    const long = draft({ title: "", brief });
+    expect(says({ draft: long, state: "open" }).text).toBe(
       "Your post “Why the slider fails before the teeth…” isn’t finished.",
     );
   });
 
-  it("says that it may be there, and once it is", async () => {
-    const zips = draft();
-    const attempt = freshAttempt();
-    const item = { draft: { ...zips, attempt }, state: "unheard" as const };
-    const may = {
+  it("names what would be thrown away", () => {
+    const last = (change: Partial<NewDraft>) =>
+      buttons({ draft: draft(change), state: "open", why: null }).at(-1);
+    expect(last({ brief: "Sliders." })).toBe("Throw away title and brief");
+    expect(last({})).toBe("Throw away the title");
+    expect(last({ title: "", brief: "Sliders." })).toBe("Throw away the brief");
+    expect(last({ title: "" })).toBe("Throw away this draft");
+  });
+
+  it("may be there as long as nobody can see it", () => {
+    const item = { draft: draft(), state: "unheard", why: null } as const;
+    expect(says(item)).toMatchObject({
       text: "Your post “Zips” may be there already.",
-      next: "retry",
       postId: null,
-    };
-    expect(says(item)).toEqual(may);
-    newsroom.loseNextAnswer();
-    const wanted = wantedFrom(zips, [], roomOf(latest()), SAMPLE_NOW);
-    await done(createOnce(latest, wanted, attempt));
-    const { id } = latest().posts.at(-1)!;
-    expect(says(item)).toEqual({
+    });
+    expect(buttons(item)).toEqual([
+      "Try again",
+      "Start another",
+      "Throw away the title",
+    ]);
+  });
+
+  it("is there if the post has the same words", async () => {
+    const { item, post } = await unheard();
+    expect(says(item)).toMatchObject({
       text: "Your post “Zips” is there already.",
-      next: "open",
-      postId: id,
+      postId: post.id,
     });
-    // What was changed after the try isn't in it.
-    const changed = { ...item, draft: { ...item.draft, title: "Zips, again" } };
-    expect(says(changed)).toEqual({
-      text: "Your post “Zips, again” is there already, but without your last changes.",
-      next: "retry",
-      postId: id,
+    expect(buttons(item)).toEqual(["Open it", "Start another", "Hide this"]);
+  });
+
+  it("is there with the earlier text, whatever else was tried", async () => {
+    const { item, post } = await unheard();
+    const changed = { ...item.draft, title: "Buttons", brief: "Holes." };
+    // Tried as well, and refused: these words are in no post.
+    const wanted = wantedFrom(changed, [], roomOf(latest()), SAMPLE_NOW);
+    changed.attempt = {
+      ...changed.attempt,
+      tries: [...changed.attempt.tries, wanted],
+    };
+    const later = { ...item, draft: changed };
+    expect(says(later)).toMatchObject({
+      text: "Your post “Buttons” is there with your earlier text.",
+      postId: post.id,
     });
+    expect(buttons(later)).toEqual([
+      "Bring it up to date",
+      "Keep it as another post",
+      "Throw away title and brief",
+    ]);
+  });
+
+  it("says so if the post was changed since", async () => {
+    const { item, post } = await unheard();
+    const attempt = { ...item.draft.attempt, postId: post.id };
+    const known = { ...item, draft: { ...item.draft, attempt } };
+    const { contentRevision } = post.state;
+    await done(
+      latest().actions.editPost(post.id, { title: "Zip!" }, contentRevision),
+    );
+    expect(says(known).text).toBe(
+      "Your post “Zips” is there, and was changed since.",
+    );
+    expect(buttons(known)).toEqual([
+      "Open it",
+      "Keep it as another post",
+      "Throw away title and brief",
+    ]);
   });
 });
 

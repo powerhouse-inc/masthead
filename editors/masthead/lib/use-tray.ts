@@ -1,5 +1,5 @@
 /** The tray of whoever is here, for screens. */
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { can } from "../../../lib/roles.js";
 import { forTheTab } from "./kept.js";
 import type { Answer, CreatedPost } from "./newsroom.js";
@@ -26,9 +26,17 @@ export function useTray() {
   const { me } = useRoom();
   const latest = useLatest();
   const tray = trayOf(`tray:${publication.id}:${me.id}`);
-  const outbox = useMemo(() => createOutbox(latest, tray), [latest, tray]);
+  const outbox = useMemo(
+    () => createOutbox(latest, tray, me.id),
+    [latest, tray, me.id],
+  );
+  /** Nobody hears what becomes of somebody else's words. */
+  const isOwn = useCallback(() => {
+    const now = latest();
+    return now.status === "ready" && now.me.id === me.id;
+  }, [latest, me.id]);
   const all = useSyncExternalStore(tray.subscribe, tray.get);
-  return { ...all, tray, outbox };
+  return { ...all, tray, outbox, isOwn };
 }
 
 /** What leads back to whatever a person has left behind. */
@@ -36,7 +44,7 @@ export const BACK = { label: "Back to it", href: hrefOf("new") };
 
 /** Ideas: one line each, saved in the order in which they were typed. */
 export function useIdeas() {
-  const { ideas, line, tray, outbox } = useTray();
+  const { ideas, line, tray, outbox, isOwn } = useTray();
   const { actions } = useReady();
   const { me } = useRoom();
   const { say } = useToaster();
@@ -49,7 +57,7 @@ export function useIdeas() {
     sent: Promise<Answer<CreatedPost> | null>,
   ) {
     const answer = await sent;
-    if (answer === null) return false;
+    if (answer === null || !isOwn()) return false;
     if (answer.ok) {
       const { postId } = answer.value;
       say({

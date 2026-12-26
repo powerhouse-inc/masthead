@@ -7,20 +7,28 @@ import {
   freshAttempt,
   withoutOurs,
   type Attempt,
+  type Wanted,
 } from "./create-once.js";
 import { freeSlots } from "./gaps.js";
 import { sameChoice, wantedFrom, type NewDraft } from "./new-draft.js";
-import { SLOTS_AHEAD } from "./new-slot.js";
-import type { Answer, CreatedPost, Refusal, Snapshot } from "./newsroom.js";
+import { SLOTS_AHEAD, type FreeSlot } from "./new-slot.js";
+import type {
+  Answer,
+  CreatedPost,
+  PostDoc,
+  Refusal,
+  Snapshot,
+} from "./newsroom.js";
 import { newNonce } from "./once.js";
 import { refusalOf } from "./refusals.js";
-import { roomOf } from "./room.js";
+import { roomOf, type Room } from "./room.js";
 import {
   changeDraft,
   changeIdea,
   dropDraft,
   dropIdea,
   itemOf,
+  takenBy,
   type TrayStore,
 } from "./tray.js";
 
@@ -56,17 +64,50 @@ export interface Outbox {
   retryIdea(id: string): Promise<Answer<CreatedPost> | null>;
 }
 
-export function createOutbox(latest: () => Snapshot, tray: TrayStore): Outbox {
+/** The slots that a draft can have: not those that others are about to get. */
+export const freeFor = (
+  /** Without the post that an earlier try of this draft may have made. */
+  others: readonly PostDoc[],
+  taken: readonly number[],
+  room: Room,
+  now: number,
+): FreeSlot[] =>
+  freeSlots(others, room, now, SLOTS_AHEAD).filter(
+    ({ at }) => !taken.includes(at),
+  );
+
+export function createOutbox(
+  latest: () => Snapshot,
+  tray: TrayStore,
+  /** Whose tray it is. Nothing in it is sent under another name. */
+  owner: string,
+): Outbox {
+  const own = (): Snapshot => {
+    const now = latest();
+    const isOwn = now.status !== "ready" || now.me.id === owner;
+    return isOwn ? now : { status: "loading" };
+  };
   /** What the draft asks for at this moment. */
   function wantedNow(draft: NewDraft) {
-    const ready = latest();
+    const ready = own();
     if (ready.status !== "ready") return null;
     const room = roomOf(ready);
     const now = Date.now() + ready.offset;
-    const others = withoutOurs(ready.posts, draft.attempt, ready.me.id);
-    const free = freeSlots(others, room, now, SLOTS_AHEAD);
+    const others = withoutOurs(ready.posts, draft.attempt, owner);
+    const taken = takenBy(tray.get(), draft.id);
+    const free = freeFor(others, taken, room, now);
     return wantedFrom(draft, free, room, now);
   }
+  /** Actions don't throw. If one does, nobody should wait for it forever. */
+  const make = (
+    wanted: Wanted,
+    attempt: Attempt,
+    keep: (attempt: Attempt) => void,
+  ): Promise<Answer<CreatedPost>> =>
+    createOnce(own, wanted, attempt, keep).catch((error: unknown) => {
+      console.error(error);
+      return { ok: false, error: refusalOf({ code: "FAILED" }) };
+    });
 
   async function sendDraft(id: string) {
     const item = itemOf(tray.get(), id);
@@ -77,7 +118,7 @@ export function createOutbox(latest: () => Snapshot, tray: TrayStore): Outbox {
     for (;;) {
       const wanted = wantedNow(draft);
       const answer: Answer<CreatedPost> = wanted
-        ? await createOnce(latest, wanted, { ...draft.attempt }, (attempt) =>
+        ? await make(wanted, { ...draft.attempt }, (attempt) =>
             tray.set((all) => {
               const now = itemOf(all, id)?.draft;
               if (!now) return all;
@@ -109,8 +150,7 @@ export function createOutbox(latest: () => Snapshot, tray: TrayStore): Outbox {
       const item = tray.get().ideas.find((idea) => idea.id === id);
       if (!item) return null;
       const attempt = { ...item.attempt };
-      const answer = await createOnce(
-        latest,
+      const answer = await make(
         {
           title: item.title,
           brief: "",

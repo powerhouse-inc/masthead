@@ -37,11 +37,6 @@ function Sheet({ place }: { place: Place }) {
   const end = useRef<HTMLDivElement>(null);
   const idea = useRef<HTMLFormElement>(null);
   const [isIdeaOpen, setIdeaOpen] = useState(false);
-  const desk = useDraft(place);
-  const { draft, notes, isBack, change, isBusy, refused, others, free } = desk;
-  const cards = useCards(draft.own);
-  const { places } = draft;
-
   // Enter starts at once, so the focus begins on what is chosen, and comes back
   // to it when the thing it was on is gone.
   const focusChosen = useCallback(() => {
@@ -51,6 +46,11 @@ function Sheet({ place }: { place: Place }) {
     chosen?.focus({ preventScroll: true });
   }, []);
   const refocus = () => requestAnimationFrame(focusChosen);
+  const desk = useDraft(place, refocus);
+  const { draft, notes, change, isBusy, refused, others, free } = desk;
+  const cards = useCards(draft.own);
+  const { places } = draft;
+
   useEffect(focusChosen, [focusChosen]);
 
   useEffect(() => {
@@ -146,14 +146,14 @@ function Sheet({ place }: { place: Place }) {
         />
       </header>
       <DraftRows desk={desk} onDone={refocus} />
-      {(isBack || notes.length > 0) && (
+      {(desk.mayStartOver || notes.length > 0) && (
         <div className="mb-6 grid justify-items-start gap-1" role="status">
           {notes.map((note) => (
             <p key={note} className="font-semibold">
               {note}
             </p>
           ))}
-          {isBack && (
+          {desk.mayStartOver && (
             <p>
               This is where you left off.{" "}
               <button
