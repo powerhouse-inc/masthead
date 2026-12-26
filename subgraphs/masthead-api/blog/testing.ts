@@ -65,6 +65,7 @@ export async function createBlogWorld() {
     mediaBase: () => MEDIA,
   });
   const place = createBlogPlace({
+    limits: { step: 5000, look: 50 },
     ...{ ledger: world.ledger, shelf, articles, base: () => BLOGS },
     site: {
       tell: (id) => own.site.tell(id),

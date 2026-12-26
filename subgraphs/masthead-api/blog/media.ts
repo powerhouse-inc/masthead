@@ -10,15 +10,17 @@ import type {
 } from "node:http";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { Post } from "../../../document-models/post/index.js";
 import { moduleById } from "../../../integrations/registry.js";
 import { logFailure } from "../errors.js";
 import { findPublication, type DriveId } from "../permissions/find.js";
+import { switchboard } from "../permissions/switchboard.js";
 import type { Copy } from "../publishing/copies.js";
 import { openFile } from "../publishing/files.js";
-import type { FileRow, Ledger } from "../publishing/ledger.js";
+import type { FileRow, Ledger, Row } from "../publishing/ledger.js";
 import { isSwitchedOn } from "./articles.js";
 import { filesIn } from "./files.js";
-import { BLOG, type Shelf } from "./shelf.js";
+import { BLOG, mayBeOut, type Shelf } from "./shelf.js";
 
 export interface MediaParts {
   shelf: Shelf;
@@ -59,8 +61,8 @@ async function ofArticle(
 }
 
 /**
- * Once a channel was handed the post. What already is on a platform stays there,
- * and may show the file from here. Whoever publishes by hand needs it before.
+ * Once the post is out on the channel, or may be. What is on a platform stays
+ * there, and may show the file from here.
  */
 async function ofChannel(
   ledger: MediaParts["ledger"],
@@ -72,16 +74,38 @@ async function ofChannel(
   for (const row of await ledger.rowsOf(post_id)) {
     if (row.channel_id === BLOG) continue;
     const copies = await ledger.copiesOf(post_id, row.round);
-    const uses = copies.some((sealed) => {
-      if (sealed.channel_id !== row.channel_id) return false;
-      const copy = JSON.parse(sealed.copy) as Copy;
-      if (!filesIn(copy).includes(name)) return false;
-      const isByHand = moduleById(copy.moduleId)?.delivery.kind === "handoff";
-      return isByHand || row.handed_at !== null;
-    });
-    if (uses) return { post_id, name };
+    const copy = copies
+      .filter(({ channel_id }) => channel_id === row.channel_id)
+      .map((sealed) => JSON.parse(sealed.copy) as Copy)
+      .find((one) => filesIn(one).includes(name));
+    if (!copy) continue;
+    const isByHand = moduleById(copy.moduleId)?.delivery.kind === "handoff";
+    if (mayBeOut(row) || (isByHand && (await isTheirTurn(row)))) {
+      return { post_id, name };
+    }
   }
   return undefined;
+}
+
+/**
+ * Whoever publishes by hand needs the file first, and the ledger doesn't know
+ * when that is. Nobody else has been told its name.
+ */
+async function isTheirTurn({
+  post_id,
+  channel_id,
+  round,
+}: Pick<Row, "post_id" | "channel_id" | "round">): Promise<boolean> {
+  const [post] = await switchboard().client.read.getMany([post_id]);
+  if (!Post.utils.isDocumentOfType(post)) return false;
+  const { deliveries, publishRound } = post.state.global;
+  return (
+    publishRound === round &&
+    deliveries.some(
+      ({ channelId, status }) =>
+        channelId === channel_id && status === "NEEDS_ACTION",
+    )
+  );
 }
 
 // ── parts of a file ───────────────────────────────────────────────────────

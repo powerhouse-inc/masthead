@@ -6,7 +6,9 @@
  */
 import { Publication } from "../../../document-models/publication/index.js";
 import { articleUrl } from "../../../lib/blog/links.js";
+import type { Blog } from "../../../lib/blog/types.js";
 import { pointsToMain } from "../../../document-models/shared/checks.js";
+import { within } from "../../../processors/post-index/patience.js";
 import type { SendResult } from "../engine/results.js";
 import { logFailure } from "../errors.js";
 import { madeFor } from "../permissions/create.js";
@@ -44,15 +46,32 @@ export interface PlaceParts {
   site: SiteParts;
   /** Where the built-in blogs live. */
   base: () => string;
+  limits?: typeof LIMITS;
 }
+
+/** How long each part may take, in milliseconds. */
+const LIMITS = {
+  /** Reading and writing in the Switchboard. */
+  step: 30_000,
+  /** The site's answer to the call, and then its page. */
+  look: 30_000,
+};
 
 const refused = (reason: string): SendResult => ({ kind: "refused", reason });
 
 const TAKEN_OFF = "The article was taken off the blog. Leave this place out.";
 const OFF =
   "The blog is switched off, so nobody can read the article. Switch it on in the settings and send it again, or leave it out.";
+const NO_ADDRESS =
+  "The article has no address on the blog, so nothing was posted. Leave this place out, and copy the text into a new post.";
 const TAKEN =
   "Another article has this address already, so nothing was posted. Leave this place out, and copy the text into a new post.";
+
+/** Asked again soon, and a person once that has gone on for too long. */
+const late = (since: Date, reason: string): SendResult =>
+  Date.now() - since.getTime() < PATIENCE
+    ? { kind: "running" }
+    : { kind: "unclear", reason };
 
 /** The publication, as Masthead has made it. */
 async function publicationOf(
@@ -83,60 +102,83 @@ function linkOfMain(
   return (result.kind === "sent" && result.url) || null;
 }
 
-export function createBlogPlace(parts: PlaceParts): BlogPlace {
-  const { ledger, shelf, articles, site, base } = parts;
+const SLOW =
+  "The Switchboard couldn't put the article on the blog. Ask whoever runs it to look at its log, and then send it again.";
+const HIDDEN =
+  "The blog doesn't show the article yet. Ask whoever runs the Switchboard to look at its log, and then send it again.";
 
-  /** Asked again soon, and a person once that has gone on for too long. */
-  const late = (since: Date, reason: string): SendResult =>
-    Date.now() - since.getTime() < PATIENCE
-      ? { kind: "running" }
-      : { kind: "unclear", reason };
+type Article = Parameters<BlogPlace["publish"]>[0];
+
+export function createBlogPlace(parts: PlaceParts): BlogPlace {
+  const { ledger, shelf, articles, site, base, limits = LIMITS } = parts;
+
+  /** Puts the article where readers find it, and gives the blog that has it. */
+  async function show(article: Article): Promise<SendResult | { blog: Blog }> {
+    const { postId, publicationId, copy, since } = article;
+    const rows = await ledger.rowsOf(postId);
+    const row = rows.find(({ channel_id }) => channel_id === BLOG);
+    if (!row || row.off_at !== null) return refused(TAKEN_OFF);
+    const publication = await publicationOf(publicationId);
+    if (!publication || !isSwitchedOn(publication)) return refused(OFF);
+    const { slug } = copy.facts;
+    const blogSlug = publication.state.global.slug;
+    if (!slug || !blogSlug || row.copy_number === null) {
+      return refused(NO_ADDRESS);
+    }
+    const there = await shelf.bySlug(publicationId, slug);
+    if (there && there.post_id !== postId) return refused(TAKEN);
+
+    const { round, copy_number: number } = row;
+    await shelf.put({
+      ...{ post_id: postId, publication_id: publicationId, copy },
+      ...{ drive_id: driveOf(publication), round, number, slug },
+      blog_slug: blogSlug,
+      main_url: linkOfMain(copy, rows, await ledger.copiesOf(postId, round)),
+      out_at: since.toISOString(),
+    });
+    // As a reader would come to it.
+    const blog = await articles.blog(blogSlug);
+    const found = blog && (await articles.one(blog, slug));
+    return blog && found?.title === copy.title ? { blog } : late(since, HIDDEN);
+  }
+
+  /** Why a site of one's own doesn't show the article, if it doesn't. */
+  async function troubleAtSite(
+    postId: string,
+    url: string,
+  ): Promise<string | undefined> {
+    // Loaded before the call, it could keep "not found" for a while.
+    if (!(await site.hasCalled(postId))) {
+      return "Masthead hasn't reached it yet.";
+    }
+    return site.troubleAt(url);
+  }
 
   return {
-    async publish({ postId, publicationId, copy, since }) {
-      const rows = await ledger.rowsOf(postId);
-      const row = rows.find(({ channel_id }) => channel_id === BLOG);
-      if (!row || row.off_at !== null) return refused(TAKEN_OFF);
-      const publication = await publicationOf(publicationId);
-      if (!publication || !isSwitchedOn(publication)) return refused(OFF);
-      const { slug } = copy.facts;
-      const blogSlug = publication.state.global.slug;
-      if (!slug || !blogSlug || row.copy_number === null) {
-        return refused(
-          "The article has no address on the blog, so nothing was posted. Leave this place out, and copy the text into a new post.",
-        );
-      }
-      const there = await shelf.bySlug(publicationId, slug);
-      if (there && there.post_id !== postId) return refused(TAKEN);
-
-      const { round, copy_number: number } = row;
-      await shelf.put({
-        ...{ post_id: postId, publication_id: publicationId, copy },
-        ...{ drive_id: driveOf(publication), round, number, slug },
-        blog_slug: blogSlug,
-        main_url: linkOfMain(copy, rows, await ledger.copiesOf(postId, round)),
-        out_at: since.toISOString(),
-      });
-
-      // As a reader would come to it.
-      const blog = await articles.blog(blogSlug);
-      const article = blog && (await articles.one(blog, slug));
-      if (!blog || article?.title !== copy.title) {
-        return late(
-          since,
-          "The blog doesn't show the article yet. Ask whoever runs the Switchboard to look at its log, and then send it again.",
-        );
-      }
-      const url = articleUrl(blog, slug, base());
+    async publish(article) {
+      const { postId, copy, since } = article;
+      let shown: Awaited<ReturnType<typeof show>>;
       try {
-        await site.tell(postId);
+        shown = await within(show(article), limits.step);
+      } catch (error) {
+        // The publisher asks again, but not for ever.
+        if (late(since, SLOW).kind === "running") throw error;
+        logFailure(`Article ${postId} can't be put on the blog`, error);
+        return late(since, SLOW);
+      }
+      if ("kind" in shown) return shown;
+      const { blog } = shown;
+      const url = articleUrl(blog, copy.facts.slug ?? "", base());
+      try {
+        await within(site.tell(postId), limits.step);
       } catch (error) {
         logFailure(`Article ${postId}: its site isn't told`, error);
       }
       if (blog.siteAddress === null) return { kind: "sent", url };
-      const trouble = (await site.hasCalled(postId))
-        ? await site.troubleAt(url)
-        : "Masthead hasn't reached it yet.";
+      const trouble = await within(
+        troubleAtSite(postId, url),
+        limits.look,
+      ).catch(() => "It doesn't answer.");
       if (trouble === undefined) return { kind: "sent", url };
       return late(
         since,

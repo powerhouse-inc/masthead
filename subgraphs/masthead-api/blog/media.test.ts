@@ -4,7 +4,7 @@ import { Post } from "../../../document-models/post/index.js";
 import { PEOPLE } from "../testing.js";
 import type { Copy } from "../publishing/copies.js";
 import { introduceAttachments } from "../publishing/files.js";
-import { day, SENT, unclear } from "../publishing/testing.js";
+import { day, REFUSED, SENT, unclear } from "../publishing/testing.js";
 import { mediaHandler, rangeOf } from "./media.js";
 import { createBlogWorld, serve, type BlogWorld } from "./testing.js";
 
@@ -280,18 +280,46 @@ describe("a file that is used twice", () => {
     expect(seen).toEqual([200]);
   });
 
-  it("is there for whoever publishes by hand, and for one that is unclear", async () => {
-    const letter = await world.channel("substack", "https://d.substack.com");
+  it("is there for one that may be out, and not for one that was refused", async () => {
     world.engine.fate = () => unclear(true);
+    const id = await posted("may-be", {
+      to: [[x, "POST", { text: "Own words" }]],
+    });
+    expect(await status(await nameIn(id, x))).toBe(200);
+    world.engine.fate = () => REFUSED;
+    const other = await posted("refused", {
+      to: [[x, "POST", { text: "Own words" }]],
+    });
+    expect(world.deliveryOf(other, x).status).toBe("FAILED");
+    expect(await status(await nameIn(other, x))).toBe(404);
+  });
+
+  it("is there for whoever publishes by hand, once it is their turn", async () => {
+    const letter = await world.channel("substack", "https://d.substack.com");
     const id = await posted("hand", {
       to: [
-        [letter, "MAIN"],
-        [x, "POST", { text: "Own words" }],
+        ["blog", "MAIN"],
+        [letter, "COPY", { delayMinutes: 60 }],
       ],
     });
+    const name = await nameIn(id, letter);
+    expect(world.deliveryOf(id, letter).status).toMatch(/QUEUED|WAITING/);
+    expect(await status(name)).toBe(404);
+    await world.at("10:02", id);
     expect(world.deliveryOf(id, letter).status).toBe("NEEDS_ACTION");
-    expect(await status(await nameIn(id, letter))).toBe(200);
-    expect(await status(await nameIn(id, x))).toBe(200);
+    expect(await status(name)).toBe(200);
+    await world.says(id, letter, "SKIPPED");
+    expect(await status(name)).toBe(404);
+  });
+
+  it("ends with a post that is a draft again", async () => {
+    const letter = await world.channel("substack", "https://d.substack.com");
+    const id = await posted("draft", { to: [[letter, "MAIN"]] });
+    const name = await nameIn(id, letter);
+    expect(await status(name)).toBe(200);
+    await world.says(id, letter, "SKIPPED");
+    expect(world.stateOf(id).status).toBe("DRAFT");
+    expect(await status(name)).toBe(404);
   });
 });
 

@@ -32,6 +32,20 @@ type Seen = Pick<Delivery, (typeof SEEN)[number]>;
 /** What a send came to that may be out. "Refused" and "stopped" are not. */
 const MAY_BE_OUT: Known["kind"][] = ["sent", "unclear"];
 
+/** Whether a post is out on a channel, or nobody can say that it isn't. */
+export function mayBeOut({
+  state,
+  unsure,
+  result,
+}: Pick<Seen, "state" | "unsure" | "result">): boolean {
+  if (unsure || state === "handed") return true;
+  return (
+    state === "known" &&
+    result !== null &&
+    MAY_BE_OUT.includes((JSON.parse(result) as Known).kind)
+  );
+}
+
 /** Whether readers may see this copy. The only place that decides it. */
 export function isOut(
   { round, number }: Pick<Placed, "round" | "number">,
@@ -39,14 +53,7 @@ export function isOut(
 ): boolean {
   if (!row || row.off_at !== null || row.round !== round) return false;
   // Until it is out once more, a repeat leaves what readers have.
-  if (row.unsure) return true;
-  if (row.copy_number !== number) return false;
-  if (row.state === "handed") return true;
-  return (
-    row.state === "known" &&
-    row.result !== null &&
-    MAY_BE_OUT.includes((JSON.parse(row.result) as Known).kind)
-  );
+  return (row.unsure || row.copy_number === number) && mayBeOut(row);
 }
 
 export const tagsOf = ({ tags }: Pick<Placed, "tags">) =>
@@ -54,6 +61,8 @@ export const tagsOf = ({ tags }: Pick<Placed, "tags">) =>
 
 /** How many are read at once while looking for those that are out. */
 const CHUNK = 100;
+/** The same if all of them are wanted. */
+const ALL = 1000;
 
 export type Shelf = ReturnType<typeof createShelf>;
 
@@ -125,13 +134,13 @@ export function createShelf(relationalDb: IRelationalDb) {
       const found: { placed: Placed; isOut: boolean }[] = [];
       let spot: Spot | undefined;
       for (;;) {
-        const chunk = await after(publicationId, CHUNK, spot);
+        const chunk = await after(publicationId, ALL, spot);
         const out = new Set(await outOf(chunk));
         found.push(
           ...chunk.map((placed) => ({ placed, isOut: out.has(placed) })),
         );
         const last = chunk.at(-1);
-        if (!last || chunk.length < CHUNK) return found;
+        if (!last || chunk.length < ALL) return found;
         spot = { outAt: last.out_at, slug: last.slug };
       }
     },
@@ -193,15 +202,16 @@ export function createShelf(relationalDb: IRelationalDb) {
       { first, spot, tag }: { first: number; spot?: Spot; tag?: string },
     ): Promise<{ items: Placed[]; hasMore: boolean }> {
       const items: Placed[] = [];
+      const size = first === Infinity ? ALL : CHUNK;
       // One more than asked for. Only articles that are out are told of.
       while (items.length <= first) {
-        const chunk = await after(publicationId, CHUNK, spot);
+        const chunk = await after(publicationId, size, spot);
         const fitting = chunk.filter(
           (one) => tag === undefined || tagsOf(one).includes(tag),
         );
         items.push(...(await outOf(fitting)));
         const last = chunk.at(-1);
-        if (!last || chunk.length < CHUNK) break;
+        if (!last || chunk.length < size) break;
         spot = { outAt: last.out_at, slug: last.slug };
       }
       return { items: items.slice(0, first), hasMore: items.length > first };

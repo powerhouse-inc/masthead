@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import type { Copy } from "../publishing/copies.js";
 import { day } from "../publishing/testing.js";
 import { PEOPLE, testDatabase } from "../testing.js";
-import { createCalls, type Calls } from "./calls.js";
+import { createCalls, lastCall, type Calls } from "./calls.js";
 import { PATIENCE } from "./place.js";
 import { createSites, type Sites } from "./sites.js";
 import { BLOGS, createBlogWorld, type BlogWorld } from "./testing.js";
@@ -187,7 +187,7 @@ describe("a site that doesn't answer the call", () => {
     await calls.settle();
     expect(received).toHaveLength(3);
     expect(new Set(received.map(({ body }) => body)).size).toBe(1);
-    expect(await calls.last(world.publicationId)).toMatchObject({
+    expect(await lastCall(testDatabase, world.publicationId)).toMatchObject({
       ...{ event: "article.published", tries: 3, next_at: null },
       problem: expect.stringMatching(/redirect/) as string,
     });
@@ -215,6 +215,7 @@ describe("a site that doesn't answer the call", () => {
     go();
     await first;
     await world.publisher.idle();
+    await world.at("09:01", a);
     expect(status(a)).toBe("SENT");
   });
 });
@@ -273,8 +274,8 @@ describe("a site that doesn't show the article", () => {
     shows = () => undefined;
     await world.says(id, "blog", "QUEUED");
     expect(await read()).not.toBeNull();
-    await world.at("11:00", id);
-    await world.at("11:01", id);
+    await world.at("09:40", id);
+    await world.at("09:41", id);
     expect([status(id), status(id, x)]).toEqual(["SENT", "SENT"]);
     expect((await read())?.publishedAt).toEqual(new Date(day("09:00")));
     expect(events()).toEqual([["article.published", "hello"]]);
@@ -307,4 +308,18 @@ describe("a site that doesn't show the article", () => {
     expect(await ask(PATIENCE - 1)).toEqual({ kind: "running" });
     expect((await ask(PATIENCE)).kind).toBe("unclear");
   });
+});
+
+it("a step that never ends is given up, and asked for again", async () => {
+  await setSite(ADDRESS, null);
+  const id = await due("hello", [["blog", "MAIN"]]);
+  world.own.site = {
+    ...world.own.site,
+    troubleAt: () => new Promise(() => {}),
+  };
+  await world.at("09:00", id);
+  expect(status(id)).toBe("SENDING");
+  world.own.site.troubleAt = () => Promise.resolve(undefined);
+  await world.at("09:01", id);
+  expect(status(id)).toBe("SENT");
 });

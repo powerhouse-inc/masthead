@@ -64,6 +64,21 @@ export async function lookAtPage(address: string): Promise<string | undefined> {
   }
 }
 
+/** The last call to a publication's site, or the last about one post. */
+export async function lastCall(
+  relationalDb: IRelationalDb,
+  publicationId: string,
+  postId?: string,
+): Promise<Call | undefined> {
+  const db = await blogTables(relationalDb);
+  let query = db
+    .selectFrom("calls")
+    .selectAll()
+    .where("publication_id", "=", publicationId);
+  if (postId !== undefined) query = query.where("post_id", "=", postId);
+  return query.orderBy("made_at", "desc").limit(1).executeTakeFirst();
+}
+
 function troubleIn(status: number): string | null {
   if (status >= 200 && status < 300) return null;
   if (status >= 300 && status < 400) {
@@ -264,21 +279,7 @@ export function createCalls({
       .execute();
   }
 
-  async function last(
-    publicationId: string,
-    postId?: string,
-  ): Promise<Call | undefined> {
-    const db = await tables();
-    let query = db
-      .selectFrom("calls")
-      .selectAll()
-      .where("publication_id", "=", publicationId);
-    if (postId !== undefined) query = query.where("post_id", "=", postId);
-    return query.orderBy("made_at", "desc").limit(1).executeTakeFirst();
-  }
-
   return {
-    last,
     troubleAt: look,
 
     /** Tells the site what has become of a post's article, if there is news. */
@@ -294,7 +295,8 @@ export function createCalls({
       const site = placed && (await sites.of(placed.publication_id));
       if (!placed || !site?.refresh_url) return true;
       await byPost.get(postId);
-      const call = await last(placed.publication_id, postId);
+      const { publication_id: id } = placed;
+      const call = await lastCall(relationalDb, id, postId);
       return call === undefined || call.tries > 0;
     },
 

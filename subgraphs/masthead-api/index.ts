@@ -22,11 +22,7 @@ import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
 import { deliveryEntries } from "./publishing/people.js";
-import {
-  beginPublishing,
-  isTurnedOff,
-  stopPublishing,
-} from "./publishing/runtime.js";
+import { beginPublishing, stopPublishing } from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -75,7 +71,7 @@ export class MastheadApiSubgraph extends Subgraph {
         const isReady = (await enforcement()).ok;
         if (isReady && !this.isOver) {
           await beginPublishing(this);
-          if (!isTurnedOff()) settleSites();
+          settleSites();
         }
         await prepareChannels(this);
       })

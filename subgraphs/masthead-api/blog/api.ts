@@ -15,9 +15,8 @@ import {
 } from "../access.js";
 import { MastheadSite } from "../schema.js";
 import { asMember, CALL, type Call } from "../shared.js";
-import { createCalls } from "./calls.js";
+import { lastCall } from "./calls.js";
 import { blogBaseOf, tellSiteOfBlog } from "./runtime.js";
-import { createShelf } from "./shelf.js";
 import { checkedAddress, checkedRefreshUrl, createSites } from "./sites.js";
 
 /** What the member may see of it. The secret only if it is new. */
@@ -43,13 +42,7 @@ async function siteFor(
       ...{ refreshUrl: null, hasSecret: null, secret: null, lastCall: null },
     };
   }
-  const shelf = createShelf(relationalDb);
-  const last =
-    site?.refresh_url != null
-      ? await createCalls({
-          ...{ relationalDb, shelf, sites, base: () => base },
-        }).last(id)
-      : undefined;
+  const last = site?.refresh_url && (await lastCall(relationalDb, id));
   return {
     ...shown,
     refreshUrl: site?.refresh_url ?? null,
