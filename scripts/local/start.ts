@@ -45,6 +45,8 @@ const loading = (module: string) =>
 /** For all that this starts: nobody outside is asked, and nobody can ask. */
 const env = {
   ...process.env,
+  // Vite, which runs this file, calls all it does development.
+  NODE_ENV: undefined,
   PH_REGISTRY_URL: "http://127.0.0.1:9",
   NODE_OPTIONS: `${loading("../test-engine/no-way-out.ts")} ${loading("./only-here.ts")}`,
   MASTHEAD_OUTSIDE_LOG: join(FOLDER, "outside.log"),
@@ -104,6 +106,26 @@ function configure() {
   Object.assign(drives, { defaultDrives: [start] });
   Object.assign(config, { packageRegistryUrl: null });
   writeFileSync(file, JSON.stringify(config, null, 2));
+  // Connect looks for people's pictures elsewhere, and nobody is asked here.
+  const shell = join(SERVED, "index.html");
+  const only =
+    "connect-src 'self' http://localhost:* ws://localhost:* blob: data:";
+  const rule = `<meta http-equiv="Content-Security-Policy" content="${only}">`;
+  const text = readFileSync(shell, "utf8");
+  writeFileSync(shell, text.replace("<head>", `<head>${rule}`));
+}
+
+/** What Connect shows of somebody. */
+async function profileFor(request: AsyncIterable<Buffer>): Promise<object> {
+  const parts = await Array.fromAsync(request);
+  const { ethAddress = "" } = JSON.parse(Buffer.concat(parts).toString()) as {
+    ethAddress?: string;
+  };
+  const id = ethAddress.toLowerCase();
+  const who = people.find(({ address }) => address === id);
+  if (!who) return { profile: null };
+  const about = { username: who.name, ethAddress: id, userImage: null };
+  return { profile: { documentId: `profile-${who.name}`, ...about } };
 }
 
 const children: ChildProcess[] = [];
@@ -171,7 +193,12 @@ configure();
 const renown = await startRenown(PORT + 2, {
   keep: join(FOLDER, "sign-ins.json"),
   days: 365,
-  async page({ pathname, searchParams: asked }, response) {
+  async page({ pathname, searchParams: asked }, response, request) {
+    if (pathname === "/api/profile") {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(await profileFor(request)));
+      return true;
+    }
     if (pathname === "/") {
       html(response, signInPage(people, asked));
       return true;

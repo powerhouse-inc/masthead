@@ -88,6 +88,7 @@ export async function startRenown(
     // Connect asks from its own address.
     response.setHeader("access-control-allow-origin", "*");
     response.setHeader("access-control-allow-headers", "content-type");
+    if (request.method === "OPTIONS") return void response.writeHead(204).end();
     if (await page?.(url, response, request)) return;
     const { searchParams: asked, pathname } = url;
     const credential =
