@@ -57,9 +57,10 @@ export interface LiveNewsroom extends Newsroom {
 
 export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
   const { base, driveId, desk, modules, attention, signIn, store } = options;
-  const { now = Date.now, put, measure } = options;
+  const { now: deviceTime = Date.now, put, measure } = options;
+  const now = () => performance.now();
   const api = createApi({ base, driveId, desk, fetch: options.fetch });
-  const clock = createServerClock(now);
+  const clock = createServerClock(deviceTime);
   const listeners = new Set<() => void>();
   let last: Snapshot = { status: "loading" };
 
@@ -67,7 +68,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
     ...{ address: desk.address, clock, attention, now, changed },
     ask: (question, limit) =>
       api.call<RoomAnswer>(ROOM, { driveId, ...question }, { limit }),
-    explain: explainWith(api, now),
+    explain: explainWith(api, deviceTime),
     recheck: () => desk.recheck(),
   });
   const work = createWork({ api, watch, clock, now });

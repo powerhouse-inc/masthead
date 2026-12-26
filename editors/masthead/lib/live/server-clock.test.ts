@@ -9,11 +9,10 @@ function setting(off: number) {
   return {
     clock,
     ask: (there: number, back: number) => {
-      const sent = real + ownOff;
       real += there;
       const time = new Date(real).toISOString();
       real += back;
-      clock.hear(time, sent);
+      clock.hear(time, there + back);
     },
     pass: (ms: number) => void (real += ms),
     setBack: (ms: number) => void (ownOff -= ms),
@@ -62,4 +61,11 @@ it("shows the same as long as that is about right", () => {
     .values()
     .toArray();
   expect(length).toBe(1);
+});
+
+it("isn't misled when the clock is set while an answer is on its way", () => {
+  const { clock, setBack, isOffBy } = setting(0);
+  setBack(240_000);
+  clock.hear("2027-01-12T09:00:00.000Z", 40);
+  expect(Math.abs(isOffBy())).toBeLessThanOrEqual(20);
 });

@@ -39,6 +39,7 @@ export interface WatchOptions {
   recheck: () => Promise<void>;
   clock: ServerClock;
   attention: Attention;
+  /** For how long something takes: it never jumps, as a device's clock can. */
   now: () => number;
   /** Something may have changed. */
   changed: () => void;
@@ -151,7 +152,7 @@ export function createWatch(options: WatchOptions) {
     const answer = await ask(question, isLong ? LIMIT_ALL : LIMIT);
     // Another person has signed in, in another tab: it is their copy.
     if (answer.me.id !== address) throw new SignedOut("Somebody else is here");
-    clock.hear(answer.time, sent);
+    clock.hear(answer.time, now() - sent);
     return withAnswer(before, answer);
   }
 

@@ -53,7 +53,9 @@ export function pageOf(
   };
 }
 
-export async function value<T>(answering: Promise<Answer<T>>): Promise<T> {
+export async function value<T>(
+  answering: Answer<T> | Promise<Answer<T>>,
+): Promise<T> {
   const answer = await answering;
   if (answer.ok) return answer.value;
   throw new Error(`${answer.error.code}: ${answer.error.message}`);

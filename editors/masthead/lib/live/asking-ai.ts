@@ -29,13 +29,13 @@ interface Budget extends Omit<AiSpending, "failedVideos"> {
 const kindOf = (kind: AiKind) => kind.toUpperCase();
 
 export function aiActions(work: Work): AiActions {
-  const { call, change, copy, now, run } = work;
+  const { call, change, clock, copy, run } = work;
 
   /** Which slot the ideas are for, in words. */
   function themeOf({ at, slotId }: SlotChoice): string {
     const { slots, timezone } = copy().publication.state;
     const label = slots.find(({ id }) => id === slotId)?.label;
-    const when = timesIn(timezone ?? "UTC").when(at.getTime(), now());
+    const when = timesIn(timezone ?? "UTC").when(at.getTime(), clock.now());
     const slot = label ? ` It is the slot “${label}”.` : "";
     return `The post goes out ${when}.${slot}`;
   }

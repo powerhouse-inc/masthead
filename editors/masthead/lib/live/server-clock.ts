@@ -13,11 +13,11 @@ export function createServerClock(now: () => number) {
   let shown = 0;
 
   return {
-    /** The server's time, from an answer to a question that left at `sent`. */
-    hear: (time: string, sent: number): void => {
+    /** The server's time, from an answer that took so long, there and back. */
+    hear: (time: string, took: number): void => {
       const at = now();
-      const half = Math.max(0, at - sent) / 2;
-      const offset = Date.parse(time) - (sent + at) / 2;
+      const half = took / 2;
+      const offset = Date.parse(time) + half - at;
       const known = best && best.error + Math.abs(at - best.at) * DRIFT;
       // Out of what both allow, one of the clocks was set.
       const isOther =

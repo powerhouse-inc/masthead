@@ -56,6 +56,7 @@ export interface Line {
   api: Api;
   watch: Watch;
   clock: ServerClock;
+  /** For how long something takes: it never jumps, as a device's clock can. */
   now: () => number;
 }
 
@@ -151,7 +152,7 @@ export function createSender(line: Line) {
         const time = Date.parse(String(error.more.time));
         const after = Date.parse(String(error.more.after));
         if (Number.isNaN(time) || Number.isNaN(after)) throw error;
-        clock.hear(new Date(time).toISOString(), left);
+        clock.hear(new Date(time).toISOString(), now() - left);
         // The server's clock was put back. The message says until when.
         if (after - time > PUT_BACK) throw error;
         if (after > time) await sleep(after - time);

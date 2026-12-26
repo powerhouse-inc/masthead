@@ -24,7 +24,7 @@ function setting({ off = 0 } = {}) {
     in: new Map<string, string>(),
   };
   const clock = createServerClock(now);
-  clock.hear(new Date(Date.now()).toISOString(), now());
+  clock.hear(new Date(Date.now()).toISOString(), 0);
   let isIn = true;
   const late = () =>
     new Refused("Set the clock.", "CLOCK", {
