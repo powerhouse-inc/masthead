@@ -163,7 +163,10 @@ export function Board({ place }: { place: Place }) {
           page={page}
           isAllHere={isAllHere}
           onEnter={() =>
-            focusCard(area.current?.querySelector("[data-step] [data-movable]"))
+            focusCard(
+              area.current?.querySelector("[data-step] [data-movable]") ??
+                area.current?.querySelector("[data-movable]"),
+            )
           }
         />
         {view.showsArchived && (
@@ -186,9 +189,17 @@ export function Board({ place }: { place: Place }) {
         <div ref={body}>
           {nothingFits ? (
             <EmptyState
-              title={older.isHere ? "No post fits" : "No post fits so far"}
+              title={
+                archived.length > 0 && view.showsArchived
+                  ? "No other post fits"
+                  : older.isHere
+                    ? "No post fits"
+                    : "No post fits so far"
+              }
             >
-              {archived.length > 0 && !view.showsArchived ? (
+              {archived.length > 0 && view.showsArchived ? (
+                "What fits is in the archive, above."
+              ) : archived.length > 0 ? (
                 <>
                   In the archive,{" "}
                   {archived.length === 1 ? "one does" : `${archived.length} do`}

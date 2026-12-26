@@ -46,7 +46,9 @@ interface Offer extends Target {
   status: PostState["status"];
 }
 
-export type BoardRules = Omit<MoveRules, "drop"> & {
+export type BoardRules = Omit<MoveRules, "drop" | "news"> & {
+  /** What others have just done to it. `before` is what a drop meant then. */
+  news: NonNullable<MoveRules["news"]>;
   /** What dropping it there would do. Null if that isn't possible. */
   moveTo: (id: string, key: string) => BoardMove | null;
 };
