@@ -116,6 +116,8 @@ REACTOR_AUTH_CONDITIONS=true
 MASTHEAD_FOUNDERS=0x…,0x…
 ```
 
+`MASTHEAD_TEAM_ONLY=true` ends the warning about other people's workflows: see [Who can read drafts](who-can-read-drafts.md).
+
 `MASTHEAD_FOUNDERS` says who may create a publication, besides `ADMINS`. With `*`, everybody who is signed in may, and each publication spends the AI budget of the Switchboard's key.
 
 Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory.

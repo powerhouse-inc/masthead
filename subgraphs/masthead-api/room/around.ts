@@ -24,6 +24,24 @@ export interface Around {
 
 const WORKFLOWS = "workflow-runtime";
 
+/**
+ * Whoever sets it to `true` vouches that everybody who can sign in here and
+ * create workflows may read all drafts. It only ends the warning, and gives
+ * nobody any right.
+ */
+const TEAM_ONLY = "MASTHEAD_TEAM_ONLY";
+
+/** Whether others can create workflows, which could read every draft. */
+function hasWorkflowsNearby({ graphqlManager }: BaseSubgraph): boolean {
+  // Whoever is signed in may create documents, and so workflows, on every
+  // Switchboard that Masthead runs on. Who can sign in, only whoever runs it
+  // can say.
+  return (
+    graphqlManager.hasSubgraphHandler(WORKFLOWS) &&
+    process.env[TEAM_ONLY] !== "true"
+  );
+}
+
 /** The Switchboard's own address, if it knows one that others can open. */
 function originOf({ http }: Partial<Pick<BaseSubgraph, "http">>) {
   const address = http?.baseUrl;
@@ -71,9 +89,7 @@ export async function aroundOf(
   const base = originOf(subgraph);
   return {
     ...{ ai, workflowsMissing },
-    // Whoever is signed in may create documents, and so workflows, on every
-    // Switchboard that Masthead runs on. Who can sign in, nobody can tell here.
-    workflowsNearby: subgraph.graphqlManager.hasSubgraphHandler(WORKFLOWS),
+    workflowsNearby: hasWorkflowsNearby(subgraph),
     driveAddress: request.headers.host ? addressOf(driveId, request) : null,
     blogAddress:
       site ??

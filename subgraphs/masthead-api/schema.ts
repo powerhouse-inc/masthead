@@ -529,7 +529,7 @@ export const MastheadRoomAround = ph.object("MastheadRoomAround", {
     workflowsNearby: ph.Boolean({
       required: true,
       description:
-        "Whether others can create workflows on this Switchboard. Those can read every draft.",
+        "Whether others can create workflows on this Switchboard. Those can read every draft. False if whoever runs it vouches with `MASTHEAD_TEAM_ONLY=true` that all of them may.",
     }),
     driveAddress: ph.String({
       description: "Where Connect gets the publication from.",

@@ -10,6 +10,7 @@ import { rulesOf } from "../../../lib/publication.js";
 import { publicationLock } from "../access.js";
 import type { ApprovedVersion } from "../approved.js";
 import { withLock } from "../locks.js";
+import { EngineDouble } from "../engine/testing.js";
 import { findPublication } from "../permissions/find.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { postTables } from "../post-tables.js";
@@ -45,6 +46,7 @@ beforeEach(async () => {
   room = await reactor.newsroom();
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   setOutsideImages(undefined);
   vi.restoreAllMocks();
 });
@@ -462,6 +464,37 @@ describe("what surrounds the publication", () => {
         missing: expect.stringMatching(/key/) as string,
       },
     });
+  });
+
+  it("doesn't warn of others' workflows where everybody belongs to the team", async () => {
+    const graphqlManager = new EngineDouble().graphqlManager;
+    const { api, driveId } = await createNewsroom({ graphqlManager });
+    const enter = (who: string) =>
+      api.run<RoomAnswer>("mastheadRoom", { driveId }, who);
+    const { around: without } = await enter(ada.id);
+    expect(without!.workflowsNearby).toBe(true);
+    // Only this very word vouches for it.
+    for (const value of ["", "false", "1", "yes", "TRUE", " true"]) {
+      vi.stubEnv("MASTHEAD_TEAM_ONLY", value);
+      expect((await enter(ada.id)).around!.workflowsNearby).toBe(true);
+    }
+    const before = api.snapshot();
+    vi.stubEnv("MASTHEAD_TEAM_ONLY", "true");
+    for (const who of [ada.id, bo.id]) {
+      expect((await enter(who)).around!.workflowsNearby).toBe(false);
+    }
+    // Nothing else changes, above all no right.
+    expect((await enter(ada.id)).around).toEqual({
+      ...without,
+      workflowsNearby: false,
+    });
+    expect(api.snapshot()).toEqual(before);
+    await expect(enter(PEOPLE.stranger)).rejects.toMatchObject(
+      refusal("FORBIDDEN", /can't open/),
+    );
+    await expect(enter(PEOPLE.reader)).rejects.toMatchObject(
+      refusal("NOT_A_MEMBER", /You aren't a member/),
+    );
   });
 
   it("keeps settings of channels from those who don't manage them", async () => {

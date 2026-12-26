@@ -371,26 +371,26 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `failed`         | The page                                                                                                               |
 | `ready`          | `mastheadRoom`                                                                                                         |
 
-| Field of `Ready`     | From `mastheadRoom`                                                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `publication`        | `publication.id`, `publication.state`. Settings of a channel that only admins need are missing for others                                       |
-| `posts`              | `posts`, as they are: each has the fields of a `PostDoc`                                                                                        |
-| `me`                 | `me`                                                                                                                                            |
-| `rules`              | `publication.rules`                                                                                                                             |
-| `offset`, `syncTime` | `time`                                                                                                                                          |
-| `online`             | Whether the last question got an answer                                                                                                         |
-| `modules`            | Not from the API: `modules` in `integrations/registry.ts`                                                                                       |
-| `hasAi`              | `around.ai.key !== null`                                                                                                                        |
-| `ai`                 | `around.ai`. `uses` has `text`, `image` and `video`, each only if it isn't null. Right after a start it can say for a moment that it is looking |
-| `workflowsMissing`   | `around.workflowsMissing`                                                                                                                       |
-| `workflowsNearby`    | `around.workflowsNearby`: true wherever the workflow engine runs, since everybody who can sign in may create documents there                    |
-| `driveAddress`       | `around.driveAddress`                                                                                                                           |
-| `blogAddress`        | `around.blogAddress`. With a site of the publication's own it has `{slug}` in it: cut that off to show it                                       |
-| `warning`            | `around.warning`                                                                                                                                |
-| `older`              | `from`, and the argument `from`                                                                                                                 |
-| `loadMedia`          | See "Files"                                                                                                                                     |
-| `loadCopy`           | Comes with the publisher                                                                                                                        |
-| `here`, `lookAt`     | `here`, `mastheadLookAt`                                                                                                                        |
+| Field of `Ready`     | From `mastheadRoom`                                                                                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publication`        | `publication.id`, `publication.state`. Settings of a channel that only admins need are missing for others                                                                                                              |
+| `posts`              | `posts`, as they are: each has the fields of a `PostDoc`                                                                                                                                                               |
+| `me`                 | `me`                                                                                                                                                                                                                   |
+| `rules`              | `publication.rules`                                                                                                                                                                                                    |
+| `offset`, `syncTime` | `time`                                                                                                                                                                                                                 |
+| `online`             | Whether the last question got an answer                                                                                                                                                                                |
+| `modules`            | Not from the API: `modules` in `integrations/registry.ts`                                                                                                                                                              |
+| `hasAi`              | `around.ai.key !== null`                                                                                                                                                                                               |
+| `ai`                 | `around.ai`. `uses` has `text`, `image` and `video`, each only if it isn't null. Right after a start it can say for a moment that it is looking                                                                        |
+| `workflowsMissing`   | `around.workflowsMissing`                                                                                                                                                                                              |
+| `workflowsNearby`    | `around.workflowsNearby`: true wherever the workflow engine runs, since everybody who can sign in may create documents there. False if whoever runs the Switchboard has set `MASTHEAD_TEAM_ONLY=true`: then don't warn |
+| `driveAddress`       | `around.driveAddress`                                                                                                                                                                                                  |
+| `blogAddress`        | `around.blogAddress`. With a site of the publication's own it has `{slug}` in it: cut that off to show it                                                                                                              |
+| `warning`            | `around.warning`                                                                                                                                                                                                       |
+| `older`              | `from`, and the argument `from`                                                                                                                                                                                        |
+| `loadMedia`          | See "Files"                                                                                                                                                                                                            |
+| `loadCopy`           | Comes with the publisher                                                                                                                                                                                               |
+| `here`, `lookAt`     | `here`, `mastheadLookAt`                                                                                                                                                                                               |
 
 ## Actions
 

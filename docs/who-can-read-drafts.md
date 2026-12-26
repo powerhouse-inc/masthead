@@ -9,3 +9,5 @@ There is one way around that, and Masthead can't close it. If the workflow engin
 - **They can't read keys.** The keys of channels and of the AI are never part of a document.
 
 So run Masthead only on a Switchboard where everybody who can create workflows may read the drafts. If that isn't so, ask whoever runs the Switchboard to let fewer people sign in, or give Masthead a Switchboard of its own.
+
+Masthead warns admins of this wherever the workflow engine runs, because it can't tell who can sign in. If everybody who can sign in there and create workflows may read all drafts, whoever runs the Switchboard can say so with `MASTHEAD_TEAM_ONLY=true`. The warning ends then. Nothing else changes: it opens nothing, and closes nothing either.
