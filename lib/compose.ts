@@ -10,6 +10,7 @@ import type { PostState } from "../document-models/post/v1/definition.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
 import { waitsForLink, type ModuleOf } from "./deliveries.js";
 import { imagesIn, renderMarkdown } from "./markdown.js";
+import { fillLink } from "./text.js";
 
 type State = SourceOf<typeof PostState>;
 type Destination = State["destinations"][number];
@@ -118,15 +119,18 @@ function textOf(
   post: State,
   destination: Destination,
   { content }: IntegrationModule,
+  url: string | null,
 ): Pick<Composed, "text" | "markdown" | "html"> {
-  const source = textAndMedia(post, destination).text;
+  // Before anything is made of it, as an address in the Markdown becomes a link.
+  const fill = (text: string) => (url === null ? text : fillLink(text, url));
+  const source = fill(textAndMedia(post, destination).text);
   if (content.shape === "article") {
     return { markdown: source, ...renderMarkdown(source) };
   }
   let text = source;
   if (destination.text === null) {
     if (destination.role === "TEASER") {
-      const link = content.links === "clickable" ? LINK : "";
+      const link = content.links === "clickable" ? fill(LINK) : "";
       text = [post.title.trim(), link].filter(Boolean).join("\n\n");
     } else {
       text = renderMarkdown(source).text;
@@ -278,11 +282,12 @@ function composeFor(
   post: State,
   destination: Destination,
   module: IntegrationModule,
+  url: string | null = null,
 ): Composed {
   const media = mediaOf(post, destination);
   return {
     title: post.title,
-    ...textOf(post, destination, module),
+    ...textOf(post, destination, module, url),
     excerpt: post.excerpt,
     tags: [...post.tags],
     media: media && !misfit(media, module) ? media : null,
@@ -290,7 +295,8 @@ function composeFor(
 }
 
 /**
- * What the channel gets, with `{link}` still in it for the publisher to fill.
+ * What the channel gets. `{link}` is still in it, unless the main post's address
+ * is given to be put there.
  * Nothing is shortened. Media that the module can't take is left out; if the
  * destination chose it, `problems` says so.
  */
@@ -298,6 +304,7 @@ export function compose(
   post: State,
   channelId: string,
   module: IntegrationModule,
+  link: string | null = null,
 ): Composed {
   const destination = post.destinations.find(
     (candidate) => candidate.channelId === channelId,
@@ -305,7 +312,7 @@ export function compose(
   if (destination === undefined) {
     throw new Error(`The post doesn't go to ${channelId}.`);
   }
-  return composeFor(post, destination, module);
+  return composeFor(post, destination, module, link);
 }
 
 const AS: Record<Destination["role"], string> = {
