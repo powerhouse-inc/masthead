@@ -754,7 +754,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   async function blindRound(): Promise<void> {
     index = [];
     const { failures } = life;
-    await round();
+    // Not waited for: a process that is killed in it never ends it.
+    void round().catch(() => {});
     await life.quiet();
     if (!life.isDead && life.failures === failures) checkResults();
   }
