@@ -19,6 +19,7 @@ import { Presets, useCards, type PresetCard } from "./Presets.js";
 import { SavePreset } from "./SavePreset.js";
 import { Starts } from "./Starts.js";
 import { useDraft } from "./use-draft.js";
+import { useKeepClear } from "./use-keep-clear.js";
 import { WhenField } from "./WhenField.js";
 
 /** Another slot or another person starts anew. */
@@ -56,6 +57,7 @@ function Sheet({ place }: { place: Place }) {
   useEffect(() => {
     if (refused !== null) end.current?.scrollIntoView({ block: "nearest" });
   }, [refused]);
+  useKeepClear(part, end, isPhone);
 
   // The rest of the page stays as it is while somebody types.
   const choose = useCallback(

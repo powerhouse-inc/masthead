@@ -95,6 +95,18 @@
     background: var(--mh-paper);
     box-shadow: 0 -10px 12px var(--mh-paper);
   }
+  .mh-scroll:has(.mh-go) {
+    scroll-padding-bottom: calc(var(--mh-go, 66px) + 10px);
+  }
+  /* On a phone held sideways it would hide half of what is there. */
+  @media (height < 500px) {
+    .mh-go {
+      position: static;
+    }
+    .mh-scroll:has(.mh-go) {
+      scroll-padding-bottom: 0;
+    }
+  }
   .mh-sooner {
     margin-top: 6px;
     padding: 6px 0;
@@ -163,9 +175,17 @@
       border-top: 1.5px solid var(--mh-rule);
       box-shadow: none;
     }
-    /* What was just said must not lie on the button. */
+  }
+
+  /* What was just said must not lie on the button, nor on what is above it. */
+  @container mh (width <= 1100px) {
     .mh-app:has(.mh-go) .mh-toasts {
-      bottom: 9rem;
+      bottom: calc(20px + var(--mh-go, 66px));
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-app:has(.mh-go) .mh-toasts {
+      bottom: calc(4.5rem + var(--mh-go, 66px));
     }
   }
 }
