@@ -9,8 +9,8 @@ import {
 import { roomFor, roomWith } from "../dev/testing.js";
 import {
   boardOf,
-  cardSays,
-  cardTime,
+  cardDate,
+  cardOf,
   choicesOf,
   columnOf,
   isFiltering,
@@ -226,7 +226,7 @@ describe("what can be chosen", () => {
 
 describe("what a card says", () => {
   const says = (id: string, now = SAMPLE_NOW, in_ = room) =>
-    cardSays(post(id).state, in_, now);
+    cardOf(post(id).state, in_, now).line;
 
   it("is nothing that its column says already", () => {
     for (const id of ["piano", "zip", "sewing", "hinge", "holiday"]) {
@@ -265,13 +265,23 @@ describe("what a card says", () => {
 
   it("has the slot that was missed, or when it went out", () => {
     const time = (id: string) => {
-      const at = cardTime(post(id).state, room);
+      const { at } = cardOf(post(id).state, room, SAMPLE_NOW);
       return at === null ? null : iso(at);
     };
     expect(time("solder")).toBe("2027-01-08T16:00:00.000Z");
     expect(time("sewing")).toBe("2027-01-12T10:00:00.000Z");
     expect(time("holiday")).toBe("2026-12-22T12:00:00.000Z");
     expect(time("bulb")).toBeNull();
+  });
+});
+
+describe("the date on a card", () => {
+  it("has its year if it isn't about now", () => {
+    const date = (at: string) => cardDate(Date.parse(at), SAMPLE_NOW, room);
+    expect(date("2027-01-14T10:00:00Z")).toBe("Thu 14 Jan, 10:00");
+    expect(date("2026-12-22T12:00:00Z")).toBe("Tue 22 Dec, 12:00");
+    expect(date("2026-01-01T00:30:00Z")).toBe("Thu 1 Jan 2026, 00:30");
+    expect(date("2027-01-12T16:00:00Z")).toBe("Today, 16:00");
   });
 });
 

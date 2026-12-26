@@ -10,6 +10,7 @@ import {
   slotOf,
   STATUS_NAMES,
   titleOf,
+  type Look,
   type Standing,
 } from "./standing.js";
 import { capital, DAY } from "./time.js";
@@ -49,7 +50,7 @@ export const recentFrom = (now: number, { times }: Room): Day =>
 // ── order ─────────────────────────────────────────────────────────────────
 
 /** The time that matters: the slot, also a missed one, or when it went out. */
-export const cardTime = (state: PostState, room: Room): number | null =>
+const cardTime = (state: PostState, room: Room): number | null =>
   columnOf(state) === "OUT" || state.status === "ARCHIVED"
     ? heldTime(state)
     : (missedSlotOf(state, room.rules) ?? slotOf(state));
@@ -206,13 +207,27 @@ export function boardOf(
 
 // ── a card ────────────────────────────────────────────────────────────────
 
-/** The last line of a card. Null where the column says it already. */
-export function cardSays(
+export interface Card extends Look {
+  /** Its slot, also a missed one, or when it went out. */
+  at: number | null;
+  /** The last line. Null where the column says it already. */
+  line: Standing | null;
+}
+
+export function cardOf(state: PostState, room: Room, now: number): Card {
+  const { text, urgent, ...look } = planLook(state, room, now);
+  return {
+    ...look,
+    at: cardTime(state, room),
+    line: lineOf(state, { text, urgent }, room),
+  };
+}
+
+function lineOf(
   state: PostState,
+  { text, urgent }: Standing,
   room: Room,
-  now: number,
 ): Standing | null {
-  const { text, urgent } = planLook(state, room, now);
   if (text === STATUS_NAMES.CHANGES_REQUESTED) {
     const request = state.reviews.findLast(
       ({ verdict }) => verdict === "REQUEST_CHANGES",
