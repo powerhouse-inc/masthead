@@ -27,6 +27,8 @@ export interface Advice {
   /** Of all places, a moment after the typing stops. */
   all: Problem[];
   lengths: ReadonlyMap<string, Length>;
+  /** As `typed`, a moment after the typing stops. */
+  settled: PostDoc;
 }
 
 const lengthAt = ({ state }: PostDoc, channelId: string, room: Room) => {
@@ -65,5 +67,5 @@ export function useAdvice(view: DraftView, openId: string | null): Advice {
       known.flatMap(([id, length]) => (length ? [[id, length]] : [])),
     );
   }, [others, openId, open]);
-  return { typed, here, all, lengths };
+  return { typed, here, all, lengths, settled: later };
 }

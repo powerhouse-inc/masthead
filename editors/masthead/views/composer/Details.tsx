@@ -97,7 +97,7 @@ function Detail({
   const id = useId();
   const refusal = view.refused.get(field);
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-read={field}>
       <p className="mh-label">{label}</p>
       <Clashes draft={draft} view={view} field={field} />
       <InkField

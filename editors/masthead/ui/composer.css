@@ -112,6 +112,9 @@
   .mh,
   .mh-float {
     --mh-red-fill: light-dark(#cf1f0d, #ff8370);
+    --mh-pencil-on-ink: light-dark(#8cd3f7, #00608d);
+    /* What one is led to lights up in it. */
+    --mh-lit: light-dark(#d3ecfa, #1f3c4c);
   }
   /* What was blue turns black, from the first word to the last. */
   .mh-mirror[data-inking] .mh-new {
@@ -211,6 +214,15 @@
       color: var(--mh-red);
       font-weight: 600;
     }
+    & [role="tab"] small em {
+      color: var(--mh-pencil);
+      font-style: normal;
+      font-weight: 600;
+    }
+    /* Something in it isn't approved. */
+    & [role="tab"][data-new] b {
+      color: var(--mh-pencil);
+    }
     & [role="tab"]:focus-visible {
       outline-offset: -5px;
     }
@@ -223,6 +235,10 @@
       }
       & small[data-bad] {
         color: var(--mh-red-on-ink);
+      }
+      &[data-new] b,
+      & small em {
+        color: var(--mh-pencil-on-ink);
       }
       & .mh-mark {
         border-color: var(--mh-on-ink);
@@ -280,6 +296,12 @@
     top: 7.75rem;
     min-width: 0;
   }
+  /* Its button is in sight before anybody has scrolled, too. */
+  .mh-cx-review {
+    max-height: max(24rem, calc(100dvh - 19.5rem));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
   .mh-cx-frame {
     max-height: calc(100dvh - 12rem);
     overflow-y: auto;
@@ -309,6 +331,8 @@
     .mh-cx-preview,
     .mh-cx-review {
       position: static;
+      max-height: none;
+      overflow: visible;
     }
     .mh-cx-frame {
       max-height: 26rem;
@@ -575,6 +599,13 @@
       border-top: 1.5px solid var(--mh-rule);
     }
   }
+  /* A long list of what is new never pushes the button out of sight. */
+  .mh-sign-next {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    background: var(--mh-paper);
+  }
   .mh-do {
     display: grid;
     gap: 10px;
@@ -586,6 +617,88 @@
     }
     & > span {
       justify-items: stretch;
+    }
+  }
+  .mh-news-list {
+    display: grid;
+    gap: 2px;
+    margin: 4px -8px 0;
+    font-size: 0.84375rem;
+    line-height: 1.35;
+  }
+  .mh-news-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 2.25rem;
+    padding: 5px 8px;
+    border-radius: 10px;
+    text-align: left;
+    overflow-wrap: anywhere;
+
+    &:is(button):hover {
+      background: var(--mh-wash);
+    }
+  }
+  .mh-read svg {
+    width: 16px;
+    height: 16px;
+    color: var(--mh-pencil);
+  }
+  .mh-gone {
+    color: var(--mh-red);
+    text-decoration-thickness: 1.5px;
+  }
+
+  /* What the button beside it covers, or leads to before. */
+  .mh-covers {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px 12px;
+    font-size: 0.84375rem;
+    line-height: 1.3;
+
+    & > p {
+      max-width: 34ch;
+      overflow-wrap: anywhere;
+    }
+  }
+  .mh-review-bar {
+    position: sticky;
+    bottom: 12px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    max-width: 100%;
+    margin: 24px auto 0;
+    padding: 8px 8px 8px 20px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 26px;
+    background: var(--mh-paper);
+    box-shadow: var(--mh-lift);
+  }
+  @container mh (width > 1280px) {
+    .mh-review-bar {
+      display: none;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-covers {
+      width: 100%;
+      justify-content: space-between;
+
+      & > p {
+        flex: 1 1 12rem;
+        max-width: none;
+      }
+    }
+    .mh-review-bar {
+      width: 100%;
     }
   }
   .mh-ledger {

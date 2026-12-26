@@ -12,6 +12,7 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { placesOf } from "../../lib/places.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
+import type { NewPart } from "../../lib/what-is-new.js";
 import { idIn, isPlace, type Field } from "../../lib/words.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
 import { After } from "./After.js";
@@ -28,12 +29,14 @@ import { Places, tabId } from "./Places.js";
 import { PreviewPart, type Caret } from "./PreviewPart.js";
 import { More } from "./More.js";
 import { NewsLine } from "./NewsLine.js";
-import { NextStep } from "./NextStep.js";
+import { NextStep, ReviewBar } from "./NextStep.js";
 import { Plan } from "./Plan.js";
 import { SlotButton } from "./SlotButton.js";
+import { partOf } from "./reading.js";
 import { RefusedPart, useRefusedChange } from "./RefusedPart.js";
 import { withChange } from "./refused.js";
 import { ReviewPart } from "./ReviewPart.js";
+import { stepOf } from "./step.js";
 import { Problems } from "./Problems.js";
 import { TextPart } from "./TextPart.js";
 import { Locked, Title } from "./Title.js";
@@ -41,6 +44,7 @@ import { fieldOf } from "./typed.js";
 import { useAdvice } from "./use-advice.js";
 import { useColoring } from "./use-coloring.js";
 import { usePresence } from "./use-presence.js";
+import { useReading } from "./use-reading.js";
 
 export function Composer({ place }: { place: Place }) {
   const { posts } = useReady();
@@ -133,6 +137,23 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const isFirst =
     place === null || placesOf(post.state).at(0)?.channelId === place.channelId;
 
+  const page = useRef<HTMLDivElement>(null);
+  const nextStep = useRef<HTMLSpanElement>(null);
+  const openPart = useCallback(
+    ({ channelId, isHidden }: NewPart) => {
+      if (channelId !== null) choose(channelId);
+      setShown(isHidden ? "review" : "text");
+    },
+    [choose],
+  );
+  const reading = useReading({
+    page,
+    post: advice.settled,
+    openId,
+    isReviewer: stepOf(post.state, room) === "judge",
+    onOpen: openPart,
+  });
+
   const me = room.me.id;
   const show = useCallback(
     (field: Field, by: readonly string[]) => {
@@ -154,6 +175,20 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
 
   const [, uploads] = useUploads(post.id);
   const { say } = useToaster();
+  /** Marks the new words of one person, and goes to the first of them. */
+  const showWriter = useCallback(
+    (person: string | null) => {
+      setWhose(person);
+      if (person === null) return;
+      const part = partOf(person, reading, advice.settled);
+      if (part) reading.go(part);
+      else {
+        const who = person === me ? "you" : room.shortName(person);
+        say({ text: `None of the new words are by ${who}.` });
+      }
+    },
+    [reading, advice.settled, me, room, say],
+  );
   const isOwn =
     place !== null &&
     (place.role !== "MAIN" || place.mediaId !== null || place.withoutMedia);
@@ -203,7 +238,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
 
   return (
     <AskFirst post={post}>
-      <div className="px-(--mh-gutter) pt-4 pb-20">
+      <div ref={page} className="px-(--mh-gutter) pt-4 pb-20">
         <Head
           draft={draft}
           post={post}
@@ -215,19 +250,23 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             view={view}
             typed={advice.typed}
             problems={advice.all}
+            reading={reading}
+            spot={nextStep}
           />
           <SlotButton post={post} onOpen={openPlan} />
           <More draft={draft} post={post} />
         </Head>
         <Notices draft={draft} view={view} />
-        <Title
-          draft={draft}
-          view={view}
-          coloring={coloring("title")}
-          isLocked={locked}
-          whose={whose}
-          next={input}
-        />
+        <div data-read="title">
+          <Title
+            draft={draft}
+            view={view}
+            coloring={coloring("title")}
+            isLocked={locked}
+            whose={whose}
+            next={input}
+          />
+        </div>
         <Problems found={advice.all} spot="title" />
         {place === null && <Problems found={advice.all} spot="place" />}
         <Places
@@ -236,6 +275,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
           onSelect={choose}
           problems={advice.all}
           lengths={advice.lengths}
+          news={reading.news}
         >
           {addPlace}
         </Places>
@@ -257,7 +297,11 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
         >
           <section className="mh-cx-text min-w-0" aria-label="Text">
             {place && (
-              <div className="mb-4 grid gap-2">
+              <div
+                className="mb-4 grid gap-2"
+                data-read="place"
+                data-channel={openId}
+              >
                 <PlaceLine
                   draft={draft}
                   post={post}
@@ -280,28 +324,36 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 />
               </div>
             )}
-            <TextPart
-              draft={draft}
-              view={view}
-              advice={advice}
-              place={place}
-              coloring={coloring}
-              isLocked={locked}
-              whose={whose}
-              onWhose={setWhose}
-              onCaret={followCaret}
-              onFiles={onFiles}
-              input={input}
-            />
-            <MediaPart
-              draft={draft}
-              view={view}
-              advice={advice}
-              place={place}
-              coloring={coloring}
-              isLocked={locked}
-              onFiles={onFiles}
-            />
+            <div
+              data-read="text"
+              data-channel={openId}
+              data-field={place ? fieldOf(place, words) : "body"}
+            >
+              <TextPart
+                draft={draft}
+                view={view}
+                advice={advice}
+                place={place}
+                coloring={coloring}
+                isLocked={locked}
+                whose={whose}
+                onWhose={setWhose}
+                onCaret={followCaret}
+                onFiles={onFiles}
+                input={input}
+              />
+            </div>
+            <div data-read="media" data-channel={openId}>
+              <MediaPart
+                draft={draft}
+                view={view}
+                advice={advice}
+                place={place}
+                coloring={coloring}
+                isLocked={locked}
+                onFiles={onFiles}
+              />
+            </div>
             {isFirst && (
               <Details
                 draft={draft}
@@ -324,8 +376,9 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 view={view}
                 typed={advice.typed}
                 problems={advice.all}
+                reading={reading}
                 whose={whose}
-                onWhose={setWhose}
+                onWhose={showWriter}
                 onGo={goTo}
                 onPlan={openPlan}
               >
@@ -334,6 +387,15 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             </aside>
           </div>
         </div>
+        <ReviewBar
+          draft={draft}
+          view={view}
+          typed={advice.typed}
+          problems={advice.all}
+          reading={reading}
+          spot={nextStep}
+          isAway={shown === "review"}
+        />
         {isPlanning && (
           <Plan draft={draft} post={post} onClose={() => setPlanning(false)} />
         )}

@@ -10,6 +10,8 @@ import type { Problem } from "../../../../lib/compose.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
 import { placesOf } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
+import type { WhatIsNew } from "../../lib/what-is-new.js";
+import { isMarked } from "../../lib/ink.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { ChannelMark } from "../../ui/index.js";
 import { spotOf } from "./advice.js";
@@ -74,6 +76,7 @@ export const Places = memo(function Places({
   onSelect,
   problems,
   lengths,
+  news,
   children,
 }: {
   post: PostDoc;
@@ -81,6 +84,7 @@ export const Places = memo(function Places({
   onSelect: (channelId: string) => void;
   problems: readonly Problem[];
   lengths: ReadonlyMap<string, Length>;
+  news: WhatIsNew;
   /** The button that adds one. */
   children: ReactNode;
 }) {
@@ -90,6 +94,15 @@ export const Places = memo(function Places({
   const hasMain = places.some(({ role }) => role === "MAIN");
   const { status } = post.state;
   const isApproved = status === "APPROVED";
+  const isBlue = (channelId: string) =>
+    isMarked(post.state) && news.places.has(channelId);
+  /** How many words are new there, where others are approved. */
+  const newWords = (channelId: string) =>
+    news.isFirst
+      ? 0
+      : news.parts
+          .filter((part) => part.channelId === channelId)
+          .reduce((sum, part) => sum + part.newWords, 0);
 
   useEffect(() => {
     const tab = list.current?.querySelector('[aria-selected="true"]');
@@ -142,6 +155,8 @@ export const Places = memo(function Places({
                 (one) => one.level === "stop" && spotOf(one) === "place",
               );
           const isOn = delivery ? delivery.status === "SENT" : isApproved;
+          const isNew = !delivery && isBlue(channelId);
+          const count = isNew ? newWords(channelId) : 0;
           return (
             <div key={channelId} role="presentation" className="contents">
               {index > 0 && (
@@ -163,6 +178,7 @@ export const Places = memo(function Places({
                 id={tabId(channelId)}
                 aria-selected={channelId === selected}
                 aria-controls="mh-cx-panel"
+                data-new={isNew || undefined}
                 tabIndex={channelId === selected ? 0 : -1}
                 onClick={() => onSelect(channelId)}
               >
@@ -173,6 +189,11 @@ export const Places = memo(function Places({
                 <span>
                   <b>{room.channelName(channelId)}</b>
                   <small data-bad={(gone ? gone.isBad : isBad) || undefined}>
+                    {count > 0 && <em>{count} new</em>}
+                    {isNew && count === 0 && (
+                      <em className="sr-only">Not approved</em>
+                    )}
+                    {count > 0 && text !== "" && " · "}
                     {gone?.text ?? (text || "\u00a0")}
                   </small>
                 </span>
