@@ -93,12 +93,11 @@ function linkOfMain(
   copies: readonly SealedRow[],
 ): string | null {
   if (!pointsToMain(role)) return null;
-  const main = copies.find(
-    ({ copy }) => (JSON.parse(copy) as Copy).role === "MAIN",
-  );
-  const row = rows.find(
-    (one) => one.channel_id === main?.channel_id && one.round === main.round,
-  );
+  const named = new Map(copies.map((one) => [one.id, one]));
+  const row = rows.find((one) => {
+    const sealed = named.get(one.copy_id ?? "");
+    return sealed && (JSON.parse(sealed.copy) as Copy).role === "MAIN";
+  });
   if (row?.state !== "known" || row.result === null) return null;
   const result = JSON.parse(row.result) as Known;
   return (result.kind === "sent" && result.url) || null;
@@ -125,16 +124,16 @@ export function createBlogPlace(parts: PlaceParts): BlogPlace {
     if (!publication || !isSwitchedOn(publication)) return refused(OFF);
     const { slug } = copy.facts;
     const blogSlug = publication.state.global.slug;
-    if (!slug || !blogSlug || row.copy_number === null) {
+    if (!slug || !blogSlug || row.copy_id === null) {
       return refused(NO_ADDRESS);
     }
     const there = await shelf.bySlug(publicationId, slug);
     if (there && there.post_id !== postId) return refused(TAKEN);
 
-    const { round, copy_number: number } = row;
+    const { round, copy_id } = row;
     await shelf.put({
       ...{ post_id: postId, publication_id: publicationId, copy },
-      ...{ drive_id: driveOf(publication), round, number, slug },
+      ...{ drive_id: driveOf(publication), round, copy_id, slug },
       blog_slug: blogSlug,
       main_url: linkOfMain(copy, rows, await ledger.copiesOf(postId, round)),
       out_at: since.toISOString(),
@@ -179,7 +178,10 @@ export function createBlogPlace(parts: PlaceParts): BlogPlace {
       } catch (error) {
         logFailure(`Article ${postId}: its site isn't told`, error);
       }
-      if (blog.siteAddress === null) return { kind: "sent", url };
+      if (blog.siteAddress === null) {
+        // Readers have it since then, whenever somebody asks.
+        return { kind: "sent", url, at: since.toISOString() };
+      }
       const trouble = await within(
         troubleAtSite(postId, url),
         limits.look,

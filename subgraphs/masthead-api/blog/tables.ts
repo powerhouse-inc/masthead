@@ -15,7 +15,7 @@ export interface BlogDB {
     drive_id: string;
     /** Which sealed copy it is. */
     round: number;
-    number: number;
+    copy_id: string;
     /** The article's part of its address, and the publication's back then. */
     slug: string;
     blog_slug: string;
@@ -97,7 +97,7 @@ async function open(relationalDb: IRelationalDb): Promise<BlogTables> {
     .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
     .addColumn("drive_id", "varchar(255)", (col) => col.notNull())
     .addColumn("round", "integer", (col) => col.notNull())
-    .addColumn("number", "integer", (col) => col.notNull())
+    .addColumn("copy_id", "varchar(64)", (col) => col.notNull())
     .addColumn("slug", "varchar(255)", (col) => col.notNull())
     .addColumn("blog_slug", "varchar(255)", (col) => col.notNull())
     .addColumn("facts", "text", (col) => col.notNull())

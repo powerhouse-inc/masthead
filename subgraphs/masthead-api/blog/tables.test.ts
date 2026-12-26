@@ -25,14 +25,19 @@ afterEach(() => db.destroy());
 const at = (minute: number) =>
   new Date(Date.UTC(2099, 0, 5, 9, minute)).toISOString();
 
-async function put(post_id: string, slug: string, minute = 0, number = 1) {
+async function put(
+  post_id: string,
+  slug: string,
+  minute = 0,
+  copy_id = "first",
+) {
   const files = [{ name: `${post_id.padEnd(24, "x")}.png` }];
   const copy = {
     ...{ media: files, images: [], tags: ["news", "news", ""] },
     facts: { publication: { name: "The Daily", slug: "the-daily" } },
   } as unknown as Copy;
   await shelf.put({
-    ...{ post_id, publication_id: "daily", drive_id: "d", round: 1, number },
+    ...{ post_id, publication_id: "daily", drive_id: "d", round: 1, copy_id },
     ...{ slug, blog_slug: "the-daily", main_url: null, out_at: at(minute) },
     copy,
   });
@@ -41,7 +46,7 @@ async function out(post_id: string, slug: string, minute = 0) {
   await ledger.begin([
     {
       ...{ post_id, channel_id: "blog", publication_id: "daily", round: 1 },
-      ...{ delivery_id: crypto.randomUUID(), state: "known", copy_number: 1 },
+      ...{ delivery_id: crypto.randomUUID(), state: "known", copy_id: "first" },
       result: JSON.stringify({ kind: "sent" }),
     },
   ]);
@@ -109,9 +114,14 @@ it("notes everything as told, in the words of a single call", async () => {
 
 it("keeps the names of files, the tags and a site as they were", async () => {
   await out("p1", "one");
-  await put("p1", "one", 5, 2);
+  await put("p1", "one", 5, "second");
   expect(await shelf.ofPost("p1")).toMatchObject({
-    ...{ number: 2, out_at: at(0), changed_at: at(5), tags: '["news"]' },
+    ...{
+      copy_id: "second",
+      out_at: at(0),
+      changed_at: at(5),
+      tags: '["news"]',
+    },
   });
   const tables = await blogTables(db);
   const files = await tables.selectFrom("files").selectAll().execute();

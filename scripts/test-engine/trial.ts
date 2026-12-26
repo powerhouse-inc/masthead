@@ -150,6 +150,7 @@ export class EngineTrialSubgraph extends Subgraph {
         };
         return {
           post_id: `old-${n}`,
+          copy_id: crypto.randomUUID(),
           copy: JSON.stringify(copy),
           slug: `old-news-${n}`,
           tags: JSON.stringify([`year-${n % 40}`, "news"]),
@@ -158,13 +159,17 @@ export class EngineTrialSubgraph extends Subgraph {
       });
       await ledger
         .insertInto("sealed")
-        .values(part.map(({ post_id, copy }) => ({ ...sealed, post_id, copy })))
+        .values(
+          part.map(({ post_id, copy_id, copy }) => ({
+            ...{ ...sealed, id: copy_id, post_id, copy },
+          })),
+        )
         .execute();
       await ledger
         .insertInto("deliveries")
         .values(
-          part.map(({ post_id }) => ({
-            ...{ ...row, post_id, delivery_id: crypto.randomUUID() },
+          part.map(({ post_id, copy_id }) => ({
+            ...{ ...row, post_id, copy_id, delivery_id: crypto.randomUUID() },
           })),
         )
         .execute();

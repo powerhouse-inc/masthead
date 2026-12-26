@@ -247,7 +247,7 @@ async function play(seed: number) {
     for (const { id, slug, title } of out) {
       const row = await world.row(id, "blog");
       const sealed = (await world.ledger.copiesOf(id, row.round)).find(
-        ({ number }) => number === row.copy_number,
+        ({ id: copyId }) => copyId === row.copy_id,
       )!;
       const copy = JSON.parse(sealed.copy) as Copy;
       expect(copy.title).toBe(cleanLine(title));

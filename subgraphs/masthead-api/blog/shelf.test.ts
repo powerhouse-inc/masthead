@@ -1,17 +1,18 @@
 import type { Copy } from "../publishing/copies.js";
 import { day } from "../publishing/testing.js";
-import { PEOPLE } from "../testing.js";
+import { publishingTables } from "../publishing/tables.js";
+import { PEOPLE, testDatabase } from "../testing.js";
 import { PATIENCE } from "./place.js";
-import { isOut } from "./shelf.js";
+import { isOut, versionOf } from "./shelf.js";
 import { createBlogWorld, type BlogWorld } from "./testing.js";
 
 const said = (kind: string) => JSON.stringify({ kind, reason: "So." });
 /** An article that is out, as the ledger has it. */
 const OUT = {
-  ...{ post_id: "p", round: 2, copy_number: 3, state: "known" as const },
+  ...{ post_id: "p", round: 2, copy_id: "third", state: "known" as const },
   ...{ unsure: false, result: said("sent"), off_at: null },
 };
-const PLACED = { round: 2, number: 3 };
+const PLACED = { round: 2, copy_id: "third" };
 
 describe("an article is out", () => {
   it.each([
@@ -38,7 +39,7 @@ describe("an article is out", () => {
     ["not even when it is unsure", { off_at: day("09:00"), unsure: true }],
     ["in another round", { round: 3 }],
     ["in another round that is unsure", { round: 3, unsure: true }],
-    ["with another copy", { copy_number: 4 }],
+    ["with another copy", { copy_id: "fourth" }],
   ])("but not %s", (_when, change) => {
     expect(isOut(PLACED, { ...OUT, ...change } as typeof OUT)).toBe(false);
   });
@@ -65,7 +66,9 @@ describe("the blog's place", () => {
   /** Asks the place as the publisher does, with the newest copy. */
   async function publish(postId: string) {
     const row = await world.row(postId, "blog");
-    const [{ copy }] = await world.ledger.copiesOf(postId, row.round);
+    const { copy } = (await world.ledger.copiesOf(postId, row.round)).find(
+      ({ id }) => id === row.copy_id,
+    )!;
     return world.place.publish({
       ...{ postId, publicationId: world.publicationId },
       ...{ copy: JSON.parse(copy) as Copy, since: new Date() },
@@ -82,7 +85,10 @@ describe("the blog's place", () => {
     const id = await out();
     const before = [await world.shelf.ofPost(id), await one()];
     world.clock("10:00");
-    expect(await publish(id)).toMatchObject({ kind: "sent" });
+    expect(await publish(id)).toMatchObject({
+      // Teasers count from then, and not from when somebody has asked.
+      ...{ kind: "sent", at: new Date().toISOString() },
+    });
     expect([await world.shelf.ofPost(id), await one()]).toEqual(before);
   });
 
@@ -93,13 +99,13 @@ describe("the blog's place", () => {
     const copy = { ...(JSON.parse(sealed.copy) as Copy), title: "Better" };
     const next = {
       ...sealed,
-      id: "next",
+      id: crypto.randomUUID(),
       number: 2,
       copy: JSON.stringify(copy),
     };
     await world.ledger.seal([next]);
     world.clock("10:00");
-    await world.ledger.change(row, { state: "handed", copy_number: 2 });
+    await world.ledger.change(row, { state: "handed", copy_id: next.id });
     // Until the place has it with all its files, nobody sees half of it.
     expect(await one()).toBeNull();
     expect(await publish(id)).toMatchObject({ kind: "sent" });
@@ -108,6 +114,44 @@ describe("the blog's place", () => {
       publishedAt: new Date(day("09:00")),
       updatedAt: new Date(day("10:00")),
     });
+  });
+
+  it("shows the copy that its row names, also if a late one has the same number", async () => {
+    const id = await out();
+    const row = await world.row(id, "blog");
+    const sealed = (await world.ledger.copiesOf(id, 1)).find(
+      (one) => one.id === row.copy_id,
+    )!;
+    // Two tries to seal can have one number, and any of them can come first.
+    const old = { ...(JSON.parse(sealed.copy) as Copy), title: "The OLD text" };
+    const late = { ...sealed, copy: JSON.stringify(old) };
+    const db = await publishingTables(testDatabase);
+    await db.deleteFrom("sealed").where("id", "=", sealed.id).execute();
+    await world.ledger.seal([{ ...late, id: crypto.randomUUID() }]);
+    await world.ledger.seal([sealed]);
+    expect(await one()).toMatchObject({ title: "News" });
+    expect(
+      (await world.shelf.copyOf((await world.shelf.ofPost(id))!))?.title,
+    ).toBe("News");
+  });
+
+  it("puts a changed text in place of a late one with the same number, and its site hears of it", async () => {
+    const id = await out();
+    const before = (await world.shelf.ofPost(id))!;
+    const row = await world.row(id, "blog");
+    const [sealed] = await world.ledger.copiesOf(id, 1);
+    const copy = { ...(JSON.parse(sealed.copy) as Copy), title: "Better" };
+    const next = {
+      ...{ ...sealed, id: crypto.randomUUID() },
+      copy: JSON.stringify(copy),
+    };
+    await world.ledger.seal([next]);
+    await world.ledger.change(row, { state: "handed", copy_id: next.id });
+    expect(await publish(id)).toMatchObject({ kind: "sent" });
+    expect(await one()).toMatchObject({ title: "Better" });
+    expect(versionOf((await world.shelf.ofPost(id))!)).not.toBe(
+      versionOf(before),
+    );
   });
 
   it("is asked again while the database is down, and then a person is told", async () => {
@@ -152,10 +196,12 @@ describe("the blog's place", () => {
     const copy = JSON.parse(sealed.copy) as Copy;
     copy.facts.slug = "hello";
     copy.title = "Thief";
-    await world.ledger.seal([
-      { ...sealed, id: "next", number: 2, copy: JSON.stringify(copy) },
-    ]);
-    await world.ledger.change(row, { state: "handed", copy_number: 2 });
+    const next = {
+      ...{ ...sealed, id: crypto.randomUUID(), number: 2 },
+      copy: JSON.stringify(copy),
+    };
+    await world.ledger.seal([next]);
+    await world.ledger.change(row, { state: "handed", copy_id: next.id });
     expect(await publish(second)).toMatchObject({ kind: "refused" });
     expect((await one())?.title).toBe("News");
   });

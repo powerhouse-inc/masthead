@@ -26,7 +26,7 @@ export interface Spot {
 }
 
 const SEEN = [
-  ...(["post_id", "round", "copy_number", "state"] as const),
+  ...(["post_id", "round", "copy_id", "state"] as const),
   ...(["unsure", "result", "off_at"] as const),
 ] as const;
 type Seen = Pick<Delivery, (typeof SEEN)[number]>;
@@ -50,17 +50,17 @@ export function mayBeOut({
 
 /** Whether readers may see this copy. The only place that decides it. */
 export function isOut(
-  { round, number }: Pick<Placed, "round" | "number">,
+  { round, copy_id }: Pick<Placed, "round" | "copy_id">,
   row: Seen | undefined,
 ): boolean {
   if (!row || row.off_at !== null || row.round !== round) return false;
   // Until it is out once more, a repeat leaves what readers have.
-  return (row.unsure || row.copy_number === number) && mayBeOut(row);
+  return (row.unsure || row.copy_id === copy_id) && mayBeOut(row);
 }
 
 /** What a site of one's own is told of an article, in a word. */
-export const versionOf = ({ round, number }: Listed) =>
-  `out ${round}.${number}`;
+export const versionOf = ({ copy_id }: Pick<Listed, "copy_id">) =>
+  `out ${copy_id}`;
 export const OFF = "off";
 
 export const tagsOf = ({ tags }: Pick<Placed, "tags">) =>
@@ -172,7 +172,7 @@ export function createShelf(relationalDb: IRelationalDb) {
         await db
           .updateTable("articles")
           // As `versionOf` has it.
-          .set({ told: sql<string>`'out ' || "round" || '.' || "number"` })
+          .set({ told: sql<string>`'out ' || "copy_id"` })
           .where("post_id", "in", out)
           .execute();
       }
@@ -195,10 +195,10 @@ export function createShelf(relationalDb: IRelationalDb) {
       },
     ): Promise<void> {
       const { copy, ...given } = article;
-      const { post_id, round, number } = given;
+      const { post_id, round, copy_id } = given;
       const before = await ofPost(post_id);
       const isSameRound = before?.round === round;
-      if (isSameRound && before.number === number) return;
+      if (isSameRound && before.copy_id === copy_id) return;
       const db = await own();
       const files = filesIn(copy);
       if (files.length > 0) {
@@ -264,20 +264,13 @@ export function createShelf(relationalDb: IRelationalDb) {
 
     /** The sealed copy of an article, word by word. */
     async copyOf({
-      post_id,
-      round,
-      number,
-    }: Pick<Listed, "post_id" | "round" | "number">): Promise<
-      Copy | undefined
-    > {
+      copy_id,
+    }: Pick<Listed, "copy_id">): Promise<Copy | undefined> {
       const db = await ledger();
       const found = await db
         .selectFrom("sealed")
         .select("copy")
-        .where("post_id", "=", post_id)
-        .where("channel_id", "=", BLOG)
-        .where("round", "=", round)
-        .where("number", "=", number)
+        .where("id", "=", copy_id)
         .executeTakeFirst();
       return found && (JSON.parse(found.copy) as Copy);
     },
