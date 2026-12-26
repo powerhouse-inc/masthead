@@ -539,6 +539,20 @@ describe("posts that rest", () => {
     expect(idsIn(await ask())).toEqual([old]);
   });
 
+  it("are read again after a crash right after a change of one", async () => {
+    const [changed, other] = await archived(40, 41);
+    const step = actions.restore({ by: ada, at }) as Step;
+    await reactor.send(changed, ada.id, [step]);
+    // Nobody has asked since, so only the table can tell.
+    forgetRooms();
+    const answer = await ask();
+    expect(idsIn(answer)).toEqual([changed]);
+    expect(answer.posts[0].state.status).toBe("DRAFT");
+    expect(answer.from).not.toBeNull();
+    const all = await ask(ada, { since: answer.mark, from: daysAgo(100) });
+    expect(idsIn(all)).toEqual([other]);
+  });
+
   it("stay on a page after a restart, which gives everything again", async () => {
     const ids = await archived(40, 50);
     const start = await ask();
