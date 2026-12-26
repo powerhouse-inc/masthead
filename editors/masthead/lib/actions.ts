@@ -1,0 +1,283 @@
+/** What a person can do, and how it can end. Part of the `Newsroom`. */
+import type { Post } from "../../../document-models/post/index.js";
+import type { Publication } from "../../../document-models/publication/index.js";
+import type { Problem } from "../../../lib/compose.js";
+import type { Role } from "../../../lib/roles.js";
+import type { PostDoc } from "./newsroom.js";
+
+// ── answers ───────────────────────────────────────────────────────────────
+
+/** Why something wasn't done. `message` is for people and says what to do. */
+export type Refusal =
+  /** Somebody else has changed the text meanwhile. Nothing was changed. */
+  | { code: "CONFLICT"; message: string; newer: PostDoc }
+  /** What still stands in the way of a review. */
+  | { code: "PROBLEMS"; message: string; problems: readonly Problem[] }
+  | { code: RefusalCode; message: string };
+
+export type RefusalCode =
+  /** Not with this role, or not on somebody else's post. */
+  | "FORBIDDEN"
+  /** A rule of the document or the publication, such as approving one's own words. */
+  | "REFUSED"
+  /** Another post has this slot. */
+  | "SLOT_TAKEN"
+  /** What was typed can't be right, such as a link to another site. */
+  | "INVALID"
+  /** The person stopped it, such as an upload. */
+  | "CANCELLED"
+  | "SIGNED_OUT"
+  | "OFFLINE"
+  | "FAILED";
+
+/**
+ * A result, or why there is none. Actions never throw.
+ *
+ * `refusalOf` in `refusals.ts` turns names and codes into the words of a
+ * refusal, but not of `CONFLICT` and `PROBLEMS`: it can't know the newer post or
+ * the list, and would call them a failure. A newsroom answers with these two by
+ * itself, before it asks `refusalOf`.
+ */
+export type Answer<T = void> =
+  | { ok: true; value: T }
+  | { ok: false; error: Refusal };
+
+export type Answering<T = void> = Promise<Answer<T>>;
+
+// ── what a person can do ──────────────────────────────────────────────────
+
+type ActionInput<K extends keyof typeof Post.actions> = Parameters<
+  (typeof Post.actions)[K]
+>[0];
+/** The input of an operation, without what the newsroom adds itself. */
+type Typed<T> = Omit<T, "by" | "at" | "id" | "channelId">;
+type SettingInput<K extends keyof typeof Publication.actions> = Parameters<
+  (typeof Publication.actions)[K]
+>[0];
+
+export type DestinationChoice =
+  ActionInput<"setDestinations">["destinations"][number];
+
+export interface NewPost {
+  title: string;
+  brief?: string;
+  status: "IDEA" | "DRAFT";
+  destinations: readonly DestinationChoice[];
+  /** Only editors may choose one. */
+  slot?: SlotChoice;
+}
+
+/** When a post goes out, and the slot that time comes from, if any. */
+export interface SlotChoice {
+  at: Date;
+  slotId?: string;
+}
+
+export interface CreatedPost {
+  postId: string;
+  /** Why the post is there and has no slot, for example because it was taken. */
+  withoutSlot: Refusal | null;
+}
+
+/** For a file on its way up. */
+export interface UploadOptions {
+  /** From 0 to 1. */
+  onProgress?: (part: number) => void;
+  /** Aborted, the upload ends in `CANCELLED`. */
+  signal?: AbortSignal;
+}
+
+/** What a change was applied to, and what came out: two `contentRevision`s. */
+export interface Revised {
+  madeOn: number;
+  /** The same as `madeOn` if no approved words have changed. */
+  contentRevision: number;
+}
+
+/**
+ * `editPost`, `setDestinations`, `editDestination` and `removeDestination` name
+ * the `contentRevision` they were made on and end in the new one, for the next
+ * edit to name. If the text has changed since, they end in `CONFLICT`, and no
+ * teaser disappears that a colleague has just changed. Anything else that
+ * happened to the post, such as a colleague's comment, doesn't stop them: the
+ * newsroom sends them again by itself as long as the text is the same.
+ *
+ * `addMedia`, `describeMedia`, `removeMedia` and `setCover` name none, and go
+ * through whatever others have written meanwhile. So they end in `Revised`. Name
+ * the new revision in your next edit only if `madeOn` is the one you had.
+ * Otherwise somebody else has changed the text, and it is a conflict like any
+ * other. `revisionAfter` in `revision.ts` decides that.
+ *
+ * Send the changes of one person one after another. A file that arrives while
+ * an edit is on its way makes that edit a conflict with oneself, and so does an
+ * answer that got lost. `afterConflict` in `revision.ts` tells which it is.
+ */
+export interface WritingActions {
+  createPost(post: NewPost): Answering<CreatedPost>;
+  editPost(
+    postId: string,
+    change: Typed<ActionInput<"editContent">>,
+    contentRevision: number,
+  ): Answering<number>;
+  editBrief(postId: string, brief: string): Answering;
+  /** Each names a channel that exists, with a role that its module offers. */
+  setDestinations(
+    postId: string,
+    destinations: readonly DestinationChoice[],
+    contentRevision: number,
+  ): Answering<number>;
+  editDestination(
+    postId: string,
+    channelId: string,
+    change: Typed<ActionInput<"editDestination">>,
+    contentRevision: number,
+  ): Answering<number>;
+  removeDestination(
+    postId: string,
+    channelId: string,
+    contentRevision: number,
+  ): Answering<number>;
+  addMedia(
+    postId: string,
+    file: File,
+    about: { alt: string; aiGenerated: boolean },
+    options?: UploadOptions,
+  ): Answering<Revised & { mediaId: string }>;
+  describeMedia(
+    postId: string,
+    mediaId: string,
+    alt: string,
+  ): Answering<Revised>;
+  removeMedia(postId: string, mediaId: string): Answering<Revised>;
+  setCover(postId: string, mediaId: string | null): Answering<Revised>;
+  submit(postId: string): Answering;
+  withdraw(postId: string): Answering;
+  /** Takes an approved post back and asks for a review at once. */
+  resubmit(postId: string): Answering;
+  archive(postId: string): Answering;
+  restore(postId: string): Answering;
+  comment(postId: string, text: string): Answering;
+  removeComment(postId: string, commentId: string): Answering;
+}
+
+/**
+ * A verdict takes the post as the person had it before them, and counts only
+ * for that text.
+ */
+export interface ReviewActions {
+  /** Ends in whether the post is approved now, or still waits for others. */
+  approve(read: PostDoc): Answering<"approved" | "waiting">;
+  requestChanges(read: PostDoc, comment: string): Answering;
+  /** The same for one place whose text was changed after publishing started. */
+  approveDestination(
+    read: PostDoc,
+    channelId: string,
+  ): Answering<"approved" | "waiting">;
+  requestDestinationChanges(
+    read: PostDoc,
+    channelId: string,
+    comment: string,
+  ): Answering;
+}
+
+export interface PlanActions {
+  schedule(postId: string, slot: SlotChoice): Answering;
+  unschedule(postId: string): Answering;
+  /** Two posts trade their times, both or neither. If one has none, it gets one. */
+  swapSlots(postId: string, otherId: string): Answering;
+  publishNow(postId: string): Answering;
+}
+
+export interface DeliveryActions {
+  /** After a look at the channel: the post is there. */
+  confirmSent(postId: string, channelId: string, url?: string): Answering;
+  /** After a look at the channel: it isn't there. Or it had failed. */
+  sendAgain(postId: string, channelId: string): Answering;
+  /** The link of what a person published by hand. */
+  saveLink(postId: string, channelId: string, url: string): Answering;
+  skip(postId: string, channelId: string): Answering;
+  /** Changes the one text that a channel refused. */
+  changeRefused(
+    postId: string,
+    channelId: string,
+    change: Typed<ActionInput<"reopenDestination">>,
+  ): Answering;
+  takeOffBlog(postId: string): Answering;
+}
+
+/** For admins. */
+export interface PublicationActions {
+  updateSettings(change: SettingInput<"updateSettings">): Answering;
+  setReviewRules(rules: SettingInput<"setReviewRules">): Answering;
+  setAiSettings(change: SettingInput<"setAiSettings">): Answering;
+  /** A slot or preset without an id is a new one. Ends in its id. */
+  saveSlot(slot: Saved<SettingInput<"saveSlot">>): Answering<string>;
+  removeSlot(slotId: string): Answering;
+  savePreset(preset: Saved<SettingInput<"savePreset">>): Answering<string>;
+  removePreset(presetId: string): Answering;
+  /**
+   * Ends in the channel's id. It still has to be connected, unless people
+   * publish there by hand, as on Substack. Such a channel needs the address of
+   * its page instead, and `INVALID` says if it is missing or wrong.
+   *
+   * The address can't be changed later, on purpose: another address is another
+   * channel. Say so wherever the address is shown; `ADDRESS_STAYS` has the words.
+   */
+  addChannel(
+    moduleId: string,
+    name: string,
+    address?: string,
+  ): Answering<string>;
+  renameChannel(channelId: string, name: string): Answering;
+  setChannelEnabled(channelId: string, enabled: boolean): Answering;
+  /**
+   * Checks the keys with the service, then keeps them. They never come back out
+   * of the server.
+   */
+  connectChannel(
+    channelId: string,
+    keys: Readonly<Record<string, string>>,
+  ): Answering<ChannelCheck>;
+  /**
+   * For services with a sign-in of their own. Ends in the address to open. The
+   * channel is connected once the person comes back from there.
+   */
+  signInToChannel(channelId: string): Answering<{ address: string }>;
+  /** Posts nothing. */
+  testChannel(channelId: string): Answering<ChannelCheck>;
+  /** Deletes the keys. The channel stays, and gets nothing. */
+  disconnectChannel(channelId: string): Answering;
+  /** What removing the channel would change. Ask before removing it. */
+  channelUse(channelId: string): Answering<ChannelUse>;
+  removeChannel(channelId: string): Answering;
+  addMember(member: { address: string; name: string; role: Role }): Answering;
+  setMemberRole(memberId: string, role: Role): Answering;
+  renameMember(memberId: string, name: string): Answering;
+  removeMember(memberId: string): Answering;
+}
+
+export interface ChannelCheck {
+  /** Whose account it is, as the service says. */
+  account: string | null;
+}
+
+export interface ChannelUse {
+  /** Presets that lose the channel, or go because they lose their main place. */
+  presets: readonly { id: string; name: string; disappears: boolean }[];
+  /** Posts that aren't finished and go there. */
+  postIds: readonly string[];
+}
+
+type Saved<T extends { id: string }> = Omit<T, "id"> & { id?: string };
+
+export interface AiActions {
+  /** Titles that fit the publication and that it hasn't had yet. */
+  findIdeas(slot: SlotChoice): Answering<readonly string[]>;
+}
+
+export type Actions = WritingActions &
+  ReviewActions &
+  PlanActions &
+  DeliveryActions &
+  PublicationActions &
+  AiActions;

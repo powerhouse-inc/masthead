@@ -1,0 +1,234 @@
+/* Masthead's design tokens. They live on `.mh`, the app's root, so nothing in
+   Connect changes. Both themes sit side by side: light-dark(light, dark).
+
+   Blue pencil = planned, not approved, will not go out.
+   Black ink   = approved, goes out by itself.
+   Red pencil  = a person has to do something.
+
+   In views, use them as Tailwind classes: bg-mh-wash, text-mh-ink-soft,
+   border-mh-rule, font-mh-head, text-mh-sm, rounded-mh-page. */
+
+@theme inline {
+  --color-mh-paper: var(--mh-paper);
+  --color-mh-wash: var(--mh-wash);
+  --color-mh-wash-strong: var(--mh-wash-strong);
+  --color-mh-rule: var(--mh-rule);
+  --color-mh-slab: var(--mh-slab);
+  --color-mh-on-slab: var(--mh-on-slab);
+  --color-mh-slab-press: var(--mh-slab-press);
+  --color-mh-ink: var(--mh-ink);
+  --color-mh-ink-soft: var(--mh-ink-soft);
+  --color-mh-on-ink: var(--mh-on-ink);
+  --color-mh-on-ink-soft: var(--mh-on-ink-soft);
+  --color-mh-pencil: var(--mh-pencil);
+  --color-mh-pencil-line: var(--mh-pencil-line);
+  --color-mh-red: var(--mh-red);
+  --color-mh-red-wash: var(--mh-red-wash);
+
+  --font-mh-clock: var(--mh-f-clock);
+  --font-mh-head: var(--mh-f-head);
+  --font-mh-text: var(--mh-f-text);
+
+  --text-mh-xs: 0.78125rem;
+  --text-mh-sm: 0.84375rem;
+  --text-mh-md: 0.9375rem;
+  --text-mh-lg: 1.0625rem;
+  --text-mh-h-sm: 1.0625rem;
+  --text-mh-h-md: 1.3125rem;
+  --text-mh-h-lg: var(--mh-h-lg);
+  --text-mh-h-xl: var(--mh-h-xl);
+
+  --radius-mh-page: 3px;
+  --radius-mh-press: 999px;
+  --shadow-mh-lift: var(--mh-lift);
+}
+
+/* The app's own width decides, not the window's: in Connect there is a sidebar
+   beside it. A class that switches another one needs a trailing `!`, see
+   styles.test.ts. */
+@custom-variant mh-mid (@container mh (width <= 1280px));
+@custom-variant mh-narrow (@container mh (width <= 1100px));
+@custom-variant mh-phone (@container mh (width <= 760px));
+
+@layer external-packages {
+  /* `.mh-float` is what lies over the app, wherever it is opened from. */
+  .mh,
+  .mh-float {
+    /* surfaces */
+    --mh-paper: light-dark(#ffffff, #0f1f29);
+    --mh-wash: light-dark(#ebf6fd, #172d3a);
+    --mh-wash-strong: light-dark(#d3ecfa, #1f3c4c);
+    --mh-rule: light-dark(#bfe1f3, #2b4a5b);
+
+    /* the run sheet's band, the same object in both themes */
+    --mh-slab: light-dark(#8cd3f7, #4ba6d6);
+    --mh-on-slab: #000000;
+    --mh-slab-press: light-dark(#6cc3ef, #3591c1);
+
+    /* ink: approved */
+    --mh-ink: light-dark(#000000, #ffffff);
+    --mh-ink-soft: light-dark(#46565f, #abc0cb);
+    --mh-ink-press: light-dark(#24485a, #cfeafa);
+    --mh-on-ink: light-dark(#ffffff, #0f1f29);
+    --mh-on-ink-soft: light-dark(#b9c7cf, #46565f);
+
+    /* blue pencil: not approved */
+    --mh-pencil: light-dark(#00608d, #8cd3f7);
+    --mh-pencil-line: light-dark(#2793c7, #5aa9ce);
+
+    /* red pencil: needs a person */
+    --mh-red: light-dark(#cf1f0d, #ff8370);
+    --mh-on-red: light-dark(#ffffff, #24100c);
+    --mh-red-wash: light-dark(#ffefec, #38211f);
+    --mh-red-on-ink: light-dark(#ff9d8c, #b3190a);
+
+    --mh-focus: var(--mh-ink);
+  }
+
+  .mh {
+    color-scheme: light;
+
+    /* one family, three widths, one job each: the time and the publication's
+       name; the headlines of posts; everything else */
+    --mh-f-clock:
+      "Special Gothic Expanded One", "Arial Black", "Helvetica Neue", sans-serif;
+    --mh-f-head:
+      "Special Gothic Condensed One", "Arial Narrow", "Helvetica Neue",
+      sans-serif;
+    --mh-f-text: "Special Gothic", "Helvetica Neue", Arial, sans-serif;
+
+    --mh-lift:
+      0 2px 4px light-dark(rgb(0 40 70 / 0.1), rgb(0 0 0 / 0.4)),
+      0 16px 48px light-dark(rgb(0 40 70 / 0.22), rgb(0 0 0 / 0.55));
+    --mh-hatch: repeating-linear-gradient(
+      135deg,
+      var(--mh-wash-strong) 0 3px,
+      transparent 3px 9px
+    );
+    --mh-quick: 140ms;
+    --mh-move: 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .dark .mh {
+    color-scheme: dark;
+  }
+
+  /* The last minute, and the moment itself: ink takes over the band. */
+  .mh[data-moment="live"] {
+    --mh-slab: #000000;
+    --mh-on-slab: #8cd3f7;
+    --mh-slab-press: #1b2c36;
+    --mh-now: #ff8370;
+  }
+
+  /* On the band, what is black elsewhere is the band's own black, and paper is
+     the band. So buttons and marks need no second version. */
+  .mh-slab {
+    --mh-paper: var(--mh-slab);
+    --mh-wash: var(--mh-slab-press);
+    --mh-wash-strong: var(--mh-slab-press);
+    --mh-ink: var(--mh-on-slab);
+    --mh-ink-soft: var(--mh-on-slab);
+    --mh-ink-press: var(--mh-on-slab);
+    --mh-on-ink: var(--mh-slab);
+    --mh-pencil: var(--mh-on-slab);
+    --mh-pencil-line: var(--mh-on-slab);
+    --mh-focus: var(--mh-on-slab);
+    background: var(--mh-slab);
+    color: var(--mh-on-slab);
+    transition: background-color 160ms;
+  }
+
+  /* A page's margin, and what shrinks with the app. */
+  .mh-app {
+    --mh-gutter: 40px;
+    --mh-h-lg: 1.75rem;
+    --mh-h-xl: 2.625rem;
+  }
+  @container mh (width <= 1100px) {
+    .mh-app {
+      --mh-gutter: 24px;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-app {
+      --mh-gutter: 16px;
+      --mh-h-lg: 1.5625rem;
+      --mh-h-xl: 2rem;
+    }
+  }
+
+  /* ── base ─────────────────────────────────────────────────────────────── */
+
+  .mh {
+    container: mh / inline-size;
+    position: relative;
+    height: 100%;
+    min-height: 0;
+    background: var(--mh-paper);
+    color: var(--mh-ink);
+    font: 400 0.9375rem / 1.45 var(--mh-f-text);
+    letter-spacing: normal;
+    text-align: left;
+    -webkit-text-size-adjust: 100%;
+  }
+  .mh-app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .mh-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+  }
+  .mh :focus-visible {
+    outline: 3px solid var(--mh-focus);
+    outline-offset: 2px;
+  }
+  .mh ::selection {
+    background: light-dark(#8cd3f7, #2f7ba3);
+  }
+  .mh svg {
+    display: block;
+    flex: none;
+  }
+
+  /* The voice of headlines. */
+  .mh-hl {
+    font-family: var(--mh-f-head);
+    font-weight: 400;
+    line-height: 1.06;
+    letter-spacing: 0.002em;
+    text-wrap: balance;
+  }
+  .mh-clock {
+    font-family: var(--mh-f-clock);
+    font-weight: 400;
+    line-height: 0.73;
+    letter-spacing: -0.045em;
+    white-space: nowrap;
+    font-variant-numeric: lining-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mh *,
+    .mh *::before,
+    .mh *::after,
+    .mh ::backdrop {
+      animation-duration: 1ms !important;
+      animation-delay: 0ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 1ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+  /* The clock moves between the Desk's band and the strip of other screens. */
+  ::view-transition-group(mh-clock) {
+    animation-duration: 340ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+}
