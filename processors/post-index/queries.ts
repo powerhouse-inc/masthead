@@ -54,6 +54,36 @@ export async function duePosts(
   return query.orderBy("next_look_at").orderBy("id").limit(limit).execute();
 }
 
+/** What `markMissed` is for, besides an approval that came too late. */
+const NOT_APPROVED = ["IDEA", "DRAFT", "IN_REVIEW", "CHANGES_REQUESTED"];
+
+/**
+ * The posts whose slot has passed without an approval, the oldest first. Give
+ * the last row's place as `after` to get those that follow it.
+ */
+export async function passedPosts(
+  db: Index,
+  now: Date | string,
+  limit: number,
+  after?: { scheduleAt: string; id: string },
+) {
+  let query = db
+    .selectFrom("posts")
+    .selectAll()
+    .where("status", "in", NOT_APPROVED)
+    .where("schedule_at", "<=", time(now));
+  if (after) {
+    const at = time(after.scheduleAt);
+    query = query.where((eb) =>
+      eb.or([
+        eb("schedule_at", ">", at),
+        eb.and([eb("schedule_at", "=", at), eb("id", ">", text(after.id))]),
+      ]),
+    );
+  }
+  return query.orderBy("schedule_at").orderBy("id").limit(limit).execute();
+}
+
 /** A publication's posts with a slot from `from` to before `to`, in order. */
 export async function scheduledPosts(
   db: Index,

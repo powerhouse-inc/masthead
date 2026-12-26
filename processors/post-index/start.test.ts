@@ -356,6 +356,23 @@ describe("the API's drive without a processor", () => {
     await healed(api);
   });
 
+  it("isn't looked after any more once the host brings its own", async () => {
+    const api = switchboardOf();
+    api.forgetApi();
+    const factory = api.factory();
+    // The host couldn't read the header the first time.
+    expect(await factory("system", {})).toEqual([]);
+    await healed(api);
+    const kept = globalThis as unknown as Record<symbol, Set<unknown>>;
+    const lookers = kept[Symbol.for("masthead.post-index.look-again")];
+    expect(lookers.size).toBe(1);
+    const [own] = lookers;
+
+    expect(await factory("system")).toHaveLength(1);
+    await vi.waitFor(() => expect(lookers.has(own)).toBe(false));
+    expect(lookers.size).toBe(1);
+  });
+
   it("is left alone while it has one", async () => {
     const log = quiet();
     const api = switchboardOf();

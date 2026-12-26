@@ -7,6 +7,7 @@ import type {
   PHDocument,
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
+import { lookAgain } from "../../processors/post-index/queries.js";
 import { problem, refusal, type Words } from "./errors.js";
 import { POST_WORDS } from "./post-errors.js";
 
@@ -77,6 +78,7 @@ export async function apply(
 ) {
   const handle = await write.execute(documentId, "main", actions);
   const { job } = await handle.readable;
+  lookAgain(documentId);
   return job.result;
 }
 

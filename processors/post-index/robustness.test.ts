@@ -584,6 +584,29 @@ describe("a look that ran out of time", () => {
   });
 });
 
+describe("a document that is always too slow", () => {
+  it("isn't looked at over and over while nothing changes", async () => {
+    const index = await start({ limit: 30, waits: [], soon: 60_000 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await index.add(newPost("post-1"));
+    const { hasRelationship } = index.reactor.relations;
+    const link = vi.spyOn(index.reactor.relations, "hasRelationship");
+    link.mockImplementation(async (...args) => {
+      await sleep(60);
+      return hasRelationship(...args);
+    });
+    index.documents.set(
+      "post-1",
+      apply(Post.reducer, index.documents.get("post-1")!, scheduled(SLOT)),
+    );
+    await index.processor.onOperations([index.created("post-1")]);
+    // The late one wrote the slot, so there is one more look, and it's the last.
+    await sleep(600);
+    expect((await index.posts())[0].schedule_at).toBe(SLOT);
+    expect(link.mock.calls.length).toBeLessThanOrEqual(2);
+  });
+});
+
 describe("a sweep asked for while one fails", () => {
   it("comes soon", async () => {
     const index = await start({ soon: 20 });

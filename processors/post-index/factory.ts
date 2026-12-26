@@ -206,6 +206,14 @@ export const postIndexFactoryBuilder = (
     if (x !== undefined && (x !== key.x || y !== key.y)) return [];
 
     const { processor, filter, started } = begin(id, x !== undefined);
+    void started.then(async () => {
+      if (processor.isDormant() || own?.drive !== id) return;
+      // The host has brought its own after all, which hears of every change.
+      const ended = own;
+      own = undefined;
+      processors.delete(ended);
+      await ended.onDisconnect();
+    });
     await Promise.race([started, sleep(hostWait)]);
     if (processor.isDormant()) return [];
 

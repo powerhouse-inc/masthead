@@ -8,6 +8,7 @@ import type {
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import { NotSetUp } from "../../document-models/publication/v1/errors.js";
+import { lookAgain } from "../../processors/post-index/queries.js";
 import {
   mayProtect,
   publicationLock,
@@ -113,6 +114,7 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
           isTaken: (one, id) =>
             [...slugs].some(([other, its]) => other !== id && its === one),
         });
+        lookAgain(publicationId);
         const address = addressOf(driveId, request);
         return { driveId, address, publicationId };
       });

@@ -7,6 +7,7 @@ import type {
 import { ph, type GlobalStateOf } from "document-model";
 import { createHash } from "node:crypto";
 import { Post } from "../../document-models/post/index.js";
+import { lookAgain } from "../../processors/post-index/queries.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { lastApproved } from "./approved.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
@@ -150,6 +151,7 @@ async function make(
     driveId: drive.id,
     listed: true,
   });
+  lookAgain(postId);
   return { postId, contentRevision };
 }
 
