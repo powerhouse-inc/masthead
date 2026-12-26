@@ -3,6 +3,7 @@ import { Post } from "../../../document-models/post/index.js";
 import { blocking, problems } from "../../../lib/compose.js";
 import { whereLeads } from "../../../lib/new-channel.js";
 import { can } from "../../../lib/roles.js";
+import { slotAt } from "../../../lib/slots.js";
 import { answer, change, fail } from "./memory-actions.js";
 import type { Memory } from "./memory-newsroom.js";
 import type { DeliveryActions, PlanActions, SlotChoice } from "./newsroom.js";
@@ -72,8 +73,9 @@ export function planActions(memory: Memory): PlanActions {
   const slotOf = (postId: string): SlotChoice | null => {
     const { schedule: planned } = memory.post(postId).state;
     if (!planned) return null;
-    const slotId = planned.slotId ?? undefined;
-    return { at: new Date(planned.slotAt), slotId };
+    const at = new Date(planned.slotAt);
+    const { slots, timezone } = memory.publication().state;
+    return { at, slotId: slotAt(slots, timezone ?? "UTC", at) };
   };
   const unschedule = (postId: string) =>
     change(memory, postId, "schedule", ({ by, at }) => [

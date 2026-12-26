@@ -1,14 +1,16 @@
 /** What the calendar shows on each day: slots, posts and their teasers. */
+import { waitsForLink } from "../../../lib/deliveries.js";
 import { slotTimes } from "../../../lib/slots.js";
-import type { PostDoc, PostState, Slot } from "./newsroom.js";
+import type { Delivery, PostDoc, PostState, Slot } from "./newsroom.js";
+import { placesOf } from "./places.js";
 import { needsSlot } from "./plan-look.js";
 import type { Room } from "./room.js";
-import { upcoming } from "./runsheet.js";
+import { isLate, upcoming, type Upcoming } from "./runsheet.js";
 import { goesOut, isApproved, missedSlotOf, slotOf } from "./standing.js";
 import { DAY, MINUTE, type Times } from "./time.js";
 import { startOf, type Day } from "./weeks.js";
 
-/** Places that get a post at the same time, later than its slot. */
+/** Places that get a post at the same time, later than the first ones. */
 export interface Following {
   /** Null as long as nobody knows, because they wait for a link. */
   at: number | null;
@@ -45,6 +47,8 @@ export interface CalendarDay {
 export const isFree = ({ slot, isPast, posts }: Spot): boolean =>
   slot !== null && !isPast && posts.length === 0;
 
+const minuteOf = (at: number) => Math.floor(at / MINUTE) * MINUTE;
+
 /** Put away before it went out. Afterwards a post stays where it was. */
 const isPutAway = ({ status, publishedAt }: PostState) =>
   status === "ARCHIVED" && !publishedAt;
@@ -59,16 +63,61 @@ export function heldTime(state: PostState): number | null {
   const { publishingStartedAt } = state;
   if (!publishingStartedAt) return null;
   // The server looks every few seconds, so this is the minute of its slot.
-  return Math.floor(Date.parse(publishingStartedAt) / MINUTE) * MINUTE;
+  return minuteOf(Date.parse(publishingStartedAt));
 }
 
-/** When the places after the first get it. Only what is still to come has a time. */
-export function followingOf(post: PostDoc, room: Room): Following[] {
+/**
+ * When each place gets it: what is still to come as `upcoming` has it, and what
+ * was sent at the time it was planned for. The time in a delivery is that of the
+ * note, and a person may write that hours later.
+ */
+function timesOf(post: PostDoc, room: Room): Upcoming[] {
   const { state } = post;
-  const slot = slotOf(state);
+  const coming = upcoming(post, room);
+  if (!state.publishingStartedAt) return coming;
+  const started = Date.parse(state.publishingStartedAt);
+  const deliveryOf = (id: string | undefined) =>
+    state.deliveries.find(({ channelId }) => channelId === id);
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const sent = deliveryOf(main?.channelId);
+  const linked = sent?.status === "SENT" ? Date.parse(sent.at) : started;
+  return placesOf(state).flatMap((place): Upcoming[] => {
+    const { channelId, delayMinutes } = place;
+    const next = coming.find((one) => one.channelId === channelId);
+    if (next) return [next];
+    const status = deliveryOf(channelId)?.status;
+    // Left out, or waiting for a link that never comes.
+    if (!status || NEVER_SENT.has(status)) return [];
+    const from = waitsForLink(place, room.moduleOf) ? linked : started;
+    return [{ channelId, at: from + delayMinutes * MINUTE }];
+  });
+}
+const NEVER_SENT = new Set<Delivery["status"]>([
+  "SKIPPED",
+  "WAITING",
+  "QUEUED",
+]);
+
+/**
+ * When the places after the first get it, or got it. The delays count from when
+ * the post goes out, so for one that is late or needs another slot nobody knows.
+ */
+export function followingOf(
+  post: PostDoc,
+  room: Room,
+  now: number,
+): Following[] {
+  const { publishingStartedAt } = post.state;
+  const slot = slotOf(post.state);
+  const isWaiting = !publishingStartedAt && slot !== null && slot <= now;
+  if (isWaiting && (isLate(slot, now) || needsSlot(post.state, room, now))) {
+    return [];
+  }
+  const start = publishingStartedAt ? Date.parse(publishingStartedAt) : slot;
   const found = new Map<number | null, string[]>();
-  for (const { channelId, at } of upcoming(post, room)) {
-    if (at === slot && at !== null) continue;
+  for (const { channelId, at: exact } of timesOf(post, room)) {
+    const at = exact === null ? null : minuteOf(exact);
+    if (at !== null && start !== null && at <= minuteOf(start)) continue;
     found.set(at, [...(found.get(at) ?? []), channelId]);
   }
   return [...found]
@@ -120,7 +169,7 @@ export function daysOf(
     const missedAt = state.missedAt ? Date.parse(state.missedAt) : null;
     if (isShown(missedAt)) spotAt(missedAt).missed.push(post);
     if (at === null) continue;
-    for (const { at: later, channels } of followingOf(post, room)) {
+    for (const { at: later, channels } of followingOf(post, room, now)) {
       if (!isShown(later) || times.day(later) === times.day(at)) continue;
       spotAt(later).teasers.push({ post, channels });
     }

@@ -81,6 +81,12 @@ export function swappedSays(
   return `${plannedSays(post, room, now)} ${rest}`;
 }
 
+/** After Undo, with the post as it is then. */
+export const undoneSays = ({ state }: PostDoc): string =>
+  slotOf(state) === null
+    ? "Undone. It has no slot again and needs one."
+    : "Undone.";
+
 /**
  * What a slot would mean for the post, before it gets it. `plannedSays` tells
  * the same afterwards.

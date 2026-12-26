@@ -11,7 +11,7 @@ import {
   withoutSlot,
   type CalendarDay,
 } from "./calendar.js";
-import { asDoc } from "./memory-posts.js";
+import { asDoc, type PostStep } from "./memory-posts.js";
 import { sampleModules } from "../dev/modules.js";
 import type { PostDoc, Slot } from "./newsroom.js";
 import { followingLook, planLook } from "./plan-look.js";
@@ -171,10 +171,9 @@ describe("a week of the sample", () => {
 
 describe("teasers", () => {
   it("come with their main post, each at its own time", () => {
-    const clocks = followingOf(post("sewing"), room).map(({ at, channels }) => [
-      at && room.times.clock(at),
-      ...channels,
-    ]);
+    const clocks = followingOf(post("sewing"), room, NOW).map(
+      ({ at, channels }) => [at && room.times.clock(at), ...channels],
+    );
     expect(clocks).toEqual([
       ["10:30", "x", "bluesky"],
       ["12:00", "discord"],
@@ -182,7 +181,7 @@ describe("teasers", () => {
   });
 
   it("have no time as long as the link is missing", () => {
-    expect(followingOf(post("letter41"), room)).toEqual([
+    expect(followingOf(post("letter41"), room, NOW)).toEqual([
       { at: null, channels: ["x", "discord"] },
     ]);
   });
@@ -204,15 +203,123 @@ describe("teasers", () => {
   });
 });
 
+describe("teasers of a post that is late", () => {
+  const { state } = post("sewing");
+  const slot = Date.parse(state.schedule!.slotAt);
+  const after = (minutes: number) =>
+    followingOf(post("sewing"), room, slot + minutes * MINUTE).length;
+
+  it("have no time any more, since it counts from when the post goes out", () => {
+    expect(after(-1)).toBe(2);
+    // The server looks within seconds.
+    expect(after(0)).toBe(2);
+    expect(after(5)).toBe(0);
+    expect(after(60)).toBe(0);
+    expect(after(180)).toBe(0);
+  });
+
+  it("have none if the post needs another slot", () => {
+    const kettle = {
+      ...post("kettle"),
+      state: { ...post("kettle").state, schedule: state.schedule },
+    };
+    expect(followingOf(kettle, room, slot - 1)).toHaveLength(2);
+    expect(followingOf(kettle, room, slot)).toEqual([]);
+  });
+});
+
+describe("a teaser on the next day", () => {
+  const { rules } = room;
+  const here = roomIn("Europe/Lisbon", [2, "10:00"], [3, "10:00"]);
+  const main = "2027-01-12T10:00:09.000Z";
+  const next = "2027-01-13T10:00:21.000Z";
+  const link = { url: "https://putright.example/next" };
+  /** Out on Tuesday at 10:00, with X a day after it. */
+  const out = (...more: PostStep[]) =>
+    asDoc(
+      buildPost(
+        {
+          id: "next",
+          title: "Next",
+          author: "mika",
+          at: "2026-12-01T09:00:00.000Z",
+          slug: "next",
+          body: "Text.",
+          destinations: [
+            goesTo.main("blog"),
+            goesTo.teaser("x", 24 * 60, "Read it: {link}"),
+          ],
+        },
+        steps.slot("2027-01-12T10:00:00.000Z", "noor", "2026-12-01T10:00:00Z"),
+        steps.submitted("mika", "2026-12-02T09:00:00.000Z"),
+        steps.approved("noor", "2026-12-02T10:00:00.000Z", rules),
+        steps.started("2027-01-12T10:00:07.000Z", rules, room.moduleOf),
+        steps.delivered("blog", "SENT", main, link),
+        ...more,
+      ),
+    );
+  const wednesday = (post: PostDoc, now = "2027-01-13T10:03:00.000Z") =>
+    told(daysOf([post], here, Date.parse(now), THIS_WEEK), here)[2];
+
+  it("stays at its time once it is sent", () => {
+    const before = "2027-01-12T12:00:00.000Z";
+    expect(wednesday(out(), before)).toEqual(["10:00 next on x"]);
+    const sent = steps.delivered("x", "SENT", next, link);
+    expect(wednesday(out(sent))).toEqual(["10:00 next on x"]);
+    const away = steps.archived("noor", "2027-01-20T10:00:00.000Z");
+    expect(wednesday(out(sent, away))).toEqual(["10:00 next on x"]);
+  });
+
+  it("is there while it is sent and if that fails, but not if it was left out", () => {
+    const now = (status: "SENDING" | "FAILED" | "UNCLEAR" | "SKIPPED") =>
+      wednesday(out(steps.delivered("x", status, next, { error: "No." })));
+    expect(now("SENDING")).toEqual(["10:00 next on x"]);
+    expect(now("FAILED")).toEqual(["10:00 next on x"]);
+    expect(now("UNCLEAR")).toEqual(["10:00 next on x"]);
+    expect(now("SKIPPED")).toEqual(["10:00 -"]);
+  });
+
+  it("keeps its time when somebody marks it as sent hours later", () => {
+    const later = steps.delivered(
+      "x",
+      "SENT",
+      "2027-01-13T17:40:00.000Z",
+      link,
+    );
+    expect(wednesday(out(later), "2027-01-13T18:00:00.000Z")).toEqual([
+      "10:00 next on x",
+    ]);
+  });
+
+  it("is black before, calm after, and red if it needs somebody", () => {
+    const looks = (post: PostDoc) => followingLook(post.state, ["x"], here);
+    const as = (status: "SENT" | "SENDING" | "FAILED" | "UNCLEAR") =>
+      looks(out(steps.delivered("x", status, next, { error: "No." })));
+    const calm = { tone: "out", stage: "out", trouble: null };
+    expect(looks(out())).toEqual({
+      tone: "ink",
+      stage: "coming",
+      trouble: null,
+    });
+    expect(as("SENDING")).toEqual({ ...calm, stage: "sending" });
+    expect(as("SENT")).toEqual(calm);
+    expect(as("FAILED")).toEqual({ ...calm, trouble: "X failed" });
+    expect(as("UNCLEAR")).toEqual({ ...calm, trouble: "Check X" });
+  });
+});
+
 describe("teasers on another day", () => {
   const stands = (id: string, channel: string, to = room) =>
     followingLook(post(id).state, [channel], to);
 
   it("are black only if they go out by themselves", () => {
-    expect(stands("sewing", "x")).toEqual({ tone: "ink", trouble: null });
-    expect(stands("kettle", "x")).toEqual({ tone: "pencil", trouble: null });
-    expect(stands("tram", "x")).toEqual({ tone: "ink", trouble: null });
-    expect(stands("tram", "linkedin")).toEqual({
+    expect(stands("sewing", "x")).toMatchObject({ tone: "ink", trouble: null });
+    expect(stands("kettle", "x")).toMatchObject({
+      tone: "pencil",
+      trouble: null,
+    });
+    expect(stands("tram", "x")).toMatchObject({ tone: "ink", trouble: null });
+    expect(stands("tram", "linkedin")).toMatchObject({
       tone: "held",
       trouble: "Sign in to LinkedIn",
     });
@@ -220,7 +327,7 @@ describe("teasers on another day", () => {
 
   it("are held up with a main post that gets nothing", () => {
     const noBlog = withChannel(room, "blog", { enabled: false });
-    expect(stands("sewing", "x", noBlog)).toEqual({
+    expect(stands("sewing", "x", noBlog)).toMatchObject({
       tone: "held",
       trouble: "Held up with the main post",
     });

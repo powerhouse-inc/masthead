@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { dice as diceOf } from "../dev/random-newsroom.js";
+import { dice as diceOf, type Dice } from "../dev/random-newsroom.js";
 import { sampleNewsroom, type Person } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import { slotTimes } from "../../../lib/slots.js";
@@ -10,6 +10,7 @@ import { plannedSays } from "./said.js";
 import { keyOf, NO_SLOT, slotRules, timeOf } from "./moving-slots.js";
 import { slotOf } from "./standing.js";
 import { DAY, HOUR } from "./time.js";
+import { wayBack } from "./way-back.js";
 
 beforeEach(() => void vi.useFakeTimers({ now: Date.parse("2026-12-26") }));
 afterEach(() => void vi.useRealTimers());
@@ -200,13 +201,80 @@ describe("what others do meanwhile", () => {
   });
 });
 
+describe("after a slot has got another time", () => {
+  it("two posts still trade their times, and Undo works", async () => {
+    const newsroom = sampleNewsroom();
+    const { actions, post } = atDesk(newsroom);
+    await value(actions.saveSlot({ id: "4-10:00", weekday: 4, time: "11:00" }));
+    const [tram, kettle] = [at("14T10:00"), at("13T12:00")];
+    expect(rulesOf(newsroom).target("tram", keyOf(kettle))?.why).toBeNull();
+    await value(carryOut(newsroom, "tram", keyOf(kettle))!);
+    expect(slotOf(post("tram").state)).toBe(kettle);
+    expect(slotOf(post("kettle").state)).toBe(tram);
+    // No slot falls on that time any more.
+    expect(post("kettle").state.schedule?.slotId).toBeNull();
+    await value(actions.swapSlots("kettle", "tram"));
+    expect(slotOf(post("tram").state)).toBe(tram);
+    expect(slotOf(post("kettle").state)).toBe(kettle);
+  });
+});
+
+describe("what has changed at a slot", () => {
+  const sunday = key("17T10:00");
+  const newsroom = sampleNewsroom;
+
+  it("names who has taken it, and who has left it", async () => {
+    const one = newsroom();
+    const { actions } = atDesk(one, "dario");
+    const before = rulesOf(one);
+    const slot = { at: new Date(at("17T10:00")), slotId: "7-10:00" };
+    await value(actions.schedule("bulb", slot));
+    const after = rulesOf(one);
+    expect(after.news!("kettle", sunday, before.target("kettle", sunday))).toBe(
+      "“Darning, explained with a light bulb” has just taken this slot.",
+    );
+    expect(before.news!("kettle", sunday, after.target("kettle", sunday))).toBe(
+      "“Darning, explained with a light bulb” has just left this slot.",
+    );
+  });
+
+  it("names the post itself if that has changed", async () => {
+    const one = newsroom();
+    const before = rulesOf(one).target("battery", sunday);
+    const { actions, post } = atDesk(one, "noor");
+    await value(actions.approve(post("battery")));
+    expect(rulesOf(one).news!("battery", sunday, before)).toBe(
+      "“How to tell a dead battery from a dead charger” has just changed.",
+    );
+  });
+});
+
 /**
  * Whatever has happened, a place that the app offers is one that the newsroom
  * accepts, and what it says of it comes true.
  */
+async function changeSlots(newsroom: MemoryNewsroom, dice: Dice) {
+  const { me, publication } = newsroom.snapshot();
+  const { actions } = atDesk(newsroom, "noor");
+  const { id, weekday } = dice.pick(publication.state.slots);
+  const time = dice.pick(["09:00", "10:00", "11:30", "16:00"]);
+  if (dice.chance(0.2)) {
+    const timezone = dice.pick(["Europe/Berlin", "Asia/Kolkata"]);
+    await value(actions.updateSettings({ timezone }));
+  } else await value(actions.saveSlot({ id, weekday, time }));
+  newsroom.become(me.id);
+}
+
 describe("what the app offers is what the newsroom does", () => {
   it("in random series of moves", async () => {
-    const seen = { take: 0, swap: 0, leave: 0, stay: 0, refused: 0 };
+    const seen = {
+      take: 0,
+      swap: 0,
+      leave: 0,
+      stay: 0,
+      refused: 0,
+      undone: 0,
+    };
     for (let seed = 1; seed <= 25; seed++) {
       const dice = diceOf(seed);
       const newsroom = sampleNewsroom();
@@ -217,10 +285,12 @@ describe("what the app offers is what the newsroom does", () => {
           newsroom.skip(dice.pick([1, 5, 30]) * HOUR);
           if (dice.chance(0.7)) newsroom.tick();
         }
+        if (dice.chance(0.1)) await changeSlots(newsroom, dice);
         const ready = newsroom.snapshot();
         const room = roomOf(ready);
         const now = Date.now() + ready.offset;
-        const { id, state } = dice.pick(ready.posts);
+        const doc = dice.pick(ready.posts);
+        const { id, state } = doc;
         const { slots, timezone } = room.publication;
         const times = slotTimes(
           slots,
@@ -272,6 +342,25 @@ describe("what the app offers is what the newsroom does", () => {
             isOpen,
           );
         }
+        if (dice.chance(0.5)) continue;
+        seen.undone++;
+        const { actions } = newsroom.snapshot();
+        if (move.kind === "swap") {
+          await value(actions.swapSlots(move.other.id, id));
+          expect(slotOf(post(move.other.id).state), where).toBe(timeOf(to));
+        } else {
+          const undo = { before: doc, to: timeOf(to), movedAt: now };
+          const back = wayBack(undo, newsroom.snapshot(), now);
+          if (back.kind === "stay") throw new Error(`${where}: ${back.why}`);
+          await value(
+            back.kind === "schedule"
+              ? actions.schedule(id, back.slot)
+              : actions.unschedule(id),
+          );
+        }
+        // One whose slot had passed already has none.
+        const old = mine !== null && mine <= now ? null : mine;
+        expect(slotOf(post(id).state), where).toBe(old);
       }
     }
     for (const [what, count] of Object.entries(seen)) {

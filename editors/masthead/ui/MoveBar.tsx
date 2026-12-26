@@ -4,7 +4,7 @@ import type { Held, Mover, MoveRules } from "../lib/moving.js";
 import { MoveChoices, type MoveChoice } from "./MoveChoices.js";
 
 export function MoveBar({
-  held: { id, how, aim },
+  held: { id, how, aim, news },
   mover,
   rules,
   keys,
@@ -40,6 +40,7 @@ export function MoveBar({
     >
       <div className="mh-movebar-text">
         <p className="mh-hl">{rules.nameOf(id)}</p>
+        {news && <p className="mh-movebar-news">{news}</p>}
         {isListed ? null : target ? (
           <p>
             <b>{target.place}.</b> {target.why ?? target.says}

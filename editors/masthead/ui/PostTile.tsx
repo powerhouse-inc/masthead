@@ -101,7 +101,7 @@ export function TileFrame({
 function Route({ post }: { post: PostDoc }) {
   const room = useRoom();
   const { times } = room;
-  const following = followingOf(post, room);
+  const following = followingOf(post, room, useMinute());
   const later = new Set(following.flatMap(({ channels }) => channels));
   const first = placesOf(post.state)
     .map(({ channelId }) => channelId)
@@ -125,6 +125,8 @@ function Route({ post }: { post: PostDoc }) {
   );
 }
 
+const STAGES = { coming: "", sending: ", going out", out: ", out" };
+
 /** Teasers on another day than their main post, which they follow. */
 export function FollowTile({
   post,
@@ -139,7 +141,7 @@ export function FollowTile({
   clock?: string;
 }) {
   const room = useRoom();
-  const { tone, trouble } = followingLook(post.state, channels, room);
+  const { tone, stage, trouble } = followingLook(post.state, channels, room);
   const what = channels.length > 1 ? "Teasers" : "Teaser";
   return (
     <a
@@ -155,7 +157,7 @@ export function FollowTile({
       <span className="mh-hl">{titleOf(post)}</span>
       <small data-urgent={trouble ? true : undefined}>
         {clock && `${clock} `}
-        {trouble ?? what}
+        {trouble ?? `${what}${STAGES[stage]}`}
       </small>
     </a>
   );

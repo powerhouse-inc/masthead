@@ -41,7 +41,7 @@ export function SpotView({
           data-gone
           data-loading={!isLoaded || undefined}
         >
-          {isLoaded ? "Nothing went out" : ""}
+          {isLoaded ? "No post in this slot" : ""}
         </div>
       )}
     </>

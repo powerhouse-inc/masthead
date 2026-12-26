@@ -199,6 +199,10 @@ export interface PlanActions {
    * Two posts trade their times, both or neither. If the first has none, the
    * other is left without one. With `seen`, it ends in `REFUSED` if one of them
    * has another time by now, so nobody gets a slot that nobody chose.
+   *
+   * What they trade is the time. A slot may have been changed since it was
+   * given, so whoever carries this out names the slot that `slotAt` finds there
+   * now, or none.
    */
   swapSlots(postId: string, otherId: string, seen?: SeenSlots): Answering;
   publishNow(postId: string): Answering;

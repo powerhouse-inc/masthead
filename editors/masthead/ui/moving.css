@@ -293,6 +293,10 @@
   .mh-movebar-text {
     min-width: 0;
   }
+  .mh-movebar-news {
+    color: var(--mh-red-on-ink);
+    font-weight: 600;
+  }
   .mh-movebar-keys {
     color: var(--mh-on-ink-soft);
   }
