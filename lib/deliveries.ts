@@ -18,6 +18,9 @@ const BLOG = "blog";
 const MINUTE = 60_000;
 const LINK_DEADLINE = 24 * 60 * MINUTE;
 
+/** After a pause of the server a post still goes out, up to this late. */
+export const GRACE = 120 * MINUTE;
+
 /**
  * Teasers need the main post's link, and so do copies that name it as
  * canonical. A copy of unknown kind waits too, to be on the safe side.
@@ -42,9 +45,10 @@ export function firstDeliveries(
 }
 
 /** Whether the post's main place was the blog and it was taken off it. */
-function isWithdrawn(post: State, main: Destination | undefined): boolean {
-  return post.offBlogAt !== null && main?.channelId === BLOG;
-}
+export const isWithdrawn = (
+  post: Pick<State, "offBlogAt" | "destinations">,
+  main = post.destinations.find(({ role }) => role === "MAIN"),
+): boolean => post.offBlogAt !== null && main?.channelId === BLOG;
 
 /** Each destination whose delivery hasn't been tried or is to be tried again. */
 function pending(post: State) {
@@ -68,30 +72,47 @@ function mainOf(post: State) {
 }
 
 /**
+ * From when on a place may get the post, in the time of `Date`, or null as long
+ * as nobody knows, because it waits for a person or for the main post's link.
+ */
+export function releaseTime(
+  post: State,
+  channelId: string,
+  moduleOf: ModuleOf,
+): number | null {
+  if (post.publishingStartedAt == null) return null;
+  const found = pending(post).find(
+    ({ destination }) => destination.channelId === channelId,
+  );
+  if (!found?.delivery.approved) return null;
+  const { destination } = found;
+  const main = mainOf(post);
+  if (pointsToMain(destination.role) && isWithdrawn(post, main.destination)) {
+    return null;
+  }
+  let from = Date.parse(post.publishingStartedAt);
+  if (waitsForLink(destination, moduleOf)) {
+    if (main.delivery?.status !== "SENT" || !main.delivery.url) return null;
+    from = Date.parse(main.delivery.at);
+  }
+  return from + destination.delayMinutes * MINUTE;
+}
+
+/**
  * The channels to send to now, in the order of the destinations. This is the
  * only gate before a send.
  */
-export function releasable(
+export const releasable = (
   post: State,
   moduleOf: ModuleOf,
   now: Date,
-): string[] {
-  if (post.publishingStartedAt == null) return [];
-  const start = Date.parse(post.publishingStartedAt);
-  const main = mainOf(post);
-
-  return pending(post).flatMap(({ destination, delivery }) => {
-    const { channelId, role, delayMinutes } = destination;
-    if (!delivery.approved) return [];
-    if (pointsToMain(role) && isWithdrawn(post, main.destination)) return [];
-    let from = start;
-    if (waitsForLink(destination, moduleOf)) {
-      if (main.delivery?.status !== "SENT" || !main.delivery.url) return [];
-      from = Date.parse(main.delivery.at);
-    }
-    return now.getTime() >= from + delayMinutes * MINUTE ? [channelId] : [];
-  });
-}
+): string[] =>
+  pending(post)
+    .map(({ destination }) => destination.channelId)
+    .filter((channelId) => {
+      const from = releaseTime(post, channelId, moduleOf);
+      return from !== null && now.getTime() >= from;
+    });
 
 /**
  * The teasers and copies that have waited 24 hours for a link which the main

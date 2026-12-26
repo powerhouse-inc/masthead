@@ -1,4 +1,4 @@
-import { imagesIn, renderMarkdown } from "./markdown.js";
+import { imagesIn, renderMarkdown, withImages } from "./markdown.js";
 
 const html = (md: string) => renderMarkdown(md).html;
 const text = (md: string) => renderMarkdown(md).text;
@@ -115,5 +115,67 @@ describe("imagesIn", () => {
       { src: "https://a.de/%E4.png", shown: "https://a.de/\ufffd.png" },
       { src: "https://xn--tda.de/a%20b.png", shown: "https://ü.de/a b.png" },
     ]);
+  });
+});
+
+describe("withImages", () => {
+  const at = (src: string) => `https://copies.example/${src.length}`;
+  const swap = (markdown: string) => withImages(markdown, at);
+  const PHOTO = "https://a.example/photo.jpg";
+
+  it("gives each image its new address, and leaves the rest", () => {
+    const text = `Hello ![A *cat*](${PHOTO} "Our cat") and [a link](${PHOTO}).`;
+    expect(swap(text)).toEqual({
+      markdown: `Hello ![A *cat*](${at(PHOTO)} "Our cat") and [a link](${PHOTO}).`,
+      left: [],
+    });
+  });
+
+  it("finds images however they are written", () => {
+    for (const text of [
+      `![][one]\n\n[one]: ${PHOTO} "Our \\"cat\\""`,
+      `![one]\n\n[one]: ${PHOTO}`,
+      `> - ![x](<${PHOTO}>)`,
+      `[![x](${PHOTO})](https://b.example/)`,
+      `![a](${PHOTO}) ![a](${PHOTO}) ![b](https://a.example/%C3%BC.png)`,
+      `![b](https://a.example/ü.png?a=1&amp;b=2)`,
+      `| a |\n|---|\n| ![x](${PHOTO}) |`,
+    ]) {
+      const { markdown, left } = swap(text);
+      expect(left).toEqual([]);
+      const addresses = imagesIn(markdown).map(({ src }) => src);
+      expect(addresses.length).toBeGreaterThan(0);
+      for (const address of addresses) {
+        expect(address).toMatch(/^https:\/\/copies\.example\//);
+      }
+      // Everything else of the page stays as it is.
+      const plain = (html: string) => html.replace(/src="[^"]*"/g, "src");
+      expect(plain(renderMarkdown(markdown).html)).toBe(
+        plain(renderMarkdown(text).html),
+      );
+    }
+  });
+
+  it("leaves what only looks like one, such as in a code block", () => {
+    const image = `![x](${PHOTO})`;
+    const text = `\`${image}\`\n\n    ${image}\n\n${image}\n\n\`\`\`\n${image}\n\`\`\``;
+    const { markdown, left } = swap(text);
+    expect(left).toEqual([]);
+    expect(markdown.split(PHOTO)).toHaveLength(4);
+    expect(renderMarkdown(markdown).html).toContain(`src="${at(PHOTO)}"`);
+  });
+
+  it("says which image it can't move", () => {
+    // Over two lines of a quote, the text isn't there in one piece.
+    const text = `> ![a cat\n> on a mat](${PHOTO})`;
+    expect(swap(text)).toEqual({ markdown: text, left: [PHOTO] });
+  });
+
+  it("keeps an image where it is if there is no other address", () => {
+    const text = `![x](${PHOTO})`;
+    expect(withImages(text, (src) => src)).toEqual({
+      markdown: text,
+      left: [],
+    });
   });
 });

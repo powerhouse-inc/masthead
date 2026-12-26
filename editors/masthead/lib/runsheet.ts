@@ -1,5 +1,6 @@
 /** What leaves next, and when: planned posts, and teasers of posts that are out. */
 import {
+  GRACE,
   linkOverdue,
   releasable,
   waitsForLink,
@@ -8,7 +9,7 @@ import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { placesOf, stuckPlaces } from "./places.js";
 import { isApproved, missedSlotOf, slotOf } from "./standing.js";
-import { HOUR, MINUTE } from "./time.js";
+import { MINUTE } from "./time.js";
 
 export interface RunItem {
   /** Stays the same as long as the thing does. */
@@ -189,8 +190,7 @@ export interface Live {
 const LOST = 5 * MINUTE;
 /** The server looks every 15 seconds. */
 const LATE = 2 * MINUTE;
-/** After a pause of the server a post still goes out, up to this late. */
-export const GRACE = 2 * HOUR;
+export { GRACE };
 
 export const isLate = (at: number, now: number): boolean => now - at >= LATE;
 

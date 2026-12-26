@@ -520,6 +520,24 @@ describe("problems", () => {
     );
   });
 
+  it("needs no {link} anywhere else, since nothing fills it there", () => {
+    const cover = image("cover", { alt: "See {link}" });
+    for (const [where, rest] of [
+      ["title", { title: "Read {link}" }],
+      ["summary", { excerpt: "At {link}" }],
+      ["tags", { tags: ["a", "{link}"] }],
+      ["description of the image", { media: [cover], coverId: "cover" }],
+    ] as const) {
+      expect(check(rest as Partial<State>)).toContainEqual(
+        expect.objectContaining({
+          level: "stop",
+          code: "link-not-filled",
+          message: expect.stringContaining(where) as string,
+        }),
+      );
+    }
+  });
+
   const toInsta = (rest: Partial<Destination> = {}) => [
     main,
     destination("insta", "TEASER", rest),

@@ -614,6 +614,20 @@ function contentProblems(
       "There is no link to put in place of {link}. Take {link} out of the text.",
     );
   }
+  // The text is the one thing that a link is filled into.
+  for (const [where, words] of [
+    ["title", title],
+    ["summary", excerpt],
+    ["tags", tags.join()],
+    [`description of the ${media ? nounOf(media) : "image"}`, media?.alt],
+  ] as const) {
+    if (words?.includes(LINK)) {
+      add(
+        "link-not-filled",
+        `Nothing is put in place of {link} in the ${where}. Take {link} out of the ${where}.`,
+      );
+    }
+  }
   return [
     ...found,
     ...overLimit("title", title, destination, module, media),

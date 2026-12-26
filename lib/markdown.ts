@@ -178,3 +178,95 @@ const images = recent((markdown) => {
 export function imagesIn(markdown: string): Image[] {
   return markdown.includes("![") ? [...images(markdown)] : [];
 }
+
+// ── giving images another address ─────────────────────────────────────────
+
+const finder = markdownit({ html: false, linkify: false });
+finder.validateLink = () => true;
+/** How each image of a line is written, by the line's tokens. */
+const written = new WeakMap<Token[], string[]>();
+finder.inline.ruler.before("image", "note-image", (state, silent) => {
+  if (silent || !state.src.startsWith("![", state.pos)) return false;
+  const start = state.pos;
+  state.md.inline.skipToken(state);
+  const raw = state.src.slice(start, state.pos);
+  state.pos = start;
+  if (raw.length > 1) {
+    written.set(state.tokens, [...(written.get(state.tokens) ?? []), raw]);
+  }
+  return false;
+});
+
+interface Found {
+  token: Token;
+  raw: string;
+}
+
+/** Every image of the text in its order, also those that come again. */
+const allImages = (markdown: string): Found[] =>
+  finder.parse(markdown, {}).flatMap(({ children }) => {
+    const raws = written.get(children ?? []) ?? [];
+    return (children ?? [])
+      .filter(({ type }) => type === "image")
+      .map((token, index) => ({ token, raw: raws[index] }));
+  });
+
+const srcOf = ({ token }: Found) => String(token.attrGet("src"));
+
+/** The same image at another address, written in the one form that needs no more. */
+function rewritten({ token, raw }: Found, address: string): string {
+  const { content } = token;
+  // As it is written, so that the description keeps its form.
+  const from = raw.indexOf(content);
+  const label = from === 2 ? content : content.replace(/([\\[\]])/g, "\\$1");
+  const title = token.attrGet("title");
+  const quoted =
+    title === null ? "" : ` "${String(title).replace(/(["\\])/g, "\\$1")}"`;
+  return `![${label}](${address}${quoted})`;
+}
+
+/**
+ * The text with each image at the address that `addressOf` gives for its `src`,
+ * and those `left` that couldn't be moved. An address must need no escaping in
+ * Markdown.
+ */
+export function withImages(
+  markdown: string,
+  addressOf: (src: string) => string,
+): { markdown: string; left: string[] } {
+  let text = cleanText(markdown);
+  const left = new Set<string>();
+  const toMove = () =>
+    allImages(text).find((image) => {
+      const src = srcOf(image);
+      return addressOf(src) !== src && !moved.has(src) && !left.has(src);
+    });
+  // A new address isn't moved once more.
+  const moved = new Set<string>();
+  for (let image = toMove(); image; image = toMove()) {
+    const src = srcOf(image);
+    const address = addressOf(src);
+    const count = (one: string, where: string) =>
+      allImages(where).filter((other) => srcOf(other) === one).length;
+    const [before, others] = [count(src, text), count(address, text)];
+    const { raw } = image;
+    const next = rewritten(image, address);
+    let isMoved = false;
+    // The same signs can also stand in a code block, where they mean nothing.
+    for (let at = text.indexOf(raw); raw && at !== -1;) {
+      const changed = text.slice(0, at) + next + text.slice(at + raw.length);
+      if (
+        count(src, changed) === before - 1 &&
+        count(address, changed) === others + 1
+      ) {
+        text = changed;
+        isMoved = true;
+        break;
+      }
+      at = text.indexOf(raw, at + 1);
+    }
+    if (isMoved) moved.add(address);
+    else left.add(src);
+  }
+  return { markdown: text, left: [...left] };
+}
