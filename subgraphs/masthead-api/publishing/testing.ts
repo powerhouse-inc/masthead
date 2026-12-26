@@ -271,12 +271,15 @@ export async function createWorld() {
     to,
     slotAt = day("09:00"),
     isApproved = true,
+    hasCopies = true,
     steps = [],
     ...content
   }: {
     to: readonly Place[];
     slotAt?: string | null;
     isApproved?: boolean;
+    /** Whether its images from other servers are copied. */
+    hasCopies?: boolean;
     steps?: Action[];
     title?: string;
     body?: string;
@@ -308,7 +311,7 @@ export async function createWorld() {
       }),
       Post.actions.submit(who),
     );
-    await copyImages(postId);
+    if (hasCopies) await copyImages(postId);
     if (isApproved) await approve(postId);
     if (slotAt) await schedule(postId, slotAt);
     return postId;
