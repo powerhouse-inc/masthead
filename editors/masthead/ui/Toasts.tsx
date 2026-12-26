@@ -11,11 +11,10 @@ import {
 } from "react";
 import { useHold } from "./use-hold.js";
 import {
+  arrive,
   isAnother,
   lastUndo,
-  letIn,
   nextUndo,
-  unspoken,
   type Said,
   type Shown,
   type Toast,
@@ -40,7 +39,8 @@ export function useToaster(): Toaster {
 const SHOWN_FOR = 8000;
 
 /**
- * Says what has just happened, the latest at the bottom, at the bottom left.
+ * Says what has just happened, at the bottom left, the latest at the bottom. What
+ * comes while the others are held goes on top.
  * It is meant for `person`, and goes when another one takes over.
  */
 export function ToastProvider({
@@ -69,20 +69,9 @@ export function ToastProvider({
     if (isAnother(last.current, person)) show({ shown: [], waiting: [] });
     last.current = person;
   }, [person, show]);
-  /** What was read out while it still waited. */
-  const [spoken, setSpoken] = useState({ id: 0, text: "" });
-  const unheard = isHeld ? unspoken(said.waiting, spoken.id) : null;
-  if (unheard) setSpoken({ id: unheard.id, text: unheard.text });
-  // A new one would move the others away from under the pointer or the focus,
-  // so it comes in once they are free.
   useLayoutEffect(() => {
-    const before = current.current;
-    if (isHeld || before.waiting.length === 0) return;
-    const next = letIn(before);
-    const isSame =
-      next.shown === before.shown &&
-      next.waiting.length === before.waiting.length;
-    if (!isSame) show(next);
+    const next = arrive(current.current, isHeld);
+    if (next !== current.current) show(next);
   }, [said, isHeld, show]);
   const say = useCallback(
     (toast: Toast) => {
@@ -136,14 +125,10 @@ export function ToastProvider({
             key={toast.id}
             toast={toast}
             isHeld={isHeld}
-            isSpoken={toast.id === spoken.id}
             onClose={close}
             onUndo={takeBack}
           />
         ))}
-      </div>
-      <div className="sr-only" role="status">
-        {spoken.text !== "" && <span key={spoken.id}>{spoken.text}</span>}
       </div>
     </ToasterContext>
   );
@@ -152,14 +137,11 @@ export function ToastProvider({
 function ToastRow({
   toast,
   isHeld,
-  isSpoken,
   onClose,
   onUndo,
 }: {
   toast: Shown;
   isHeld: boolean;
-  /** It has been read out, so it isn't again when it comes in. */
-  isSpoken: boolean;
   onClose: (id: number, isByKey?: boolean) => void;
   onUndo: (toast: Shown, isByKey: boolean) => void;
 }) {
@@ -175,7 +157,6 @@ function ToastRow({
     <div
       className="mh-toast"
       data-id={id}
-      aria-hidden={isSpoken || undefined}
       role={isRefusal ? "alert" : undefined}
       data-kind={isRefusal ? "refusal" : undefined}
     >

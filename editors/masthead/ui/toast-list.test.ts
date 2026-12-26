@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  arrive,
   isAnother,
   lastUndo,
-  letIn,
   MOST,
   nextUndo,
-  unspoken,
   withToast,
   type Shown,
 } from "./toast-list.js";
@@ -56,24 +55,49 @@ describe("what was said", () => {
     all = say(all, "Or that.", { isRefusal: true });
     expect(texts(all)).toEqual(["Nor that.", "And not that.", "Or that."]);
   });
+  const toast = (id: number, more = {}) => ({ id, text: `${id}`, ...more });
+  const refused = { isRefusal: true };
   it("comes in as far as there is room for it", () => {
-    const toast = (id: number, more = {}) => ({ id, text: `${id}`, ...more });
-    const come = letIn({
-      shown: [toast(1, { undo })],
-      waiting: [toast(2), toast(3, { undo })],
-    });
+    const come = arrive(
+      {
+        shown: [toast(1, { undo })],
+        waiting: [toast(2), toast(3, { undo })],
+      },
+      false,
+    );
     expect(texts(come.shown)).toEqual(["1", "3"]);
     expect(come.waiting).toEqual([]);
-    const refusals = [1, 2, 3].map((id) => toast(id, { isRefusal: true }));
-    const full = letIn({
-      shown: refusals,
-      waiting: [toast(4, { undo }), toast(5)],
-    });
+    const refusals = [1, 2, 3].map((id) => toast(id, refused));
+    const full = arrive(
+      { shown: refusals, waiting: [toast(4, { undo }), toast(5)] },
+      false,
+    );
     expect(full.shown).toEqual(refusals);
     // What can be pressed waits for room, and what only says something doesn't.
     expect(texts(full.waiting)).toEqual(["4"]);
-    const freed = letIn({ ...full, shown: refusals.slice(1) });
+    const freed = arrive({ ...full, shown: refusals.slice(1) }, false);
     expect(texts(freed.shown)).toEqual(["2", "3", "4"]);
+  });
+  it("comes in above the others at once while they are held", () => {
+    const shown = [toast(1, { undo }), toast(2), toast(3, { undo })];
+    const held = arrive(
+      { shown, waiting: [toast(4, refused), toast(5)] },
+      true,
+    );
+    // Nothing is taken away, so nothing moves.
+    expect(texts(held.shown)).toEqual(["5", "4", "1", "2", "3"]);
+    expect(held.waiting).toEqual([]);
+    expect(arrive(held, true)).toBe(held);
+    // Once they are free, the oldest go, wherever they are.
+    const free = arrive(held, false);
+    expect(texts(free.shown)).toEqual(["5", "4", "3"]);
+    expect(arrive(free, false)).toBe(free);
+    // What was done last is still the first to be taken back.
+    const two = [toast(2, { undo }), toast(1, { undo })];
+    expect(lastUndo(two)?.id).toBe(2);
+    // The oldest makes room, though it isn't at the top.
+    const more = withToast([...two, toast(3, { undo })], toast(4, { undo }), 4);
+    expect(texts(more)).toEqual(["2", "3", "4"]);
   });
   it("is for somebody else only if both are known", () => {
     expect(isAnother("noor", "dario")).toBe(true);
@@ -81,15 +105,6 @@ describe("what was said", () => {
     // Signed out, or not there yet, is nobody.
     expect(isAnother(null, "noor")).toBe(false);
     expect(isAnother("noor", null)).toBe(false);
-  });
-  it("is read out at once if it waits and only says something", () => {
-    const waiting = [
-      { id: 1, text: "Moved.", undo },
-      { id: 2, text: "Undone." },
-      { id: 3, text: "No.", isRefusal: true },
-    ];
-    expect(unspoken(waiting, 0)).toEqual(waiting[1]);
-    expect(unspoken(waiting, 2)).toBeNull();
   });
   it("is taken back by the keys from the last one on", () => {
     let all = say([], "One is gone.", { undo });

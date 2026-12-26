@@ -19,6 +19,14 @@ export const MOST = 3;
 const hasButton = ({ undo, link, isRefusal }: Toast) =>
   undo !== undefined || link !== undefined || isRefusal === true;
 
+/** Without the oldest one, a refusal only if there are no others. */
+function lessOne(all: readonly Shown[]): Shown[] {
+  const others = all.filter(({ isRefusal }) => !isRefusal);
+  const ids = (others.length > 0 ? others : all).map(({ id }) => id);
+  const oldest = Math.min(...ids);
+  return all.filter(({ id }) => id !== oldest);
+}
+
 /**
  * What only says something gives way to the next. What one can press stays
  * beside it, so that each thing keeps its own Undo. A refusal goes only for
@@ -30,11 +38,7 @@ export function withToast(
   id: number,
 ): Shown[] {
   const all = [...shown.filter(hasButton), { ...toast, id }];
-  if (all.length > MOST) {
-    const other = all.findIndex(({ isRefusal }) => !isRefusal);
-    all.splice(Math.max(other, 0), 1);
-  }
-  return all;
+  return all.length > MOST ? lessOne(all) : all;
 }
 
 export interface Said {
@@ -43,24 +47,43 @@ export interface Said {
   waiting: readonly Shown[];
 }
 
+/** What has come in above the others goes, if it would have before. */
+function tidy(shown: readonly Shown[]): readonly Shown[] {
+  const latest = Math.max(...shown.map(({ id }) => id));
+  let all = shown.filter((toast) => hasButton(toast) || toast.id === latest);
+  while (all.length > MOST) all = lessOne(all);
+  return all.length === shown.length ? shown : all;
+}
+
 /**
- * Puts what waits on the screen. What one can press goes on waiting while only
- * refusals are there.
+ * Puts what waits on the screen. While the others are held it comes in above
+ * them, and nothing goes: they stand on the bottom, so none of them moves. Once
+ * they are free it takes its turn, and what one can press waits for room as long
+ * as only refusals are there.
  */
-export function letIn({ shown, waiting }: Said): Said {
-  let all = shown;
+export function arrive(said: Said, isHeld: boolean): Said {
+  const { waiting } = said;
+  if (isHeld) {
+    if (waiting.length === 0) return said;
+    return { shown: [...waiting.toReversed(), ...said.shown], waiting: [] };
+  }
+  let all = tidy(said.shown);
   const left: Shown[] = [];
   for (const toast of waiting) {
     const next = withToast(all, toast, toast.id);
     if (next.some(({ id }) => id === toast.id)) all = next;
     else if (hasButton(toast)) left.push(toast);
   }
-  return { shown: all, waiting: left };
+  const isSame = all === said.shown && left.length === waiting.length;
+  return isSame ? said : { shown: all, waiting: left };
 }
 
 /** What Ctrl+Z takes back: the last thing first. */
 export const lastUndo = (shown: readonly Shown[]): Shown | null =>
-  shown.findLast(({ undo }) => undo !== undefined) ?? null;
+  shown
+    .filter(({ undo }) => undo !== undefined)
+    .toSorted((one, other) => one.id - other.id)
+    .at(-1) ?? null;
 
 /** Whose Undo the focus goes to once this one is gone: the next one down, or else the nearest above. */
 export function nextUndo(shown: readonly Shown[], id: number): number | null {
@@ -74,13 +97,3 @@ export function nextUndo(shown: readonly Shown[], id: number): number | null {
 /** Whether it is another person who is there now. Nobody is no other person. */
 export const isAnother = (before: string | null, now: string | null) =>
   before !== null && now !== null && before !== now;
-
-/**
- * The latest of those that wait and only say something, if it is newer than
- * `spokenId`. A screen reader shouldn't have to wait for it.
- */
-export const unspoken = (
-  waiting: readonly Shown[],
-  spokenId: number,
-): Shown | null =>
-  waiting.findLast((toast) => !hasButton(toast) && toast.id > spokenId) ?? null;
