@@ -173,7 +173,7 @@ function HowTo({
       )}
       {host && !isLinked && (
         <p className="text-mh-sm">
-          More about it:{" "}
+          The page for it:{" "}
           <a
             className="mh-link"
             href={setupUrl}

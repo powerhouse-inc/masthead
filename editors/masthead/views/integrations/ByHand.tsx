@@ -93,7 +93,7 @@ export function ByHand({
             hint={`Links that people bring back are compared with it. ${ADDRESS_STAYS}`}
             type="url"
             inputMode="url"
-            placeholder="https://"
+            placeholder={delivery.ownPage?.example ?? "https://"}
             value={address}
             error={problem}
             autoComplete="off"

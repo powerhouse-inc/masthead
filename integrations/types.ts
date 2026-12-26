@@ -119,7 +119,16 @@ export interface IntegrationModule {
   };
   delivery:
     | { kind: "blog" }
-    | { kind: "handoff"; openUrl: string; steps: string[] }
+    | {
+        kind: "handoff";
+        openUrl: string;
+        steps: string[];
+        /**
+         * For a platform where all pages are on its own site: which of them can
+         * be somebody's own, and one for people to see what is meant.
+         */
+        ownPage?: { fits: (address: URL) => boolean; example: string };
+      }
     | {
         kind: "piece";
         pieceName: string;
