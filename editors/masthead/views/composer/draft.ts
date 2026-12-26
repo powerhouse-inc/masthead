@@ -236,8 +236,8 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
     },
 
     /**
-     * A verdict, or anything else that is about exactly the text on the screen
-     * when it was pressed. If somebody else has changed anything since, it
+     * An approval, which is about exactly the text on the screen when it was
+     * pressed. If somebody else has changed anything since, it
      * isn't given, and the person has to look first. `task` gets that post and
      * must not ask for a newer one, however often it has to be signed.
      */
@@ -249,6 +249,13 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
           : task(texts.post()),
       );
     },
+
+    /**
+     * A no to the text as it is by now. Nobody has to read all of it before, and
+     * nothing goes out by it. One's own words are saved first.
+     */
+    sendBack: <T>(task: (read: PostDoc) => Answering<T>): Answering<T> =>
+      onceSaved(() => task(texts.post())),
 
     /** One has read these news, and none that came after them. */
     read: (seen: readonly News[] = seenNow().news) => {

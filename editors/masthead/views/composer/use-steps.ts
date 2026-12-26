@@ -47,7 +47,7 @@ export function useSteps(draft: Draft) {
           approvedSays(verdict, latest(posts), room, now),
       }),
     askForChanges: (words: string): Promise<Answer> =>
-      draft.judge((read) => actions.requestChanges(read, words)),
+      draft.sendBack((read) => actions.requestChanges(read, words)),
     publishNow: () =>
       act(() => draft.step(() => actions.publishNow(postId)), {
         done: (_, { posts }, now) => plannedSays(latest(posts), room, now),

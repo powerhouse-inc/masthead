@@ -890,6 +890,23 @@ describe("what the second look at saving has found", () => {
     expect(show(noor.draft).words.excerpt).toBe("Something else.");
   });
 
+  it("lets somebody ask for changes before they have read what is new", async () => {
+    const { newsroom, noor, dario } = two();
+    noor.draft.write("title", "Noor's title");
+    await settled();
+    expect(show(dario.draft).news).not.toEqual([]);
+    const { actions } = dario.desk.snapshot();
+    const yes = dario.draft.judge((read) => actions.approve(read));
+    await settled();
+    expect(await yes).toMatchObject({ ok: false });
+    const no = dario.draft.sendBack((read) =>
+      actions.requestChanges(read, "Say which."),
+    );
+    await settled();
+    expect(await no).toMatchObject({ ok: true });
+    expect(stored(newsroom).state.status).toBe("CHANGES_REQUESTED");
+  });
+
   it("puts words aside that an Undo can't bring back", () => {
     const { noor } = two();
     noor.draft.putAside("text:x", "Worth keeping {link}");
