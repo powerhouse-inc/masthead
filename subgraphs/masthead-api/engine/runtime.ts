@@ -6,6 +6,7 @@
  */
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import { randomUUID } from "node:crypto";
+import { isAnswer } from "../errors.js";
 
 /**
  * Whom Masthead acts as towards the engine. Nobody has a key for this address,
@@ -51,7 +52,11 @@ function mutationsOf({ graphqlManager }: Host) {
     | undefined;
 }
 
-/** Calls a mutation of the engine. */
+/**
+ * Calls a mutation of the engine. What it throws is never an answer for the
+ * caller of our API, also if it looks like one: only we know what has changed by
+ * then.
+ */
 export async function tell<T>(
   host: Host,
   mutation: Mutations,
@@ -59,7 +64,11 @@ export async function tell<T>(
 ): Promise<T> {
   const resolve = mutationsOf(host)?.[mutation];
   if (!resolve) throw new AskLater(OFF);
-  return (await resolve(null, args, { headers: {}, user: CALLER })) as T;
+  try {
+    return (await resolve(null, args, { headers: {}, user: CALLER })) as T;
+  } catch (error) {
+    throw isAnswer(error) ? new Error(error.message, { cause: error }) : error;
+  }
 }
 
 /** Asks the engine something. The query selects from `workflowRuntime`. */

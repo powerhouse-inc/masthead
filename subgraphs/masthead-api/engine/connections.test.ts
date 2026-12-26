@@ -1,4 +1,5 @@
 import type { DocumentOf } from "document-model";
+import { GraphQLError } from "graphql";
 import { Post } from "../../../document-models/post/index.js";
 import { createDocument, unmark } from "../permissions/create.js";
 import {
@@ -177,6 +178,18 @@ describe("mastheadConnect", () => {
     await connect(channelId);
     double.before = (mutation) => {
       if (mutation === "createSecret") throw new Error("the database is gone");
+    };
+    await expect(connect(channelId)).rejects.toMatchObject(
+      refusal("INTERNAL_SERVER_ERROR", /Try again/),
+    );
+    expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
+  });
+
+  it("nor after the engine has refused something in its own way", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    double.before = (mutation) => {
+      if (mutation === "createSecret") throw new GraphQLError("Not here yet");
     };
     await expect(connect(channelId)).rejects.toMatchObject(
       refusal("INTERNAL_SERVER_ERROR", /Try again/),
