@@ -3,8 +3,12 @@
  * change names who made it. So a newsroom goes through the changes and keeps
  * this beside the text, and a screen adds what isn't saved yet.
  */
+import type { GlobalStateOf } from "document-model";
+import type { Post } from "../document-models/post/index.js";
 import { wordsFrom } from "./ink.js";
-import { fieldsOf, type Field, type Words } from "./words.js";
+import { fieldsOf, wordsOf, type Field, type Words } from "./words.js";
+
+type PostState = GlobalStateOf<typeof Post>;
 
 /**
  * So many characters in a row by the same person. Null if nobody can tell,
@@ -68,4 +72,42 @@ export function authorsAfter(
       before === text ? stretches : writtenBy(stretches, before, text, by);
   }
   return next;
+}
+
+/** Whose words a post holds, and who made the last change that counts. */
+export interface Writers {
+  authors: Authors;
+  /** Of something that an approval covers, or of the brief. */
+  changedBy: string | null;
+}
+
+/** Of a post that nobody has written in yet. */
+export const NOBODY: Writers = { authors: {}, changedBy: null };
+
+/**
+ * The same after one action, given the post before and after it. Whoever goes
+ * through the history has to call it for each one: two at once would look like
+ * one change, and give other stretches.
+ */
+export function writersAfter(
+  writers: Writers,
+  before: PostState,
+  now: PostState,
+  { input }: { input: unknown },
+): Writers {
+  const { by } = Object(input) as { by?: { id: string } | null };
+  const isChange =
+    now.contentRevision !== before.contentRevision ||
+    now.brief !== before.brief ||
+    now.destinations !== before.destinations;
+  if (!by || !isChange) return writers;
+  return {
+    authors: authorsAfter(
+      writers.authors,
+      wordsOf(before),
+      wordsOf(now),
+      by.id,
+    ),
+    changedBy: by.id,
+  };
 }

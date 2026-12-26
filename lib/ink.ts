@@ -3,7 +3,10 @@
  * words in black and the others in blue, so a wrong answer has to err on the
  * side of blue: a black word is always one that was approved, in that order.
  */
-import type { PostState } from "./newsroom.js";
+import type { GlobalStateOf } from "document-model";
+import type { Post } from "../document-models/post/index.js";
+
+type PostState = GlobalStateOf<typeof Post>;
 
 export interface Ink {
   text: string;

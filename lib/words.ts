@@ -3,7 +3,10 @@
  * is none: a place without a text uses the post's, and a post without a slug
  * has no address.
  */
-import type { PostState } from "./newsroom.js";
+import type { GlobalStateOf } from "document-model";
+import type { Post } from "../document-models/post/index.js";
+
+type PostState = GlobalStateOf<typeof Post>;
 
 export type Field =
   | "title"
