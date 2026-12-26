@@ -1,10 +1,17 @@
 /** The images from other servers in a text, as Masthead has copied them. */
-import type { PostDoc } from "../lib/newsroom.js";
+import type { OutsideImage, PostDoc } from "../lib/newsroom.js";
 import { outsideIn } from "../lib/outside.js";
 import { CopyView } from "../ui/index.js";
 
-export function OutsideImages({ post }: { post: PostDoc }) {
-  const { outside, state } = post;
+export function OutsideImages({
+  post,
+  outside = post.outside,
+}: {
+  post: PostDoc;
+  /** Only these of them, where one place alone is read. */
+  outside?: readonly OutsideImage[];
+}) {
+  const { state } = post;
   if (outside.length === 0) return null;
   const alts = new Map(outsideIn(state).map(({ url, alt }) => [url, alt]));
   const hasFailed = outside.some((one) => one.state === "FAILED");

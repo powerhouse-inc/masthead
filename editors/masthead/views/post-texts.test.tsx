@@ -78,4 +78,31 @@ describe("what somebody has to see on the Desk and the Board", () => {
     expect(before.every((key) => after.includes(key))).toBe(true);
     expect(after.length).toBeGreaterThan(before.length);
   });
+
+  it("names another image and the copies of outside ones, also for one place", () => {
+    const post = inReview([TUE], [TUE]);
+    const [cover] = post.state.media;
+    const other = {
+      ...cover,
+      id: "other",
+      ref: "attachment://v1:other" as const,
+    };
+    const media = [cover, other];
+    const FAR = "https://far.example/a.png";
+    const change = { mediaId: "other", text: `![A lamp](${FAR})` };
+    const destinations = post.state.destinations.map((one) =>
+      one.role === "MAIN" ? { ...one, ...change } : one,
+    );
+    const { channelId } = destinations.find(({ role }) => role === "MAIN")!;
+    const changed: PostDoc = {
+      ...post,
+      state: { ...post.state, media, destinations },
+      approved: { ...post.approved!, media },
+      outside: [{ url: FAR, state: "COPIED", why: null }],
+    };
+    const seen = toSee(changed, channelId).join("\n");
+    expect(seen).toContain("file attachment://v1:other");
+    expect(seen).toContain(`outside ${FAR}`);
+    expect(markup(changed, channelId)).toContain("Another image now");
+  });
 });
