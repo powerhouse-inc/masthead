@@ -73,6 +73,10 @@ export function whereToLook(settings: PublicationState, row: Row): string {
   return `It was tried on ${whenIs(settings, Date.parse(time))}${as}.`;
 }
 
+/** Of a place that is left out although nobody knows whether it arrived. */
+export const mayBeOut = (settings: PublicationState, row: Row) =>
+  `This may be out on ${nameOf(settings, row.channel_id)}, as nobody can say what became of it. ${whereToLook(settings, row)} Look there before you publish the post again.`;
+
 /** What is too late to go out by itself, and since when. */
 export const tooLate = (
   settings: PublicationState,

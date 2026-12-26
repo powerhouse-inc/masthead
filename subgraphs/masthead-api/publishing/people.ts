@@ -58,6 +58,7 @@ import {
   wake,
 } from "./runtime.js";
 import { isAwaited } from "./settle.js";
+import { mayBeOut } from "./words.js";
 
 const { actions } = Post;
 type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
@@ -164,12 +165,12 @@ const record = (
   { request }: Asking,
   { at, delivery }: AtDelivery,
   status: "QUEUED" | "SENT" | "SKIPPED",
-  url: string | null = null,
+  more: { url?: string | null; error?: string } = {},
 ) => {
   const { channelId, attempts } = delivery;
   const who = { by: { id: at.actor.id }, at: now() };
   return write(request, Post, at.post, [
-    actions.recordDelivery({ channelId, status, url, attempts, ...who }),
+    actions.recordDelivery({ channelId, status, attempts, ...more, ...who }),
   ]);
 };
 
@@ -267,7 +268,7 @@ async function confirm(call: Deciding) {
         "Other places wait for its link. Paste it, or leave those places out first.",
       );
     }
-    await record(call, found, "SENT", url);
+    await record(call, found, "SENT", { url });
     if (!row) return;
     const result: Known = { kind: "sent", ...(url !== null && { url }) };
     await ledger.change(row, {
@@ -275,27 +276,37 @@ async function confirm(call: Deciding) {
       result: JSON.stringify(result),
     });
   };
-  return decide(call, task, undefined, isTurnedOff());
+  const isDone = (delivery: Delivery) =>
+    delivery.status === "SENT" && (url === null || delivery.url === url);
+  return decide(call, task, isDone, isTurnedOff());
 }
 
+/**
+ * Leaves a place out. What is out can't be left out any more, so it counts as
+ * sent, or the post could become a draft that goes out a second time.
+ */
 const skip = (call: Deciding) =>
   decide(
     call,
     async (found) => {
-      const { at, delivery, isOut } = found;
+      const { at, delivery, row, isOut } = found;
       const settings = at.publication.state.global;
-      if (
-        isOut &&
-        isAwaited(at.post.state.global, settings, delivery.channelId)
-      ) {
+      if (!isOut) {
+        const isUnsure = row?.unsure || delivery.status === "UNCLEAR";
+        const error = row && isUnsure ? mayBeOut(settings, row) : undefined;
+        await record(call, found, "SKIPPED", { error });
+        return;
+      }
+      if (isAwaited(at.post.state.global, settings, delivery.channelId)) {
         throw problem(
           "OUT_ALREADY",
           "This is out already. Paste its link. Leave out the places that wait for it, if there is none.",
         );
       }
-      await record(call, found, "SKIPPED");
+      await record(call, found, "SENT");
     },
-    ({ status }) => status === "SKIPPED",
+    ({ status, url }) =>
+      status === "SKIPPED" || (status === "SENT" && url === null),
   );
 
 /**
@@ -494,7 +505,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSkipDelivery", {
     description:
-      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again.",
+      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again, and its `returnReason` says what may be out all the same. A place that is out, and only has no link, becomes `SENT` instead.",
     args: DELIVERY,
     type: CHANGE,
     resolve: skip,

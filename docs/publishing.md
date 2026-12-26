@@ -228,11 +228,13 @@ form, or it counts as none.
 
 Refused, with a reason: sending again what is `SENDING` or known to be out; a
 teaser whose article was taken down (only "leave it out" is left); a repeat after
-the channel moved to another account; leaving out a place that is out already.
+the channel moved to another account; leaving out a place that is out while others
+wait for its link.
 
 `SENT` and `SKIPPED` are the end. A post whose places are all left out is a draft
-again; if it is published anew, that is another round with new rows' contents and
-new ids.
+again. If one of them may be out, because its row was `unsure`, the delivery says
+so in `error`, and the draft in `returnReason`. If it is published anew, that is
+another round with new rows' contents and new ids.
 
 ## The timer
 

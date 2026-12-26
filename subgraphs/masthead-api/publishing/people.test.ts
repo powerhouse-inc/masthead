@@ -238,6 +238,23 @@ describe("a person's word that it is there", () => {
     expect(world.stateOf(id).status).toBe("PUBLISHED");
   });
 
+  it("counts once, however often it is pressed", async () => {
+    const id = await sent([[letter, "MAIN"]]);
+    const url = "https://daily.substack.com/p/1";
+    const args = { ...seen(id, letter), url };
+    world.clock("09:01");
+    await run("mastheadSaveLink", args);
+    const before = world.api.snapshot();
+    await run("mastheadSaveLink", args);
+    await run("mastheadConfirmDelivery", { ...args, url: null });
+    expect(world.api.snapshot()).toEqual(before);
+    // Another link isn't the same.
+    const other = { ...args, url: "https://daily.substack.com/p/2" };
+    await expect(run("mastheadSaveLink", other)).rejects.toMatchObject(
+      refusal("CONFLICT", /Look at it again/),
+    );
+  });
+
   it("isn't taken while it is on its way", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
     world.engine.fate = () => new Promise(() => {});
@@ -332,8 +349,7 @@ describe("leaving a place out", () => {
     await run("mastheadSkipDelivery", seen(id, letter));
     // Nothing went out, so it is a draft again.
     expect(world.stateOf(id)).toMatchObject({
-      status: "DRAFT",
-      deliveries: [],
+      ...{ status: "DRAFT", returnReason: null, deliveries: [] },
     });
   });
 
@@ -351,6 +367,65 @@ describe("leaving a place out", () => {
     ).rejects.toMatchObject(refusal("OUT_ALREADY", /Leave out the places/));
     await run("mastheadSkipDelivery", seen(id));
     expect(world.stateOf(id).status).toBe("PUBLISHED");
+  });
+
+  it("keeps a place that is out as sent, also once nobody waits for its link", async () => {
+    const out: Fate = { arrives: true, says: { kind: "sent" } };
+    const id = await sent(
+      [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+      out,
+    );
+    const [main, teaser] = [seen(id, hook), seen(id)];
+    // Without the publisher, which would settle it in between.
+    await stopPublishing();
+    await run("mastheadSkipDelivery", teaser);
+    await run("mastheadSkipDelivery", main);
+    expect(world.stateOf(id)).toMatchObject({
+      status: "PUBLISHED",
+      deliveries: [{ status: "SENT", url: null }, { status: "SKIPPED" }],
+    });
+    // Pressed twice, it counts once.
+    await run("mastheadSkipDelivery", main);
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+
+  it("says that a place may be out, and so does the draft that is left", async () => {
+    const id = await sent(
+      [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+      unclear(true),
+      REFUSED,
+    );
+    const [unsure, failed] = [
+      ...world
+        .stateOf(id)
+        .deliveries.toSorted((a) => (a.status === "UNCLEAR" ? -1 : 1)),
+    ].map(({ channelId }) => channelId);
+    await run("mastheadSkipDelivery", seen(id, unsure));
+    const why =
+      /may be out on My \w+, .*It was tried on 5 January at 10:00.* Look there/;
+    expect(world.deliveryOf(id, unsure)).toMatchObject({
+      ...{ status: "SKIPPED", error: expect.stringMatching(why) as string },
+    });
+    await run("mastheadSkipDelivery", seen(id, failed));
+    expect(world.stateOf(id)).toMatchObject({
+      status: "DRAFT",
+      returnReason: expect.stringMatching(why) as string,
+    });
+  });
+
+  it("also of one that was to be sent again after an unclear try", async () => {
+    const id = await sent([[x, "POST"]], unclear(true));
+    world.engine.isOn = false;
+    await run("mastheadRetryDelivery", seen(id));
+    expect(status(id)).toBe("QUEUED");
+    await run("mastheadSkipDelivery", seen(id));
+    expect(world.stateOf(id).returnReason).toMatch(/may be out on My x/);
   });
 
   it("lets the post go out anew, as another round", async () => {

@@ -119,12 +119,25 @@ describe("Post v1 deliveries", () => {
     }
   });
 
+  it("says of a draft what may be out of it, until it is submitted again", () => {
+    const draft = publishing(
+      record("x", "SKIPPED", { error: "It may be out on X." }),
+      record("blog", "SKIPPED"),
+    );
+    expect(stateOf(draft)).toMatchObject({
+      ...{ status: "DRAFT", returnReason: "It may be out on X." },
+    });
+    const again = applyTo(draft, actions.submit({ by: ada, at: AT }));
+    expect(stateOf(again).returnReason).toBeNull();
+  });
+
   it("goes back to a draft when everything was skipped", () => {
     const state = stateOf(
       publishing(record("x", "SKIPPED"), record("blog", "SKIPPED")),
     );
     expect(state).toMatchObject({
       status: "DRAFT",
+      returnReason: null,
       schedule: null,
       deliveries: [],
       publishedAt: null,
