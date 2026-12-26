@@ -3,7 +3,7 @@ import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, value } from "../dev/testing.js";
 import { changes } from "./after.js";
 import type { Line } from "./consequences.js";
-import { seenIn, stepSeen } from "./revision.js";
+import { seenIn } from "./revision.js";
 import { samePreset, rulesBack, settingBack } from "./setting-back.js";
 
 const ready = sampleNewsroom().snapshot();
@@ -97,11 +97,6 @@ describe("an Undo that touches approvals", () => {
     const newsroom = sampleNewsroom();
     const { actions } = atDesk(newsroom);
     const now = () => newsroom.snapshot();
-    for (const { id, state: post } of now().posts) {
-      // Nothing waits for a review but what the test puts there.
-      if (post.status === "IN_REVIEW")
-        await value(actions.withdraw(id, stepSeen(post)));
-    }
     const [was, made] = [rules(1, false), rules(1, true)];
     await value(actions.setReviewRules(made));
     const asked: Line[][] = [];
@@ -122,7 +117,7 @@ describe("an Undo that touches approvals", () => {
       const { state: old } = now().posts.find((one) => one.id === id)!;
       const change = { excerpt: "By Noor" };
       await value(actions.editPost(id, change, seenIn(old)));
-      await value(actions.submit(id));
+      if (old.status !== "IN_REVIEW") await value(actions.submit(id));
       const post = now().posts.find((one) => one.id === id)!;
       await value(actions.approve(post));
     };
@@ -130,8 +125,11 @@ describe("an Undo that touches approvals", () => {
     return { asked, undo, approve, isAllowed, now };
   }
 
-  it("goes straight on if no post is touched", async () => {
-    const { asked, undo, isAllowed } = await rulesOnce();
+  it("goes straight on if only other people can approve a post then", async () => {
+    const { asked, undo, isAllowed, now } = await rulesOnce();
+    expect(now().posts.some((one) => one.state.status === "IN_REVIEW")).toBe(
+      true,
+    );
     expect(await done(undo(() => Promise.resolve(false)))).toMatchObject({
       ok: true,
     });

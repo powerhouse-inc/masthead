@@ -51,7 +51,7 @@ export function settingBack({
       }
       const { state } = now.publication;
       if (!isMine(state)) return refused("REFUSED", stays);
-      const lines = step ? verdictsAfter(now, step(state)) : [];
+      const lines = step ? approvalsAfter(now, step(state)) : [];
       const says = JSON.stringify(
         lines.map(({ post, text }) => [post.id, text]),
       );
@@ -65,10 +65,16 @@ export function settingBack({
   };
 }
 
-/** The posts whose approval, or whose reviewers, this would change. */
-export function verdictsAfter(ready: Ready, step: Action): Line[] {
+/**
+ * The posts that would lose or get their approval by this, or that nobody could
+ * approve any more. Who else can approve one is no reason for a question.
+ */
+function approvalsAfter(ready: Ready, step: Action): Line[] {
   const end = after(ready, step);
-  return end.ok ? verdictsChanged(ready.posts, roomOf(ready), end.room) : [];
+  if (!end.ok) return [];
+  return verdictsChanged(ready.posts, roomOf(ready), end.room).filter(
+    ({ isWorse, post }) => isWorse || post.state.status === "APPROVED",
+  );
 }
 
 export const RULES_STAY =
