@@ -27,6 +27,7 @@ import { AddPlace, PlaceLine } from "./PlaceLine.js";
 import { Places, tabId } from "./Places.js";
 import { PreviewPart, type Caret } from "./PreviewPart.js";
 import { More } from "./More.js";
+import { NewsLine } from "./NewsLine.js";
 import { NextStep } from "./NextStep.js";
 import { Plan } from "./Plan.js";
 import { SlotButton } from "./SlotButton.js";
@@ -203,7 +204,12 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   return (
     <AskFirst post={post}>
       <div className="px-(--mh-gutter) pt-4 pb-20">
-        <Head draft={draft} post={post} saving={view.saving}>
+        <Head
+          draft={draft}
+          post={post}
+          saving={view.saving}
+          news={<NewsLine draft={draft} view={view} onShow={show} />}
+        >
           <NextStep
             draft={draft}
             view={view}
@@ -213,7 +219,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
           <SlotButton post={post} onOpen={openPlan} />
           <More draft={draft} post={post} />
         </Head>
-        <Notices draft={draft} view={view} onShow={show} />
+        <Notices draft={draft} view={view} />
         <Title
           draft={draft}
           view={view}
@@ -223,6 +229,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
           next={input}
         />
         <Problems found={advice.all} spot="title" />
+        {place === null && <Problems found={advice.all} spot="place" />}
         <Places
           post={advice.typed}
           selected={openId}

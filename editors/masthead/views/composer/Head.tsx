@@ -11,11 +11,14 @@ export function Head({
   draft,
   post,
   saving,
+  news,
   children,
 }: {
   draft: Draft;
   post: PostDoc;
   saving: Saving;
+  /** What others have changed. */
+  news: ReactNode;
   /** The next step and the slot. */
   children: ReactNode;
 }) {
@@ -35,6 +38,7 @@ export function Head({
         ))}
       <SavingSays draft={draft} saving={saving} />
       <Present postId={post.id} />
+      {news}
       <div className="mh-cx-next ml-auto flex flex-wrap items-center gap-2">
         {children}
       </div>

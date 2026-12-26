@@ -463,6 +463,17 @@
   }
 }
 @layer external-packages {
+  .mh-news {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    padding-left: 14px;
+    border-radius: 19px;
+    background: var(--mh-wash-strong);
+    font-size: 0.84375rem;
+    line-height: 1.3;
+  }
   /* Somebody else is here. */
   .mh-present {
     width: 9px;

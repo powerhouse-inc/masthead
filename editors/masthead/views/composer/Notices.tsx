@@ -8,7 +8,7 @@ import { fieldsOf, type Field } from "../../lib/words.js";
 import { Button, useToaster } from "../../ui/index.js";
 import type { Draft, DraftView, Kept, Leftover } from "./draft.js";
 import { useOlder } from "./drafts.js";
-import { fieldName, newsSays } from "./naming.js";
+import { fieldName } from "./naming.js";
 
 function Notice({
   children,
@@ -59,44 +59,17 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
 export const Notices = memo(function Notices({
   draft,
   view,
-  onShow,
 }: {
   draft: Draft;
   view: DraftView;
-  /** Goes to the text that somebody has changed. */
-  onShow: (field: Field, by: readonly string[]) => void;
 }) {
   const room = useRoom();
   const { say } = useToaster();
   const { older, takeIn, forget } = useOlder(draft);
-  const { news, leftovers, post } = view;
-  const words = news.find((one) => one.what === "words");
+  const { leftovers } = view;
   return (
     <div className="grid gap-2 not-empty:mt-4">
       {view.saving.is === "held" && <Held draft={draft} view={view} />}
-      {news.length > 0 && (
-        <Notice
-          actions={
-            <>
-              {words && (
-                <Button
-                  onClick={() => {
-                    onShow(words.field, words.by);
-                    draft.read();
-                  }}
-                >
-                  Show me
-                </Button>
-              )}
-              <Button look="quiet" onClick={draft.read}>
-                I’ve seen it
-              </Button>
-            </>
-          }
-        >
-          {newsSays(news, room, post.state)}
-        </Notice>
-      )}
       {older.map((one) => (
         <OlderWords
           key={one.key}

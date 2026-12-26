@@ -131,8 +131,9 @@ export function Judge({
         : null);
 
   const audiences = audiencesOf(state, room);
+  const at = slotOf(state);
   const approve = () => {
-    if (audiences.length === 0 || slotOf(state) === null) {
+    if (audiences.length === 0 || at === null) {
       return void steps.approve();
     }
     onAsk({
@@ -140,7 +141,12 @@ export function Judge({
       says: (
         <>
           <p>{audienceSays(audiences)} An email can’t be taken back.</p>
-          <p>{turnOf(state, room)}</p>
+          {at !== null && (
+            <p>
+              Once everybody it takes has approved it, it goes out{" "}
+              {room.times.whenAt(at, now)}.
+            </p>
+          )}
         </>
       ),
       yes: "Approve it",

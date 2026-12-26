@@ -132,7 +132,13 @@ export function AddPlace({ draft, post }: { draft: Draft; post: PostDoc }) {
     <Menu label="Add a place" items={items} note={note} align="end">
       {(trigger) => (
         <span className="ml-2.5 flex-none">
-          <IconButton {...trigger} icon="plus" label="Add a place" />
+          {post.state.destinations.length === 0 ? (
+            <Button {...trigger} icon="plus" look="quiet">
+              Add a place
+            </Button>
+          ) : (
+            <IconButton {...trigger} icon="plus" label="Add a place" />
+          )}
         </span>
       )}
     </Menu>
