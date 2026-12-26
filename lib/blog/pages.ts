@@ -110,8 +110,10 @@ export function pictureOf(article: Article): Cover | null {
   return cover && !isVideo(cover) ? cover : null;
 }
 
-const image = ({ url, alt, width, height }: Cover, className?: string) =>
-  tag("img", { class: className, src: url, alt, width, height });
+const image = (
+  { url, alt, width, height }: Cover,
+  more: { class?: string; loading?: "lazy" } = {},
+) => tag("img", { ...more, src: url, alt, width, height });
 
 /** The cover as a page or a feed shows it. */
 export function shown(cover: Cover): string {
@@ -345,7 +347,7 @@ function entry(
   article: Article,
   locale: Locale,
   base: string,
-  lead: boolean,
+  { isFirst, isLead }: { isFirst: boolean; isLead: boolean },
 ) {
   const title = titleOf(article, locale);
   const cover = pictureOf(article);
@@ -357,10 +359,15 @@ function entry(
   const author = article.author ? byline(article.author, locale) : "";
   const date = time(article.publishedAt, locale);
 
-  if (lead) {
+  if (isLead) {
     return `<article class="${cover ? "lead covered" : "lead"}">${cover ? image(cover) : ""}${heading}${text}<p class="by">${author}${date}</p></article>`;
   }
-  return `<article class="entry"><p class="when">${date}</p><div>${heading}${text}${author ? `<p class="by">${author}</p>` : ""}</div>${cover ? image(cover, "thumb") : ""}</article>`;
+  // On a phone, most of them are far below what is seen first.
+  const small = {
+    class: "thumb",
+    ...(!isFirst && { loading: "lazy" as const }),
+  };
+  return `<article class="entry"><p class="when">${date}</p><div>${heading}${text}${author ? `<p class="by">${author}</p>` : ""}</div>${cover ? image(cover, small) : ""}</article>`;
 }
 
 /**
@@ -411,13 +418,10 @@ export function indexPage(
       ? `<p class="empty"${line(locale)}>${topic === undefined ? words.nothing : words.noneTagged}</p>`
       : items
           .map((article, i) =>
-            entry(
-              blog,
-              tidyArticle(article),
-              locale,
-              base,
-              i === 0 && topic === undefined && after === undefined,
-            ),
+            entry(blog, tidyArticle(article), locale, base, {
+              isFirst: i === 0,
+              isLead: i === 0 && topic === undefined && after === undefined,
+            }),
           )
           .join("\n");
   const newest =

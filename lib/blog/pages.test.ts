@@ -400,6 +400,23 @@ describe("the page for nothing", () => {
   });
 });
 
+it("loads the pictures of a list once they come into view, but for the first", () => {
+  const cover = { ...COVER };
+  const items = ["a", "b", "c"].map((slug) => article({ slug, cover }));
+  for (const more of [{}, { tag: "news" }]) {
+    const page = indexPage(
+      blog(),
+      { items, next: null },
+      { ...options, ...more },
+    );
+    expect(all(page, "img").map(({ attrs }) => attrs.loading)).toEqual([
+      ...[undefined, "lazy", "lazy"],
+    ]);
+  }
+  const alone = articlePage(blog(), article({ cover }), options);
+  expect(all(alone, "img")[0].attrs.loading).toBeUndefined();
+});
+
 describe("an article with a video", () => {
   const film = {
     ...{ url: "https://media.example/m/film.mp4", mimeType: "video/mp4" },
