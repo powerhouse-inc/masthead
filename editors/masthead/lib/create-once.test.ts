@@ -279,6 +279,24 @@ describe("a slot that the post doesn't have any more", () => {
     );
   });
 
+  it("is still asked for if the try with it never arrived", async () => {
+    const attempt = freshAttempt();
+    // Made without a slot, and nobody hears of it.
+    newsroom.loseNextAnswer();
+    await done(createOnce(latest, wanted(), attempt));
+    newsroom.setOnline(false);
+    const change = wanted({ slot: SUNDAY });
+    expect((await refusal(createOnce(latest, change, attempt))).code).toBe(
+      "OFFLINE",
+    );
+    newsroom.setOnline(true);
+    const { postId, withoutSlot } = await value(
+      createOnce(latest, change, attempt),
+    );
+    expect(withoutSlot).toBeNull();
+    expect(made(postId).schedule?.slotId).toBe(SUNDAY.slotId);
+  });
+
   it("is still asked for if only that step broke off", async () => {
     const attempt = freshAttempt();
     newsroom.setOnline(false);

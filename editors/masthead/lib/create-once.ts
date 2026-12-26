@@ -225,12 +225,20 @@ export async function createOnce(
   // Asked for again, a slot would come back that an editor has taken away.
   const { slot, ...words } = wanted;
   const isFirst = earlier.length === 0;
+  const isOld = earlier.some((one) => sameSlot(one.slot, slot));
   const answer = await actions.createPost({
     ...words,
     slot: isFirst && slot ? choiceOf(slot) : undefined,
     origin: attempt.origin,
   });
-  if (!answer.ok) return answer;
+  if (!answer.ok) {
+    // Its slot was never asked for, as that comes only after this step.
+    if (!isFirst && slot && !isOld) {
+      attempt.owesSlot = true;
+      keep(attempt);
+    }
+    return answer;
+  }
   const { postId } = answer.value;
   attempt.postId = postId;
   if (!isFirst && !wasThere) attempt.owesSlot = true;
@@ -272,7 +280,6 @@ export async function createOnce(
     const freed = await actions.unschedule(postId);
     return freed.ok ? made(null) : freed;
   }
-  const isOld = earlier.some((one) => sameSlot(one.slot, slot));
   if (isOld && !attempt.owesSlot) {
     return made(lostSlot(ready, postId, slot), null);
   }
