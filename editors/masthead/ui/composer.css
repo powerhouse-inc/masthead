@@ -397,15 +397,36 @@
     }
   }
 
+  /* Bold words alone look like a headline. These can be pressed. */
+  .mh-cx-page .mh-btn[data-look="quiet"]:not([aria-disabled="true"]) {
+    text-decoration: underline;
+    text-decoration-color: var(--mh-pencil-line);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+
+    &:hover {
+      text-decoration-color: currentColor;
+    }
+    &[aria-haspopup] {
+      padding-right: 26px;
+      background: var(--mh-chevron) no-repeat right 9px center;
+      text-decoration: none;
+    }
+    &[aria-haspopup]:hover {
+      background-color: var(--mh-wash-strong);
+    }
+  }
+  .mh {
+    --mh-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%232793c7' stroke-width='2'/%3E%3C/svg%3E");
+  }
+
   /* A choice in a line of text. */
   .mh-pick {
     min-height: 1.875rem;
     padding: 2px 28px 2px 12px;
     border: 1.5px solid var(--mh-pencil-line);
     border-radius: 999px;
-    background: var(--mh-paper)
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%232793c7' stroke-width='2'/%3E%3C/svg%3E")
-      no-repeat right 11px center;
+    background: var(--mh-paper) var(--mh-chevron) no-repeat right 11px center;
     color: var(--mh-ink);
     font: inherit;
     font-weight: 600;

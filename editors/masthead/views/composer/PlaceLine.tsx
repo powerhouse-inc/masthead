@@ -16,6 +16,7 @@ import {
   addable,
   addingMeans,
   DELAYS,
+  mainsFor,
   placeSays,
   removingMeans,
   ROLE_HINTS,
@@ -24,6 +25,14 @@ import {
   whyItStays,
 } from "./placement.js";
 import { usePlaces } from "./use-places.js";
+
+/** Beside the role, where no delay follows. */
+const ROLE_SAYS: Record<Destination["role"], string> = {
+  MAIN: "It gets the whole post.",
+  POST: "It points to nothing.",
+  TEASER: "",
+  COPY: "",
+};
 
 export function PlaceLine({
   draft,
@@ -37,7 +46,7 @@ export function PlaceLine({
   mayEdit: boolean;
 }) {
   const room = useRoom();
-  const { setRole, setDelay, remove, isBusy } = usePlaces(draft);
+  const { setRole, setMain, setDelay, remove, isBusy } = usePlaces(draft);
   const ask = useAskFirst();
   const { channelId, role, delayMinutes } = place;
   const name = room.channelName(channelId);
@@ -48,20 +57,40 @@ export function PlaceLine({
   const isLater = role === "TEASER" || role === "COPY";
   const main = post.state.destinations.find((one) => one.role === "MAIN");
   const stays = whyItStays(post.state, channelId, room);
+  const mains = mainsFor(post.state, room);
+  /** What becomes of the others if this one is the main place. */
+  const asMain = mains.find((one) => one.channelId === channelId)?.says;
   const roles: MenuItem[] = rolesOf(post.state, channelId, room).map(
     ({ role: other, why }) => ({
       key: other,
       label: ROLE_NAMES[other],
-      hint: why ?? ROLE_HINTS[other],
+      hint: why ?? ((other === "MAIN" && asMain) || ROLE_HINTS[other]),
       isChecked: other === role,
       isOff: why !== null,
       onSelect: () => {
-        if (other !== role) ask(() => void setRole(channelId, other));
+        if (other === role) return;
+        ask(
+          () =>
+            void (other === "MAIN" && main
+              ? setMain(channelId)
+              : setRole(channelId, other)),
+        );
       },
     }),
   );
+  const others =
+    role === "MAIN"
+      ? mains.map(({ channelId: other, why, says: means }): MenuItem => ({
+          key: `main ${other}`,
+          label: `${room.channelName(other)} as the main place`,
+          hint: why ?? means,
+          isOff: why !== null,
+          onSelect: () => ask(() => void setMain(other)),
+        }))
+      : [];
   const items: MenuItem[] = [
-    ...(roles.length > 1 || roles.at(0)?.isChecked === false ? roles : []),
+    ...roles,
+    ...others,
     {
       key: "out",
       label: `Take ${name} out`,
@@ -71,12 +100,28 @@ export function PlaceLine({
     },
   ];
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-mh-sm text-mh-ink-soft">
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-mh-sm text-mh-ink-soft">
+      <Menu label={`What ${name} is for`} items={items}>
+        {(trigger) => (
+          <button
+            {...trigger}
+            type="button"
+            className="mh-pick"
+            aria-busy={isBusy || undefined}
+          >
+            {ROLE_NAMES[role]}
+          </button>
+        )}
+      </Menu>
       {!isLater ? (
-        <span>{says}</span>
+        <span>
+          {ROLE_SAYS[role]}
+          {role === "MAIN" &&
+            room.moduleOf(channelId)?.delivery.kind === "handoff" &&
+            " Somebody publishes it there by hand."}
+        </span>
       ) : (
         <label className="flex flex-wrap items-center gap-2">
-          {ROLE_NAMES[role]}
           <select
             aria-label="How long after the main place"
             className="mh-pick"
@@ -94,13 +139,6 @@ export function PlaceLine({
           {main ? inSentence(main.channelId, room) : "the main place"}
         </label>
       )}
-      <Menu label={`About ${name}`} items={items} align="end">
-        {(trigger) => (
-          <Button {...trigger} look="quiet" busy={isBusy}>
-            Change
-          </Button>
-        )}
-      </Menu>
     </div>
   );
 }

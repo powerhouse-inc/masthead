@@ -3,7 +3,7 @@ import type { DestinationChoice, PostDoc } from "../../lib/newsroom.js";
 import { delayText } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import type { Draft } from "./draft.js";
-import { choiceOf, wholeChoiceOf } from "./placement.js";
+import { choiceOf, wholeChoiceOf, withMain } from "./placement.js";
 
 export function usePlaces(draft: Draft) {
   const { actions } = useReady();
@@ -50,6 +50,33 @@ export function usePlaces(draft: Draft) {
         done: `Took ${room.channelName(channelId)} out.`,
         undo: mayUndo ? () => put(wholeChoiceOf(place)) : undefined,
       });
+    },
+    /** Another main place. Teasers and copies stay, with their texts. */
+    setMain: (channelId: string) => {
+      const { state } = draft.view().post;
+      const before = state.destinations;
+      const name = room.channelName(channelId);
+      /** As they were, with whatever has been written since. */
+      const back = (places: PostDoc["state"]["destinations"]) =>
+        before.map((one) =>
+          places.some((place) => place.channelId === one.channelId)
+            ? choiceOf(one)
+            : wholeChoiceOf(one),
+        );
+      return act(
+        () =>
+          draft.change((revision, { state: now }) =>
+            actions.setDestinations(
+              postId,
+              withMain(now, channelId, room) ?? now.destinations.map(choiceOf),
+              revision,
+            ),
+          ),
+        {
+          done: `${name} is the main place now.`,
+          undo: state.status === "APPROVED" ? undefined : () => set(back),
+        },
+      );
     },
     setRole: (channelId: string, role: DestinationChoice["role"]) =>
       act(() =>

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleModuleOf, sampleNewsroom } from "../../dev/sample.js";
 import { createDraft } from "./draft.js";
-import { takesSays, whyNotFile } from "./takes.js";
+import { takesSays, whyNotFile, whyNotFiles } from "./takes.js";
 import { createUploads } from "./uploads.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
@@ -98,6 +98,18 @@ describe("a file for a post", () => {
     Object.defineProperty(large, "size", { value: 200 * 1024 * 1024 });
     expect(whyNotFile(large)).toMatch(
       /is 200 MB, and a post takes up to 100 MB/,
+    );
+  });
+
+  it("is refused by its name, also beside others that are", () => {
+    const text = (name: string) =>
+      new File(["x"], name, { type: "text/plain" });
+    expect(whyNotFiles([film()])).toBeNull();
+    const both = whyNotFiles([text("one.txt"), film(), text("two.txt")])!;
+    expect(both).toMatch(/“one.txt” is neither.*“two.txt” is neither/);
+    const many = ["a", "b", "c", "d", "e"].map(text);
+    expect(whyNotFiles(many)).toMatch(
+      /“c” is .* “d” and “e” can’t be used, either\.$/,
     );
   });
 

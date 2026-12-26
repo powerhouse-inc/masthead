@@ -23,7 +23,7 @@ import { useDraft, useDraftView, useUploads } from "./drafts.js";
 import { focusAt, readGoal, type Goal } from "./goal.js";
 import { Head } from "./Head.js";
 import { MediaPart } from "./MediaPart.js";
-import { whyNotFile } from "./takes.js";
+import { whyNotFile, whyNotFiles } from "./takes.js";
 import { Notices } from "./Notices.js";
 import { AddPlace, PlaceLine } from "./PlaceLine.js";
 import { Places, tabId } from "./Places.js";
@@ -196,7 +196,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const target = isOwn ? place.channelId : null;
   const onFiles = useCallback(
     (files: readonly File[]) => {
-      const why = files.map(whyNotFile).find((one) => one !== null);
+      const why = whyNotFiles(files);
       if (why) say({ text: why, isRefusal: true });
       const fit = files.filter((file) => whyNotFile(file) === null);
       if (fit.length > 0) uploads.add(fit, target);
@@ -242,7 +242,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
 
   return (
     <AskFirst post={post}>
-      <div ref={page} className="px-(--mh-gutter) pt-4 pb-20">
+      <div ref={page} className="mh-cx-page px-(--mh-gutter) pt-4 pb-20">
         <Head
           draft={draft}
           post={post}
@@ -292,106 +292,109 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             onSelect={setShown}
           />
         </div>
-        <div
-          className="mh-cols"
-          data-view={shown}
-          id="mh-cx-panel"
-          role="tabpanel"
-          aria-labelledby={place ? tabId(place.channelId) : undefined}
-        >
-          <section className="mh-cx-text min-w-0" aria-label="Text">
-            {place && (
-              <div
-                className="mb-4 grid gap-2"
-                data-read="place"
-                data-channel={openId}
-              >
-                <PlaceLine
-                  draft={draft}
-                  post={post}
-                  place={place}
-                  mayEdit={!locked}
-                />
-                <Problems found={advice.here} spot="place" />
-                {!isFirst && (
-                  <ProblemsElsewhere found={advice.here} onGo={goTo} />
-                )}
-              </div>
-            )}
-            {locked && <Locked post={post} mayEdit={mayEdit} />}
-            {change && place && mayHandle && (
-              <div className="mb-6">
-                <RefusedPart
-                  draft={draft}
-                  post={post}
-                  place={place}
-                  change={change}
-                  onChange={setChange}
-                  onDone={endChange}
-                />
-              </div>
-            )}
-            <div
-              data-read="text"
-              data-channel={openId}
-              data-field={place ? fieldOf(place, words) : "body"}
-            >
-              <TextPart
-                draft={draft}
-                view={view}
-                advice={advice}
-                place={place}
-                coloring={coloring}
-                isLocked={locked}
-                whose={whose}
-                onWhose={setWhose}
-                onCaret={followCaret}
-                onFiles={onFiles}
-                input={input}
-              />
-            </div>
-            <div data-read="media" data-channel={openId}>
-              <MediaPart
-                draft={draft}
-                view={view}
-                advice={advice}
-                place={place}
-                coloring={coloring}
-                isLocked={locked}
-                onFiles={onFiles}
-              />
-            </div>
-            {isFirst && (
-              <Details
-                draft={draft}
-                view={view}
-                coloring={coloring}
-                isLocked={locked}
-                problems={advice.all}
-              />
-            )}
-          </section>
-          <div className="mh-side">
-            <section className="mh-cx-preview" aria-label="Preview">
+        {/* What the three views of a phone show. */}
+        <div id="mh-cx-view-panel">
+          <div
+            className="mh-cols"
+            data-view={shown}
+            id="mh-cx-panel"
+            role="tabpanel"
+            aria-labelledby={place ? tabId(place.channelId) : undefined}
+          >
+            <section className="mh-cx-text min-w-0" aria-label="Text">
               {place && (
-                <PreviewPart post={previewed} place={place} caret={caret} />
+                <div
+                  className="mb-4 grid gap-2"
+                  data-read="place"
+                  data-channel={openId}
+                >
+                  <PlaceLine
+                    draft={draft}
+                    post={post}
+                    place={place}
+                    mayEdit={!locked}
+                  />
+                  <Problems found={advice.here} spot="place" />
+                  {!isFirst && (
+                    <ProblemsElsewhere found={advice.here} onGo={goTo} />
+                  )}
+                </div>
+              )}
+              {locked && <Locked post={post} mayEdit={mayEdit} />}
+              {change && place && mayHandle && (
+                <div className="mb-6">
+                  <RefusedPart
+                    draft={draft}
+                    post={post}
+                    place={place}
+                    change={change}
+                    onChange={setChange}
+                    onDone={endChange}
+                  />
+                </div>
+              )}
+              <div
+                data-read="text"
+                data-channel={openId}
+                data-field={place ? fieldOf(place, words) : "body"}
+              >
+                <TextPart
+                  draft={draft}
+                  view={view}
+                  advice={advice}
+                  place={place}
+                  coloring={coloring}
+                  isLocked={locked}
+                  whose={whose}
+                  onWhose={setWhose}
+                  onCaret={followCaret}
+                  onFiles={onFiles}
+                  input={input}
+                />
+              </div>
+              <div data-read="media" data-channel={openId}>
+                <MediaPart
+                  draft={draft}
+                  view={view}
+                  advice={advice}
+                  place={place}
+                  coloring={coloring}
+                  isLocked={locked}
+                  onFiles={onFiles}
+                />
+              </div>
+              {isFirst && (
+                <Details
+                  draft={draft}
+                  view={view}
+                  coloring={coloring}
+                  isLocked={locked}
+                  problems={advice.all}
+                />
               )}
             </section>
-            <aside className="mh-cx-review" aria-label="Review">
-              <ReviewPart
-                draft={draft}
-                view={view}
-                typed={advice.typed}
-                problems={advice.all}
-                reading={reading}
-                whose={whose}
-                onWhose={showWriter}
-                onGo={goTo}
-                onPlan={openPlan}
-              >
-                {isOut && <After draft={draft} post={post} onGo={goTo} />}
-              </ReviewPart>
-            </aside>
+            <div className="mh-side">
+              <section className="mh-cx-preview" aria-label="Preview">
+                {place && (
+                  <PreviewPart post={previewed} place={place} caret={caret} />
+                )}
+              </section>
+              <aside className="mh-cx-review" aria-label="Review">
+                <ReviewPart
+                  draft={draft}
+                  view={view}
+                  typed={advice.typed}
+                  problems={advice.all}
+                  reading={reading}
+                  whose={whose}
+                  onWhose={showWriter}
+                  onGo={goTo}
+                  onPlan={openPlan}
+                >
+                  {isOut && <After draft={draft} post={post} onGo={goTo} />}
+                </ReviewPart>
+              </aside>
+            </div>
           </div>
         </div>
         <ReviewBar

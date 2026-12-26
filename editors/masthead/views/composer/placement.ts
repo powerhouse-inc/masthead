@@ -7,7 +7,7 @@ import type {
 } from "../../lib/newsroom.js";
 import { channelTrouble, inSentence } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
-import { delayText, joined } from "../../lib/time.js";
+import { capital, delayText, joined } from "../../lib/time.js";
 
 type Role = Destination["role"];
 
@@ -43,6 +43,81 @@ export const wholeChoiceOf = (place: Destination): DestinationChoice => ({
 
 const mainOf = ({ destinations }: PostState) =>
   destinations.find(({ role }) => role === "MAIN");
+
+const rolesAt = (channelId: string, room: Room) =>
+  room.moduleOf(channelId)?.content.roles ?? [];
+
+const pointsToMain = ({ role }: Destination) =>
+  role === "TEASER" || role === "COPY";
+
+/**
+ * All places with another main one, in one go: teasers and copies stay, with
+ * their texts, and point to the new one. What was the main place gets a copy, or
+ * goes if it takes none. Null if it is the main place already.
+ */
+export function withMain(
+  state: PostState,
+  channelId: string,
+  room: Room,
+): DestinationChoice[] | null {
+  const old = mainOf(state);
+  if (old?.channelId === channelId) return null;
+  const next: DestinationChoice = { channelId, role: "MAIN", delayMinutes: 0 };
+  const places = state.destinations.flatMap((place): DestinationChoice[] => {
+    if (place.channelId === channelId) return [next];
+    if (place !== old) return [choiceOf(place)];
+    return rolesAt(old.channelId, room).includes("COPY")
+      ? [{ channelId: old.channelId, role: "COPY", delayMinutes: 0 }]
+      : [];
+  });
+  const isThere = state.destinations.some(
+    (place) => place.channelId === channelId,
+  );
+  return isThere ? places : [...places, next];
+}
+
+export interface MainChoice {
+  channelId: string;
+  /** Why it can't be the main place, or null if it can. */
+  why: string | null;
+  /** What becomes of the others. */
+  says: string;
+}
+
+/** The other places that take the whole post, in the post or not. */
+export function mainsFor(state: PostState, room: Room): MainChoice[] {
+  const old = mainOf(state);
+  const teasers = state.destinations.filter(({ role }) => role === "TEASER");
+  const needsLink = state.destinations.some(
+    (place) => place !== old && waitsForLink(place, room.moduleOf),
+  );
+  return room.publication.channels
+    .filter(
+      ({ id }) => id !== old?.channelId && rolesAt(id, room).includes("MAIN"),
+    )
+    .map(({ id, name }) => {
+      const trouble = channelTrouble(id, room);
+      const isMute = room.moduleOf(id)?.content.returnsLink === "never";
+      const why =
+        trouble ??
+        (isMute && needsLink
+          ? "It gives no link back, and the teasers need one."
+          : null);
+      const isCopied =
+        old !== undefined && rolesAt(old.channelId, room).includes("COPY");
+      const says = [
+        ...(old
+          ? [
+              `${capital(inSentence(old.channelId, room))} ${isCopied ? "gets a copy then" : "goes out of the post"}.`,
+            ]
+          : []),
+        ...(teasers.length > 0
+          ? [`Teasers point to ${inSentence(id, room)} and keep their texts.`]
+          : []),
+      ].join(" ");
+      return { channelId: id, why, says };
+    });
+}
 
 /** What a new place is for, by what there is and what it takes. */
 function roleFor(state: PostState, roles: readonly Role[]): Role | null {
@@ -105,21 +180,18 @@ export function rolesOf(
   channelId: string,
   room: Room,
 ): RoleChoice[] {
-  const roles = room.moduleOf(channelId)?.content.roles ?? [];
+  const roles = rolesAt(channelId, room);
   const main = mainOf(state);
   const pointing = state.destinations.filter(
-    (place) =>
-      place.channelId !== channelId &&
-      (place.role === "TEASER" || place.role === "COPY"),
+    (place) => place.channelId !== channelId && pointsToMain(place),
   );
   return roles.map((role) => {
     const isMain = main?.channelId === channelId;
     if (role === "MAIN") {
-      const why =
-        main && !isMain
-          ? `${room.channelName(main.channelId)} is the main place. Change its role first.`
-          : null;
-      return { role, why };
+      const other = mainsFor(state, room).find(
+        (one) => one.channelId === channelId,
+      );
+      return { role, why: isMain ? null : (other?.why ?? null) };
     }
     if (isMain && pointing.length > 0) {
       return { role, why: pointsToIt(pointing, room) };
@@ -133,9 +205,8 @@ export function rolesOf(
 
 const pointsToIt = (pointing: readonly Destination[], room: Room) => {
   const names = joined(pointing.map((one) => room.channelName(one.channelId)));
-  const [points, them] =
-    pointing.length > 1 ? ["point", "them"] : ["points", "it"];
-  return `${names} ${points} to it. Take ${them} out first.`;
+  const points = pointing.length > 1 ? "point" : "points";
+  return `${names} ${points} to it. Make another place the main one first.`;
 };
 
 /** Why it can't be taken out, or null if it can. */
@@ -145,9 +216,7 @@ export function whyItStays(
   room: Room,
 ): string | null {
   if (mainOf(state)?.channelId !== channelId) return null;
-  const pointing = state.destinations.filter(
-    ({ role }) => role === "TEASER" || role === "COPY",
-  );
+  const pointing = state.destinations.filter(pointsToMain);
   return pointing.length > 0 ? pointsToIt(pointing, room) : null;
 }
 
@@ -182,8 +251,8 @@ export function placeSays(
   const after = main ? inSentence(main.channelId, room) : "the main place";
   if (role === "MAIN") {
     return room.moduleOf(channelId)?.delivery.kind === "handoff"
-      ? "The whole post. Somebody publishes it there by hand."
-      : "The whole post.";
+      ? "Main place, with the whole post. Somebody publishes it there by hand."
+      : "Main place, with the whole post.";
   }
   if (role === "POST") return "Stands on its own.";
   const waits = waitsForLink(place, room.moduleOf);

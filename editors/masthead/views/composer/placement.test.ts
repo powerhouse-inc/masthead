@@ -1,15 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { problems } from "../../../../lib/compose.js";
-import { roomFor } from "../../dev/testing.js";
+import { sampleNewsroom } from "../../dev/sample.js";
+import { atDesk, roomFor, value, withChannel } from "../../dev/testing.js";
 import { channelStateIn } from "../../lib/channel-state.js";
 import type { PostState } from "../../lib/newsroom.js";
 import { allProblems, grouped, lacksAddress, problemsAt } from "./advice.js";
 import {
   addable,
   addingMeans,
+  mainsFor,
   placeSays,
   rolesOf,
   whyItStays,
+  withMain,
 } from "./placement.js";
 
 const { room, post } = roomFor("noor");
@@ -55,9 +58,102 @@ describe("the places of a post", () => {
     ]);
   });
 
+  it("get another main one in one go, and keep their texts", () => {
+    const roles = (to: string, from: PostState = kettle, by = room) =>
+      withMain(from, to, by)!.map(({ channelId, role, delayMinutes }) =>
+        [channelId, role, delayMinutes].join(" "),
+      );
+    expect(roles("substack")).toEqual([
+      "blog COPY 0",
+      "x TEASER 30",
+      "mastodon TEASER 30",
+      "discord TEASER 120",
+      "substack MAIN 0",
+    ]);
+    // Nothing is said of their texts and images, so they stay.
+    for (const choice of withMain(kettle, "substack", room)!) {
+      expect(choice).not.toHaveProperty("text");
+      expect(choice).not.toHaveProperty("mediaId");
+    }
+    // One that is there already changes places with it.
+    const both: PostState = {
+      ...kettle,
+      destinations: [
+        ...kettle.destinations,
+        { ...kettle.destinations[0], channelId: "substack", role: "COPY" },
+      ],
+    };
+    expect(
+      roles("substack", both).filter((one) => !/TEASER/.test(one)),
+    ).toEqual(["blog COPY 0", "substack MAIN 0"]);
+    // What takes no copy goes out.
+    const only = withChannel(room, "blog", { moduleId: "webhook-main" });
+    const mainOnly = {
+      ...only,
+      moduleOf: (id: string) => {
+        const module = room.moduleOf(id === "blog" ? "substack" : id);
+        return id === "blog" && module
+          ? {
+              ...module,
+              content: { ...module.content, roles: ["MAIN" as const] },
+            }
+          : module;
+      },
+    };
+    expect(roles("substack", kettle, mainOnly)[0]).toBe("x TEASER 30");
+    expect(withMain(kettle, "blog", room)).toBeNull();
+  });
+
+  it("really keep them, as the newsroom changes the post", async () => {
+    vi.useFakeTimers();
+    const { actions, post: at } = atDesk(sampleNewsroom());
+    const before = at("kettle").state;
+    const next = withMain(before, "substack", room)!;
+    const { contentRevision } = before;
+    await value(actions.setDestinations("kettle", next, contentRevision));
+    const { destinations } = at("kettle").state;
+    for (const { channelId, text, delayMinutes } of before.destinations) {
+      const now = destinations.find((one) => one.channelId === channelId);
+      expect(now).toMatchObject({ text, delayMinutes });
+    }
+    expect(destinations.filter(({ role }) => role === "MAIN")).toHaveLength(1);
+    vi.useRealTimers();
+  });
+
+  it("offer every place that can be the main one, or say why not", () => {
+    const offered = mainsFor(kettle, room);
+    expect(offered).toEqual([
+      {
+        channelId: "substack",
+        why: null,
+        says: "The blog gets a copy then. Teasers point to Substack and keep their texts.",
+      },
+    ]);
+    const off = withChannel(room, "substack", { enabled: false });
+    expect(mainsFor(kettle, off)[0].why).toBe("Substack is switched off");
+    // Its teasers need a link, which not every place gives back.
+    const mute = {
+      ...room,
+      moduleOf: (id: string) => {
+        const module = room.moduleOf(id);
+        return id === "substack" && module
+          ? {
+              ...module,
+              content: { ...module.content, returnsLink: "never" as const },
+            }
+          : module;
+      },
+    };
+    expect(mainsFor(kettle, mute)[0].why).toBe(
+      "It gives no link back, and the teasers need one.",
+    );
+  });
+
   it("say when they get it, and what another one means", () => {
     const [main, teaser] = kettle.destinations;
-    expect(placeSays(kettle, main, room)).toBe("The whole post.");
+    expect(placeSays(kettle, main, room)).toBe(
+      "Main place, with the whole post.",
+    );
     expect(placeSays(kettle, { ...teaser, delayMinutes: 0 }, room)).toBe(
       "Teaser, as soon as the blog is out.",
     );
