@@ -47,16 +47,17 @@ afterEach(() => {
 });
 afterAll(() => reactor.stop());
 
-const ask = (who = ada, args: object = {}) =>
+const ask = (who: { id: string } = ada, args: object = {}) =>
   reactor.run<RoomAnswer>(
     "mastheadRoom",
     { driveId: room.driveId, ...args },
     who.id,
   );
 /** Asks for what has changed since the copy, and puts it in. */
-const next = async (copy: PageCopy, who = ada) =>
+const next = async (copy: PageCopy, who: { id: string } = ada) =>
   withAnswer(copy, await ask(who, { since: copy.mark }));
-const first = async (who = ada) => withAnswer(null, await ask(who));
+const first = async (who: { id: string } = ada) =>
+  withAnswer(null, await ask(who));
 
 const edit = (by: { id: string }, input: object): Step =>
   actions.editContent({ ...input, by, at });
