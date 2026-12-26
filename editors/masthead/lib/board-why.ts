@@ -2,9 +2,9 @@
  * What stands in the way of moving a post on the board: who may do it, what the
  * post still lacks, and whom it waits for.
  */
-import { blocking, problems } from "../../../lib/compose.js";
+import { blocking } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
-import { channelStateIn } from "./channel-state.js";
+import { problemsIn } from "./channel-state.js";
 import { OFFLINE } from "./moving-slots.js";
 import { problemSays } from "./now.js";
 import type { PostDoc, PostState } from "./newsroom.js";
@@ -44,9 +44,9 @@ export function whyStays(
 
 /** What is still in the way of a review, or null if nothing is. */
 export function whyNotReady(state: PostState, room: Room): string | null {
-  const found = blocking(
-    problems(state, room.moduleOf, channelStateIn(room)),
-  ).map((problem) => problemSays(problem, room.channelName));
+  const found = blocking(problemsIn(state, room)).map((problem) =>
+    problemSays(problem, room.channelName),
+  );
   if (found.length === 0) return null;
   const [first, ...rest] = new Set(found);
   const more = rest.length === 0 ? "" : ` And ${rest.length} more.`;

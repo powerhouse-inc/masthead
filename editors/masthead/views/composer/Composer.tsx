@@ -182,7 +182,6 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             <NextStep
               draft={draft}
               view={view}
-              typed={advice.typed}
               problems={advice.all}
               reading={reading}
               spot={nextStep}
@@ -277,7 +276,6 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
           <ReviewBar
             draft={draft}
             view={view}
-            typed={advice.typed}
             problems={advice.all}
             reading={reading}
             spot={nextStep}

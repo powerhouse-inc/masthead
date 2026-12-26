@@ -4,7 +4,6 @@
  */
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import type { Problem } from "../../../../lib/compose.js";
-import type { PostDoc } from "../../lib/newsroom.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { beforeReview } from "../../lib/verdicts.js";
@@ -23,7 +22,6 @@ const NAMED = 3;
 interface NextStepProps {
   draft: Draft;
   view: DraftView;
-  typed: PostDoc;
   problems: readonly Problem[];
   reading: Reading;
 }
@@ -34,7 +32,7 @@ export function NextStep(
     spot: RefObject<HTMLSpanElement | null>;
   },
 ) {
-  const { draft, view, typed, problems, spot } = props;
+  const { draft, view, problems, spot } = props;
   const room = useRoom();
   const steps = useSteps(draft);
   const step = stepOf(view.post.state, room);

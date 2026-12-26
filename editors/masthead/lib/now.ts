@@ -11,7 +11,7 @@ import {
   type ProblemCode,
 } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
-import { channelStateIn } from "./channel-state.js";
+import { problemsIn } from "./channel-state.js";
 import type { PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { isApproved } from "./standing.js";
@@ -34,27 +34,26 @@ export function problemSays(
 }
 
 /** For a newsroom, which has the rules and the channels in another form. */
-export function whyNotNowIn(
+export const whyNotNowIn = (
   state: PostState,
   rules: ReviewRules,
   moduleOf: ModuleOf,
   channelOf: ChannelOf,
   channelName: (channelId: string) => string,
+): string | null =>
+  whyNot(state, rules, problems(state, moduleOf, channelOf), channelName);
+
+function whyNot(
+  state: PostState,
+  rules: ReviewRules,
+  found: readonly Problem[],
+  channelName: (channelId: string) => string,
 ): string | null {
   if (!isApproved(state, rules)) return "Only an approved post can go out now.";
-  const [first] = blocking(problems(state, moduleOf, channelOf)) as (
-    | Problem
-    | undefined
-  )[];
+  const first = blocking(found).at(0);
   return first ? problemSays(first, channelName) : null;
 }
 
 /** Why it can't, or null if it can. */
 export const whyNotNow = (state: PostState, room: Room): string | null =>
-  whyNotNowIn(
-    state,
-    room.rules,
-    room.moduleOf,
-    channelStateIn(room),
-    room.channelName,
-  );
+  whyNot(state, room.rules, problemsIn(state, room), room.channelName);

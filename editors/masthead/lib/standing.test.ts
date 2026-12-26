@@ -95,9 +95,11 @@ describe("a channel that has to be connected again", () => {
 
   it("isn't said to need a sign-in where nobody signs in", () => {
     const x = withChannel(room, "x", broken);
-    expect(channelTrouble("x", x)).toBe("Sign in to X");
+    expect(channelTrouble("x", x)).toBe("X needs a new sign-in");
     const discord = withChannel(room, "discord", broken);
-    expect(channelTrouble("discord", discord)).toBe("Connect Discord again");
+    expect(channelTrouble("discord", discord)).toBe(
+      "Discord has to be connected again",
+    );
     expect(whyStuck(post("sewing").state, "discord", discord)).toBe(
       "Discord gets nothing until it is connected again.",
     );
@@ -115,7 +117,7 @@ describe("where a post stands, in a few words", () => {
     expect(says("battery")).toBe("Needs your approval!");
     expect(says("kettle")).toBe("Waits for Dario");
     expect(says("cafe")).toBe("Changes asked for!");
-    expect(says("tram")).toBe("Sign in to LinkedIn!");
+    expect(says("tram")).toBe("LinkedIn needs a new sign-in!");
     expect(says("letter41")).toBe("Waits for a link!");
     expect(says("glue")).toBe("Check a channel!");
     expect(says("solder")).toBe("Missed its slot!");
@@ -354,7 +356,7 @@ describe("a channel whose integration is missing", () => {
     const without = { ...room, moduleOf };
     expect(goesOut(state, room)).toBe(true);
     expect(goesOut(state, without)).toBe(false);
-    expect(standing(state, without).text).toBe("X isn’t available");
+    expect(standing(state, without).text).toBe("X isn’t available here");
     expect(whyStuck(state, "x", without)).toBe(
       "X gets nothing, because its integration is missing here. Take it out of the post, or ask an admin.",
     );

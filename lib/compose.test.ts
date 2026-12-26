@@ -253,12 +253,12 @@ describe("compose and media", () => {
   });
 
   it.each([
-    ["a kind the place doesn't take", "substack", video("m")],
+    ["a kind the place doesn’t take", "substack", video("m")],
     ["the wrong shape", "insta", image("m", { width: 2000 })],
     ["an unknown shape", "insta", image("m", { height: null })],
     ["too short", "insta", video("m", { seconds: 2 })],
     ["too long", "insta", video("m", { seconds: 91 })],
-    ["a type it doesn't take", "insta", image("m", { mimeType: "image/png" })],
+    ["a type it doesn’t take", "insta", image("m", { mimeType: "image/png" })],
     ["too many bytes", "insta", image("m", { bytes: 1001 })],
     ["an unknown length", "insta", video("m", { seconds: null })],
   ])("leaves out media of %s", (_, channelId, file) => {
@@ -336,8 +336,7 @@ describe("problems", () => {
       channelId,
       level: "stop",
       code: "no-text",
-      message:
-        "There is nothing to say here. Write the post's text, or a text for this channel.",
+      message: "No text yet. Write the post, or a text just for this channel.",
     });
   });
 
@@ -515,7 +514,7 @@ describe("problems", () => {
       one(
         "x",
         "link-missing",
-        "Add {link} to the text, where the main post's link goes.",
+        "Add {link} to the text, where the main post’s link goes.",
       ),
     );
   });
@@ -601,7 +600,7 @@ describe("problems", () => {
       "media-shape",
       "insta",
       image("m", { width: null }),
-      "The size of this image isn't known, so it can't be checked for Instagram. Upload it again or choose another.",
+      "The size of this image isn’t known, so it can’t be checked for Instagram. Upload it again or choose another.",
     ],
     [
       "media-length",
@@ -613,7 +612,7 @@ describe("problems", () => {
       "media-length",
       "insta",
       video("m", { seconds: null }),
-      "The length of this video isn't known, so it can't be checked for Instagram. Upload it again or choose another.",
+      "The length of this video isn’t known, so it can’t be checked for Instagram. Upload it again or choose another.",
     ],
   ])("reports %s for chosen media", (code, channelId, file, message) => {
     const to = destination(channelId, "COPY", { mediaId: "m" });
@@ -782,7 +781,7 @@ describe("problems", () => {
     ],
     [
       image("m", { height: null }),
-      "Bluesky goes out without the image: its size isn't known, so it can't be checked. Upload it again, or leave it.",
+      "Bluesky goes out without the image: its size isn’t known, so it can’t be checked. Upload it again, or leave it.",
     ],
     [
       video("m", { seconds: 100 }),
@@ -790,7 +789,7 @@ describe("problems", () => {
     ],
     [
       video("m", { seconds: null }),
-      "Bluesky goes out without the video: its length isn't known, so it can't be checked. Upload it again, or leave it.",
+      "Bluesky goes out without the video: its length isn’t known, so it can’t be checked. Upload it again, or leave it.",
     ],
   ])("notes a cover that is left out", (file, message) => {
     const found = leftOut(tall, file);
@@ -890,7 +889,7 @@ describe("problems", () => {
       one(
         "insta",
         "link-not-clickable",
-        'A link can\'t be clicked on Instagram. Take {link} out of the text and say "link in bio", as is usual there.',
+        'A link can’t be clicked on Instagram. Take {link} out of the text and say "link in bio", as is usual there.',
       ),
     );
   });
@@ -931,17 +930,17 @@ describe("problems", () => {
     [
       "channel-gone",
       undefined,
-      "This channel no longer exists. Remove it from the post or choose another one.",
+      "This channel no longer exists. Take it out of the post, or choose another one.",
     ],
     [
       "channel-off",
       { enabled: false, connected: true },
-      "This channel is switched off. Switch it on in settings, or remove it from the post.",
+      "This channel is switched off. Switch it on under Integrations, or take it out of the post.",
     ],
     [
       "channel-disconnected",
       { enabled: true, connected: false },
-      "This channel isn't connected. Connect it in settings, or remove it from the post.",
+      "This channel isn’t connected. Connect it under Integrations, or take it out of the post.",
     ],
   ])("reports %s", (code, channel, message) => {
     expect(check({}, () => channel)).toStrictEqual(one("blog", code, message));
@@ -961,7 +960,7 @@ describe("problems", () => {
     ["TEASER", "for a teaser"],
     ["COPY", "for a copy"],
     ["POST", "for a post of its own"],
-  ] as const)("refuses a role the module doesn't offer: %s", (role, as) => {
+  ] as const)("refuses a role the module doesn’t offer: %s", (role, as) => {
     const narrow: IntegrationModule = {
       ...x,
       content: { ...x.content, roles: [] },
@@ -977,7 +976,7 @@ describe("problems", () => {
       one(
         "x",
         "role-not-offered",
-        `X can't be used ${as}. Choose another role or remove it.`,
+        `X can’t be used ${as}. Choose another role or remove it.`,
       ),
     );
   });
@@ -985,7 +984,7 @@ describe("problems", () => {
   const noLink = one(
     "slack",
     "main-without-link",
-    "Slack gives no link back, so teasers and copies can't point to it. Choose another main place or remove them.",
+    "Slack gives no link back, so teasers and copies can’t point to it. Choose another main place or remove them.",
   );
   const toSlack = destination("slack", "MAIN");
 
@@ -1085,7 +1084,7 @@ describe("compose and the fingerprint", () => {
     excerpt: (state) => Boolean((state.excerpt += " again")),
     tags: (state) => Boolean(state.tags.push("more")),
     body: (state) => usesBody(state) && Boolean((state.body += " again")),
-    "a place's text": (state) => {
+    "a place’s text": (state) => {
       const to = pick(state.destinations);
       to.text = `${to.text ?? ""} again`;
       return true;

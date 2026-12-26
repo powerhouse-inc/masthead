@@ -42,7 +42,7 @@ describe("what stands in the way of a review", () => {
       { goal: "#slug", text: "Give the post an address." },
       {
         goal: "x#text",
-        text: "X, Mastodon and Discord: Add {link} to the text, where the main post's link goes.",
+        text: "X, Mastodon and Discord: Add {link} to the text, where the main post’s link goes.",
       },
     ]);
     expect(obstaclesOf(allProblems(kettle, noor.room), noor.room)).toEqual([]);

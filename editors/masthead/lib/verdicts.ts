@@ -7,9 +7,9 @@ import {
   approvalState,
   destinationApprovalState,
 } from "../../../document-models/post/approval.js";
-import { blocking, problems } from "../../../lib/compose.js";
+import { blocking } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
-import { channelStateIn } from "./channel-state.js";
+import { problemsIn } from "./channel-state.js";
 import type { PostState } from "./newsroom.js";
 import { problemSays } from "./now.js";
 import type { Room } from "./room.js";
@@ -118,9 +118,9 @@ export function whyNotReady(
   channelId?: string,
 ): string | null {
   const isWhole = channelId === undefined;
-  const first = blocking(
-    problems(state, room.moduleOf, channelStateIn(room)),
-  ).find((one) => isWhole || one.channelId === channelId);
+  const first = blocking(problemsIn(state, room)).find(
+    (one) => isWhole || one.channelId === channelId,
+  );
   if (!first) return null;
   return `It can’t go out like this. ${problemSays(first, room.channelName)}`;
 }

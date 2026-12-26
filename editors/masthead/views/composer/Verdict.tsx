@@ -38,7 +38,6 @@ export function NotPart({ view: { saving } }: Pick<ReviewPartProps, "view">) {
 /** Asking for a review, or what has to change before. */
 export function Submit({
   view,
-  typed,
   problems,
   steps,
   onGo,
@@ -206,7 +205,7 @@ export function Judge({
   /** What somebody has begun to write in it, and a way to throw it away. */
   started: [words: string, set: (words: string) => void];
 }) {
-  const { draft, view, typed, problems, reading } = props;
+  const { draft, view, problems, reading } = props;
   const { post, news } = view;
   const { state } = post;
   const room = useRoom();

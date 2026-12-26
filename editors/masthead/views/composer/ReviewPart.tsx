@@ -70,7 +70,7 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
 });
 
 function Next(props: ReviewPartProps) {
-  const { draft, view, typed, problems, onPlan } = props;
+  const { draft, view, problems, onPlan } = props;
   const { post } = view;
   const { state } = post;
   const room = useRoom();

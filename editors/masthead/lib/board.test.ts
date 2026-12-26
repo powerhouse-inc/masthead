@@ -355,7 +355,7 @@ describe("what a card says", () => {
       text: "Dario asked for a change",
       urgent: true,
     });
-    expect(says("tram")?.text).toBe("Sign in to LinkedIn");
+    expect(says("tram")?.text).toBe("LinkedIn needs a new sign-in");
     expect(says("solder")?.text).toBe("Missed its slot");
     expect(says("letter41")?.text).toBe("Waits for a link");
   });

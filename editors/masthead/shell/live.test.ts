@@ -64,7 +64,7 @@ describe("what the band says while something is due", () => {
     const noX = withChannel(room, "x", { connectionState: "DISCONNECTED" });
     expect(says(planned("blog"), TEN, noX)).toEqual([
       "Its time has come. Goes out at 10:00 on the blog. X gets nothing until it is connected.",
-      "Connect X",
+      "X isn’t connected",
     ]);
     const noBlog = withChannel(room, "blog", { enabled: false });
     const nothing =

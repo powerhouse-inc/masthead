@@ -90,7 +90,7 @@ export function change(
   if (!can(me.role, doing, post.state.author?.id === me.id)) {
     const message =
       doing === "editPost" || doing === "submitPost"
-        ? "This is somebody else's post. An editor can change it."
+        ? "This is somebody else’s post. An editor can change it."
         : "Only editors and admins can do that.";
     throw fail("FORBIDDEN", message);
   }

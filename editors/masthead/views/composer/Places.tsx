@@ -8,7 +8,7 @@ import {
 } from "react";
 import type { Problem } from "../../../../lib/compose.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
-import { placesOf } from "../../lib/places.js";
+import { channelStands, placesOf } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
 import type { WhatIsNew } from "../../lib/what-is-new.js";
 import { isMarked } from "../../lib/ink.js";
@@ -28,9 +28,6 @@ export const lengthSays = ({ count, max, unit }: Length): string =>
 
 /** The shortest words for what is in the way. */
 const SHORT: Partial<Record<Problem["code"], string>> = {
-  "channel-gone": "Gone",
-  "channel-off": "Switched off",
-  "channel-disconnected": "Not connected",
   "role-not-offered": "Another role",
   "main-without-link": "Gives no link",
   "no-text": "No text yet",
@@ -60,8 +57,17 @@ const OUT: Partial<
   NEEDS_APPROVAL: { text: "Needs an approval", isBad: true },
 };
 
-function stateOf(found: readonly Problem[], length: Length | undefined) {
+/** The channel comes first: without it, nothing of the rest matters. */
+function stateOf(
+  found: readonly Problem[],
+  length: Length | undefined,
+  /** What is the matter with its channel. */
+  stands: string | null,
+) {
   const stop = found.find(({ level }) => level === "stop");
+  if (stop?.code.startsWith("channel-") && stands !== null) {
+    return { text: stands, isBad: true };
+  }
   const text = length ? lengthSays(length) : "";
   if (!stop) return { text, isBad: false };
   if (stop.code === "too-long") return { text, isBad: true };
@@ -141,7 +147,11 @@ export const Places = memo(function Places({
       <div role="tablist" aria-label="Where it goes" className="contents">
         {places.map(({ channelId, role, delayMinutes }, index) => {
           const found = problems.filter((one) => one.channelId === channelId);
-          const { text, isBad } = stateOf(found, lengths.get(channelId));
+          const { text, isBad } = stateOf(
+            found,
+            lengths.get(channelId),
+            channelStands(channelId, room),
+          );
           const before = places.at(index - 1);
           const isSame =
             index > 0 &&

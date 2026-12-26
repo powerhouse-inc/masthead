@@ -48,5 +48,10 @@ export const channelsOf =
     const channel = channelIn(publication, channelId);
     if (!channel) return undefined;
     const { enabled, connectionState, settings } = channel;
-    return { enabled, connected: connectionState === "CONNECTED", settings };
+    return {
+      enabled,
+      connected: connectionState === "CONNECTED",
+      expired: connectionState === "NEEDS_RECONNECT",
+      settings,
+    };
   };

@@ -105,7 +105,7 @@ describe("a slot that came with the screen", () => {
     const { draft, notes } = open(LETTER, { room: off });
     expect(presetIn(draft.places, room)?.id).toBe("blog-post");
     expect(notes).toEqual([
-      "This slot is for “Substack letter”, and that can’t be used now: Connect Substack.",
+      "This slot is for “Substack letter”, and that can’t be used now: Substack isn’t connected.",
     ]);
   });
 

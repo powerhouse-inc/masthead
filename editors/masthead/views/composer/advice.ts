@@ -1,10 +1,6 @@
 /** What `problems` has found, put where a person can do something about it. */
-import {
-  problems,
-  type Problem,
-  type ProblemCode,
-} from "../../../../lib/compose.js";
-import { channelStateIn } from "../../lib/channel-state.js";
+import type { Problem, ProblemCode } from "../../../../lib/compose.js";
+import { problemsIn } from "../../lib/channel-state.js";
 import type { PostState } from "../../lib/newsroom.js";
 import type { Room } from "../../lib/room.js";
 
@@ -61,15 +57,14 @@ const stopsFirst = (found: Problem[]) =>
   );
 
 export const allProblems = (state: PostState, room: Room): Problem[] =>
-  problems(state, room.moduleOf, channelStateIn(room));
+  problemsIn(state, room);
 
 /** Those of one place, which is quick enough to ask for with every key. */
 export const problemsAt = (
   state: PostState,
   channelId: string,
   room: Room,
-): Problem[] =>
-  stopsFirst(problems(state, room.moduleOf, channelStateIn(room), channelId));
+): Problem[] => stopsFirst(problemsIn(state, room, channelId));
 
 /** Each sentence once, with the places it is about, stops before notes. */
 export function grouped(
