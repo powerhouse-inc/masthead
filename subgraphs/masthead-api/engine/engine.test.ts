@@ -918,6 +918,23 @@ describe("when the journal has lost a try", () => {
     }
   });
 
+  it("one that began with a repeat is never tried as if it were new", async () => {
+    const { channel, channelId } = await connected();
+    const deliveryId = newId("delivery");
+    // The first that the bridge hears of it says that there was one before.
+    await engine.send(channelId, deliveryId, repeat);
+    expect(double.sent).toHaveLength(1);
+    await engine.disconnect(channelId);
+    await engine.connect(channel, FIELDS);
+    expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
+      kind: "unclear",
+    });
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "unclear",
+    });
+    expect(double.sent).toHaveLength(1);
+  });
+
   it("nothing is lost by a new version of Masthead", async () => {
     const { channelId, workflowId } = await connected();
     const [refused, sent] = [newId("delivery"), newId("delivery")];

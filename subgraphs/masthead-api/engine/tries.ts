@@ -11,12 +11,12 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { tablesIn } from "./table.js";
 
 export interface Tries {
-  /** Notes a delivery before its first try. An older note stays as it is. */
-  expect(channelId: string, deliveryId: string): Promise<void>;
   /**
-   * How many runs were begun. Undefined if the delivery wasn't noted from its
-   * first try on: then nobody knows.
+   * Notes a delivery before its first try here, with the number of runs that
+   * somebody has begun before. An older note stays as it is.
    */
+  expect(channelId: string, deliveryId: string, runs: number): Promise<void>;
+  /** How many runs were begun. Undefined if nobody has noted the delivery. */
   runsOf(channelId: string, deliveryId: string): Promise<number | undefined>;
   /** Sets how many, before the next one begins. Makes no note by itself. */
   began(channelId: string, deliveryId: string, runs: number): Promise<void>;
@@ -26,8 +26,8 @@ export interface Tries {
 export function relationalTries(db: IRelationalDb): Tries {
   const tables = tablesIn(db);
   return {
-    async expect(channelId, deliveryId) {
-      const row = { channel_id: channelId, delivery_id: deliveryId, runs: 0 };
+    async expect(channelId, deliveryId, runs) {
+      const row = { channel_id: channelId, delivery_id: deliveryId, runs };
       await (
         await tables()
       )
@@ -65,9 +65,9 @@ export function triesInMemory(): Tries {
   const notes = new Map<string, number>();
   const keyOf = (...ids: string[]) => JSON.stringify(ids);
   return {
-    expect: (channelId, deliveryId) => {
+    expect: (channelId, deliveryId, runs) => {
       const key = keyOf(channelId, deliveryId);
-      if (!notes.has(key)) notes.set(key, 0);
+      if (!notes.has(key)) notes.set(key, runs);
       return Promise.resolve();
     },
     runsOf: (...ids) => Promise.resolve(notes.get(keyOf(...ids))),

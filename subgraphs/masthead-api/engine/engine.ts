@@ -571,10 +571,11 @@ export function createEngine(host: Host): Engine {
         return input.repeat ? LOST : notSent(why);
       }
       return whileSending(channelId, deliveryId, async () => {
-        // Before it waits, so that it is known not to have begun.
-        if (!input.repeat) {
-          await orAskLater(() => tries().expect(channelId, deliveryId));
-        }
+        // Before it waits, so that it is known not to have begun. A repeat says
+        // that there was a run already. The journal will never have that one, so
+        // the delivery stays unclear.
+        const before = input.repeat ? 1 : 0;
+        await orAskLater(() => tries().expect(channelId, deliveryId, before));
         return withLock(lockOf(channelId), () =>
           orAskLater(() => sendOnce(host, channelId, { ...input, deliveryId })),
         );
