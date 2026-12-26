@@ -74,7 +74,7 @@ export function PostTile({ post, size = "m", children }: PostTileProps) {
 function Route({ post }: { post: PostDoc }) {
   const room = useRoom();
   const { times } = room;
-  const following = followingOf(post, room);
+  const following = followingOf(post, room, useMinute());
   const later = new Set(following.flatMap(({ channels }) => channels));
   const first = placesOf(post.state)
     .map(({ channelId }) => channelId)

@@ -5,7 +5,7 @@ import type { Delivery, PostDoc, PostState, Slot } from "./newsroom.js";
 import { placesOf } from "./places.js";
 import { needsSlot } from "./plan-look.js";
 import type { Room } from "./room.js";
-import { upcoming, type Upcoming } from "./runsheet.js";
+import { isLate, upcoming, type Upcoming } from "./runsheet.js";
 import { goesOut, isApproved, missedSlotOf, slotOf } from "./standing.js";
 import { DAY, MINUTE, type Times } from "./time.js";
 import { startOf, type Day } from "./weeks.js";
@@ -98,12 +98,22 @@ const NEVER_SENT = new Set<Delivery["status"]>([
   "QUEUED",
 ]);
 
-/** When the places after the first get it, or got it. */
-export function followingOf(post: PostDoc, room: Room): Following[] {
+/**
+ * When the places after the first get it, or got it. The delays count from when
+ * the post goes out, so for one that is late or needs another slot nobody knows.
+ */
+export function followingOf(
+  post: PostDoc,
+  room: Room,
+  now: number,
+): Following[] {
   const { publishingStartedAt } = post.state;
-  const start = publishingStartedAt
-    ? Date.parse(publishingStartedAt)
-    : slotOf(post.state);
+  const slot = slotOf(post.state);
+  const isWaiting = !publishingStartedAt && slot !== null && slot <= now;
+  if (isWaiting && (isLate(slot, now) || needsSlot(post.state, room, now))) {
+    return [];
+  }
+  const start = publishingStartedAt ? Date.parse(publishingStartedAt) : slot;
   const found = new Map<number | null, string[]>();
   for (const { channelId, at: exact } of timesOf(post, room)) {
     const at = exact === null ? null : minuteOf(exact);
@@ -159,7 +169,7 @@ export function daysOf(
     const missedAt = state.missedAt ? Date.parse(state.missedAt) : null;
     if (isShown(missedAt)) spotAt(missedAt).missed.push(post);
     if (at === null) continue;
-    for (const { at: later, channels } of followingOf(post, room)) {
+    for (const { at: later, channels } of followingOf(post, room, now)) {
       if (!isShown(later) || times.day(later) === times.day(at)) continue;
       spotAt(later).teasers.push({ post, channels });
     }

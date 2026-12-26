@@ -171,10 +171,9 @@ describe("a week of the sample", () => {
 
 describe("teasers", () => {
   it("come with their main post, each at its own time", () => {
-    const clocks = followingOf(post("sewing"), room).map(({ at, channels }) => [
-      at && room.times.clock(at),
-      ...channels,
-    ]);
+    const clocks = followingOf(post("sewing"), room, NOW).map(
+      ({ at, channels }) => [at && room.times.clock(at), ...channels],
+    );
     expect(clocks).toEqual([
       ["10:30", "x", "bluesky"],
       ["12:00", "discord"],
@@ -182,7 +181,7 @@ describe("teasers", () => {
   });
 
   it("have no time as long as the link is missing", () => {
-    expect(followingOf(post("letter41"), room)).toEqual([
+    expect(followingOf(post("letter41"), room, NOW)).toEqual([
       { at: null, channels: ["x", "discord"] },
     ]);
   });
@@ -201,6 +200,31 @@ describe("teasers", () => {
       "18:00 free",
       "22:00 sunday on discord",
     ]);
+  });
+});
+
+describe("teasers of a post that is late", () => {
+  const { state } = post("sewing");
+  const slot = Date.parse(state.schedule!.slotAt);
+  const after = (minutes: number) =>
+    followingOf(post("sewing"), room, slot + minutes * MINUTE).length;
+
+  it("have no time any more, since it counts from when the post goes out", () => {
+    expect(after(-1)).toBe(2);
+    // The server looks within seconds.
+    expect(after(0)).toBe(2);
+    expect(after(5)).toBe(0);
+    expect(after(60)).toBe(0);
+    expect(after(180)).toBe(0);
+  });
+
+  it("have none if the post needs another slot", () => {
+    const kettle = {
+      ...post("kettle"),
+      state: { ...post("kettle").state, schedule: state.schedule },
+    };
+    expect(followingOf(kettle, room, slot - 1)).toHaveLength(2);
+    expect(followingOf(kettle, room, slot)).toEqual([]);
   });
 });
 
