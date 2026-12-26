@@ -26,7 +26,11 @@ export function Affected({ lines }: { lines: readonly Line[] }) {
             className="grid grid-cols-[108px_minmax(0,1fr)] gap-x-3 border-t-[1.5px] border-mh-rule py-2.5"
           >
             <span className="text-mh-sm text-mh-ink-soft">
-              {at === null ? "No time yet" : capital(times.when(at, now))}
+              {at !== null
+                ? capital(times.when(at, now))
+                : post.state.status === "PUBLISHING"
+                  ? "On its way"
+                  : "No time yet"}
             </span>
             <span className="min-w-0">
               <a

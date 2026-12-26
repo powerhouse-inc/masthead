@@ -81,7 +81,8 @@ const FINE = { enabled: true, connected: true };
 type Troubles = ReadonlyMap<string, Problem>;
 const known = new WeakMap<Room, WeakMap<PostState, Troubles>>();
 
-const isPending = ({ deliveries }: PostState, channelId: string) =>
+/** Whether the place still has to get a post that is on its way. */
+export const isPending = ({ deliveries }: PostState, channelId: string) =>
   deliveries.some(
     (one) =>
       one.channelId === channelId &&

@@ -3,11 +3,18 @@
  * made. It reads each post in the room of today and in the room afterwards, with
  * what the rest of the app reads it with, and tells the difference.
  */
+import { waitsForLink } from "../../../lib/deliveries.js";
 import { slotTimes } from "../../../lib/slots.js";
 import type { PostDoc, PostState, SlotChoice } from "./newsroom.js";
-import { heldPlaces, inSentence, whyRefused } from "./places.js";
+import {
+  heldPlaces,
+  inSentence,
+  isPending,
+  placesOf,
+  whyRefused,
+} from "./places.js";
 import type { Room } from "./room.js";
-import { upcoming } from "./runsheet.js";
+import { strandedPlaces, upcoming } from "./runsheet.js";
 import { goesOut, isApproved, missedSlotOf, slotOf } from "./standing.js";
 import { joined } from "./time.js";
 import { noWay, waitsFor } from "./waiting.js";
@@ -38,11 +45,15 @@ const aheadOf = (state: PostState, room: Room): number | null =>
 
 // ── a channel that gets nothing any more ──────────────────────────────────
 
-/** The places of a post that are still to come. */
-function pendingOf(post: PostDoc, room: Room): string[] {
+/** The places of a post that are still to come, as things are. */
+function pendingOf(post: PostDoc, room: Room, now: number): string[] {
   const { status, destinations } = post.state;
   if (status === "PUBLISHING") {
-    return upcoming(post, room).map(({ channelId }) => channelId);
+    // Those that wait in vain already have nothing left to lose.
+    const stranded = strandedPlaces(post.state, room, now);
+    return upcoming(post, room)
+      .map(({ channelId }) => channelId)
+      .filter((channelId) => !stranded.includes(channelId));
   }
   return destinations.map(({ channelId }) => channelId);
 }
@@ -52,12 +63,15 @@ function withoutPlaces(
   held: string[],
   channelId: string,
   room: Room,
+  pending: string[],
 ): string {
   const { state } = post;
-  const isCertain =
-    state.status === "PUBLISHING" || isApproved(state, room.rules);
+  if (state.status === "PUBLISHING") {
+    return `Goes on without ${joined(held.map((id) => inSentence(id, room)))}.`;
+  }
+  const isCertain = isApproved(state, room.rules);
   const goes = isCertain ? "goes" : "would go";
-  const left = pendingOf(post, room).filter((id) => !held.includes(id));
+  const left = pending.filter((id) => !held.includes(id));
   if (left.length > 0) {
     const names = held.map((id) => inSentence(id, room));
     return `${isCertain ? "Goes" : "Would go"} out without ${joined(names)}.`;
@@ -71,6 +85,50 @@ function withoutPlaces(
 }
 
 /**
+ * What a person couldn't do there any more, for a post that is on its way: bring
+ * back its link, or send it again. Null if nobody has to do anything there.
+ */
+function withoutHelp(
+  { state }: PostDoc,
+  channelId: string,
+  before: Room,
+  isGone: boolean,
+): string | null {
+  const status = state.deliveries.find(
+    (one) => one.channelId === channelId,
+  )?.status;
+  if (state.status !== "PUBLISHING" || status === undefined) return null;
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const waiting =
+    main?.channelId === channelId
+      ? placesOf(state)
+          .filter(
+            (place) =>
+              waitsForLink(place, before.moduleOf) &&
+              isPending(state, place.channelId),
+          )
+          .map((place) => before.channelName(place.channelId))
+      : [];
+  const inVain =
+    waiting.length > 0
+      ? ` ${joined(waiting)} would wait for ${status === "NEEDS_ACTION" ? "it" : "its link"} in vain.`
+      : "";
+  // Switched off, a channel only gets nothing new. Its links can still come.
+  if (status === "NEEDS_ACTION" && isGone) {
+    return `Nobody could bring back its link any more.${inVain}`;
+  }
+  if (status === "FAILED")
+    return `It failed, and couldn’t be sent again.${inVain}`;
+  if (status === "NEEDS_APPROVAL") {
+    return `Its changed text couldn’t go out there, even once it is approved.${inVain}`;
+  }
+  if (status === "UNCLEAR") {
+    return `If it hasn’t arrived, it couldn’t be sent there again.${inVain}`;
+  }
+  return null;
+}
+
+/**
  * The posts that lose something once the channel gets nothing any more, because
  * it is off, disconnected or gone. Not those that it wouldn't get today either.
  */
@@ -79,11 +137,15 @@ export function placesLost(
   before: Room,
   afterwards: Room,
   channelId: string,
+  now: number,
 ): Line[] {
   const lines = posts.flatMap((post): Line[] => {
     const { state } = post;
     if (!isOpen(state)) return [];
-    const pending = pendingOf(post, before);
+    const isGone = !afterwards.channel(channelId);
+    const help = withoutHelp(post, channelId, before, isGone);
+    if (help !== null) return [{ post, at: null, text: help }];
+    const pending = pendingOf(post, before, now);
     if (!pending.includes(channelId)) return [];
     const was = heldPlaces(state, before);
     const held = heldPlaces(state, afterwards).filter((id) =>
@@ -97,7 +159,7 @@ export function placesLost(
       {
         post,
         at: time?.at ?? null,
-        text: withoutPlaces(post, held, channelId, before),
+        text: withoutPlaces(post, held, channelId, before, pending),
       },
     ];
   });

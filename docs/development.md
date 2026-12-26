@@ -60,6 +60,8 @@ The address says what to show, for example `?as=dario&theme=dark` or `?state=emp
 
 Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's key away, or type "jump" to see a post go out. As on a real Switchboard, the server looks every 15 seconds, so it takes up to 25.
 
+Connecting a channel works there as well, with the real form of each piece and pretended services. Type `wrong` as a token or key to see one refused. The palette also switches the Switchboard's workflows off. When a piece changes its form, `pnpm exec vitest run -u editors/masthead/dev` writes it down again for the page.
+
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 
 ## If something is missing

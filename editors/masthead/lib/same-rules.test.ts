@@ -8,6 +8,7 @@
  * newsroom again.
  */
 import { describe, expect, it } from "vitest";
+import { changed, compareChanges } from "../dev/compare-changes.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
 import {
   comparePlanned,
@@ -15,7 +16,7 @@ import {
   compareWords,
   seen,
 } from "../dev/compare-posts.js";
-import { randomNewsroom } from "../dev/random-newsroom.js";
+import { dice, randomNewsroom } from "../dev/random-newsroom.js";
 
 const SEEDS = 100;
 const STEPS = 25;
@@ -25,6 +26,7 @@ describe("what the app says of a post is what the rules make of it", () => {
     let steps = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
       const newsroom = randomNewsroom(seed);
+      const other = dice(seed);
       // Before anything else happens, too.
       for (let step = 0; step <= STEPS; step++) {
         if (step > 0 && !newsroom.step()) continue;
@@ -40,6 +42,7 @@ describe("what the app says of a post is what the rules make of it", () => {
           compareWords(stored, newsroom, room);
           compareWaiting(stored, newsroom, room, now);
           compareTold(stored, newsroom, now);
+          compareChanges(stored, other, room, now);
         } catch (error) {
           if (error instanceof Error) {
             error.message = `Seed ${seed}, step ${step}: ${error.message}`;
@@ -50,7 +53,7 @@ describe("what the app says of a post is what the rules make of it", () => {
     }
     // Enough of it was allowed for the comparison to mean something.
     expect(steps).toBeGreaterThan(SEEDS * STEPS * 0.5);
-    for (const [what, count] of Object.entries(seen)) {
+    for (const [what, count] of Object.entries({ ...seen, ...changed })) {
       expect(count, what).toBeGreaterThanOrEqual(5);
     }
   }, 60_000);

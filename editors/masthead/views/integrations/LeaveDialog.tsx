@@ -5,7 +5,12 @@ import { placesLost, presetsLost } from "../../lib/consequences.js";
 import type { Channel } from "../../lib/newsroom.js";
 import { inSentence } from "../../lib/places.js";
 import { joined } from "../../lib/time.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import {
+  useAct,
+  useMinute,
+  useReady,
+  useRoom,
+} from "../../lib/use-newsroom.js";
 import { Button, ChannelMark, Dialog } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
 
@@ -22,15 +27,16 @@ const stepFor = (leaving: Leaving, id: string) =>
 export function useLeaving(channelId: string, leaving: Leaving) {
   const ready = useReady();
   const room = useRoom();
+  const now = useMinute();
   return useMemo(() => {
     const end = after(ready, stepFor(leaving, channelId));
     if (!end.ok) return { why: end.why, lines: [], presets: [] };
     return {
       why: null,
-      lines: placesLost(ready.posts, room, end.room, channelId),
+      lines: placesLost(ready.posts, room, end.room, channelId, now),
       presets: presetsLost(room, end.room),
     };
-  }, [ready, room, channelId, leaving]);
+  }, [ready, room, channelId, leaving, now]);
 }
 
 const WORDS: Record<
