@@ -193,6 +193,39 @@
     }
   }
 
+  /* What to do first in a new publication. */
+  .mh-first {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+    gap: 16px 32px;
+    padding: 12px 0 4px;
+
+    & > li {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr);
+      gap: 12px;
+    }
+  }
+  .mh-first-mark {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 50%;
+    font-weight: 600;
+    font-size: 0.84375rem;
+
+    & svg {
+      width: 16px;
+      height: 16px;
+    }
+  }
+  .mh-first > [data-done] .mh-first-mark {
+    background: var(--mh-ink);
+    color: var(--mh-on-ink);
+  }
+
   /* The week as seven columns, or as seven lines where they would be thin. */
   .mh-slotweek {
     display: grid;

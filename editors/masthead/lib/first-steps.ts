@@ -1,0 +1,56 @@
+/** What an admin does first in a new publication. */
+import { useCallback, useSyncExternalStore } from "react";
+import { can } from "../../../lib/roles.js";
+import type { PostDoc } from "./newsroom.js";
+import { channelTrouble } from "./places.js";
+import type { Room } from "./room.js";
+
+export interface FirstStep {
+  id: "channel" | "slot" | "colleague" | "post";
+  isDone: boolean;
+}
+
+/** Empty for whoever can't do them, and once all are done. */
+export function firstSteps(posts: readonly PostDoc[], room: Room): FirstStep[] {
+  if (!can(room.me.role, "manageSettings", false)) return [];
+  const { channels, slots, members } = room.publication;
+  const steps: FirstStep[] = [
+    {
+      id: "channel",
+      // The blog is there from the start.
+      isDone: channels.some(
+        ({ id, moduleId }) =>
+          moduleId !== "blog" && channelTrouble(id, room) === null,
+      ),
+    },
+    { id: "slot", isDone: slots.length > 0 },
+    { id: "colleague", isDone: members.length > 1 },
+    { id: "post", isDone: posts.length > 0 },
+  ];
+  return steps.every(({ isDone }) => isDone) ? [] : steps;
+}
+
+// ── put away ──────────────────────────────────────────────────────────────
+
+const listeners = new Set<() => void>();
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  return () => listeners.delete(onChange);
+}
+
+/** Whether this person has put the list away, on this device. */
+export function usePutAway(
+  publicationId: string,
+  personId: string,
+): [isAway: boolean, putAway: () => void] {
+  const key = `masthead:first-steps:${publicationId}:${personId}`;
+  const isAway = useSyncExternalStore(
+    subscribe,
+    () => localStorage.getItem(key) !== null,
+  );
+  const putAway = useCallback(() => {
+    localStorage.setItem(key, "away");
+    for (const listener of listeners) listener();
+  }, [key]);
+  return [isAway, putAway];
+}
