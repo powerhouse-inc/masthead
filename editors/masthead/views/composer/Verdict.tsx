@@ -125,7 +125,7 @@ export function Judge({
   const why =
     whyNot ??
     (news.length > 0
-      ? "Read what is new first. It stands above the text."
+      ? "Read what is new first."
       : view.saving.is === "clash"
         ? "Choose between the two versions of the text first."
         : null);
@@ -141,12 +141,10 @@ export function Judge({
       says: (
         <>
           <p>{audienceSays(audiences)} An email can’t be taken back.</p>
-          {at !== null && (
-            <p>
-              Once everybody it takes has approved it, it goes out{" "}
-              {room.times.whenAt(at, now)}.
-            </p>
-          )}
+          <p>
+            Once everybody it takes has approved it, it goes out{" "}
+            {room.times.whenAt(at, now)}.
+          </p>
         </>
       ),
       yes: "Approve it",
