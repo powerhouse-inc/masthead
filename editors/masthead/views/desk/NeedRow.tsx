@@ -1,9 +1,9 @@
 /** One thing that needs a person, and what they can do about it right here. */
-import { can } from "../../../../lib/roles.js";
+import { toConnect } from "../../lib/after-refusal.js";
 import type { Need } from "../../lib/needs.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import { adminsOf, type Room } from "../../lib/room.js";
+import type { Room } from "../../lib/room.js";
 import { channelTrouble, whyRefused, whyUnfit } from "../../lib/places.js";
 import { titleOf } from "../../lib/standing.js";
 import { capital, span } from "../../lib/time.js";
@@ -206,21 +206,17 @@ function Unfit({
 
 function NoWay({ need: { post, channelId } }: { need: NeedOf<"no-way"> }) {
   const room = useRoom();
-  const mayFix = can(room.me.role, "manageMembers", false);
   return (
     <>
       <Why>
         {channelId !== undefined &&
           `The text for ${room.channelName(channelId)} was changed, and the new one has to be approved. `}
         {noWay(post.state, room, channelId)}
-        {!mayFix && ` Ask ${adminsOf(room)}.`}
       </Why>
       <Do>
-        {mayFix && (
-          <LinkButton look="solid" href={hrefOf("settings", "members")}>
-            Open the settings
-          </LinkButton>
-        )}
+        <LinkButton look="solid" href={hrefOf("settings", "members")}>
+          Open the settings
+        </LinkButton>
         <LinkButton href={hrefOf("post", post.id, channelId ?? null)}>
           Open the post
         </LinkButton>
@@ -242,22 +238,10 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
     (candidate) => candidate.channelId === channelId,
   );
   const what = place?.role === "TEASER" ? "teaser" : "text";
-  const mayFix = can(room.me.role, "manageChannels", false);
-  const title = !channel
-    ? "A place is gone"
-    : !hasModule
-      ? `${name} isn’t available`
-      : !channel.enabled
-        ? `${name} is switched off`
-        : channel.connectionState === "NEEDS_RECONNECT"
-          ? hasSignIn
-            ? `${name} needs a new sign-in`
-            : `${name} has to be connected again`
-          : `${name} isn’t connected`;
   return (
     <Frame
       {...untilNeeded(at, now)}
-      title={title}
+      title={channelTrouble(channelId, room) ?? name}
       href={hrefOf("integrations", channelId)}
     >
       <Why>
@@ -269,19 +253,12 @@ function Reconnect({ need }: { need: NeedOf<"reconnect"> }) {
             : "Until then"
           : "Without its integration"}
         , that {what} stays here.
-        {!mayFix && ` Ask an admin to see to it: ${adminsOf(room)}.`}
       </Why>
-      {mayFix && (
-        <Do>
-          <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
-            {channel?.enabled && hasModule
-              ? channelTrouble(channelId, room)
-              : channel && hasModule
-                ? `Switch ${name} on`
-                : "Open integrations"}
-          </LinkButton>
-        </Do>
-      )}
+      <Do>
+        <LinkButton look="solid" href={hrefOf("integrations", channelId)}>
+          {toConnect(channelId, room)}
+        </LinkButton>
+      </Do>
     </Frame>
   );
 }
