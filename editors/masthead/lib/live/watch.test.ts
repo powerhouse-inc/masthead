@@ -5,8 +5,15 @@ import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 import { createServerClock } from "./server-clock.js";
 import { createWatch, type Question } from "./watch.js";
 
-beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
-afterEach(() => vi.useRealTimers());
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") });
+  // Pauses of the usual length.
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 const post = (id: string, revision = 1): PagePost =>
   ({ id, revision, changedAt: `r${revision}`, outside: [] }) as never;
@@ -28,7 +35,7 @@ function setting({ way = 20, isHidden = false } = {}) {
     server.open++;
     expect(server.open).toBe(1);
     await new Promise((go) => setTimeout(go, way));
-    const { trouble, epoch, version, posts } = server;
+    const { trouble, epoch, version, posts, from } = server;
     // What is said now has all that was so until now.
     const time = new Date().toISOString();
     const isAll = question.since?.split(".")[0] !== epoch;
@@ -36,7 +43,7 @@ function setting({ way = 20, isHidden = false } = {}) {
     server.open--;
     if (trouble) throw trouble();
     return {
-      ...{ mark: `${epoch}.${version}`, isAll, time, from: server.from },
+      ...{ mark: `${epoch}.${version}`, isAll, time, from },
       me: { id: "0xada", name: "Ada", role: "ADMIN" },
       publication: isAll ? ({ id: "p", revision: 1 } as never) : null,
       around: isAll ? ({} as never) : null,
@@ -46,12 +53,14 @@ function setting({ way = 20, isHidden = false } = {}) {
   }
   const seen = { hidden: isHidden, back: () => {}, offline: () => {} };
   const changed = vi.fn();
+  const recheck = vi.fn(() => Promise.resolve());
   const watch = createWatch({
+    recheck,
     ...{ address: "0xada", ask, changed, now: Date.now },
     clock: createServerClock(Date.now),
     explain: (error) =>
       Promise.resolve<Closed>(
-        error instanceof SignedOut
+        error instanceof SignedOut || error instanceof NotLetIn
           ? { status: "signed-out" }
           : { status: "failed", message: (error as Error).message },
       ),
@@ -65,7 +74,7 @@ function setting({ way = 20, isHidden = false } = {}) {
   });
   const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
   const until = (ms = 60_000) => Date.now() + ms;
-  return { server, watch, seen, changed, wait, until };
+  return { server, watch, seen, changed, recheck, wait, until };
 }
 
 describe("asking", () => {
@@ -148,6 +157,9 @@ describe("what passes", () => {
     ["no answer", () => new NoAnswer("")],
     ["a sign-in that Renown can't confirm", () => new NotLetIn("")],
     ["a Switchboard that has just started", () => new Refused("", "NOT_READY")],
+    ["a drive that stands open", () => new Refused("", "DRIVE_OPEN")],
+    ["a drive that is linked", () => new Refused("", "DRIVE_LINKED")],
+    ["a publication that isn't found", () => new Refused("", "NOT_SET_UP")],
     ["a mistake of the Switchboard", () => new Refused("", "FAILED")],
   ])("leaves the copy where it is: %s", async (_, trouble) => {
     const { server, watch, wait } = setting();
@@ -155,13 +167,12 @@ describe("what passes", () => {
     await wait(50);
     const before = watch.copy();
     server.trouble = trouble;
-    await wait(45_000);
+    // As long as it takes: it is no reason to take the page away.
+    await wait(600_000);
     expect(watch.copy()).toBe(before);
     expect(watch.closed()).toBeNull();
     expect(watch.isOnline()).toBe(false);
-    // No answer is no reason to go, however long it takes.
-    const { length } = server.questions;
-    expect(length).toBeLessThan(12);
+    expect(server.questions.length).toBeLessThan(60);
     server.trouble = null;
     await wait(20_000);
     expect(watch.isOnline()).toBe(true);
@@ -200,6 +211,36 @@ describe("what passes", () => {
   });
 });
 
+describe("a trouble that lasts", () => {
+  it("is told, while the page stays", async () => {
+    const { server, watch, wait } = setting();
+    watch.look(true);
+    await wait(50);
+    server.trouble = () => new Refused("Masthead is starting.", "NOT_READY");
+    await wait(5000);
+    expect(watch.trouble()).toBeNull();
+    await wait(20_000);
+    expect(watch.trouble()).toBe("Masthead is starting.");
+    server.trouble = null;
+    await wait(20_000);
+    expect(watch.trouble()).toBeNull();
+  });
+
+  it("has Renown asked whether the sign-in still counts, now and then", async () => {
+    const { server, watch, recheck, wait } = setting();
+    watch.look(true);
+    await wait(50);
+    server.trouble = () => new NotLetIn("");
+    await wait(14_000);
+    expect(recheck).not.toHaveBeenCalled();
+    await wait(300_000);
+    expect(recheck.mock.calls.length).toBeGreaterThan(2);
+    expect(recheck.mock.calls.length).toBeLessThan(7);
+    expect(watch.copy()).not.toBeNull();
+    expect(watch.trouble()).toMatch(/can’t check your sign-in/);
+  });
+});
+
 describe("what doesn't pass", () => {
   it("takes the copy away, and opens again by itself", async () => {
     const { server, watch, wait, until } = setting();
@@ -222,16 +263,6 @@ describe("what doesn't pass", () => {
     await wait(15_000);
     expect(watch.closed()).toBeNull();
     expect(watch.copy()).not.toBeNull();
-  });
-
-  it("is a no that lasts a minute", async () => {
-    const { server, watch, wait } = setting();
-    watch.look(true);
-    await wait(50);
-    server.trouble = () => new NotLetIn("");
-    await wait(80_000);
-    expect(watch.copy()).toBeNull();
-    expect(watch.closed()).not.toBeNull();
   });
 
   it("is told soon to somebody who has nothing before them yet", async () => {
@@ -262,10 +293,10 @@ it("asks for older posts until it has them, and then no more", async () => {
   watch.look(true);
   await wait(50);
   const older = watch.older(Date.parse("2026-10-01T00:00:00Z"), until());
-  await wait(30);
+  await wait(10);
   // At most so many at once.
   server.from = "2026-11-15T00:00:00.000Z";
-  await wait(50);
+  await wait(40);
   server.from = "2026-10-01T00:00:00.000Z";
   await wait(100);
   await older;
@@ -274,4 +305,37 @@ it("asks for older posts until it has them, and then no more", async () => {
   expect(asked.length).toBeGreaterThan(1);
   await wait(3000);
   expect(server.questions.at(-1)?.from).toBeUndefined();
+});
+
+it("shows after a restart only what goes as far back as before", async () => {
+  const { server, watch, wait, until } = setting();
+  const old = post("old");
+  server.from = "2026-12-15T00:00:00.000Z";
+  watch.look(true);
+  await wait(50);
+  server.from = "2026-10-01T00:00:00.000Z";
+  server.posts = [post("one"), old];
+  server.version = 2;
+  const older = watch.older(Date.parse("2026-10-01T00:00:00Z"), until());
+  await wait(100);
+  await older;
+  expect(watch.copy()?.posts.size).toBe(2);
+  const { length } = server.questions;
+
+  // It gives a part of the older ones at once, and then the rest.
+  Object.assign(server, { epoch: "b", from: "2026-11-15T00:00:00.000Z" });
+  server.posts = [post("one", 2)];
+  // The first answer is on its way.
+  await wait(2930);
+  const sizes = new Set<number>();
+  const look = setInterval(() => sizes.add(watch.copy()!.posts.size), 5);
+  server.version = 3;
+  server.from = "2026-10-01T00:00:00.000Z";
+  server.posts = [post("one", 2), old];
+  await wait(200);
+  clearInterval(look);
+  expect(sizes).toEqual(new Set([2]));
+  expect(watch.copy()?.posts.get("one")?.revision).toBe(2);
+  const asked = server.questions.slice(length).map((question) => question.from);
+  expect(asked).toEqual([undefined, "2026-10-01T00:00:00.000Z"]);
 });

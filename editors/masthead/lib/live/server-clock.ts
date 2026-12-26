@@ -14,7 +14,7 @@ export function createServerClock(now: () => number) {
 
   return {
     /** The server's time, from an answer to a question that left at `sent`. */
-    hear(time: string, sent: number) {
+    hear: (time: string, sent: number): void => {
       const at = now();
       const half = Math.max(0, at - sent) / 2;
       const offset = Date.parse(time) - (sent + at) / 2;

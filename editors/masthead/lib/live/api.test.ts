@@ -12,6 +12,7 @@ const apiWith = (fetch: Fetch, token: string | null = "token") =>
       address: "0xada",
       token: () => Promise.resolve(token),
       sign: (_, actions) => Promise.resolve(actions),
+      recheck: () => Promise.resolve(),
     },
   });
 const answers = (body: unknown, status = 200): Fetch =>

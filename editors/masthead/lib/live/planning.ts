@@ -79,7 +79,7 @@ export function planActions(
             const { problems } = Object(
               error instanceof Refused ? error.more : null,
             ) as { problems?: Problem[] };
-            const [first] = problems ?? [];
+            const first = problems?.at(0);
             if (first === undefined) throw error;
             throw new Refused(problemSays(first, room.channelName), "REFUSED");
           }

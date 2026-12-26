@@ -133,7 +133,7 @@ export function createWork(line: Line) {
     call,
     held,
 
-    post(postId: string): PostDoc {
+    post: (postId: string): PostDoc => {
       const post = copy().posts.get(postId);
       if (post) return post;
       const message = "This post isn’t there any more. Reload the page.";
@@ -144,12 +144,12 @@ export function createWork(line: Line) {
      * Signed by the person, and held by the copy once this ends. What can't be
      * stored can't be signed, either.
      */
-    async send(
+    send: async (
       until: number,
       postId: string,
       steps: readonly Step[],
       named: Named = {},
-    ): Promise<Change> {
+    ): Promise<Change> => {
       if (!isStorable(steps.map(({ input }) => input))) {
         const message =
           "The text has an invisible character that can’t be stored. Paste it again as plain text.";
@@ -163,22 +163,22 @@ export function createWork(line: Line) {
     },
 
     /** Does something with a call, and ends once the copy holds it. */
-    async change<T>(
+    change: async <T>(
       until: number,
       query: string,
       variables: object = {},
       calling: Calling<T> = {},
-    ): Promise<T> {
+    ): Promise<T> => {
       const value = await call<T>(until, query, variables, calling);
       await held(until);
       return value;
     },
 
     /** Runs one action, with an end, and turns what it breaks on into words. */
-    async run<T>(
+    run: async <T>(
       task: (until: number) => Promise<T>,
       about: About = {},
-    ): Answering<T> {
+    ): Answering<T> => {
       const until = now() + PATIENCE;
       const latest = async () => {
         await watch

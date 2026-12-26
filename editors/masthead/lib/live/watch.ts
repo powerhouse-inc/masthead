@@ -33,8 +33,10 @@ export interface Attention {
 export interface WatchOptions {
   address: string;
   ask: (question: Question, limit: number) => Promise<RoomAnswer>;
-  /** What the end of all work here means for the person. */
+  /** What a failure means for the person. */
   explain: (error: unknown) => Promise<Closed>;
+  /** Asks Renown whether the sign-in still counts, and signs out if not. */
+  recheck: () => Promise<void>;
   clock: ServerClock;
   attention: Attention;
   now: () => number;
@@ -58,8 +60,10 @@ const LIMIT = 20_000;
 /** For everything at once, which can be a lot. */
 const LIMIT_ALL = 30_000;
 
-/** So long something has to last that may be over in a moment. */
-const LASTING = 60_000;
+/** So long something lasts before the page says more than that it is offline. */
+const LASTING = 15_000;
+/** So often it looks whether a sign-in has ended that isn't taken. */
+const RECHECK = 60_000;
 /** These don't pass by themselves, but for the first moments after a start. */
 const FOR_GOOD = new Set([
   ...["NOT_READY", "NOT_SET_UP", "DRIVE_OPEN", "DRIVE_LINKED"],
@@ -84,28 +88,34 @@ const kindOf = (error: unknown): string => {
 const isAway = (kind: string) =>
   kind === "no-answer" || kind === "not-let-in" || FOR_GOOD.has(kind);
 
-/** Whether it is time to tell the person that they can't work here. */
+/**
+ * Whether it is time to tell the person that they can't work here. Whoever is at
+ * work already hears that only when they have signed out, or are no member any
+ * more: a Switchboard that starts says for a while that it can't be used, and
+ * nobody may lose the page to that.
+ */
 function isOver({ kind, count, since }: Row, now: number, hasCopy: boolean) {
-  const lasts = now - since;
   if (kind === "signed-out") return true;
   // Asked once more: a change of one's role takes a moment.
   if (OUTSIDE.has(kind)) return count >= 2;
-  if (kind === "not-let-in") {
-    // The same comes if the Switchboard can't reach Renown.
-    return count >= 3 && lasts >= (hasCopy ? LASTING : 4000);
-  }
-  if (FOR_GOOD.has(kind)) return !hasCopy || lasts >= LASTING;
   if (hasCopy) return false;
-  return count >= (kind === "no-answer" ? 2 : 3);
+  // The same comes if the Switchboard can't reach Renown.
+  if (kind === "not-let-in") return count >= 3 && now - since >= 4000;
+  return FOR_GOOD.has(kind) || count >= (kind === "no-answer" ? 2 : 3);
 }
+
+/** From when on a copy has all posts. */
+const reachOf = ({ from }: PageCopy): number =>
+  from === null ? 0 : Date.parse(from);
 
 interface Waiter {
   go: () => void;
-  stop: (error: unknown) => void;
+  stop: (error: Error) => void;
 }
 
 export function createWatch(options: WatchOptions) {
-  const { address, ask, explain, clock, attention, now, changed } = options;
+  const { address, ask, explain, recheck, clock, attention, now, changed } =
+    options;
   let copy: PageCopy | null = null;
   let isOnline = true;
   let closed: Closed | null = null;
@@ -113,27 +123,77 @@ export function createWatch(options: WatchOptions) {
   let isGone = false;
   /** For as long as the last question has failed. */
   let row: Row | null = null;
+  /** What to do about a failure that lasts, for whoever is at work here. */
+  let trouble: string | null = null;
+  let checkedAt = -Infinity;
   /** Those who wait for the answer to a question that hasn't left yet. */
   let waiting: Waiter[] = [];
   let isAsking = false;
+  /** Somebody wants to know what happens after the question on its way. */
+  let isAgain = false;
   let askedAt = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** How far back somebody wants to look. */
   let from: number | null = null;
   let leave: (() => void) | undefined;
 
-  function put(answer: RoomAnswer, sent: number) {
+  /** One question and its answer, put into this copy. */
+  async function askFor(
+    before: PageCopy | null,
+    since: number | null,
+  ): Promise<PageCopy> {
+    const sent = now();
+    const isLong = before === null || since !== null;
+    const question = {
+      since: before?.mark,
+      from: since === null ? undefined : new Date(since).toISOString(),
+    };
+    const answer = await ask(question, isLong ? LIMIT_ALL : LIMIT);
     // Another person has signed in, in another tab: it is their copy.
     if (answer.me.id !== address) throw new SignedOut("Somebody else is here");
     clock.hear(answer.time, sent);
-    copy = steadied(copy, withAnswer(copy, answer));
-    if (from !== null && reaches(from)) from = null;
+    return withAnswer(before, answer);
+  }
+
+  /** With all that this copy has now, also after a restart. */
+  async function nextCopy(): Promise<PageCopy> {
+    let next = await askFor(copy, from);
+    if (!copy) return next;
+    // A Switchboard that has started anew gives everything, but for older posts
+    // at most so many at once. What is on the page stays until all are here.
+    const had = reachOf(copy);
+    while (reachOf(next) > had) {
+      const before = reachOf(next);
+      next = await askFor(next, had);
+      if (reachOf(next) === before) break;
+    }
+    return next;
+  }
+
+  function put(next: PageCopy) {
+    copy = steadied(copy, next);
+    if (from !== null && reachOf(copy) <= from) from = null;
     isOnline = true;
     closed = null;
     row = null;
+    trouble = null;
   }
-  const reaches = (time: number) =>
-    copy !== null && (copy.from === null || Date.parse(copy.from) <= time);
+
+  /** Why nothing works, for somebody at work, once it lasts. */
+  async function tell(error: unknown, { kind, since }: Row) {
+    if (now() - since < LASTING || kind === "no-answer") return;
+    if (kind === "not-let-in" && now() - checkedAt >= RECHECK) {
+      checkedAt = now();
+      await recheck();
+    }
+    const why = await explain(error);
+    trouble =
+      why.status === "failed"
+        ? why.message
+        : why.status === "not-ready"
+          ? why.missing.join(" ")
+          : "The Switchboard can’t check your sign-in right now. Masthead tries again by itself.";
+  }
 
   async function failed(error: unknown) {
     const kind = kindOf(error);
@@ -145,14 +205,18 @@ export function createWatch(options: WatchOptions) {
     if (!OUTSIDE.has(kind) && (isAway(kind) || row.count > 1)) {
       isOnline = false;
     }
-    if (!isOver(row, now(), copy !== null)) return;
+    if (!isOver(row, now(), copy !== null)) {
+      if (copy) await tell(error, row);
+      return;
+    }
     isGone = kind === "signed-out";
     closed = await explain(error);
     copy = null;
     from = null;
+    trouble = null;
     const all = waiting;
     waiting = [];
-    for (const { stop } of all) stop(error);
+    for (const { stop } of all) stop(error as Error);
   }
 
   async function question() {
@@ -161,27 +225,17 @@ export function createWatch(options: WatchOptions) {
     isAsking = true;
     const mine = waiting;
     waiting = [];
-    const sent = now();
-    askedAt = sent;
-    const isLong = copy === null || from !== null;
+    askedAt = now();
     try {
-      put(
-        await ask(
-          {
-            since: copy?.mark,
-            from: from === null ? undefined : new Date(from).toISOString(),
-          },
-          isLong ? LIMIT_ALL : LIMIT,
-        ),
-        sent,
-      );
+      put(await nextCopy());
       for (const { go } of mine) go();
     } catch (error) {
       waiting = [...mine, ...waiting];
       await failed(error);
     }
     isAsking = false;
-    plan();
+    plan(isAgain && !row ? 0 : undefined);
+    isAgain = false;
     changed();
   }
 
@@ -214,6 +268,7 @@ export function createWatch(options: WatchOptions) {
     copy: () => copy,
     isOnline: () => isOnline,
     closed: () => closed,
+    trouble: () => trouble,
 
     /**
      * Ends once the copy has whatever the server has answered until now. A
@@ -228,7 +283,7 @@ export function createWatch(options: WatchOptions) {
         }, until - now());
         const waiter: Waiter = {
           go: () => (clearTimeout(end), resolve()),
-          stop: (error) => (clearTimeout(end), reject(error as Error)),
+          stop: (error) => (clearTimeout(end), reject(error)),
         };
         waiting.push(waiter);
         plan(row ? 1000 : 0);
@@ -236,11 +291,11 @@ export function createWatch(options: WatchOptions) {
 
     /** Has posts from this time on, too. */
     async older(time: number, until: number) {
-      while (!reaches(time)) {
-        const before = copy?.from;
+      while (copy && reachOf(copy) > time) {
+        const before = copy.from;
         from = Math.min(from ?? Infinity, time);
         await this.fresh(until);
-        if (copy?.from === before) throw new NoAnswer("There is no more");
+        if (copy.from === before) throw new NoAnswer("There is no more");
       }
     },
 
@@ -254,7 +309,10 @@ export function createWatch(options: WatchOptions) {
     },
 
     /** Asks soon, since somebody wants to know, or something has happened. */
-    wake: () => plan(row ? 500 : 0),
+    wake() {
+      isAgain ||= isAsking;
+      plan(row ? 500 : 0);
+    },
 
     /** Asks for as long as somebody looks at the page. */
     look(isOn: boolean) {

@@ -68,6 +68,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
     ask: (question, limit) =>
       api.call<RoomAnswer>(ROOM, { driveId, ...question }, { limit }),
     explain: explainWith(api, now),
+    recheck: () => desk.recheck(),
   });
   const work = createWork({ api, watch, clock, now });
   const files = createFiles({ api, watch, now, put, measure });
@@ -152,8 +153,10 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
   function current(): Snapshot {
     const copy = watch.copy();
     if (copy) {
-      const outer = { online: watch.isOnline(), offset: clock.shown() };
-      return readyOf(copy, outer);
+      return readyOf(copy, {
+        ...{ online: watch.isOnline(), offset: clock.shown() },
+        trouble: watch.trouble(),
+      });
     }
     const closed = watch.closed();
     if (!closed)

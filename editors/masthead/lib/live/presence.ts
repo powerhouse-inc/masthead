@@ -26,7 +26,7 @@ export function createPresence(
   }
 
   return {
-    lookAt(postId: string | null, isWriting = false) {
+    lookAt: (postId: string | null, isWriting = false): void => {
       const isSame =
         (open?.postId ?? null) === postId &&
         (open?.isWriting ?? false) === isWriting;

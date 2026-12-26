@@ -1,5 +1,4 @@
 /** Makes the app's snapshot from the page's copy. */
-import type { IntegrationModule } from "../../../../integrations/types.js";
 import type { PageCopy } from "../../../../lib/page-copy.js";
 import type { AiKind, AiState, PostDoc, Ready } from "../newsroom.js";
 
@@ -13,6 +12,8 @@ export type Standing = Pick<
 export interface Outer {
   online: boolean;
   offset: number;
+  /** Why nothing works now, though there is a connection. */
+  trouble: string | null;
 }
 
 /** Remembers the last result, for the same input. */
@@ -52,7 +53,7 @@ export function createReady(standing: Standing) {
   );
   let last: Ready | null = null;
 
-  return (copy: PageCopy, { online, offset }: Outer): Ready => {
+  return (copy: PageCopy, { online, offset, trouble }: Outer): Ready => {
     const { publication, around, me, here } = copy;
     const older = olderFrom(copy.from);
     const aiState = ai(around);
@@ -66,7 +67,8 @@ export function createReady(standing: Standing) {
       workflowsNearby: around.workflowsNearby,
       driveAddress: around.driveAddress,
       blogAddress: startOf(around.blogAddress),
-      warning: around.warning,
+      // It stands in the same place on the page, and comes first.
+      warning: trouble ?? around.warning,
       ...(older && { older }),
     };
     const before = last;

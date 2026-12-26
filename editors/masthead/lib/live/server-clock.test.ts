@@ -8,7 +8,7 @@ function setting(off: number) {
   const clock = createServerClock(() => real + ownOff);
   return {
     clock,
-    ask(there: number, back: number) {
+    ask: (there: number, back: number) => {
       const sent = real + ownOff;
       real += there;
       const time = new Date(real).toISOString();

@@ -13,6 +13,11 @@ export interface Desk {
    * person isn't signed in here any more.
    */
   sign: (documentId: string, actions: Action[]) => Promise<Action[] | null>;
+  /**
+   * Looks whether the sign-in still counts, and ends it here if it doesn't. If
+   * that can't be found out, nothing happens.
+   */
+  recheck: () => Promise<void>;
 }
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
