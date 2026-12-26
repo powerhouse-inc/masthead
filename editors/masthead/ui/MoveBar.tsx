@@ -3,7 +3,7 @@ import { useEffect, useRef } from "react";
 import type { Held, Mover, MoveRules } from "../lib/moving.js";
 
 export function MoveBar({
-  held: { id, how, aim, news },
+  held: { id, how, aim, pointed, news },
   mover,
   rules,
   keys,
@@ -16,6 +16,8 @@ export function MoveBar({
   hint: string;
 }) {
   const target = aim === null ? null : rules.target(id, aim);
+  const under =
+    pointed === null || pointed === aim ? null : rules.target(id, pointed);
   const isChoosing = how === "choose";
   const aside = isChoosing ? rules.aside?.(id) : null;
   const drop = useRef<HTMLButtonElement>(null);
@@ -44,7 +46,16 @@ export function MoveBar({
         ) : (
           <p>{hint}</p>
         )}
-        {isChoosing && <p className="mh-movebar-keys">{keys}</p>}
+        {isChoosing &&
+          (under ? (
+            // Whoever hears the page uses no pointer.
+            <p aria-hidden="true">
+              {under.why === null && "Click: "}
+              <b>{under.place}.</b> {under.why ?? under.says}
+            </p>
+          ) : (
+            <p className="mh-movebar-keys">{keys}</p>
+          ))}
       </div>
       {isChoosing && (
         <div className="mh-movebar-buttons">

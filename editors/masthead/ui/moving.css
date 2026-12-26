@@ -169,6 +169,11 @@
     outline-offset: 0;
     z-index: 1;
   }
+  .mh-moving [data-pointed][data-open]:not([data-aim]) {
+    outline: 3px solid var(--mh-pencil-line);
+    outline-offset: 0;
+    z-index: 1;
+  }
   .mh-moving [data-aim][data-shut] {
     border-radius: 3px;
     outline: 2px solid var(--mh-red);

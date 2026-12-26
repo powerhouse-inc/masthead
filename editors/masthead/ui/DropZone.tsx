@@ -17,15 +17,14 @@ export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
   const element = useRef<HTMLDivElement>(null);
   const how = useMover((now) => now.held()?.how ?? null);
   const isAim = useMover((now) => now.held()?.aim === key);
+  const isPointed = useMover((now) => now.held()?.pointed === key);
   const isTaking = useMover((now) => now.isTaking(key));
   const target = useTarget(key);
   const isHome = target?.isHome === true;
   const isOpen = target !== null && target.why === null && !isHome;
 
-  /** What the pointer is on is on the screen already. */
-  const isPointed = useRef(false);
   useEffect(() => {
-    if (!isAim || how !== "choose" || isPointed.current) return;
+    if (!isAim || how !== "choose") return;
     element.current?.scrollIntoView({
       block: "nearest",
       behavior: isCalm() ? "auto" : "smooth",
@@ -41,6 +40,7 @@ export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
       data-shut={(target !== null && target.why !== null) || undefined}
       data-home={(isHome && how === "choose") || undefined}
       data-aim={isAim || undefined}
+      data-pointed={isPointed || undefined}
       data-taking={isTaking || undefined}
     >
       {children}
@@ -53,14 +53,10 @@ export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
         <button
           type="button"
           className="mh-press"
-          onPointerEnter={() => {
-            isPointed.current = true;
-            mover.aimAt(key);
+          onFocus={({ currentTarget }) => {
+            // With the keyboard. A click says by itself what it means.
+            if (currentTarget.matches(":focus-visible")) mover.aimAt(key);
           }}
-          onPointerLeave={() => {
-            isPointed.current = false;
-          }}
-          onFocus={() => mover.aimAt(key)}
           onClick={() => void mover.drop(key)}
         >
           <span className="mh-verb">{target.verb}</span>
