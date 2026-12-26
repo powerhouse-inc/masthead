@@ -5,6 +5,7 @@
  */
 import {
   getPHStore,
+  getSwitchboardBaseFromChannelUrl,
   openRenown,
   showPHModal,
   useLoginStatus,
@@ -15,6 +16,7 @@ import {
 } from "@powerhousedao/reactor-browser";
 import { useEffect, useMemo, useState } from "react";
 import { modules } from "../../../integrations/registry.js";
+import { bringBackLink } from "./first-link.js";
 import { measureFile, pageAttention, putFile } from "./live/browser.js";
 import { createLiveNewsroom } from "./live/live-newsroom.js";
 import { deskAt } from "./live/renown-desk.js";
@@ -42,6 +44,22 @@ function showing(snapshot: Snapshot): Newsroom {
   return { snapshot: () => snapshot, subscribe: () => () => undefined };
 }
 
+/**
+ * Connect leaves a drive's Switchboard out of its list if it didn't answer, or
+ * let nobody in, when the page was loaded: without a network, or before somebody
+ * signed in. What it has stored still names it.
+ */
+async function rememberedFor(driveId: string) {
+  const sync = getPHStore()?.reactorClientModule?.reactorModule?.syncModule;
+  if (!sync || !("remoteStorage" in sync)) return undefined;
+  const known = await sync.remoteStorage.list();
+  const its = known.find((one) => one.collectionId.driveId === driveId);
+  const { url } = its?.channelConfig.parameters ?? {};
+  return typeof url === "string"
+    ? { base: getSwitchboardBaseFromChannelUrl(url) }
+    : undefined;
+}
+
 /** Undefined as long as Connect can't tell, and null if there is none. */
 function useSwitchboardOf(driveId: string | undefined) {
   const switchboards = useSwitchboards();
@@ -49,7 +67,8 @@ function useSwitchboardOf(driveId: string | undefined) {
   useEffect(() => {
     if (driveId === undefined || !switchboards) return;
     return findSwitchboard(
-      () => switchboards.locate(driveId),
+      async () =>
+        (await switchboards.locate(driveId)) ?? (await rememberedFor(driveId)),
       (base) => setFound({ of: driveId, base }),
     );
   }, [driveId, switchboards]);
@@ -67,7 +86,13 @@ export function useConnectNewsroom(): Newsroom {
   }, [methods]);
   const [drive] = useSelectedDriveSafe();
   const driveId = drive?.header.id;
+  const slug = drive?.header.slug;
   const base = useSwitchboardOf(driveId);
+  useEffect(() => {
+    if (driveId !== undefined && slug !== undefined) {
+      bringBackLink({ id: driveId, slug });
+    }
+  }, [driveId, slug]);
 
   const live = useMemo(
     () =>
