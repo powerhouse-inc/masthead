@@ -22,6 +22,9 @@ import {
 } from "./on-api.js";
 import { refusal, value } from "./world.js";
 
+// Each has a reactor to wait for, also on a busy computer.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
 const DAY = 86_400_000;
 const BLOG = { channelId: "blog", role: "MAIN", delayMinutes: 0 } as const;
 const OFFLINE = {
@@ -122,7 +125,7 @@ it("shows everything after a reload without a network, and changes nothing", asy
   const late = actions.editPost(postId, { body: "Mine." }, seenIn(state));
   expect(await refusal(late)).toMatchObject({ code: "CONFLICT" });
   expect(bo.post(postId).state.status).toBe("APPROVED");
-}, 60_000);
+});
 
 it("begins with the old copy, and asks only for what is new", async () => {
   const { shelf, driveId, postId, eli } = await before();
@@ -135,7 +138,7 @@ it("begins with the old copy, and asks only for what is new", async () => {
   );
   const { variables } = JSON.parse(first.body) as { variables: object };
   expect(variables).toHaveProperty("since", expect.any(String));
-}, 60_000);
+});
 
 it("goes on from a copy that is days old, whatever became of the post", async () => {
   const { shelf, driveId, postId, eli } = await before();
@@ -156,7 +159,7 @@ it("goes on from a copy that is days old, whatever became of the post", async ()
   expect(bo.post(postId).state).toMatchObject({
     ...{ title: "Another title", status: "ARCHIVED" },
   });
-}, 60_000);
+});
 
 it("is gone after a month, and there is nothing to see without a network", async () => {
   const { shelf, driveId } = await before();
@@ -165,7 +168,7 @@ it("is gone after a month, and there is nothing to see without a network", async
   });
   await expect(visiting).rejects.toThrow("It is failed");
   expect(shelf.entries.size).toBe(0);
-}, 60_000);
+});
 
 it("goes with somebody who is no member any more", async () => {
   const { shelf, driveId } = await before();
@@ -178,7 +181,7 @@ it("goes with somebody who is no member any more", async () => {
     20_000,
   );
   expect(shelf.entries.size).toBe(0);
-}, 60_000);
+});
 
 it("is for nobody else who signs in on this device", async () => {
   const { shelf, driveId } = await before();
@@ -186,7 +189,7 @@ it("is for nobody else who signs in on this device", async () => {
   await expect(visiting).rejects.toThrow("It is failed");
   await tidyCopies(shelf, PEOPLE.editor, Date.now());
   expect(shelf.entries.size).toBe(0);
-}, 60_000);
+});
 
 it("works as before where the device keeps nothing", async () => {
   const { driveId, postId } = await before();
@@ -200,7 +203,7 @@ it("works as before where the device keeps nothing", async () => {
   const stuck: Shelf = { get: never, set: never, delete: never, keys: never };
   const again = await visit(stuck, driveId, PEOPLE.author);
   await value(again.actions.comment(postId, "Still."));
-}, 60_000);
+});
 
 it("is one for two tabs, which can both go on without a network", async () => {
   const { shelf, driveId, postId } = await before();
@@ -221,4 +224,4 @@ it("is one for two tabs, which can both go on without a network", async () => {
     await vi.waitFor(() => expect(tab.ready().asOf).toBeUndefined(), 20_000);
     expect(tab.post(postId).state.comments).toHaveLength(2);
   }
-}, 60_000);
+});

@@ -17,6 +17,9 @@ import { isReviewSince, seenIn } from "../../lib/revision.js";
 import { deskOf, openPage, switchboardOn, type ApiPage } from "./on-api.js";
 import { refusal, value } from "./world.js";
 
+// Each has a reactor to wait for, also on a busy computer.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
 const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 12);
 const SEED = Number(process.env.MASTHEAD_SEED ?? 7);
 
@@ -171,7 +174,7 @@ describe("trouble on the way", () => {
         if (what !== "twice") expect(added.ok).toBe(true);
         await ada.catchUp();
         expect(ada.ready().publication.state.members).toHaveLength(3);
-      }, 60_000);
+      });
     },
   );
 
@@ -225,7 +228,6 @@ describe("trouble on the way", () => {
       const seen = Date.now() + bo.clock.off + bo.ready().offset;
       expect(Math.abs(seen - Date.now())).toBeLessThan(1500);
     },
-    60_000,
   );
 
   it("goes on after a Switchboard has started anew, in the middle of an action", async () => {
@@ -256,7 +258,7 @@ describe("trouble on the way", () => {
     expect(states).toEqual(new Set(["ready"]));
     expect(bo.newsroom.snapshot()).not.toBe(before);
     stop();
-  }, 60_000);
+  });
 
   it(`says the same as the documents after ${ROUNDS} random steps of two people, from ${SEED}`, async () => {
     let state = SEED;

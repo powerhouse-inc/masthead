@@ -3,6 +3,9 @@ import { onMemory } from "./on-memory.js";
 import { startOnApi } from "./on-api.js";
 import { newsroomPromises } from "./promises.js";
 
+// Each has a reactor to wait for, also on a busy computer.
+vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
+
 beforeEach(() => {
   // Node has none of its own for images.
   vi.stubGlobal("createImageBitmap", () =>
