@@ -10,7 +10,7 @@ import { modulesOf } from "../../../lib/publication.js";
 import { noteReconnect } from "../engine/connections.js";
 import { logFailure } from "../errors.js";
 import { dueOf, needsLink } from "./due.js";
-import type { NewRow, Row, SealedRow } from "./ledger.js";
+import type { Ledger, NewRow, Row, SealedRow } from "./ledger.js";
 import { isUnsure, meaningOf, type Known, type Meaning } from "./results.js";
 import {
   changed,
@@ -148,6 +148,49 @@ function outAt(row: Row, { at }: Meaning): string | undefined {
   return time < Date.now() ? iso(time) : undefined;
 }
 
+/** The rows of this round. A delivery without one gets it here. */
+export async function rowsFor(
+  ledger: Ledger,
+  at: Pick<At, "post" | "publication">,
+  rows: readonly Row[],
+): Promise<Row[]> {
+  const { header, state } = at.post;
+  const { publishRound: round, deliveries } = state.global;
+  const inRound = (all: readonly Row[]) =>
+    all.filter((row) => row.round === round);
+  const missing = deliveries.filter(
+    (delivery) =>
+      !isFinal(delivery) &&
+      !inRound(rows).some((row) => row.channel_id === delivery.channelId),
+  );
+  if (missing.length === 0) return inRound(rows);
+  const copies = await ledger.copiesOf(header.id, round);
+  const moduleOf = modulesOf(at.publication.state.global);
+  await ledger.begin(
+    missing.map(({ channelId, status, attempts }): NewRow => {
+      const lost: Known = { kind: "unclear", reason: LOST_NOTES };
+      const content_hash = destinationFingerprint(state.global, channelId);
+      const started = state.global.publishingStartedAt ?? null;
+      const mine = [copies, channelId, content_hash, started] as const;
+      const due = dueOf(state.global, channelId, [], moduleOf);
+      return {
+        ...{ content_hash, copy_id: copyOfStart(...mine)?.id ?? null },
+        due_at: due === null ? null : iso(due),
+        ...{ post_id: header.id, channel_id: channelId, round },
+        publication_id: at.publication.header.id,
+        delivery_id: crypto.randomUUID(),
+        sends: attempts,
+        // Nobody can say any more whether it was handed over.
+        ...(status === "SENDING" && {
+          ...{ state: "known", noted: false, known_at: iso() },
+          result: JSON.stringify(lost),
+        }),
+      };
+    }),
+  );
+  return inRound(await ledger.rowsOf(header.id));
+}
+
 export function createSettle(
   { ledger }: PublisherParts,
   { isFlying, begunAt }: Flight,
@@ -178,44 +221,6 @@ export function createSettle(
         : []),
       actions.takeOffBlog({ by, at: iso() }),
     ]);
-  }
-
-  /** The rows of this round. A delivery without one gets it here. */
-  async function rowsFor(at: At, rows: Row[]): Promise<Row[]> {
-    const { header, state } = at.post;
-    const { publishRound: round, deliveries } = state.global;
-    const inRound = (all: Row[]) => all.filter((row) => row.round === round);
-    const missing = deliveries.filter(
-      (delivery) =>
-        !isFinal(delivery) &&
-        !inRound(rows).some((row) => row.channel_id === delivery.channelId),
-    );
-    if (missing.length === 0) return inRound(rows);
-    const copies = await ledger.copiesOf(header.id, round);
-    const moduleOf = modulesOf(at.publication.state.global);
-    await ledger.begin(
-      missing.map(({ channelId, status, attempts }): NewRow => {
-        const lost: Known = { kind: "unclear", reason: LOST_NOTES };
-        const content_hash = destinationFingerprint(state.global, channelId);
-        const started = state.global.publishingStartedAt ?? null;
-        const mine = [copies, channelId, content_hash, started] as const;
-        const due = dueOf(state.global, channelId, [], moduleOf);
-        return {
-          ...{ content_hash, copy_id: copyOfStart(...mine)?.id ?? null },
-          due_at: due === null ? null : iso(due),
-          ...{ post_id: header.id, channel_id: channelId, round },
-          publication_id: at.publication.header.id,
-          delivery_id: crypto.randomUUID(),
-          sends: attempts,
-          // Nobody can say any more whether it was handed over.
-          ...(status === "SENDING" && {
-            ...{ state: "known", noted: false, known_at: iso() },
-            result: JSON.stringify(lost),
-          }),
-        };
-      }),
-    );
-    return inRound(await ledger.rowsOf(header.id));
   }
 
   /**
@@ -366,5 +371,5 @@ export function createSettle(
     return { at, rows: kept };
   }
 
-  return { offBlog, rowsFor, settled };
+  return { offBlog, settled };
 }

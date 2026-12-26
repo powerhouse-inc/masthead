@@ -23,7 +23,7 @@ import {
 import { postLock, type PostDocument } from "../post-access.js";
 import { createHandOver } from "./hand-over.js";
 import { createRelease } from "./release.js";
-import { createSettle } from "./settle.js";
+import { createSettle, rowsFor } from "./settle.js";
 import { createStart } from "./start.js";
 import {
   ASK_AGAIN,
@@ -107,7 +107,7 @@ export function createPublisher(
 
   const { startIfDue } = createStart(parts, hold);
   const { handOver, ask } = createHandOver(parts, isOn, begun);
-  const { offBlog, rowsFor, settled } = createSettle(parts, flight, ask);
+  const { offBlog, settled } = createSettle(parts, flight, ask);
   const { release, nextTime } = createRelease(parts, { hold, handOver });
 
   // ── one look ────────────────────────────────────────────────────────────
@@ -185,7 +185,7 @@ export function createPublisher(
     let rows = await ledger.rowsOf(id);
     at = await offBlog(at, rows);
     if (at.post.state.global.status === "PUBLISHING") {
-      rows = await rowsFor(at, rows);
+      rows = await rowsFor(ledger, at, rows);
       ({ at, rows } = await settled(at, rows, step));
     }
     if (at.post.state.global.status !== "PUBLISHING") {

@@ -96,6 +96,21 @@ describe("sending again", () => {
     );
   });
 
+  it("counts from then on, too, if a crash came before there were any notes", async () => {
+    await world.enable(x, false);
+    const id = await world.post({ to: [[x, "POST"]] });
+    const begin = vi.spyOn(world.ledger, "begin");
+    begin.mockRejectedValueOnce(new Error("the process is gone"));
+    world.clock("09:00");
+    await scheduler.wake(id);
+    expect(status(id)).toBe("FAILED");
+    expect(await world.ledger.rowsOf(id)).toEqual([]);
+    await world.enable(x, true);
+    world.clock("15:00");
+    await run("mastheadRetryDelivery", seen(id));
+    expect(status(id)).toBe("SENT");
+  });
+
   it("counts from then on, however late it was", async () => {
     const id = await sent([[x, "POST"]], REFUSED);
     world.clock("15:00");

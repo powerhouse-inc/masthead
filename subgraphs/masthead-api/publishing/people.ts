@@ -64,7 +64,7 @@ import {
   requireTurnedOn,
   wake,
 } from "./runtime.js";
-import { isAwaited, isBlogMain, leftOutWithNote } from "./settle.js";
+import { isAwaited, isBlogMain, leftOutWithNote, rowsFor } from "./settle.js";
 import { mayBeOut } from "./words.js";
 
 const { actions } = Post;
@@ -149,7 +149,7 @@ async function decide(
     async ([at]) => {
       requireRole(at, "handleDelivery");
       const delivery = deliveryIn(at, channelId);
-      const { contentRevision, publishRound } = at.post.state.global;
+      const { contentRevision } = at.post.state.global;
       if (!isDone(delivery)) {
         // Before anything else: they may be about to end what they haven't seen.
         requireSeen(seenAt, delivery);
@@ -157,9 +157,8 @@ async function decide(
           throw refusal(new DeliveryFinal(), POST_WORDS);
         }
         if (delivery.status === "SENDING" && !isForAll) throw onItsWay();
-        const rows = (await ledger.rowsOf(postId)).filter(
-          ({ round }) => round === publishRound,
-        );
+        // The publisher makes them, and may not have got to that yet.
+        const rows = await rowsFor(ledger, at, await ledger.rowsOf(postId));
         const row = rows.find((one) => one.channel_id === channelId);
         const isOut = resultIn(row)?.kind === "sent";
         const kind = kindOf(at, channelId);
@@ -190,8 +189,7 @@ const record = (
  * in between leaves a place that nobody sends, and not one that is late already.
  */
 async function wantNow(ledger: Ledger, row: Row | undefined) {
-  // It has only just started, and the publisher makes the row.
-  if (!row) return;
+  if (!row) throw conflict();
   const isReady = row.state === "ready";
   const changedRow = await ledger.change(row, {
     due_at: now(),
