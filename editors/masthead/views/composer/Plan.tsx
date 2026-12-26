@@ -70,9 +70,8 @@ export function SlotButton({
     ({ id }) => id === state.schedule?.slotId,
   );
   const says =
-    at === null || isMissed
-      ? "No slot yet"
-      : `${capital(times.when(at, now))}${slot?.label ? ` (${slot.label})` : ""}`;
+    at === null || isMissed ? "No slot yet" : capital(times.when(at, now));
+  const label = at === null || isMissed ? null : slot?.label;
   if (!can(room.me.role, "schedule", false)) {
     return (
       <span className="text-mh-sm">
@@ -83,10 +82,11 @@ export function SlotButton({
   }
   return (
     <button type="button" className="mh-pick mh-when" onClick={onOpen}>
-      <span className="font-normal text-mh-ink-soft">
-        {at === null || isMissed ? "Slot" : "Goes out"}
-      </span>{" "}
+      <span className="font-normal text-mh-ink-soft mh-phone:sr-only!">
+        {at === null || isMissed ? "Slot" : "Goes out"}{" "}
+      </span>
       {says}
+      {label && <span className="mh-phone:hidden!"> ({label})</span>}
     </button>
   );
 }
@@ -303,7 +303,7 @@ export function Plan({
             </p>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-start gap-2">
           <Button
             look="solid"
             type="submit"

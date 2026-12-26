@@ -1,6 +1,7 @@
 /** Where a post is written, checked, approved and planned. */
 import {
   memo,
+  startTransition,
   useCallback,
   useDeferredValue,
   useMemo,
@@ -112,6 +113,11 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const [shown, setShown] = useState<View>("text");
   const [whose, setWhose] = useState<string | null>(null);
   const [caret, setCaret] = useState<Caret | null>(null);
+  /** The preview follows when there is time for it. */
+  const followCaret = useCallback(
+    (next: Caret) => startTransition(() => setCaret(next)),
+    [],
+  );
   const input = useRef<HTMLTextAreaElement>(null);
   const openId = place?.channelId ?? null;
   const advice = useAdvice(view, openId);
@@ -279,7 +285,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
               isLocked={locked}
               whose={whose}
               onWhose={setWhose}
-              onCaret={setCaret}
+              onCaret={followCaret}
               onFiles={onFiles}
               input={input}
             />

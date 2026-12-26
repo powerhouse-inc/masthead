@@ -318,6 +318,14 @@
     }
   }
   @container mh (width <= 760px) {
+    .mh-cx-next {
+      width: 100%;
+      margin-left: 0;
+    }
+    .mh-cx-next > .mh-when {
+      flex: 1;
+      min-width: 0;
+    }
     .mh-places {
       margin-inline: calc(-1 * var(--mh-gutter));
       padding-inline: var(--mh-gutter);
@@ -612,7 +620,7 @@
     text-align: left;
   }
   .mh-dialog:has(.mh-options) {
-    width: 820px;
+    width: min(820px, calc(100vw - 24px));
   }
   .mh-options {
     display: grid;
