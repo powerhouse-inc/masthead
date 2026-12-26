@@ -178,7 +178,11 @@ export function Judge({
       {news.length > 0 && whyNot === null && (
         <p className="border-l-4 border-mh-pencil-line pl-3 text-mh-sm">
           {newsSays(news, room, state)}{" "}
-          <button type="button" className="mh-link" onClick={draft.read}>
+          <button
+            type="button"
+            className="mh-link"
+            onClick={() => draft.read(news)}
+          >
             I’ve read it
           </button>
         </p>

@@ -11,11 +11,29 @@ describe("what others have changed", () => {
     expect(
       newsSays(
         [
-          { what: "words", field: "body", by: ["dario"] },
-          { what: "words", field: "text:x", by: ["dario"] },
+          {
+            what: "words",
+            field: "body",
+            was: "One",
+            now: "One two",
+            by: ["dario"],
+          },
+          {
+            what: "words",
+            field: "text:x",
+            was: "One",
+            now: "One two",
+            by: ["dario"],
+          },
           { what: "place", channelId: "bluesky", now: "new", by: ["dario"] },
           { what: "cover", by: [] },
-          { what: "words", field: "title", by: ["noor"] },
+          {
+            what: "words",
+            field: "title",
+            was: "One",
+            now: "One two",
+            by: ["noor"],
+          },
         ],
         room,
         state,

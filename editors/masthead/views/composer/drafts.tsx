@@ -11,7 +11,7 @@ import {
 import type { Newsroom } from "../../lib/newsroom.js";
 import { useToaster } from "../../ui/Toasts.js";
 import type { Field } from "../../lib/words.js";
-import type { Draft, DraftView, Shift } from "./draft.js";
+import type { Draft, DraftView } from "./draft.js";
 import type { Older } from "./keeper.js";
 import { createDrafts, type Drafts } from "./open-drafts.js";
 import type { Upload, Uploads } from "./uploads.js";
@@ -83,21 +83,8 @@ export function useUploads(postId: string): [readonly Upload[], Uploads] {
  * One text, for the field it is typed in. Only that field is drawn with every
  * key, and all around it follows a moment later.
  */
-export function useField(draft: Draft, field: Field): [string, Shift | null] {
-  const read =
-    <T,>(of: (view: DraftView) => T) =>
-    () =>
-      of(draft.view());
-  const value = useSyncExternalStore(
-    draft.subscribe,
-    read(({ words }) => words[field] ?? ""),
-  );
-  const shift = useSyncExternalStore(
-    draft.subscribe,
-    read(({ shifts }) => shifts.get(field) ?? null),
-  );
-  return [value, shift];
-}
+export const useField = (draft: Draft, field: Field): string =>
+  useSyncExternalStore(draft.subscribe, () => draft.view().words[field] ?? "");
 
 /** What an earlier page has left on this device and the post doesn't have. */
 export function useOlder(draft: Draft): {
@@ -110,32 +97,23 @@ export function useOlder(draft: Draft): {
   const [older, setOlder] = useState<readonly Older[]>([]);
   useEffect(() => {
     let isOpen = true;
-    void drafts.older(draft.postId).then((found) => {
-      if (!isOpen) return;
-      const fresh = found.filter((one) => {
-        if (draft.stillNew(one.kept).length > 0) return true;
-        drafts.forget(one.key);
-        return false;
+    const look = () =>
+      void drafts.older(draft.postId).then((found) => {
+        if (isOpen) setOlder(found);
       });
-      setOlder(fresh);
-    });
+    look();
+    const stop = drafts.subscribe(look);
     return () => {
       isOpen = false;
+      stop();
     };
   }, [drafts, draft]);
-  return useMemo(() => {
-    const forget = (one: Older) => {
-      const back = drafts.forget(one.key);
-      setOlder((all) => all.filter(({ key }) => key !== one.key));
-      return () => {
-        back();
-        setOlder((all) => [...all, one]);
-      };
-    };
-    return {
+  return useMemo(
+    () => ({
       older,
-      forget,
-      takeIn: (one) => void draft.takeIn(one.kept).then(() => void forget(one)),
-    };
-  }, [drafts, draft, older]);
+      forget: (one) => drafts.forget(one.key),
+      takeIn: (one) => void drafts.takeIn(draft.postId, one),
+    }),
+    [drafts, draft, older],
+  );
 }

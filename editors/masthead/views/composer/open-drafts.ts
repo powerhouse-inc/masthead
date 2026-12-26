@@ -7,12 +7,13 @@
  */
 import type { Newsroom, Ready } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
-import { createDraft, type Draft, type Kept } from "./draft.js";
+import { createDraft, type Draft } from "./draft.js";
 import {
   createKeeper,
   forgetOthers,
   openSession,
   type Keeper,
+  type Older,
 } from "./keeper.js";
 import { createUploads, type Uploads } from "./uploads.js";
 
@@ -38,6 +39,13 @@ export function createDrafts({
 }: DraftsOptions) {
   const personId = readyIn(newsroom)?.me.id ?? "";
   const drafts = new Map<string, Draft>();
+  /**
+   * Copies of earlier pages whose words are in the draft again. Each goes once
+   * the device has them anew, or the server.
+   */
+  const taken = new Map<string, string[]>();
+  /** All that somebody has put in, also while that waits for a save. */
+  const hidden = new Set<string>();
   /** Files on their way, also after the screen is closed. */
   const uploads = new Map<string, Uploads>();
   /** On how many screens each is. */
@@ -73,6 +81,56 @@ export function createDrafts({
     return { keeper, end };
   }
   const run = () => (running ??= start());
+  const isShown = (postId: string) => (shown.get(postId) ?? 0) > 0;
+
+  function forgetTaken(postId: string) {
+    for (const key of taken.get(postId) ?? []) run().keeper.forget(key);
+    taken.delete(postId);
+  }
+
+  /** The draft of a post, or null if there is no such post here. */
+  function draftOf(postId: string): Draft | null {
+    const known = drafts.get(postId);
+    if (known) return known;
+    const { keeper } = run();
+    if (!ready()?.posts.some(({ id }) => id === postId)) return null;
+    // Left there by an Undo while nobody was signed in.
+    const own = keeper.own(postId);
+    const draft = createDraft({
+      postId,
+      ready,
+      keep(kept) {
+        const isKept = keeper.keep(postId, kept);
+        if (isKept) forgetTaken(postId);
+        return isKept;
+      },
+      again: () => {
+        const open = draftOf(postId);
+        if (open && !isShown(postId)) void settle(postId);
+        return open;
+      },
+    });
+    drafts.set(postId, draft);
+    if (own) void draft.takeIn(own);
+    changed();
+    return draft;
+  }
+
+  /** Saves what nobody looks at any more, and lets go of it if that works. */
+  async function settle(postId: string): Promise<string | null> {
+    await uploads.get(postId)?.idle();
+    const draft = drafts.get(postId);
+    if (!draft || isShown(postId)) return null;
+    const answer = await draft.flush();
+    if (isShown(postId) || drafts.get(postId) !== draft) return null;
+    if (draft.isSaved()) {
+      draft.close();
+      drafts.delete(postId);
+      return null;
+    }
+    const why = answer.ok ? "" : ` ${answer.error.message}`;
+    return `Not all of your words in “${titleOf(draft.view().post)}” are saved.${why} They are kept on this device.`;
+  }
 
   return {
     subscribe: (listener: () => void) => {
@@ -91,35 +149,45 @@ export function createDrafts({
       return known;
     },
     open: (postId: string) => {
-      const { keeper } = run();
-      const isKnown = readyIn(newsroom)?.posts.some(({ id }) => id === postId);
       shown.set(postId, (shown.get(postId) ?? 0) + 1);
-      if (!drafts.has(postId) && isKnown) {
-        const keep = (kept: Kept | null) => void keeper.keep(postId, kept);
-        drafts.set(postId, createDraft({ postId, ready, keep }));
-        changed();
-      }
-      drafts.get(postId)?.look();
+      draftOf(postId)?.look();
     },
     /** The screen is closed. Says why, if something couldn't be saved. */
-    leave: async (postId: string): Promise<string | null> => {
-      const draft = drafts.get(postId);
-      const isOpen = () => (shown.get(postId) ?? 0) > 0;
+    leave: (postId: string): Promise<string | null> => {
       shown.set(postId, Math.max(0, (shown.get(postId) ?? 1) - 1));
-      if (!draft || isOpen()) return null;
-      await uploads.get(postId)?.idle();
-      const answer = await draft.flush();
-      if (isOpen() || drafts.get(postId) !== draft) return null;
-      if (draft.isSaved()) {
-        draft.close();
-        drafts.delete(postId);
-        return null;
-      }
-      const why = answer.ok ? "" : ` ${answer.error.message}`;
-      return `Not all of your words in “${titleOf(draft.view().post)}” are saved.${why} They are kept on this device.`;
+      return settle(postId);
     },
-    older: (postId: string) => run().keeper.older(postId),
-    forget: (key: string) => run().keeper.forget(key),
+    /** Puts words of an earlier page into the draft. */
+    async takeIn(postId: string, { key, kept }: Older) {
+      const draft = draftOf(postId);
+      if (!draft) return;
+      hidden.add(key);
+      changed();
+      const isKept = await draft.takeIn(kept);
+      taken.set(postId, [...(taken.get(postId) ?? []), key]);
+      if (isKept) forgetTaken(postId);
+    },
+    /** What earlier pages have left of a post and it doesn't have. */
+    async older(postId: string): Promise<Older[]> {
+      const { keeper } = run();
+      const found = await keeper.older(postId);
+      const draft = drafts.get(postId);
+      return found.filter(({ key, kept }) => {
+        if (hidden.has(key)) return false;
+        if (!draft || draft.stillNew(kept).length > 0) return true;
+        keeper.forget(key);
+        return false;
+      });
+    },
+    /** Throws such a copy away. Ends in the way back. */
+    forget(key: string): () => void {
+      const back = run().keeper.forget(key);
+      changed();
+      return () => {
+        back();
+        changed();
+      };
+    },
     /** Saves what it can. True if something is still open. */
     flushAll: (): boolean => {
       const open = [...drafts.values()].filter((draft) => !draft.isSaved());

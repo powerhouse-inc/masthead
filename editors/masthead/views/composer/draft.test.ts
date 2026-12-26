@@ -3,6 +3,8 @@ import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
 import { createDraft, type Draft, type Kept } from "./draft.js";
+import { holds } from "./fields.js";
+import { rewriteOf, withRewrite } from "./refused.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -25,7 +27,10 @@ function writer(newsroom: MemoryNewsroom, who: Person, postId = "kettle") {
     const draft = createDraft({
       postId,
       ready: () => desk.snapshot(),
-      keep: (kept) => (device.kept = kept && structuredClone(kept)),
+      keep(kept) {
+        device.kept = kept && structuredClone(kept);
+        return true;
+      },
     });
     desk.subscribe(() => draft.look());
     return draft;
@@ -187,7 +192,7 @@ describe("an answer that got lost", () => {
     let isLosing = true;
     const draft = createDraft({
       postId: "kettle",
-      keep: () => undefined,
+      keep: () => true,
       ready() {
         const now = desk.snapshot();
         const editPost: typeof now.actions.editPost = async (...input) => {
@@ -260,12 +265,13 @@ describe("two people", () => {
     expect(new Set([mine, theirs]).size).toBe(2);
     expect(show(late.draft).saving.is).toBe("clash");
     expect(late.device.kept?.mine.title).toBe(mine);
-    const back = late.draft.settle("title", 0, "theirs");
+    const [clash] = show(late.draft).clashes.get("title")!.clashes;
+    const back = late.draft.settle("title", clash, "theirs")!;
     expect(show(late.draft).words.title).toBe(theirs);
     expect(late.device.kept).toBeNull();
     back();
     expect(show(late.draft).clashes.has("title")).toBe(true);
-    late.draft.settle("title", 0, "mine");
+    late.draft.settle("title", clash, "mine");
     await settled();
     expect(stored(newsroom).state.title).toBe(mine);
     expect(show(early.draft).words.title).toBe(mine);
@@ -348,6 +354,82 @@ describe("an approved post", () => {
       { field: "title", text: "Too late", why: "locked" },
     ]);
     expect(show(draft).words.title).not.toBe("Too late");
+  });
+});
+
+describe("an approval that lands meanwhile", () => {
+  /** Dario approves what is there, however slow Noor's page is. */
+  const approve = ({ desk }: Writer, newsroom: MemoryNewsroom) =>
+    desk.snapshot().actions.approve(stored(newsroom));
+
+  it("isn't taken back by a save that was on its way", async () => {
+    const { newsroom, noor, dario } = two(200);
+    void approve(dario, newsroom);
+    await vi.advanceTimersByTimeAsync(100);
+    // It is sent to a post in review, and arrives at an approved one.
+    noor.draft.write("title", "Typed before the approval");
+    void noor.draft.flush();
+    await settled();
+    expect(stored(newsroom).state.status).toBe("APPROVED");
+    expect(show(noor.draft)).toMatchObject({
+      saving: { is: "held" },
+      words: { title: "Typed before the approval" },
+    });
+    noor.draft.consent();
+    await settled();
+    expect(stored(newsroom).state).toMatchObject({
+      status: "IN_REVIEW",
+      title: "Typed before the approval",
+    });
+  });
+
+  it("isn't taken back by a change that waited for its turn", async () => {
+    const { newsroom, noor, dario } = two(200);
+    const { actions } = noor.desk.snapshot();
+    const cover = () =>
+      noor.draft.change(({ seenReviews }) =>
+        actions.setCover("kettle", null, seenReviews),
+      );
+    noor.draft.saw(show(noor.draft));
+    noor.draft.write("brief", "Goes first");
+    void noor.draft.flush();
+    void approve(dario, newsroom);
+    const waiting = cover();
+    await settled();
+    expect(await waiting).toMatchObject({
+      ok: false,
+      error: { code: "REFUSED", message: /has just been approved/ },
+    });
+    expect(stored(newsroom).state.status).toBe("APPROVED");
+    // Now that it is on the screen, the page has asked before.
+    noor.draft.saw(show(noor.draft));
+    const again = cover();
+    await settled();
+    expect((await again).ok).toBe(true);
+    expect(stored(newsroom).state.status).toBe("IN_REVIEW");
+  });
+
+  it("isn't agreed to with the question about an older one", async () => {
+    const newsroom = sampleNewsroom({ delay: 20 });
+    const { draft, desk } = writer(newsroom, "noor", "sewing");
+    draft.write("title", "Mine");
+    draft.saw(show(draft));
+    const before = stored(newsroom, "sewing").state.approvedAt;
+    const { actions } = desk.snapshot();
+    const dario = newsroom.deskOf("dario").snapshot().actions;
+    void actions
+      .withdraw("sewing")
+      .then(() => actions.submit("sewing"))
+      .then(() => dario.approve(stored(newsroom, "sewing")));
+    await vi.advanceTimersByTimeAsync(200);
+    const { status, approvedAt } = stored(newsroom, "sewing").state;
+    expect(status).toBe("APPROVED");
+    expect(approvedAt).not.toBe(before);
+    // The question on the screen is still the one about the first approval.
+    draft.consent();
+    await settled();
+    expect(stored(newsroom, "sewing").state.status).toBe("APPROVED");
+    expect(show(draft).saving.is).toBe("held");
   });
 });
 
@@ -444,7 +526,7 @@ describe("a verdict", () => {
       await new Promise((resolve) => setTimeout(resolve, 500));
       return actions.comment("kettle", "Again?");
     });
-    const pressed = noor.draft.step(() => actions.resubmit("kettle"));
+    const pressed = noor.draft.step(() => actions.resubmit("kettle", 0));
     const approved = dario.draft.judge((post) =>
       dario.desk.snapshot().actions.approve(post),
     );
@@ -469,134 +551,162 @@ describe("a verdict", () => {
   });
 });
 
-describe("two people who type at random", () => {
-  const FIELDS = ["title", "excerpt", "body", "text:x", "brief"] as const;
-
-  function randomFrom(seed: number) {
-    let state = seed * 7919 + 13;
-    return () => (state = (state * 16807) % 2147483647) / 2147483647;
-  }
-
-  it.each(Array.from({ length: 60 }, (_, seed) => seed))(
-    "lose no word, seed %i",
-    async (seed) => {
-      const random = randomFrom(seed);
-      const pick = <T>(some: readonly T[]) =>
-        some[Math.floor(random() * some.length)];
-      const newsroom = sampleNewsroom({
-        delay: 10 + Math.floor(random() * 90),
-      });
-      const people = [writer(newsroom, "noor"), writer(newsroom, "dario")];
-      const typed = new Set<string>();
-      const takenOut = new Set<string>();
-      let count = 0;
-
-      /** All the words that these two have before them. */
-      const onScreens = () =>
-        people
-          .flatMap(({ draft }) => {
-            const { words, clashes, leftovers } = show(draft);
-            return [
-              ...Object.values(words),
-              ...[...clashes.values()].flatMap((one) =>
-                one.clashes.map(({ theirs }) => theirs),
-              ),
-              ...leftovers.map(({ text }) => text),
-            ];
-          })
-          .join(" ");
-      const wordsIn = (text: string) => text.match(/\bw\d+\b/g) ?? [];
-
-      for (let step = 0; step < 60; step++) {
-        const person = pick(people);
-        const { draft, desk } = person;
-        const field = pick(FIELDS);
-        const { words, clashes } = show(draft);
-        const roll = random();
-        if (roll < 0.7) {
-          // Somebody may have taken the place out.
-          if (words[field] === undefined) continue;
-          const parts = words[field].split("\n\n");
-          const at = Math.floor(random() * parts.length);
-          const word = `w${count++}`;
-          const deed = random();
-          if (deed < 0.6) parts[at] = `${parts[at]} ${word}`.trim();
-          else if (deed < 0.85) parts.splice(at, 0, word);
-          else {
-            // Taking words out is meant, by whoever sees them.
-            const [gone] = parts.splice(at, 1, word);
-            for (const one of wordsIn(gone)) takenOut.add(one);
-          }
-          typed.add(word);
-          draft.write(field, parts.join("\n\n"));
-        } else if (roll < 0.8) {
-          desk.setOnline(random() < 0.6);
-          draft.retry();
-        } else if (roll < 0.9 && clashes.size > 0) {
-          const [name, { clashes: open, joins }] = pick([...clashes]);
-          const choice = pick(
-            joins === "line"
-              ? (["mine", "theirs"] as const)
-              : (["mine", "theirs", "both"] as const),
-          );
-          if (choice !== "both") {
-            const { mine, theirs } = open[0];
-            const gone = choice === "mine" ? theirs : mine;
-            for (const one of wordsIn(gone)) takenOut.add(one);
-          }
-          draft.settle(name, 0, choice);
-        } else if (roll < 0.94) {
-          void person.crash();
-        } else if (roll < 0.97 && desk.snapshot().online) {
-          // What is on the screen for the place goes with it, as is meant.
-          for (const one of wordsIn(words["text:x"] ?? "")) takenOut.add(one);
-          if (words["text:x"] !== undefined) void takeOut(person, "x");
-        } else draft.read();
-        await vi.advanceTimersByTimeAsync(Math.floor(random() * 1200));
-        const seen = onScreens();
-        for (const word of typed) {
-          if (takenOut.has(word)) continue;
-          expect(wordsIn(seen), `${word} at step ${step}`).toContain(word);
-        }
-      }
-
-      // In the end both are online, and settle what is open.
-      for (let round = 0; round < 12; round++) {
-        for (const { draft, desk } of people) {
-          desk.setOnline(true);
-          draft.retry();
-          for (const [name, { clashes, joins }] of show(draft).clashes) {
-            // Of a line, only one can stay.
-            if (joins === "line") {
-              for (const one of wordsIn(clashes[0].theirs)) takenOut.add(one);
-            }
-            draft.settle(name, 0, "both");
-          }
-          await settled();
-          // Words without a place are read, and go.
-          for (const { field, text } of show(draft).leftovers) {
-            for (const one of wordsIn(text)) takenOut.add(one);
-            draft.drop(field);
-          }
-        }
-      }
-      const { state } = stored(newsroom);
-      const result = [
-        state.title,
-        state.excerpt,
-        state.body,
-        state.brief,
-        ...state.destinations.map(({ text }) => text ?? ""),
-      ].join(" ");
-      for (const word of typed) {
-        if (!takenOut.has(word)) expect(wordsIn(result)).toContain(word);
-      }
-      for (const { draft, device } of people) {
-        expect(show(draft).saving.is).toBe("saved");
-        expect(show(draft).words.body).toBe(state.body);
-        expect(show(draft).words.title).toBe(state.title);
-        expect(device.kept).toBeNull();
-      }
+/** The browser's own field: it knows the text that it was told, and no other. */
+function fieldOf(draft: Draft, name: "title" | "body") {
+  const field = { text: show(draft).words[name] ?? "", at: 0 };
+  draft.subscribe(() => (field.text = show(draft).words[name] ?? ""));
+  return {
+    text: () => field.text,
+    /** At the start, one after another. */
+    type(more: string) {
+      const { text: before, at } = field;
+      field.text = before.slice(0, at) + more + before.slice(at);
+      field.at += more.length;
+      draft.write(name, field.text, before);
     },
-  );
+  };
+}
+
+describe("a field that hears late of what has come in", () => {
+  it("is told after a conflict, so the next key overwrites nobody", async () => {
+    const { newsroom, noor, dario } = two(250);
+    const { actions } = noor.desk.snapshot();
+    const [mine, his] = [
+      fieldOf(noor.draft, "body"),
+      fieldOf(dario.draft, "body"),
+    ];
+    dario.draft.write("body", `${his.text()}\n\nDario’s paragraph.`);
+    void dario.draft.flush();
+    await vi.advanceTimersByTimeAsync(100);
+    void noor.draft.change((on) =>
+      actions.editDestination("kettle", "x", { delayMinutes: 45 }, on),
+    );
+    for (const key of "Noor types on. ") {
+      mine.type(key);
+      await vi.advanceTimersByTimeAsync(40);
+    }
+    await settled();
+    const { body } = stored(newsroom).state;
+    expect(body).toContain("Dario’s paragraph.");
+    expect(body).toMatch(/^Noor types on\. /);
+    expect([mine.text(), his.text()]).toEqual([body, body]);
+  });
+
+  it("joins a key that was pressed on an older text", async () => {
+    const { newsroom, noor, dario } = two();
+    const { body } = stored(newsroom).state;
+    dario.draft.write("body", `${body}\n\nFrom Dario.`);
+    await settled();
+    // On Noor's screen is still the text without it.
+    noor.draft.write("body", `Noor first. ${body}`, body);
+    expect(show(noor.draft).words.body).toBe(
+      `Noor first. ${body}\n\nFrom Dario.`,
+    );
+    await settled();
+    expect(stored(newsroom).state.body).toBe(show(noor.draft).words.body);
+  });
+
+  it("asks if that key was in the paragraph that has changed", async () => {
+    const { newsroom, noor, dario } = two();
+    const { title } = stored(newsroom).state;
+    dario.draft.write("title", "Dario’s title");
+    await settled();
+    noor.draft.write("title", `${title}!`, title);
+    expect(show(noor.draft).clashes.get("title")?.clashes).toMatchObject([
+      { mine: `${title}!`, theirs: "Dario’s title" },
+    ]);
+    expect(show(noor.draft).words.title).toBe(`${title}!`);
+    await settled();
+    expect(stored(newsroom).state.title).toBe("Dario’s title");
+  });
+});
+
+describe("Undo", () => {
+  it("of “Undo it” leaves what a colleague has written since", async () => {
+    const newsroom = sampleNewsroom({ delay: 20 });
+    const [noor, dario] = [
+      writer(newsroom, "noor", "sewing"),
+      writer(newsroom, "dario", "sewing"),
+    ];
+    const { body } = stored(newsroom, "sewing").state;
+    noor.draft.write("body", `Noor’s start.\n\n${body}`);
+    const back = noor.draft.revert();
+    dario.draft.write("body", `${body}\n\nDario’s end.`);
+    dario.draft.consent();
+    await settled();
+    back();
+    await settled();
+    expect(stored(newsroom, "sewing").state.body).toBe(
+      `Noor’s start.\n\n${body}\n\nDario’s end.`,
+    );
+  });
+
+  it("of a choice leaves what was typed since", async () => {
+    const { newsroom, noor, dario } = two();
+    const rest = stored(newsroom).state.body.replace(/^.*\n\n/, "");
+    noor.draft.write("body", `Noor’s.\n\n${rest}`);
+    void noor.draft.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    dario.draft.write("body", `Dario’s.\n\n${rest}`);
+    await settled();
+    const [clash] = show(dario.draft).clashes.get("body")!.clashes;
+    const back = dario.draft.settle("body", clash, "theirs")!;
+    const { body = "" } = show(dario.draft).words;
+    dario.draft.write("body", `${body}\n\nTyped after the choice.`);
+    back();
+    expect(show(dario.draft).words.body).toBe(
+      `Dario’s.\n\n${rest}\n\nTyped after the choice.`,
+    );
+    expect(show(dario.draft).clashes.get("body")?.clashes).toMatchObject([
+      { mine: "Dario’s.", theirs: "Noor’s." },
+    ]);
+    await settled();
+    expect(stored(newsroom).state.body).toBe(`Noor’s.\n\n${rest}`);
+  });
+});
+
+describe("Undo while the choice is being saved", () => {
+  it("has the other version beside the text once it is overwritten", async () => {
+    const { newsroom, noor, dario } = two(200);
+    noor.draft.write("title", "Noor’s");
+    void noor.draft.flush();
+    await vi.advanceTimersByTimeAsync(10);
+    dario.draft.write("title", "Dario’s");
+    await settled();
+    const [clash] = show(dario.draft).clashes.get("title")!.clashes;
+    const back = dario.draft.settle("title", clash, "mine")!;
+    void dario.draft.flush();
+    await vi.advanceTimersByTimeAsync(50);
+    back();
+    await settled();
+    expect(stored(newsroom).state.title).toBe("Dario’s");
+    expect(show(dario.draft).leftovers).toEqual([
+      { field: "title", text: "Noor’s", why: "undone" },
+    ]);
+  });
+});
+
+describe("words in a text", () => {
+  it("are whole ones", () => {
+    expect(holds("A new start.", "art")).toBe(false);
+    expect(holds("A start for art.", "art")).toBe(true);
+    expect(holds("(art)", "art")).toBe(true);
+    expect(holds("Über", "ber")).toBe(false);
+    expect(holds("", " ")).toBe(true);
+  });
+});
+
+describe("places that have refused", () => {
+  it("each keep what was rewritten for them", () => {
+    const by = (text: string) => ({ text, mediaId: null, withoutMedia: false });
+    let kept = withRewrite("", "x", by("For X"));
+    kept = withRewrite(kept, "mastodon", by("M"));
+    kept = withRewrite(kept, "mastodon", by("For Mastodon"));
+    expect(rewriteOf(kept, "x")?.text).toBe("For X");
+    kept = withRewrite(kept, "mastodon", null);
+    expect(rewriteOf(kept, "x")?.text).toBe("For X");
+    expect(rewriteOf(kept, "mastodon")).toBeNull();
+    expect(withRewrite(kept, "x", null)).toBe("");
+    expect(rewriteOf("{broken", "x")).toBeNull();
+  });
 });

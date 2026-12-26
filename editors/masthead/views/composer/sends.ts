@@ -1,5 +1,5 @@
 /** Which of a post's texts goes to the server by which action. */
-import type { Answering, Ready } from "../../lib/newsroom.js";
+import type { Answering, Ready, Seen } from "../../lib/newsroom.js";
 import { idIn, isAlt, isPlace, tagsIn, type Field } from "../../lib/words.js";
 import type { PostTexts } from "./texts.js";
 
@@ -10,10 +10,13 @@ export interface Send {
   key: string;
   fields: Field[];
   /** Ends in the new `contentRevision`, but for a brief. */
-  run: (actions: Actions, revision: number) => Answering<number | void>;
+  run: (actions: Actions, on: Seen) => Answering<number | void>;
 }
 
 const TOGETHER = new Set<Field>(["title", "excerpt", "body", "tags"]);
+const changeOf = (field: Field, text: string) => ({
+  [field]: field === "tags" ? tagsIn(text) : text,
+});
 
 /** What to send for these fields, in this order, one after another. */
 export function sendsFor(
@@ -25,19 +28,24 @@ export function sendsFor(
   const sends: Send[] = [];
   const add = (key: string, fields: Field[], run: Send["run"]) =>
     sends.push({ key, fields, run });
-  const together = open.filter((field) => TOGETHER.has(field));
+  const together = open.filter(
+    (field) => TOGETHER.has(field) && !texts.isApart(field),
+  );
   if (together.length > 0) {
-    const { tags, ...rest } = Object.fromEntries(
-      together.map((field) => [field, word(field)]),
-    ) as { tags?: string };
-    const change = tags === undefined ? rest : { ...rest, tags: tagsIn(tags) };
+    const changes = together.map((field) => changeOf(field, word(field)));
+    const change = Object.assign({}, ...changes) as ReturnType<typeof changeOf>;
     add("text", together, (actions, on) =>
       actions.editPost(postId, change, on),
     );
   }
   for (const field of open) {
     const text = word(field);
-    if (field === "slug") {
+    if (TOGETHER.has(field)) {
+      if (together.includes(field)) continue;
+      add(field, [field], (actions, on) =>
+        actions.editPost(postId, changeOf(field, text), on),
+      );
+    } else if (field === "slug") {
       // By itself, as a wrong one must not hold up the text.
       const slug = text.trim() || null;
       add(field, [field], (actions, on) =>

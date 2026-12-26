@@ -353,6 +353,12 @@ export const merge = (
   joins: Joins,
 ): Merged => mergeWith(base, mine, theirs, joins, () => undefined);
 
+/** Where a place in a text is after somebody has made another one of it. */
+export const movedBetween = (from: string, to: string) => {
+  const { moved } = join(from, from, to, "long", () => undefined);
+  return (offset: number) => Math.min(moved(offset), to.length);
+};
+
 /** Decides one of the clashes. The others stay. */
 export function settle(merged: Merged, clash: number, choice: Choice): Merged {
   const { base, text, theirs, joins } = merged;

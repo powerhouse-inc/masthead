@@ -8,6 +8,7 @@ import type { Field } from "../../lib/words.js";
 import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
 import { newsSays } from "./naming.js";
+import type { News } from "./news.js";
 import { stepOf } from "./step.js";
 
 /** Two who write at once don't have to be told of each other's every word. */
@@ -35,8 +36,8 @@ export function NewsLine({
   if (news.length === 0 || isHidden) return null;
 
   const words = news.find((one) => one.what === "words");
-  const seen = () => {
-    draft.read();
+  const seen = (some: readonly News[]) => {
+    draft.read(some);
     setQuiet(true);
   };
   return (
@@ -49,13 +50,13 @@ export function NewsLine({
           look="quiet"
           onClick={() => {
             onShow(words.field, words.by);
-            seen();
+            seen([words]);
           }}
         >
           Show me
         </Button>
       )}
-      <Button look="quiet" onClick={seen}>
+      <Button look="quiet" onClick={() => seen(news)}>
         Seen
       </Button>
     </span>

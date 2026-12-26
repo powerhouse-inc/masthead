@@ -5,7 +5,7 @@ import { useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
 import { Button, useToaster } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
-import type { Clash } from "./merge.js";
+import type { Choice, Clash } from "./merge.js";
 import { fieldName, namesOf } from "./naming.js";
 import { CopyButton } from "./Notices.js";
 import { writersOf } from "./news.js";
@@ -34,15 +34,13 @@ export function Clashes({
         {clashes.length === 1 ? "the same place" : "the same places"} as you.
         Nothing is lost. Choose what stays:
       </h2>
-      {clashes.map((clash, index) => (
+      {clashes.map((clash) => (
         <Both
           key={`${clash.mine} ${clash.theirs}`}
           clash={clash}
           theirName={capital(who)}
           mayKeepBoth={joins !== "line"}
-          onChoose={(choice) =>
-            draft.settle(field, index, choice, clash.theirs)
-          }
+          onChoose={(choice) => draft.settle(field, clash, choice)}
         />
       ))}
     </section>
@@ -58,11 +56,20 @@ function Both({
   clash: Clash;
   theirName: string;
   mayKeepBoth: boolean;
-  onChoose: (choice: "mine" | "theirs" | "both") => () => void;
+  /** Ends in the way back, or in null if it isn't there like this any more. */
+  onChoose: (choice: Choice) => (() => void) | null;
 }) {
   const { say } = useToaster();
-  const choose = (choice: "mine" | "theirs" | "both", text: string) => {
-    say({ text, undo: onChoose(choice) });
+  const choose = (choice: Choice, text: string) => {
+    const undo = onChoose(choice);
+    say(
+      undo
+        ? { text, undo }
+        : {
+            text: "One of the two has just changed. Read them again, then choose.",
+            isRefusal: true,
+          },
+    );
   };
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,230px),1fr))] gap-3">

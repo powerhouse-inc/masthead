@@ -60,7 +60,7 @@ export const MediaPart = memo(function MediaPart(props: MediaPartProps) {
   const choose = (mediaId: string | null) =>
     isCover
       ? change(
-          () => actions.setCover(postId, mediaId),
+          ({ seenReviews }) => actions.setCover(postId, mediaId, seenReviews),
           mediaId === null
             ? "The post has no cover now."
             : "That is the cover now.",

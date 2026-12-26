@@ -59,3 +59,28 @@ export function changedParts(from: RefusedChange, to: RefusedChange) {
     ...(isFile ? { mediaId: to.mediaId, withoutMedia: to.withoutMedia } : {}),
   };
 }
+
+/** What somebody has rewritten and not sent yet, by place. */
+type Rewrites = Partial<Record<string, RefusedChange>>;
+
+const rewritesIn = (kept: string): Rewrites => {
+  try {
+    return (JSON.parse(kept || "{}") as Rewrites | null) ?? {};
+  } catch {
+    return {};
+  }
+};
+
+export const rewriteOf = (kept: string, channelId: string) =>
+  rewritesIn(kept)[channelId] ?? null;
+
+/** Null forgets the one for this place. Those for the others stay. */
+export function withRewrite(
+  kept: string,
+  channelId: string,
+  change: RefusedChange | null,
+): string {
+  const { [channelId]: _, ...others } = rewritesIn(kept);
+  const all = change ? { ...others, [channelId]: change } : others;
+  return Object.keys(all).length > 0 ? JSON.stringify(all) : "";
+}

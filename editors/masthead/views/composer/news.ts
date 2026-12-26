@@ -4,7 +4,8 @@ import { wordsFrom } from "../../lib/ink.js";
 import { isSaved, type Field, type Words } from "../../lib/words.js";
 
 type Changed =
-  | { what: "words"; field: Field }
+  /** The text as one last read it, and as it is now. */
+  | { what: "words"; field: Field; was: string; now: string }
   | { what: "place"; channelId: string; now: "new" | "gone" | "changed" }
   | { what: "file"; mediaId: string; now: "new" | "gone" }
   | { what: "cover" };
@@ -71,11 +72,12 @@ export function newsBetween(
   const steps = after.state.contentRevision - before.state.contentRevision;
   // After several changes only the last one has a name.
   const by = steps <= 1 && after.changedBy ? [after.changedBy] : [];
-  for (const [name, text] of Object.entries(words)) {
+  for (const [name, text = ""] of Object.entries(words)) {
     const field = name as Field;
     const was = known[field];
     if (was === undefined || isSaved(field, was, text)) continue;
-    news.push({ what: "words", field, by: writersOf(field, was, after) });
+    const by = writersOf(field, was, after);
+    news.push({ what: "words", field, was, now: text, by });
   }
   // One's own places and files are no news, but nobody else knows them so well.
   if (steps <= 1 && after.changedBy === me) return news;
@@ -116,11 +118,32 @@ export function newsBetween(
 export function withNews(all: readonly News[], more: readonly News[]): News[] {
   const byKey = new Map(all.map((news) => [keyOf(news), news]));
   for (const news of more) {
-    const before = byKey.get(keyOf(news))?.by ?? [];
-    byKey.set(keyOf(news), {
-      ...news,
-      by: [...new Set([...before, ...news.by])],
-    });
+    const key = keyOf(news);
+    const before = byKey.get(key);
+    const by = [...new Set([...(before?.by ?? []), ...news.by])];
+    if (news.what !== "words" || before?.what !== "words") {
+      byKey.set(key, { ...news, by });
+    } else if (isSaved(news.field, before.was, news.now)) {
+      // It is as one had read it again.
+      byKey.delete(key);
+    } else byKey.set(key, { ...news, was: before.was, by });
   }
   return [...byKey.values()];
 }
+
+/** What is left once somebody has read `seen`: all that came in after it. */
+export const withoutSeen = (
+  news: readonly News[],
+  seen: readonly News[],
+  post: PostDoc,
+): News[] =>
+  news.flatMap((one) => {
+    if (seen.includes(one)) return [];
+    const last = seen.find((other) => keyOf(other) === keyOf(one));
+    if (last?.what !== "words" || one.what !== "words") return [one];
+    const { field, now } = one;
+    const was = last.now;
+    return isSaved(field, was, now)
+      ? []
+      : [{ ...one, was, by: writersOf(field, was, post) }];
+  });

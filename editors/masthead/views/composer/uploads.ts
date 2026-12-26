@@ -57,17 +57,25 @@ export function createUploads({
   };
 
   /** Uses the new file where it was asked for, unless something is there. */
-  async function putToUse(mediaId: string, channelId: string | null) {
+  async function putToUse(
+    mediaId: string,
+    channelId: string | null,
+    approval: string | null,
+  ) {
     const now = draft();
     const act = actions();
     if (!now || !act) return;
     const { postId } = now;
     if (channelId !== null) {
-      await now.change((revision) =>
-        act.editDestination(postId, channelId, { mediaId }, revision),
+      await now.change(
+        (on) => act.editDestination(postId, channelId, { mediaId }, on),
+        { approval },
       );
     } else if (now.view().post.state.coverId == null) {
-      await now.change(() => act.setCover(postId, mediaId));
+      await now.change(
+        ({ seenReviews }) => act.setCover(postId, mediaId, seenReviews),
+        { approval },
+      );
     }
   }
 
@@ -80,10 +88,13 @@ export function createUploads({
     stops.set(id, stop);
     change(id, { state: "sending", part: 0, why: null });
     const about = { alt: one.alt.trim(), aiGenerated: one.isAi };
-    const answer = await now.upload(() =>
+    /** What one knew of when it was sent. It can be minutes ago in the end. */
+    const approval = now.approval();
+    const answer = await now.upload((seenReviews) =>
       act.addMedia(now.postId, one.file, about, {
         signal: stop.signal,
         onProgress: (part) => change(id, { part }),
+        seenReviews,
       }),
     );
     stops.delete(id);
@@ -98,7 +109,7 @@ export function createUploads({
     const alt = last?.alt.trim() ?? about.alt;
     drop(id);
     if (alt !== about.alt) draft()?.write(`alt:${mediaId}`, alt);
-    await putToUse(mediaId, one.channelId);
+    await putToUse(mediaId, one.channelId, approval);
     return mediaId;
   }
 

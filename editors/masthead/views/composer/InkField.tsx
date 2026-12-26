@@ -8,6 +8,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
@@ -17,6 +18,7 @@ import { writtenBy, type Stretch } from "../../lib/authors.js";
 import type { Field } from "../../lib/words.js";
 import type { Draft } from "./draft.js";
 import { useField } from "./drafts.js";
+import { movedBetween } from "./merge.js";
 import { isSameLine, linesOf, marksOf, type Mark } from "./marks.js";
 
 /** What the colors of a text are made from. */
@@ -67,6 +69,30 @@ export interface InkFieldProps {
   onDrop?: (event: DragEvent<HTMLTextAreaElement>) => void;
 }
 
+/**
+ * Tells the field of what wasn't typed in it, and leaves the cursor with its
+ * words. Ends in the text that the field has now.
+ */
+function tell(
+  element: HTMLTextAreaElement,
+  draft: Draft,
+  field: Field,
+  told: string,
+): string {
+  const { value: before, selectionStart, selectionEnd } = element;
+  // Some browsers say the last letters after the end of a composition.
+  draft.write(field, before, told);
+  const text = draft.view().words[field] ?? "";
+  if (before === text) return text;
+  const moved = movedBetween(before, text);
+  const isActive = element.ownerDocument.activeElement === element;
+  element.value = text;
+  if (isActive) {
+    element.setSelectionRange(moved(selectionStart), moved(selectionEnd));
+  }
+  return text;
+}
+
 export function InkField({
   draft,
   field,
@@ -95,7 +121,7 @@ export function InkField({
   onPaste,
   onDrop,
 }: InkFieldProps) {
-  const [value, shift] = useField(draft, field);
+  const value = useField(draft, field);
   const over = useMemo(() => overIn?.(value) ?? null, [overIn, value]);
   const own = useRef<HTMLTextAreaElement>(null);
   const area = input ?? own;
@@ -106,23 +132,28 @@ export function InkField({
     return linesOf(marksOf(value, options));
   }, [value, approved, isMarked, authors, saved, me, over, hasLink]);
 
-  // The field keeps its own text. It is only told of what wasn't typed in it,
-  // and then the cursor stays with its words.
-  useLayoutEffect(() => {
+  // The field keeps its own text, and `told` is what it had before the next
+  // key. While letters are put together, it hears of nothing.
+  const told = useRef(value);
+  /** React would change the field's text along with this. */
+  const [first] = useState(value);
+  const isComposing = useRef(false);
+  const listen = () => {
     const element = area.current;
-    if (!element || element.value === value) return;
-    const { value: before, selectionStart, selectionEnd } = element;
-    const moved = shift?.from === before ? shift.moved : (at: number) => at;
-    const isActive = element.ownerDocument.activeElement === element;
-    element.value = value;
-    if (isActive) {
-      element.setSelectionRange(moved(selectionStart), moved(selectionEnd));
-    }
-  }, [area, value, shift]);
+    if (!element || isComposing.current) return;
+    told.current = tell(element, draft, field, told.current);
+  };
+  useLayoutEffect(listen);
 
   useLayoutEffect(() => {
     if (area.current) onStart?.(area.current);
   }, [area, onStart]);
+
+  const compose = (isOn: boolean) => {
+    isComposing.current = isOn;
+    draft.compose(isOn);
+    if (!isOn) queueMicrotask(listen);
+  };
 
   return (
     <div
@@ -146,7 +177,7 @@ export function InkField({
       <textarea
         ref={area}
         rows={1}
-        defaultValue={value}
+        defaultValue={first}
         aria-label={label}
         aria-describedby={describedBy}
         aria-invalid={isWrong || undefined}
@@ -163,16 +194,18 @@ export function InkField({
             target.value = typed;
             target.setSelectionRange(at, at);
           }
-          const before = draft.view().words[field] ?? "";
-          draft.write(field, typed);
+          const before = told.current;
+          told.current = typed;
+          draft.write(field, typed, before);
           onType?.(typed, before);
+          listen();
           onCaret?.(caretIn(target));
         }}
         onSelect={({ currentTarget }) => onCaret?.(caretIn(currentTarget))}
-        onCompositionStart={() => draft.compose(true)}
-        onCompositionEnd={() => draft.compose(false)}
+        onCompositionStart={() => compose(true)}
+        onCompositionEnd={() => compose(false)}
         onBlur={() => {
-          draft.compose(false);
+          compose(false);
           void draft.flush();
         }}
         onKeyDown={(event) => {

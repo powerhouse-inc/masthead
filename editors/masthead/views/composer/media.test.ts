@@ -15,7 +15,7 @@ function desk(postId = "zip") {
   const draft = createDraft({
     postId,
     ready: () => newsroom.snapshot(),
-    keep: () => undefined,
+    keep: () => true,
   });
   newsroom.subscribe(() => draft.look());
   const uploads = createUploads({
@@ -60,6 +60,29 @@ describe("a file for a post", () => {
     await settled();
     expect(state().destinations[0].mediaId).toBe(state().media[0].id);
     expect(state().coverId ?? null).toBeNull();
+  });
+
+  it("isn't added to a post that was approved while it was on its way", async () => {
+    const { newsroom, uploads, state, draft } = desk("kettle");
+    uploads.add([film()], null);
+    const [{ id }] = uploads.view();
+    uploads.describe(id, { alt: "A film" });
+    draft.saw(draft.view());
+    void uploads.send(id);
+    const { actions, posts } = newsroom.deskOf("dario").snapshot();
+    void actions.approve(posts.find((post) => post.id === "kettle")!);
+    await settled();
+    draft.saw(draft.view());
+    expect(state().status).toBe("APPROVED");
+    expect(uploads.view()).toMatchObject([
+      { alt: "A film", state: "asking", why: { code: "REFUSED" } },
+    ]);
+    // Sent once more, after the question.
+    void uploads.send(id);
+    await settled();
+    expect(uploads.view()).toEqual([]);
+    expect(state()).toMatchObject({ status: "IN_REVIEW" });
+    expect(state().media).toHaveLength(2);
   });
 
   it("can be stopped, and is tried again after a failure", async () => {

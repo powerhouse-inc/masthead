@@ -52,6 +52,8 @@ export type Keeper = ReturnType<typeof createKeeper>;
 
 export function createKeeper(options: KeeperOptions) {
   const { storage, publicationId, personId, session, isAlive } = options;
+  /** For what doesn't fit back in. Then it is there as long as the page. */
+  const aside = new Map<string, Kept>();
   return {
     /** False if this device can't keep it. */
     keep(postId: string, kept: Kept | null): boolean {
@@ -64,6 +66,9 @@ export function createKeeper(options: KeeperOptions) {
         return false;
       }
     },
+    /** What this page has kept of the post itself. */
+    own: (postId: string): Kept | null =>
+      read(storage, keyOf(publicationId, personId, postId, session)),
     /** What pages that are gone have left of this post, the latest first. */
     async older(postId: string): Promise<Older[]> {
       const found: Older[] = [];
@@ -75,14 +80,26 @@ export function createKeeper(options: KeeperOptions) {
         const kept = read(storage, key);
         if (kept) found.push({ key, kept });
       }
+      for (const [key, kept] of aside) {
+        if (key.startsWith(keyOf(publicationId, personId, postId))) {
+          found.push({ key, kept });
+        }
+      }
       return found.sort((one, two) => two.kept.at - one.kept.at);
     },
     /** Throws it away. Ends in the way back. */
     forget(key: string): () => void {
       const before = storage.getItem(key);
+      const kept = aside.get(key) ?? read(storage, key);
       storage.removeItem(key);
+      aside.delete(key);
       return () => {
-        if (before !== null) storage.setItem(key, before);
+        if (!kept) return;
+        try {
+          storage.setItem(key, before ?? JSON.stringify(kept));
+        } catch {
+          aside.set(key, kept);
+        }
       };
     },
   };
