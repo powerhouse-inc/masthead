@@ -6,6 +6,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
+import { LIMITS } from "../../lib/limits.js";
 import {
   asAddress,
   requireMember,
@@ -13,6 +14,7 @@ import {
   withMember,
   type Member,
 } from "./access.js";
+import { requireStorable, tooMuch } from "./door-checks.js";
 import { problem } from "./errors.js";
 import {
   changeMember,
@@ -31,6 +33,13 @@ function checkedAddress(typed: string): string {
     "INVALID_ADDRESS",
     "Enter the person's wallet address: 0x, then 40 digits and letters from a to f.",
   );
+}
+
+/** Everybody reads the publication, and every member may change their name. */
+function checkedName(name: string): string {
+  if (name.length > LIMITS.name) throw tooMuch("name");
+  requireStorable(name);
+  return name;
 }
 
 /** Changes who is in, for an admin, after repairing what broke off before. */
@@ -65,7 +74,8 @@ export const memberEntries = <TSubgraph extends BaseSubgraph>(
     type: DONE,
     resolve: (call) =>
       changeMembers(call, () => {
-        const { name, role } = call.args;
+        const { role } = call.args;
+        const name = checkedName(call.args.name);
         const person = checkedAddress(call.args.id);
         const record = actions.addMember({ id: person, name, role, at: now() });
         return { person, role, record };
@@ -101,7 +111,7 @@ export const memberEntries = <TSubgraph extends BaseSubgraph>(
         const id = checkedAddress(args.id);
         if (id !== member.actor.id) requireRole(member, "manageMembers");
         await write(request, Publication, member.publication, [
-          actions.renameMember({ id, name: args.name }),
+          actions.renameMember({ id, name: checkedName(args.name) }),
         ]);
         return true;
       }),

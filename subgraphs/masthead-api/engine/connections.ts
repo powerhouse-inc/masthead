@@ -197,7 +197,27 @@ async function requireQuiet(
   );
 }
 
-/** Takes a channel's connection away, unless a post is going out there. */
+/**
+ * What comes after something has changed already. If the publication is busy by
+ * then, the answer can't say that nothing was changed.
+ */
+async function afterwards<T>(task: Promise<T>): Promise<T> {
+  try {
+    return await task;
+  } catch (error) {
+    if (!isAnswer(error) || error.extensions.code !== "BUSY") throw error;
+    throw problem(
+      "INCOMPLETE",
+      "Not everything is done yet, because the publication is busy. Try the same again in a minute.",
+    );
+  }
+}
+
+/**
+ * Takes a channel's connection away, unless a post is going out there. The
+ * publication comes first: if it is busy, nothing has changed, and if this
+ * breaks off, the channel doesn't look connected.
+ */
 async function takeDown(
   call: ChannelCall,
   engine: Engine,
@@ -205,8 +225,16 @@ async function takeDown(
 ): Promise<void> {
   const { channelId } = call.args;
   await requireQuiet(publication, channelId);
-  await honestly(call, engine.disconnect(channelId));
-  await record(call, "DISCONNECTED");
+  const before = channelIn(publication, channelId)?.connectionState;
+  await record(call, "NEEDS_RECONNECT");
+  try {
+    await engine.disconnect(channelId);
+  } catch (error) {
+    // A refusal comes before the engine has changed anything.
+    if (isAnswer(error) && before) await afterwards(record(call, before));
+    throw error;
+  }
+  await afterwards(record(call, "DISCONNECTED"));
 }
 
 /**
@@ -224,6 +252,7 @@ export async function removeConnected<T>(
     const engine = createEngine(subgraph);
     if (channelIn(publication, id) && (await engine.hasConnection(id))) {
       await takeDown(call, engine, publication);
+      return afterwards(remove());
     }
     return remove();
   });
@@ -365,8 +394,8 @@ export const connectionEntries = <TSubgraph extends BaseSubgraph>(
         );
         const piece = pieceOf(channel.moduleId);
         const { authType } = await formOf(call.subgraph, piece);
-        if (authType !== "OAUTH2") return tryIt(call, engine, true);
-        await record(call, "NEEDS_RECONNECT", null);
+        if (authType !== "OAUTH2") return afterwards(tryIt(call, engine, true));
+        await afterwards(record(call, "NEEDS_RECONNECT", null));
         return { ...answerOf("NEEDS_RECONNECT", { ok: false }), signIn: true };
       }),
   }),

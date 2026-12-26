@@ -55,6 +55,78 @@ describe("settings", () => {
     });
   });
 
+  it.each([
+    ["mastheadUpdateSettings", { name: "x".repeat(101) }, /name .*Shorten/],
+    ["mastheadUpdateSettings", { tagline: "x".repeat(301) }, /tagline .*300/],
+    [
+      "mastheadUpdateSettings",
+      { styleGuide: "x".repeat(20_001) },
+      /style guide .*20,000/,
+    ],
+    ["mastheadSetAiSettings", { textModel: "x".repeat(201) }, /200/],
+    [
+      "mastheadSaveSlot",
+      { weekday: 1, time: "09:00", label: "x".repeat(101) },
+      /slot's name .*100/,
+    ],
+    [
+      "mastheadSavePreset",
+      { name: "x".repeat(101), destinations: [] },
+      /name .*Shorten/,
+    ],
+    [
+      "mastheadSavePreset",
+      {
+        name: "All",
+        destinations: Array.from({ length: 31 }, () => ({
+          ...{ channelId: "blog", role: "MAIN", delayMinutes: 0 },
+        })),
+      },
+      /30 at most/,
+    ],
+    [
+      "mastheadAddChannel",
+      { moduleId: "mastodon", name: "x".repeat(101) },
+      /name .*Shorten/,
+    ],
+    [
+      "mastheadAddChannel",
+      {
+        moduleId: "substack",
+        name: "Letter",
+        address: `https://a.example/${"x".repeat(2000)}`,
+      },
+      /channel .*2,000/,
+    ],
+    ["mastheadRenameChannel", { id: "blog", name: "x".repeat(101) }, /name/],
+  ])("can only be so long: %s", async (name, args, message) => {
+    const { api, driveId } = await createNewsroom();
+    const before = api.snapshot();
+    await expect(
+      api.run(name, { driveId, ...args }, admin),
+    ).rejects.toMatchObject(refusal("TOO_MUCH", message));
+    expect(api.snapshot()).toEqual(before);
+  });
+
+  it("are told how long an address can be, however long it is", async () => {
+    const { api, driveId } = await createNewsroom();
+    for (const length of [61, 201]) {
+      const slug = "x".repeat(length);
+      await expect(
+        api.run("mastheadUpdateSettings", { driveId, slug }, admin),
+      ).rejects.toMatchObject(refusal("INVALID_SLUG", /up to 60 lowercase/));
+    }
+  });
+
+  it("can't have a character that can't be stored", async () => {
+    const { api, driveId } = await createNewsroom();
+    for (const args of [{ styleGuide: "A\0" }, { tagline: "\ud83d" }]) {
+      await expect(
+        api.run("mastheadUpdateSettings", { driveId, ...args }, admin),
+      ).rejects.toMatchObject(refusal("INVALID", /Paste it again/));
+    }
+  });
+
   it("give the drive the publication's new name, too", async () => {
     const { api, driveId } = await createNewsroom();
     const update = (args: object) =>

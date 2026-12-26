@@ -99,7 +99,7 @@ afterEach(() => {
 
 /** Forgets what only the process knows, as its end does. */
 function forgetProcess() {
-  for (const name of ["masthead.sending", "masthead.locks"]) {
+  for (const name of ["masthead.sending", "masthead.lines"]) {
     const kept = (globalThis as Record<symbol, unknown>)[Symbol.for(name)];
     (kept as Map<string, unknown> | undefined)?.clear();
   }

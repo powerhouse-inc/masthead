@@ -7,9 +7,15 @@ import {
 import { GraphQLError } from "graphql";
 import type * as publicationErrors from "../../document-models/publication/v1/errors.js";
 
-/** A reason the caller can read, with a code for the app. */
-export const problem = (code: string, message: string) =>
-  new GraphQLError(message, { extensions: { code } });
+/**
+ * A reason the caller can read, with a code for the app, and whatever else the
+ * app needs to go on. Never the text of a post.
+ */
+export const problem = (
+  code: string,
+  message: string,
+  more: Record<string, unknown> = {},
+) => new GraphQLError(message, { extensions: { ...more, code } });
 
 /**
  * Whether an error is meant for the caller. Tells it by its name, because the
@@ -19,8 +25,8 @@ export const isAnswer = (error: unknown): error is GraphQLError =>
   error instanceof Error && error.name === "GraphQLError";
 
 /**
- * The errors that documents declare, for people. A reducer's own message is for
- * developers and may name an internal id.
+ * The errors that publications declare, for people. A reducer's own message is
+ * for developers and may name an internal id. Posts have `post-errors.ts`.
  */
 const PLAIN: Record<keyof typeof publicationErrors, string> = {
   AlreadySetUp: "This publication exists already. Reload the page.",
@@ -52,18 +58,30 @@ const PLAIN: Record<keyof typeof publicationErrors, string> = {
     "The blog is built in: there is one, and it can't be removed. You can switch it off.",
 };
 
-/** The refusal of a declared error, with its code and name. */
-export function refusal(error: {
-  name: string;
-  errorCode: string;
-  message: string;
-}): GraphQLError {
-  const plain = (PLAIN as Record<string, string | undefined>)[error.name];
+/** What each error means for people, by its name. */
+export type Words = Record<string, string | undefined>;
+
+/**
+ * The refusal of a declared error, with its code and name. Any other one means
+ * that the input has no form that a document takes. Its message is for
+ * developers, and could hold a part of the input.
+ */
+export function refusal(
+  error: { name: string; errorCode: string },
+  words: Words = PLAIN,
+): GraphQLError {
+  const message = words[error.name];
+  if (message === undefined) {
+    return problem(
+      "INVALID",
+      "The app sent something that can't be stored. Reload the page and try again.",
+    );
+  }
   return rejectionGraphQLError({
     kind: "reducer-error",
     name: error.name,
     code: error.errorCode,
-    message: plain ?? error.message,
+    message,
   });
 }
 
