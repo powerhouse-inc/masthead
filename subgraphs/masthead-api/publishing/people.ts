@@ -51,7 +51,7 @@ import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
 import { isAwaited } from "./publisher.js";
 import type { Known } from "./results.js";
-import { ledgerOf, mediaBaseOf, wake } from "./runtime.js";
+import { ledgerOf, mediaBaseOf, requireTurnedOn, wake } from "./runtime.js";
 
 const { actions } = Post;
 type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
@@ -60,7 +60,7 @@ interface Deciding extends Asking {
   args: {
     postId: string;
     channelId: string;
-    seenAt?: string | null;
+    seenAt: string;
     url?: string | null;
     hasOpened?: boolean | null;
   };
@@ -122,16 +122,17 @@ async function decide(
       const delivery = deliveryIn(at, channelId);
       const { contentRevision, publishRound } = at.post.state.global;
       if (!isDone(delivery)) {
-        if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
-          throw refusal(new DeliveryFinal(), POST_WORDS);
-        }
-        if (delivery.status === "SENDING") throw onItsWay();
-        if (seenAt != null && !isSame(seenAt, delivery.at)) {
+        // Before anything else: they may be about to end what they haven't seen.
+        if (!isSame(seenAt, delivery.at)) {
           throw problem(
             "CONFLICT",
             "Something has happened to this since you looked. Look at it again, and then decide.",
           );
         }
+        if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
+          throw refusal(new DeliveryFinal(), POST_WORDS);
+        }
+        if (delivery.status === "SENDING") throw onItsWay();
         const rows = await ledger.rowsOf(postId);
         const row = rows.find(
           (one) => one.channel_id === channelId && one.round === publishRound,
@@ -166,6 +167,7 @@ const retry = (call: Deciding) =>
   decide(
     call,
     async (found) => {
+      requireTurnedOn();
       const { at, delivery, isOut } = found;
       const state = at.post.state.global;
       if (isOut) {
@@ -279,6 +281,7 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
     "publication",
     async ([at]) => {
       requireRole(at, "takeOffBlog");
+      requireTurnedOn();
       const { contentRevision, publishRound } = at.post.state.global;
       const who = { by: { id: at.actor.id }, at: now() };
       const steps = [actions.takeOffBlog(who)];
@@ -398,10 +401,11 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
 const DELIVERY = {
   postId: POST_ID,
   channelId: ph.OID({ required: true }),
-};
-const SEEN = {
-  description:
-    "The delivery's `at` as the person has it before them. If something has happened to it since, the answer is `CONFLICT`: they decide about what they have seen.",
+  seenAt: ph.DateTime({
+    required: true,
+    description:
+      "The delivery's `at` as the person has it before them. If something has happened to it since, the answer is `CONFLICT`: they decide about what they have seen.",
+  }),
 };
 const LINK = {
   hasOpened: ph.Boolean({
@@ -429,7 +433,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
   schema.mutation("mastheadRetryDelivery", {
     description:
       "Sends a post to a channel once more, after it failed, or after somebody has looked there and it isn't there. Pressed twice, it counts once.",
-    args: { ...DELIVERY, seenAt: ph.DateTime({ required: true, ...SEEN }) },
+    args: DELIVERY,
     type: CHANGE,
     resolve: retry,
   }),
@@ -439,7 +443,6 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
       "Somebody has looked, and the post is there. `LINK_NEEDED` comes if teasers or copies wait for its link.",
     args: {
       ...DELIVERY,
-      seenAt: ph.DateTime(SEEN),
       url: ph.String({ description: "Its link, if there is one." }),
       ...LINK,
     },
@@ -452,7 +455,6 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
       "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. What waits for it goes out then.",
     args: {
       ...DELIVERY,
-      seenAt: ph.DateTime(SEEN),
       url: ph.String({ required: true }),
       ...LINK,
     },
@@ -463,7 +465,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
   schema.mutation("mastheadSkipDelivery", {
     description:
       "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again.",
-    args: { ...DELIVERY, seenAt: ph.DateTime(SEEN) },
+    args: DELIVERY,
     type: CHANGE,
     resolve: skip,
   }),

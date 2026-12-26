@@ -20,7 +20,7 @@ import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
 import { deliveryEntries } from "./publishing/people.js";
-import { startPublishing, stopPublishing } from "./publishing/runtime.js";
+import { beginPublishing, stopPublishing } from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -64,7 +64,7 @@ export class MastheadApiSubgraph extends Subgraph {
       .then(async () => {
         // Nothing goes out where the roles aren't enforced.
         const isReady = (await enforcement()).ok;
-        if (isReady && !this.isOver) await startPublishing(this);
+        if (isReady && !this.isOver) await beginPublishing(this);
         await prepareChannels(this);
       })
       .catch((error: unknown) => logFailure("The start failed", error));

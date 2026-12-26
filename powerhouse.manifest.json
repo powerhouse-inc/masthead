@@ -119,6 +119,12 @@
       "type": "var",
       "description": "Who may create a publication, besides the Switchboard's ADMINS: wallet addresses with commas between them, or * for everyone who is signed in. A publication spends the AI budget of the Switchboard's key.",
       "required": false
+    },
+    {
+      "name": "MASTHEAD_PUBLISHING",
+      "type": "var",
+      "description": "off keeps every post back: nothing goes out, is sent again or is taken off the blog. Set it before you restore a database, and take it away once you have looked at the channels.",
+      "required": false
     }
   ]
 }

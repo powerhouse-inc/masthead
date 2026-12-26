@@ -183,6 +183,10 @@ What may keep posts from going out is said once in the log and in
 hour, an engine that is off, a clock that has jumped, posts that can't be looked
 at, a database that doesn't answer.
 
+With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and
+"publish now", "send it again" and "take it off the blog" are refused with
+`PUBLISHING_OFF`. No row changes. See `docs/operations.md` for what it is for.
+
 ## Who is told what
 
 | Who                | Where                                                                    | What                                        |

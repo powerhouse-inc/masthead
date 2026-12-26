@@ -8,6 +8,7 @@ import { sharedIndex } from "../../../processors/post-index/queries.js";
 import { takenBy } from "../claims.js";
 import { createEngine } from "../engine/engine.js";
 import { sealKeys } from "../engine/seal-store.js";
+import { logFailure, problem } from "../errors.js";
 import { checkHistory } from "../permissions/audit.js";
 import { enforcement } from "../permissions/enforcement.js";
 import { postTables } from "../post-tables.js";
@@ -66,6 +67,35 @@ const KEY = Symbol.for("masthead.publishing");
 /** Kept on `globalThis`, so that a reload of the code ends the old one. */
 const holder = globalThis as { [KEY]?: Scheduler };
 
+/** Whoever sets it wants publishing to be off, also if it is misspelt. */
+const SWITCH = "MASTHEAD_PUBLISHING";
+const ON = ["", "on", "true", "1", "yes"];
+
+/**
+ * Whether whoever runs the Switchboard has turned publishing off. It isn't in
+ * the database, so that a backup that is restored can't turn it on again.
+ */
+export const isTurnedOff = (): boolean =>
+  !ON.includes((process.env[SWITCH] ?? "").trim().toLowerCase());
+
+const TURNED_OFF = `Publishing is turned off on this Switchboard with ${SWITCH}, so nothing goes out, is sent again or is taken off the blog. Whoever runs it takes the setting away, and restarts it.`;
+
+/** Refuses what would send something, or take something down. */
+export function requireTurnedOn(): void {
+  if (isTurnedOff()) throw problem("PUBLISHING_OFF", TURNED_OFF);
+}
+
+/** For the start: begins to publish, unless that is turned off. */
+export async function beginPublishing(
+  host: Host,
+  parts?: PublisherParts,
+): Promise<Scheduler | undefined> {
+  if (!isTurnedOff()) return startPublishing(host, parts);
+  await stopPublishing();
+  logFailure("Nothing is published", TURNED_OFF);
+  return undefined;
+}
+
 /** Starts it. Call this only once enforcement is confirmed. */
 export async function startPublishing(
   host: Host,
@@ -102,5 +132,5 @@ export function wake(postId: string): void {
 /** Whether posts go out by themselves, and what may keep them from it. */
 export const publishingState = (): { isOn: boolean; troubles: string[] } => ({
   isOn: holder[KEY]?.isRunning() ?? false,
-  troubles: holder[KEY]?.troubles() ?? [],
+  troubles: isTurnedOff() ? [TURNED_OFF] : (holder[KEY]?.troubles() ?? []),
 });

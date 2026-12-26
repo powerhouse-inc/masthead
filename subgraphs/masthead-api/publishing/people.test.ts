@@ -1,5 +1,12 @@
 import { PEOPLE, refusal, testDatabase } from "../testing.js";
-import { startPublishing, stopPublishing, type Host } from "./runtime.js";
+import {
+  beginPublishing,
+  isTurnedOff,
+  startPublishing,
+  stopPublishing,
+  wake,
+  type Host,
+} from "./runtime.js";
 import type { Scheduler } from "./scheduler.js";
 import {
   createWorld,
@@ -531,6 +538,100 @@ describe("who may", () => {
     }
     expect(fetchPublic).not.toHaveBeenCalled();
     expect(world.api.snapshot()).toEqual(before);
+  });
+});
+
+describe("what a person has seen", () => {
+  it("is what each decision is about", async () => {
+    const id = await sent([[x, "POST"]], REFUSED);
+    const before = seen(id);
+    world.clock("09:05");
+    // Somebody has sent it again meanwhile, and nobody knows what came of it.
+    world.engine.fate = () => unclear(true);
+    await run("mastheadRetryDelivery", before);
+    expect(status(id)).toBe("UNCLEAR");
+    const url = "https://a.example/1";
+    for (const name of [
+      ...["mastheadConfirmDelivery", "mastheadRetryDelivery"],
+      ...["mastheadSkipDelivery", "mastheadSaveLink"],
+    ]) {
+      expect(world.api.argumentsOf(name)).toContain("seenAt");
+      await expect(run(name, { ...before, url })).rejects.toMatchObject(
+        refusal("CONFLICT", /Look at it again/),
+      );
+      await expect(
+        run(name, { postId: id, channelId: x, url }),
+      ).rejects.toThrow(/seenAt/);
+    }
+    expect(status(id)).toBe("UNCLEAR");
+  });
+});
+
+describe("with MASTHEAD_PUBLISHING=off", () => {
+  beforeEach(() => vi.stubEnv("MASTHEAD_PUBLISHING", "off"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("nothing is started, sent, retried or taken off, and what is claimed stays", async () => {
+    vi.unstubAllEnvs();
+    const [unsure, claimed] = [
+      await sent(
+        [
+          ["blog", "MAIN"],
+          [x, "TEASER"],
+        ],
+        unclear(true),
+      ),
+      await world.post({ to: [[x, "POST"]], slotAt: day("09:10") }),
+    ];
+    const due = await world.post({ to: [[x, "POST"]], slotAt: day("09:20") });
+    world.engine.fate = () => new Promise(() => {});
+    world.clock("09:10");
+    await scheduler.wake(claimed);
+    await vi.waitFor(() =>
+      expect(world.engine.tries.at(-1)?.input.text).toBe("Some news."),
+    );
+    expect(status(claimed)).toBe("SENDING");
+    const row = await world.row(claimed, x);
+    const { length } = world.engine.tries;
+
+    vi.stubEnv("MASTHEAD_PUBLISHING", "off");
+    const log = vi.mocked(console.error);
+    log.mockClear();
+    const host = { relationalDb: testDatabase } as unknown as Host;
+    expect(await beginPublishing(host, world.parts)).toBeUndefined();
+    expect(log.mock.calls).toEqual([
+      [expect.stringMatching(/MASTHEAD_PUBLISHING/)],
+    ]);
+    world.clock("09:30");
+    for (const [name, args] of [
+      ["mastheadRetryDelivery", seen(unsure)],
+      ["mastheadTakeOffBlog", { postId: unsure }],
+      ["mastheadPublishNow", { postId: due }],
+    ] as const) {
+      await expect(world.api.run(name, args, editor)).rejects.toMatchObject(
+        refusal("PUBLISHING_OFF", /turned off/),
+      );
+    }
+    for (const id of [unsure, claimed, due]) wake(id);
+    expect(status(unsure)).toBe("UNCLEAR");
+    expect(world.stateOf(unsure).offBlogAt).toBeNull();
+    expect(world.stateOf(due).status).toBe("APPROVED");
+    expect(await world.row(claimed, x)).toEqual(row);
+    expect(world.engine.tries).toHaveLength(length);
+    expect(await world.api.run("mastheadFeatures", {})).toMatchObject({
+      publishing: false,
+      publishingTroubles: [expect.stringMatching(/turned off/)],
+    });
+  });
+
+  it.each(["OFF", " off ", "false", "0", "of"])("%j is off, too", (value) => {
+    vi.stubEnv("MASTHEAD_PUBLISHING", value);
+    expect(isTurnedOff()).toBe(true);
+  });
+
+  it.each(["", "on", "true", "1"])("%j isn't", (value) => {
+    vi.stubEnv("MASTHEAD_PUBLISHING", value);
+    expect(isTurnedOff()).toBe(false);
   });
 });
 

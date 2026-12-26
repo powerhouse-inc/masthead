@@ -30,7 +30,7 @@ import {
 } from "./post-access.js";
 import { POST_WORDS } from "./post-errors.js";
 import { postTables, type PostTables } from "./post-tables.js";
-import { wake } from "./publishing/runtime.js";
+import { requireTurnedOn, wake } from "./publishing/runtime.js";
 import { requireReady } from "./ready.js";
 import { MastheadPostChange, MastheadSeenTimesInput } from "./schema.js";
 import { now } from "./shared.js";
@@ -334,7 +334,10 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
     args: { postId: POST_ID },
     type: ph.ref(MastheadPostChange, { required: true }),
     resolve: async (call) => {
-      const answer = await asEditor(call, (at) => publishNow(call, at));
+      const answer = await asEditor(call, (at) => {
+        requireTurnedOn();
+        return publishNow(call, at);
+      });
       wake(call.args.postId);
       return answer;
     },
