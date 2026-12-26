@@ -25,12 +25,13 @@ import type {
   ReviewActions,
   Seen,
   SeenStep,
+  SeenWithPlaces,
   SlotChoice,
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
-import { conflictWith, stepSeen } from "./revision.js";
-import { factsOf, upload } from "./memory-media.js";
+import { arePlacesAsSeen, conflictWith, stepSeen } from "./revision.js";
+import { factsOf, isUsed, upload } from "./memory-media.js";
 import { assertFree, scheduled, slotOf } from "./memory-plan.js";
 
 const { actions } = Post;
@@ -81,7 +82,7 @@ export function change(
   postId: string,
   doing: Doing,
   steps: (who: { by: { id: string }; at: string; post: PostDoc }) => PostStep[],
-  on: number | Partial<Seen> = {},
+  on: number | Partial<SeenWithPlaces> = {},
 ): PostDoc {
   const post = memory.post(postId);
   const me = memory.me();
@@ -93,12 +94,16 @@ export function change(
     throw fail("FORBIDDEN", message);
   }
   const { contentRevision, reviews } = post.state;
-  const seen: Partial<Seen> =
+  const seen: Partial<SeenWithPlaces> =
     typeof on === "number" ? { contentRevision: on } : on;
   const { contentRevision: text = contentRevision } = seen;
-  const { seenReviews = reviews.length } = seen;
-  if (text !== contentRevision || seenReviews !== reviews.length) {
-    throw new Failed(conflictWith(post));
+  const { seenReviews = reviews.length, seenPlaces = [] } = seen;
+  if (text !== contentRevision) throw new Failed(conflictWith(post));
+  if (seenReviews !== reviews.length) {
+    throw new Failed(conflictWith(post, "review"));
+  }
+  if (!arePlacesAsSeen(post.state, seenPlaces)) {
+    throw new Failed(conflictWith(post, "place"));
   }
   const who = { by: { id: me.id }, at: memory.iso(), post };
   return memory.save(postId, (stored) => played(stored, ...steps(who)));
@@ -117,10 +122,7 @@ function refusedSlot(memory: Memory, slot: SlotChoice): Refusal | null {
 
 /** That it is still where the person saw it, if they say so. */
 function assertStep({ state }: PostDoc, seen: SeenStep = stepSeen(state)) {
-  const { status, seenReviews } = stepSeen(state);
-  if (status !== seen.status || seenReviews !== seen.seenReviews) {
-    throw new Refused("WrongStatus");
-  }
+  if (state.status !== seen.status) throw new Refused("WrongStatus");
 }
 
 export function writingActions(memory: Memory): WritingActions {
@@ -141,8 +143,13 @@ export function writingActions(memory: Memory): WritingActions {
   const edited = (
     postId: string,
     steps: (who: Who) => PostStep[],
-    on: number | Seen,
+    on: number | Partial<SeenWithPlaces>,
   ) => change(memory, postId, "editPost", steps, on).state.contentRevision;
+  /** A text doesn't care for what has become of the places. */
+  const textOf = (on: number | Seen) =>
+    typeof on === "number"
+      ? on
+      : { contentRevision: on.contentRevision, seenReviews: on.seenReviews };
 
   return {
     createPost: ({ title, brief, status, destinations, slot, origin }) =>
@@ -189,7 +196,7 @@ export function writingActions(memory: Memory): WritingActions {
         const step = ({ by, at }: Who) => [
           actions.editContent({ ...input, by, at }),
         ];
-        return edited(postId, step, on);
+        return edited(postId, step, textOf(on));
       }),
     editBrief: (postId, brief, was) =>
       run(() => {
@@ -219,18 +226,18 @@ export function writingActions(memory: Memory): WritingActions {
           assertPlace(memory, post.state, channelId);
           return [actions.editDestination({ channelId, ...input, by, at })];
         };
-        return edited(postId, step, on);
+        return edited(postId, step, textOf(on));
       }),
     removeDestination: (postId, channelId, on) =>
       run(() => {
         const step = ({ by, at }: Who) => [
           actions.removeDestination({ channelId, by, at }),
         ];
-        return edited(postId, step, on);
+        return edited(postId, step, textOf(on));
       }),
     addMedia: (postId, file, about, options) =>
       run(async () => {
-        await upload(memory, options);
+        await upload(memory, file, options);
         const id = generateId();
         const ref = `attachment://v1:${id}` as const;
         const media = { id, ref, ...(await factsOf(file)), ...about };
@@ -240,6 +247,7 @@ export function writingActions(memory: Memory): WritingActions {
           options?.seenReviews,
         );
         memory.keepFile(ref, file);
+        isUsed(file);
         return { mediaId: id, ...done };
       }),
     describeMedia: (postId, id, alt, on) =>
@@ -247,12 +255,12 @@ export function writingActions(memory: Memory): WritingActions {
         const step = ({ by, at }: Who) => [
           actions.updateMedia({ id, alt, by, at }),
         ];
-        return edited(postId, step, on);
+        return edited(postId, step, textOf(on));
       }),
     removeMedia: (postId, id, on) =>
       run(() => {
         const step = ({ by, at }: Who) => [actions.removeMedia({ id, by, at })];
-        return edited(postId, step, on);
+        return edited(postId, step, textOf(on));
       }),
     setCover: (postId, mediaId, seenReviews) =>
       run(() => {
@@ -268,25 +276,28 @@ export function writingActions(memory: Memory): WritingActions {
       }),
     resubmit: (postId, seen) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at, post }) => {
+        const steps = ({ by, at, post }: Who) => {
           assertStep(post, seen);
           assertReady(memory, post);
           return [actions.withdraw({ by, at }), actions.submit({ by, at })];
-        });
+        };
+        change(memory, postId, "submitPost", steps, seen);
       }),
     withdraw: (postId, seen) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at, post }) => {
+        const steps = ({ by, at, post }: Who) => {
           assertStep(post, seen);
           return [actions.withdraw({ by, at })];
-        });
+        };
+        change(memory, postId, "submitPost", steps, seen);
       }),
     archive: (postId, seen) =>
       run(() => {
-        change(memory, postId, "archive", ({ by, at, post }) => {
+        const steps = ({ by, at, post }: Who) => {
           assertStep(post, seen);
           return [actions.archive({ by, at })];
-        });
+        };
+        change(memory, postId, "archive", steps, seen);
       }),
     restore: (postId) =>
       run(() => {

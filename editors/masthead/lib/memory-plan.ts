@@ -1,11 +1,20 @@
 /** Slots and deliveries in memory, under the rules the API will have. */
 import { Post } from "../../../document-models/post/index.js";
+import { waitsForLink } from "../../../lib/deliveries.js";
 import { whereLeads } from "../../../lib/new-channel.js";
 import { can } from "../../../lib/roles.js";
 import { slotAt } from "../../../lib/slots.js";
-import { answer, change, fail } from "./memory-actions.js";
+import { answer, change, Failed, fail } from "./memory-actions.js";
 import type { Memory } from "./memory-newsroom.js";
-import type { DeliveryActions, PlanActions, SlotChoice } from "./newsroom.js";
+import { Refused } from "./memory-posts.js";
+import type {
+  DeliveryActions,
+  PlanActions,
+  PostLink,
+  PostState,
+  SlotChoice,
+} from "./newsroom.js";
+import { arePlacesAsSeen, conflictWith } from "./revision.js";
 import { addressOf, shortAddress } from "./page-address.js";
 import { whyNotNowIn } from "./now.js";
 import { GONE } from "./room.js";
@@ -106,6 +115,7 @@ export function planActions(memory: Memory): PlanActions {
       }),
     publishNow: (postId) =>
       answer(memory, () => {
+        assertPublishing(memory);
         const { state } = memory.post(postId);
         const why = whyNotNowIn(
           state,
@@ -122,48 +132,117 @@ export function planActions(memory: Memory): PlanActions {
   };
 }
 
+/** Nothing goes out while whoever runs the server has stopped it. */
+function assertPublishing(memory: Memory) {
+  if (!memory.isPublishing()) throw fail("PUBLISHING_OFF");
+}
+
 export function deliveryActions(memory: Memory): DeliveryActions {
+  /** The place as the person saw it, or a conflict. */
+  const seenOf = (postId: string, channelId: string, seenAt: string) => {
+    const { state } = memory.post(postId);
+    const delivery = state.deliveries.find(
+      (one) => one.channelId === channelId,
+    );
+    if (!delivery) throw new Refused("DestinationNotFound");
+    const seen = { seenPlaces: [{ channelId, at: seenAt }] };
+    return { state, seen, delivery };
+  };
   const record = (
     postId: string,
     channelId: string,
+    seenAt: string,
     status: "SENT" | "QUEUED" | "SKIPPED",
     url?: string,
-  ) =>
-    answer(memory, () => {
-      change(memory, postId, "handleDelivery", ({ by, at, post }) => {
-        const attempts =
-          post.state.deliveries.find((one) => one.channelId === channelId)
-            ?.attempts ?? 0;
-        return [
-          actions.recordDelivery({ channelId, status, url, attempts, by, at }),
-        ];
-      });
-    });
+  ) => {
+    const { seen, delivery } = seenOf(postId, channelId, seenAt);
+    const { attempts } = delivery;
+    const steps = ({ by, at }: { by: { id: string }; at: string }) => [
+      actions.recordDelivery({ channelId, status, url, attempts, by, at }),
+    ];
+    change(memory, postId, "handleDelivery", steps, seen);
+  };
+  /** The places that wait for the link of this one. */
+  const waitingFor = (state: PostState, channelId: string) =>
+    state.destinations.some(
+      (one) => one.channelId === channelId && one.role === "MAIN",
+    ) &&
+    state.destinations.some(
+      (place) =>
+        waitsForLink(place, memory.moduleOf) &&
+        state.deliveries.some(
+          (one) =>
+            one.channelId === place.channelId &&
+            (one.status === "WAITING" || one.status === "QUEUED"),
+        ),
+    );
+  const assertFresh = (postId: string, channelId: string, seenAt: string) => {
+    const { state, seen } = seenOf(postId, channelId, seenAt);
+    if (!arePlacesAsSeen(state, seen.seenPlaces)) {
+      throw new Failed(conflictWith(memory.post(postId), "place"));
+    }
+    return state;
+  };
   return {
-    confirmSent: (postId, channelId, url) =>
-      record(postId, channelId, "SENT", url),
-    sendAgain: (postId, channelId) => record(postId, channelId, "QUEUED"),
-    skip: (postId, channelId) => record(postId, channelId, "SKIPPED"),
-    saveLink: async (postId, channelId, url) => {
-      const refusal = linkProblem(memory, channelId, url);
-      if (refusal === null) return record(postId, channelId, "SENT", url);
-      return answer(memory, () => {
-        throw fail("INVALID", refusal);
-      });
-    },
-    changeRefused: (postId, channelId, input) =>
+    confirmSent: (postId, channelId, seenAt, link) =>
       answer(memory, () => {
-        change(memory, postId, "handleDelivery", ({ by, at }) => [
+        const state = assertFresh(postId, channelId, seenAt);
+        if (link) assertLink(memory, channelId, link);
+        else if (waitingFor(state, channelId)) throw fail("LINK_NEEDED");
+        record(postId, channelId, seenAt, "SENT", link?.url);
+      }),
+    sendAgain: (postId, channelId, seenAt) =>
+      answer(memory, () => {
+        assertPublishing(memory);
+        const state = assertFresh(postId, channelId, seenAt);
+        const place = state.destinations.find(
+          (one) => one.channelId === channelId,
+        );
+        // What it points to is off the blog.
+        const pointsNowhere =
+          state.offBlogAt !== null &&
+          place !== undefined &&
+          waitsForLink(place, memory.moduleOf);
+        if (pointsNowhere) throw fail("ONLY_SKIP");
+        record(postId, channelId, seenAt, "QUEUED");
+      }),
+    skip: (postId, channelId, seenAt) =>
+      answer(memory, () => record(postId, channelId, seenAt, "SKIPPED")),
+    saveLink: (postId, channelId, seenAt, link) =>
+      answer(memory, () => {
+        assertFresh(postId, channelId, seenAt);
+        assertLink(memory, channelId, link);
+        record(postId, channelId, seenAt, "SENT", link.url);
+      }),
+    changeRefused: (postId, channelId, input, seenAt) =>
+      answer(memory, () => {
+        const { seen } = seenOf(postId, channelId, seenAt);
+        const steps = ({ by, at }: { by: { id: string }; at: string }) => [
           actions.reopenDestination({ channelId, ...input, by, at }),
-        ]);
+        ];
+        change(memory, postId, "handleDelivery", steps, seen);
       }),
     takeOffBlog: (postId) =>
       answer(memory, () => {
+        assertPublishing(memory);
         change(memory, postId, "takeOffBlog", ({ by, at }) => [
           actions.takeOffBlog({ by, at }),
         ]);
       }),
   };
+}
+
+/** Pretends a page that only subscribers can open. */
+const PRIVATE = /subscribers/;
+
+function assertLink(
+  memory: Memory,
+  channelId: string,
+  { url, hasOpened = false }: PostLink,
+) {
+  const why = linkProblem(memory, channelId, url);
+  if (why !== null) throw fail("LINK", why);
+  if (PRIVATE.test(url) && !hasOpened) throw fail("LINK_UNSURE");
 }
 
 /** Why this can't be the link of the published post, or null if it can. */

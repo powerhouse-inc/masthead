@@ -9,6 +9,7 @@
  *
  * `SEEDS=3000 pnpm vitest run at-random` looks further than the suite does.
  */
+import { stepSeen } from "../../lib/revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
@@ -356,7 +357,8 @@ function step(page: Page, count: () => string) {
         return actions.approve(read);
       });
     } else if (status === "APPROVED") {
-      void draft.step(() => actions.withdraw(POST));
+      const seen = stepSeen(draft.view().post.state);
+      void draft.step(() => actions.withdraw(POST, seen));
     } else void draft.step(() => actions.submit(POST));
   } else if (roll < 97 && draft && shown) {
     const left = shown.leftovers.at(0);

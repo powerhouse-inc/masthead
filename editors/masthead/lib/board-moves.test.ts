@@ -416,7 +416,7 @@ describe("what others do meanwhile", () => {
     newsroom.become("wren");
     const { actions } = newsroom.snapshot();
     const refused = await refusal(actions.withdraw("battery", seen));
-    expect(refused.message).toMatch(/faster/);
+    expect(refused.message).toMatch(/reviewed/);
     expect(postIn(newsroom, "battery").state.status).toBe("APPROVED");
     newsroom.become("noor");
     await refusal(newsroom.snapshot().actions.archive("battery", seen));
@@ -512,7 +512,11 @@ describe("what the board offers is what the newsroom does", () => {
         if (back !== null) {
           count("undone");
           const { actions } = newsroom.snapshot();
-          await value(actions[back](id));
+          await value(
+            back === "withdraw" || back === "archive"
+              ? actions[back](id, stepSeen(postIn(newsroom, id).state))
+              : actions[back](id),
+          );
           const again = postIn(newsroom, id).state;
           for (const key of [
             "status",
@@ -557,7 +561,7 @@ function attempt(
         ? state.publishedAt === null
           ? actions.restore(id)
           : null
-        : actions.withdraw(id);
+        : actions.withdraw(id, stepSeen(state));
     case "IN_REVIEW":
       return actions.submit(id);
     case "CHANGES_REQUESTED":

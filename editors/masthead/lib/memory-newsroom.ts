@@ -104,6 +104,8 @@ export interface Memory {
   ): void;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
+  /** False while whoever runs the server has stopped publishing. */
+  isPublishing(): boolean;
   /** Why channels with a service behind them don't work, or null. */
   workflowsMissing(): string | null;
   signInPage(channelId: string): string;
@@ -128,6 +130,8 @@ export interface MemoryNewsroom extends Newsroom {
   /** The next action is done, but its answer gets lost on the way. */
   loseNextAnswer(): void;
   setWorkflows(areOn: boolean): void;
+  /** Stops all publishing, or goes on with it, as whoever runs the server can. */
+  setPublishing(isOn: boolean): void;
   /** The person has signed in on the page of a pretended service. */
   finishSignIn(channelId: string): void;
   /** Breaks a channel's connection. */
@@ -174,6 +178,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     options.posts.map((post) => [post.document.header.id, post]),
   );
   let workflows = true;
+  let publishing = true;
   let asked = 0;
   /** Goes up with every change, so each desk knows if its snapshot is old. */
   let version = 0;
@@ -258,6 +263,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     origins: new Map(),
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
+    isPublishing: () => publishing,
     workflowsMissing: () => (workflows ? null : NO_WORKFLOWS),
     signInPage: (id) => `${signInPage}?channel=${encodeURIComponent(id)}`,
   };
@@ -394,6 +400,10 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       setAi: (hasAi) => ai.setSwitchboardKey(hasAi),
       finishSignIn: (id) => channels.finishSignIn(id),
       breakChannel: (id, what) => channels.break(id, what),
+      setPublishing(next) {
+        publishing = next;
+        changed();
+      },
       setWorkflows(next) {
         workflows = next;
         changed();

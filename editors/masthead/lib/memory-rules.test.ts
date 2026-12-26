@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
-import type { Answer } from "./newsroom.js";
+import type { Answer, PostDoc } from "./newsroom.js";
 import {
   afterConflict,
   isReviewSince,
   revisionAfter,
+  seenIn,
   stepSeen,
 } from "./revision.js";
 import { titleOf } from "./standing.js";
@@ -20,6 +21,10 @@ afterEach(() => {
 });
 
 const desk = () => atDesk(sampleNewsroom());
+
+/** The delivery as the person has it before them. */
+const at = ({ state }: PostDoc, channelId: string) =>
+  state.deliveries.find((one) => one.channelId === channelId)!.at;
 
 describe("what the API will refuse, too", () => {
   it("is a review of a main post without an address", async () => {
@@ -55,11 +60,12 @@ describe("what the API will refuse, too", () => {
     const room = sampleNewsroom();
     const { actions, post } = atDesk(room);
     const { contentRevision } = post("zip").state;
+    const on = seenIn(post("zip").state);
     const to = (channelId: string, role: "MAIN" | "POST" = "POST") => [
       { channelId, role, delayMinutes: 0 },
     ];
     const set = (channelId: string, role?: "MAIN") =>
-      actions.setDestinations("zip", to(channelId, role), contentRevision);
+      actions.setDestinations("zip", to(channelId, role), on);
     expect(await refusal(set("nowhere"))).toMatchObject({ code: "INVALID" });
     expect(await refusal(set("x", "MAIN"))).toMatchObject({
       code: "INVALID",
@@ -176,8 +182,7 @@ describe("a review that somebody hasn't seen", () => {
   it("stops every change that would take it back", async () => {
     const room = sampleNewsroom();
     const { actions, post } = atDesk(room);
-    const { contentRevision, reviews } = post("kettle").state;
-    const on = { contentRevision, seenReviews: reviews.length };
+    const on = seenIn(post("kettle").state);
     const dario = atDesk(room, "dario");
     await value(dario.actions.approve(post("kettle")));
     atDesk(room);
@@ -223,11 +228,132 @@ describe("a step that somebody was faster with", () => {
       () => actions.archive("kettle", seen),
     ]) {
       expect(await refusal(step())).toMatchObject({
-        code: "REFUSED",
-        message: "Somebody was faster, and the post is past this step.",
+        code: "CONFLICT",
+        message: expect.stringMatching(/^Somebody has reviewed this post/),
       });
     }
+    // Neither is a text that isn't on their screen taken back.
+    const read = stepSeen(post("kettle").state);
+    const { contentRevision } = read;
+    await value(
+      actions.editPost("kettle", { title: "Another" }, contentRevision),
+    );
+    expect(await refusal(actions.withdraw("kettle", read))).toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringMatching(/^Somebody has changed this text/),
+    });
     await value(actions.withdraw("kettle", stepSeen(post("kettle").state)));
+  });
+});
+
+describe("places that a colleague has just changed", () => {
+  it("don't come back by somebody else's change, without their text", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const { state } = post("kettle");
+    const on = seenIn(state);
+    // Neither the revision nor the number of reviews tells of it.
+    const dario = room.deskOf("dario").snapshot().actions;
+    await value(dario.removeDestination("kettle", "x", on));
+    const all = state.destinations.map(({ channelId, role, delayMinutes }) => ({
+      ...{ channelId, role, delayMinutes },
+    }));
+    expect(
+      await refusal(actions.setDestinations("kettle", all, on)),
+    ).toMatchObject({
+      code: "CONFLICT",
+      message: expect.stringMatching(/^Somebody has changed .* this place/),
+    });
+    const { destinations } = post("kettle").state;
+    expect(destinations.some(({ channelId }) => channelId === "x")).toBe(false);
+  });
+});
+
+describe("a decision about a place", () => {
+  it("counts only for what the person has looked at", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const seenAt = at(post("glue"), "bluesky");
+    const dario = room.deskOf("dario").snapshot().actions;
+    await value(dario.sendAgain("glue", "bluesky", seenAt));
+    for (const decide of [
+      () => actions.confirmSent("glue", "bluesky", seenAt),
+      () => actions.sendAgain("glue", "bluesky", seenAt),
+      () => actions.skip("glue", "bluesky", seenAt),
+      () =>
+        actions.saveLink("glue", "bluesky", seenAt, { url: "https://a.b/c" }),
+    ]) {
+      expect(await refusal(decide())).toMatchObject({ code: "CONFLICT" });
+    }
+  });
+
+  it("asks for the link that others wait for", async () => {
+    const { actions, post } = desk();
+    const seenAt = at(post("letter41"), "substack");
+    expect(
+      await refusal(actions.confirmSent("letter41", "substack", seenAt)),
+    ).toMatchObject({ code: "LINK_NEEDED" });
+  });
+
+  it("asks for a look at a link that the server can't open", async () => {
+    const { actions, post } = desk();
+    const seenAt = at(post("letter41"), "substack");
+    const url = "https://letters.putright.example/p/for-subscribers";
+    const save = (hasOpened?: boolean) =>
+      actions.saveLink("letter41", "substack", seenAt, { url, hasOpened });
+    expect(await refusal(save())).toMatchObject({ code: "LINK_UNSURE" });
+    await value(save(true));
+  });
+
+  it("can only leave a teaser out whose article is off the blog", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    await value(actions.takeOffBlog("glue"));
+    const { deliveries } = post("glue").state;
+    const teaser = deliveries.find(({ status }) => status === "UNCLEAR")!;
+    expect(
+      await refusal(actions.sendAgain("glue", teaser.channelId, teaser.at)),
+    ).toMatchObject({ code: "ONLY_SKIP" });
+    await value(actions.skip("glue", teaser.channelId, teaser.at));
+  });
+
+  it("sends nothing while whoever runs the server has stopped it", async () => {
+    const room = sampleNewsroom();
+    room.setPublishing(false);
+    const { actions, post } = atDesk(room);
+    const seenAt = at(post("glue"), "bluesky");
+    const off = { code: "PUBLISHING_OFF" };
+    expect(
+      await refusal(actions.sendAgain("glue", "bluesky", seenAt)),
+    ).toMatchObject(off);
+    expect(await refusal(actions.publishNow("bulb"))).toMatchObject(off);
+    expect(await refusal(actions.takeOffBlog("glue"))).toMatchObject(off);
+    // What sends nothing is still possible.
+    await value(actions.confirmSent("glue", "bluesky", seenAt));
+  });
+});
+
+describe("a file that is sent again after somebody's review", () => {
+  it("doesn't go up a second time", async () => {
+    const room = sampleNewsroom({ delay: 20 });
+    const { actions, post } = atDesk(room);
+    const file = new File(["film"], "film.mp4", { type: "video/mp4" });
+    const about = { alt: "A kettle", aiGenerated: false };
+    const { length } = post("kettle").state.reviews;
+    const first = actions.addMedia("kettle", file, about, {
+      seenReviews: length,
+    });
+    const dario = room.deskOf("dario").snapshot();
+    void dario.actions.approve(dario.posts.find(({ id }) => id === "kettle")!);
+    expect(await refusal(first)).toMatchObject({ code: "CONFLICT" });
+    const parts: number[] = [];
+    await value(
+      actions.addMedia("kettle", file, about, {
+        seenReviews: length + 1,
+        onProgress: (part) => parts.push(part),
+      }),
+    );
+    expect(parts).toEqual([1]);
   });
 });
 
@@ -325,7 +451,15 @@ describe("a new channel", () => {
     const room = sampleNewsroom();
     const { actions, post } = atDesk(room);
     expect(post("letter41").state.destinations[0].channelId).toBe("substack");
-    const save = (url: string) => actions.saveLink("letter41", "substack", url);
+    const save = (url: string) =>
+      actions.saveLink(
+        "letter41",
+        "substack",
+        at(post("letter41"), "substack"),
+        {
+          url,
+        },
+      );
     const address = "https://letters.putright.example";
     expect((await refusal(save("https://other.example/p/1"))).message).toBe(
       "This link is not on letters.putright.example, the address set for Substack.",
@@ -464,12 +598,21 @@ describe("edits", () => {
       await value(actions.setReviewRules(rules));
       // Sent to a channel that is switched off, it fails.
       await value(actions.setChannelEnabled("bluesky", false));
-      await value(actions.sendAgain("glue", "bluesky"));
+      await value(
+        actions.sendAgain("glue", "bluesky", at(post("glue"), "bluesky")),
+      );
       room.tick();
       room.skip(2000);
       room.tick();
       const change = { text: "Glue, again {link}" };
-      await value(actions.changeRefused("glue", "bluesky", change));
+      await value(
+        actions.changeRefused(
+          "glue",
+          "bluesky",
+          change,
+          at(post("glue"), "bluesky"),
+        ),
+      );
       const dario = atDesk(room, "dario");
       return value(dario.actions.approveDestination(post("glue"), "bluesky"));
     };
@@ -507,7 +650,7 @@ describe("actions", () => {
       actions.approveDestination(desk().post("zip"), "x"),
       actions.approveDestination(desk().post("zip"), "nowhere"),
       actions.schedule("zip", never),
-      actions.saveLink("zip", nothing, nothing),
+      actions.saveLink("zip", nothing, nothing, { url: nothing }),
       actions.saveSlot(undefined as never),
       actions.addMember({} as never),
       actions.connectChannel(nothing, {}),
@@ -707,7 +850,10 @@ describe("a text that a place can't take", () => {
       "SENDING",
     );
     const change = { text: "Short." };
-    await value(atDesk(room).actions.changeRefused("battery", "x", change));
+    const seenAt = at(noor.post("battery"), "x");
+    await value(
+      atDesk(room).actions.changeRefused("battery", "x", change, seenAt),
+    );
   });
 });
 

@@ -9,8 +9,9 @@ import type {
   PostDoc,
   Ready,
   Refusal,
-  Seen,
+  SeenWithPlaces,
 } from "../../lib/newsroom.js";
+import { seenIn } from "../../lib/revision.js";
 import type { Field } from "../../lib/words.js";
 import { approvalOf, type Saving } from "./draft-types.js";
 import { textsOf } from "./fields.js";
@@ -77,9 +78,9 @@ export function createSaver(options: SaverOptions) {
   let isAway = !isThere();
 
   /** What the next change is made on. */
-  const on = (): Seen => ({
+  const on = (): SeenWithPlaces => ({
+    ...seenIn(texts.post().state),
     contentRevision: revision,
-    seenReviews: texts.post().state.reviews.length,
   });
 
   // ── how it stands ───────────────────────────────────────────────────────

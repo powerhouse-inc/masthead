@@ -14,7 +14,7 @@ import type {
   Answering,
   PostDoc,
   Revised,
-  Seen,
+  SeenWithPlaces,
 } from "../../lib/newsroom.js";
 import { revisionAfter } from "../../lib/revision.js";
 import { isSaved, wordsOf, type Field } from "../../lib/words.js";
@@ -148,7 +148,7 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
      * - the post was approved meanwhile, and the change would take that back.
      */
     change<T>(
-      task: (on: Seen, post: PostDoc) => Answering<T>,
+      task: (on: SeenWithPlaces, post: PostDoc) => Answering<T>,
       options: ChangeOptions = {},
     ): Answering<T> {
       const { takesAway, approval = approvalOf(seenNow().post.state) } =

@@ -8,7 +8,7 @@ import {
 import { delayText, joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Field, LinkButton, MediaView } from "../../ui/index.js";
-import { useFollowers, type Row } from "./DeliveryRows.js";
+import { seenAtOf, useFollowers, type Row } from "./DeliveryRows.js";
 import { fileName, handOver, type HandedOver } from "./hand-over.js";
 import { Do, Why } from "./Row.js";
 
@@ -152,6 +152,8 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
   const { act, isBusy } = useAct();
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** The server can't open it, so the person has to. */
+  const [isUnsure, setUnsure] = useState(false);
   const [first] = useFollowers({ post, channelId }).toSorted(
     (one, other) => one.delayMinutes - other.delayMinutes,
   );
@@ -163,22 +165,29 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
     delay: first.delayMinutes,
   };
 
-  function save(event: FormEvent) {
-    event.preventDefault();
+  function save(hasOpened: boolean) {
     setError(null);
-    void act(() => actions.saveLink(post.id, channelId, url.trim()), {
+    const link = { url: url.trim(), hasOpened };
+    const seenAt = seenAtOf({ post, channelId });
+    void act(() => actions.saveLink(post.id, channelId, seenAt, link), {
       done: !follow
         ? "Link saved."
         : follow.delay === 0
           ? `Link saved. ${follow.name} follows now.`
           : `Link saved. ${follow.name} follows in ${delayText(follow.delay)}.`,
-      refused: ({ message }) => setError(message),
+      refused({ code, message }) {
+        setUnsure(code === "LINK_UNSURE");
+        if (code !== "LINK_UNSURE") setError(message);
+      },
     });
   }
   return (
     <form
       className="mt-2.5 flex flex-wrap items-start gap-2"
-      onSubmit={save}
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        save(false);
+      }}
       noValidate
     >
       <div className="min-w-[min(100%,14rem)] flex-1">
@@ -195,12 +204,31 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
           }
           value={url}
           error={error}
-          onChange={(event) => setUrl(event.target.value)}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            setUnsure(false);
+          }}
         />
       </div>
       <Button look="solid" type="submit" busy={isBusy} busyLabel="Saving">
         {label}
       </Button>
+      {isUnsure && (
+        <div role="alert" className="w-full border-l-4 border-mh-red pl-3">
+          <p>
+            The server can’t open this link. Open it in a private window. Can
+            everybody read the post there?
+          </p>
+          <Do>
+            <Button busy={isBusy} onClick={() => save(true)}>
+              Yes, everybody can read it
+            </Button>
+            <LinkButton href={url.trim()} away>
+              Open the link
+            </LinkButton>
+          </Do>
+        </div>
+      )}
     </form>
   );
 }

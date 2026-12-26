@@ -22,6 +22,7 @@ import { newNonce } from "./once.js";
 import type { PlaceChoice } from "./picking.js";
 import { samePlaces } from "./presets.js";
 import { refusalOf } from "./refusals.js";
+import { seenIn } from "./revision.js";
 import { slotOf, titleOf } from "./standing.js";
 
 /** A new post as it was chosen. It can be kept as JSON. */
@@ -159,7 +160,8 @@ async function reworded(
     revision = answer.value;
   }
   if (!samePlaces(state.destinations, destinations)) {
-    const answer = await actions.setDestinations(id, destinations, revision);
+    const on = { ...seenIn(state), contentRevision: revision };
+    const answer = await actions.setDestinations(id, destinations, on);
     if (!answer.ok) return answer;
   }
   if (state.brief !== brief) {

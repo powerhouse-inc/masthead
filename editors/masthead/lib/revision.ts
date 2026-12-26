@@ -6,15 +6,55 @@ import type {
   Refusal,
   Revised,
   Seen,
+  SeenPlace,
   SeenStep,
+  SeenWithPlaces,
 } from "./newsroom.js";
 
-/** What every newsroom answers if the text isn't any more what was changed. */
-export const conflictWith = (newer: PostDoc): Refusal => ({
-  code: "CONFLICT",
-  message: "Somebody has changed this text at the same time.",
-  newer,
+const CONFLICTS = {
+  text: "Somebody has changed this text at the same time.",
+  review:
+    "Somebody has reviewed this post at the same time, so nothing was changed. Read the review first.",
+  place:
+    "Somebody has changed or decided about this place at the same time, so nothing was changed. Look at it again.",
+};
+
+/**
+ * What every newsroom answers if something isn't any more what somebody saw.
+ * `newer` has to come from the same copy as the snapshot: `revision` can differ
+ * between copies, and the page ignores a lower one.
+ */
+export const conflictWith = (
+  newer: PostDoc,
+  about: keyof typeof CONFLICTS = "text",
+): Refusal => ({ code: "CONFLICT", message: CONFLICTS[about], newer });
+
+/** What to name with a change that was made on this post. */
+export const seenIn = (state: PostState): SeenWithPlaces => ({
+  contentRevision: state.contentRevision,
+  seenReviews: state.reviews.length,
+  seenPlaces: state.destinations.map(({ channelId, delayMinutes }) => {
+    const delivery = state.deliveries.find(
+      (one) => one.channelId === channelId,
+    );
+    return { channelId, delayMinutes, ...(delivery && { at: delivery.at }) };
+  }),
 });
+
+/** Whether each of these places is still as somebody saw it. */
+export const arePlacesAsSeen = (
+  { destinations, deliveries }: PostState,
+  seen: readonly SeenPlace[],
+): boolean =>
+  seen.every(({ channelId, delayMinutes, at }) => {
+    const isIt = (one: { channelId: string }) => one.channelId === channelId;
+    const place = destinations.find(isIt);
+    return (
+      place !== undefined &&
+      (delayMinutes === undefined || delayMinutes === place.delayMinutes) &&
+      (at === undefined || at === deliveries.find(isIt)?.at)
+    );
+  });
 
 /**
  * Call this after `addMedia` and `setCover`, which go through
@@ -47,9 +87,10 @@ export const isReviewSince = (
   state.reviews.length !== seenReviews;
 
 /** What to name when somebody takes a post back or puts it away. */
-export const stepSeen = ({ status, reviews }: PostState): SeenStep => ({
-  status,
-  seenReviews: reviews.length,
+export const stepSeen = (state: PostState): SeenStep => ({
+  status: state.status,
+  contentRevision: state.contentRevision,
+  seenReviews: state.reviews.length,
 });
 
 /**

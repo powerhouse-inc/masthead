@@ -76,9 +76,7 @@ export function RefusedPart({
   const isSame = isSameChange(start, change);
   const cover = state.media.find(({ id }) => id === state.coverId);
   const chosen = change.withoutMedia ? null : change.mediaId;
-  const error = state.deliveries.find(
-    (one) => one.channelId === channelId,
-  )?.error;
+  const delivery = state.deliveries.find((one) => one.channelId === channelId);
 
   async function send() {
     const answer = await act(
@@ -87,6 +85,7 @@ export function RefusedPart({
           draft.postId,
           channelId,
           changedParts(start, change),
+          delivery?.at ?? "",
         ),
       { done: "Changed. Once somebody has approved it, it goes there." },
     );
@@ -100,8 +99,8 @@ export function RefusedPart({
       <div>
         <h2 className="font-semibold">Change it for {name}</h2>
         <p className="mt-1">
-          {error} What you change here is only for {name}. It needs an approval,
-          and nothing else goes out again.
+          {delivery?.error} What you change here is only for {name}. It needs an
+          approval, and nothing else goes out again.
         </p>
       </div>
       <div>

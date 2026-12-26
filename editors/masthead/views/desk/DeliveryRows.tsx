@@ -1,4 +1,5 @@
 /** What a person has to do about a post that is on its way. */
+import { useState } from "react";
 import { waitsForLink } from "../../../../lib/deliveries.js";
 import {
   helpAfterRefusal,
@@ -15,8 +16,9 @@ import {
   useMinute,
   useReady,
   useRoom,
+  wordsOf,
 } from "../../lib/use-newsroom.js";
-import { Button, LinkButton } from "../../ui/index.js";
+import { Button, LinkButton, useToaster } from "../../ui/index.js";
 import { LinkForm } from "./HandOff.js";
 import { Do, Quote, Why } from "./Row.js";
 
@@ -43,11 +45,64 @@ export function useFollowers({ post: { state }, channelId }: Row) {
   );
 }
 
-export function Unclear({ post, channelId }: Row) {
+/** What a person decides is about the delivery as they have it before them. */
+export const seenAtOf = ({ post: { state }, channelId }: Row): string =>
+  state.deliveries.find((one) => one.channelId === channelId)?.at ?? "";
+
+/**
+ * Sends it again. If that can't work any more, `isOver` says so, and all that is
+ * left is to leave it out.
+ */
+function useSendAgain({ post, channelId }: Row) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
+  const { say } = useToaster();
+  const [isOver, setOver] = useState(false);
+  const sendAgain = () =>
+    act(
+      () =>
+        actions.sendAgain(post.id, channelId, seenAtOf({ post, channelId })),
+      {
+        done: (_, { posts }, now) =>
+          sentAgainSays(
+            posts.find(({ id }) => id === post.id) ?? post,
+            channelId,
+            room,
+            now,
+          ),
+        refused(why) {
+          if (why.code === "ONLY_SKIP") setOver(true);
+          else say({ text: wordsOf(why), isRefusal: true });
+        },
+      },
+    );
+  return { sendAgain: () => void sendAgain(), isBusy, isOver };
+}
+
+const Over = ({ post, channelId }: Row) => (
+  <div role="alert">
+    <Why>
+      What it points to was taken down, so it can’t go out any more. All that is
+      left is to leave it out.
+    </Why>
+    <Do>
+      <LeaveOut post={post} channelId={channelId} look="solid" />
+    </Do>
+  </div>
+);
+
+export function Unclear({ post, channelId }: Row) {
+  const { actions } = useReady();
+  const room = useRoom();
+  const { act, isBusy: isConfirming } = useAct();
+  const { say } = useToaster();
+  const again = useSendAgain({ post, channelId });
+  const isBusy = isConfirming || again.isBusy;
+  /** Somebody has come to wait for its link, and the server knows. */
+  const [isLinkNeeded, setLinkNeeded] = useState(false);
   const followers = useFollowers({ post, channelId });
+  const asksLink = followers.length > 0 || isLinkNeeded;
   const name = room.channelName(channelId);
   const account = room.channel(channelId)?.accountLabel;
   return (
@@ -57,40 +112,42 @@ export function Unclear({ post, channelId }: Row) {
         if it is there. Look at {account ? <b>{account}</b> : name}, then say
         what you see.
       </Why>
-      {followers.length > 0 && (
+      {asksLink && (
         <LinkForm post={post} channelId={channelId} label="It is there" />
       )}
       <Do>
-        {followers.length === 0 && (
+        {!asksLink && (
           <Button
             look="solid"
             busy={isBusy}
             onClick={() =>
-              void act(() => actions.confirmSent(post.id, channelId), {
-                done: `Marked as posted on ${name}.`,
-              })
+              void act(
+                () =>
+                  actions.confirmSent(
+                    post.id,
+                    channelId,
+                    seenAtOf({ post, channelId }),
+                  ),
+                {
+                  done: `Marked as posted on ${name}.`,
+                  refused(why) {
+                    if (why.code === "LINK_NEEDED") setLinkNeeded(true);
+                    else say({ text: wordsOf(why), isRefusal: true });
+                  },
+                },
+              )
             }
           >
             It is there
           </Button>
         )}
-        <Button
-          busy={isBusy}
-          onClick={() =>
-            void act(() => actions.sendAgain(post.id, channelId), {
-              done: (_, { posts }, now) =>
-                sentAgainSays(
-                  posts.find(({ id }) => id === post.id) ?? post,
-                  channelId,
-                  room,
-                  now,
-                ),
-            })
-          }
-        >
-          It isn’t there, send it again
-        </Button>
+        {!again.isOver && (
+          <Button busy={isBusy} onClick={again.sendAgain}>
+            It isn’t there, send it again
+          </Button>
+        )}
       </Do>
+      {again.isOver && <Over post={post} channelId={channelId} />}
     </>
   );
 }
@@ -103,9 +160,8 @@ export function Failed({
   /** Where the text is on the same screen: shows it. */
   onChange?: () => void;
 }) {
-  const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { sendAgain, isBusy, isOver } = useSendAgain({ post, channelId });
   const name = room.channelName(channelId);
   const delivery = post.state.deliveries.find(
     (candidate) => candidate.channelId === channelId,
@@ -161,22 +217,7 @@ export function Failed({
         return change("Choose another image, or none", look);
       case "again":
         return (
-          <Button
-            key={help}
-            look={look}
-            busy={isBusy}
-            onClick={() =>
-              void act(() => actions.sendAgain(post.id, channelId), {
-                done: (_, { posts }, now) =>
-                  sentAgainSays(
-                    posts.find(({ id }) => id === post.id) ?? post,
-                    channelId,
-                    room,
-                    now,
-                  ),
-              })
-            }
-          >
+          <Button key={help} look={look} busy={isBusy} onClick={sendAgain}>
             Send it again
           </Button>
         );
@@ -186,6 +227,7 @@ export function Failed({
         );
     }
   };
+  if (isOver) return <Over post={post} channelId={channelId} />;
   return (
     <>
       <Why>{delivery?.error ?? `${name} didn’t take it.`}</Why>
@@ -211,11 +253,14 @@ export function LeaveOut({
       look={look}
       busy={isBusy}
       onClick={() =>
-        void act(() => actions.skip(post.id, channelId), {
-          done: names
-            ? `Left ${name} out, and ${names} with it.`
-            : `Left ${name} out.`,
-        })
+        void act(
+          () => actions.skip(post.id, channelId, seenAtOf({ post, channelId })),
+          {
+            done: names
+              ? `Left ${name} out, and ${names} with it.`
+              : `Left ${name} out.`,
+          },
+        )
       }
     >
       {names ? `Leave ${name} out, with ${names}` : `Leave ${name} out`}
@@ -232,7 +277,8 @@ export function NoLink({ post }: { post: PostDoc }) {
   const names = joined(waiting.map(room.channelName));
   async function leaveOut() {
     for (const channelId of waiting) {
-      const answer = await act(() => actions.skip(post.id, channelId));
+      const seenAt = seenAtOf({ post, channelId });
+      const answer = await act(() => actions.skip(post.id, channelId, seenAt));
       if (!answer.ok) return;
     }
   }

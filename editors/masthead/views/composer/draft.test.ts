@@ -1,3 +1,4 @@
+import { stepSeen } from "../../lib/revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
@@ -421,7 +422,7 @@ describe("an approval that lands meanwhile", () => {
     const { actions } = desk.snapshot();
     const dario = newsroom.deskOf("dario").snapshot().actions;
     void actions
-      .withdraw("sewing")
+      .withdraw("sewing", stepSeen(stored(newsroom, "sewing").state))
       .then(() => actions.submit("sewing"))
       .then(() => dario.approve(stored(newsroom, "sewing")));
     await vi.advanceTimersByTimeAsync(200);
@@ -530,7 +531,7 @@ describe("a verdict", () => {
       return actions.comment("kettle", "Again?");
     });
     const pressed = noor.draft.step(() =>
-      actions.resubmit("kettle", { status: "IN_REVIEW", seenReviews: 0 }),
+      actions.resubmit("kettle", stepSeen(stored(newsroom).state)),
     );
     const approved = dario.draft.judge((post) =>
       dario.desk.snapshot().actions.approve(post),

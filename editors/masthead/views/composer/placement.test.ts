@@ -1,3 +1,4 @@
+import { seenIn } from "../../lib/revision.js";
 import { describe, expect, it, vi } from "vitest";
 import { problems } from "../../../../lib/compose.js";
 import { sampleNewsroom } from "../../dev/sample.js";
@@ -110,8 +111,7 @@ describe("the places of a post", () => {
     const { actions, post: at } = atDesk(sampleNewsroom());
     const before = at("kettle").state;
     const next = withMain(before, "substack", room)!;
-    const { contentRevision } = before;
-    await value(actions.setDestinations("kettle", next, contentRevision));
+    await value(actions.setDestinations("kettle", next, seenIn(before)));
     const { destinations } = at("kettle").state;
     for (const { channelId, text, delayMinutes } of before.destinations) {
       const now = destinations.find((one) => one.channelId === channelId);

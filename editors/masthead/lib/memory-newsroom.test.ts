@@ -1,3 +1,4 @@
+import { stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blocking, problems } from "../../../lib/compose.js";
 import { goesTo } from "../dev/build-post.js";
@@ -93,7 +94,7 @@ describe("reviews", () => {
     await value(actions.editPost("sewing", { body }, state.contentRevision));
     expect(post("sewing").state.status).toBe("IN_REVIEW");
     expect(post("sewing").approved?.body).toBe(state.body);
-    await value(actions.withdraw("sewing"));
+    await value(actions.withdraw("sewing", stepSeen(post("sewing").state)));
     expect(post("sewing").approved?.body).toBe(state.body);
   });
 
@@ -229,7 +230,9 @@ describe("going out", () => {
   it("starts the teasers with the link that a person brings", async () => {
     const room = sampleNewsroom();
     const { actions, post } = atDesk(room);
-    const save = (url: string) => actions.saveLink("letter41", "substack", url);
+    const [{ at }] = post("letter41").state.deliveries;
+    const save = (url: string) =>
+      actions.saveLink("letter41", "substack", at, { url });
     expect((await refusal(save("letters.putright.example/p/1"))).message).toBe(
       "The link has to start with https://",
     );

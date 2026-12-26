@@ -31,6 +31,19 @@ export type RefusalCode =
   | "INVALID"
   /** The person stopped it, such as an upload. */
   | "CANCELLED"
+  /** This can't be the link of the published post. The message says why. */
+  | "LINK"
+  /**
+   * The server can't open the link. A person has to, in a private window. If the
+   * post is there, the same call goes once more, with `hasOpened`.
+   */
+  | "LINK_UNSURE"
+  /** Other places wait for the link, so "it is there" needs it, too. */
+  | "LINK_NEEDED"
+  /** All that is left for this place is to leave it out. */
+  | "ONLY_SKIP"
+  /** Whoever runs the server has stopped publishing for now. */
+  | "PUBLISHING_OFF"
   | "SIGNED_OUT"
   | "OFFLINE"
   | "FAILED";
@@ -128,11 +141,33 @@ export interface Seen {
   seenReviews: number;
 }
 
+/**
+ * A place as somebody had it before them. What tells of a text or a review
+ * doesn't tell of a place: taking one out, or another delay, changes neither.
+ */
+export interface SeenPlace {
+  channelId: string;
+  delayMinutes?: number;
+  /** The `at` of its delivery, once there is one. */
+  at?: string;
+}
+
+/** For whoever sets all places at once: `seenIn` in `revision.ts`. */
+export interface SeenWithPlaces extends Seen {
+  /** Every place that the post had then. */
+  seenPlaces: readonly SeenPlace[];
+}
+
 /** Where a post was when somebody saw it: `stepSeen` in `revision.ts`. */
-export interface SeenStep {
+export interface SeenStep extends Seen {
   status: PostState["status"];
-  /** How many reviews there were, of whatever kind. */
-  seenReviews: number;
+}
+
+/** The address of something that a person has published. */
+export interface PostLink {
+  url: string;
+  /** Said by the person after a `LINK_UNSURE`: they have opened it. */
+  hasOpened?: boolean;
 }
 
 /** What a change was applied to, and what came out: two `contentRevision`s. */
@@ -180,11 +215,18 @@ export interface WritingActions {
     on: number | Seen,
   ): Answering<number>;
   editBrief(postId: string, brief: string, was: string): Answering;
-  /** Each names a channel that exists, with a role that its module offers. */
+  /**
+   * Each names a channel that exists, with a role that its module offers. What
+   * is left out of a choice, such as its text, stays as it is.
+   *
+   * If one of the places in `seenPlaces` is gone by now, or has another delay,
+   * it is a `CONFLICT`. Otherwise a place would come back that a colleague has
+   * just taken out, without its text.
+   */
   setDestinations(
     postId: string,
     destinations: readonly DestinationChoice[],
-    on: number | Seen,
+    on: SeenWithPlaces,
   ): Answering<number>;
   editDestination(
     postId: string,
@@ -197,6 +239,10 @@ export interface WritingActions {
     channelId: string,
     on: number | Seen,
   ): Answering<number>;
+  /**
+   * After a `CONFLICT` the page calls it again with the same `file`. The newsroom
+   * keeps what has gone up for it, and repeats only the change of the post.
+   */
   addMedia(
     postId: string,
     file: File,
@@ -221,11 +267,12 @@ export interface WritingActions {
   ): Answering<Revised>;
   submit(postId: string): Answering;
   /**
-   * Also takes an approved post back, and its approval with it. With `seen`, it
-   * ends in `REFUSED` if the post is at another step by now, or has another
-   * review, so nobody throws away an approval that has just come in.
+   * Also takes an approved post back, and its approval with it. `seen` is what
+   * was on the screen, not the newest: if there is another text or review by now
+   * it ends in `CONFLICT`, and in `REFUSED` if the post is at another step. So
+   * nobody throws away an approval that has just come in.
    */
-  withdraw(postId: string, seen?: SeenStep): Answering;
+  withdraw(postId: string, seen: SeenStep): Answering;
   /**
    * Takes an approved post back and asks for a review at once. Pressed twice, or
    * after somebody has approved it again, the second one has to change nothing.
@@ -278,19 +325,45 @@ export interface PlanActions {
   publishNow(postId: string): Answering;
 }
 
+/**
+ * What people decide about a place once the post is on its way. `seenAt` is the
+ * `at` of its delivery as they have it before them. If something has happened
+ * since, it ends in `CONFLICT`: a decision that arrives late could send a post a
+ * third time, though nobody has looked for it.
+ */
 export interface DeliveryActions {
-  /** After a look at the channel: the post is there. */
-  confirmSent(postId: string, channelId: string, url?: string): Answering;
-  /** After a look at the channel: it isn't there. Or it had failed. */
-  sendAgain(postId: string, channelId: string): Answering;
-  /** The link of what a person published by hand. */
-  saveLink(postId: string, channelId: string, url: string): Answering;
-  skip(postId: string, channelId: string): Answering;
+  /**
+   * After a look at the channel: the post is there. `LINK_NEEDED` if others wait
+   * for its link and none is given. With one, it is looked at as in `saveLink`.
+   */
+  confirmSent(
+    postId: string,
+    channelId: string,
+    seenAt: string,
+    link?: PostLink,
+  ): Answering;
+  /**
+   * After a look at the channel: it isn't there. Or it had failed. `ONLY_SKIP`
+   * if it points to an article that was taken down.
+   */
+  sendAgain(postId: string, channelId: string, seenAt: string): Answering;
+  /**
+   * The link of what a person published by hand. `LINK` if it can't be that, and
+   * `LINK_UNSURE` if somebody has to look.
+   */
+  saveLink(
+    postId: string,
+    channelId: string,
+    seenAt: string,
+    link: PostLink,
+  ): Answering;
+  skip(postId: string, channelId: string, seenAt: string): Answering;
   /** Changes the one text that a channel refused. */
   changeRefused(
     postId: string,
     channelId: string,
     change: Typed<ActionInput<"reopenDestination">>,
+    seenAt: string,
   ): Answering;
   takeOffBlog(postId: string): Answering;
 }
