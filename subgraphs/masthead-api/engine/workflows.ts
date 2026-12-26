@@ -237,6 +237,10 @@ export function definitionActions(
 
 // ── the connection ────────────────────────────────────────────────────────
 
+/** Forgets the name of the account. A check keeps an old one otherwise. */
+export const forgetAccount = () =>
+  act("SET_ACCOUNT_LABEL", { accountLabel: "" });
+
 /**
  * Sets everything of a connection that isn't secret. The name of the account
  * goes, because the new sign-in may be somebody else's.
@@ -251,7 +255,7 @@ export const connectionActions = (
     connectorId: piece.pieceName,
     authType: authType as InputOf<"SET_CONNECTOR">["authType"],
   }),
-  act("SET_ACCOUNT_LABEL", { accountLabel: "" }),
+  forgetAccount(),
   act("SET_CONFIG", { config }),
 ];
 

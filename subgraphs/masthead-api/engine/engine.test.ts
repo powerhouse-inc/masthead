@@ -414,6 +414,18 @@ describe("signing in on the channel's own page", () => {
     expect(config).toEqual({ client_id: "my-app", longPosts: "no" });
   });
 
+  it("forgets whose account it was, which the new one may not say", async () => {
+    const channelId = await signingIn();
+    await engine.check(channelId);
+    expect(await engine.accountOf(channelId)).toBe("@ada");
+    await engine.startSignIn(channelId);
+    expect(await engine.accountOf(channelId)).toBeUndefined();
+    // Somebody else has signed in, and their name can't be read.
+    double.account = () => Promise.resolve({ ok: true });
+    expect(await engine.check(channelId)).toEqual({ ok: true });
+    expect(await engine.accountOf(channelId)).toBeUndefined();
+  });
+
   it("isn't there for other channels, nor before they are connected", async () => {
     const { channelId } = await connected();
     await expect(engine.startSignIn(channelId)).rejects.toMatchObject({

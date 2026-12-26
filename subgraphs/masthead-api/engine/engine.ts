@@ -38,6 +38,7 @@ import {
   act,
   connectionActions,
   definitionActions,
+  forgetAccount,
   isUpToDate,
   payloadOf,
   type Piece,
@@ -515,6 +516,8 @@ export function createEngine(host: Host): Engine {
         const { authorizationUrl: url } = await tell<{
           authorizationUrl: string;
         }>(host, "startOAuth", { connectionId: connection.header.id });
+        // It may be somebody else's account soon, whose name can't be read.
+        await apply(connection.header.id, [forgetAccount()]);
         return { url };
       });
     },
