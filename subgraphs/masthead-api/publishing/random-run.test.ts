@@ -47,7 +47,7 @@ vi.mock("./files.js", async (original) => ({
     Promise.resolve({ answer: new Response("ok"), url }),
 }));
 
-const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 12);
+const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 20);
 const SEED = Number(process.env.MASTHEAD_SEED ?? 1);
 const STEPS = 110;
 const MINUTE = 60_000;
@@ -804,6 +804,12 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         return rewrite(postId, delivery);
       }
       const asked = decide(postId, delivery);
+      // Then the next try stops before the hand-over, and says nothing of the
+      // one before.
+      const isSent = [x, hook, dev].includes(delivery.channelId);
+      if (/Retry/.test(asked.name) && isSent && chance(30)) {
+        await world.enable(delivery.channelId, false);
+      }
       ask(asked);
       if (chance(30)) ask(asked);
       if (chance(30)) slow.push(asked);
