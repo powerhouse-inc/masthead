@@ -6,7 +6,7 @@ import { openDraft } from "../../lib/new-draft.js";
 import { isLastTime } from "../../lib/new-draft-kept.js";
 import { presetIn } from "../../lib/presets.js";
 import { hrefOf, type Place } from "../../lib/place.js";
-import { itemOf, takenBy, type DraftItem } from "../../lib/tray.js";
+import { begunIn, itemOf, takenBy, type DraftItem } from "../../lib/tray.js";
 import { draftSays, thrownSays, type RowButton } from "../../lib/tray-words.js";
 import { freeFor } from "../../lib/outbox.js";
 import { roomOf } from "../../lib/room.js";
@@ -19,7 +19,7 @@ import {
   useRoom,
 } from "../../lib/use-newsroom.js";
 import { goTo, isHere } from "../../lib/use-place.js";
-import { BACK, useTray } from "../../lib/use-tray.js";
+import { BACK, useLeftInTabs, useTray } from "../../lib/use-tray.js";
 import { useToaster } from "../../ui/index.js";
 
 /** By then the post is open, if nothing has come in between. */
@@ -34,7 +34,8 @@ export function useDraft(
   const room = useRoom();
   const now = useMinute();
   const latest = useLatest();
-  const { tray, outbox, drafts, isOwn } = useTray();
+  const { tray, outbox, drafts, ideas, line, isOwn, isKept } = useTray();
+  useLeftInTabs(tray);
   const { say } = useToaster();
   const isMounted = useMounted();
   const me = room.me.id;
@@ -128,6 +129,8 @@ export function useDraft(
     /** The post may be there already. */
     isUnheard: item?.state === "unheard",
     mayStartOver: opened.isBack && sheet.mayStartOver(),
+    /** Something is begun, and this device can't keep it. */
+    isLoose: !isKept && begunIn({ drafts, ideas, line }).length > 0,
     /** All that isn't on the screen. */
     beside: drafts.filter((one) => one.draft.id !== id),
     mayStartAnother: item !== undefined,

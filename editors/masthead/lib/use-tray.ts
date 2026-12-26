@@ -1,17 +1,18 @@
 /** The tray of whoever is here, for screens. */
-import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { can } from "../../../lib/roles.js";
 import { forTheTab, onDevice } from "./device.js";
 import type { Answer, CreatedPost } from "./newsroom.js";
+import { createMade } from "./made.js";
 import { createOutbox } from "./outbox.js";
 import { hrefOf } from "./place.js";
-import { createTray, dropIdea, type TrayStore } from "./tray.js";
+import { createTray, dropIdea, typeLine, type TrayStore } from "./tray.js";
 import { ideaSays } from "./tray-words.js";
 import { useMounted } from "./use-mounted.js";
 import { useAct, useLatest, useReady, useRoom } from "./use-newsroom.js";
 import { isHere } from "./use-place.js";
 import { useToaster } from "../ui/Toasts.js";
-import { createKeeper, openSession } from "../views/composer/keeper.js";
+import { createKeeper, openSession, TRAY } from "../views/composer/keeper.js";
 
 /** One for each person and publication, as long as the page is there. */
 const trays = new Map<string, TrayStore>();
@@ -29,7 +30,11 @@ function trayOf(publicationId: string, personId: string): TrayStore {
     personId,
     ...page,
   });
-  const tray = createTray(forTheTab, key, keeper.small("new", "tray"));
+  const made = createMade(
+    onDevice,
+    `masthead:made:${publicationId}:${personId}`,
+  );
+  const tray = createTray(forTheTab, key, keeper.small(...TRAY), made);
   trays.set(key, tray);
   return tray;
 }
@@ -49,7 +54,18 @@ export function useTray() {
     return now.status === "ready" && now.me.id === me.id;
   }, [latest, me.id]);
   const all = useSyncExternalStore(tray.subscribe, tray.get);
-  return { ...all, tray, outbox, isOwn };
+  return { ...all, tray, outbox, isOwn, isKept: tray.isKept() };
+}
+
+/**
+ * For a screen that shows what was begun: tabs may have been closed since this
+ * page was opened. Where no page can tell whether another one is open, only a
+ * new page takes something over.
+ */
+export function useLeftInTabs(tray: TrayStore) {
+  useEffect(() => {
+    if ("locks" in navigator) void tray.look();
+  }, [tray]);
 }
 
 /** What leads back to whatever a person has left behind. */
@@ -93,8 +109,9 @@ export function useIdeas() {
     failed: ideas.filter(({ state }) => state !== "sending"),
     sending: ideas.filter(({ state }) => state === "sending"),
     line,
-    type: (text: string) => tray.set((all) => ({ ...all, line: text })),
+    type: (text: string) => tray.set((all) => typeLine(all, text)),
     save: (title: string) => tell(title, outbox.saveIdea(title)),
+    saveLine: () => tell(line.trim(), outbox.saveLine()),
     retry: (id: string, title: string) => tell(title, outbox.retryIdea(id)),
     drop: (id: string) => {
       const before = tray.get().ideas;

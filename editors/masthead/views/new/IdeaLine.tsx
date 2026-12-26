@@ -18,7 +18,7 @@ export function IdeaLine({
   isOpen: boolean;
   onOpen: () => void;
 }) {
-  const { line, type, save, retry, drop, failed, sending } = useIdeas();
+  const { line, type, saveLine, retry, drop, failed, sending } = useIdeas();
   const isPhone = useIsPhone();
   if (isPhone && !isOpen && line === "" && failed.length === 0) {
     return (
@@ -44,11 +44,7 @@ export function IdeaLine({
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          const title = line.trim();
-          if (title === "") return;
-          // Empty at once, for the next one.
-          type("");
-          void save(title);
+          void saveLine();
         }}
       >
         <Field

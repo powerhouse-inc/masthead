@@ -148,6 +148,12 @@ function Sheet({ place }: { place: Place }) {
         />
       </header>
       <DraftRows desk={desk} onDone={refocus} />
+      {desk.isLoose && (
+        <p role="alert" className="mb-6 font-semibold text-mh-red">
+          This device can’t keep what you type here. Start writing or save the
+          idea before you close this tab, or it is gone.
+        </p>
+      )}
       {(desk.mayStartOver || notes.length > 0) && (
         <div className="mb-6 grid justify-items-start gap-1" role="status">
           {notes.map((note) => (
