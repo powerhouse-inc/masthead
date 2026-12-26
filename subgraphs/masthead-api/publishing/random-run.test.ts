@@ -1067,6 +1067,21 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       urgent.delete(found);
       return hurry(found);
     }
+    // The worst moment: what points to the article is on its way.
+    const pointing = posts.find((id) => {
+      const { deliveries, offBlogAt } = stateOf(id);
+      const has = (isHere: (one: Delivery) => boolean) =>
+        deliveries.some(isHere);
+      return (
+        offBlogAt === null &&
+        has((one) => one.channelId === "blog" && one.status === "SENT") &&
+        has((one) => one.channelId !== "blog" && one.status === "SENDING")
+      );
+    });
+    if (pointing !== undefined && chance(60)) {
+      const args = { postId: pointing };
+      return ask({ name: "mastheadTakeOffBlog", args });
+    }
     if (begun < 7 && chance(45)) return newPost();
     if (posts.length === 0) return;
     const postId = pick(posts);
