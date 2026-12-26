@@ -458,6 +458,8 @@ Not in the schema yet. What stands here is what those branches have by now. A te
 | `PostDoc.outside` | `outside` in `mastheadRoom`, which is empty until then. `url`, `state` and `why` are `address`, `state` and `reason` there |
 | `loadCopy`        | `mastheadOutsideImage`: `data` in base64 becomes an address with `URL.createObjectURL`                                     |
 
+If a copy is `FAILED`, `mastheadCopyImage` has Masthead try once more, for whoever may change the post. The app has no action for it yet.
+
 Each decision about a place names `seenAt`, the `at` of its delivery as the person has it before them.
 
 ```graphql later
