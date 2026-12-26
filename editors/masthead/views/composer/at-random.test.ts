@@ -69,6 +69,9 @@ function deviceOf() {
 }
 type Device = ReturnType<typeof deviceOf>;
 
+/** Words that somebody approved without having had them on the screen. */
+const blind: string[] = [];
+
 /** What was done on purpose with words before one's eyes. */
 class Taken {
   private readonly by = new Map<string, Set<number>>();
@@ -99,6 +102,8 @@ class Page {
   shown: DraftView | null = null;
   /** The text in each field, which the person sees and types into. */
   readonly fields = new Map<Field, string>();
+  /** What was typed on this page. */
+  readonly own = new Set<string>();
   offers: readonly Older[] = [];
   toast: { undo: () => void; until: number } | null = null;
   readonly desk: MemoryNewsroom;
@@ -257,6 +262,7 @@ function type(page: Page, field: Field, count: () => string) {
   const parts = before.split("\n\n");
   const at = by.below(parts.length);
   const word = count();
+  page.own.add(word);
   const deed = by.random();
   let gone = "";
   if (deed < 0.6) parts[at] = `${parts[at]} ${word}`.trim();
@@ -328,11 +334,23 @@ function step(page: Page, count: () => string) {
         };
       });
     }
-  } else if (roll < 95 && draft) {
+  } else if (roll < 96 && draft) {
     // The steps of a post, from whoever may.
     const status = shown?.post.state.status;
     if (status === "IN_REVIEW") {
-      void draft.judge((read) => actions.approve(read));
+      // Most people read the news first, as far as it was drawn.
+      if (shown && by.random() < 0.8) draft.read(shown.news);
+      const seen = new Set(
+        [...page.fields.values()].flatMap((t) => wordsIn(t)),
+      );
+      void draft.judge((read) => {
+        const unseen = textsIn(read)
+          .flatMap((text) => wordsIn(text))
+          // What one types after the press is on one's screen, too.
+          .filter((word) => !seen.has(word) && !page.own.has(word));
+        blind.push(...unseen);
+        return actions.approve(read);
+      });
     } else if (status === "APPROVED") {
       void draft.step(() => actions.withdraw(POST));
     } else void draft.step(() => actions.submit(POST));
@@ -354,12 +372,19 @@ function step(page: Page, count: () => string) {
 const textsOn = ({ items }: Device) =>
   [...items.values()].flatMap((json) => textsOf(JSON.parse(json) as Kept));
 
-/** Unsaved words that a page says are on the device, and aren't. */
+/** Words that a page calls saved, or kept on the device, and that aren't. */
 function untrue(pages: readonly Page[]) {
   return pages.flatMap(({ draft, device, desk }) => {
     const view = draft?.view();
-    if (!view?.isKept) return [];
+    if (!view) return [];
     const post = desk.snapshot().posts.find(({ id }) => id === POST)!;
+    if (view.saving.is === "saved") {
+      const saved = new Set(textsIn(view.post).flatMap((t) => wordsIn(t)));
+      return Object.values(view.words)
+        .flatMap((text) => wordsIn(text))
+        .filter((word) => !saved.has(word));
+    }
+    if (!view.isKept) return [];
     const there = [...textsIn(post), ...textsIn(view.post), ...textsOn(device)];
     const known = new Set(there.flatMap((text) => wordsIn(text)));
     return Object.values(view.words)
@@ -408,7 +433,8 @@ describe("three pages at random", () => {
           by.below(by.random() < 0.8 ? 400 : 3000),
         );
         expect(lost(pages, typed, taken), `after step ${at}`).toEqual([]);
-        expect(untrue(pages), `kept after step ${at}`).toEqual([]);
+        expect(blind.splice(0), `approved unseen, step ${at}`).toEqual([]);
+        expect(untrue(pages), `untrue after step ${at}`).toEqual([]);
       }
 
       // In the end all are online, and settle what is open.
