@@ -8,8 +8,10 @@ import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
 import { blocking, problems } from "../../../lib/compose.js";
+import { pointsToMain } from "../../../document-models/shared/checks.js";
 import {
   firstDeliveries,
+  linkOverdue,
   releasable,
   type ModuleOf,
 } from "../../../lib/deliveries.js";
@@ -41,6 +43,15 @@ export function after(stored: StoredPost, step: PostStep): StoredPost | null {
   }
 }
 
+/** Whether the place is still to get it. */
+export const isPending = ({ deliveries }: PostState, channelId: string) =>
+  deliveries.some(
+    (one) =>
+      one.channelId === channelId &&
+      one.approved &&
+      (one.status === "WAITING" || one.status === "QUEUED"),
+  );
+
 /** When a place gets the post. */
 export type Sent = number | "once there is a link" | "never";
 
@@ -71,11 +82,13 @@ export function realServer(
       moduleOf(channelId) !== undefined
     );
   };
-  /** Whether the place takes this text, by the check before each review. */
-  const fits = (state: PostState, channelId: string) =>
-    !blocking(problems(state, moduleOf, () => FINE)).some(
+  /** What the place has against this text, by the check before each review. */
+  const against = (state: PostState, channelId: string) =>
+    blocking(problems(state, moduleOf, () => FINE)).filter(
       (one) => one.channelId === channelId && one.code !== "channel-gone",
     );
+  const fits = (state: PostState, channelId: string) =>
+    against(state, channelId).length === 0;
   const takes = (state: PostState, channelId: string) =>
     works(channelId) && fits(state, channelId);
 
@@ -92,6 +105,31 @@ export function realServer(
 
   const due = (state: PostState, at: number | Date) =>
     releasable(state, moduleOf, new Date(at));
+
+  /** Whether another text is enough, once the place has refused this one. */
+  function isMended(from: StoredPost, channelId: string, at: number) {
+    const [error, attempts, by] = ["No.", 1, { id: "ada" }] as const;
+    const refused = { channelId, status: "FAILED", error, attempts } as const;
+    const failed = actions.recordDelivery({ ...refused, at: iso(at) });
+    return ["Short.", "Short: {link}"].some((text) => {
+      const change = { channelId, text, by, at: iso(at) };
+      const other = after(played(from, failed), () =>
+        actions.reopenDestination(change),
+      );
+      return other !== null && fits(stateOf(other), channelId);
+    });
+  }
+
+  /** The places that wait for a link that will never come. */
+  function hopeless(state: PostState, at: number): string[] {
+    const main = state.destinations.find(({ role }) => role === "MAIN");
+    const isOff = state.offBlogAt !== null && main?.channelId === "blog";
+    if (!isOff) return linkOverdue(state, moduleOf, new Date(at));
+    return state.destinations
+      .filter(({ role }) => pointsToMain(role))
+      .map(({ channelId }) => channelId)
+      .filter((channelId) => isPending(state, channelId));
+  }
 
   /** When each place gets it, if the server looks every minute from `at`. */
   function sending(from: StoredPost, at: number): Map<string, Sent> {
@@ -142,5 +180,17 @@ export function realServer(
     return sent;
   }
 
-  return { rules, moduleOf, works, fits, takes, started, due, sending };
+  return {
+    rules,
+    moduleOf,
+    works,
+    against,
+    fits,
+    takes,
+    started,
+    due,
+    isMended,
+    hopeless,
+    sending,
+  };
 }
