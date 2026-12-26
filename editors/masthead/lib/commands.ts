@@ -146,16 +146,37 @@ export function ideaIn(
 type Pressed = Pick<
   KeyboardEvent,
   "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
->;
+> & { code?: string };
+
+/** The letter, or on a keyboard without Latin ones the letter of its place. */
+export function letterOf({
+  key,
+  code = "",
+}: Pick<Pressed, "key" | "code">): string {
+  const letter = key.toLowerCase();
+  const isOther = /^\p{L}$/u.test(letter) && !/^[a-z]$/.test(letter);
+  return (isOther && /^Key([A-Z])$/.exec(code)?.at(1)?.toLowerCase()) || letter;
+}
+
+/** 1 to 9, also where numbers need Shift. */
+export function digitOf({
+  key,
+  code = "",
+  shiftKey,
+}: Pick<Pressed, "key" | "code" | "shiftKey">): number | null {
+  const typed = /^[1-9]$/.exec(key)?.at(0);
+  const placed = shiftKey ? undefined : /^Digit([1-9])$/.exec(code)?.at(1);
+  return Number(typed ?? placed) || null;
+}
 
 /** What the keys mean, or null if they aren't the app's. */
 export function shortcutOf(
-  { key, ctrlKey, metaKey, altKey, shiftKey }: Pressed,
+  { key, code, ctrlKey, metaKey, altKey, shiftKey }: Pressed,
   isTyping: boolean,
   /** Whether single letters count at all. */
   hasLetters = true,
 ): View | "palette" | "undo" | null {
-  const letter = key.toLowerCase();
+  const letter = letterOf({ key, code });
   if (altKey) return null;
   if (ctrlKey || metaKey) {
     if (letter === "k") return "palette";

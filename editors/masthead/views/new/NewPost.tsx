@@ -69,12 +69,12 @@ function Sheet({ place }: { place: Place }) {
     [change, room],
   );
   const setWhen = useCallback((when: When) => change({ when }), [change]);
-  useKeys(part, (key) => {
-    if (key === "n") {
+  useKeys(part, ({ letter, digit }) => {
+    if (letter === "n") {
       idea.current?.querySelector("input")?.focus();
       return true;
     }
-    const card = /^[1-9]$/.test(key) ? cards.at(Number(key) - 1) : undefined;
+    const card = digit === null ? undefined : cards.at(digit - 1);
     if (!card || card.why !== null) return false;
     choose(card);
     void desk.make();

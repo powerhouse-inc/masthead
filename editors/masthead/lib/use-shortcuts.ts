@@ -1,9 +1,9 @@
 /** The app's keys, and the wall between it and Connect's. */
 import { useEffect, useRef, type RefObject } from "react";
-import { shortcutOf } from "./commands.js";
+import { digitOf, letterOf, shortcutOf } from "./commands.js";
 import { hrefOf } from "./place.js";
 import { hasLetters } from "./use-letters.js";
-import { goTo } from "./use-place.js";
+import { goTo, isHere } from "./use-place.js";
 
 const TYPING =
   "input:not([type=radio], [type=checkbox]), textarea, select, [contenteditable]";
@@ -41,7 +41,7 @@ export function useShortcuts(
         target === document.body ||
         (target instanceof Node && app.current?.contains(target));
       if (!isOurs) return;
-      const letter = event.key.toLowerCase();
+      const letter = letterOf(event);
       if ((event.ctrlKey || event.metaKey) && /^[zy]$/.test(letter)) {
         event.stopImmediatePropagation();
       }
@@ -56,6 +56,8 @@ export function useShortcuts(
         if (undo()) event.preventDefault();
         return;
       }
+      // It is open already, and may have a slot in its address.
+      if (meant === "new" && isHere("new")) return;
       event.preventDefault();
       if (meant === "palette") openPalette();
       else goTo(hrefOf(meant));
@@ -67,13 +69,23 @@ export function useShortcuts(
   }, [app, openPalette, undo]);
 }
 
+/** Something that has a use for keys of its own. */
+const PRESSABLE = "button, a, select, summary";
+
+/** What a single key of a screen can be. */
+export interface ScreenKey {
+  letter: string;
+  digit: number | null;
+}
+
 /**
  * Single keys of one screen, as long as it is there. They follow the switch for
- * single letters, and never take a key from somebody who is writing.
+ * single letters, and never take a key from somebody who is writing. Numbers
+ * don't count either while the focus is on something to press.
  */
 export function useKeys(
   part: RefObject<HTMLElement | null>,
-  onKey: (key: string) => boolean,
+  onKey: (key: ScreenKey) => boolean,
 ) {
   const handler = useRef(onKey);
   useEffect(() => {
@@ -81,7 +93,7 @@ export function useKeys(
   });
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      const { target, key, ctrlKey, metaKey, altKey, repeat } = event;
+      const { target, ctrlKey, metaKey, altKey, repeat } = event;
       const app = part.current?.closest(".mh");
       if (!app || ctrlKey || metaKey || altKey || repeat || !hasLetters()) {
         return;
@@ -90,7 +102,12 @@ export function useKeys(
         target === document.body ||
         (target instanceof Node && app.contains(target));
       if (!isOurs || isTyping(target) || isCovered(app)) return;
-      if (handler.current(key.toLowerCase())) event.preventDefault();
+      const isOnButton =
+        target instanceof Element && target.closest(PRESSABLE) !== null;
+      const digit = isOnButton ? null : digitOf(event);
+      if (handler.current({ letter: letterOf(event), digit })) {
+        event.preventDefault();
+      }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { placeIn, type Place } from "./place.js";
+import { placeIn, type Place, type View } from "./place.js";
 
 const PlaceContext = createContext<Place | null>(null);
 
@@ -22,6 +22,11 @@ export function usePlace(): Place {
  * `isInstead`, Back doesn't lead to the screen that one leaves.
  */
 export function goTo(href: string, isInstead = false) {
+  if (href === window.location.hash) return;
+  // The old screen stays for a moment, and the next key isn't meant for it.
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
   if (!isInstead) {
     window.location.hash = href;
     return;
@@ -31,6 +36,10 @@ export function goTo(href: string, isInstead = false) {
   next.hash = href;
   window.location.replace(next);
 }
+
+/** Whether the address leads to this screen, also if it isn't drawn yet. */
+export const isHere = (view: View): boolean =>
+  placeIn(window.location.hash).view === view;
 
 export const isCalm = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
