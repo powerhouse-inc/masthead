@@ -187,15 +187,16 @@ A result that is `known` is written into the post (`meaningOf` in `results.ts`):
 What people do. Each needs the locks, an editor, and a delivery that is as they
 have seen it:
 
-| From                                | Who does what                         | Post             | Row                                                    |
-| ----------------------------------- | ------------------------------------- | ---------------- | ------------------------------------------------------ |
-| `FAILED`                            | Send it again                         | `QUEUED`         | `ready`: a new id after "refused", else the same       |
-| `UNCLEAR`                           | Looked, it isn't there: send it again | `QUEUED`         | `ready`, same id, `unsure`: goes with `repeat`         |
-| `UNCLEAR`, `NEEDS_ACTION`, `FAILED` | It is there                           | `SENT`           | `known`: sent                                          |
-| all but `SENDING`, `SENT`           | Leave it out                          | `SKIPPED`        | -                                                      |
-| `FAILED`                            | Change its text (through the door)    | `NEEDS_APPROVAL` | -                                                      |
-| `NEEDS_APPROVAL`                    | Approve the change (through the door) | `QUEUED`         | `ready`, new id; its new text is sealed before it goes |
-| the blog's `SENT`                   | Take it off the blog                  | -                | `off_at`; what waits for it is `SKIPPED`               |
+| From                                                                    | Who does what                         | Post             | Row                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------- | ---------------- | ------------------------------------------------------ |
+| `FAILED`                                                                | Send it again                         | `QUEUED`         | `ready`: a new id after "refused", else the same       |
+| `UNCLEAR`                                                               | Looked, it isn't there: send it again | `QUEUED`         | `ready`, same id, `unsure`: goes with `repeat`         |
+| `UNCLEAR`, `NEEDS_ACTION`, `FAILED`                                     | It is there                           | `SENT`           | `known`: sent                                          |
+| all but `SENT`, `SKIPPED` and `NEEDS_APPROVAL`, while publishing is off | It is there                           | `SENT`           | `known`: sent                                          |
+| all but `SENDING`, `SENT`                                               | Leave it out                          | `SKIPPED`        | -                                                      |
+| `FAILED`                                                                | Change its text (through the door)    | `NEEDS_APPROVAL` | -                                                      |
+| `NEEDS_APPROVAL`                                                        | Approve the change (through the door) | `QUEUED`         | `ready`, new id; its new text is sealed before it goes |
+| the blog's `SENT`                                                       | Take it off the blog                  | -                | `off_at`; what waits for it is `SKIPPED`               |
 
 Refused, with a reason: sending again what is `SENDING` or known to be out; a
 teaser whose article was taken down (only "leave it out" is left); a repeat after
@@ -233,8 +234,10 @@ at, a database that doesn't answer, and, whatever the reason, that no round has
 ended for five minutes.
 
 With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and
-"publish now", "send it again" and "take it off the blog" are refused with
-`PUBLISHING_OFF`. No row changes. See `docs/operations.md` for what it is for.
+"publish now" and "send it again" are refused with `PUBLISHING_OFF`. Nothing is
+sent, and no row changes by itself. People can say of every place that isn't
+`SENT` that it is there, whatever the post says: after a restore, only they can
+know. See `docs/operations.md` for what it is for.
 
 ## Who is told what
 

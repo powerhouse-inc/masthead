@@ -624,6 +624,88 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     });
   });
 
+  /** Publishing is turned off, as after a restore, with what is there. */
+  const turnOff = async () => {
+    vi.stubEnv("MASTHEAD_PUBLISHING", "off");
+    const host = { relationalDb: testDatabase } as unknown as Host;
+    await beginPublishing(host, world.parts);
+  };
+  const turnOn = async () => {
+    vi.unstubAllEnvs();
+    const host = { relationalDb: testDatabase } as unknown as Host;
+    scheduler = (await beginPublishing(host, world.parts))!;
+  };
+
+  it("somebody can say of whatever isn't sent that it is there, and it doesn't go again", async () => {
+    vi.unstubAllEnvs();
+    const id = await sent([
+      [hook, "MAIN"],
+      [x, "TEASER", { delayMinutes: 5 }],
+    ]);
+    const waiting = await sent([
+      [letter, "MAIN"],
+      [x, "TEASER"],
+    ]);
+    // On its way at the moment of the backup.
+    const going = await world.post({ to: [[x, "POST"]], slotAt: day("09:01") });
+    world.engine.fate = () => new Promise(() => {});
+    world.clock("09:01");
+    await scheduler.wake(going);
+    // The first one of `id`, and this one.
+    await vi.waitFor(() => expect(world.engine.tries).toHaveLength(2));
+    expect(status(going)).toBe("SENDING");
+    const word = (postId: string, more: object = {}, channelId = x) =>
+      world.api.run(
+        "mastheadConfirmDelivery",
+        { ...seen(postId, channelId), ...more },
+        editor,
+      );
+    // While it is on, they haven't gone out yet, and nobody can say so.
+    await expect(word(id)).rejects.toMatchObject(
+      refusal("INVALID", /hasn't been sent yet/),
+    );
+
+    await turnOff();
+    const { deliveries } = await world.api.run<{ deliveries: object[] }>(
+      ...(["mastheadDeliveries", { postId: waiting }, editor] as const),
+    );
+    expect(deliveries[1]).toMatchObject({
+      ...{ status: "WAITING", canConfirm: true, needsLink: false },
+    });
+    await word(id);
+    await word(going);
+    // Its main place has its teaser waiting, which is out as well.
+    await word(waiting);
+    await word(waiting, { url: "https://daily.substack.com/p/1" }, letter);
+    for (const post of [id, waiting, going]) {
+      expect(world.stateOf(post).status).toBe("PUBLISHED");
+    }
+
+    await turnOn();
+    world.clock("09:30");
+    await scheduler.round();
+    for (const post of [id, waiting, going]) await scheduler.wake(post);
+    expect(world.engine.tries).toHaveLength(2);
+  });
+
+  it("the link is needed for what others wait for, also then", async () => {
+    vi.unstubAllEnvs();
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+    });
+    world.engine.isOn = false;
+    world.clock("09:00");
+    await scheduler.wake(id);
+    expect(status(id, hook)).toBe("QUEUED");
+    await turnOff();
+    await expect(
+      world.api.run("mastheadConfirmDelivery", seen(id, hook), editor),
+    ).rejects.toMatchObject(refusal("LINK_NEEDED", /Other places wait/));
+  });
+
   it.each(["OFF", " off ", "false", "0", "of"])("%j is off, too", (value) => {
     vi.stubEnv("MASTHEAD_PUBLISHING", value);
     expect(isTurnedOff()).toBe(true);

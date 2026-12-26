@@ -50,7 +50,13 @@ import { inputOf, isComplete, LinkLeft, type Copy } from "./copies.js";
 import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
 import type { Known } from "./results.js";
-import { ledgerOf, mediaBaseOf, requireTurnedOn, wake } from "./runtime.js";
+import {
+  isTurnedOff,
+  ledgerOf,
+  mediaBaseOf,
+  requireTurnedOn,
+  wake,
+} from "./runtime.js";
 import { isAwaited } from "./settle.js";
 
 const { actions } = Post;
@@ -110,6 +116,8 @@ async function decide(
   task: (found: AtDelivery, ledger: Ledger) => Promise<void>,
   /** Whether it is done already, so that pressing twice changes nothing. */
   isDone: (delivery: Delivery) => boolean = () => false,
+  /** Whether it can be decided while the post says that it is on its way. */
+  isForAll = false,
 ) {
   const { postId, channelId, seenAt } = call.args;
   const ledger = ledgerOf(call.subgraph);
@@ -132,7 +140,7 @@ async function decide(
         if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
           throw refusal(new DeliveryFinal(), POST_WORDS);
         }
-        if (delivery.status === "SENDING") throw onItsWay();
+        if (delivery.status === "SENDING" && !isForAll) throw onItsWay();
         const rows = await ledger.rowsOf(postId);
         const row = rows.find(
           (one) => one.channel_id === channelId && one.round === publishRound,
@@ -214,18 +222,31 @@ async function linkFrom(call: Deciding): Promise<string | null> {
   return checkedLink(url, { name, settings }, hasOpened ?? false);
 }
 
+/** What a person is asked about, as nobody else can know it. */
+const isAsked = ({ status }: Delivery) =>
+  ["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status);
+
+/**
+ * Whether somebody can say that it is there. While publishing is turned off,
+ * they can of all that isn't sent: after a restore, it can have gone out since
+ * the backup, whatever the post says.
+ */
+const canBeThere = (delivery: Delivery) =>
+  isAsked(delivery) ||
+  (isTurnedOff() && !["SENT", "SKIPPED"].includes(delivery.status));
+
 async function confirm(call: Deciding) {
   const url = await linkFrom(call);
-  return decide(call, async (found, ledger) => {
+  const task = async (found: AtDelivery, ledger: Ledger) => {
     const { at, delivery, row, kind } = found;
-    const { status, channelId } = delivery;
+    const { channelId } = delivery;
     if (kind === "blog") {
       throw problem(
         "INVALID",
         "Masthead puts articles on the blog itself. Send it again, or leave it out.",
       );
     }
-    if (!["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status)) {
+    if (!canBeThere(delivery)) {
       throw problem(
         "INVALID",
         "This hasn't been sent yet, so it can't be there. Reload the page.",
@@ -245,7 +266,8 @@ async function confirm(call: Deciding) {
       ...{ state: "known", noted: true, known_at: now() },
       result: JSON.stringify(result),
     });
-  });
+  };
+  return decide(call, task, undefined, isTurnedOff());
 }
 
 const skip = (call: Deciding) =>
@@ -363,7 +385,7 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
       const isOut = resultIn(row)?.kind === "sent";
       const byHand =
         module?.delivery.kind === "handoff" ? module.delivery : null;
-      const isAsked = ["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status);
+      const mayBeThere = canBeThere(delivery);
       const isOff =
         role !== undefined && pointsToMain(role) && isWithdrawn(state);
       const awaited = isAwaited(state, settings, channelId);
@@ -382,15 +404,15 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         isOverdue: overdue.includes(channelId),
         canRetry:
           (status === "UNCLEAR" || status === "FAILED") && approved && !isOff,
-        canConfirm: isAsked && approved && channelId !== "blog",
-        needsLink: isAsked && awaited,
+        canConfirm: mayBeThere && approved && channelId !== "blog",
+        needsLink: mayBeThere && awaited,
         canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
         where:
           channel?.settings.find(({ key }) => key === "address")?.value ??
           byHand?.openUrl ??
           null,
         steps: status === "NEEDS_ACTION" && !isOut ? (byHand?.steps ?? []) : [],
-        copy: isAsked ? textOf(channelId, role) : null,
+        copy: mayBeThere ? textOf(channelId, role) : null,
       };
     }),
   };
