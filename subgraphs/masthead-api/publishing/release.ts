@@ -89,8 +89,8 @@ export type Decision =
   | { kind: "fail"; reason: string }
   /** A person publishes it by hand. */
   | { kind: "ask" }
-  /** It goes out now, like this. */
-  | { kind: "claim"; input: ReturnType<typeof inputOf> };
+  /** It goes out now, like this. It was `due` then. */
+  | { kind: "claim"; input: ReturnType<typeof inputOf>; due: number };
 
 const wait: Decision = { kind: "wait" };
 const fail = (reason: string): Decision => ({ kind: "fail", reason });
@@ -140,7 +140,7 @@ export function decisionOn(place: Place): Decision {
       off === null ? undefined : `the workflow engine was off: ${off}`;
     return fail(tooLate(settings, due, why));
   }
-  if (off === null) return { kind: "claim", input };
+  if (off === null) return { kind: "claim", input, due };
   // It starts by itself, a little later than Masthead.
   return now - due > ENGINE_STARTS ? { kind: "wait", reason: off } : wait;
 }
@@ -189,7 +189,7 @@ interface Next {
     at: At,
     claim: Row,
     copy: Copy,
-    input: ReturnType<typeof inputOf>,
+    decided: Extract<Decision, { kind: "claim" }>,
   ) => Promise<boolean>;
 }
 
@@ -274,7 +274,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
         if (!claim) continue;
         claimed.push({
           deliveryId: claim.delivery_id,
-          run: () => handOver(at, claim, copy.value, next.input),
+          run: () => handOver(at, claim, copy.value, next),
         });
         if (!isTaken) {
           const sends = claim.sends + 1;

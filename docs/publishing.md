@@ -32,8 +32,9 @@ What everything else rests on:
   over" in the row, then call the engine. So whatever isn't noted as handed over
   certainly wasn't sent.
 - **Right before the engine starts,** in the channel's own line, which can take
-  many minutes: this process still publishes, the row still has its token, and
-  the channel is still there and on. Otherwise nothing starts. So a channel that
+  many minutes: this process still publishes, the row still has its token, the
+  channel is still there and on, and the post isn't more than two hours late by
+  now. Otherwise nothing starts. So a channel that
   is switched off gets nothing more, and of two processes that overlap, the one
   that has lost the row sends nothing.
 - **After a send:** write the result into the row, then into the post. So a result
@@ -115,6 +116,9 @@ people approve Masthead's copy, and the copy goes out (`images.ts`).
   the person can't have seen it. Otherwise the door answers `PROBLEMS` with the
   code `image-not-copied`, and says which one and why. The publisher looks once
   more before it starts, and before it seals a changed place.
+- **At most 100 images for each place.** More of them stop a review
+  (`lib/compose.ts`), and so does one that no copy can take the place of, because
+  it is written over several lines.
 - **What fails** is tried three times at once, and four times more within 45
   minutes if it may pass, such as a server that is down. After that, and at once
   for what can't work, such as a file that is no image, it is `failed` until a

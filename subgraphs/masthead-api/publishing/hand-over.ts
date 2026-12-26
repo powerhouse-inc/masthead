@@ -7,7 +7,9 @@ import { within } from "../../../processors/post-index/patience.js";
 import { AskLater } from "../engine/runtime.js";
 import { logFailure } from "../errors.js";
 import { findPublication, type DriveId } from "../permissions/find.js";
-import type { Copy, inputOf } from "./copies.js";
+import { GRACE } from "../../../lib/deliveries.js";
+import type { Copy } from "./copies.js";
+import type { Decision } from "./release.js";
 import type { Row } from "./ledger.js";
 import type { Known } from "./results.js";
 import {
@@ -22,7 +24,9 @@ import {
   NO_ANSWER_TEXT,
   NOT_READY,
   NOTHING_POSTED,
+  OTHERS_TOOK_LONG,
   STOPPING,
+  tooLate,
   troubleOf,
 } from "./words.js";
 
@@ -63,11 +67,11 @@ export function createHandOver(
   async function readyFor(
     driveId: DriveId,
     claim: Row,
-    isBlog: boolean,
+    { isBlog, due }: { isBlog: boolean; due: number },
   ): Promise<Known | Pick<Row, "account" | "connection"> | undefined> {
     const { channel_id: channelId, unsure } = claim;
     // Somebody may have switched it off since.
-    const trouble = await troubleNow(driveId, channelId);
+    const trouble = await troubleNow(driveId, channelId, due);
     if (trouble) return { kind: "stopped", reason: trouble };
     // The blog knows what it has, and asking it twice changes nothing.
     if (unsure && !isBlog) {
@@ -87,13 +91,16 @@ export function createHandOver(
     { driveId, post, publication }: At,
     claim: Row,
     copy: Copy,
-    input: ReturnType<typeof inputOf>,
+    { input, due }: Extract<Decision, { kind: "claim" }>,
   ): Promise<boolean> {
     const { channel_id: channelId, delivery_id: deliveryId, unsure } = claim;
     const isBlog = isOnBlog(copy);
     let ready: Awaited<ReturnType<typeof readyFor>>;
     try {
-      ready = await within(readyFor(driveId, claim, isBlog), READY_LIMIT);
+      ready = await within(
+        readyFor(driveId, claim, { isBlog, due }),
+        READY_LIMIT,
+      );
     } catch (error) {
       logFailure(`A delivery to ${channelId} can't be made ready`, error);
       // Certainly: it isn't handed over before all of that is known.
@@ -121,7 +128,7 @@ export function createHandOver(
       ...([channelId, deliveryId] as const),
       { ...input, ...(unsure && { repeat: true }) },
       async () => {
-        stopped = await whyNot(driveId, handed);
+        stopped = await whyNot(driveId, handed, due);
         return stopped && "reason" in stopped ? stopped.reason : undefined;
       },
     );
@@ -137,6 +144,7 @@ export function createHandOver(
   async function whyNot(
     driveId: DriveId,
     { post_id, channel_id, delivery_id, token }: Row,
+    due: number,
   ): Promise<Known | undefined> {
     if (!isOn()) return { kind: "not-sent", reason: STOPPING };
     const rows = await ledger.rowsOf(post_id);
@@ -149,16 +157,21 @@ export function createHandOver(
     );
     // Then nobody notes this result either.
     if (!isMine) return { kind: "not-sent", reason: STOPPING };
-    const reason = await troubleNow(driveId, channel_id);
+    const reason = await troubleNow(driveId, channel_id, due);
     return reason === undefined ? undefined : { kind: "stopped", reason };
   }
 
-  /** Why its channel can't be used, as an admin has set it by now. */
-  async function troubleNow(driveId: DriveId, channelId: string) {
+  /** Why it can't go to its channel, as an admin has set that by now. */
+  async function troubleNow(driveId: DriveId, channelId: string, due: number) {
     const publication = await findPublication(driveId);
-    return publication
-      ? troubleOf(publication.state.global, channelId)
-      : `The publication can't be found. ${NOTHING_POSTED}`;
+    if (!publication)
+      return `The publication can't be found. ${NOTHING_POSTED}`;
+    const { global } = publication.state;
+    const isLate = Date.now() - due > GRACE;
+    return (
+      troubleOf(global, channelId) ??
+      (isLate ? tooLate(global, due, OTHERS_TOOK_LONG) : undefined)
+    );
   }
 
   /**

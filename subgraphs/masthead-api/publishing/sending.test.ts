@@ -531,6 +531,27 @@ describe("when it can't be sent right away", () => {
     });
   });
 
+  it("isn't sent once it has waited for its turn for more than two hours", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    world.clock("11:01");
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.tries).toEqual([]);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(
+        /due on 5 January at 10:00.*other posts to this channel took so long/,
+      ) as string,
+    });
+  });
+
   it("isn't sent by a process that has lost it to another one meanwhile", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
     const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();

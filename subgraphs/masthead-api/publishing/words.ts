@@ -27,6 +27,8 @@ export const LONG_ON_ITS_WAY =
 export const ANOTHER_TEXT =
   "Change the text of this place, and have it reviewed, or leave the place out.";
 export const NOTHING_POSTED = "Nothing was posted.";
+/** The end of "It wasn't sent, because". */
+export const OTHERS_TOOK_LONG = "other posts to this channel took so long.";
 export const STOPPING =
   "The Switchboard stopped before this was sent. It goes out once it runs again.";
 export const NO_LINK_COMES =

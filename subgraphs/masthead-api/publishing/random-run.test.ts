@@ -85,6 +85,8 @@ interface Run {
   channelId: string;
   deliveryId: string;
   input: Omit<PublishInput, "deliveryId">;
+  /** Whose account it went to. */
+  account?: string;
   /** Undefined while it is running. */
   says?: SendResult;
   answer?: (result: SendResult | "ask later") => void;
@@ -154,7 +156,12 @@ class Outside {
         if (reason !== undefined) return resolve({ kind: "not-sent", reason });
         const run: Run = {
           ...{ channelId, deliveryId, input: structuredClone(input) },
+          account: this.accounts.get(channelId),
         };
+        const first = this.runs.find((one) => one.deliveryId === deliveryId);
+        if (input.repeat && first && first.account !== run.account) {
+          this.fails("a repeat to another account");
+        }
         this.runs.push(run);
         run.answer = (result) =>
           result === "ask later"
