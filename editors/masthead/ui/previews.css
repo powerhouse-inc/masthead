@@ -37,7 +37,17 @@
   }
   .mh-pv-text {
     margin-top: 2px;
-    white-space: pre-line;
+    /* Two spaces and an indent stay, as on the platforms. */
+    white-space: pre-wrap;
+  }
+  .mh-pv-more {
+    color: var(--pv-link);
+    font-weight: 600;
+    white-space: nowrap;
+
+    &:hover {
+      text-decoration: underline;
+    }
   }
   .mh-pv-face {
     display: grid;
@@ -170,6 +180,54 @@
 
     & dt {
       color: var(--pv-soft);
+    }
+  }
+  /* What goes along and isn't on the page. */
+  .mh-pv-beside {
+    border-top: 1px solid var(--pv-rule);
+    border-bottom: 0;
+  }
+  /* An image from another server, before somebody has asked for it. */
+  .mh-pv-load {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+    width: 100%;
+    min-height: 4.5rem;
+    align-content: center;
+    padding: 12px 16px;
+    border: 1.5px dashed var(--pv-soft);
+    border-radius: 4px;
+    font:
+      0.875rem/1.35 system-ui,
+      sans-serif;
+    text-align: start;
+
+    & span {
+      color: var(--pv-text);
+      font-weight: 650;
+      text-decoration: underline;
+      text-underline-offset: 0.18em;
+    }
+    & small {
+      color: var(--pv-soft);
+      font-size: 0.8125rem;
+    }
+    &:hover {
+      background: light-dark(#eef2f4, #24292d);
+    }
+  }
+  .mh-cx-notes {
+    display: grid;
+    gap: 6px;
+    margin-top: 10px;
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+    line-height: 1.4;
+
+    & > li {
+      padding-left: 10px;
+      border-left: 2px solid var(--mh-pencil-line);
     }
   }
   .mh-pv-prose {

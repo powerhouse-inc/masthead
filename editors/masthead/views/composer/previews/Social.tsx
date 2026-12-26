@@ -1,17 +1,21 @@
 /** Feeds: X, Bluesky, Mastodon and LinkedIn. */
 import type { ReactNode } from "react";
-import { Attached, Card, Face, Fold, Plain } from "./parts.js";
+import { MAX_LENGTH } from "../../../../../integrations/x/limits.js";
+import { blueskyCard, linkedinCard } from "../../../../../lib/sent/cards.js";
+import { countX } from "../../../../../lib/text.js";
+import { asRead } from "../link.js";
+import { Attached, Card, Face, Fold, Note, Plain } from "./parts.js";
 import type { PreviewProps } from "./types.js";
 
-/** Below the text: the image, or else the card of the page it links to. */
-function pageCard({ link, main, state, composed }: PreviewProps) {
-  if (!composed.text.includes("{link}") || !link) return null;
+/** The card that a platform makes itself, of the page that the text links to. */
+function pageCard({ input, link, page }: PreviewProps) {
+  if (link === null || !input.text.includes(link.url)) return null;
   return (
     <Card
-      title={state.title}
-      description={state.excerpt}
+      title={page.title}
+      description={page.excerpt}
       site={link.site}
-      media={main?.media?.kind === "IMAGE" ? main.media : null}
+      media={page.media?.kind === "IMAGE" ? page.media : null}
     />
   );
 }
@@ -41,45 +45,50 @@ function Post({
   );
 }
 
-const NOTE = "mt-2 text-mh-xs mh-pv-soft";
-
 export function X(props: PreviewProps) {
-  const { composed, link, publication, account } = props;
-  const card = composed.media ? null : pageCard(props);
+  const { input, media, link, module, publication, account } = props;
+  const { text } = input;
+  const card = media ? null : pageCard(props);
   return (
     <Post name={publication.name} account={account}>
       <div className="mh-pv-text">
-        <Plain text={composed.text} link={link} hasTags />
+        <Fold
+          text={text}
+          most={countX(text) > MAX_LENGTH ? MAX_LENGTH : Infinity}
+          more="Show more"
+        >
+          {(shown) => <Plain text={shown} link={link} moduleId={module.id} />}
+        </Fold>
       </div>
-      <Attached media={composed.media} />
+      <Attached media={media} hasAiMark={module.content.marksAi} />
       {card}
-      {card && <p className={NOTE}>X makes the card itself, from the page.</p>}
+      {card && <Note>X makes the card itself, from the page.</Note>}
     </Post>
   );
 }
 
 /** With a link it is a card of Masthead's making, whose image is the post's. */
 export function Bluesky({
-  composed,
+  input,
+  media,
   link,
+  module,
   publication,
   account,
-  place,
 }: PreviewProps) {
-  const { media, title, excerpt } = composed;
-  const hasCard =
-    place.role !== "POST" && link !== null && media?.kind !== "VIDEO";
+  const card = blueskyCard(input);
   return (
     <Post name={publication.name} account={account}>
       <div className="mh-pv-text">
-        <Plain text={composed.text} link={link} hasTags />
+        <Plain text={input.text} link={link} moduleId={module.id} />
       </div>
-      {hasCard ? (
+      {card && link ? (
         <Card
-          title={title}
-          description={excerpt}
+          title={asRead(card.title, link)}
+          description={card.description}
           site={link.site}
           media={media}
+          isSent
         />
       ) : (
         <Attached media={media} />
@@ -89,18 +98,16 @@ export function Bluesky({
 }
 
 export function Mastodon(props: PreviewProps) {
-  const { composed, link, publication, account } = props;
-  const card = composed.media ? null : pageCard(props);
+  const { input, media, link, module, publication, account } = props;
+  const card = media ? null : pageCard(props);
   return (
     <Post name={publication.name} account={account} isSquare>
       <div className="mh-pv-text text-[1rem]">
-        <Plain text={composed.text} link={link} hasTags />
+        <Plain text={input.text} link={link} moduleId={module.id} />
       </div>
-      <Attached media={composed.media} />
+      <Attached media={media} />
       {card}
-      {card && (
-        <p className={NOTE}>Mastodon makes the card itself, from the page.</p>
-      )}
+      {card && <Note>Mastodon makes the card itself, from the page.</Note>}
     </Post>
   );
 }
@@ -109,16 +116,15 @@ export function Mastodon(props: PreviewProps) {
 const FOLD = 210;
 
 export function LinkedIn({
-  composed,
+  input,
+  media,
   link,
+  module,
   publication,
   account,
-  place,
 }: PreviewProps) {
-  const { media, title, excerpt, text } = composed;
   const name = account ?? publication.name;
-  const hasCard =
-    place.role !== "POST" && link !== null && media?.kind !== "VIDEO";
+  const card = linkedinCard(input);
   return (
     <article className="mh-pv mh-pv-wide">
       <div className="flex items-center gap-2.5 px-3.5 pt-3">
@@ -129,16 +135,17 @@ export function LinkedIn({
         </p>
       </div>
       <div className="mh-pv-text px-3.5 py-2.5">
-        <Fold text={text} most={FOLD}>
-          {(shown) => <Plain text={shown} link={link} hasTags />}
+        <Fold text={input.text} most={FOLD} more="more">
+          {(shown) => <Plain text={shown} link={link} moduleId={module.id} />}
         </Fold>
       </div>
-      {hasCard ? (
+      {card && link ? (
         <Card
-          title={title}
-          description={excerpt}
+          title={asRead(card.title, link)}
+          description={card.description}
           site={link.site}
           media={media}
+          isSent
         />
       ) : (
         <Attached media={media} />
