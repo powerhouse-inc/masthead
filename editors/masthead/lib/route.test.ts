@@ -99,6 +99,55 @@ describe("where a post goes, as a sentence", () => {
     );
   });
 
+  it("names the day of what doesn't follow on the same one", () => {
+    const { state } = post("tram");
+    const at = Date.parse(state.schedule!.slotAt);
+    const after = (minutes: Record<string, number>) => ({
+      ...state,
+      destinations: state.destinations
+        .filter(({ channelId }) => channelId in minutes)
+        .map((one) => ({ ...one, delayMinutes: minutes[one.channelId] })),
+    });
+    const DAY = 24 * 60;
+    const connected = {
+      ...withChannel(room, "linkedin", { connectionState: "CONNECTED" }),
+      rules: { ...room.rules, requiredApprovals: 0 },
+    };
+    const says = (minutes: Record<string, number>, when = at) =>
+      routeOf(after(minutes), when, connected);
+    expect(says({ blog: 0, x: 2 * DAY })).toBe(
+      "Goes out at 10:00 on the blog. X follows on Sat 16 Jan at 10:00.",
+    );
+    expect(says({ blog: 0, x: 30, linkedin: 7 * DAY })).toBe(
+      "Goes out at 10:00 on the blog. X follows at 10:30 and LinkedIn on Thu 21 Jan at 10:00.",
+    );
+    // Past midnight is another day, too, however short the way there.
+    const late = at + 13.75 * 60 * 60_000;
+    expect(says({ blog: 0, x: 30 }, late)).toBe(
+      "Goes out at 23:45 on the blog. X follows on Fri 15 Jan at 00:15.",
+    );
+    // After the clocks have changed in Lisbon, by the clock of that day.
+    const march = Date.parse("2027-03-27T10:00:00.000Z");
+    expect(says({ blog: 0, x: DAY }, march)).toBe(
+      "Goes out at 10:00 on the blog. X follows on Sun 28 Mar at 11:00.",
+    );
+  });
+
+  it("names the day without a main place, too", () => {
+    const { state } = post("battery");
+    const at = Date.parse(state.schedule!.slotAt);
+    const [x, bluesky, mastodon] = state.destinations;
+    const later = (days: number) => ({ delayMinutes: days * 24 * 60 });
+    const some = [x, { ...bluesky, ...later(1) }, { ...mastodon, ...later(1) }];
+    expect(routeOf({ ...state, destinations: some }, at, room)).toBe(
+      "Would go out at 16:00 to X and to Bluesky and Mastodon on Wed 13 Jan at 16:00.",
+    );
+    const all = [{ ...x, ...later(2) }];
+    expect(routeOf({ ...state, destinations: all }, at, room)).toBe(
+      "Would go out on Thu 14 Jan at 16:00 to X.",
+    );
+  });
+
   it("says if no place is chosen", () => {
     const { state } = asDoc(
       buildPost({ id: "p", title: "", author: "mika", at: AT }),

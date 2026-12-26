@@ -50,7 +50,27 @@ export const seen = {
   writerMayNot: 0,
   severalWays: 0,
   newInTabs: 0,
+  onAnotherDay: 0,
 };
+
+/** A moment on the clocks there, by the browser's own reckoning. */
+function momentIn(zone: string, at: number) {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: zone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(at);
+  const of = (type: string) => parts.find((part) => part.type === type)!.value;
+  return {
+    zone,
+    day: `${of("weekday")} ${of("day")} ${of("month")}`,
+    clock: `${of("hour")}:${of("minute")}`,
+  };
+}
 
 const PLANNED = ["IDEA", "DRAFT", "IN_REVIEW", "CHANGES_REQUESTED", "APPROVED"];
 const isPlanned = ({ status }: PostState) => PLANNED.includes(status);
@@ -113,6 +133,12 @@ export function comparePlanned(
     if (typeof result === "number") {
       expect(due).toBe(result);
       if (result === at) expect(route).toContain(room.times.clock(at));
+      const when = momentIn(room.publication.timezone ?? "UTC", result);
+      const isLater = when.day !== momentIn(when.zone, at).day;
+      if (isLater) seen.onAnotherDay++;
+      // With its day, as soon as that isn't the one of the main post.
+      const says = isLater ? `on ${when.day} at ${when.clock}` : when.clock;
+      if (result > at) expect(route).toContain(says);
     } else if (result !== "never") expect(due).toBeNull();
   }
   // It is refused as a whole, so nothing of it goes anywhere.

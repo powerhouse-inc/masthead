@@ -72,6 +72,11 @@ export function timesIn(timezone: string | null | undefined) {
     shortDay,
     dayName,
     when: (at: number, now: number) => `${dayName(at, now)}, ${clock(at)}`,
+    /** `at 10:30`, or `on Sat 16 Jan at 10:30` if that isn't the day of `from`. */
+    clockAfter: (at: number, from: number) =>
+      day(at) === day(from)
+        ? `at ${clock(at)}`
+        : `on ${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]} at ${clock(at)}`,
     /** For the middle of a sentence. */
     whenAt(at: number, now: number) {
       const near = Math.abs(day(at) - day(now)) <= 1;
