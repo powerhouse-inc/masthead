@@ -119,12 +119,14 @@ export function createPublisher(
   ): Promise<Step> {
     const named = await readPost(postId);
     const driveId = named && (madeFor(named) as DriveId | undefined);
-    // Never set up, or deleted.
+    // Deleted, or the reactor doesn't find it for a moment.
+    if (!named) return nothing(Date.now() + HELD_AGAIN);
+    // Never set up.
     if (!driveId) return nothing();
     return withLock(publicationLock(driveId), () =>
       withLock(postLock(postId), async () => {
         const post = await readPost(postId);
-        if (!post) return nothing();
+        if (!post) return nothing(Date.now() + HELD_AGAIN);
         const publication = await findPublication(driveId);
         if (!publication || !(await isPostOf(post, publication))) {
           await hold(post, FOREIGN, true);

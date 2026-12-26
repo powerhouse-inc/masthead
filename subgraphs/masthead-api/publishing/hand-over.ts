@@ -27,7 +27,6 @@ import {
   LOOKED_TOO_EARLY,
   NO_ANSWER_TEXT,
   NOT_READY,
-  NOTHING_POSTED,
   OTHERS_TOOK_LONG,
   STOPPING,
   tooLate,
@@ -220,8 +219,8 @@ export function createHandOver(
   /** Why it can't go to its channel, as an admin has set that by now. */
   async function troubleNow(driveId: DriveId, channelId: string, due: number) {
     const publication = await findPublication(driveId);
-    if (!publication)
-      return `The publication can't be found. ${NOTHING_POSTED}`;
+    // Maybe only for a moment. So it is no answer, and is tried again.
+    if (!publication) throw new Error("The publication can't be found");
     const { global } = publication.state;
     const isLate = Date.now() - due > GRACE;
     return (

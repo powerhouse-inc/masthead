@@ -2,6 +2,7 @@ import { destinationFingerprint } from "../../../document-models/post/fingerprin
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import * as connections from "../engine/connections.js";
+import * as finding from "../permissions/find.js";
 import { PEOPLE, testDatabase } from "../testing.js";
 import { createPublisher } from "./publisher.js";
 import { publishingTables } from "./tables.js";
@@ -20,6 +21,7 @@ import {
 } from "./testing.js";
 
 vi.mock("../engine/connections.js", { spy: true });
+vi.mock("../permissions/find.js", { spy: true });
 
 let world: World;
 let x: string;
@@ -871,6 +873,27 @@ describe("a step that keeps failing", () => {
     expect(world.engine.tries).toEqual([]);
     world.parts.connectionOf = connectionOf;
     await world.says(id, x, "QUEUED");
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("and so has a publication that can't be found for a moment", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const change = world.ledger.change.bind(world.ledger);
+    const find = vi.spyOn(finding, "findPublication");
+    const spy = vi.spyOn(world.ledger, "change");
+    spy.mockImplementation((row, to) => {
+      // Between the claim and the hand-over.
+      if (to.state === "claimed") find.mockResolvedValueOnce(undefined);
+      return change(row, to);
+    });
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "QUEUED",
+      error: expect.stringMatching(/^Nothing was sent/) as string,
+    });
+    expect(world.engine.tries).toEqual([]);
+    spy.mockRestore();
     await world.at(1, id);
     expect(status(id)).toBe("SENT");
   });
