@@ -92,7 +92,7 @@ query Room($driveId: String!, $since: String, $from: DateTime) {
 
 What holds for every answer:
 
-- All of it was so at one moment. `approved`, `authors`, `changedBy` and `outside` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all.
+- All of it was so at one moment. `approved`, `authors`, `changedBy` and `outside` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all, but for what couldn't be put back yet: see `mastheadReplan`.
 - `revision` never goes back. `outside` can change without a new one.
 - **Whatever was answered before the question is in the answer.** So after each change the page asks once more, and ends the action when that answer is in the copy. Nothing has to be compared. A question that was on its way already doesn't count.
 - What the answer doesn't name hasn't changed: `publication` and `around` are null then, and `posts` is short. `withAnswer` leaves those the same objects.
