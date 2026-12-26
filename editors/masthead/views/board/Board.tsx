@@ -1,0 +1,202 @@
+/** All posts by how far they are. Moving one does the step that it means. */
+import {
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type PointerEvent,
+} from "react";
+import {
+  boardOf,
+  isFiltering,
+  recentFrom,
+  STEPS,
+  type Step,
+} from "../../lib/board.js";
+import { hrefOfBoard } from "../../lib/board-view.js";
+import { hrefOf, type Place } from "../../lib/place.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useOlder } from "../../lib/use-older.js";
+import { useIsPhone, useWidth } from "../../lib/use-width.js";
+import { startOf } from "../../lib/weeks.js";
+import { EmptyState, LinkButton, Moving } from "../../ui/index.js";
+import { OlderNote } from "../calendar/OlderNote.js";
+import { Archive } from "./Archive.js";
+import { BoardColumn } from "./BoardColumn.js";
+import { BoardHead } from "./BoardHead.js";
+import { BoardJump } from "./BoardJump.js";
+import { focusCard, onCardKey } from "./card-keys.js";
+import { Glide } from "./Glide.js";
+import { ReadPanel } from "./ReadPanel.js";
+import { SureDialog } from "./SureDialog.js";
+import { useBoardMoves } from "./use-board-moves.js";
+import { useBoardView } from "./use-board-view.js";
+
+/** Narrower than this, six columns side by side have no room for a title. */
+const SIX = 1020;
+
+const EMPTY: Record<Step, string> = {
+  IDEA: "No ideas. Write one down with New post.",
+  DRAFT: "Nobody is writing. An idea becomes a draft once it has a text.",
+  IN_REVIEW: "Nothing to review.",
+  CHANGES_REQUESTED: "Nothing was sent back.",
+  APPROVED: "Nothing is ready to go out.",
+  OUT: "Nothing went out in the last two weeks.",
+};
+const NOTHING_FITS = "Nothing here fits.";
+
+export function Board({ place }: { place: Place }) {
+  const { posts, older: rest } = useReady();
+  const room = useRoom();
+  const now = useMinute();
+  const isPhone = useIsPhone();
+  const [body, width] = useWidth<HTMLDivElement>("px");
+  const perRow = isPhone ? 1 : width > 0 && width < SIX ? 3 : 6;
+  const chosen = useBoardView(place.search);
+  // Typing comes first, and the cards follow.
+  const view = useDeferredValue(chosen.view);
+  const isFiltered = isFiltering(view);
+  const page = useMemo(
+    () => boardOf(posts, room, now, view),
+    [posts, room, now, view],
+  );
+  const { columns, archived, count } = page;
+
+  const wantsAll = isFiltered || view.showsOlder || view.showsArchived;
+  const older = useOlder(
+    wantsAll ? 0 : startOf(room.times, recentFrom(now, room)),
+  );
+  const isAllHere = rest === undefined || rest.since <= 0;
+
+  const moves = useBoardMoves(perRow);
+  const { rules, opened, close } = moves;
+  /** The card that somebody has used last. It is never behind "Show more". */
+  const [touched, setTouched] = useState<string | null>(null);
+  const area = useRef<HTMLDivElement>(null);
+  function touch({ target }: FocusEvent | PointerEvent) {
+    const card = target instanceof Element && target.closest("[data-movable]");
+    if (card instanceof HTMLElement) setTouched(card.dataset.movable ?? null);
+  }
+
+  /** The browser gives the focus back, unless the card has moved on. */
+  const closeAll = useCallback(() => {
+    const id = opened?.postId;
+    close();
+    requestAnimationFrame(() => {
+      if (id === undefined || document.activeElement !== document.body) return;
+      focusCard(
+        area.current?.querySelector(`[data-movable="${CSS.escape(id)}"]`),
+      );
+    });
+  }, [opened, close]);
+
+  const post = opened && posts.find(({ id }) => id === opened.postId);
+  const limit = perRow === 6 ? 25 : 8;
+  const order = STEPS.map((step) =>
+    columns[step].map(({ id }) => id).join(" "),
+  ).join("|");
+  const nothingFits = isFiltered && count === 0;
+
+  return (
+    <Moving
+      rules={rules}
+      keys={
+        perRow === 3
+          ? "The arrow keys choose a column. Enter drops it."
+          : "Left and right choose a column. Enter drops it."
+      }
+      hint="Let go over a column. Each one says what that does."
+    >
+      <div
+        ref={area}
+        className="mh-board-page"
+        onKeyDown={onCardKey}
+        onFocus={touch}
+        onPointerDown={touch}
+      >
+        <BoardHead
+          chosen={chosen}
+          page={page}
+          isAllHere={isAllHere}
+          onEnter={() =>
+            focusCard(area.current?.querySelector("[data-step] [data-movable]"))
+          }
+        />
+        {view.showsArchived && (
+          <Archive posts={archived} keep={touched} isFiltered={isFiltered} />
+        )}
+        {posts.length === 0 && (
+          <EmptyState
+            title="Every post starts here"
+            action={
+              <LinkButton look="solid" href={hrefOf("new")}>
+                New post
+              </LinkButton>
+            }
+          >
+            As an idea or a draft. Then it goes from left to right: somebody
+            reviews it, and once it is approved, it goes out at its slot.
+          </EmptyState>
+        )}
+        {isPhone && !nothingFits && <BoardJump columns={columns} />}
+        <div ref={body}>
+          {nothingFits ? (
+            <EmptyState
+              title={older.isHere ? "No post fits" : "No post fits so far"}
+            >
+              {archived.length > 0 && !view.showsArchived ? (
+                <>
+                  In the archive,{" "}
+                  {archived.length === 1 ? "one does" : `${archived.length} do`}
+                  .{" "}
+                  <button
+                    type="button"
+                    className="mh-link"
+                    onClick={() => chosen.show({ showsArchived: true })}
+                  >
+                    Show the archive
+                  </button>
+                </>
+              ) : (
+                "Try other words, or fewer filters. Only titles are searched."
+              )}
+            </EmptyState>
+          ) : (
+            <Glide order={order} view={hrefOfBoard(view)} className="mh-board">
+              {STEPS.map((step) => (
+                <BoardColumn
+                  key={step}
+                  step={step}
+                  posts={columns[step]}
+                  limit={limit}
+                  keep={touched}
+                  note={
+                    step === "OUT" && !isFiltered && !view.showsOlder
+                      ? "in the last two weeks"
+                      : undefined
+                  }
+                  empty={isFiltered ? NOTHING_FITS : EMPTY[step]}
+                />
+              ))}
+            </Glide>
+          )}
+          {/* todo: older */}
+          <OlderNote older={older} />
+        </div>
+      </div>
+      {opened?.kind === "read" && post && (
+        <ReadPanel post={post} asks={opened.asks} onClose={closeAll} />
+      )}
+      {opened?.kind === "sure" && post && (
+        <SureDialog
+          post={post}
+          to={opened.to}
+          moves={moves}
+          onClose={closeAll}
+        />
+      )}
+    </Moving>
+  );
+}

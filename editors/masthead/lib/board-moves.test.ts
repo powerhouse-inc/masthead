@@ -4,6 +4,7 @@ import { sampleNewsroom, type Person } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import {
   boardRules,
+  isAsLeft,
   movedSays,
   sureOf,
   wayBack,
@@ -320,6 +321,19 @@ describe("what can't be taken back", () => {
 });
 
 describe("what others do meanwhile", () => {
+  it("is nothing that Undo may undo", async () => {
+    const newsroom = sampleNewsroom({ me: "mika" });
+    const before = postIn(newsroom, "zip");
+    await value(newsroom.snapshot().actions.submit("zip"));
+    const left = postIn(newsroom, "zip");
+    expect(isAsLeft(before, left)).toBe(false);
+    newsroom.become("dario");
+    await value(newsroom.snapshot().actions.comment("zip", "On it."));
+    expect(isAsLeft(left, postIn(newsroom, "zip"))).toBe(true);
+    await value(newsroom.snapshot().actions.approve(postIn(newsroom, "zip")));
+    expect(isAsLeft(left, postIn(newsroom, "zip"))).toBe(false);
+  });
+
   it("never takes an approval back that nobody has seen", async () => {
     const newsroom = sampleNewsroom({ me: "wren" });
     const read = postIn(newsroom, "battery");

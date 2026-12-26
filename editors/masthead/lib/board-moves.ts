@@ -387,6 +387,16 @@ export function wayBack(
   }
 }
 
+/**
+ * Whether nobody has gone on with the post since it was moved. A comment is no
+ * reason to refuse Undo.
+ */
+export const isAsLeft = ({ state: left }: PostDoc, { state }: PostDoc) =>
+  state.status === left.status &&
+  state.contentRevision === left.contentRevision &&
+  state.reviews.length === left.reviews.length &&
+  state.schedule?.slotAt === left.schedule?.slotAt;
+
 export interface Question {
   title: string;
   says: string;

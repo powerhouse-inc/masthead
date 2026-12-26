@@ -1,0 +1,355 @@
+/* The board: six columns from an idea to what is out, and cards in them. */
+@layer external-packages {
+  .mh-board-page {
+    display: grid;
+    gap: 20px;
+    padding: 24px var(--mh-gutter) 9rem;
+  }
+
+  /* ── the head ───────────────────────────────────────────────────────── */
+
+  .mh-board-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+  }
+  .mh-filters {
+    display: flex;
+    flex: 1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+
+    & .mh-btn {
+      gap: 5px;
+      padding-inline: 13px 10px;
+    }
+    & .mh-btn svg {
+      width: 13px;
+      height: 13px;
+    }
+  }
+  .mh-filter-name {
+    overflow: hidden;
+    max-width: 11rem;
+    text-overflow: ellipsis;
+  }
+  .mh-find {
+    position: relative;
+    width: 216px;
+
+    & > svg {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+    & > .mh-field {
+      min-height: 2.25rem;
+      padding: 5px 10px 6px 36px;
+      border-color: var(--mh-ink);
+      border-radius: 999px;
+      font-size: 0.84375rem;
+    }
+  }
+  .mh-found {
+    font-size: 0.84375rem;
+
+    &:not(:empty) {
+      margin-left: 6px;
+    }
+  }
+  .mh-board-hint {
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+  }
+  .mh-archive {
+    position: relative;
+    margin-right: -10px;
+    border-radius: 999px;
+  }
+  .mh-archive-count {
+    color: var(--mh-ink-soft);
+    font-weight: 400;
+  }
+  .mh-moving .mh-archive[data-open],
+  .mh-moving .mh-archive[data-aim][data-open] {
+    border-radius: 999px;
+
+    & > .mh-press {
+      border-radius: 999px;
+    }
+  }
+
+  /* ── what was put away ──────────────────────────────────────────────── */
+
+  .mh-shelf {
+    display: grid;
+    gap: 10px;
+    padding-bottom: 20px;
+    border-bottom: 3px solid var(--mh-rule);
+  }
+  .mh-shelf-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 205px), 1fr));
+    gap: 8px 14px;
+
+    & > li {
+      display: flex;
+    }
+  }
+
+  /* ── the columns ────────────────────────────────────────────────────── */
+
+  .mh-board {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 28px 14px;
+  }
+  .mh-col {
+    --mh-col-line: var(--mh-pencil-line);
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+    min-height: 300px;
+    padding-bottom: 12px;
+    border-radius: 0 0 3px 3px;
+    scroll-margin: 7.5rem 0 8rem;
+
+    &[data-step="CHANGES_REQUESTED"] {
+      --mh-col-line: var(--mh-red);
+    }
+    &[data-step="APPROVED"],
+    &[data-step="OUT"] {
+      --mh-col-line: var(--mh-ink);
+    }
+  }
+  .mh-col-head {
+    position: sticky;
+    top: 6.875rem;
+    z-index: 2;
+    border-top: 3px solid var(--mh-col-line);
+    background: var(--mh-paper);
+
+    & h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 7px;
+      padding: 9px 2px 6px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    & .mh-glyph {
+      transform: translateY(2px);
+    }
+    & small {
+      display: block;
+      color: var(--mh-ink-soft);
+      font-weight: 400;
+      font-size: 0.78125rem;
+    }
+  }
+  .mh-col-count {
+    margin-left: auto;
+    color: var(--mh-ink-soft);
+  }
+  .mh-col-cards {
+    display: grid;
+    gap: 8px;
+
+    & > li {
+      display: flex;
+      min-width: 0;
+    }
+  }
+  .mh-col-empty {
+    padding: 4px 2px;
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+  }
+
+  /* ── a card ─────────────────────────────────────────────────────────── */
+
+  .mh-tile[data-size="l"] {
+    gap: 5px;
+    padding: 11px 12px;
+    scroll-margin: 11rem 0 6rem;
+
+    & .mh-hl {
+      padding-right: 14px;
+      font-size: 1.0625rem;
+    }
+    &[data-soon] {
+      padding-left: 21px;
+    }
+    & > small {
+      margin-top: 0;
+    }
+    & .mh-marks {
+      flex: 1;
+      flex-wrap: wrap;
+    }
+  }
+  .mh-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  /* ── while a post is moved ──────────────────────────────────────────── */
+
+  /* What a drop does here, or why it can't. It lies over the cards, so that
+     nothing moves when it comes. */
+  .mh-col-says {
+    position: absolute;
+    inset: 100% 0 auto;
+    padding: 2px 3px 10px;
+    background: linear-gradient(var(--mh-col-back) 85%, transparent);
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+    line-height: 1.35;
+    animation: mh-fade var(--mh-quick);
+
+    & b {
+      display: block;
+      color: var(--mh-ink);
+      font-weight: 600;
+    }
+  }
+  .mh-moving .mh-col {
+    --mh-col-back: var(--mh-paper);
+
+    &[data-open],
+    &[data-aim],
+    &[data-aim][data-open],
+    &[data-taking] {
+      border-radius: 0 0 3px 3px;
+      outline: none;
+    }
+    &[data-open] {
+      --mh-col-back: var(--mh-wash);
+    }
+    &[data-aim][data-open],
+    &[data-taking] {
+      --mh-col-back: var(--mh-wash-strong);
+    }
+    &[data-open],
+    &[data-taking] {
+      background: var(--mh-col-back);
+      box-shadow: 0 0 0 6px var(--mh-col-back);
+    }
+    &[data-aim][data-shut] {
+      box-shadow:
+        0 0 0 2px var(--mh-paper),
+        0 0 0 4px var(--mh-red);
+    }
+    & > .mh-col-head {
+      background: var(--mh-col-back);
+    }
+    &[data-shut] > .mh-col-cards {
+      opacity: 0.35;
+    }
+  }
+  .mh-moving .mh-col[data-taking] {
+    animation: mh-take 900ms infinite alternate ease-in-out;
+  }
+  @keyframes mh-take {
+    to {
+      background: var(--mh-wash);
+    }
+  }
+
+  /* ── reading before an approval ─────────────────────────────────────── */
+
+  dialog.mh-panel:has(.mh-read) {
+    width: min(680px, 100vw);
+  }
+
+  @container mh (width <= 1280px) {
+    .mh-board-hint {
+      display: none;
+    }
+  }
+  /* As `perRow` in views/board/Board.tsx: 1020 px of room are 1100 of the app. */
+  @container mh (width <= 1100px) {
+    .mh-board {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .mh-col {
+      min-height: 170px;
+    }
+  }
+
+  .mh-jump {
+    display: none;
+  }
+  @container mh (width <= 760px) {
+    .mh-board-page {
+      gap: 14px;
+      padding-bottom: 3rem;
+    }
+    .mh-board-head {
+      justify-content: space-between;
+    }
+    .mh-filters {
+      order: 1;
+      flex: none;
+      width: 100%;
+    }
+    .mh-find {
+      width: 100%;
+
+      & > .mh-field {
+        min-height: 2.75rem;
+        /* Smaller, a phone would zoom in. */
+        font-size: 1rem;
+      }
+    }
+    .mh-board {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 22px;
+    }
+    .mh-col {
+      min-height: 0;
+      scroll-margin: 10rem 0 0;
+    }
+    .mh-col-head {
+      position: relative;
+      top: 0;
+    }
+    .mh-jump {
+      position: sticky;
+      top: 6.25rem;
+      z-index: 3;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      margin-inline: calc(-1 * var(--mh-gutter));
+      padding-inline: calc(var(--mh-gutter) - 6px);
+      border-bottom: 1.5px solid var(--mh-rule);
+      background: var(--mh-paper);
+
+      & > button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-height: 44px;
+        font-weight: 600;
+        font-size: 0.84375rem;
+      }
+      & > button:focus-visible {
+        outline-offset: -3px;
+      }
+    }
+    .mh-tile[data-size="l"] .mh-hl {
+      padding-right: 34px;
+    }
+  }
+}
