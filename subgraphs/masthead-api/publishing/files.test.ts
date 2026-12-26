@@ -95,10 +95,12 @@ describe("a file of the post", () => {
     getFile({ source: "ref:attachment://v1:a", shown: "", media }, "p", parts);
   const download = vi.fn();
   const holds = (sizeBytes: number, bytes: Uint8Array) =>
-    download.mockImplementation(async () => ({
-      header: { sizeBytes, mimeType: "image/png" },
-      body: new Blob([bytes as BlobPart]).stream(),
-    }));
+    download.mockImplementation(() =>
+      Promise.resolve({
+        header: { sizeBytes, mimeType: "image/png" },
+        body: new Blob([bytes as BlobPart]).stream(),
+      }),
+    );
 
   it("can't be looked at until the Switchboard hands over its files", async () => {
     expect((await look()).problem).toMatch(/couldn't read/);

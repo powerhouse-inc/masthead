@@ -137,7 +137,7 @@ export async function settleSwaps(db: PostTables): Promise<void> {
   for (const row of rows) {
     try {
       const { read } = switchboard().client;
-      const [post] = await read.getMany([row.post_a]);
+      const post = (await read.getMany([row.post_a])).at(0);
       const driveId = post && (madeFor(post) as DriveId | undefined);
       if (!driveId) continue;
       await withLock(publicationLock(driveId), async () => {

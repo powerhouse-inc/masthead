@@ -424,3 +424,118 @@ export const MastheadFieldInput = ph.input("MastheadFieldInput", {
     }),
   },
 });
+
+// ── what goes out ─────────────────────────────────────────────────────────
+
+export const MastheadHeld = ph.object("MastheadHeld", {
+  description: "A post that isn't published although it is due.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    reason: ph.String({
+      required: true,
+      description: "Why, and what to do about it.",
+    }),
+    since: ph.DateTime({ required: true }),
+    passes: ph.Boolean({
+      required: true,
+      description:
+        "Whether it goes out by itself once the reason is gone. Otherwise only after somebody gives it another time.",
+    }),
+  },
+});
+
+export const MastheadDeliveryStatus = ph.enum("MastheadDeliveryStatus", {
+  values: [
+    "QUEUED",
+    "WAITING",
+    "SENDING",
+    "SENT",
+    "FAILED",
+    "UNCLEAR",
+    "NEEDS_ACTION",
+    "NEEDS_APPROVAL",
+    "SKIPPED",
+  ],
+});
+
+export const MastheadCopyMedia = ph.object("MastheadCopyMedia", {
+  fields: {
+    url: ph.String({ required: true }),
+    alt: ph.String({ required: true }),
+    kind: ph.ref(MastheadMediaKind, { required: true }),
+    mimeType: ph.String({ required: true }),
+  },
+});
+
+export const MastheadCopy = ph.object("MastheadCopy", {
+  description: "What the place gets, word by word, with its link filled in.",
+  fields: {
+    title: ph.String({ required: true }),
+    text: ph.String({ required: true }),
+    html: ph.String({ required: true }),
+    markdown: ph.String({ required: true }),
+    excerpt: ph.String({ required: true }),
+    tags: ph.list(ph.String({ required: true }), { required: true }),
+    link: ph.String({
+      description: "The main post's, where this points to it.",
+    }),
+    media: ph.list(ph.ref(MastheadCopyMedia, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const MastheadDelivery = ph.object("MastheadDelivery", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    channel: ph.String({ description: "Its name. Null if it is gone." }),
+    status: ph.ref(MastheadDeliveryStatus, { required: true }),
+    error: ph.String({ description: "What happened, and what to do." }),
+    url: ph.String(),
+    attempts: ph.Int({ required: true }),
+    at: ph.DateTime({
+      required: true,
+      description: "Goes back as `seenAt` with a decision about it.",
+    }),
+    triedAt: ph.DateTime({ description: "When it was last handed over." }),
+    account: ph.String({
+      description: "Whose account it went to, or would go to.",
+    }),
+    nextTryAt: ph.DateTime({
+      description: "When it goes out by itself, as far as that is known.",
+    }),
+    isOverdue: ph.Boolean({
+      required: true,
+      description:
+        "Whether it has waited for the main post's link for a day, or that will never come.",
+    }),
+    canRetry: ph.Boolean({ required: true }),
+    canConfirm: ph.Boolean({ required: true }),
+    needsLink: ph.Boolean({
+      required: true,
+      description: "Whether others wait for its link, so it has to have one.",
+    }),
+    canSkip: ph.Boolean({ required: true }),
+    where: ph.String({
+      description: "The address at which to look, or to publish by hand.",
+    }),
+    steps: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "How to publish it by hand.",
+    }),
+    copy: ph.ref(MastheadCopy, {
+      description:
+        "Its text, where a person has to publish it, or to recognise it.",
+    }),
+  },
+});
+
+export const MastheadDeliveries = ph.object("MastheadDeliveries", {
+  fields: {
+    postId: ph.OID({ required: true }),
+    held: ph.ref(MastheadHeld),
+    deliveries: ph.list(ph.ref(MastheadDelivery, { required: true }), {
+      required: true,
+    }),
+  },
+});

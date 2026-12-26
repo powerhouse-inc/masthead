@@ -132,6 +132,8 @@ const SECOND = 1000;
 const HOUR = 3600 * SECOND;
 /** How soon the engine is asked again about a post that is on its way. */
 const ASK_AGAIN = 15 * SECOND;
+/** How soon a post is looked at again that is held back for now. */
+const HELD_AGAIN = 60 * SECOND;
 /** So long, nobody needs to know that it isn't there. */
 const ENGINE_STARTS = 120 * SECOND;
 /** After that, nobody expects an answer any more. */
@@ -243,7 +245,8 @@ const record = (
 
 const LONGEST_ERROR = 2000;
 
-const isAwaited = (
+/** Whether teasers or copies wait for this place's link. */
+export const isAwaited = (
   { destinations, deliveries }: State,
   publication: PublicationState,
   channelId: string,
@@ -310,7 +313,7 @@ export function createPublisher(parts: PublisherParts) {
         const publication = await findPublication(driveId);
         if (!publication || !(await isPostOf(post, publication))) {
           await hold(post, FOREIGN, true);
-          return nothing();
+          return nothing(Date.now() + HELD_AGAIN);
         }
         const step = await task({ driveId, publication, post });
         // Before anybody else gets the lock. If it failed, nothing has begun.
@@ -400,7 +403,7 @@ export function createPublisher(parts: PublisherParts) {
     const swap = await parts.settleSwap(id, publication);
     if (swap?.isDone === false) {
       await hold(post, swap.reason, true);
-      return nothing();
+      return nothing(Date.now() + HELD_AGAIN);
     }
     // It may have another time by that.
     if (swap) return nothing(Date.now());
@@ -557,6 +560,7 @@ export function createPublisher(parts: PublisherParts) {
           await ledger.change(row, { noted: true });
         }
       }
+      if (!moment.isClosed) step.next = Date.now() + HELD_AGAIN;
       return step;
     }
     if (moment.isClosed) {
@@ -565,6 +569,10 @@ export function createPublisher(parts: PublisherParts) {
     }
     // Otherwise nothing new goes out until somebody has closed the drive.
     step.next = await nextTime(at, moment);
+    if (!moment.isClosed) {
+      const again = Date.now() + HELD_AGAIN;
+      step.next = Math.max(step.next ?? again, again);
+    }
     return step;
   }
 

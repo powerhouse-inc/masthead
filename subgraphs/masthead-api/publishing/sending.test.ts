@@ -282,13 +282,14 @@ describe("a crash", () => {
     const id = await world.post({ to: [[x, "POST"]] });
     world.engine.fate = () => limited(600);
     const change = world.ledger.change.bind(world.ledger);
-    vi.spyOn(world.ledger, "change").mockImplementation((row, to) => {
+    const broken = vi.spyOn(world.ledger, "change");
+    broken.mockImplementation((row, to) => {
       const isRenewed = to.state === "ready" && row.state === "known";
       return isRenewed ? Promise.reject(new Error("gone")) : change(row, to);
     });
     await world.at("09:00", id);
     expect(status(id)).toBe("QUEUED");
-    vi.mocked(world.ledger.change).mockRestore();
+    broken.mockRestore();
     world.restart();
     expect(await world.at(1, id)).toBe(Date.parse(day("09:10")));
     expect(world.engine.tries).toHaveLength(1);

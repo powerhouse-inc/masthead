@@ -24,7 +24,7 @@ export function introduceAttachments(client: Attachments | undefined): void {
 }
 
 /** Why a file can't be used, in words for people. Trying again won't help. */
-class Unusable extends Error {}
+export class Unusable extends Error {}
 
 export type Fetched = Omit<FileRow, "post_id" | "source" | "at">;
 
@@ -123,13 +123,17 @@ async function whole(answer: Response): Promise<Uint8Array | undefined> {
   return bytes.length > MOST_BYTES ? undefined : bytes;
 }
 
-/** Follows redirects, each checked like the first address. */
-export async function fetchPublic(address: string): Promise<Response> {
+/** Follows redirects, each checked like the first address, and says where to. */
+export async function fetchPublic(
+  address: string,
+): Promise<{ answer: Response; url: string }> {
   let url = address;
   for (let hop = 0; ; hop++) {
     const answer = await safeFetch(url);
     const to = answer.headers.get("location");
-    if (answer.status < 300 || answer.status > 399 || !to) return answer;
+    if (answer.status < 300 || answer.status > 399 || !to) {
+      return { answer, url };
+    }
     await answer.body?.cancel();
     if (hop === REDIRECTS) throw new Unusable("It leads from one to the next.");
     url = new URL(to, url).href;
@@ -138,7 +142,7 @@ export async function fetchPublic(address: string): Promise<Response> {
 
 /** Fetches an image that the text shows from another server. */
 export async function fetchImage(address: string): Promise<Fetched> {
-  const answer = await fetchPublic(address);
+  const { answer } = await fetchPublic(address);
   if (!answer.ok) {
     await answer.body?.cancel();
     const text = `Its server answered with status ${answer.status}.`;

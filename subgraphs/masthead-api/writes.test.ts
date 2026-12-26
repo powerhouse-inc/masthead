@@ -15,9 +15,9 @@ describe("the index", () => {
     const seen: string[] = [];
     const { api, driveId } = await createNewsroom();
     const stop = shareLookAgain((id) => {
-      const [found] = api
+      const found = api
         .documents("masthead/publication")
-        .filter(({ header }) => header.id === id);
+        .find(({ header }) => header.id === id);
       const state = (found?.state ?? {}) as { global?: { name: string } };
       seen.push(state.global?.name ?? "a post");
     });

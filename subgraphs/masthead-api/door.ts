@@ -48,6 +48,7 @@ import {
   type AtPost,
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
+import { wake } from "./publishing/runtime.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
 import { MastheadPostChange } from "./schema.js";
 import { noteSent, sentBefore } from "./sent.js";
@@ -70,7 +71,7 @@ async function send(call: Sending) {
   requireCaller(request, "work on this post");
   requireFew(args.actions);
   const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
-  return withPosts(call, [postId], alone, async ([at]) => {
+  const answer = await withPosts(call, [postId], alone, async ([at]) => {
     const actions = requireActions(args.actions);
     await requireSignatures(actions, at.actor.id, postId);
     requirePeoplesActions(actions);
@@ -112,6 +113,9 @@ async function send(call: Sending) {
     }
     return changed(call, postId, madeOn);
   });
+  // An approved change to a place goes out at once.
+  if (answer.status === "PUBLISHING") wake(postId);
+  return answer;
 }
 
 /** Whether it needs the publication to stand still, by its rules or its posts. */

@@ -16,6 +16,13 @@ import { dated, newSigner, signed } from "./testing-reactor.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
 
+// The link that somebody pastes is loaded, and here nothing leaves the computer.
+vi.mock("./publishing/files.js", async (original) => ({
+  ...(await original()),
+  fetchPublic: (url: string) =>
+    Promise.resolve({ answer: new Response("ok"), url }),
+}));
+
 /** The same with a workflow engine and a channel that is connected. */
 async function withChannel(moduleId: string, names: string[]) {
   const { graphqlManager } = new EngineDouble();
@@ -77,7 +84,54 @@ describe("who may do what", () => {
     );
     const plan = { postId: approvedId, slotAt };
     await api.run("mastheadSchedule", plan, editor);
-    return { api, driveId, ...ids, postId, approvedId };
+
+    // One that is on the blog, while nobody knows what became of it elsewhere.
+    const hook = { driveId, moduleId: "webhook", name: "Hook" };
+    const hookId = await api.run<string>("mastheadAddChannel", hook, admin);
+    const openId = await newPost();
+    const places = [
+      { channelId: "blog", role: "MAIN" as const, delayMinutes: 0 },
+      { channelId: hookId, role: "COPY" as const, delayMinutes: 0 },
+    ];
+    const stateOf = (id: string) => {
+      const found = api
+        .documents("masthead/post", driveId)
+        .find(({ header }) => header.id === id);
+      if (!Post.utils.isDocumentOfType(found)) throw new Error("no post");
+      return found.state.global;
+    };
+    const { actions } = Post;
+    // As they are: `dated` would put the approval after the slot.
+    const step = (...steps: Action[]) => api.write(openId, ...steps);
+    await step(
+      actions.editContent({ body: "Text", slug: "open", by, at }),
+      actions.setDestinations({ destinations: places, by, at }),
+      actions.submit({ by, at }),
+    );
+    const contentHash = fingerprint(stateOf(openId));
+    const today = { ...rules, reviewers: [...rules.reviewers] };
+    const said = { contentHash, rules: today };
+    const past = new Date(1000).toISOString();
+    const record = (channelId: string, status: "SENT" | "UNCLEAR") =>
+      actions.recordDelivery({ channelId, status, attempts: 1, at: past });
+    await step(
+      actions.review({
+        ...{ id: "1", verdict: "APPROVE", ...said },
+        ...{ by: { id: editor }, at },
+      }),
+      actions.schedule({ slotAt: past, by, at }),
+      actions.startPublishing({
+        ...said,
+        deliveries: places.map(({ channelId }) => ({
+          ...{ channelId, status: "QUEUED" as const },
+        })),
+        at: past,
+      }),
+      record("blog", "SENT"),
+      record(hookId, "UNCLEAR"),
+    );
+    const open = { postId: openId, channelId: hookId, seenAt: past };
+    return { api, driveId, ...ids, postId, approvedId, open };
   }
 
   /** For each mutation, whom it lets through, and with which arguments. */
@@ -192,6 +246,17 @@ describe("who may do what", () => {
     mastheadSwapSlots: {
       may: [admin, editor],
       args: ({ postId, approvedId }) => ({ postA: postId, postB: approvedId }),
+    },
+    mastheadRetryDelivery: { may: [admin, editor], args: ({ open }) => open },
+    mastheadConfirmDelivery: { may: [admin, editor], args: ({ open }) => open },
+    mastheadSaveLink: {
+      may: [admin, editor],
+      args: ({ open }) => ({ ...open, url: "https://a.example/1" }),
+    },
+    mastheadSkipDelivery: { may: [admin, editor], args: ({ open }) => open },
+    mastheadTakeOffBlog: {
+      may: [admin, editor],
+      args: ({ open: { postId } }) => ({ postId }),
     },
     mastheadConnect: {
       may: [admin],

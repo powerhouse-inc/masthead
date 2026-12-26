@@ -65,6 +65,8 @@ describe("the settings", () => {
       postId: "1",
       postA: "1",
       postB: "2",
+      seenAt: "2099-01-05T08:00:00.000Z",
+      url: "https://a.example/1",
       fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);

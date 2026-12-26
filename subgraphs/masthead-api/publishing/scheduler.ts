@@ -183,7 +183,7 @@ export function createScheduler({
   function work(publicationId: string, lane: Lane): void {
     const task = (async () => {
       for (;;) {
-        const [next] = lane.waiting;
+        const next = [...lane.waiting].at(0);
         if (!next || isStopped) break;
         const [id, updatedAt] = next;
         lane.waiting.delete(id);

@@ -1,0 +1,501 @@
+/**
+ * What people decide about a delivery. The Switchboard writes it into the post
+ * with their name, and the publisher goes on from there at once.
+ */
+import type {
+  BaseSubgraph,
+  SchemaBuilder,
+  SubgraphSchemaEntry,
+} from "@powerhousedao/reactor-api";
+import { ph, type GlobalStateOf } from "document-model";
+import { Post } from "../../../document-models/post/index.js";
+import {
+  DeliveryFinal,
+  DeliveryNotApproved,
+  DeliveryNotFound,
+} from "../../../document-models/post/v1/errors.js";
+import { pointsToMain } from "../../../document-models/shared/checks.js";
+import { moduleById } from "../../../integrations/registry.js";
+import {
+  isWithdrawn,
+  linkOverdue,
+  releaseTime,
+} from "../../../lib/deliveries.js";
+import { modulesOf } from "../../../lib/publication.js";
+import type { Action } from "../../../lib/roles.js";
+import {
+  lookTwice,
+  requireDrive,
+  requireMember,
+  requireRole,
+} from "../access.js";
+import { problem, refusal } from "../errors.js";
+import {
+  changed,
+  POST_ID,
+  requirePostToRead,
+  withPosts,
+  type Asking,
+  type AtPost,
+} from "../post-access.js";
+import { POST_WORDS } from "../post-errors.js";
+import {
+  MastheadDeliveries,
+  MastheadHeld,
+  MastheadPostChange,
+} from "../schema.js";
+import { CALL, now } from "../shared.js";
+import { rehearse, write } from "../writes.js";
+import { inputOf, isComplete, LinkLeft, type Copy } from "./copies.js";
+import type { Held, Ledger, Row } from "./ledger.js";
+import { checkedLink } from "./links.js";
+import { isAwaited } from "./publisher.js";
+import type { Known } from "./results.js";
+import { ledgerOf, mediaBaseOf, wake } from "./runtime.js";
+
+const { actions } = Post;
+type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
+
+interface Deciding extends Asking {
+  args: {
+    postId: string;
+    channelId: string;
+    seenAt?: string | null;
+    url?: string | null;
+    hasOpened?: boolean | null;
+  };
+}
+
+/** A delivery with all that is known of it, while both locks are held. */
+interface AtDelivery {
+  at: AtPost;
+  delivery: Delivery;
+  row: Row | undefined;
+  /** The channel's module, unless the channel is gone. */
+  kind: "blog" | "handoff" | "piece" | undefined;
+  isOut: boolean;
+}
+
+const resultIn = (row: Row | undefined) =>
+  row?.state === "known" && row.result !== null
+    ? (JSON.parse(row.result) as Known)
+    : undefined;
+
+function deliveryIn({ post }: AtPost, channelId: string): Delivery {
+  const found = post.state.global.deliveries.find(
+    (one) => one.channelId === channelId,
+  );
+  if (found) return found;
+  throw refusal(new DeliveryNotFound(), POST_WORDS);
+}
+
+const kindOf = ({ publication }: AtPost, channelId: string) =>
+  modulesOf(publication.state.global)(channelId)?.delivery.kind;
+
+const isSame = (one: string, other: string) =>
+  Date.parse(one) === Date.parse(other);
+
+const onItsWay = () =>
+  problem(
+    "SENDING",
+    "This is still on its way. Wait until it is clear what became of it.",
+  );
+
+/**
+ * Runs the task for an editor, while nobody else changes the post. What the
+ * person decides is about the delivery as they have seen it.
+ */
+async function decide(
+  call: Deciding,
+  task: (found: AtDelivery, ledger: Ledger) => Promise<void>,
+  /** Whether it is done already, so that pressing twice changes nothing. */
+  isDone: (delivery: Delivery) => boolean = () => false,
+) {
+  const { postId, channelId, seenAt } = call.args;
+  const ledger = ledgerOf(call.subgraph);
+  const answer = await withPosts(
+    call,
+    [postId],
+    "publication",
+    async ([at]) => {
+      requireRole(at, "handleDelivery");
+      const delivery = deliveryIn(at, channelId);
+      const { contentRevision, publishRound } = at.post.state.global;
+      if (!isDone(delivery)) {
+        if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
+          throw refusal(new DeliveryFinal(), POST_WORDS);
+        }
+        if (delivery.status === "SENDING") throw onItsWay();
+        if (seenAt != null && !isSame(seenAt, delivery.at)) {
+          throw problem(
+            "CONFLICT",
+            "Something has happened to this since you looked. Look at it again, and then decide.",
+          );
+        }
+        const rows = await ledger.rowsOf(postId);
+        const row = rows.find(
+          (one) => one.channel_id === channelId && one.round === publishRound,
+        );
+        const isOut = resultIn(row)?.kind === "sent";
+        const kind = kindOf(at, channelId);
+        await task({ at, delivery, row, kind, isOut }, ledger);
+      }
+      return changed(call, postId, contentRevision);
+    },
+  );
+  wake(postId);
+  return answer;
+}
+
+const record = (
+  { request }: Asking,
+  { at, delivery }: AtDelivery,
+  status: "QUEUED" | "SENT" | "SKIPPED",
+  url: string | null = null,
+) => {
+  const { channelId, attempts } = delivery;
+  const who = { by: { id: at.actor.id }, at: now() };
+  return write(request, Post, at.post, [
+    actions.recordDelivery({ channelId, status, url, attempts, ...who }),
+  ]);
+};
+
+// ── the decisions ─────────────────────────────────────────────────────────
+
+const retry = (call: Deciding) =>
+  decide(
+    call,
+    async (found) => {
+      const { at, delivery, kind, isOut } = found;
+      const state = at.post.state.global;
+      if (isOut) {
+        throw problem(
+          "OUT_ALREADY",
+          "This is out already, and only its link is missing. Paste the link.",
+        );
+      }
+      if (delivery.status === "NEEDS_ACTION" || kind === "handoff") {
+        throw problem(
+          "INVALID",
+          "This place is published by hand, so there is nothing to send. Publish it there, and paste the link.",
+        );
+      }
+      const place = state.destinations.find(
+        (one) => one.channelId === delivery.channelId,
+      );
+      if (place && pointsToMain(place.role) && isWithdrawn(state)) {
+        throw problem(
+          "ONLY_SKIP",
+          "The article was taken off the blog, so this has nothing to point to. Leave it out.",
+        );
+      }
+      if (!delivery.approved) {
+        throw refusal(new DeliveryNotApproved(), POST_WORDS);
+      }
+      await record(call, found, "QUEUED");
+    },
+    // Somebody was faster, or pressed twice.
+    ({ status }) =>
+      status === "QUEUED" || status === "WAITING" || status === "SENDING",
+  );
+
+/** The link that the person gives, checked before anything is locked. */
+async function linkFrom(call: Deciding): Promise<string | null> {
+  const { postId, channelId, url, hasOpened } = call.args;
+  const at = await requirePostToRead(call, postId);
+  requireRole(at, "handleDelivery");
+  deliveryIn(at, channelId);
+  if (url == null || url.trim() === "") return null;
+  const { channels } = at.publication.state.global;
+  const channel = channels.find(({ id }) => id === channelId);
+  const { name, settings } = channel ?? { name: "the channel", settings: [] };
+  return checkedLink(url, { name, settings }, hasOpened ?? false);
+}
+
+async function confirm(call: Deciding) {
+  const url = await linkFrom(call);
+  return decide(call, async (found, ledger) => {
+    const { at, delivery, row, kind } = found;
+    const { status, channelId } = delivery;
+    if (kind === "blog") {
+      throw problem(
+        "INVALID",
+        "Masthead puts articles on the blog itself. Send it again, or leave it out.",
+      );
+    }
+    if (!["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status)) {
+      throw problem(
+        "INVALID",
+        "This hasn't been sent yet, so it can't be there. Reload the page.",
+      );
+    }
+    const settings = at.publication.state.global;
+    if (url === null && isAwaited(at.post.state.global, settings, channelId)) {
+      throw problem(
+        "LINK_NEEDED",
+        "Other places wait for its link. Paste it, or leave those places out first.",
+      );
+    }
+    await record(call, found, "SENT", url);
+    if (!row) return;
+    const result: Known = { kind: "sent", ...(url !== null && { url }) };
+    await ledger.change(row, {
+      ...{ state: "known", noted: true, known_at: now() },
+      result: JSON.stringify(result),
+    });
+  });
+}
+
+const skip = (call: Deciding) =>
+  decide(
+    call,
+    async (found) => {
+      const { at, delivery, isOut } = found;
+      const settings = at.publication.state.global;
+      if (
+        isOut &&
+        isAwaited(at.post.state.global, settings, delivery.channelId)
+      ) {
+        throw problem(
+          "OUT_ALREADY",
+          "This is out already. Paste its link. Leave out the places that wait for it, if there is none.",
+        );
+      }
+      await record(call, found, "SKIPPED");
+    },
+    ({ status }) => status === "SKIPPED",
+  );
+
+/**
+ * The row comes first: readers' pages go by it, so the article is gone whatever
+ * happens then. The publisher finishes the rest.
+ */
+async function takeOffBlog(call: Asking & { args: { postId: string } }) {
+  const { postId } = call.args;
+  const ledger = ledgerOf(call.subgraph);
+  const answer = await withPosts(
+    call,
+    [postId],
+    "publication",
+    async ([at]) => {
+      requireRole(at, "takeOffBlog");
+      const { contentRevision, publishRound } = at.post.state.global;
+      const who = { by: { id: at.actor.id }, at: now() };
+      const steps = [actions.takeOffBlog(who)];
+      rehearse(Post, at.post, steps);
+      const rows = await ledger.rowsOf(postId);
+      const row = rows.find(
+        (one) => one.channel_id === "blog" && one.round === publishRound,
+      );
+      if (row) {
+        const off = { off_at: who.at, off_by: at.actor.id, noted: false };
+        await ledger.change(row, off);
+      }
+      await write(call.request, Post, at.post, steps);
+      return changed(call, postId, contentRevision);
+    },
+  );
+  wake(postId);
+  return answer;
+}
+
+// ── what they need to know ────────────────────────────────────────────────
+
+const heldOf = ({ post_id, reason, since, passes }: Held) => ({
+  ...{ postId: post_id, reason, since, passes },
+});
+
+async function deliveriesOf(call: Asking & { args: { postId: string } }) {
+  const { postId } = call.args;
+  const at = await requirePostToRead(call, postId);
+  requireRole(at, "handleDelivery");
+  const ledger = ledgerOf(call.subgraph);
+  const state = at.post.state.global;
+  const settings = at.publication.state.global;
+  const moduleOf = modulesOf(settings);
+  const rows = await ledger.rowsOf(postId);
+  const copies = await ledger.copiesOf(postId, state.publishRound);
+  const overdue = linkOverdue(state, moduleOf, new Date());
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const link = state.deliveries.find(
+    ({ channelId }) => channelId === main?.channelId,
+  )?.url;
+  const held = await ledger.held(postId);
+
+  /** The text as it goes out, to copy it or to recognise it there. */
+  const textOf = (channelId: string, role: string | undefined) => {
+    const sealed = copies.find(({ channel_id }) => channel_id === channelId);
+    const copy = sealed && (JSON.parse(sealed.copy) as Copy);
+    if (!copy || !isComplete(copy)) return null;
+    try {
+      const to = role && pointsToMain(role) ? (link ?? undefined) : undefined;
+      const input = inputOf(copy, to, mediaBaseOf(call.subgraph));
+      const { title, text, html, markdown, excerpt, tags, media } = input;
+      return {
+        ...{ title, text, html, markdown, excerpt, tags, link: to ?? null },
+        media: media.map(({ url, alt, kind, mimeType }) => ({
+          ...{ url, alt, kind, mimeType },
+        })),
+      };
+    } catch (error) {
+      if (error instanceof LinkLeft) return null;
+      throw error;
+    }
+  };
+
+  return {
+    postId,
+    held: held ? heldOf(held) : null,
+    deliveries: state.deliveries.map((delivery) => {
+      const { channelId, status, error, url, attempts, approved } = delivery;
+      const row = rows.find(
+        (one) =>
+          one.channel_id === channelId && one.round === state.publishRound,
+      );
+      const channel = settings.channels.find(({ id }) => id === channelId);
+      const module = channel && moduleById(channel.moduleId);
+      const role = state.destinations.find(
+        (one) => one.channelId === channelId,
+      )?.role;
+      const isOut = resultIn(row)?.kind === "sent";
+      const byHand =
+        module?.delivery.kind === "handoff" ? module.delivery : null;
+      const isAsked = ["UNCLEAR", "NEEDS_ACTION", "FAILED"].includes(status);
+      const isOff =
+        role !== undefined && pointsToMain(role) && isWithdrawn(state);
+      const awaited = isAwaited(state, settings, channelId);
+      const from = releaseTime(state, channelId, moduleOf);
+      const planned = Math.max(
+        from ?? 0,
+        Date.parse(row?.not_before ?? "") || 0,
+      );
+      const isFinal = status === "SENT" || status === "SKIPPED";
+      return {
+        ...{ channelId, channel: channel?.name ?? null },
+        ...{ status, error, url, attempts, at: delivery.at },
+        triedAt: row?.handed_at ?? null,
+        account: row?.account ?? channel?.accountLabel ?? null,
+        nextTryAt: from === null ? null : new Date(planned).toISOString(),
+        isOverdue: overdue.includes(channelId),
+        canRetry:
+          (status === "UNCLEAR" || status === "FAILED") &&
+          approved &&
+          !isOff &&
+          !byHand,
+        canConfirm: isAsked && approved && channelId !== "blog",
+        needsLink: isAsked && awaited,
+        canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
+        where:
+          channel?.settings.find(({ key }) => key === "address")?.value ??
+          byHand?.openUrl ??
+          null,
+        steps: status === "NEEDS_ACTION" && !isOut ? (byHand?.steps ?? []) : [],
+        copy: isAsked ? textOf(channelId, role) : null,
+      };
+    }),
+  };
+}
+
+// ── GraphQL ───────────────────────────────────────────────────────────────
+
+const DELIVERY = {
+  postId: POST_ID,
+  channelId: ph.OID({ required: true }),
+};
+const SEEN = {
+  description:
+    "The delivery's `at` as the person has it before them. If something has happened to it since, the answer is `CONFLICT`: they decide about what they have seen.",
+};
+const LINK = {
+  hasOpened: ph.Boolean({
+    description:
+      "The person has opened the link in a private window, and the post is there. Counts only after `LINK_UNSURE`, where the server doesn't let Masthead look.",
+  }),
+};
+const CHANGE = ph.ref(MastheadPostChange, { required: true });
+
+const requireAdmin = async (
+  { args, request, subgraph }: Asking & { args: { driveId: string } },
+  action: Action,
+) => {
+  const driveId = await requireDrive(subgraph, request, args.driveId);
+  const member = await lookTwice(driveId, () =>
+    requireMember(subgraph, request, driveId),
+  );
+  requireRole(member, action);
+  return member;
+};
+
+export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
+  schema: SchemaBuilder<TSubgraph>,
+): SubgraphSchemaEntry<TSubgraph>[] => [
+  schema.mutation("mastheadRetryDelivery", {
+    description:
+      "Sends a post to a channel once more, after it failed, or after somebody has looked there and it isn't there. Pressed twice, it counts once.",
+    args: { ...DELIVERY, seenAt: ph.DateTime({ required: true, ...SEEN }) },
+    type: CHANGE,
+    resolve: retry,
+  }),
+
+  schema.mutation("mastheadConfirmDelivery", {
+    description:
+      "Somebody has looked, and the post is there. `LINK_NEEDED` comes if teasers or copies wait for its link.",
+    args: {
+      ...DELIVERY,
+      seenAt: ph.DateTime(SEEN),
+      url: ph.String({ description: "Its link, if there is one." }),
+      ...LINK,
+    },
+    type: CHANGE,
+    resolve: confirm,
+  }),
+
+  schema.mutation("mastheadSaveLink", {
+    description:
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. What waits for it goes out then.",
+    args: {
+      ...DELIVERY,
+      seenAt: ph.DateTime(SEEN),
+      url: ph.String({ required: true }),
+      ...LINK,
+    },
+    type: CHANGE,
+    resolve: confirm,
+  }),
+
+  schema.mutation("mastheadSkipDelivery", {
+    description:
+      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again.",
+    args: { ...DELIVERY, seenAt: ph.DateTime(SEEN) },
+    type: CHANGE,
+    resolve: skip,
+  }),
+
+  schema.mutation("mastheadTakeOffBlog", {
+    description:
+      "Takes an article off the blog. What waits for it is left out. What other places already have stays there.",
+    args: { postId: POST_ID },
+    type: CHANGE,
+    resolve: takeOffBlog,
+  }),
+
+  schema.query("mastheadDeliveries", {
+    description:
+      "What an editor needs to decide about a post's deliveries: where to look, when it was tried and with which account, and what can be done.",
+    args: { postId: POST_ID },
+    type: ph.ref(MastheadDeliveries, { required: true }),
+    resolve: deliveriesOf,
+  }),
+
+  schema.query("mastheadHeld", {
+    description:
+      "For admins: the posts that Masthead doesn't publish although they are due, and why.",
+    args: CALL,
+    type: ph.list(ph.ref(MastheadHeld, { required: true }), { required: true }),
+    resolve: async (call) => {
+      const { publication } = await requireAdmin(call, "manageMembers");
+      const held = await ledgerOf(call.subgraph).heldIn(publication.header.id);
+      return held.map(heldOf);
+    },
+  }),
+];

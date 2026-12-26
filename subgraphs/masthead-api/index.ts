@@ -18,6 +18,7 @@ import { enforcement, withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { deliveryEntries } from "./publishing/people.js";
 import { startPublishing, stopPublishing } from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
@@ -44,6 +45,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...doorEntries(schema),
       ...scheduleEntries(schema),
       ...connectionEntries(schema),
+      ...deliveryEntries(schema),
     ];
   }
 

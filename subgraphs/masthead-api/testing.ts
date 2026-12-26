@@ -486,6 +486,7 @@ export function createTestApi({
     readClient: store.read,
     authorizationService: rules,
     relationalDb: testDatabase,
+    http: { baseUrl: "https://switchboard.example/api/@froid1911/masthead" },
     documentPermissionService:
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
   } as unknown as SubgraphArgs;

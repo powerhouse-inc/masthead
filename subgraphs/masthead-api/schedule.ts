@@ -30,6 +30,7 @@ import {
 } from "./post-access.js";
 import { POST_WORDS } from "./post-errors.js";
 import { postTables, type PostTables } from "./post-tables.js";
+import { wake } from "./publishing/runtime.js";
 import { requireReady } from "./ready.js";
 import { MastheadPostChange, MastheadSeenTimesInput } from "./schema.js";
 import { now } from "./shared.js";
@@ -332,7 +333,11 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
       "Gives an approved post without problems the time that it is now. It goes out within seconds.",
     args: { postId: POST_ID },
     type: ph.ref(MastheadPostChange, { required: true }),
-    resolve: (call) => asEditor(call, (at) => publishNow(call, at)),
+    resolve: async (call) => {
+      const answer = await asEditor(call, (at) => publishNow(call, at));
+      wake(call.args.postId);
+      return answer;
+    },
   }),
 
   schema.mutation("mastheadSwapSlots", {

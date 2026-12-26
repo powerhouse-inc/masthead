@@ -19,7 +19,10 @@ import { createScheduler, type Scheduler } from "./scheduler.js";
 import { settleSwap, settleSwaps } from "./swaps.js";
 import { publishingTables } from "./tables.js";
 
-type Host = Pick<BaseSubgraph, "graphqlManager" | "relationalDb" | "http">;
+export type Host = Pick<
+  BaseSubgraph,
+  "graphqlManager" | "relationalDb" | "http"
+>;
 
 const sleep = (ms: number) =>
   new Promise<void>((go) => {
