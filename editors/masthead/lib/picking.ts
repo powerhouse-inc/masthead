@@ -29,8 +29,15 @@ const FIRST_DELAY: Record<PlaceRole, number> = {
   POST: 0,
 };
 
-/** What can be chosen, in minutes. The documents take up to seven days. */
-export const DELAYS = [0, 15, 30, 60, 120, 240, 1440, 2880, 10080];
+/** In steps that people think in. The documents take up to seven days. */
+const DELAYS = [
+  0, 5, 10, 15, 30, 45, 60, 90, 120, 180, 240, 480, 720, 1440, 2880, 4320,
+  10_080,
+];
+
+/** What is offered, in minutes, and the one that a place has already. */
+export const delaysFor = (minutes: number): number[] =>
+  [...new Set([...DELAYS, minutes])].sort((one, other) => one - other);
 
 export const mainIn = (places: Places) =>
   places.find(({ role }) => role === "MAIN");

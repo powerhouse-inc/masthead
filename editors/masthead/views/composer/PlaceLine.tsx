@@ -1,5 +1,6 @@
 /** About the open place: when it gets the post, as what, and taking it out. */
 import type { Destination, PostDoc } from "../../lib/newsroom.js";
+import { delaysFor } from "../../lib/picking.js";
 import { inSentence } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
 import { useRoom } from "../../lib/use-newsroom.js";
@@ -7,7 +8,6 @@ import { Menu, type MenuItem } from "../../ui/index.js";
 import { useAskFirst } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
 import {
-  DELAYS,
   mainsFor,
   placeSays,
   removingMeans,
@@ -47,7 +47,7 @@ export function PlaceLine({
   const says = placeSays(post.state, place, room);
   if (!mayEdit) return <p className="text-mh-sm text-mh-ink-soft">{says}</p>;
 
-  const delays = [...new Set([...DELAYS, delayMinutes])].sort((a, b) => a - b);
+  const delays = delaysFor(delayMinutes);
   const isLater = role === "TEASER" || role === "COPY";
   const main = post.state.destinations.find((one) => one.role === "MAIN");
   const stays = whyItStays(post.state, channelId, room);

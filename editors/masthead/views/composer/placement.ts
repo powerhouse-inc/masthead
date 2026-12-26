@@ -218,12 +218,6 @@ export const removingMeans = ({ status }: PostState): string =>
     ? "Its text goes with it. The approval stays, but putting it back needs a new one."
     : "Its text goes with it.";
 
-/** Up to a week, in the steps that people think in. */
-export const DELAYS = [
-  0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 1440, 2880,
-  4320, 10_080,
-];
-
 /** When this place gets it, as a sentence about the open tab. */
 export function placeSays(
   state: PostState,

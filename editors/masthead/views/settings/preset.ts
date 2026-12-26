@@ -19,12 +19,6 @@ export const ROLE_NAMES: Record<Role, string> = {
   POST: "A post of its own",
 };
 
-/** The delays that are offered. Another one that is there already is added. */
-export const delaysFor = (minutes: number): number[] =>
-  [...new Set([0, 15, 30, 60, 120, 240, 720, 1440, 2880, 10080, minutes])].sort(
-    (one, other) => one - other,
-  );
-
 /** The same places, with this channel in that role, or without it. */
 export function withPlace(
   places: readonly PresetPlace[],

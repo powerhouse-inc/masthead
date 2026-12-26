@@ -1,7 +1,7 @@
 /** One place that follows the main one, or stands on its own. */
 import { hrefOf } from "../../lib/place.js";
 import {
-  DELAYS,
+  delaysFor,
   rolesFor,
   type PlaceChoice,
   type PlaceRole,
@@ -48,7 +48,7 @@ export function PlaceRow({
   const trouble =
     channelTrouble(channelId, room) &&
     whyStuck(stateFor(places), channelId, room);
-  const delays = [...new Set([...DELAYS, delayMinutes])].sort((a, b) => a - b);
+  const delays = delaysFor(delayMinutes);
   return (
     <li
       className="mh-place"
