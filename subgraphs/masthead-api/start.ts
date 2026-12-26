@@ -80,7 +80,7 @@ async function check(publication: PublicationDocument): Promise<void> {
   if ((await writersOf(driveId)).length > 0) {
     logFailure(drive, "somebody other than the Switchboard may write to it");
   }
-  await settle(driveId);
+  await settle(driveId, true);
   await withLock(publicationLock(driveId), () =>
     reconcileMembers(publication.header.id),
   );

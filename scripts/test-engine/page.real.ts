@@ -419,14 +419,49 @@ it("costs next to nothing to ask when nothing has changed", async () => {
 
 it("goes on after a kill, with both pages as they were", async () => {
   const before = bo.copy!;
-  void say(eli, postId, "Before the kill").catch(() => undefined);
+  const sending = say(eli, postId, "Before the kill");
   await sleep(40);
   await switchboard?.stop("SIGKILL");
   switchboard?.clear();
   await expect(bo.ask()).rejects.toThrow();
   // Whatever is on the screen stays there.
   expect(bo.copy).toBe(before);
+
+  // Bo's page asks the whole time, also while the Switchboard starts.
+  const watch = { isOver: false };
+  const said = new Map<string, number>();
+  const watching = (async () => {
+    while (!watch.isOver) {
+      const had = bo.copy;
+      const what = await bo.ask().then(
+        () => "a copy",
+        (error: unknown) => {
+          // Nothing that a start says takes it away.
+          expect(bo.copy).toBe(had);
+          return error instanceof Refused ? error.code : "no answer";
+        },
+      );
+      said.set(what, (said.get(what) ?? 0) + 1);
+      expect(bo).toMatchObject({
+        ...{ status: "ready", online: what === "a copy" },
+      });
+      await sleep(20);
+    }
+  })();
+  // Told once it is over: until then nobody waits for it.
+  watching.catch(() => undefined);
   await start();
+  await sleep(500);
+  watch.isOver = true;
+  await watching;
+  process.stdout.write(
+    `While it started: ${JSON.stringify(Object.fromEntries(said))}\n`,
+  );
+  expect(said.get("no answer")).toBeGreaterThan(0);
+  expect(said.get("a copy")).toBeGreaterThan(0);
+
+  // Eli's page has sent the same call until there was an answer.
+  await sending;
   const now = await bo.ask();
   await eli.ask();
   expect(now.mark.split(".")[0]).not.toBe(before.mark.split(".")[0]);
@@ -435,7 +470,10 @@ it("goes on after a kill, with both pages as they were", async () => {
   expect(is.authors).toEqual(was.authors);
   expect(is.approved).toEqual(was.approved);
   await say(bo, postId, "After it");
-  expect(bo.post(postId).state.comments.at(-1)?.text).toBe("After it");
+  expect(bo.post(postId).state.comments.map(({ text }) => text)).toEqual([
+    ...was.state.comments.map(({ text }) => text),
+    ...["Before the kill", "After it"],
+  ]);
 });
 
 it("shuts the door behind somebody at once", async () => {

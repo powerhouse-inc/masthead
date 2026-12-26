@@ -150,6 +150,7 @@ export async function createTestAi() {
       await db.deleteFrom("spends").execute();
       await db.deleteFrom("jobs").execute();
       await db.deleteFrom("too_dear").execute();
+      await db.deleteFrom("last_lists").execute();
       for (const list of [sent, lines, saved, answers]) list.length = 0;
       Object.assign(settings, {
         textModel: null,

@@ -9,6 +9,7 @@ import { aiStateFor, noAiYet, type AiState } from "../ai-api/state.js";
 import { available } from "../engine/runtime.js";
 import type { DriveId } from "../permissions/find.js";
 import { addressOf } from "../publications.js";
+import { leftWarning } from "../replans.js";
 import type { Actor, Room } from "./copy.js";
 import { aiVersion, known } from "./facts.js";
 import { siteAddressOf } from "./site.js";
@@ -70,7 +71,8 @@ export async function aroundOf(
     ...["ai", id, me.role, aiVersion(id)],
     ...[textModel, imageModel, videoModel],
   ].join("\n");
-  const [ai, workflowsMissing, site] = await Promise.all([
+  const isAdmin = can(me.role, "manageMembers", false);
+  const [ai, workflowsMissing, site, left] = await Promise.all([
     known(
       aiKey,
       () => aiStateFor(subgraph, { ...me }, room.publication),
@@ -85,7 +87,9 @@ export async function aroundOf(
       () => null,
     ),
     siteAddressOf(id),
+    isAdmin ? leftWarning(room.publication) : null,
   ]);
+  const warnings = [isAdmin ? warning : null, left].filter(Boolean);
   const base = originOf(subgraph);
   return {
     ...{ ai, workflowsMissing },
@@ -94,7 +98,7 @@ export async function aroundOf(
     blogAddress:
       site ??
       (base && slug ? `${base}/blog/${encodeURIComponent(slug)}` : null),
-    warning: can(me.role, "manageMembers", false) ? warning : null,
+    warning: warnings.join(" ") || null,
   };
 }
 

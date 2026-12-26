@@ -5,6 +5,7 @@ import type { Client } from "./client.js";
 import { defaultFor } from "./defaults.js";
 import type { AiDeps, Environment } from "./deps.js";
 import { GOOD_MODELS } from "./documented.js";
+import type { LastLists, NamedModel } from "./last-lists.js";
 import { maxPrice, type ModelOf, type OptionsOf } from "./max-price.js";
 import { MODEL_LISTS, type Loaded } from "./model-lists.js";
 import { modelTooDear, noList, notOffered } from "./problems.js";
@@ -32,8 +33,11 @@ export function createModels(
     now,
     settings,
     tooDear,
-  }: Pick<AiDeps, "now" | "settings"> & {
+    lastLists,
+    log,
+  }: Pick<AiDeps, "now" | "settings" | "log"> & {
     tooDear: Pick<TooDear, "blockedFor">;
+    lastLists: LastLists;
   },
   client: Client,
   env: Environment = process.env,
@@ -46,7 +50,17 @@ export function createModels(
   const cache = new Map<Kind, Kept>();
   const reading = new Map<Kind, Promise<List>>();
 
-  const load = (kind: Kind): Promise<List> => MODEL_LISTS[kind](client);
+  /** Asks the service, so only for somebody who wants to use or choose one. */
+  async function load(kind: Kind): Promise<List> {
+    const list = await MODEL_LISTS[kind](client);
+    try {
+      await lastLists.save(kind, list);
+    } catch {
+      // The list is there, and that is what somebody waits for.
+      log(`The list of ${kind} models couldn't be kept`);
+    }
+    return list;
+  }
 
   /** Keeps a list for an hour, or for a minute if it has holes. */
   function keep(kind: Kind, list: Promise<List>) {
@@ -104,33 +118,55 @@ export function createModels(
       ) as ModelOf<K>[];
   }
 
+  /**
+   * The model that a publication uses, by this list: its own choice, or the
+   * default. One that isn't offered any more is an error, never a switch to
+   * another.
+   */
+  async function pick<T extends NamedModel>(
+    kind: Kind,
+    publicationId: string,
+    { models, isWhole }: Loaded<T>,
+  ): Promise<T> {
+    const own = (await settings(publicationId))[`${kind}Model`]?.trim();
+    const id = own || defaultFor(kind, env);
+    const blocked = await tooDear.blockedFor(kind, publicationId);
+    if (blocked.has(id)) {
+      const others = [defaultFor(kind, env), ...GOOD_MODELS[kind]];
+      const usable = new Set(models.map((one) => one.id));
+      throw modelTooDear(
+        id,
+        others.find((one) => usable.has(one) && !blocked.has(one)),
+      );
+    }
+    const found = models.find((one) => one.id === id);
+    if (found) return found;
+    // It may be the one whose prices couldn't be read just now.
+    throw isWhole ? notOffered(kind, id, !own) : noList();
+  }
+
   return {
     offered,
 
-    /**
-     * The model that a publication uses: its own choice, or the default. One
-     * that isn't offered any more is an error, never a switch to another.
-     */
+    /** The model that a publication uses, for somebody who uses it now. */
     async chosen<K extends Kind>(
       kind: K,
       publicationId: string,
     ): Promise<ModelOf<K>> {
-      const own = (await settings(publicationId))[`${kind}Model`]?.trim();
-      const id = own || defaultFor(kind, env);
-      const { models, isWhole } = await listOf(kind);
-      const found = models.find((one) => one.id === id);
-      const blocked = await tooDear.blockedFor(kind, publicationId);
-      if (blocked.has(id)) {
-        const others = [defaultFor(kind, env), ...GOOD_MODELS[kind]];
-        const usable = new Set(models.map((one) => one.id));
-        throw modelTooDear(
-          id,
-          others.find((one) => usable.has(one) && !blocked.has(one)),
-        );
-      }
-      if (found) return found as ModelOf<K>;
-      // It may be the one whose prices couldn't be read just now.
-      throw isWhole ? notOffered(kind, id, !own) : noList();
+      const list = await listOf(kind);
+      return (await pick(kind, publicationId, list)) as ModelOf<K>;
+    },
+
+    /**
+     * The same by the last list there was, for whoever only shows it: it asks
+     * nobody outside. Undefined if there was never one.
+     */
+    async lastKnown(
+      kind: Kind,
+      publicationId: string,
+    ): Promise<NamedModel | undefined> {
+      const list = await lastLists.read(kind);
+      return list && pick(kind, publicationId, list);
     },
 
     /**

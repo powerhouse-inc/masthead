@@ -31,6 +31,7 @@ import {
 import { POST_WORDS } from "./post-errors.js";
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireReady } from "./ready.js";
+import { requireSettled } from "./replans.js";
 import { together } from "./room/news.js";
 import { MastheadPostChange, MastheadSeenTimesInput } from "./schema.js";
 import { now } from "./shared.js";
@@ -94,11 +95,12 @@ export function requireTime(
  */
 async function reserve(
   db: PostTables,
-  { post, publication }: AtPost,
+  { drive, post, publication }: AtPost,
   time: Time,
   apart: readonly string[] = [],
 ): Promise<void> {
   requireTime(time, publication.state.global);
+  requireSettled(drive.id, { slotAt: inOneForm(time.slotAt) });
   const claim = {
     publicationId: publication.header.id,
     kind: "slot" as const,
@@ -157,6 +159,7 @@ const asEditor = (
 ) =>
   withPosts(call, [call.args.postId], "publication", async ([at]) => {
     requireRole(at, "schedule");
+    requireSettled(at.drive.id, { postIds: [call.args.postId] });
     await task(at);
     return changedFrom(call, at);
   });
@@ -210,6 +213,7 @@ const swap = (call: Swap) => {
 async function exchange(call: Swap, a: AtPost, b: AtPost) {
   const { postA, postB, seen } = call.args;
   requireRole(a, "schedule");
+  requireSettled(a.drive.id, { postIds: [postA, postB] });
   const [first, second] = [timeOf(a), timeOf(b)];
   const db = await postTables(call.subgraph);
   if (postA === postB || !(first || second || seen?.a || seen?.b)) {

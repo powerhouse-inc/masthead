@@ -9,7 +9,7 @@
 
 /** What the rooms offer. */
 export interface Listener {
-  before(id: string): Promise<void>;
+  before(id: string): Promise<() => void>;
   after(id: string): void;
   heard(id: string, revision: number | null): void;
   begun(driveId: string, publicationId: string, postId: string): Promise<void>;
@@ -29,14 +29,21 @@ export function listen(listener: Listener): void {
   holder[KEY] = listener;
 }
 
-/** Call it before a document changes. If it fails, nothing may be changed. */
-export const beforeChange = async (id: string): Promise<void> =>
-  holder[KEY]?.before(id);
-
 /**
- * Call it once the change can be read, and also if nobody knows what came of
- * it. The next answer of a room holds it then. Never waits, and never fails.
+ * Call it before a document changes. If it fails, nothing may be changed. Call
+ * the result once the change can be read, and also if nobody knows what came of
+ * it: the next answer of a room holds it then. That never waits, and never
+ * fails.
  */
+export async function beforeChange(id: string): Promise<() => void> {
+  const end = await holder[KEY]?.before(id);
+  return () => {
+    end?.();
+    afterChange(id);
+  };
+}
+
+/** The same end for what changes beside a document, and belongs to its answer. */
 export const afterChange = (id: string): void => holder[KEY]?.after(id);
 
 /**

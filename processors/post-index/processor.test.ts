@@ -56,7 +56,11 @@ async function heardIn(task: () => Promise<unknown>) {
   const heard: unknown[] = [];
   const nothing = () => Promise.resolve();
   listen({
-    ...{ before: nothing, after: () => undefined, begun: nothing },
+    ...{
+      before: () => Promise.resolve(() => undefined),
+      after: () => undefined,
+      begun: nothing,
+    },
     ...{ made: () => undefined, together: (_id, _ids, run) => run() },
     heard: (...what) => void heard.push(what),
   });

@@ -4,14 +4,20 @@ import { clockOf, plannedIn, seenIn } from "../../lib/planned.js";
 import { rulesOf } from "../../lib/publication.js";
 import { replanned } from "../../lib/replan.js";
 import type { RoomAnswer } from "../../lib/page-copy.js";
+import { postTables } from "./post-tables.js";
 import { forgetSettled } from "./replans.js";
+import { Room } from "./room/copy.js";
+import { afterChange } from "./room/news.js";
 import { forgetRooms } from "./room/rooms.js";
-import { furnished, PEOPLE, refusal } from "./testing.js";
+import { furnished, PEOPLE, refusal, testDatabase } from "./testing.js";
 
 const { admin, editor, author } = PEOPLE;
 const HOUR = 3_600_000;
 const log = vi.spyOn(console, "error").mockImplementation(() => {});
-afterEach(() => log.mockClear());
+afterEach(() => {
+  log.mockClear();
+  vi.useRealTimers();
+});
 afterAll(() => log.mockRestore());
 
 /** The Mondays at nine in Berlin that come after the next one. */
@@ -70,15 +76,56 @@ async function planned(count = 2) {
       ...{ postId, at: at.toISOString(), to: to?.toISOString() ?? null },
     }));
   };
-  /** Mondays at ten instead. */
+  /** Mondays at ten instead, or at another time. */
   const slot = { id: slotId, weekday: 1, time: "10:00" };
-  const later = () =>
-    seenWith({ slots: [{ ...slot, label: null, presetId: null }] });
+  const later = (time = slot.time) =>
+    seenWith({ slots: [{ ...slot, time, label: null, presetId: null }] });
+  const moveTo = async (time: string) =>
+    run("mastheadReplan", { slot: { ...slot, time }, seen: await later(time) });
+  /** Everything stops after so many writes, and starts again. */
+  const crashAfter = async (writes: number) => {
+    const seen = await later();
+    const goOn = api.stopAt(writes, true);
+    await run("mastheadReplan", { slot, seen }).catch(() => undefined);
+    goOn();
+    restart();
+  };
+  /** What the publisher does past this branch. */
+  const publish = (postId: string) => {
+    const post = api
+      .documents("masthead/post", driveId)
+      .find(({ header }) => header.id === postId)!;
+    const { global } = post.state as unknown as { global: object };
+    const state = {
+      ...post.state,
+      global: { ...global, status: "PUBLISHING" },
+    };
+    api.addDocument(driveId, { ...post, state });
+    afterChange(postId);
+  };
+  const hours = () => ({
+    slot: api.publication(driveId).slots[0].time,
+    posts: posts.map((id, index) =>
+      [9, 10].find((hour) => timeOf(id)?.slotAt === monday(index + 1, hour)),
+    ),
+  });
   return {
     ...{ api, driveId, slotId, run, newPost, posts, room, timeOf },
-    ...{ seenWith, slot, later },
+    ...{ seenWith, slot, later, moveTo, crashAfter, publish, hours },
   };
 }
+
+/** What was in memory is gone. */
+function restart() {
+  forgetRooms();
+  forgetSettled();
+}
+
+const tables = () => postTables({ relationalDb: testDatabase });
+const gone = () => {
+  throw new Error("the database is gone");
+};
+const agree = { slot: "09:00", posts: [9, 9] };
 
 describe("mastheadReplan", () => {
   it("changes a slot, and moves its posts along", async () => {
@@ -294,5 +341,164 @@ describe("mastheadReplan", () => {
         monday(2),
       ]);
     }
+  });
+
+  describe("if putting it back fails", () => {
+    it("tries again, whatever else has changed in the publication", async () => {
+      const { api, run, crashAfter, hours, room } = await planned();
+      await crashAfter(2);
+      expect(hours()).toEqual({ slot: "09:00", posts: [10, 10] });
+      // The first call after the start, and one write fails.
+      api.beforeNextWrite(gone);
+      await run("mastheadUpdateSettings", { tagline: "Every day" });
+      restart();
+      await room();
+      expect(hours()).toEqual(agree);
+      expect((await room()).publication!.state.tagline).toBe("Every day");
+    });
+
+    it("puts back every post that it can, and tries again without a restart", async () => {
+      const { api, run, crashAfter, hours, posts, room } = await planned();
+      await crashAfter(2);
+      api.beforeEveryWrite((id) => id === posts[0] && gone());
+      await room();
+      expect(hours()).toEqual({ slot: "09:00", posts: [10, 9] });
+      api.beforeEveryWrite(() => undefined);
+      // Pages ask all the time, so it isn't tried with every question,
+      await room();
+      expect(hours().posts).toEqual([10, 9]);
+      // but with each change, and after a while.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 10_000 });
+      await room();
+      expect(hours()).toEqual(agree);
+      await run("mastheadUpdateSettings", { tagline: "Every day" });
+    });
+
+    it("refuses until then what belongs to it, and nothing else", async () => {
+      const { api, run, crashAfter, hours, posts, newPost, ...rest } =
+        await planned();
+      const { slot, slotId, moveTo } = rest;
+      const [first, second] = posts;
+      const other = await newPost(monday(5), false);
+      await crashAfter(2);
+      api.beforeEveryWrite((id) => id === first && gone());
+      const [at, moved] = [monday(1), monday(1, 10)];
+      const before = api.snapshot();
+      for (const [name, args] of [
+        ["mastheadSaveSlot", { ...slot, time: "11:00" }],
+        ["mastheadSaveSlot", { weekday: 3, time: "11:00" }],
+        ["mastheadRemoveSlot", { id: slotId }],
+        ["mastheadReplan", { slot, seen: [] }],
+        ["mastheadUpdateSettings", { timezone: "Europe/London" }],
+        ["mastheadSchedule", { postId: first, slotAt: monday(4) }],
+        ["mastheadSchedule", { postId: second, slotAt: monday(4) }],
+        ["mastheadUnschedule", { postId: first }],
+        ["mastheadPublishNow", { postId: first }],
+        ["mastheadSwapSlots", { postA: other, postB: first }],
+        // The time that it had, and the one that it has.
+        ["mastheadSchedule", { postId: other, slotAt: at }],
+        ["mastheadSchedule", { postId: other, slotAt: moved }],
+      ] as const) {
+        const { id: _, ...withoutId } = args as { id?: string };
+        const isOther = name === "mastheadSaveSlot" && !("id" in args);
+        await expect(
+          run(name, isOther ? withoutId : args),
+          `${name} ${JSON.stringify(args)}`,
+        ).rejects.toMatchObject(refusal("BUSY", /change of the slots/));
+      }
+      const after = api.snapshot();
+      // Only the second post is back where it was.
+      expect(hours()).toEqual({ slot: "09:00", posts: [10, 9] });
+      expect(after.grants).toEqual(before.grants);
+
+      const settings = { tagline: "On", timezone: "Europe/Berlin" };
+      await run("mastheadUpdateSettings", settings);
+      await run("mastheadSavePreset", { name: "None", destinations: [] });
+      await run("mastheadSchedule", { postId: other, slotAt: monday(6) });
+      await newPost(monday(7));
+
+      api.beforeEveryWrite(() => undefined);
+      await run("mastheadUpdateSettings", settings);
+      expect(hours()).toEqual(agree);
+      await moveTo("10:00");
+      expect(hours()).toEqual({ slot: "10:00", posts: [10, 10] });
+    });
+
+    it("leaves a post that is going out where it is, and tells admins which", async () => {
+      const { run, crashAfter, publish, hours, posts, room, moveTo } =
+        await planned();
+      await crashAfter(2);
+      publish(posts[0]);
+      await room();
+      // It holds up nobody.
+      expect(hours()).toEqual({ slot: "09:00", posts: [10, 9] });
+      const warningFor = async (who: string) =>
+        (await run<RoomAnswer>("mastheadRoom", {}, who)).around!.warning;
+      const day = new Intl.DateTimeFormat("en-GB", {
+        ...({ dateStyle: "long", timeZone: "Europe/Berlin" } as const),
+      }).format(new Date(monday(1)));
+      const words = `“News” (${day} at 10:00)`;
+      expect(await warningFor(admin)).toContain(words);
+      for (const who of [editor, author]) {
+        expect(await warningFor(who)).toBeNull();
+      }
+      restart();
+      expect(await warningFor(admin)).toContain(words);
+      // Slots can change again.
+      await moveTo("10:00");
+      expect(hours()).toEqual({ slot: "10:00", posts: [10, 10] });
+
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 8 * 24 * HOUR });
+      expect(await warningFor(admin)).toBeNull();
+    });
+  });
+
+  it("goes on with later ones if only its note stays", async () => {
+    const { moveTo, hours, api, driveId, run } = await planned();
+    const db = await tables();
+    const spy = vi.spyOn(db, "deleteFrom").mockImplementationOnce(gone);
+    // All is done, so nobody is told.
+    await expect(moveTo("10:00")).resolves.toBe(true);
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+    expect(log).toHaveBeenCalledOnce();
+    expect(hours()).toEqual({ slot: "10:00", posts: [10, 10] });
+    for (const time of ["11:00", "12:00", "09:00"]) {
+      await expect(moveTo(time)).resolves.toBe(true);
+      expect(api.publication(driveId).slots[0].time).toBe(time);
+    }
+    expect(hours()).toEqual(agree);
+    await run("mastheadSaveSlot", { weekday: 2, time: "09:00" });
+  });
+
+  it("goes on with later ones if one failed before it began", async () => {
+    const { moveTo, hours } = await planned();
+    const hold = vi.spyOn(Room.prototype, "hold");
+    hold.mockRejectedValueOnce(new Error("it can't be read"));
+    await expect(moveTo("10:00")).rejects.toMatchObject(
+      refusal("INTERNAL_SERVER_ERROR", /Try again/),
+    );
+    hold.mockRestore();
+    expect(hours()).toEqual(agree);
+    const db = await tables();
+    const insert = db.insertInto.bind(db);
+    const spy = vi.spyOn(db, "insertInto");
+    spy.mockImplementation((table) =>
+      (table as string) === "replans" ? gone() : insert(table),
+    );
+    await expect(moveTo("10:00")).rejects.toThrow();
+    spy.mockRestore();
+    expect(hours()).toEqual(agree);
+    await expect(moveTo("10:00")).resolves.toBe(true);
+    expect(hours()).toEqual({ slot: "10:00", posts: [10, 10] });
+  });
+
+  it("takes only a slot that is there", async () => {
+    const { run, slot, later } = await planned();
+    const { id: _, ...unnamed } = slot;
+    const seen = await later();
+    await expect(
+      run("mastheadReplan", { slot: unnamed, seen }),
+    ).rejects.toThrow(/id/);
   });
 });

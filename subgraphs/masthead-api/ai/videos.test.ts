@@ -207,12 +207,17 @@ describe("startVideo", () => {
 
   it("sends nothing if the job can't be stored", async () => {
     const kit = test.kit();
-    vi.spyOn(test.db, "insertInto").mockImplementationOnce(() => {
-      throw new Error("gone");
+    const insertInto = test.db.insertInto.bind(test.db);
+    const insert = vi.spyOn(test.db, "insertInto");
+    // The list of models is kept as well, before the job.
+    insert.mockImplementation((table) => {
+      if ((table as string) === "jobs") throw new Error("gone");
+      return insertInto(table);
     });
     await expect(startVideo(kit, input)).rejects.toThrow("gone");
     expect(test.sent).toEqual([]);
     expect(await test.spends()).toMatchObject([{ usd: 0 }]);
+    insert.mockRestore();
   });
 });
 

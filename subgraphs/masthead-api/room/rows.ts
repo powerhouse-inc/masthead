@@ -28,26 +28,50 @@ export interface Row {
 type Listed = Pick<Row, "postId" | "revision" | "restsSince">;
 type Stored = PostsDB["room"];
 
-/** How often each post was about to change since the start. */
+/**
+ * How often something has begun to change a post, or has ended, since the start.
+ * It only grows, by a number for each post that has changed. That is fine for
+ * as long as a Switchboard runs.
+ */
 const changes = new Map<string, number>();
 export const changesOf = (postId: string): number => changes.get(postId) ?? 0;
+const count = (postId: string) => changes.set(postId, changesOf(postId) + 1);
+
+/** How many changes of a post are being made right now. */
+const underWay = new Map<string, number>();
 
 /** Writes to one row go one after another. */
 const inLine = <T>(postId: string, task: () => Promise<T>) =>
   withLock(`room:${postId}`, task);
 
-/** Before a post changes: nobody can say any more that it rests. */
-export async function wakeRow(postId: string): Promise<void> {
-  changes.set(postId, changesOf(postId) + 1);
-  const db = await keptTables();
-  await inLine(postId, () =>
-    db
-      .updateTable("room")
-      .set({ rests_since: null })
-      .where("post_id", "=", postId)
-      .where("rests_since", "is not", null)
-      .execute(),
-  );
+/**
+ * Before a post changes: nobody can say any more that it rests, until the result
+ * is called, and also then only somebody who has read it since.
+ */
+export async function wakeRow(postId: string): Promise<() => void> {
+  count(postId);
+  underWay.set(postId, (underWay.get(postId) ?? 0) + 1);
+  const end = () => {
+    count(postId);
+    const others = (underWay.get(postId) ?? 1) - 1;
+    if (others > 0) underWay.set(postId, others);
+    else underWay.delete(postId);
+  };
+  try {
+    const db = await keptTables();
+    await inLine(postId, () =>
+      db
+        .updateTable("room")
+        .set({ rests_since: null })
+        .where("post_id", "=", postId)
+        .where("rests_since", "is not", null)
+        .execute(),
+    );
+  } catch (error) {
+    end();
+    throw error;
+  }
+  return end;
 }
 
 /** The row of a post of which nothing is known yet. */
@@ -70,8 +94,8 @@ export async function beginRow(
 }
 
 /**
- * Saves what was read of a post. `seen` is how often it was about to change when
- * it was read, and `before` the row from then.
+ * Saves what was read of a post. `seen` is what `changesOf` was before it was
+ * read, and `before` the row from then.
  */
 export async function saveRow(
   { postId, publicationId, revision, restsSince, authors, changedBy }: Row,
@@ -89,10 +113,8 @@ export async function saveRow(
   if (isSame) return;
   const db = await keptTables();
   await inLine(postId, async () => {
-    const now = {
-      ...row,
-      rests_since: changesOf(postId) === seen ? restsSince : null,
-    };
+    const isStill = changesOf(postId) === seen && !underWay.has(postId);
+    const now = { ...row, rests_since: isStill ? restsSince : null };
     await db
       .insertInto("room")
       .values({ post_id: postId, ...now })

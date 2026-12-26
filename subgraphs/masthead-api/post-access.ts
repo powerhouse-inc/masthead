@@ -139,7 +139,7 @@ export async function withPosts<T>(
   task: (found: AtPost[]) => Promise<T>,
 ): Promise<T> {
   const driveId = await requireDriveOf(asking, postIds);
-  await settle(driveId);
+  await settle(driveId, alone === "publication");
   const run = [...new Set(postIds)].sort().reduceRight(
     (inner, id) => () => withLock(postLock(id), inner),
     async () =>

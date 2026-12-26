@@ -10,6 +10,7 @@ import { problem } from "./errors.js";
 import { withLock } from "./locks.js";
 import { renameDrive } from "./permissions/drive.js";
 import { driveOf, type PublicationDocument } from "./permissions/find.js";
+import { requireSettled } from "./replans.js";
 import {
   actions,
   asMember,
@@ -86,8 +87,13 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
     },
     type: DONE,
     resolve: (call) =>
-      asMember(call, "manageSettings", async ({ publication }) => {
+      asMember(call, "manageSettings", async ({ drive, publication }) => {
         const step = settingsStep(call.args);
+        const { timezone } = step.input;
+        // The page sends all settings, also those that stay as they are.
+        if (timezone && timezone !== publication.state.global.timezone) {
+          requireSettled(drive.id);
+        }
         return savingSettings(call.args, publication, () =>
           write(call.request, Publication, publication, [step]),
         );

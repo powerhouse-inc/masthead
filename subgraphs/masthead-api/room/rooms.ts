@@ -38,6 +38,8 @@ let sweeper: NodeJS.Timeout | undefined;
 /** Forgets all of them, as a restart does. */
 export function forgetRooms(): void {
   rooms.clear();
+  clearInterval(sweeper);
+  sweeper = undefined;
 }
 
 function sweep(): void {

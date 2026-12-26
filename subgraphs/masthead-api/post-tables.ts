@@ -67,11 +67,19 @@ export interface PostsDB {
   /** The changes of slots that have begun and aren't over: see `replans.ts`. */
   replans: {
     publication_id: string;
-    /** The `header.revision.global` that the publication had before. */
-    revision: number;
+    /** The slots and the time zone that it writes last: `clockText`. */
+    clock: string;
     by_id: string;
     /** The posts that move, as JSON. */
     moves: string;
+  };
+  /** The posts that couldn't be put back then, since they were going out. */
+  left_behind: {
+    post_id: string;
+    publication_id: string;
+    title: string;
+    slot_at: string;
+    noted_at: string;
   };
   /** The publications whose posts are all in `room`. */
   room_filled: { publication_id: string };
@@ -159,9 +167,18 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .createTable("replans")
     .ifNotExists()
     .addColumn("publication_id", "varchar(255)", (col) => col.primaryKey())
-    .addColumn("revision", "integer", (col) => col.notNull())
+    .addColumn("clock", "text", (col) => col.notNull())
     .addColumn("by_id", "varchar(255)", (col) => col.notNull())
     .addColumn("moves", "text", (col) => col.notNull())
+    .execute();
+  await db.schema
+    .createTable("left_behind")
+    .ifNotExists()
+    .addColumn("post_id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("title", "text", (col) => col.notNull())
+    .addColumn("slot_at", "varchar(32)", (col) => col.notNull())
+    .addColumn("noted_at", "varchar(32)", (col) => col.notNull())
     .execute();
   await db.schema
     .createTable("room")

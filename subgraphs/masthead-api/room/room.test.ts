@@ -22,7 +22,7 @@ import {
   type Step,
   type TestReactor,
 } from "../testing-reactor.js";
-import { afterChange, together } from "./news.js";
+import { afterChange, heardOf, together } from "./news.js";
 import { setOutsideImages, type OutsideImage } from "./outside.js";
 import { forgetRooms, roomFor } from "./rooms.js";
 
@@ -415,6 +415,82 @@ describe("mastheadRoom", () => {
     ]);
   });
 
+  it("loads nobody else's documents, also while it begins", async () => {
+    const own = await post();
+    const mine = room;
+    room = await reactor.newsroom();
+    const foreign = await post("Not yours");
+    room = mine;
+    // Which posts there are is known, so it begins with reading its own.
+    await ask();
+    forgetRooms();
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    const loaded = new Set<string>();
+    let isFirst = true;
+    vi.spyOn(read, "getMany").mockImplementation(async (ids, ...rest) => {
+      for (const id of ids) loaded.add(id);
+      if (isFirst && ids.includes(own)) {
+        isFirst = false;
+        // The index tells of every post on the Switchboard.
+        for (const id of [foreign, "nobody-knows-it"]) heardOf(id, null);
+        afterChange(foreign);
+        await reactor.send(own, bo.id, [comment(bo)]);
+      }
+      return getMany(ids, ...rest);
+    });
+    const { posts } = await ask();
+    expect(isFirst).toBe(false);
+    expect(posts.map(({ id }) => id)).toEqual([own]);
+    expect(posts[0].state.comments).toHaveLength(1);
+    expect([...loaded]).not.toContain(foreign);
+    expect([...loaded]).not.toContain("nobody-knows-it");
+  });
+
+  it("has the approved version, also if somebody asks before it is kept", async () => {
+    const postId = await post();
+    await reactor.send(postId, bo.id, [
+      edit(bo, { title: "News", slug: slug(), body: "Bo wrote this." }),
+      actions.submit({ by: bo, at }),
+    ]);
+    let copy = await first();
+    const db = await postTables({ relationalDb: testDatabase });
+    const insertInto = db.insertInto.bind(db);
+    let isBetween = false;
+    vi.spyOn(db, "insertInto").mockImplementation(((table: "approved") => {
+      const query = insertInto(table);
+      if ((table as string) !== "approved") return query;
+      return {
+        values: (row: Parameters<typeof query.values>[0]) => ({
+          async execute() {
+            isBetween = true;
+            copy = await next(copy);
+            return query.values(row).execute();
+          },
+        }),
+      };
+    }) as never);
+    const { state } = await reactor.readPost(postId);
+    await reactor.send(
+      postId,
+      eli.id,
+      [await review(eli), edit(eli, { body: "Eli wrote this." })],
+      {
+        expectedRevision: state.global.contentRevision,
+        seenReviews: state.global.reviews.length,
+      },
+    );
+    expect(isBetween).toBe(true);
+    copy = await next(copy);
+    const kept = await reactor.run<ApprovedVersion>(
+      "mastheadApproved",
+      { postId },
+      ada.id,
+    );
+    expect(kept.body).toBe("Bo wrote this.");
+    expect(copy.posts.get(postId)?.approved).toEqual(kept);
+  });
+
   it("shows what has become of images from other servers", async () => {
     const postId = await post();
     let state: OutsideImage["state"] = "COPYING";
@@ -607,6 +683,70 @@ describe("posts that rest", () => {
     expect(idsIn(all)).toEqual([other]);
   });
 
+  it("are read again after a crash, also if somebody looked at one during its change", async () => {
+    const [old] = await archived(40);
+    const start = await ask();
+    const { write } = switchboard().client;
+    const execute = write.execute.bind(write);
+    vi.spyOn(write, "execute").mockImplementationOnce(async (...args) => {
+      // Before it changes, and after everybody was told that it will.
+      const more = await ask(eli, { since: start.mark, from: daysAgo(60) });
+      expect(more.posts[0].state.status).toBe("ARCHIVED");
+      return execute(...args);
+    });
+    await reactor.send(old, ada.id, [actions.restore({ by: ada, at })]);
+    forgetRooms();
+    const { posts } = await ask();
+    expect(posts.map(({ id, state }) => [id, state.status])).toEqual([
+      [old, "DRAFT"],
+    ]);
+  });
+
+  it("hold up nobody else while somebody asks for them", async () => {
+    const [old] = await archived(40);
+    const open = await post("Open");
+    const start = await ask();
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    const { promise: held, resolve: go } = Promise.withResolvers<void>();
+    vi.spyOn(read, "getMany").mockImplementation(async (ids, ...rest) => {
+      if (ids.includes(old)) await held;
+      return getMany(ids, ...rest);
+    });
+    const asking = ask(eli, { since: start.mark, from: daysAgo(60) });
+    await new Promise((ready) => setTimeout(ready, 200));
+    await reactor.send(open, bo.id, [comment(bo)]);
+    const late = new Promise<string>((ready) =>
+      setTimeout(() => ready("still waiting"), 5_000),
+    );
+    const answer = await Promise.race([ask(ada, { since: start.mark }), late]);
+    go();
+    expect(idsIn(answer as RoomAnswer)).toEqual([open]);
+    // And whoever has asked gets it, with what has changed meanwhile.
+    expect(idsIn(await asking)).toEqual([old, open].sort());
+  });
+
+  it("are as they are now, if one changes while somebody asks for it", async () => {
+    const [old, older] = await archived(40, 50);
+    const start = await ask();
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    let isFirst = true;
+    vi.spyOn(read, "getMany").mockImplementation(async (ids, ...rest) => {
+      const found = await getMany(ids, ...rest);
+      if (isFirst && ids.includes(old)) {
+        isFirst = false;
+        await reactor.send(old, bo.id, [comment(bo)]);
+      }
+      return found;
+    });
+    const more = await ask(ada, { since: start.mark, from: daysAgo(60) });
+    expect(isFirst).toBe(false);
+    expect(idsIn(more)).toEqual([old, older].sort());
+    const changed = more.posts.find(({ id }) => id === old)!;
+    expect(changed.state.comments).toHaveLength(1);
+  });
+
   it("stay on a page after a restart, which gives everything again", async () => {
     const ids = await archived(40, 50);
     const start = await ask();
@@ -658,6 +798,40 @@ describe("after a restart", () => {
       { by: bo.id, length: 8 },
       { by: null, length: 5 },
     ]);
+  });
+
+  it("shows all posts if the history of one can't be had, and tries again", async () => {
+    const [one, two] = [await post("One"), await post("Two")];
+    const db = await postTables({ relationalDb: testDatabase });
+    // As for posts from before there was a table.
+    await db
+      .updateTable("room")
+      .set({ revision: -1 })
+      .where("post_id", "in", [one, two])
+      .execute();
+    const { read } = switchboard().client;
+    const getOperations = read.getOperations.bind(read);
+    const spy = vi.spyOn(read, "getOperations");
+    spy.mockImplementation((id, ...rest) =>
+      id === one
+        ? Promise.reject(new Error("it can't be read"))
+        : getOperations(id, ...rest),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let copy = await first();
+    const titleOf = (id: string) => copy.posts.get(id)?.authors.title ?? [];
+    expect([...copy.posts.keys()].sort()).toEqual([one, two].sort());
+    expect(titleOf(one).filter(({ by }) => by !== null)).toEqual([]);
+    expect(copy.posts.get(one)?.changedBy).toBeNull();
+    expect(titleOf(two)).toEqual([{ by: bo.id, length: 3 }]);
+
+    // That isn't kept as if it were so.
+    spy.mockRestore();
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 60_000 });
+    copy = await next(copy);
+    vi.useRealTimers();
+    expect(titleOf(one)).toEqual([{ by: bo.id, length: 3 }]);
+    expect(copy.posts.get(one)?.changedBy).toBe(bo.id);
   });
 
   it("finds posts from before there was a table", async () => {
