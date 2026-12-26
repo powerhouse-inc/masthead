@@ -312,6 +312,32 @@ describe("a file that is used twice", () => {
     expect(await status(name)).toBe(404);
   });
 
+  it("isn't there for a place whose turn comes after another's", async () => {
+    const [letter, later] = [
+      await world.channel("substack", "https://d.substack.com"),
+      await world.channel("substack", "https://e.substack.com"),
+    ];
+    const OTHER: Ref = `attachment://v1:${"cd".repeat(32)}`;
+    store(REF, PICTURE);
+    store(OTHER, PICTURE);
+    const [first] = cover(REF, PICTURE.length);
+    const [second] = cover(OTHER, PICTURE.length);
+    Object.assign(second.input as object, { id: "other" });
+    const own = { delayMinutes: 60, mediaId: "other" };
+    const id = await world.post({
+      to: [
+        [letter, "MAIN"],
+        [later, "COPY", own],
+      ],
+      ...{ slug: "turns", steps: [first, second, cover(REF, 1)[1]] },
+    });
+    await world.at("09:00", id);
+    await world.at("09:01", id);
+    const names = [await nameIn(id, letter), await nameIn(id, later)];
+    expect(names[0]).not.toBe(names[1]);
+    expect(await Promise.all(names.map(status))).toEqual([200, 404]);
+  });
+
   it("ends with a post that is a draft again", async () => {
     const letter = await world.channel("substack", "https://d.substack.com");
     const id = await posted("draft", { to: [[letter, "MAIN"]] });
