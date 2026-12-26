@@ -63,6 +63,8 @@ Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's 
 
 The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 
+Words that aren't saved are kept in the browser's `localStorage`, for each person and post. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.
+
 ## If something is missing
 
 Masthead tests at the start whether the permissions work, and refuses everything otherwise. The Switchboard's log says what to do, and so does this query at `http://localhost:7782/graphql/masthead-api`:

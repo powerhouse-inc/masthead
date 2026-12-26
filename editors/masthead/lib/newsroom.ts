@@ -13,6 +13,29 @@
  *   signs out or may no longer be here.
  * - Refusals read as `refusalOf` in `refusals.ts` puts them, but for `CONFLICT`
  *   and `PROBLEMS`, which a newsroom has to handle before it: see `actions.ts`.
+ *
+ * The Composer saves by itself and builds on these as well. It loses no word if
+ * one of them is broken, but people see an error, a clash with themselves, or
+ * words too late. `views/composer/unkind.test.ts` tries it.
+ * - `OFFLINE` only while `online` is false, and `online` is true again as soon
+ *   as the server answers: that is when the page saves what is waiting.
+ *   Otherwise it tries again only after 4, 10, 30 and then every 60 seconds.
+ * - `SIGNED_OUT` only if the snapshot leaves `ready` at the same time, or
+ *   shortly after. Once the same person is `ready` again, all is saved.
+ * - Every request ends in an answer. One that never does holds up all that this
+ *   person changes in the post after it.
+ * - `revision` of a post never goes back, neither in the snapshot nor in the
+ *   `newer` of a `CONFLICT`. The page ignores an older post, and a conflict with
+ *   one counts as a failure.
+ * - A text is stored exactly as it was sent, with its spaces and empty lines.
+ * - What is wrong with one text, such as its length, is refused with that text.
+ *   After a refusal of several at once, the page sends each by itself.
+ * - `authors` covers the whole history of a post. Words from before what is
+ *   known have `by: null`, and the page names nobody for them.
+ * - Nobody takes back an approval that wasn't on their screen. A change names
+ *   the reviews that were seen, uploads included, and `resubmit` always: see
+ *   `Seen` in `actions.ts`. The page checks before it sends, but only the server
+ *   can tell what came in on the way.
  */
 import type { GlobalStateOf } from "document-model";
 import type { ReviewRules } from "../../../document-models/post/approval.js";
