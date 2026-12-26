@@ -109,6 +109,7 @@ class Outside {
     private readonly fails: (what: string) => void,
     /** Nothing goes wrong. */
     private readonly isCalm: boolean,
+    private readonly isSwitchedOff: (channelId: string) => boolean,
   ) {}
 
   available = () =>
@@ -152,8 +153,12 @@ class Outside {
     }
     return new Promise((resolve, reject) => {
       const go = async () => {
+        const wasOff = this.isSwitchedOff(channelId);
         const reason = await stop?.();
         if (reason !== undefined) return resolve({ kind: "not-sent", reason });
+        if (wasOff && this.isSwitchedOff(channelId)) {
+          this.fails("a send to a channel that is switched off");
+        }
         const run: Run = {
           ...{ channelId, deliveryId, input: structuredClone(input) },
           account: this.accounts.get(channelId),
@@ -412,7 +417,13 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   // ── the process ───────────────────────────────────────────────────────
 
   const life = new Life();
-  const outside = new Outside(random, arrives, fails, isCalm);
+  const outside = new Outside(
+    ...([random, arrives, fails, isCalm] as const),
+    (id) =>
+      !api
+        .publication(driveId)
+        .channels.some((channel) => channel.id === id && channel.enabled),
+  );
   for (const id of channels) {
     outside.accounts.set(id, `@${nameOf(id)}`);
     outside.connections.set(id, 1);
