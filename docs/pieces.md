@@ -72,7 +72,7 @@ If a platform can't take one of the first two, `testsOfPublishing` wants the rea
 
 When in doubt, throw `Unclear`. That costs a person one look at the channel.
 
-**If the platform can tell what became of an earlier try**, by a draft or a mark with the delivery id, ask it in `lookUp`, beside `publish`. It runs before anything can be refused. Return what is `published`, or what is `unfinished`; `publish` then gets that and goes on with it. If nothing is there, it can hand over the `session` it opened. While it isn't known what an earlier try did, no failure says "refused". Masthead sets `repeat` for every try after the first.
+**If the platform can tell what became of an earlier try**, by a draft or a mark with the delivery id, ask it in `lookUp`, beside `publish`. It runs before anything can be refused. Return what is `published`, or what is `unfinished`; `publish` then gets that and goes on with it. If nothing is there, it can hand over the `session` it opened. While it isn't known what an earlier try did, no failure says "refused". Masthead sets `repeat` when an earlier try with the same delivery id may have gone out.
 
 **Keep the platform's words apart from yours:** `new PostRefused("Slack refused this.", itsWords)`. People see them only if they share no three words in a row with the post, because platforms like to quote what they were sent. For Korean and other text with telling words, two are enough, and a text of one or two words hides every reason.
 

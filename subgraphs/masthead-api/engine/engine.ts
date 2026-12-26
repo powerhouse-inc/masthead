@@ -17,7 +17,6 @@ import {
   allowOperations,
   allWorkflows,
   apply,
-  channelsWithDocuments,
   deleteDocument,
   findDocument,
   hasDocuments,
@@ -35,7 +34,7 @@ import {
 import { isDeliveryId, lookUp, type Journal } from "./runs.js";
 import { AskLater, ask, available, tell, type Host } from "./runtime.js";
 import { deleteSecrets, replaceSecrets } from "./secrets.js";
-import { sealKeys } from "./seal-store.js";
+import { sealKeys, type Connected } from "./seal-store.js";
 import { tries } from "./tries.js";
 import {
   act,
@@ -57,12 +56,12 @@ export interface Engine {
 
   /** Whether a channel has a connection, or what is left of one. */
   hasConnection(channelId: string): Promise<boolean>;
-  /** Every channel that has one. */
-  channels(): Promise<string[]>;
+  /** Every channel that has one, and the publication it was connected for. */
+  channels(): Promise<Connected[]>;
 
   /** Saves how to sign in to a channel, in place of what was there. */
   connect(
-    channel: { id: string; moduleId: string },
+    channel: { id: string; moduleId: string; publicationId: string },
     fields: readonly { name: string; value: string }[],
   ): Promise<{ connectionId: string; workflowId: string }>;
 
@@ -371,7 +370,7 @@ async function fire(
   input: PublishInput,
   { runs: earlier }: Journal,
   /** How many runs were begun for the delivery until now. */
-  begun: number,
+  before: number,
 ): Promise<SendResult> {
   const reason = await obstacle(host, channelId, workflow);
   if (reason) return notSent(reason);
@@ -380,22 +379,28 @@ async function fire(
   if (!key) return notSent(NO_KEY);
   const { deliveryId, repeat: isRepeat } = input;
   const workflowId = workflow.header.id;
-  await tries().began(channelId, deliveryId, begun + 1);
+  await tries().began(channelId, deliveryId, before + 1);
+  let result: SendResult;
   try {
     const payload = sealed(key, workflow, input);
     const run = await tell<Run>(host, "fire", { workflowId, payload });
-    return resultOf({ ...run, isRepeat });
+    result = resultOf({ ...run, isRepeat });
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
     // It may have begun all the same, and only the journal knows. This throws
     // if that can't be read either.
     const { runs } = await lookUp(host, workflowId, deliveryId);
-    if (runs.length > earlier.length) return resultOf(runs[0]);
-    await tries().began(channelId, deliveryId, begun);
-    return notSent(
-      "The workflow engine didn't start. Send it again in a moment.",
-    );
+    // Not by their number: an old one may be pruned at the same moment.
+    const begun = runs.find(({ id }) => !earlier.some((one) => one.id === id));
+    result = begun
+      ? resultOf(begun)
+      : notSent("The workflow engine didn't start. Send it again in a moment.");
   }
+  // This run did nothing, so nobody misses it if the journal loses it.
+  if (result.kind === "not-sent") {
+    await tries().began(channelId, deliveryId, before);
+  }
+  return result;
 }
 
 async function outcome(
@@ -470,16 +475,20 @@ export function createEngine(host: Host): Engine {
       }
     },
 
-    channels: channelsWithDocuments,
+    channels: () => sealKeys().channels(),
     hasConnection: hasDocuments,
 
-    async connect({ id: channelId, moduleId }, fields) {
+    async connect({ id: channelId, moduleId, publicationId }, fields) {
       const piece = pieceOf(moduleId);
       return forPerson(host, channelId, async () => {
         const form = await formOf(host, piece);
         const { config, secrets } = filledIn(form, fields);
         // Off until it is complete, so that nothing goes out half-way.
         await turnOff(host, channelId);
+        // The table first, so that whatever a crash leaves behind is in it. The
+        // connection gets the same key before the workflow is turned on again.
+        const sealKey = newSealKey();
+        await sealKeys().set({ channelId, publicationId }, sealKey);
         const connectionId = await needDocument("connection", channelId, (id) =>
           deleteSecrets(host, id),
         );
@@ -487,10 +496,6 @@ export function createEngine(host: Host): Engine {
           connectionId,
           connectionActions(piece, form.authType, config),
         );
-        // One key, to the table and to the connection, before the workflow is
-        // turned on. A crash leaves the channel off until it is connected again.
-        const sealKey = newSealKey();
-        await sealKeys().set(channelId, sealKey);
         await replaceSecrets(
           host,
           connectionId,
@@ -571,10 +576,11 @@ export function createEngine(host: Host): Engine {
         return input.repeat ? LOST : notSent(why);
       }
       return whileSending(channelId, deliveryId, async () => {
-        // Before it waits, so that it is known not to have begun.
-        if (!input.repeat) {
-          await orAskLater(() => tries().expect(channelId, deliveryId));
-        }
+        // Before it waits, so that it is known not to have begun. A repeat says
+        // that there was a run already. The journal will never have that one, so
+        // the delivery stays unclear.
+        const before = input.repeat ? 1 : 0;
+        await orAskLater(() => tries().expect(channelId, deliveryId, before));
         return withSlowLock(lockOf(channelId), () =>
           orAskLater(() => sendOnce(host, channelId, { ...input, deliveryId })),
         );

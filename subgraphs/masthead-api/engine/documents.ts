@@ -232,17 +232,3 @@ export async function hasDocuments(channelId: string): Promise<boolean> {
   }
   return false;
 }
-
-/** The channels for which `hasDocuments` is true. */
-export async function channelsWithDocuments(): Promise<string[]> {
-  const found = new Set<string>();
-  for (const type of Object.values(TYPES)) {
-    for (const { state } of await findAll(type)) {
-      // Others have workflows here, too, and may write any channel in them.
-      const { global } = state as Partial<Connection["state"]>;
-      const { channelId } = global ?? {};
-      if (channelId && (await hasDocuments(channelId))) found.add(channelId);
-    }
-  }
-  return [...found];
-}

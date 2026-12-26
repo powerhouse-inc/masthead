@@ -12,7 +12,6 @@
  */
 import {
   cpSync,
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -560,11 +559,17 @@ describe("when the journal has lost a try", () => {
 
   it("because it keeps runs for a while only", async () => {
     const deliveryId = await unclearOne();
+    const sent = newId();
+    expect(await send(sent)).toMatchObject({ kind: "sent" });
     await sleep(1500);
     // About a second.
     await restart("SIGTERM", { PH_WORKFLOWS_RUN_RETENTION_DAYS: "0.00001" });
     await sleep(1000);
     await restart("SIGTERM");
+    // Its run would still say so, if it were there.
+    expect(await outcome(sent)).toMatchObject(UNCLEAR);
+    expect(await send(sent)).toMatchObject(UNCLEAR);
+    expect(receiver.count(sent)).toBe(1);
     await expectUnclear(deliveryId);
   });
 
@@ -574,11 +579,14 @@ describe("when the journal has lost a try", () => {
     cpSync(data, backup, { recursive: true });
     await start();
     const deliveryId = await unclearOne();
+    const sent = newId();
+    expect(await send(sent)).toMatchObject({ kind: "sent" });
     await switchboard.stop();
     rmSync(data, { recursive: true });
     cpSync(backup, data, { recursive: true });
     rmSync(backup, { recursive: true });
     await start();
+    expect(await outcome(sent)).toMatchObject(UNCLEAR);
     expect(await outcome(deliveryId)).toMatchObject(UNCLEAR);
     receiver.answerWith(422);
     repeated.add(deliveryId);
@@ -636,14 +644,15 @@ describe("the end of a connection", () => {
 });
 
 describe("in all of this", () => {
-  it("no post went out twice by itself, and nobody outside was asked", () => {
-    const refused = join(folder, "outside.log");
-    const hosts = existsSync(refused)
-      ? readFileSync(refused, "utf8").trim().split("\n")
-      : [];
-    console.log(
-      `Refused to go outside: ${[...new Set(hosts)].join(", ") || "nothing"}`,
-    );
+  it("the engine asked nobody outside but the public catalogue, in vain", () => {
+    const refused = readFileSync(join(folder, "outside.log"), "utf8");
+    // For its list of pieces, at each start. A new name here is a new leak.
+    expect([...new Set(refused.trim().split("\n"))]).toEqual([
+      "cloud.activepieces.com",
+    ]);
+  });
+
+  it("no post went out twice by itself", () => {
     const times = Map.groupBy(receiver.received, (one) => one.deliveryId);
     const often = [...times].filter(([, all]) => all.length > 1);
     // Only those that were sent with `repeat`, which this piece can't look up.

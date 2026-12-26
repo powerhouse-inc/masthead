@@ -255,6 +255,116 @@ describe("an address that somebody pasted", () => {
     await expect(answer.text()).rejects.toThrow(/too long/);
   });
 
+  describe("lets go of its connection soon", () => {
+    /** A page that goes on for as long as somebody takes it. */
+    const endless =
+      (head: string): RequestListener =>
+      ({ socket }) => {
+        socket.on("error", () => undefined);
+        socket.write(`${head}\r\n\r\n`);
+        const more = () => {
+          while (!socket.destroyed && socket.write("x".repeat(65_536)));
+          if (!socket.destroyed) socket.once("drain", more);
+        };
+        more();
+      };
+    /** Fetches, and gives the answer with the server's side of the line. */
+    async function fetched(answer: RequestListener, method?: "HEAD") {
+      let line: Socket | undefined;
+      answerWith = (request, response) => {
+        line = request.socket;
+        answer(request, response);
+      };
+      const signal = AbortSignal.timeout(20_000);
+      const init = { signal, ...(method && { method }) };
+      const response = await safeFetch(here(), init, allowPrivate);
+      return { response, line: line as Socket };
+    }
+    const isClosed = (line: Socket, withinMs: number) =>
+      vi.waitFor(() => expect(line.destroyed).toBe(true), withinMs);
+
+    it("after a status that has no text, whatever comes with it", async () => {
+      for (const status of [204, 205, 304]) {
+        const { response, line } = await fetched(
+          endless(`HTTP/1.1 ${status} No text`),
+        );
+        expect(response.status).toBe(status);
+        expect(await response.text()).toBe("");
+        await isClosed(line, 1000);
+        // Some of it is on its way already, but it doesn't go on.
+        expect(line.bytesWritten).toBeLessThan(20 * 1024 * 1024);
+      }
+    });
+
+    it("after a question for the head only", async () => {
+      const head = "HTTP/1.1 200 OK\r\ncontent-length: 5";
+      const { response, line } = await fetched(
+        raw(`${head}\r\n\r\n`, "stays"),
+        "HEAD",
+      );
+      expect(response.headers.get("content-length")).toBe("5");
+      expect(await response.text()).toBe("");
+      await isClosed(line, 1000);
+    });
+
+    it.each([
+      ["a long page", endless("HTTP/1.1 200 OK")],
+      ["one that has stopped", raw("HTTP/1.1 200 OK\r\n\r\nand", "stays")],
+    ])("when somebody has enough of %s", async (_what, answer) => {
+      const unread = await fetched(answer);
+      await unread.response.body?.cancel();
+      await isClosed(unread.line, 1000);
+
+      const begun = await fetched(answer);
+      const reader = begun.response.body!.getReader();
+      expect((await reader.read()).done).toBe(false);
+      // It may be waiting for the next part.
+      void reader.read().catch(() => undefined);
+      await reader.cancel();
+      await isClosed(begun.line, 1000);
+    });
+
+    it.each([
+      ["a long page", endless("HTTP/1.1 200 OK")],
+      ["one that has stopped", raw("HTTP/1.1 200 OK\r\n\r\nand", "stays")],
+      [
+        "a whole one",
+        raw("HTTP/1.1 200 OK\r\ncontent-length: 3\r\n\r\nand", "stays"),
+      ],
+    ])("when nobody reads %s", async (_what, answer) => {
+      const unread = await fetched(answer);
+      await isClosed(unread.line, 4000);
+
+      const begun = await fetched(answer);
+      const reader = begun.response.body!.getReader();
+      expect((await reader.read()).done).toBe(false);
+      await isClosed(begun.line, 4000);
+    });
+
+    it("but not while somebody reads slowly", async () => {
+      const parts = 6;
+      const { response } = await fetched(({ socket }) => {
+        socket.write("HTTP/1.1 200 OK\r\n\r\n");
+        let sent = 0;
+        const timer = setInterval(() => {
+          socket.write("part ");
+          if (++sent < parts) return;
+          clearInterval(timer);
+          socket.end();
+        }, 600);
+      });
+      expect(await response.text()).toBe("part ".repeat(parts));
+    });
+
+    it("and what was whole by then can still be read", async () => {
+      const { response, line } = await fetched(
+        raw("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhello", "stays"),
+      );
+      await isClosed(line, 4000);
+      expect(await response.text()).toBe("hello");
+    });
+  });
+
   it("says plainly when nobody has the name", async () => {
     await expect(safeFetch("https://nobody.test/")).rejects.toMatchObject({
       name: "UnsafeAddress",

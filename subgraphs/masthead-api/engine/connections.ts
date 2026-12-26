@@ -20,7 +20,6 @@ import {
 } from "../access.js";
 import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
-import { isMarked } from "../permissions/create.js";
 import { enforcement } from "../permissions/enforcement.js";
 import {
   findAll,
@@ -41,6 +40,7 @@ import { accountIn, readersIn } from "./account.js";
 import { createEngine, pieceOf, type Check, type Engine } from "./engine.js";
 import { formOf, redirectUri } from "./form.js";
 import { available, type Host } from "./runtime.js";
+import type { Connected } from "./seal-store.js";
 
 type Channel = GlobalStateOf<typeof Publication>["channels"][number];
 type State = Channel["connectionState"];
@@ -230,27 +230,25 @@ export async function removeConnected<T>(
 }
 
 /**
- * Of these channels, those that are in no publication any more. Whatever looks
- * like a publication counts: a connection that is taken down by mistake can't
- * be brought back.
+ * Whether the channel's publication is there and doesn't have it any more. Only
+ * that very document can say so. One that isn't found may be hard to find right
+ * now, and secrets that are deleted by mistake can't be brought back.
  */
-async function withoutPublication(channelIds: string[]): Promise<string[]> {
-  if (channelIds.length === 0) return [];
-  const inUse = new Set<string>();
-  for (const { header, state } of await findAll(
-    Publication.documentModel.global.id,
-  )) {
-    // Somebody else's can have anything in it, or hide it.
-    const { global } = state as { global?: { channels?: unknown } };
-    if (Array.isArray(global?.channels)) {
-      for (const channel of global.channels) {
-        inUse.add((Object(channel) as Channel).id);
-      }
-    } else if (await isMarked(header.id)) {
-      throw new Error(`Publication ${header.id} can't be read`);
-    }
+async function isGone({
+  channelId,
+  publicationId,
+}: Connected): Promise<boolean> {
+  const { read } = switchboard().client;
+  const found = (await read.getMany([publicationId])).at(0);
+  if (
+    // A name can lead to a document, too, and anybody can give theirs one.
+    found?.header.id !== publicationId ||
+    !Publication.utils.isDocumentOfType(found)
+  ) {
+    return false;
   }
-  return channelIds.filter((id) => !inUse.has(id));
+  const { global } = found.state as Partial<typeof found.state>;
+  return Array.isArray(global?.channels) && !channelIn(found, channelId);
 }
 
 const LOOK_AGAIN_MS = 5000;
@@ -275,19 +273,32 @@ export async function prepareChannels(host: Host): Promise<void> {
   const engine = createEngine(host);
   await engine.prepare();
   if (!(await enforcement()).ok) return;
-  // The connections first: a channel is in its publication before it has one.
-  const gone = await withoutPublication(await engine.channels());
+  const gone: Connected[] = [];
+  for (const one of await engine.channels()) {
+    const what = "Whether a channel is still there couldn't be checked";
+    if (await orLog(what, isGone(one))) gone.push(one);
+  }
   if (gone.length === 0) return;
   // If it doesn't run by then, each says so in the log, and the next start
   // tries again.
   await untilItRuns(engine);
-  for (const channelId of gone) {
-    await whileMine(channelId, () => engine.disconnect(channelId)).catch(
-      (error: unknown) =>
-        logFailure("A connection without a channel is still there", error),
+  for (const one of gone) {
+    await orLog(
+      "A connection without a channel is still there",
+      whileMine(one.channelId, async () => {
+        // A while has passed.
+        if (await isGone(one)) await engine.disconnect(one.channelId);
+      }),
     );
   }
 }
+
+/** For the start, which goes on with the next channel after a failure. */
+const orLog = <T>(what: string, task: Promise<T>): Promise<T | undefined> =>
+  task.catch((error: unknown) => {
+    logFailure(what, error);
+    return undefined;
+  });
 
 /**
  * Marks a channel after a send that came back with `reconnect`. It locks the
@@ -345,9 +356,13 @@ export const connectionEntries = <TSubgraph extends BaseSubgraph>(
     },
     type: ph.ref(MastheadConnection, { required: true }),
     resolve: (call) =>
-      onChannel(call, async ({ engine, channel }) => {
+      onChannel(call, async ({ engine, channel, publication }) => {
         const { fields } = call.args;
-        await honestly(call, engine.connect(channel, fields));
+        const publicationId = publication.header.id;
+        await honestly(
+          call,
+          engine.connect({ ...channel, publicationId }, fields),
+        );
         const piece = pieceOf(channel.moduleId);
         const { authType } = await formOf(call.subgraph, piece);
         if (authType !== "OAUTH2") return tryIt(call, engine, true);
@@ -388,11 +403,10 @@ export const connectionEntries = <TSubgraph extends BaseSubgraph>(
       if (!channelIn(publication, channelId)) {
         const engine = createEngine(call.subgraph);
         await whileMine(channelId, async () => {
-          if (
-            !(await engine.hasConnection(channelId)) ||
-            // It may as well be another publication's.
-            (await withoutPublication([channelId])).length === 0
-          ) {
+          const channels = await engine.channels();
+          const left = channels.find((one) => one.channelId === channelId);
+          // It may as well be another publication's.
+          if (left?.publicationId !== publication.header.id) {
             throw refusal(new ChannelNotFound());
           }
           await requireQuiet(publication, channelId);

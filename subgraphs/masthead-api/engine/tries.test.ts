@@ -15,12 +15,15 @@ describe.each<[string, () => Tries]>([
     await tries.began("one", "d1", 1);
     expect(await tries.runsOf("one", "d1")).toBeUndefined();
 
-    await tries.expect("one", "d1");
+    await tries.expect("one", "d1", 0);
     expect(await tries.runsOf("one", "d1")).toBe(0);
     await tries.began("one", "d1", 2);
     // A later send doesn't make it look new.
-    await tries.expect("one", "d1");
+    await tries.expect("one", "d1", 0);
     expect(await tries.runsOf("one", "d1")).toBe(2);
+    // Of this one, somebody else has begun a run before.
+    await tries.expect("one", "d3", 1);
+    expect(await tries.runsOf("one", "d3")).toBe(1);
     expect(await tries.runsOf("two", "d1")).toBeUndefined();
     expect(await tries.runsOf("one", "d2")).toBeUndefined();
   });
