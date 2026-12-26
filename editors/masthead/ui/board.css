@@ -148,7 +148,7 @@
   }
   .mh-col-head {
     position: sticky;
-    top: 6.875rem;
+    top: var(--mh-band);
     z-index: 2;
     border-top: 3px solid var(--mh-col-line);
     background: var(--mh-paper);

@@ -29,6 +29,8 @@ export interface Advice {
   lengths: ReadonlyMap<string, Length>;
   /** As `typed`, a moment after the typing stops. */
   settled: PostDoc;
+  /** How often others had changed the post by then: see `DraftView`. */
+  foreign: number;
 }
 
 const lengthAt = ({ state }: PostDoc, channelId: string, room: Room) => {
@@ -44,7 +46,10 @@ const PAUSE = 350;
 export function useAdvice(view: DraftView, openId: string | null): Advice {
   const room = useRoom();
   const typed = useMemo(() => asTyped(view, room.me.id), [view, room.me.id]);
-  const later = useSettled(typed, PAUSE);
+  const { foreign } = view;
+  const now = useMemo(() => ({ typed, foreign }), [typed, foreign]);
+  const then = useSettled(now, PAUSE);
+  const later = then.typed;
   const isHere = typed.state.destinations.some(
     ({ channelId }) => channelId === openId,
   );
@@ -74,5 +79,6 @@ export function useAdvice(view: DraftView, openId: string | null): Advice {
       known.flatMap(([id, length]) => (length ? [[id, length]] : [])),
     );
   }, [others, openId, open]);
-  return { typed, here, all, lengths, settled: later };
+  const settled = { settled: later, foreign: then.foreign };
+  return { typed, here, all, lengths, ...settled };
 }

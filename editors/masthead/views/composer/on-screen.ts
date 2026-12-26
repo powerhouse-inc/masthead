@@ -38,25 +38,49 @@ export interface Spot {
   boxes: DOMRect[];
 }
 
+/** The name of words that were taken out, where the page shows them. */
+export const goneName = ({ key }: NewPart, run: number) => `${key} ${run}`;
+
+/**
+ * Only what is inside the frame: spaces at the end of a line can reach far
+ * beyond it, and nobody could ever see those.
+ */
+function within(frame: HTMLElement, boxes: Iterable<DOMRect>): DOMRect[] {
+  const { left, right } = frame.getBoundingClientRect();
+  return [...boxes].flatMap((box) => {
+    const [from, to] = [Math.max(box.left, left), Math.min(box.right, right)];
+    return to > from ? new DOMRect(from, box.top, to - from, box.height) : [];
+  });
+}
+
 /** Where it is, or null if its tab or its view isn't open. */
 export function spotOf(
   page: HTMLElement,
   part: NewPart,
-  { line }: Unit,
+  { line, run }: Unit,
 ): Spot | null {
   const frame = frameOf(page, part);
   if (!frame || !isThere(frame)) return null;
+  if (run !== null) {
+    const name = CSS.escape(goneName(part, run));
+    const element = frame.querySelector(`[data-gone="${name}"]`);
+    if (!element) return null;
+    return { frame, element, boxes: within(frame, element.getClientRects()) };
+  }
   if (line === null) {
-    const inner = part.key.startsWith("file:")
-      ? frame.querySelector(".mh-media")
+    const isFile = part.key.startsWith("file:");
+    const inner = isFile
+      ? frame.querySelector(".mh-media[data-seen]")
       : part.key.startsWith("made:")
         ? frame.querySelector('[data-read="made"]')
         : null;
+    // It is still loading, or didn't load.
+    if (isFile && !inner) return null;
     const element = inner ?? frame;
     if (part.key.startsWith("made:")) {
       const range = element.ownerDocument.createRange();
       range.selectNodeContents(element);
-      return { frame, element, boxes: [...range.getClientRects()] };
+      return { frame, element, boxes: within(frame, range.getClientRects()) };
     }
     return { frame, element, boxes: [element.getBoundingClientRect()] };
   }
@@ -64,21 +88,14 @@ export function spotOf(
   // The text is a moment ahead of what is known of it.
   if (!element) return null;
   const news = [...element.querySelectorAll(".mh-new, .mh-cut")];
-  const boxes = news.flatMap((one) => [...one.getClientRects()]);
+  const boxes = within(
+    frame,
+    news.flatMap((one) => [...one.getClientRects()]),
+  );
   return {
     frame,
     element,
     // What is gone at the end of a text leaves no mark.
     boxes: boxes.length > 0 ? boxes : [element.getBoundingClientRect()],
   };
-}
-
-/** Whether nothing lies on it, neither a bar nor a dialog. */
-export function isInSight({ frame }: Spot, box: DOMRect): boolean {
-  const x = (box.left + box.right) / 2;
-  const y = (box.top + box.bottom) / 2;
-  const { ownerDocument: page } = frame;
-  if (x < 0 || y < 0) return false;
-  const hit = page.elementFromPoint(x, y);
-  return hit !== null && frame.contains(hit);
 }

@@ -1,5 +1,5 @@
 /** All that an approval would add, place by place, each a press away. */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { capital, joined } from "../../lib/time.js";
 import { useRoom } from "../../lib/use-newsroom.js";
@@ -11,13 +11,9 @@ import {
 } from "../../lib/what-is-new.js";
 import { ChannelMark, Icon, IconButton, MediaView } from "../../ui/index.js";
 import { linesOf, marksOf } from "./marks.js";
+import { goneName } from "./on-screen.js";
+import { ReadArea } from "./ReadArea.js";
 import { useIsRead, type Reading } from "./use-reading.js";
-
-/** The words that were taken out, as far as there is room for them. */
-const MOST = 90;
-const RUNS = 3;
-const shortened = (words: string) =>
-  words.length > MOST ? `${words.slice(0, MOST).trimEnd()}…` : words;
 
 export function WhatIsNew({
   reading,
@@ -38,6 +34,11 @@ export function WhatIsNew({
         </h2>
         {stops.length > 1 && <Stepper step={step} />}
       </div>
+      {gone.length > 0 && (
+        <p className="mt-1 border-l-4 border-mh-red pl-3 text-mh-sm wrap-anywhere">
+          {capital(joined(gone))} {gone.length > 1 ? "were" : "was"} taken out.
+        </p>
+      )}
       {onlySpace && (
         <p className="mt-1 text-mh-sm text-mh-ink-soft">
           Only the space between words has changed.
@@ -48,11 +49,6 @@ export function WhatIsNew({
           <Row key={part.key} part={part} reading={reading} post={post} />
         ))}
       </ul>
-      {gone.length > 0 && (
-        <p className="mt-2 border-l-4 border-mh-red pl-3 text-mh-sm wrap-anywhere">
-          {capital(joined(gone))} {gone.length > 1 ? "were" : "was"} taken out.
-        </p>
-      )}
     </div>
   );
 }
@@ -100,7 +96,7 @@ function Row({
         <span className="text-mh-ink-soft">{partNews(part)}</span>
       </span>
       {isRead && (
-        <span className="mh-read">
+        <span className="mh-was-read">
           <Icon name="check" />
           <span className="sr-only">You have read it</span>
         </span>
@@ -121,32 +117,72 @@ function Row({
           {content}
         </button>
       )}
-      {isHidden && (
-        <div
-          data-read="hidden"
-          data-part={key}
+      {isHidden ? (
+        <ReadArea
+          name="hidden"
+          label={capital(partName(part))}
+          part={key}
           className="mt-1 ml-10 max-h-80 overflow-y-auto"
         >
           {file && <MediaView media={file} />}
           <Lines part={part} />
-        </div>
-      )}
-      {!isHidden && gone.length > 0 && (
-        <p className="ml-10 pr-2 pb-1 wrap-anywhere text-mh-ink-soft">
-          Taken out:{" "}
-          {gone.slice(0, RUNS).map((words, index) => (
-            // The same words can go twice.
-            <span key={index}>
-              {index > 0 && ", "}
-              <del className="mh-gone" title={words}>
-                {shortened(words)}
-              </del>
-            </span>
-          ))}
-          {gone.length > RUNS && ` and ${gone.length - RUNS} more`}
-        </p>
+          {gone.length > 0 && <Gone part={part} isWhole />}
+        </ReadArea>
+      ) : (
+        gone.length > 0 && <Gone part={part} />
       )}
     </li>
+  );
+}
+
+/** So much of what was taken out stands in the list by itself. */
+const MOST = 90;
+const RUNS = 3;
+
+/** The words that were taken out: the first of them, or all once asked for. */
+function Gone({
+  part,
+  isWhole = false,
+}: {
+  part: NewPart;
+  /** Nothing else on the page shows them, so all of them are here. */
+  isWhole?: boolean;
+}) {
+  const [isAll, setAll] = useState(false);
+  const { gone } = part;
+  const isLong =
+    gone.length > RUNS || gone.some((words) => words.length > MOST);
+  const isShort = isLong && !isAll && !isWhole;
+  return (
+    <p
+      className={`pb-1 wrap-anywhere text-mh-ink-soft ${isWhole ? "" : "ml-10 pr-2"}`}
+    >
+      Taken out:{" "}
+      {gone.slice(0, isShort ? RUNS : undefined).map((words, run) => (
+        // The same words can go twice.
+        <span key={run}>
+          {run > 0 && ", "}
+          <del
+            className="mh-gone"
+            data-gone={isWhole ? goneName(part, run) : undefined}
+          >
+            {isShort && words.length > MOST
+              ? `${words.slice(0, MOST).trimEnd()}…`
+              : words}
+          </del>
+        </span>
+      ))}{" "}
+      {isLong && !isWhole && (
+        <button
+          type="button"
+          className="mh-link"
+          aria-expanded={isAll}
+          onClick={() => setAll(!isAll)}
+        >
+          {isAll ? "Less" : "Show all of it"}
+        </button>
+      )}
+    </p>
   );
 }
 

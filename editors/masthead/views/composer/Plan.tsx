@@ -1,5 +1,6 @@
 /** When the post goes out: a slot, any other time, now, or not at all. */
 import { useState } from "react";
+import { audienceSays, audiencesOf } from "../../lib/audience.js";
 import { freeSlots } from "../../lib/gaps.js";
 import type { PostDoc, SlotChoice } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
@@ -24,7 +25,6 @@ import { Button, Dialog } from "../../ui/index.js";
 import { Choice, Group } from "./Choice.js";
 import type { Draft } from "./draft.js";
 import { alsoThen, hasPassed, keyOf, type Option } from "./planning.js";
-import { audienceSays, audiencesOf } from "./step.js";
 import { useSteps } from "./use-steps.js";
 
 /** So many free slots at first. */

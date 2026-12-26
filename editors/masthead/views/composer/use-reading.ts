@@ -19,8 +19,10 @@ import {
   type NewPart,
   type WhatIsNew,
 } from "../../lib/what-is-new.js";
-import { isInSight, spotOf } from "./on-screen.js";
+import { LOOK_EVERY, scrollToBoxes, Sight } from "../../ui/in-sight.js";
+import { spotOf } from "./on-screen.js";
 import {
+  heardOf,
   isRead,
   nextToRead,
   ReadMarks,
@@ -28,6 +30,7 @@ import {
   unitsOf,
   type Stop,
   type ToRead,
+  type Unit,
 } from "./reading.js";
 
 export interface Reading {
@@ -37,15 +40,21 @@ export interface Reading {
   openId: string | null;
   /** Whether this person is asked to approve it. */
   isReviewer: boolean;
-  /** Shows the part, from its first line that hasn't been on the screen. */
+  /**
+   * Shows the part, from its first line that hasn't been on the screen, and
+   * puts the keyboard there. Enter leads on from there.
+   */
   go: (part: NewPart) => void;
+  /** To what is still to be read, or back to the verdict. */
+  goOn: () => void;
+  /** What was shown last, for those who can't see it. */
+  heard: string;
+  /** Whose changes this is about: see `foreign` of the draft. */
+  foreign: number;
   /** To the next new words, or to those before. */
   step: (by: 1 | -1) => void;
 }
 
-/** So long something has to stand still on the screen before it counts. */
-const DWELL = 250;
-const LOOK_EVERY = 120;
 /** Frames to wait for another tab. */
 const PATIENCE = 60;
 
@@ -61,6 +70,7 @@ function marksFor(personId: string, postId: string) {
 export function useReading({
   page,
   post,
+  foreign,
   openId,
   isReviewer,
   onOpen,
@@ -68,6 +78,8 @@ export function useReading({
   page: RefObject<HTMLElement | null>;
   /** As it is on the screen, once the typing pauses. */
   post: PostDoc;
+  /** How often others had changed it by then. */
+  foreign: number;
   openId: string | null;
   isReviewer: boolean;
   /** Opens the tab, or the review for what no tab shows. */
@@ -77,7 +89,9 @@ export function useReading({
   const news = useMemo(() => whatIsNew(post, room), [post, room]);
   const stops = useMemo(() => stopsOf(news.parts), [news]);
   const marks = marksFor(room.me.id, post.id);
-  useWatch({ page, news, marks, isWatching: isReviewer });
+  const [sight] = useState(() => new Sight<string>());
+  const [heard, setHeard] = useState("");
+  useWatch({ page, news, marks, sight, isWatching: isReviewer });
 
   /** Where the last step has led. */
   const last = useRef<Stop | null>(null);
@@ -87,28 +101,43 @@ export function useReading({
   });
 
   const show = useCallback(
-    (stop: Stop) => {
+    (stop: Stop, takesFocus: boolean) => {
       last.current = stop;
       latest.current.onOpen(stop.part);
       let left = PATIENCE;
       const look = () => {
         if (!page.current) return;
         const spot = spotOf(page.current, stop.part, stop.units[0]);
-        if (spot) return lead(page.current, stop);
-        if (left-- > 0) requestAnimationFrame(look);
+        if (!spot) return void (left-- > 0 && requestAnimationFrame(look));
+        const shown = lead(page.current, stop, sight);
+        // It scrolls by itself. A field would bring up the keyboard of a phone.
+        if (takesFocus) spot.frame.focus({ preventScroll: true });
+        setHeard(heardOf(stop.part, shown));
       };
       requestAnimationFrame(look);
     },
-    [page],
+    [page, sight],
   );
   const go = useCallback(
     (part: NewPart) => {
       const units = unitsOf(part);
       const unread = units.filter(({ key }) => !marks.has(key));
-      show({ part, units: unread.length > 0 ? unread : units });
+      show({ part, units: unread.length > 0 ? unread : units }, true);
     },
     [marks, show],
   );
+  const goOn = useCallback(() => {
+    const next = nextToRead(news.parts, marks, openId);
+    if (next) return go(next.part);
+    // To the sentence beside the button, so that no press too many approves it.
+    const all = page.current?.querySelectorAll<HTMLElement>("[data-verdict]");
+    const { clientHeight } = document.documentElement;
+    const isInView = (one: HTMLElement) => {
+      const { top, bottom, height } = one.getBoundingClientRect();
+      return height > 0 && top >= 0 && bottom <= clientHeight;
+    };
+    [...(all ?? [])].find(isInView)?.focus({ preventScroll: true });
+  }, [news, marks, openId, go, page]);
   const step = useCallback(
     (by: 1 | -1) => {
       const { stops: all, openId: open } = latest.current;
@@ -121,39 +150,51 @@ export function useReading({
       );
       const at = all.findIndex(same);
       const next = at >= 0 ? at + by : by > 0 ? Math.max(0, here) : here - 1;
-      show(all.at(((next % all.length) + all.length) % all.length)!);
+      show(all.at(((next % all.length) + all.length) % all.length)!, false);
     },
     [show],
   );
   return useMemo(
-    () => ({ news, stops, marks, openId, isReviewer, go, step }),
-    [news, stops, marks, openId, isReviewer, go, step],
+    () => ({
+      ...{ news, stops, marks, openId, isReviewer, foreign, heard },
+      ...{ go, goOn, step },
+    }),
+    [news, stops, marks, openId, isReviewer, foreign, heard, go, goOn, step],
   );
 }
 
-/** Goes there, and lets it light up for a moment. */
-function lead(page: HTMLElement, { part, units }: Stop) {
-  const spots = units.flatMap((unit) => spotOf(page, part, unit) ?? []);
-  const [first] = spots;
-  const last = spots.at(-1) ?? first;
-  const height =
-    last.element.getBoundingClientRect().bottom -
-    first.element.getBoundingClientRect().top;
-  const room = page.ownerDocument.documentElement.clientHeight;
-  first.element.scrollIntoView({
-    // What doesn't fit is read from its start.
-    block: height > room * 0.5 ? "start" : "center",
-    behavior: isCalm() ? "auto" : "smooth",
+const root = (page: HTMLElement) => page.ownerDocument.documentElement;
+
+/**
+ * Goes to the first of it that hasn't been seen, and lets it light up for a
+ * moment. Ends in what is on the screen then.
+ */
+function lead(
+  page: HTMLElement,
+  { part, units }: Stop,
+  sight: Sight<string>,
+): readonly Unit[] {
+  const spots = units.flatMap((unit) => {
+    const spot = spotOf(page, part, unit);
+    return spot ? { ...spot, unit } : [];
   });
-  const color = getComputedStyle(first.frame).getPropertyValue(
-    "--mh-wash-strong",
+  const boxes = spots.flatMap(({ unit, boxes: all }) =>
+    sight.unseen(unit.key, all),
   );
-  for (const { element } of spots) {
-    element.animate(
+  const [{ element, frame }] = spots;
+  scrollToBoxes(element, boxes, isCalm() ? "auto" : "smooth");
+  const color = getComputedStyle(frame).getPropertyValue("--mh-wash-strong");
+  for (const spot of spots) {
+    spot.element.animate(
       [{ backgroundColor: color }, { backgroundColor: "transparent" }],
       { duration: 1600, easing: "ease-in" },
     );
   }
+  // No more than that can be in sight along with the first of it.
+  const end = (boxes.at(0)?.top ?? 0) + root(page).clientHeight;
+  return spots
+    .filter(({ boxes: all }) => (all.at(0)?.top ?? 0) <= end)
+    .map(({ unit }) => unit);
 }
 
 /** Looks a few times a second at what of the new things can be seen. */
@@ -161,17 +202,17 @@ function useWatch({
   page,
   news,
   marks,
+  sight,
   isWatching,
 }: {
   page: RefObject<HTMLElement | null>;
   news: WhatIsNew;
   marks: ReadMarks;
+  sight: Sight<string>;
   isWatching: boolean;
 }) {
   useEffect(() => {
     if (!isWatching) return;
-    /** Since when each box of a line has been in sight, or true if long enough. */
-    const seen = new Map<string, (number | true | null)[]>();
     const look = () => {
       const root = page.current;
       if (!root || root.ownerDocument.hidden) return;
@@ -181,27 +222,16 @@ function useWatch({
         for (const unit of unitsOf(part)) {
           if (marks.has(unit.key)) continue;
           const spot = spotOf(root, part, unit);
-          if (!spot) continue;
-          const before = seen.get(unit.key) ?? [];
-          // After a change of the width, the lines break elsewhere.
-          const isSame = before.length === spot.boxes.length;
-          const boxes = spot.boxes.map((box, index) => {
-            const since = isSame ? before[index] : null;
-            if (since === true) return true;
-            if (!isInSight(spot, box)) return null;
-            return since !== null && now - since >= DWELL
-              ? true
-              : (since ?? now);
-          });
-          if (boxes.every((box) => box === true)) done.push(unit.key);
-          else seen.set(unit.key, boxes);
+          if (spot && sight.look(unit.key, spot.frame, spot.boxes, now)) {
+            done.push(unit.key);
+          }
         }
       }
       marks.add(done);
     };
     const timer = setInterval(look, LOOK_EVERY);
     return () => clearInterval(timer);
-  }, [page, news, marks, isWatching]);
+  }, [page, news, marks, sight, isWatching]);
 }
 
 const useCount = (marks: ReadMarks) =>

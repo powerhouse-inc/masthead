@@ -13,6 +13,7 @@ import {
   whyStuck,
 } from "./places.js";
 import { isApproved, missedSlotOf, slotOf, titleOf } from "./standing.js";
+import { joined } from "./time.js";
 import { waitsFor } from "./waiting.js";
 
 type Verdict = "approved" | "waiting";
@@ -51,6 +52,19 @@ export function approvedSays(
   return at === null
     ? ["Approved. It still needs a slot.", ...whyHeld(state, room)].join(" ")
     : `Approved. ${goesOutAt(state, at, "It", room, now)}`;
+}
+
+/** After somebody has asked for changes: who has to make them. */
+export function sentBackSays(
+  { author, contributors }: PostState,
+  { me, shortName }: Room,
+): string {
+  if (author && author.id !== me.id)
+    return `Sent back to ${shortName(author.id)}.`;
+  const others = contributors.filter(({ id }) => id !== me.id);
+  return others.length > 0
+    ? `Sent back to ${joined(others.map(({ id }) => shortName(id)))}.`
+    : "Sent back. It is yours to change.";
 }
 
 /** After the post got a slot. */

@@ -1,23 +1,27 @@
 /** The review beside the text: who approved what, and what can happen next. */
 import { memo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { Problem } from "../../../../lib/compose.js";
 import { can } from "../../../../lib/roles.js";
+import { happenedTo } from "../../lib/happened.js";
 import { isMarked } from "../../lib/ink.js";
-import type { PostDoc } from "../../lib/newsroom.js";
+import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { routeOf } from "../../lib/route.js";
 import { missedSlotOf, slotOf, turnOf } from "../../lib/standing.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useRoom } from "../../lib/use-newsroom.js";
+import { mayAsk } from "../../lib/verdicts.js";
 import { Button } from "../../ui/index.js";
+import { AskForm } from "../desk/AskForm.js";
 import type { Draft, DraftView } from "./draft.js";
 import type { Goal } from "./goal.js";
 import { Ledger } from "./Ledger.js";
 import { Notes } from "./Notes.js";
-import { ReadFirst } from "./ReadFirst.js";
+import { useRemembered } from "./remember.js";
 import { maySubmit, obstaclesOf, stepOf } from "./step.js";
 import { Sure, type Question } from "./Sure.js";
 import { Judge, NotPart, Submit } from "./Verdict.js";
-import { useToRead, type Reading } from "./use-reading.js";
+import type { Reading } from "./use-reading.js";
 import { useSteps } from "./use-steps.js";
 import { WhatIsNew } from "./WhatIsNew.js";
 
@@ -67,7 +71,7 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
 });
 
 function Next(props: ReviewPartProps) {
-  const { draft, view, typed, problems, reading, onPlan } = props;
+  const { draft, view, typed, problems, onPlan } = props;
   const { post } = view;
   const { state } = post;
   const room = useRoom();
@@ -75,11 +79,9 @@ function Next(props: ReviewPartProps) {
   const [question, setQuestion] = useState<Question | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const part = useFocusKeeper<HTMLDivElement>(box);
-  const toRead = useToRead(reading);
-  /** Somebody writes what should change, and has read the rest meanwhile. */
-  const [asking, setAsking] = useState<typeof toRead>(null);
-  const first = toRead ?? asking;
-  const isSettled = view.news.length === 0 && view.saving.is !== "clash";
+  /** Somebody writes what should change. */
+  const [isAsking, setAsking] = useState(false);
+  const change = useRemembered(post.id, "change");
   const mayBack = maySubmit(post, room);
   const { name } = room.publication;
 
@@ -119,17 +121,13 @@ function Next(props: ReviewPartProps) {
       case "wait":
         return (
           <>
-            {first && isSettled && step === "judge" ? (
-              <ReadFirst
-                view={view}
-                reading={reading}
-                toRead={first}
-                steps={steps}
-                onAsking={(is) => setAsking(is ? first : null)}
-              />
-            ) : (
-              <Judge {...props} steps={steps} onAsk={setQuestion} />
-            )}
+            <Judge
+              {...props}
+              steps={steps}
+              onSure={setQuestion}
+              onAsk={() => setAsking(true)}
+              started={change}
+            />
             {back}
           </>
         );
@@ -206,13 +204,66 @@ function Next(props: ReviewPartProps) {
   })();
   return (
     <div ref={part} className="mh-sign-next">
-      <div ref={box} tabIndex={-1} className="mh-do outline-none">
+      <div
+        ref={box}
+        data-verdict
+        tabIndex={-1}
+        role="group"
+        aria-label="What is next"
+        className="mh-do"
+      >
         <NotPart view={view} />
-        {next}
+        {/* It stays whatever becomes of the post, and the words with it. */}
+        {isAsking ? (
+          <Asking
+            post={post}
+            text={change}
+            send={(words) => steps.askForChanges(words)}
+            onEnd={() => {
+              flushSync(() => setAsking(false));
+              box.current?.focus();
+            }}
+          />
+        ) : (
+          next
+        )}
       </div>
       {question && (
         <Sure question={question} onClose={() => setQuestion(null)} />
       )}
     </div>
+  );
+}
+
+/** Writing what should change, also while others go on with the post. */
+function Asking({
+  post,
+  text,
+  send,
+  onEnd,
+}: {
+  post: PostDoc;
+  text: Parameters<typeof AskForm>[0]["text"];
+  send: (words: string) => Answering;
+  onEnd: () => void;
+}) {
+  const room = useRoom();
+  const isGone = !mayAsk(post.state, room);
+  return (
+    <>
+      {isGone && (
+        <p role="alert" className="border-l-4 border-mh-red pl-3 text-mh-sm">
+          {happenedTo(post.state, room)}
+        </p>
+      )}
+      <AskForm
+        read={post}
+        isGone={isGone}
+        text={text}
+        send={send}
+        onCancel={onEnd}
+        onEnd={onEnd}
+      />
+    </>
   );
 }

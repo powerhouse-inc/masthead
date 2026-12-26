@@ -15,9 +15,9 @@ import { isCalm } from "../../lib/use-place.js";
 import { mayAsk, whyNotApprove } from "../../lib/verdicts.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { PostTexts } from "../PostTexts.js";
-import { AskForm } from "./AskForm.js";
+import { AskForm, Started } from "./AskForm.js";
 import { useOpenRow, useReading } from "./open-rows.js";
-import { Do, Quote } from "./Row.js";
+import { Do } from "./Row.js";
 
 export function ReviewHere({
   post,
@@ -43,8 +43,7 @@ export function ReviewHere({
   const [read, setRead] = useState<PostDoc | null>(inDialog ? post : null);
   const [isAsking, setAsking] = useState(asks);
   const words = useKeptNote(post.id, ["change", channelId].join(" ").trim());
-  const started = shortened(words[0].trim());
-  const hasStarted = started !== "";
+  const hasStarted = words[0].trim() !== "";
   const { isGone: hasLeft, hold } = useOpenRow();
   const { wanted, want } = useReading();
   const text = useRef<HTMLDivElement>(null);
@@ -149,15 +148,9 @@ export function ReviewHere({
         </Do>
       ) : (
         <>
-          {hasStarted && (
-            <div className="mt-3">
-              <p>
-                You have started to write what should change. If you approve the
-                post, that is thrown away.
-              </p>
-              <Quote>{started}</Quote>
-            </div>
-          )}
+          <div className="mt-3">
+            <Started words={words[0]} />
+          </div>
           <Do>
             <Approve
               read={read}
@@ -186,10 +179,6 @@ export function ReviewHere({
     </>
   );
 }
-
-const LONG = 80;
-const shortened = (text: string) =>
-  text.length > LONG ? `${text.slice(0, LONG).trimEnd()}…` : text;
 
 function Approve({
   read,

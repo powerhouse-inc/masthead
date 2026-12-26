@@ -15,9 +15,10 @@ const quoted = (words: string) =>
   words.trim() ? `“${words.trim()}”` : "a line break";
 
 /**
- * Approved words in black, new ones in blue and underlined, and those that were
- * taken out struck through in red. Where nothing is approved yet, all of it is blue and nothing
- * is underlined: there is no difference to find.
+ * Approved words in black, new ones in blue and underlined, and before them in
+ * red what stood there, struck through and in full: a yes covers that as well.
+ * Where nothing is approved yet, all of it is blue and nothing is underlined:
+ * there is no difference to find.
  */
 export function InkText({ text, approved, post }: InkTextProps) {
   const marked = isMarked(post.state);
@@ -38,36 +39,35 @@ export function InkText({ text, approved, post }: InkTextProps) {
 }
 
 function Part({ part: { text, fresh, gone } }: { part: Ink }) {
-  if (fresh) {
-    const words = text.trimEnd();
-    const isBreak = words === "";
+  const out = gone !== "" && <Gone words={gone} />;
+  if (!fresh) {
     return (
       <>
-        <ins title={gone ? `Instead of ${quoted(gone)}` : "New"}>
-          <span className="sr-only">
-            {gone ? ` (new, instead of ${quoted(gone)}: ` : " (new: "}
-          </span>
-          {isBreak ? <span className="mh-break">¶</span> : words}
-          <span className="sr-only">) </span>
-        </ins>
-        {text.slice(words.length)}
+        {out}
+        {text}
       </>
     );
   }
-  if (!gone) return <>{text}</>;
+  const words = text.trimEnd();
   return (
     <>
-      <del title={`Taken out: ${quoted(gone)}`}>
-        <span className="sr-only"> (taken out: </span>
-        {gone.trim() ? shortened(gone) : <span className="mh-break">¶</span>}
+      {out}
+      <ins title={gone ? `Instead of ${quoted(gone)}` : "New"}>
+        <span className="sr-only"> (new: </span>
+        {words === "" ? <span className="mh-break">¶</span> : words}
         <span className="sr-only">) </span>
-      </del>
-      {text}
+      </ins>
+      {text.slice(words.length)}
     </>
   );
 }
 
-/** Enough to know what it was. The rest is in its title. */
-const MOST = 120;
-const shortened = (words: string) =>
-  words.length > MOST ? `${words.slice(0, MOST).trimEnd()}… ` : words;
+const Gone = ({ words }: { words: string }) => (
+  <>
+    <del title={`Taken out: ${quoted(words)}`}>
+      <span className="sr-only"> (taken out: </span>
+      {words.trim() ? words.trim() : <span className="mh-break">¶</span>}
+      <span className="sr-only">) </span>
+    </del>{" "}
+  </>
+);

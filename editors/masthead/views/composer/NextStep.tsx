@@ -2,7 +2,7 @@
  * The next step once more, beside the status: where the columns are narrow, the
  * review can be out of sight. Further down it stays at the lower edge.
  */
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import type { Problem } from "../../../../lib/compose.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
@@ -10,15 +10,12 @@ import { useRoom } from "../../lib/use-newsroom.js";
 import { newSays } from "../../lib/what-is-new.js";
 import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
-import { ReadButton } from "./ReadFirst.js";
-import { Judge } from "./Verdict.js";
+import { Approve } from "./Verdict.js";
 import { maySubmit, obstaclesOf, stepOf } from "./step.js";
 import { Sure, type Question } from "./Sure.js";
-import { useToRead, type Reading } from "./use-reading.js";
+import type { Reading } from "./use-reading.js";
 import { useSteps } from "./use-steps.js";
 import { Stepper } from "./WhatIsNew.js";
-
-const nothing = () => undefined;
 
 /** So many parts are named beside the button. The review lists all of them. */
 const NAMED = 3;
@@ -61,35 +58,24 @@ export function NextStep(
 }
 
 /** The button that approves, with what it covers, or what to read before. */
-function Verdict({ draft, view, typed, problems, reading }: NextStepProps) {
+function Verdict({ draft, view, reading }: NextStepProps) {
   const steps = useSteps(draft);
-  const toRead = useToRead(reading);
   const [question, setQuestion] = useState<Question | null>(null);
   const covers = useRef<HTMLParagraphElement>(null);
   const part = useFocusKeeper<HTMLSpanElement>(covers);
+  const id = useId();
   return (
     <span ref={part} className="mh-covers">
-      <p ref={covers} tabIndex={-1} className="outline-none">
+      <p ref={covers} id={id} data-verdict tabIndex={-1}>
         {newSays(reading.news, NAMED)}
       </p>
-      {toRead ? (
-        <ReadButton reading={reading} toRead={toRead} />
-      ) : (
-        <Judge
-          draft={draft}
-          view={view}
-          typed={typed}
-          problems={problems}
-          reading={reading}
-          steps={steps}
-          onAsk={setQuestion}
-          isShort
-          whose={null}
-          onWhose={nothing}
-          onGo={nothing}
-          onPlan={nothing}
-        />
-      )}
+      <Approve
+        view={view}
+        reading={reading}
+        steps={steps}
+        onSure={setQuestion}
+        describedBy={id}
+      />
       {question && (
         <Sure question={question} onClose={() => setQuestion(null)} />
       )}

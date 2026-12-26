@@ -32,8 +32,8 @@ export const mayAsk = (
 export const hasApproved = (state: PostState, { me }: Room): boolean =>
   approversOf(state).includes(me.id);
 
-/** Why a text in review can't get this person's yes, or null if it can. */
-export function whyNotApprove(
+/** Why it can't get this person's yes, for where it says already who can. */
+export function whyNotMine(
   state: PostState,
   room: Room,
   channelId?: string,
@@ -52,10 +52,19 @@ export function whyNotApprove(
     ? destinationApprovalState(state, { ...place, contributors: mine }, rules)
     : approvalState({ ...state, contributors: mine }, rules);
   // Somebody may have approved the words of others and then changed some.
-  const why =
-    mine.length > 0 && own.missing > 0
-      ? "You can’t approve your own words."
-      : "You have approved it already.";
+  return !rules.allowSelfApproval && mine.length > 0 && own.missing > 0
+    ? "You can’t approve your own words."
+    : "You have approved it already.";
+}
+
+/** Why a text in review can't get this person's yes, or null if it can. */
+export function whyNotApprove(
+  state: PostState,
+  room: Room,
+  channelId?: string,
+): string | null {
+  const why = whyNotMine(state, room, channelId);
+  if (why === null || !mayReview(room)) return why;
   const who = waitsFor(state, room, channelId);
   return `${why} ${who === null ? noWay(state, room, channelId) : `It waits for ${who}.`}`;
 }

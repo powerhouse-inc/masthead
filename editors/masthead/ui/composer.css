@@ -286,7 +286,7 @@
   .mh-cx-preview,
   .mh-cx-review {
     position: sticky;
-    top: 7.75rem;
+    top: calc(var(--mh-band) + 0.875rem);
     min-width: 0;
   }
   /* Its button is in sight before anybody has scrolled, too. */
@@ -315,7 +315,7 @@
       display: grid;
       gap: 24px;
       position: sticky;
-      top: 7.75rem;
+      top: calc(var(--mh-band) + 0.875rem);
       min-width: 0;
       max-height: calc(100dvh - 8.5rem);
       overflow-y: auto;
@@ -658,7 +658,7 @@
       background: var(--mh-wash);
     }
   }
-  .mh-read svg {
+  .mh-was-read svg {
     width: 16px;
     height: 16px;
     color: var(--mh-pencil);
@@ -708,6 +708,7 @@
       display: none;
     }
   }
+
   @container mh (width <= 760px) {
     .mh-covers {
       width: 100%;
@@ -743,6 +744,39 @@
         grid-column: 1 / -1;
         justify-self: stretch;
       }
+    }
+  }
+  /* A phone on its side: one row, as the text needs the room. */
+  @media (height <= 480px) {
+    .mh-review-bar {
+      display: flex;
+      bottom: 6px;
+      margin-top: 12px;
+      padding: 5px 5px 5px 16px;
+
+      & > :first-child:not(.mh-covers) {
+        display: none;
+      }
+      & .mh-covers {
+        display: flex;
+        flex-wrap: nowrap;
+        width: 100%;
+      }
+      & .mh-covers > p {
+        flex: 1;
+        order: 0;
+        padding: 0;
+        max-width: none;
+      }
+      & .mh-btn {
+        min-height: 2.25rem;
+      }
+    }
+  }
+  /* 400% of zoom leaves no room for any bar. */
+  @media (height <= 300px) {
+    .mh-review-bar {
+      position: static;
     }
   }
   .mh-ledger {

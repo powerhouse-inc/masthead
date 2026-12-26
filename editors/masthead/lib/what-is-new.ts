@@ -43,6 +43,8 @@ export interface NewPart {
   gone: string[];
   /** What is new about it but words, such as `a new place`. */
   what: string | null;
+  /** The file that a place gets, since `another image` can be any. */
+  fileId: string | null;
 }
 
 export interface WhatIsNew {
@@ -57,6 +59,8 @@ export interface WhatIsNew {
   /** Something is new, but nothing that anybody could see. */
   onlySpace: boolean;
 }
+
+const NEW_FILE = "new";
 
 const ROLES: Record<Destination["role"], string> = {
   MAIN: "the main place now",
@@ -83,6 +87,8 @@ function newAbout(
   place: Destination,
   state: PostState,
   version: ApprovedVersion | null,
+  /** Files that are named already. */
+  shown: ReadonlySet<string>,
 ): string | null {
   if (version === null) return null;
   const old = version.destinations.find(
@@ -90,8 +96,10 @@ function newAbout(
   );
   if (!old) return "a new place";
   const { mediaId } = textAndMedia(state, place);
-  // A file that is new itself is named as such.
-  const isKnown = version.media.some(({ id }) => id === mediaId);
+  // A file that is new itself is named as such, at the first place that gets it.
+  const isKnown =
+    version.media.some(({ id }) => id === mediaId) ||
+    (mediaId !== null && shown.has(mediaId));
   const image =
     old.withoutMedia !== place.withoutMedia
       ? place.withoutMedia
@@ -135,6 +143,7 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
       channelId: null,
       isHidden: false,
       what: null,
+      fileId: null,
       ...words,
       ...part,
     });
@@ -148,10 +157,12 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
   for (const place of places) {
     const { channelId } = place;
     const name = room.channelName(channelId);
-    const what = newAbout(place, state, version);
+    const what = newAbout(place, state, version, shown);
     if (what !== null) {
       const none = { text: "", approved: "" };
-      add({ key: `place:${channelId}`, name, channelId, ...none, what });
+      const fileId = textAndMedia(state, place).mediaId;
+      const about = { name, channelId, ...none, what, fileId };
+      add({ key: `place:${channelId}`, ...about });
     }
     if (channelId === withBody) {
       add({ key: "body", name: "the text", channelId, ...body });
@@ -197,7 +208,7 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
       version === null
         ? null
         : !old
-          ? "new"
+          ? NEW_FILE
           : isCover
             ? "the cover now"
             : isMoved
@@ -245,15 +256,42 @@ const isFile = ({ key }: NewPart) => key.startsWith("file:");
 export const partName = (part: NewPart): string =>
   isFile(part) && part.what === null ? `${part.name}’s description` : part.name;
 
-/** `12 words`, `a new place` or `3 words taken out`. */
-export function partNews(part: NewPart): string {
-  const { newWords, what } = part;
-  if (what !== null) return what;
-  if (newWords > 0) return counted(newWords, "word");
-  const lost = goneWords(part);
-  return lost > 0
-    ? `${counted(lost, "word")} taken out`
-    : "some signs taken out";
+/** How much of a part, such as of what somebody hasn't read yet. */
+export interface Amount {
+  newWords: number;
+  /** Approved words that are gone. */
+  goneWords: number;
+}
+
+const amountOf = (part: NewPart): Amount => ({
+  newWords: part.newWords,
+  goneWords: goneWords(part),
+});
+
+/**
+ * `12 words`, `1 new word, 50 taken out`, `50 words taken out` or `a new place`.
+ * Whatever is gone is always said, since the text itself hardly shows it.
+ */
+export function partNews(part: NewPart, amount = amountOf(part)): string {
+  const { newWords, goneWords: lost } = amount;
+  const { what, gone } = part;
+  const hasMore = what !== null || lost > 0;
+  const news = [
+    ...(what === null ? [] : [what]),
+    // Whatever describes a new file is new as well.
+    ...(newWords > 0 && what !== NEW_FILE
+      ? [counted(newWords, hasMore ? "new word" : "word")]
+      : []),
+    ...(lost > 0
+      ? [
+          newWords > 0
+            ? `${lost} taken out`
+            : `${counted(lost, "word")} taken out`,
+        ]
+      : []),
+  ];
+  if (news.length > 0) return news.join(", ");
+  return gone.length > 0 ? "some signs taken out" : "";
 }
 
 /** `Mastodon, 12 words`, `DEV, a new place` or `the text, 3 words taken out`. */
@@ -261,9 +299,13 @@ export const partSays = (part: NewPart): string =>
   `${partName(part)}, ${partNews(part)}`;
 
 /** For the button that leads there: `Read Mastodon, 12 new words`. */
-export function readSays(part: NewPart, newWords = part.newWords): string {
-  if (part.what !== null || newWords === 0) return `Look at ${partSays(part)}`;
-  return `Read ${partName(part)}, ${counted(newWords, "new word")}`;
+export function readSays(part: NewPart, amount = amountOf(part)): string {
+  const { newWords, goneWords: lost } = amount;
+  if (part.what !== null || newWords === 0) {
+    return `Look at ${partName(part)}, ${partNews(part, amount)}`;
+  }
+  const gone = lost > 0 ? `, ${lost} taken out` : "";
+  return `Read ${partName(part)}, ${counted(newWords, "new word")}${gone}`;
 }
 
 /**

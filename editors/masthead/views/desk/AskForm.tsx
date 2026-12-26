@@ -2,8 +2,31 @@
 import { useState, type FormEvent } from "react";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
+import { hasApproved } from "../../lib/verdicts.js";
+import { sentBackSays } from "../../lib/said.js";
 import { Button, Field } from "../../ui/index.js";
-import { Do } from "./Row.js";
+import { Do, Quote } from "./Row.js";
+
+const LONG = 80;
+
+/** What somebody has begun to write, beside the button that approves. */
+export function Started({ words }: { words: string }) {
+  const started = words.trim();
+  if (started === "") return null;
+  return (
+    <div>
+      <p>
+        You have started to write what should change. If you approve the post,
+        that is thrown away.
+      </p>
+      <Quote>
+        {started.length > LONG
+          ? `${started.slice(0, LONG).trimEnd()}…`
+          : started}
+      </Quote>
+    </div>
+  );
+}
 
 export function AskForm({
   read,
@@ -29,14 +52,12 @@ export function AskForm({
   onEnd: () => void;
 }) {
   const { actions } = useReady();
-  const { shortName, me } = useRoom();
+  const room = useRoom();
   const { act, isBusy } = useAct();
   const own = useState("");
   const [comment, setComment] = text ?? own;
   const [error, setError] = useState<string | null>(null);
   const words = comment.trim();
-  const author = read.state.author?.id ?? "";
-  const name = author === me.id ? "the others" : shortName(author);
 
   async function send(event: FormEvent) {
     event.preventDefault();
@@ -51,7 +72,7 @@ export function AskForm({
           ? actions.requestChanges(read, words)
           : actions.requestDestinationChanges(read, channelId, words);
     const answer = await act(task, {
-      done: `Sent back to ${name}.`,
+      done: sentBackSays(read.state, room),
       refused: (refusal) => setError(wordsOf(refusal)),
     });
     if (!answer.ok) return;
@@ -68,6 +89,9 @@ export function AskForm({
     onEnd();
   }
 
+  // They would hear only afterwards that it is gone.
+  const takesBack =
+    channelId === undefined && !isGone && hasApproved(read.state, room);
   return (
     <form className="mt-2.5" onSubmit={(event) => void send(event)} noValidate>
       <Field
@@ -81,6 +105,11 @@ export function AskForm({
         readOnly={isBusy}
         onChange={(event) => setComment(event.target.value)}
       />
+      {takesBack && (
+        <p className="mt-2 text-mh-sm">
+          You have approved it. Sent back, it needs your approval again.
+        </p>
+      )}
       <Do>
         {isGone && !isBusy ? (
           <>

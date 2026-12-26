@@ -72,8 +72,53 @@ describe("what is new since the last approval", () => {
       gone: ["here:"],
     });
     expect([...found.places]).toEqual(["mastodon"]);
-    expect(newSays(found)).toBe("New: Mastodon, 5 words. X was taken out.");
-    expect(readSays(found.parts[0])).toBe("Read Mastodon, 5 new words");
+    expect(newSays(found)).toBe(
+      "New: Mastodon, 5 new words, 1 taken out. X was taken out.",
+    );
+    expect(readSays(found.parts[0])).toBe(
+      "Read Mastodon, 5 new words, 1 taken out",
+    );
+  });
+
+  it("says beside the new words that others are gone, however few are new", () => {
+    const found = newIn({ body: "Really.\n\nSome words." });
+    expect(found.parts[0]).toMatchObject({
+      newWords: 1,
+      gone: ["And a second line of them."],
+    });
+    expect(newSays(found)).toBe("New: the text, 1 new word, 6 taken out.");
+    expect(readSays(found.parts[0])).toBe(
+      "Read the text, 1 new word, 6 taken out",
+    );
+    // Some of it has been read.
+    const left = { newWords: 0, goneWords: 6 };
+    expect(readSays(found.parts[0], left)).toBe(
+      "Look at the text, 6 words taken out",
+    );
+  });
+
+  it("says of a file what became of it, and of its description", () => {
+    const media = [
+      { ...cover, alt: "An old mill" },
+      { ...cover, id: "new", alt: "A mill" },
+    ];
+    const now = newIn({ media, coverId: "new" });
+    expect(newSays(now)).toBe(
+      "New: the image “A mill”, new; the image “An old mill”’s description, 3 new words, 2 taken out.",
+    );
+  });
+
+  it("names a new image at every place that gets it", () => {
+    const media = [cover, { ...cover, id: "new", alt: "A mill" }];
+    const destinations = places.map((one) =>
+      one.channelId === "x" || one.channelId === "mastodon"
+        ? { ...one, mediaId: "new" }
+        : one,
+    );
+    expect(briefly({ media, destinations })).toEqual([
+      "file:new x new",
+      "place:mastodon mastodon another image now",
+    ]);
   });
 
   it("names only the first ones where there is little room", () => {
@@ -84,7 +129,7 @@ describe("what is new since the last approval", () => {
       destinations: places.slice(0, 1),
     });
     expect(newSays(found, 2)).toBe(
-      "New: the title, 1 word; the summary, 1 word; and 1 more. X, Mastodon and Discord were taken out.",
+      "New: the title, 1 new word, 1 taken out; the summary, 1 word; and 1 more. X, Mastodon and Discord were taken out.",
     );
   });
 

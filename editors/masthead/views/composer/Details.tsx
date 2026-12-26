@@ -8,6 +8,7 @@ import type { Draft, DraftView } from "./draft.js";
 import { Clashes } from "./Clashes.js";
 import { InkField, type Coloring } from "./InkField.js";
 import { Problems } from "./Problems.js";
+import { ReadArea, TakenOut } from "./ReadArea.js";
 
 interface DetailsProps {
   draft: Draft;
@@ -101,7 +102,7 @@ function Detail({
   const id = useId();
   const refusal = view.refused.get(field);
   return (
-    <div className="min-w-0" data-read={field}>
+    <ReadArea name={field} label={label} className="min-w-0">
       <p className="mh-label">{label}</p>
       <Clashes draft={draft} view={view} field={field} />
       <InkField
@@ -117,6 +118,7 @@ function Detail({
         describedBy={id}
         spellCheck={field !== "slug" && field !== "tags"}
       />
+      <TakenOut of={({ key }) => key === field} />
       <div id={id} className="mt-1 grid gap-1 text-mh-sm wrap-anywhere">
         <p className="text-mh-ink-soft">{hint}</p>
         {refusal && (
@@ -126,6 +128,6 @@ function Detail({
         )}
         {children}
       </div>
-    </div>
+    </ReadArea>
   );
 }

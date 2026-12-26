@@ -182,7 +182,7 @@
   }
   .mh-week-day {
     position: sticky;
-    top: 6.875rem;
+    top: var(--mh-band);
     z-index: 2;
     padding: 6px 8px 9px;
     border-bottom: 3px solid var(--mh-ink);
@@ -289,7 +289,7 @@
   }
   .mh-month-weekday {
     position: sticky;
-    top: 6.875rem;
+    top: var(--mh-band);
     z-index: 2;
     padding: 6px 8px 8px;
     border-bottom: 3px solid var(--mh-ink);

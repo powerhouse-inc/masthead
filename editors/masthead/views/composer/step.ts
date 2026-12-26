@@ -2,11 +2,10 @@
 import type { Problem } from "../../../../lib/compose.js";
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc, PostState } from "../../lib/newsroom.js";
-import { inSentence } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { isApproved, slotOf } from "../../lib/standing.js";
 import { joined } from "../../lib/time.js";
-import { awaitsReviewBy, ledgerOf } from "../../lib/waiting.js";
+import { awaitsReviewBy } from "../../lib/waiting.js";
 import { problemSays } from "../../lib/now.js";
 import { grouped, lacksAddress, spotOf } from "./advice.js";
 import { goalAt, type Goal } from "./goal.js";
@@ -43,7 +42,7 @@ export function stepOf(state: PostState, room: Room): Step {
 
 export interface Obstacle {
   /** Where it can be changed: see `goal.ts`. */
-  channelId: Goal;
+  goal: Goal;
   text: string;
 }
 
@@ -61,7 +60,7 @@ export function obstaclesOf(
     const isShared = code === "title-missing" || first === null;
     const names = () => joined(channelIds.map(room.channelName));
     return {
-      channelId: goalAt(first, spot),
+      goal: goalAt(first, spot),
       text: isShared
         ? message
         : problemSays({ channelId: first, message }, names),
@@ -69,22 +68,7 @@ export function obstaclesOf(
   });
   if (!lacksAddress(state)) return found;
   const text = "Give the post an address.";
-  return [...found, { channelId: goalAt(null, "address"), text }];
-}
-
-/** Why this person can't approve it, or null if they can. */
-export function whyNotApprove(state: PostState, room: Room): string | null {
-  const { me, rules } = room;
-  if (awaitsReviewBy(state, me.id, rules)) return null;
-  if (!can(me.role, "review", false)) {
-    return "Authors write. Editors and admins approve.";
-  }
-  const isOwn = ledgerOf(state, rules).some(
-    ({ writer, missing }) => writer === me.id && missing > 0,
-  );
-  return isOwn
-    ? "You can’t approve your own words."
-    : "You have approved it already.";
+  return [...found, { goal: goalAt(null, "address"), text }];
 }
 
 /** Whether this person may ask for a review, and take the post back. */
@@ -102,27 +86,3 @@ export function withoutApproval(
   if (at <= now) return "Its slot has passed.";
   return `Without that, it stays here ${room.times.whenAt(at, now)}.`;
 }
-
-export interface Audience {
-  name: string;
-  /** Such as `1,204 people`, as the connection says. */
-  people: string | null;
-}
-
-/** The newsletters among its places, which can't be taken back once sent. */
-export const audiencesOf = (state: PostState, room: Room): Audience[] =>
-  state.destinations
-    .filter(({ channelId }) => room.moduleOf(channelId)?.content.audience)
-    .map(({ channelId }) => ({
-      name: inSentence(channelId, room),
-      people: room.channel(channelId)?.accountLabel ?? null,
-    }));
-
-export const audienceSays = (audiences: readonly Audience[]): string =>
-  audiences
-    .map(({ name, people }) =>
-      people
-        ? `${name} sends it by email to ${people}.`
-        : `${name} sends it by email to everybody who subscribed.`,
-    )
-    .join(" ");

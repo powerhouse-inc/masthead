@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { NewPart } from "../../lib/what-is-new.js";
 import {
+  heardOf,
   newLines,
   nextToRead,
   ReadMarks,
@@ -18,6 +19,7 @@ const part = (more: Partial<NewPart>): NewPart => ({
   newWords: 0,
   gone: [],
   what: null,
+  fileId: null,
   ...more,
 });
 
@@ -40,16 +42,74 @@ describe("what has to be on the screen before somebody can approve it", () => {
     const [first, second, third] = unitsOf(parts[0]);
     // The same words twice are two lines.
     expect(new Set([first.key, second.key, third.key]).size).toBe(3);
-    expect(nextToRead(parts, marks)).toEqual({ part: parts[0], newWords: 4 });
+    expect(nextToRead(parts, marks)).toMatchObject({
+      part: parts[0],
+      newWords: 4,
+    });
     marks.add([first.key, second.key]);
-    expect(nextToRead(parts, marks)).toEqual({ part: parts[0], newWords: 1 });
+    expect(nextToRead(parts, marks)).toMatchObject({ newWords: 1 });
     marks.add([third.key]);
     expect(nextToRead(parts, marks)).toBeNull();
     const changed = [part({ text: "One.\nTwo, two.\nOne.", newWords: 4 })];
-    expect(nextToRead(changed, marks)).toEqual({
+    expect(nextToRead(changed, marks)).toMatchObject({
       part: changed[0],
       newWords: 2,
     });
+  });
+
+  it("is every approved word that was taken out, too", () => {
+    const old = "One.\n\nTwo two.\n\nThree.";
+    const text = "One.\n\nThree.";
+    const body = part({ text, approved: old, gone: ["Two two."] });
+    const units = unitsOf(body);
+    // Where they stood, and the words themselves.
+    expect(units.map(({ line, run }) => [line, run])).toEqual([
+      [2, null],
+      [null, 0],
+    ]);
+    const marks = new ReadMarks();
+    expect(nextToRead([body], marks)).toMatchObject({
+      newWords: 0,
+      goneWords: 2,
+    });
+    marks.add([units[0].key]);
+    expect(nextToRead([body], marks)).toMatchObject({ goneWords: 2 });
+    marks.add([units[1].key]);
+    expect(nextToRead([body], marks)).toBeNull();
+  });
+
+  it("asks again if more was taken out beside a line that was read", () => {
+    const old = "One.\n\nTwo.\n\nThree.\n\nFour.";
+    const before = part({
+      text: "One.\n\nTwo.\n\nFour.",
+      approved: old,
+      gone: ["Three."],
+    });
+    const marks = new ReadMarks();
+    marks.add(unitsOf(before).map(({ key }) => key));
+    expect(nextToRead([before], marks)).toBeNull();
+    const after = part({
+      text: "One.\n\nFour.",
+      approved: old,
+      gone: ["Two.\n\nThree."],
+    });
+    expect(nextToRead([after], marks)).toMatchObject({ goneWords: 2 });
+    expect(unitsOf(after).every(({ key }) => !marks.has(key))).toBe(true);
+  });
+
+  it("asks again if a place gets yet another image", () => {
+    const place = {
+      key: "place:x" as const,
+      approved: "",
+      what: "another image now",
+    };
+    const marks = new ReadMarks();
+    const [mill, press] = ["mill", "press"].map((fileId) =>
+      part({ ...place, fileId }),
+    );
+    marks.add(unitsOf(mill).map(({ key }) => key));
+    expect(nextToRead([mill], marks)).toBeNull();
+    expect(nextToRead([press], marks)?.part).toBe(press);
   });
 
   it("goes on from the open tab, and then starts again at the first", () => {
@@ -93,6 +153,29 @@ describe("what has to be on the screen before somebody can approve it", () => {
       ["body", [6]],
       ["text:x", [0]],
     ]);
+  });
+
+  it("reads the new words out, and those that are gone", () => {
+    const body = part({
+      text: "One.\n\nTwo new.\n\nThree.",
+      approved: "One.\n\nTwo old.\n\nThree.",
+      newWords: 1,
+      gone: ["old."],
+    });
+    expect(heardOf(body, unitsOf(body))).toBe(
+      "The text. New: “new.” Taken out: “old.”",
+    );
+    const first = part({ text: "All of it.\n\nIs new." });
+    expect(heardOf(first, unitsOf(first).slice(0, 1))).toBe(
+      "The text. “All of it.”",
+    );
+    const place = part({
+      key: "place:x",
+      name: "X",
+      approved: "",
+      what: "a new place",
+    });
+    expect(heardOf(place, unitsOf(place))).toBe("X, a new place.");
   });
 
   it("tells whoever asks that something was read, once", () => {

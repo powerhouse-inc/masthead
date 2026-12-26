@@ -191,9 +191,13 @@ export const Places = memo(function Places({
                   <small data-bad={(gone ? gone.isBad : isBad) || undefined}>
                     {count > 0 && <em>{count} new</em>}
                     {isNew && count === 0 && (
-                      <em className="sr-only">Not approved</em>
+                      <em className={news.isFirst ? "sr-only" : ""}>
+                        {news.isFirst ? "Not approved" : "changed"}
+                      </em>
                     )}
-                    {count > 0 && text !== "" && " · "}
+                    {(count > 0 || (isNew && !news.isFirst)) &&
+                      (gone?.text ?? text) !== "" &&
+                      " · "}
                     {gone?.text ?? (text || "\u00a0")}
                   </small>
                 </span>
