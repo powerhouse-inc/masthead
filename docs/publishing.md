@@ -208,6 +208,9 @@ address, as often as it takes and after every restart. It answers like a channel
 - "unclear" after that. The article is out then, and a person decides;
 - "refused" if the blog is off, or the article was taken off it.
 
+Each step has a time limit. If the database fails or hangs, the publisher asks
+again, and after 10 minutes a person is told.
+
 **What readers see** is decided in one place, `isOut` in `shelf.ts`, and only from
 the ledger. An article is out if all of this holds:
 
@@ -238,12 +241,15 @@ answers with an article that was taken down.
 
 ### Files
 
-`GET media/<name>` serves them, whole or in parts, and never holds one in memory.
-Each file has two kinds of names, and neither leads to the other:
+`GET media/<name>` serves them, whole or in parts. An uploaded file goes through
+piece by piece, however large it is. An image that was copied from another server
+has 8 MB at most and comes from the database at once. Each file has two kinds of
+names, and neither leads to the other:
 
-- **Channels** get the name in the ledger. It works from when a channel is handed
-  the post, for whoever publishes by hand from the start of the publishing, and
-  then for good: what is on a platform or in a mailbox may show it from here.
+- **Channels** get the name in the ledger. It works while a channel has the post
+  in hand, and for good once the post is out there or may be: what is on a platform
+  or in a mailbox may show it from here. It doesn't work for a post that was
+  refused. Whoever publishes by hand can load it from when it is their turn.
 - **Readers of the blog** get another one, made from it with a hash
   (`nameForReaders`). It works exactly as long as the article is out.
 
