@@ -1,5 +1,6 @@
 /** What has happened to a post, in a sentence. */
-import { approvalState } from "../../../document-models/post/approval.js";
+
+import { approvalState } from "./of-state.js";
 import { isAfter } from "../../../document-models/post/times.js";
 import type { PostState } from "./newsroom.js";
 import type { Room } from "./room.js";

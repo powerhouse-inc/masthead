@@ -7,10 +7,10 @@ import {
   approvalState,
   currentReviews,
   reviewsOfDestination,
-  reviewsOfText,
   standingApprovals,
   type ReviewRules,
 } from "../../../document-models/post/approval.js";
+import { reviewsOfText } from "./of-state.js";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { can } from "../../../lib/roles.js";
 import type { PostState } from "./newsroom.js";

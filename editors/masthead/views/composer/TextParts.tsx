@@ -16,6 +16,7 @@ import { marksOf, newWordsBy } from "./marks.js";
 import { Problems } from "./Problems.js";
 import type { TextPartProps } from "./TextPart.js";
 import { fieldOf } from "./typed.js";
+import { useSettled } from "./use-advice.js";
 
 /** How long it is, what the colors say, and whose the new words are. */
 export const Below = memo(function Below({
@@ -32,12 +33,14 @@ export const Below = memo(function Below({
   onWhose: (person: string | null) => void;
 }) {
   const { approved, isMarked, authors, saved, me } = coloring;
+  // Nobody reads a number that changes with every key.
+  const settled = useSettled(text, 350);
   const marks = useMemo(() => {
     if (!isMarked) return [];
-    const now = writtenBy(authors, saved, text, me);
+    const now = writtenBy(authors, saved, settled, me);
     const options = { approved, isMarked, authors: now };
-    return marksOf(text, { ...options, over: null, hasLink: false });
-  }, [text, approved, isMarked, authors, saved, me]);
+    return marksOf(settled, { ...options, over: null, hasLink: false });
+  }, [settled, approved, isMarked, authors, saved, me]);
   const hasNew = marks.some((one) => one.fresh && one.text.trim() !== "");
   const hasApproved = marks.some((one) => !one.fresh && one.text.trim() !== "");
   return (

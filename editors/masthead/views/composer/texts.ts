@@ -6,8 +6,8 @@
  * No text is ever set to another one. A key, an Undo and what others write are
  * all changes from one text to another, made in whatever is there by then.
  */
-import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import type { PostDoc, Refusal } from "../../lib/newsroom.js";
+import { fingerprintOf } from "../../lib/of-state.js";
 import { fieldsOf, isSaved, type Field, type Words } from "../../lib/words.js";
 import type { DraftView, Kept, Leftover } from "./draft-types.js";
 import {
@@ -264,7 +264,9 @@ export function createTexts(first: PostDoc, me: () => string) {
       if (next !== post) {
         const more = newsBetween(post, next, server, theirs, me());
         if (!quietly) {
-          if (fingerprint(next.state) !== fingerprint(post.state)) foreign++;
+          if (fingerprintOf(next.state) !== fingerprintOf(post.state)) {
+            foreign++;
+          }
           news = withNews(news, more);
         } else {
           // No revision tells of a brief, so it may still be somebody else's.

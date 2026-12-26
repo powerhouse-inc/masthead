@@ -114,10 +114,18 @@ export function newsBetween(
   return news;
 }
 
+const counted = new WeakMap<object, number>();
+
 /** How many words are new in a text that somebody has changed. */
-export const newWordsIn = ({ was, now }: { was: string; now: string }) =>
-  wordsFrom(was, now).filter(({ word, from }) => from < 0 && word.trim() !== "")
-    .length;
+export function newWordsIn(one: { was: string; now: string }): number {
+  const known = counted.get(one);
+  if (known !== undefined) return known;
+  const isNew = ({ word, from }: { word: string; from: number }) =>
+    from < 0 && word.trim() !== "";
+  const { length } = wordsFrom(one.was, one.now).filter(isNew);
+  counted.set(one, length);
+  return length;
+}
 
 /** One line for each thing, with everybody who has changed it. */
 export function withNews(all: readonly News[], more: readonly News[]): News[] {
