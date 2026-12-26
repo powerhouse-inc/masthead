@@ -85,6 +85,19 @@ it("says so if the last list doesn't have the chosen model any more", async () =
   expect(asked).toEqual([]);
 });
 
+it("doesn't say for days that a model is gone, which may be there again", async () => {
+  await test.run("mastheadAiModels", { kind: "TEXT" });
+  await test.run("mastheadSetAiSettings", { textModel: "gone/model" });
+  expect((await aiFor(author)).text!.problem).not.toBeNull();
+  asked.length = 0;
+  test.service.later(25 * 60 * 60);
+  forgetFacts();
+  expect((await aiFor(author)).text).toMatchObject({
+    ...{ model: "gone/model", mayKeep: true, problem: null },
+  });
+  expect(asked).toEqual([]);
+});
+
 it("learns of the models from whoever uses AI", async () => {
   await aiFor(author);
   test.service.answer(

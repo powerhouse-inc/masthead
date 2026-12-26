@@ -159,14 +159,24 @@ export function createModels(
 
     /**
      * The same by the last list there was, for whoever only shows it: it asks
-     * nobody outside. Undefined if there was never one.
+     * nobody outside. Undefined if there was never one, or if it lacks the model
+     * and is too old to count: the service may offer it again by now.
      */
     async lastKnown(
       kind: Kind,
       publicationId: string,
     ): Promise<NamedModel | undefined> {
       const list = await lastLists.read(kind);
-      return list && pick(kind, publicationId, list);
+      if (!list) return undefined;
+      try {
+        return await pick(kind, publicationId, list);
+      } catch (error) {
+        const isGone =
+          (error as { extensions?: { code?: unknown } }).extensions?.code ===
+          "AI_MODEL_GONE";
+        if (!list.isOld || !isGone) throw error;
+        return undefined;
+      }
     },
 
     /**
