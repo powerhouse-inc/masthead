@@ -36,6 +36,7 @@ export type Cleaner = ReturnType<typeof createCleaner>;
 export function createCleaner({ ledger, readPost, sleep }: CleanerParts) {
   let timer: NodeJS.Timeout | undefined;
   let isStopped = false;
+  const goesOn = () => !isStopped;
 
   async function cleanPost(postId: string): Promise<void> {
     // The door takes it, too, so no text changes meanwhile.
@@ -72,10 +73,10 @@ export function createCleaner({ ledger, readPost, sleep }: CleanerParts) {
   /** Looks at every post with a copy, once. */
   async function clean(): Promise<void> {
     let last = "";
-    while (!isStopped) {
+    while (goesOn()) {
       const ids = await ledger.postsWithImages(last, PAGE);
       for (const id of ids) {
-        if (isStopped) return;
+        if (!goesOn()) return;
         try {
           await cleanPost(id);
         } catch (error) {
