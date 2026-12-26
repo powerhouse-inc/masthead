@@ -184,7 +184,9 @@ function Row({
       onClick={onChoose}
     >
       {status && <StatusMark status={status} bare />}
-      <span className={status ? "mh-hl text-mh-h-sm" : ""}>{label}</span>
+      <span dir="auto" className={status ? "mh-hl text-mh-h-sm" : ""}>
+        {label}
+      </span>
       <span className="ml-auto text-mh-sm whitespace-nowrap">
         {shortcut ? <span className="mh-kbd">{shortcut}</span> : hint}
       </span>

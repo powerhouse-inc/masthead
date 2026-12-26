@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { compareChoosing } from "../dev/compare-choosing.js";
+import { compareCalendar, seenInCalendar } from "../dev/compare-calendar.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
 import {
   comparePlanned,
@@ -39,6 +40,7 @@ describe("what the app says of a post is what the rules make of it", () => {
           comparePlanned(stored, server, room, now);
           compareSending(stored, server, room, now);
           compareChoosing(stored, server, room, now);
+          compareCalendar(stored, server, room, now);
           compareWords(stored, newsroom, room);
           compareWaiting(stored, newsroom, room, now);
           compareTold(stored, newsroom, now);
@@ -52,7 +54,10 @@ describe("what the app says of a post is what the rules make of it", () => {
     }
     // Enough of it was allowed for the comparison to mean something.
     expect(steps).toBeGreaterThan(SEEDS * STEPS * 0.5);
-    for (const [what, count] of Object.entries(seen)) {
+    for (const [what, count] of Object.entries({
+      ...seen,
+      ...seenInCalendar,
+    })) {
       expect(count, what).toBeGreaterThanOrEqual(5);
     }
   }, 60_000);

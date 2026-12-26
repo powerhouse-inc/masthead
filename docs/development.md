@@ -54,7 +54,7 @@ It opens `http://localhost:5180/editors/masthead/dev/` with a sample publication
 The address says what to show, for example `?as=dario&theme=dark` or `?state=empty#/calendar`:
 
 - `as`: `noor` (admin), `dario` (editor), `mika` or `wren` (authors).
-- `state`: `sample`, `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `failed`.
+- `state`: `sample`, `busy` (some 200 posts, the old ones load once you go back to them), `empty`, `loading`, `signed-out`, `not-ready`, `no-publication`, `may-not-create`, `not-a-member`, `failed`.
 - `delay`: how long the server takes to answer, in milliseconds. `delay=2500` is a slow connection.
 - `no-drive`: a new publication's drive doesn't open.
 - `primitives`: every button, field and menu on one page.

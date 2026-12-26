@@ -43,15 +43,6 @@ const Soon = ({ children }: { children: ReactNode }) => (
   </EmptyState>
 );
 
-export const Calendar = () => (
-  <Page title="Calendar">
-    <Soon>
-      Week and month, with every slot as a place to drop a post on. Until then,
-      you can move posts from the desk.
-    </Soon>
-  </Page>
-);
-
 export const Board = () => (
   <Page title="Board">
     <Soon>

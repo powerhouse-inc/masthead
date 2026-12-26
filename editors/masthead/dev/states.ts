@@ -1,7 +1,12 @@
 /** The newsrooms that the dev page can show, by their names in its address. */
 import type { NewPublication, Newsroom, Snapshot } from "../lib/newsroom.js";
 import { withOneOrigin } from "../lib/once.js";
-import { emptyNewsroom, sampleNewsroom, type Person } from "./sample.js";
+import {
+  busyNewsroom,
+  emptyNewsroom,
+  sampleNewsroom,
+  type Person,
+} from "./sample.js";
 
 /** So long the pretended server takes, to see what the app does meanwhile. */
 const DELAY = 250;
@@ -64,9 +69,10 @@ const states = {
     }),
 } satisfies Record<string, () => Newsroom>;
 
-export type State = keyof typeof states | "sample" | "empty";
+export type State = keyof typeof states | "sample" | "busy" | "empty";
 export const STATES = [
   "sample",
+  "busy",
   "empty",
   ...Object.keys(states),
 ] as readonly State[];
@@ -74,6 +80,8 @@ export const STATES = [
 export const newsroomFor = (state: State, me: Person, delay = DELAY) =>
   state === "sample"
     ? sampleNewsroom({ me, delay })
-    : state === "empty"
-      ? emptyNewsroom(delay)
-      : states[state]();
+    : state === "busy"
+      ? busyNewsroom({ me, delay })
+      : state === "empty"
+        ? emptyNewsroom(delay)
+        : states[state]();

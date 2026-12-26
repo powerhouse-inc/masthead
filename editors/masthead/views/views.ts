@@ -18,13 +18,16 @@ export interface Screen {
  * Loaded once somebody goes there. New post isn't, since the next key after N
  * already means something on it.
  */
-const stand = (
-  name: "Calendar" | "Board" | "Integrations" | "Post" | "Settings",
-) => lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
+const stand = (name: "Board" | "Integrations" | "Post" | "Settings") =>
+  lazy(async () => ({ default: (await import("./stand-ins.js"))[name] }));
+
+const Calendar = lazy(async () => ({
+  default: (await import("./calendar/Calendar.js")).Calendar,
+}));
 
 export const VIEWS: Record<View, Screen> = {
   desk: { name: "Desk", Component: Desk },
-  calendar: { name: "Calendar", Component: stand("Calendar") },
+  calendar: { name: "Calendar", Component: Calendar },
   board: { name: "Board", Component: stand("Board") },
   integrations: { name: "Integrations", Component: stand("Integrations") },
   new: { name: "New post", Component: NewPost },

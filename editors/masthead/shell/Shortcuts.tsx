@@ -13,6 +13,7 @@ const LETTERS = [
   ["C", "Calendar"],
   ["B", "Board"],
   ["I", "Integrations"],
+  ["M", "Move the post that has the focus. The arrow keys choose where to"],
 ] as const;
 
 export function Shortcuts({ onClose }: { onClose: () => void }) {
