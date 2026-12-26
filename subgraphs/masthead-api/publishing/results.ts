@@ -1,0 +1,92 @@
+/**
+ * What a result means for a delivery: what people see of it, and whether it is
+ * tried again. Pure, so that it means the same after a crash.
+ */
+import { GRACE } from "../../../lib/deliveries.js";
+import type { SendResult } from "../engine/results.js";
+import type { Row } from "./ledger.js";
+
+export type Known =
+  | Exclude<SendResult, { kind: "running" }>
+  /** Masthead stopped it before the hand-over. */
+  | { kind: "stopped"; reason: string };
+
+const MINUTE = 60_000;
+
+/** So often something is tried again by itself after "not sent". */
+const NOT_SENT_WAITS = [MINUTE / 2, 2 * MINUTE, 5 * MINUTE, 15 * MINUTE];
+/** So often after a channel has said when to come back. */
+const RATE_LIMITS = 5;
+
+export interface Meaning {
+  status: "SENT" | "QUEUED" | "FAILED" | "UNCLEAR" | "NEEDS_ACTION";
+  url?: string;
+  error?: string;
+  /** How the row goes on, if it is tried again by itself. */
+  again?: { isNewId: boolean; notBefore: string };
+}
+
+/** What else there is to know of a delivery. */
+export interface Situation {
+  /** Teasers or copies wait for its link. */
+  isAwaited: boolean;
+  /** The channel's name, for people. */
+  channel: string;
+  /** Where to look, and for what. Said after an unclear result. */
+  where: string;
+}
+
+/** The document takes only what is an address. */
+const linkOf = (url: string | undefined) =>
+  url !== undefined && URL.canParse(url) && url.startsWith("https://")
+    ? url
+    : undefined;
+
+/** Whether nobody can be sure from now on, under this delivery id. */
+export const isUnsure = ({ unsure }: Pick<Row, "unsure">, result: Known) =>
+  unsure || result.kind === "unclear";
+
+export function meaningOf(
+  row: Pick<Row, "unsure" | "failures">,
+  result: Known,
+  /** When it became known. */
+  knownAt: string,
+  { isAwaited, channel, where }: Situation,
+): Meaning {
+  if (result.kind === "sent") {
+    const url = linkOf(result.url);
+    if (url !== undefined) return { status: "SENT", url };
+    if (!isAwaited) return { status: "SENT" };
+    const error = `The post is out, and ${channel} gave no link back. Other places wait for it: copy the post's link there and paste it here.`;
+    return { status: "NEEDS_ACTION", error };
+  }
+  const { reason } = result;
+  if (isUnsure(row, result)) {
+    const isNew = result.kind === "unclear";
+    const why = isNew
+      ? reason
+      : `An earlier try may have gone out, and nobody knows. The last one says: ${reason}`;
+    return { status: "UNCLEAR", error: `${why} ${where}` };
+  }
+  const again = (isNewId: boolean, wait: number): Meaning => ({
+    status: "QUEUED",
+    error: reason,
+    again: {
+      isNewId,
+      notBefore: new Date(Date.parse(knownAt) + wait).toISOString(),
+    },
+  });
+  if (result.kind === "not-sent" && row.failures < NOT_SENT_WAITS.length) {
+    return again(false, NOT_SENT_WAITS[row.failures]);
+  }
+  if (
+    result.kind === "refused" &&
+    result.retryAfterMs !== undefined &&
+    row.failures < RATE_LIMITS &&
+    // Later than that, it would be late by surprise.
+    result.retryAfterMs <= GRACE
+  ) {
+    return again(true, result.retryAfterMs);
+  }
+  return { status: "FAILED", error: reason };
+}

@@ -84,7 +84,7 @@ export async function lookAtFile(
       documentId: postId,
     });
     header = file.header;
-    start = await firstBytes(file.body as ReadableStream<Uint8Array>, 4096);
+    start = await firstBytes(file.body, 4096);
   } catch (error) {
     const { name } = error as Error;
     if (name === "AttachmentPending" || name === "AttachmentNotFound") {
@@ -202,7 +202,7 @@ export async function getFile(
       }
       if (!isFinal) logFailure("A file for a post couldn't be had", error);
       const why = isFinal
-        ? (error as Error).message
+        ? error.message
         : kind === "ref"
           ? "The Switchboard couldn't read the post's image or video."
           : "Its server doesn't answer.";

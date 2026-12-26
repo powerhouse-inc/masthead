@@ -153,7 +153,7 @@ export function withFiles(
   const named = <T extends { source: string; name: string | null }>(
     one: T,
   ): T => {
-    const [file] = files
+    const file = files
       .filter(({ source }) => source === one.source)
       .filter(({ problem, at }) =>
         problem === null
@@ -161,7 +161,8 @@ export function withFiles(
             one.source.startsWith("ref:") || at >= copy.approvedAt
           : at >= since,
       )
-      .toSorted((a, b) => (a.at < b.at ? 1 : -1));
+      .toSorted((a, b) => (a.at < b.at ? 1 : -1))
+      .at(0);
     if (!file) needs.push(one.source);
     else if (file.problem !== null) problems.push(file.problem);
     else return { ...one, name: file.name };

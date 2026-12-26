@@ -301,21 +301,29 @@ const orLog = <T>(what: string, task: Promise<T>): Promise<T | undefined> =>
   });
 
 /**
- * Marks a channel after a send that came back with `reconnect`. It locks the
- * publication, so never call it while holding that lock.
+ * Marks a channel after a send that came back with `reconnect`, so that other
+ * posts for it say so before their time. Hold the publication's lock.
  */
+export async function noteReconnect(
+  publication: PublicationDocument,
+  channelId: string,
+): Promise<void> {
+  const channel = channelIn(publication, channelId);
+  // Somebody may have dealt with it meanwhile.
+  if (channel?.connectionState !== "CONNECTED") return;
+  const { client: clients } = switchboard();
+  const steps = changes(channel, "NEEDS_RECONNECT");
+  await write({ clients }, Publication, publication, steps);
+}
+
+/** The same for whoever doesn't hold that lock. */
 export const needsReconnect = (
   driveId: DriveId,
   channelId: string,
 ): Promise<void> =>
   withLock(publicationLock(driveId), async () => {
     const publication = await findPublication(driveId);
-    const channel = publication && channelIn(publication, channelId);
-    // Somebody may have dealt with it meanwhile.
-    if (channel?.connectionState !== "CONNECTED" || !publication) return;
-    const steps = changes(channel, "NEEDS_RECONNECT");
-    const { client: clients } = switchboard();
-    await write({ clients }, Publication, publication, steps);
+    if (publication) await noteReconnect(publication, channelId);
   });
 
 const CHANNEL = { ...CALL, channelId: ph.OID({ required: true }) };

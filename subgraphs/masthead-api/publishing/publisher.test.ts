@@ -1,0 +1,330 @@
+import { Post } from "../../../document-models/post/index.js";
+import { Publication } from "../../../document-models/publication/index.js";
+import { PEOPLE } from "../testing.js";
+import { createWorld, day, NOT_SENT, type World } from "./testing.js";
+
+let world: World;
+let x: string;
+let hook: string;
+const log = vi.spyOn(console, "error");
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(day("08:00")) });
+  log.mockImplementation(() => {});
+  world = await createWorld();
+  x = await world.channel("x");
+  hook = await world.channel("webhook");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  log.mockReset();
+});
+
+const by = { id: PEOPLE.editor };
+const actions = Post.actions;
+
+describe("one look at a post", () => {
+  it("sends nothing before its time, and says when to look again", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    expect(await world.at("08:59", id)).toBe(Date.parse(day("09:00")));
+    expect(world.stateOf(id).status).toBe("APPROVED");
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("sends an approved post at its time, once, and ends it", async () => {
+    const id = await world.post({ to: [[x, "POST"]], body: "Hello" });
+    await world.at("09:00", id);
+    expect(world.stateOf(id)).toMatchObject({
+      status: "PUBLISHED",
+      deliveries: [
+        {
+          ...{ channelId: x, status: "SENT", attempts: 1, error: null },
+          url: "https://social.example/1",
+        },
+      ],
+    });
+    for (const later of [1, 60, 600]) await world.at(later, id);
+    expect(world.engine.tries).toHaveLength(1);
+    expect(world.engine.tries[0].input).toMatchObject({ text: "Hello" });
+    expect(world.engine.tries[0].input).not.toHaveProperty("repeat");
+    expect(await world.ledger.unfinished()).not.toContain(id);
+  });
+
+  it("is done by one, however many ask at the same time", async () => {
+    const id = await world.post({
+      to: [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+    });
+    world.clock("09:00");
+    await Promise.all(
+      Array.from({ length: 5 }, () => world.publisher.look(id)),
+    );
+    await world.publisher.idle();
+    expect(world.engine.arrived).toHaveLength(2);
+  });
+
+  it("still sends up to two hours late, and not after that", async () => {
+    const late = await world.post({ to: [[x, "POST"]] });
+    const missed = await world.post({ to: [[x, "POST"]] });
+    await world.at("11:00", late);
+    expect(world.stateOf(late).status).toBe("PUBLISHED");
+    vi.setSystemTime(Date.now() + 1);
+    await world.publisher.look(missed);
+    expect(world.stateOf(missed)).toMatchObject({
+      ...{ status: "APPROVED", schedule: null, missedReason: "TOO_LATE" },
+      missedAt: day("09:00"),
+    });
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+
+  it("misses a post that isn't approved by then", async () => {
+    const id = await world.post({ to: [[x, "POST"]], isApproved: false });
+    await world.at("09:00", id);
+    expect(world.stateOf(id)).toMatchObject({
+      ...{ status: "IN_REVIEW", missedReason: "NOT_APPROVED", schedule: null },
+    });
+  });
+
+  it("misses a post that was approved after its slot", async () => {
+    const id = await world.post({ to: [[x, "POST"]], isApproved: false });
+    world.clock("09:01");
+    await world.approve(id);
+    expect(world.stateOf(id).status).toBe("APPROVED");
+    await world.publisher.look(id);
+    expect(world.stateOf(id).missedReason).toBe("NOT_APPROVED");
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("holds a post back whose history was changed, and doesn't try again by itself", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    world.history.mockResolvedValue({ ok: false, reason: "Changed." });
+    await world.at("09:00", id);
+    await world.at("09:01", id);
+    expect(world.history).toHaveBeenCalledTimes(1);
+    expect(await world.ledger.heldIn(world.publicationId)).toEqual([
+      expect.objectContaining({ post_id: id, reason: "Changed." }),
+    ]);
+    expect(world.stateOf(id).status).toBe("APPROVED");
+    // Said once in the log, too.
+    const said = log.mock.calls.filter(([line]) => String(line).includes(id));
+    expect(said).toHaveLength(1);
+    // Until a person gives it another time.
+    await world.schedule(id, day("09:02"));
+    await world.at("09:02", id);
+    await world.at("09:03", id);
+    expect(world.history).toHaveBeenCalledTimes(2);
+    world.history.mockResolvedValue({ ok: true });
+    await world.schedule(id, day("09:05"));
+    await world.at("09:05", id);
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+    expect(await world.ledger.held(id)).toBeUndefined();
+  });
+
+  it("sends a post back to review if the rules got stricter", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { setReviewRules } = Publication.actions;
+    await world.api.write(
+      world.publicationId,
+      setReviewRules({ requiredApprovals: 2, allowSelfApproval: false }),
+    );
+    await world.at("09:00", id);
+    expect(world.stateOf(id)).toMatchObject({
+      ...{ status: "IN_REVIEW", missedReason: "NOT_APPROVED" },
+      returnReason: expect.stringMatching(/1 more person has/) as string,
+    });
+  });
+
+  it("sends a post back to review whose approver may not review any more", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { setMemberRole } = Publication.actions;
+    await world.api.write(
+      world.publicationId,
+      setMemberRole({ id: PEOPLE.editor, role: "AUTHOR" }),
+    );
+    await world.at("09:00", id);
+    expect(world.stateOf(id).status).toBe("IN_REVIEW");
+    expect(world.engine.tries).toEqual([]);
+  });
+
+  it("sends a post back that can't go out as it is, and says why", async () => {
+    // Past the door, which would have refused it.
+    const id = await world.post({ to: [[x, "POST"]], body: "a".repeat(999) });
+    await world.at("09:00", id);
+    expect(world.stateOf(id)).toMatchObject({
+      status: "IN_REVIEW",
+      returnReason: expect.stringMatching(/^My x: .*Shorten it/) as string,
+    });
+    const main = await world.post({ to: [["blog", "MAIN"]] });
+    vi.mocked(world.parts.addressTakenBy).mockResolvedValue("other");
+    await world.at("09:01", main);
+    expect(world.stateOf(main).returnReason).toMatch(/has this address/);
+    expect(world.blog.asked).toEqual([]);
+  });
+
+  it("isn't published while others can change the publication, and is afterwards", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    await world.api.doors
+      .protect(PEOPLE.admin, world.driveId, false)
+      .catch(() =>
+        world.api.permissions.setDocumentProtection(world.driveId, false),
+      );
+    await world.at("09:00", id);
+    expect(world.engine.tries).toEqual([]);
+    expect((await world.ledger.held(id))?.reason).toMatch(
+      /Others than Masthead/,
+    );
+    await world.api.permissions.setDocumentProtection(world.driveId, true);
+    await world.at("09:10", id);
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+    expect(await world.ledger.held(id)).toBeUndefined();
+  });
+
+  it("starts a post although one of its channels can't go, and says why there", async () => {
+    const off = await world.channel("bluesky");
+    const gone = await world.channel("mastodon");
+    const id = await world.post({
+      to: [
+        [off, "POST"],
+        [gone, "POST"],
+        [hook, "POST"],
+        [x, "POST"],
+      ],
+    });
+    await world.enable(off, false);
+    await world.connect(hook, undefined, "NEEDS_RECONNECT");
+    const { removeChannel } = Publication.actions;
+    await world.api.write(world.publicationId, removeChannel({ id: gone }));
+    await world.at("09:00", id);
+    for (const [channelId, why] of [
+      [off, /My bluesky is switched off\. Nothing was posted/],
+      [gone, /doesn't exist any more/],
+      [hook, /My webhook is not connected\. Nothing was posted/],
+    ] as const) {
+      expect(world.deliveryOf(id, channelId)).toMatchObject({
+        ...{ status: "FAILED", attempts: 0 },
+        error: expect.stringMatching(why) as string,
+      });
+    }
+    expect(world.deliveryOf(id, x).status).toBe("SENT");
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+});
+
+describe("a crash between the steps of the start", () => {
+  it("after sealing, the post is sealed again as it is by then", async () => {
+    const id = await world.post({ to: [[x, "POST"]], body: "First" });
+    world.api.beforeNextWrite(() => {
+      throw new Error("the process is gone");
+    });
+    await expect(world.at("09:00", id)).rejects.toThrow("the process is gone");
+    expect(await world.ledger.copiesOf(id, 1)).toHaveLength(1);
+    expect(world.stateOf(id).status).toBe("APPROVED");
+    const who = { by: { id: PEOPLE.author }, at: day("09:00") };
+    await world.api.write(id, actions.editContent({ body: "Second", ...who }));
+    await world.approve(id);
+    await world.schedule(id, day("09:05"));
+    await world.at("09:05", id);
+    expect(world.engine.arrived.map(({ input }) => input.text)).toEqual([
+      "Second",
+    ]);
+  });
+
+  it("before the rows, the next look adds them", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const begin = vi.spyOn(world.ledger, "begin");
+    begin.mockRejectedValueOnce(new Error("the process is gone"));
+    await expect(world.at("09:00", id)).rejects.toThrow("the process is gone");
+    expect(world.stateOf(id).status).toBe("PUBLISHING");
+    await world.at("09:01", id);
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+});
+
+describe("what goes out", () => {
+  it("is the sealed copy, whatever the post says later", async () => {
+    const id = await world.post({ to: [[x, "POST"]], body: "Approved" });
+    world.engine.fate = () => NOT_SENT;
+    await world.at("09:00", id);
+    const found = world.api
+      .documents("masthead/post")
+      .find(({ header }) => header.id === id)!;
+    const { global } = found.state as unknown as {
+      global: { body: string; destinations: { text: string | null }[] };
+    };
+    // As if the history was changed afterwards.
+    found.state = {
+      ...found.state,
+      global: { ...global, body: "Slipped in" },
+    } as typeof found.state;
+    world.engine.fate = () => ({ arrives: true, says: { kind: "sent" } });
+    await world.at("09:01", id);
+    expect(world.engine.arrived.map(({ input }) => input.text)).toEqual([
+      "Approved",
+    ]);
+  });
+
+  it("is nothing, once the copy is lost", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    world.engine.fate = () => NOT_SENT;
+    await world.at("09:00", id);
+    vi.spyOn(world.ledger, "copiesOf").mockResolvedValue([]);
+    await world.at("09:01", id);
+    expect(world.engine.tries).toHaveLength(1);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(/lost its sealed copy/) as string,
+    });
+  });
+
+  it("has images of its own, or the place says which one is missing", async () => {
+    const body = "![A](https://a.example/a.png) ![B](https://b.example/b.png)";
+    const dev = await world.channel("dev");
+    const id = await world.post({
+      to: [
+        ["blog", "MAIN"],
+        [dev, "COPY"],
+        [x, "POST", { text: "Hi" }],
+      ],
+      body,
+    });
+    vi.mocked(world.parts.getFile).mockImplementation(({ source }, postId) =>
+      Promise.resolve(
+        world.file(postId, source, {
+          problem: source.includes("b.png") ? "The image b.png is gone." : null,
+        }),
+      ),
+    );
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, "blog")).toMatchObject({
+      ...{
+        status: "FAILED",
+        error: "The image b.png is gone. Nothing was posted.",
+      },
+    });
+    expect(world.deliveryOf(id, x).status).toBe("SENT");
+    // Somebody wants it once more, and now it is there.
+    vi.mocked(world.parts.getFile).mockImplementation(({ source }, postId) =>
+      Promise.resolve(world.file(postId, source)),
+    );
+    const again = {
+      status: "QUEUED",
+      attempts: 0,
+      by,
+      at: day("09:01"),
+    } as const;
+    await world.api.write(
+      id,
+      actions.recordDelivery({ channelId: "blog", ...again }),
+      actions.recordDelivery({ channelId: dev, ...again }),
+    );
+    await world.at("09:01", id);
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+    const { markdown, canonicalUrl } = world.engine.arrived.at(-1)!.input;
+    expect(markdown).not.toContain("a.example");
+    expect(markdown).toMatch(/!\[A\]\(https:\/\/switchboard\.example\/media\//);
+    expect(canonicalUrl).toMatch(/^https:\/\/daily\.example\/news-/);
+  });
+});
