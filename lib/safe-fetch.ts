@@ -10,7 +10,6 @@ import { lookup } from "node:dns";
 import type { IncomingMessage } from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { Readable } from "node:stream";
 
 /** The address can't be fetched. The message is for whoever pasted it. */
 export class UnsafeAddress extends Error {
@@ -157,8 +156,44 @@ async function* limited(incoming: IncomingMessage) {
   }
 }
 
+/** How long an answer is kept that nobody reads, or reads no further. */
+const UNREAD_MS = 2000;
+
+/** The text of an answer, which holds its connection only while it is read. */
+function textOf(incoming: IncomingMessage): ReadableStream<Uint8Array> {
+  const parts = limited(incoming);
+  const { socket } = incoming;
+  let timer: NodeJS.Timeout;
+  const waitForReader = () => {
+    // What has arrived whole can still be read without the connection.
+    const letGo = () => (incoming.complete ? socket : incoming).destroy();
+    timer = setTimeout(letGo, UNREAD_MS).unref();
+  };
+  waitForReader();
+  return new ReadableStream(
+    {
+      async pull(controller) {
+        clearTimeout(timer);
+        const { done, value } = await parts.next();
+        if (done) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(value);
+        waitForReader();
+      },
+      cancel() {
+        clearTimeout(timer);
+        incoming.destroy();
+      },
+    },
+    // Nothing is taken from the server before somebody asks for it.
+    { highWaterMark: 0 },
+  );
+}
+
 /** Throws where `Response` would, too: servers make statuses up, such as 999. */
-function responseOf(incoming: IncomingMessage): Response {
+function responseOf(incoming: IncomingMessage, isHead: boolean): Response {
   const { statusCode: status = 0, rawHeaders } = incoming;
   if (status < 200 || status > 599) {
     throw new OddAnswer(
@@ -169,15 +204,12 @@ function responseOf(incoming: IncomingMessage): Response {
   for (let at = 0; at < rawHeaders.length; at += 2) {
     headers.append(rawHeaders[at], rawHeaders[at + 1]);
   }
-  if (WITHOUT_TEXT.has(status)) {
-    incoming.resume();
+  if (isHead || WITHOUT_TEXT.has(status)) {
+    // A server can send some all the same, and without an end.
+    incoming.destroy();
     return new Response(null, { status, headers });
   }
-  const text = Readable.toWeb(Readable.from(limited(incoming)));
-  return new Response(text as BodyInit, {
-    status,
-    headers,
-  });
+  return new Response(textOf(incoming), { status, headers });
 }
 
 /** How long a whole request may take, unless the caller sets a signal. */
@@ -189,6 +221,9 @@ const PATIENCE_MS = 15_000;
  * reason for people, if the address can't be used, `OddAnswer` if what the
  * server sends isn't a page, and another error if it doesn't answer. Reading the
  * text throws as well if it breaks off.
+ *
+ * Read the text at once, or cancel it: after two seconds in which nobody reads,
+ * the rest of it is gone.
  *
  * `allowPrivate` is for development, where Masthead's own address is private.
  */
@@ -227,7 +262,7 @@ export function safeFetch(
     // What is thrown in here would reach nobody and stop the Switchboard.
     request.on("response", (incoming) => {
       try {
-        resolve(responseOf(incoming));
+        resolve(responseOf(incoming, method === "HEAD"));
       } catch (error) {
         reject(
           error instanceof OddAnswer
