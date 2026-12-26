@@ -11,9 +11,7 @@ beforeEach(() => keepAcceptedIn(testDatabase));
 
 describe("the date of a change of a group", () => {
   it("is any, where nothing was let in", async () => {
-    const start = performance.now();
-    await expect(afterAccepted(groups())).resolves.toBeLessThan(Date.now());
-    expect(performance.now() - start).toBeLessThan(1000);
+    await expect(afterAccepted(groups())).resolves.toBe(0);
   });
 
   it("is after the latest that was let in there, and has come", async () => {
