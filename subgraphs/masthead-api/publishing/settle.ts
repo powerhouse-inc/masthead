@@ -2,6 +2,7 @@
  * Brings the post and what the ledger knows together, before anything new goes
  * out: results are written into the post, and what a crash has left is finished.
  */
+import { textAndMedia } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { isWithdrawn, waitsForLink } from "../../../lib/deliveries.js";
@@ -29,19 +30,30 @@ import { LONG_ON_ITS_WAY, LOST_NOTES, nameOf, whereToLook } from "./words.js";
 
 const { actions } = Post;
 
+/** Whether a place can't go without the main post's link. */
+const needsLink = (
+  state: State,
+  publication: PublicationState,
+  place: State["destinations"][number],
+) =>
+  waitsForLink(place, modulesOf(publication)) ||
+  // A copy that names no main address, but has a {link} in its text.
+  (pointsToMain(place.role) &&
+    textAndMedia(state, place).text.includes("{link}"));
+
 /** Whether teasers or copies wait for this place's link. */
 export const isAwaited = (
-  { destinations, deliveries }: State,
+  state: State,
   publication: PublicationState,
   channelId: string,
 ): boolean =>
-  destinations.some(
+  state.destinations.some(
     (one) => one.channelId === channelId && one.role === "MAIN",
   ) &&
-  destinations.some(
+  state.destinations.some(
     (one) =>
-      waitsForLink(one, modulesOf(publication)) &&
-      deliveries.some(
+      needsLink(state, publication, one) &&
+      state.deliveries.some(
         (delivery) =>
           delivery.channelId === one.channelId && !isFinal(delivery),
       ),

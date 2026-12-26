@@ -943,6 +943,26 @@ describe("a post with teasers", () => {
     expect(world.engine.arrived).toHaveLength(2);
   });
 
+  it("asks for its link, too, if only a copy's own text names it", async () => {
+    const letter = await world.channel("substack", "https://a.substack.com");
+    const id = await world.post({
+      to: [
+        [hook, "MAIN"],
+        [letter, "COPY", { text: "First at {link}." }],
+      ],
+    });
+    world.engine.fate = () => ({ arrives: true, says: { kind: "sent" } });
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, hook)).toMatchObject({
+      status: "NEEDS_ACTION",
+      error: expect.stringMatching(/gave no link back/) as string,
+    });
+    expect(status(id, letter)).toBe("QUEUED");
+    await world.says(id, hook, "SENT", "https://daily.example/1");
+    await world.at(1, id);
+    expect(status(id, letter)).toBe("NEEDS_ACTION");
+  });
+
   it("is done with a main place without a link once nobody waits for it", async () => {
     world.engine.fate = () => ({ arrives: true, says: { kind: "sent" } });
     const id = await world.post({ to: to(hook) });
