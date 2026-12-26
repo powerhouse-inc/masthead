@@ -334,7 +334,10 @@ describe("what is known to be out", () => {
     expect(status(id, hook)).toBe("NEEDS_ACTION");
     // Past the API, or from an older copy of the post.
     await world.says(id, hook, "QUEUED");
+    const send = vi.spyOn(world.engine, "send");
     await world.at(1, id);
+    // The engine would stop it, too, and isn't even asked.
+    expect(send).not.toHaveBeenCalled();
     expect(world.engine.tries).toHaveLength(1);
     expect(status(id, hook)).toBe("NEEDS_ACTION");
   });
@@ -530,6 +533,24 @@ describe("a post with teasers", () => {
     [main, "MAIN"],
     [x, "TEASER", { delayMinutes: 30 }],
   ];
+
+  it("sends one although the channel of the one before it is off", async () => {
+    const mastodon = await world.channel("mastodon");
+    const later = { delayMinutes: 30 };
+    const places: Place[] = [
+      ["blog", "MAIN"],
+      ...[x, hook, mastodon].map((one): Place => [one, "TEASER", later]),
+    ];
+    const id = await world.post({ to: places });
+    await world.at("09:00", id);
+    await world.enable(x, false);
+    world.engine.fate = ({ channelId }) =>
+      channelId === hook ? REFUSED : SENT;
+    await world.at("09:30", id);
+    expect(world.stateOf(id).deliveries.map((one) => one.status)).toEqual([
+      ...["SENT", "FAILED", "FAILED", "SENT"],
+    ]);
+  });
 
   it("sends them after their delay, with the link filled in", async () => {
     const id = await world.post({ to: to("blog"), slug: "our-day" });

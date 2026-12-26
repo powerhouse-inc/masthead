@@ -673,6 +673,8 @@ describe("a post", () => {
   const statusesOf = async (postId: string) =>
     (await stateOf(postId)).deliveries.map(({ status }) => status);
   const CHANGE = "{ status }";
+  /** `act` puts the real one in. */
+  const at = "2026-01-01T00:00:00.000Z";
 
   /** Signs the actions and sends them through the door, dated by its clock. */
   async function act(person: Person, postId: string, ...steps: Action[]) {
@@ -697,7 +699,7 @@ describe("a post", () => {
       people.ada,
       postId,
       actions.review({
-        ...{ id: randomUUID(), verdict: "APPROVE", at: "" },
+        ...{ id: randomUUID(), verdict: "APPROVE", at },
         contentHash: fingerprint(await stateOf(postId)),
         rules: {
           ...{ requiredApprovals: 1, allowSelfApproval: false },
@@ -718,7 +720,7 @@ describe("a post", () => {
       { o: randomUUID() },
       people.eli,
     );
-    const who = { by: { id: people.eli.address }, at: "" };
+    const who = { by: { id: people.eli.address }, at };
     await act(
       people.eli,
       postId,
