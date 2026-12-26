@@ -15,9 +15,12 @@ export function Manage({
   channel: Channel;
   module: IntegrationModule | undefined;
 }) {
+  const { workflowsMissing } = useReady();
   const [leaving, setLeaving] = useState<Leaving | null>(null);
   const isPiece = module?.delivery.kind === "piece";
   const hasKeys = isPiece && channel.connectionState !== "DISCONNECTED";
+  // The server refuses it as well: it couldn't delete the keys.
+  const isStuck = hasKeys && workflowsMissing !== null;
   return (
     <div className="grid gap-4">
       <Rename key={channel.name} channel={channel} />
@@ -31,10 +34,20 @@ export function Manage({
           </LinkButton>
         )}
         {hasKeys && (
-          <Button onClick={() => setLeaving("disconnect")}>Disconnect</Button>
+          <Button disabled={isStuck} onClick={() => setLeaving("disconnect")}>
+            Disconnect
+          </Button>
         )}
-        <Button onClick={() => setLeaving("remove")}>Remove</Button>
+        <Button disabled={isStuck} onClick={() => setLeaving("remove")}>
+          Remove
+        </Button>
       </div>
+      {isStuck && (
+        <p className="text-mh-sm text-mh-ink-soft">
+          It can’t be disconnected or removed while workflows are off, because
+          they hold its keys. You can switch it off.
+        </p>
+      )}
       {leaving && (
         <LeaveDialog
           channel={channel}

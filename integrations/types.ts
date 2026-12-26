@@ -126,6 +126,8 @@ export interface IntegrationModule {
         pieceVersion: string;
         actionName: string;
       };
+  /** What trying the connection costs, where the platform charges for it. */
+  testCost?: string;
   /** Cost, limits and requirements, shown before connecting. */
   notes: string[];
   setupUrl?: string;

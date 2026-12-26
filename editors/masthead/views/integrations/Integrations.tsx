@@ -1,5 +1,5 @@
 /** Every place a post can go to: what is on, what needs a person, and the rest. */
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { adminsOf } from "../../lib/room.js";
@@ -27,6 +27,22 @@ export function Integrations({ place: { id, detail } }: { place: Place }) {
     [modules, room, shown],
   );
   const mayChange = can(room.me.role, "manageChannels", false);
+
+  // Each address has a panel of its own. Only one that has made a channel goes
+  // on under that channel's address, with all that was typed.
+  const here = `${id} ${detail}`;
+  const [made, setMade] = useState<string | null>(null);
+  const [panel, setPanel] = useState({ place: here, key: 0 });
+  if (panel.place !== here) {
+    const goesOn = made === here;
+    setPanel({ place: here, key: goesOn ? panel.key : panel.key + 1 });
+    if (goesOn) setMade(null);
+  }
+  const follow = useCallback((channelId: string) => {
+    setMade(`${channelId} null`);
+    // In place of the old address: going back there would make another one.
+    window.location.replace(hrefOf("integrations", channelId));
+  }, []);
   return (
     <div className="px-(--mh-gutter) pt-6 pb-20">
       <header className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-3">
@@ -68,9 +84,10 @@ export function Integrations({ place: { id, detail } }: { place: Place }) {
       )}
       {id !== null && (
         <ChannelPanel
-          key={`${id} ${detail}`}
+          key={panel.key}
           id={id}
           isAnother={detail === "another"}
+          onMade={follow}
         />
       )}
     </div>

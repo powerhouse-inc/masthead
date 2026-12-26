@@ -2,10 +2,12 @@
 import { useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { IntegrationModule } from "../../../../integrations/types.js";
-import type { ConnectForm } from "../../lib/newsroom.js";
+import type { Channel, ConnectForm } from "../../lib/newsroom.js";
 import { Button, Field, LinkButton } from "../../ui/index.js";
+import { Affected, postCount } from "../Affected.js";
 import { guideOf } from "./guide.js";
 import { KeyFields } from "./KeyFields.js";
+import { useLeaving } from "./LeaveDialog.js";
 import { Prose } from "./Prose.js";
 import { Trouble } from "./Trouble.js";
 import { missingIn, withoutSecrets, type Typed } from "./typed.js";
@@ -87,6 +89,9 @@ export function KeysForm({
         Keys go to your Switchboard only, which stores them encrypted. Nobody
         can read them again, you included.
       </p>
+      {channel?.connectionState === "CONNECTED" && (
+        <OldKeys channel={channel} serviceName={module.name} />
+      )}
       <Trouble text={problem} />
       <div className="flex flex-wrap items-start gap-2">
         <Button
@@ -100,11 +105,39 @@ export function KeysForm({
               : null
           }
         >
-          {form.signIn ? "Save and go on to sign in" : `Connect ${module.name}`}
+          {form.signIn
+            ? "Save and go on to sign in"
+            : `Connect ${module.name}${channel ? " again" : ""}`}
         </Button>
         {onCancel && <Button onClick={onCancel}>Cancel</Button>}
       </div>
     </form>
+  );
+}
+
+/** What new keys do to a channel that works. */
+function OldKeys({
+  channel: { id },
+  serviceName,
+}: {
+  channel: Channel;
+  serviceName: string;
+}) {
+  const { lines } = useLeaving(id, "rekey");
+  return (
+    <div className="mh-notes" data-look="red">
+      <p className="font-semibold">
+        Count on the old keys being gone as soon as you press, even if the new
+        ones turn out wrong. Nobody can bring them back.
+      </p>
+      <p>
+        Until the new ones work, {serviceName} gets nothing
+        {lines.length === 0
+          ? ". No post is planned for it."
+          : `, and ${postCount(lines.length)} ${lines.length === 1 ? "loses" : "lose"} it:`}
+      </p>
+      <Affected lines={lines} />
+    </div>
   );
 }
 

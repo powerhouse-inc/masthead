@@ -3,15 +3,31 @@ import type { IntegrationModule } from "../../../../integrations/types.js";
 import { factsOf, notesOf } from "./guide.js";
 import { Prose } from "./Prose.js";
 
-export function Notes({ module: { notes } }: { module: IntegrationModule }) {
+/**
+ * Before connecting, the costs and limits come first. For a channel that is
+ * there, they stay in the same place behind a press.
+ */
+export function Notes({
+  module: { name, notes },
+  isKnown,
+}: {
+  module: IntegrationModule;
+  isKnown: boolean;
+}) {
+  if (isKnown) {
+    return (
+      <details className="mh-more">
+        <summary>What {name} costs, and its limits</summary>
+        <div className="mh-notes mt-3 text-mh-sm">
+          <Lines notes={notes} />
+        </div>
+      </details>
+    );
+  }
   const { first, more } = notesOf(notes);
   return (
     <div className="mh-notes text-mh-sm">
-      {first.map((note) => (
-        <p key={note}>
-          <Prose text={note} />
-        </p>
-      ))}
+      <Lines notes={first} />
       {more.length > 0 && (
         <details className="mh-more">
           <summary>
@@ -21,17 +37,23 @@ export function Notes({ module: { notes } }: { module: IntegrationModule }) {
             to know
           </summary>
           <div className="mt-2 grid gap-1.75">
-            {more.map((note) => (
-              <p key={note}>
-                <Prose text={note} />
-              </p>
-            ))}
+            <Lines notes={more} />
           </div>
         </details>
       )}
     </div>
   );
 }
+
+const Lines = ({ notes }: { notes: readonly string[] }) => (
+  <>
+    {notes.map((note) => (
+      <p key={note}>
+        <Prose text={note} />
+      </p>
+    ))}
+  </>
+);
 
 export const Facts = ({ module }: { module: IntegrationModule }) => (
   <dl className="mh-facts">

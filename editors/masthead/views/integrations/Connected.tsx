@@ -12,7 +12,7 @@ const number = new Intl.NumberFormat("en");
 export function Connected({
   module,
   channel,
-  connecting: { check, problem, isBusy, test },
+  connecting: { check, reason, problem, isBusy, test },
   onOtherKeys,
 }: {
   module: IntegrationModule;
@@ -61,7 +61,7 @@ export function Connected({
         {check?.state === "CONNECTED" &&
           `${module.name} answered at ${times.clock(now)}. Everything works, and nothing was posted.`}
       </p>
-      <Trouble text={problem} />
+      <Trouble text={reason ?? problem} />
       {twin && (
         <p className="mh-notes" data-look="red">
           “{twin.name}” posts to the same account, so a post for both would
@@ -74,7 +74,7 @@ export function Connected({
           busyLabel={`Asking ${module.name}`}
           onClick={() => void test()}
         >
-          Test it
+          Test it{module.testCost && ` (costs ${module.testCost})`}
         </Button>
         <Button look="quiet" onClick={onOtherKeys}>
           Use other keys

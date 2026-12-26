@@ -15,16 +15,20 @@ import { Button, ChannelMark, Dialog } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
 
 export type Leaving = "off" | "disconnect" | "remove";
+/** `rekey`: it needs a new sign-in until new keys work. */
+type Losing = Leaving | "rekey";
 
-const stepFor = (leaving: Leaving, id: string) =>
+const stepFor = (leaving: Losing, id: string) =>
   leaving === "off"
     ? changes.setChannelEnabled({ id, enabled: false })
     : leaving === "disconnect"
       ? changes.setChannelConnection({ id, state: "DISCONNECTED" })
-      : changes.removeChannel({ id });
+      : leaving === "rekey"
+        ? changes.setChannelConnection({ id, state: "NEEDS_RECONNECT" })
+        : changes.removeChannel({ id });
 
 /** What leaving does to posts and presets, or why it isn't possible. */
-export function useLeaving(channelId: string, leaving: Leaving) {
+export function useLeaving(channelId: string, leaving: Losing) {
   const ready = useReady();
   const room = useRoom();
   const now = useMinute();

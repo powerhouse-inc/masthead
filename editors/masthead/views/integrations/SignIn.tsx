@@ -6,12 +6,13 @@ import type { Connecting } from "./use-connect.js";
 
 export function SignIn({
   serviceName,
-  connecting: { channel, check, problem, isBusy, signIn, test },
-  onOtherKeys,
+  connecting: { channel, reason, problem, isBusy, signIn, test },
+  onKeys,
 }: {
   serviceName: string;
   connecting: Connecting;
-  onOtherKeys: () => void;
+  /** Leads to the form. */
+  onKeys: () => void;
 }) {
   const [isAway, setAway] = useState(false);
   // Whoever comes back to this tab has most likely signed in.
@@ -28,21 +29,19 @@ export function SignIn({
       <h3 className="mh-hl text-mh-h-md">
         {account ? "Sign in again" : `Now sign in at ${serviceName}`}
       </h3>
+      <Trouble text={reason} />
       <p>
-        {account
-          ? `${serviceName} has ended the sign-in as ${account}. Your app’s keys are still there, so you only have to sign in.`
-          : check?.signIn
-            ? `Your keys are saved. Sign in as the account that is to post, and allow Masthead to.`
-            : `Sign in as the account that is to post, and allow Masthead to.`}{" "}
-        Nothing is posted.
+        {account && `It was connected as ${account}. `}
+        Sign in at {serviceName} as the account that is to post, and allow
+        Masthead to. Nothing is posted.
       </p>
-      <Trouble text={problem} />
       {isAway && (
         <p role="status">
           {serviceName} is open in another tab. Once you have signed in there,
           come back here.
         </p>
       )}
+      <Trouble text={problem} />
       <div className="flex flex-wrap items-start gap-2">
         {isAway && (
           <Button
@@ -64,8 +63,8 @@ export function SignIn({
         >
           {isAway ? "Open it again" : `Sign in at ${serviceName}`}
         </Button>
-        <Button look="quiet" onClick={onOtherKeys}>
-          Use other keys
+        <Button look="quiet" onClick={onKeys}>
+          Connect it again with keys
         </Button>
       </div>
     </div>

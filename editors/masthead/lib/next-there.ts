@@ -31,8 +31,7 @@ export function nextThere(
       (one) => one.channelId === channelId,
     );
     if (!place) continue;
-    const isHeld =
-      isCutOff || heldPlaces(post.state, room).includes(channelId);
+    const isHeld = isCutOff || heldPlaces(post.state, room).includes(channelId);
     found[isHeld ? "held" : "planned"].push({ post, at: place.at });
   }
   const byTime = (one: Coming, other: Coming) =>

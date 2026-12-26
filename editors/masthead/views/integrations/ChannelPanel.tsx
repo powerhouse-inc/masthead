@@ -3,15 +3,17 @@ import { useId, useState } from "react";
 import type { IntegrationModule } from "../../../../integrations/types.js";
 import { can } from "../../../../lib/roles.js";
 import type { Channel } from "../../lib/newsroom.js";
+import { nextThere, type NextThere } from "../../lib/next-there.js";
 import { hrefOf } from "../../lib/place.js";
 import { inSentence } from "../../lib/places.js";
 import { adminsOf } from "../../lib/room.js";
-import { upcoming } from "../../lib/runsheet.js";
 import { titleOf } from "../../lib/standing.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { goTo } from "../../lib/use-place.js";
 import { Button, ChannelMark, SidePanel } from "../../ui/index.js";
 import { Facts, Notes } from "./About.js";
+import { postCount } from "../Affected.js";
+import { Broken, useReason } from "./Broken.js";
 import { ByHand } from "./ByHand.js";
 import { ChannelSwitch } from "./ChannelSwitch.js";
 import { Connected } from "./Connected.js";
@@ -29,9 +31,12 @@ const close = () => goTo(hrefOf("integrations"));
 export function ChannelPanel({
   id,
   isAnother,
+  onMade,
 }: {
   id: string;
   isAnother: boolean;
+  /** A channel was made here, and the panel is about that one from now on. */
+  onMade: (channelId: string) => void;
 }) {
   const { publication, modules } = useReady();
   const { channels } = publication.state;
@@ -42,20 +47,22 @@ export function ChannelPanel({
     ? undefined
     : (named ?? channels.find((one) => one.moduleId === moduleId));
   if (!module) return <Missing channel={known} />;
-  return <Body module={module} known={known} />;
+  return <Body module={module} known={known} onMade={onMade} />;
 }
 
 function Body({
   module,
   known,
+  onMade,
 }: {
   module: IntegrationModule;
   known: Channel | undefined;
+  onMade: (channelId: string) => void;
 }) {
   const { publication, workflowsMissing } = useReady();
   const room = useRoom();
   const mayChange = can(room.me.role, "manageChannels", false);
-  const connecting = useConnect(module.id, known);
+  const connecting = useConnect(module.id, known, onMade);
   const { channel } = connecting;
   const { kind } = module.delivery;
   // The number that it would have, if there is one already.
@@ -82,7 +89,7 @@ function Body({
       <div className="grid gap-5">
         <p>{module.summary}</p>
         {channel && <OnOff channel={channel} mayChange={mayChange} />}
-        {!channel && <Notes module={module} />}
+        <Notes module={module} isKnown={channel !== undefined} />
         {kind === "handoff" && (
           <ByHand
             module={module}
@@ -109,7 +116,6 @@ function Body({
             {adminsOf(room)}.
           </p>
         )}
-        {channel && <Notes module={module} />}
         <Facts module={module} />
         {channel && kind !== "blog" && mayChange && (
           <Manage channel={channel} module={module} />
@@ -129,8 +135,9 @@ function Connecting({
   suggested: string | null;
 }) {
   const loaded = useForm(module.id);
+  useReason(connecting);
   const [wantsKeys, setWantsKeys] = useState(false);
-  const { channel } = connecting;
+  const { channel, check } = connecting;
   const state = channel?.connectionState ?? "DISCONNECTED";
   if (channel && state === "CONNECTED" && !wantsKeys) {
     return (
@@ -158,24 +165,29 @@ function Connecting({
     );
   }
   const form = loaded.value;
-  if (form.signIn && state === "NEEDS_RECONNECT" && !wantsKeys) {
+  const isBroken = state === "NEEDS_RECONNECT" && !wantsKeys;
+  if (isBroken && form.signIn && !check?.needsKeys) {
     return (
       <SignIn
         serviceName={module.name}
         connecting={connecting}
-        onOtherKeys={() => setWantsKeys(true)}
+        onKeys={() => setWantsKeys(true)}
       />
     );
   }
+  // One element for all cases, so that nothing typed is lost between them.
   return (
-    <KeysForm
-      module={module}
-      form={form}
-      connecting={connecting}
-      suggested={suggested}
-      onDone={() => setWantsKeys(false)}
-      onCancel={wantsKeys ? () => setWantsKeys(false) : undefined}
-    />
+    <div className="grid gap-4">
+      {isBroken && <Broken serviceName={module.name} connecting={connecting} />}
+      <KeysForm
+        module={module}
+        form={form}
+        connecting={connecting}
+        suggested={suggested}
+        onDone={() => setWantsKeys(false)}
+        onCancel={wantsKeys ? () => setWantsKeys(false) : undefined}
+      />
+    </div>
   );
 }
 
@@ -187,19 +199,15 @@ function OnOff({
   channel: Channel;
   mayChange: boolean;
 }) {
-  const { posts } = useReady();
+  const { posts, workflowsMissing } = useReady();
   const room = useRoom();
-  const now = useMinute();
   const label = useId();
-  const next = posts
-    .flatMap((post) =>
-      upcoming(post, room)
-        .filter(({ channelId }) => channelId === channel.id)
-        .map(({ at }) => ({ post, at })),
-    )
-    .sort((one, other) => (one.at ?? Infinity) - (other.at ?? Infinity));
-  const first = next.at(0);
-  const rest = next.length - 1;
+  const { planned, held } = nextThere(
+    channel.id,
+    posts,
+    room,
+    workflowsMissing === null,
+  );
   return (
     <div className="flex items-start gap-4 border-y-[1.5px] border-mh-rule py-3">
       <div className="min-w-0 flex-1">
@@ -207,18 +215,14 @@ function OnOff({
           {channel.enabled ? "On" : "Off"}
         </p>
         <p className="text-mh-sm wrap-anywhere">
-          {first === undefined ? (
-            `No planned post goes to ${inSentence(channel.id, room)}.`
-          ) : (
-            <>
-              Next there:{" "}
-              <a className="mh-link" href={hrefOf("post", first.post.id)}>
-                {titleOf(first.post)}
-              </a>
-              {first.at !== null && `, ${room.times.whenAt(first.at, now)}`}
-              {rest > 0 && `, and ${rest} more`}.
-            </>
-          )}
+          {planned.length + held.length === 0 &&
+            `No planned post goes to ${inSentence(channel.id, room)}.`}
+          <Coming posts={planned} says="Planned there:" />
+          {planned.length > 0 && held.length > 0 && " "}
+          <Coming
+            posts={held}
+            says={`${postCount(held.length)} ${held.length === 1 ? "waits" : "wait"} for it and can’t go there now:`}
+          />
         </p>
       </div>
       <ChannelSwitch
@@ -227,6 +231,31 @@ function OnOff({
         mayChange={mayChange}
       />
     </div>
+  );
+}
+
+/** The first of them, with its time, and how many more. */
+function Coming({
+  posts,
+  says,
+}: {
+  posts: NextThere["planned"];
+  says: string;
+}) {
+  const { times } = useRoom();
+  const now = useMinute();
+  const first = posts.at(0);
+  if (!first) return null;
+  const rest = posts.length - 1;
+  return (
+    <>
+      {says}{" "}
+      <a className="mh-link" href={hrefOf("post", first.post.id)}>
+        {titleOf(first.post)}
+      </a>
+      {first.at !== null && `, ${times.whenAt(first.at, now)}`}
+      {rest > 0 && `, and ${rest} more`}.
+    </>
   );
 }
 

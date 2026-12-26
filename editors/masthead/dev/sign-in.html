@@ -15,10 +15,19 @@
   </head>
   <body>
     <h1>A pretended sign-in</h1>
-    <p>
+    <p id="text">
       Here the service would ask you to sign in and to allow Masthead to post.
-      It counts as done. Close this tab and go back.
+      If you close this tab instead, nobody has signed in.
     </p>
-    <button onclick="window.close()">Close this tab</button>
+    <button id="allow">Sign in and allow it</button>
+    <script>
+      document.getElementById("allow").onclick = () => {
+        const channel = new URLSearchParams(location.search).get("channel");
+        // `main.tsx` listens. The real service calls the Switchboard back.
+        new BroadcastChannel("masthead-sign-in").postMessage(channel);
+        document.getElementById("text").textContent =
+          "Done. Close this tab and go back.";
+      };
+    </script>
   </body>
 </html>
