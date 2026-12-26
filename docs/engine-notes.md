@@ -194,3 +194,9 @@ them and npm by name for every piece that isn't installed in the version that a
 step pins. The test gives it a registry where nobody answers, refuses every other
 connection that would leave the computer (`scripts/test-engine/no-way-out.ts`),
 and prints whom it refused.
+
+It also plays two others: a channel's webhook, and a server on the internet whose
+images people show in their posts. That one has a public address for the
+Switchboard only, and a certificate made for the run. For an outage nobody waits:
+the Switchboard starts with its clock ahead (`clock.ts`), and so do the processes
+of the pieces, or they would refuse Masthead's seal.

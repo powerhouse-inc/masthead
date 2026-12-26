@@ -405,7 +405,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSend", {
     description:
-      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then, by the server's clock and a little behind it, but later than `after`. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. An approval also needs a copy of each image from another server that was there before it: `PROBLEMS` then has the code `image-not-copied`, and `mastheadOutsideImages` shows the copies. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then, by the server's clock and a little behind it, but later than `after`. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
     args: {
       postId: POST_ID,
       actions: ph.list(hostScalars.JSONObject({ required: true }), {

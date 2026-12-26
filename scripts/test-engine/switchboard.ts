@@ -201,11 +201,13 @@ export async function startSwitchboard(options: {
     }
   }
 
+  const hasEngine = env.PH_WORKFLOWS_ENABLED !== "false";
   const isReady = async () => {
     const { data } = await gql<{
       mastheadFeatures: { ready: boolean; workflows: boolean };
     }>("masthead-api", "{ mastheadFeatures { ready workflows } }");
-    return data?.mastheadFeatures.ready && data.mastheadFeatures.workflows;
+    const { ready, workflows } = data?.mastheadFeatures ?? {};
+    return ready && (workflows || !hasEngine);
   };
   for (let tries = 0; !(await isReady().catch(() => false)); tries++) {
     if (child.exitCode !== null || tries > 480) {
