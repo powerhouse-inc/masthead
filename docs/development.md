@@ -147,6 +147,13 @@ For a new version of a model, follow Powerhouse's guide. A post that the Switchb
 
 Both decide on the Switchboard's grants with Powerhouse's own rules, from `testing-permissions.ts`. Its `doors` are what somebody can do past Masthead.
 
+Two more run a real Switchboard with the built package, on this computer only. They aren't part of `pnpm test`, and take some minutes. Run them after every update of Powerhouse:
+
+- `pnpm test:engine engine.real`: connecting a channel and sending. See `docs/engine-notes.md`.
+- `pnpm test:engine claims.real`: somebody who takes the ids of Masthead's documents as slugs, while a publication is being made and in a loop. It prints a table of what that costs both sides. Run it also after a change of `permissions/own-id.ts` or `permissions/create.ts`.
+
+`pnpm test:engine` runs both.
+
 A test that has to run with `SKIP_CREDENTIAL_VERIFICATION` sets `MASTHEAD_TESTS_TRUST_ANY_SIGN_IN=true` as well. Nothing else may.
 
 `pnpm build` also checks that the built package imports nothing that `package.json` doesn't list as a dependency or peer dependency.

@@ -186,7 +186,7 @@ installed piece, and not only to its name.
 
 ## Trying the real engine
 
-`pnpm test:engine` builds a copy of the project and runs it on this computer. By
+`pnpm test:engine engine.real` builds a copy of the project and runs it on this computer. By
 itself, a Switchboard asks others: at the start it loads the lists of pieces from
 the registry (`registry.vetra.io`) and from `cloud.activepieces.com`, and it asks
 them and npm by name for every piece that isn't installed in the version that a

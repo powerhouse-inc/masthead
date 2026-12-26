@@ -1,5 +1,5 @@
 /**
- * Goes into the copy that `pnpm test:engine` runs, and nowhere else. It uses the
+ * Goes into the copy that `engine.real.ts` runs, and nowhere else. It uses the
  * engine as the publisher does: from a timer, with no request and nobody signed
  * in. What to do arrives as files, and the results leave as files.
  */
