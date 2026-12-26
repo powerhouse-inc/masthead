@@ -11,6 +11,7 @@ import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useGoOn } from "../../lib/use-shortcuts.js";
 import type { NewPart } from "../../lib/what-is-new.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
 import { After } from "./After.js";
@@ -130,7 +131,9 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     ...{ draft, page, reading, openId, settled: advice.settled },
     ...{ choose, setWhose },
     onText: useCallback(() => setShown("text"), []),
+    onReview: useCallback(() => setShown("review"), []),
   });
+  useGoOn(page, ways.goOn);
   const [, uploads] = useUploads(post.id);
   const { say } = useToaster();
   const isOwn =

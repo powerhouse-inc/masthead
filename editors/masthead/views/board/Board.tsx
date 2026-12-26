@@ -147,7 +147,7 @@ export function Board({ place }: { place: Place }) {
     if (card instanceof HTMLElement) setTouched(card.dataset.movable ?? null);
   }
 
-  useBoardFocus(area, moves);
+  useBoardFocus(area, moves, touched);
 
   const post = opened && posts.find(({ id }) => id === opened.postId);
   const limit = LIMIT[perRow];

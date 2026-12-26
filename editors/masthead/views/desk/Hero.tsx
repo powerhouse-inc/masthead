@@ -1,5 +1,6 @@
 /** The run sheet at its largest: what goes out next, and all that follows. */
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { needsSay } from "../../lib/drive-badge.js";
 import { layLine } from "../../lib/line.js";
 import { hrefOf } from "../../lib/place.js";
 import { routeOf } from "../../lib/route.js";
@@ -8,6 +9,7 @@ import { placesOf, stuckPlaces } from "../../lib/places.js";
 import { titleOf, turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
+import { useNeedCount } from "../../lib/use-need-count.js";
 import { useRun } from "../../lib/use-run.js";
 import { awaitsReviewBy } from "../../lib/waiting.js";
 import {
@@ -140,8 +142,31 @@ function Next({ item, left }: { item: RunItem; left: number }) {
           )}
           {kind === "post" && <MoveMenu post={post} />}
         </div>
+        <ToNeeds />
       </div>
     </>
+  );
+}
+
+/** On a phone, what needs somebody begins below the fold. */
+function ToNeeds() {
+  const isPhone = useIsPhone();
+  const count = useNeedCount();
+  if (!isPhone || count === 0) return null;
+  return (
+    <p className="mt-3.5!">
+      <button
+        type="button"
+        className="mh-link min-h-9"
+        onClick={() => {
+          const headline = document.getElementById("mh-needs");
+          headline?.scrollIntoView({ block: "start" });
+          headline?.focus({ preventScroll: true });
+        }}
+      >
+        {needsSay(count)}
+      </button>
+    </p>
   );
 }
 

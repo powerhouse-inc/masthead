@@ -47,6 +47,7 @@ export function useWays({
   choose,
   setWhose,
   onText,
+  onReview,
 }: {
   draft: Draft;
   page: RefObject<HTMLElement | null>;
@@ -59,6 +60,8 @@ export function useWays({
   setWhose: (person: string | null) => void;
   /** Shows the text, where a phone shows something else. */
   onText: () => void;
+  /** The same for the review. */
+  onReview: () => void;
 }) {
   const room = useRoom();
   const { say } = useToaster();
@@ -114,5 +117,23 @@ export function useWays({
     [choose, firstId, onText, page],
   );
 
-  return { show, showWriter, goTo };
+  /** To the review, and there to the button that leads on. */
+  const goOn = useCallback(() => {
+    onReview();
+    // On a phone it is in another view.
+    requestAnimationFrame(() => {
+      const next = page.current?.querySelector<HTMLElement>(
+        ".mh-cx-review [data-verdict]",
+      );
+      const button = next?.querySelector<HTMLElement>(
+        "button:not([aria-disabled=true])",
+      );
+      const isOut = page.current?.querySelector<HTMLElement>(
+        ".mh-cx-review h2[tabindex]",
+      );
+      (button ?? next ?? isOut)?.focus();
+    });
+  }, [onReview, page]);
+
+  return { show, showWriter, goTo, goOn };
 }

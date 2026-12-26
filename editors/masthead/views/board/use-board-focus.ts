@@ -11,10 +11,42 @@ import { isNowhere } from "../../lib/focus.js";
 const cardOf = (area: Element | null, id: string) =>
   area?.querySelector(`[data-movable="${CSS.escape(id)}"]`);
 
+const ARROW = /^Arrow(?:Up|Down|Left|Right)$/;
+
+/** With the focus on no card, an arrow goes to the one used last, or the first. */
+function useArrowsIn(
+  areaRef: RefObject<HTMLElement | null>,
+  touched: string | null,
+) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const { key, target, ctrlKey, metaKey, altKey, shiftKey } = event;
+      if (!ARROW.test(key) || ctrlKey || metaKey || altKey || shiftKey) return;
+      const area = areaRef.current;
+      const app = area?.closest(".mh-app");
+      const isOnCard = !isNowhere() && target !== area?.closest("main");
+      if (!area || event.defaultPrevented || isOnCard) return;
+      if (app?.querySelector("dialog[open], [role=menu]:popover-open")) return;
+      const card =
+        (touched === null ? null : cardOf(area, touched)) ??
+        area.querySelector("[data-step] [data-movable]");
+      if (!card) return;
+      event.preventDefault();
+      focusCard(card);
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [areaRef, touched]);
+}
+
 export function useBoardFocus(
   areaRef: RefObject<HTMLElement | null>,
   { opened, moved }: BoardMoves,
+  /** The card that somebody has used last. */
+  touched: string | null,
 ) {
+  useArrowsIn(areaRef, touched);
+
   /** After a panel, back on the card, unless the browser has done that. */
   const asked = useRef<string | null>(null);
   useEffect(() => {

@@ -92,6 +92,34 @@ export function useShortcuts(
 /** Something that has a use for keys of its own. */
 const PRESSABLE = "button, a, select, summary";
 
+/** Whether a key is meant for this app, and nothing is open over it. */
+const isFor = (app: Element, target: EventTarget | null) =>
+  (target === document.body ||
+    (target instanceof Node && app.contains(target))) &&
+  !isCovered(app);
+
+/**
+ * Ctrl or Cmd with Enter, also while somebody writes: on to what comes next. It
+ * only goes there, and presses nothing.
+ */
+export function useGoOn(part: RefObject<HTMLElement | null>, goOn: () => void) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const { key, target, ctrlKey, metaKey, shiftKey, altKey } = event;
+      if (key !== "Enter" || !(ctrlKey || metaKey) || shiftKey || altKey)
+        return;
+      const app = part.current?.closest(".mh");
+      if (!app || !isFor(app, target)) return;
+      event.preventDefault();
+      if (!event.repeat) goOn();
+    }
+    // Before a button that has the focus takes it for a press.
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [part, goOn]);
+}
+
 /** What a single key of a screen can be. */
 export interface ScreenKey {
   letter: string;
@@ -119,10 +147,7 @@ export function useKeys(
       if (event.defaultPrevented) return;
       const hasModifier = ctrlKey || metaKey || altKey || hasAltGr(event);
       if (!app || hasModifier || repeat || !hasLetters()) return;
-      const isOurs =
-        target === document.body ||
-        (target instanceof Node && app.contains(target));
-      if (!isOurs || isTyping(target) || isCovered(app)) return;
+      if (!isFor(app, target) || isTyping(target)) return;
       const isOnButton =
         target instanceof Element && target.closest(PRESSABLE) !== null;
       const digit = isOnButton ? null : digitOf(event);

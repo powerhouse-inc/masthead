@@ -1,8 +1,8 @@
 /** The bar on top, and the same places at the bottom of a phone. */
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { needsSay } from "../lib/drive-badge.js";
-import { needsOf } from "../lib/needs.js";
 import { hrefOf, type View } from "../lib/place.js";
+import { useNeedCount } from "../lib/use-need-count.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import { usePlace } from "../lib/use-place.js";
 import { Icon, IconButton, LinkButton } from "../ui/index.js";
@@ -16,13 +16,6 @@ const PLACES: { view: View; label: string; icon: IconName }[] = [
   { view: "board", label: "Board", icon: "board" },
   { view: "integrations", label: "Integrations", icon: "plug" },
 ];
-
-function useNeedCount(): number {
-  const { posts } = useReady();
-  const room = useRoom();
-  const now = useMinute();
-  return useMemo(() => needsOf(posts, room, now).length, [posts, room, now]);
-}
 
 /** The same number for Connect, on the publication's drive. */
 export function TellNeeds() {
