@@ -1,18 +1,10 @@
 /** In place of the screens that aren't built yet: what will be there. */
 import type { ReactNode } from "react";
-import { NOT_YET, NOT_YET_TEXT } from "../lib/not-yet.js";
-import { ADDRESS_STAYS, addressOf, shortAddress } from "../lib/page-address.js";
 import { hrefOf, type Place } from "../lib/place.js";
-import { channelTrouble } from "../lib/places.js";
 import { missedSlotOf, slotOf, standing, titleOf } from "../lib/standing.js";
 import { capital } from "../lib/time.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
-import {
-  ChannelMark,
-  EmptyState,
-  LinkButton,
-  StatusMark,
-} from "../ui/index.js";
+import { EmptyState, LinkButton, StatusMark } from "../ui/index.js";
 import { PostTexts } from "./PostTexts.js";
 
 export function Page({
@@ -85,72 +77,6 @@ export const Settings = () => (
       the drive in Connect.
     </Soon>
   </Page>
-);
-
-export function Integrations() {
-  const { publication } = useReady();
-  const room = useRoom();
-  return (
-    <Page title="Integrations">
-      <Soon>
-        Every place a post can go to, with a switch, a test and what it costs.
-        This is what the publication has today.
-      </Soon>
-      <ul className="grid w-full max-w-160">
-        {publication.state.channels.map(
-          ({ id, name, moduleId, ...channel }) => {
-            const trouble = channelTrouble(id, room);
-            const address = addressOf(channel);
-            const account = channel.accountLabel;
-            return (
-              <Line
-                key={id}
-                moduleId={moduleId}
-                name={name}
-                state={trouble ? "trouble" : "on"}
-              >
-                {trouble ??
-                  (address
-                    ? `Published by hand on ${shortAddress(address)}. ${ADDRESS_STAYS}`
-                    : account
-                      ? `Connected as ${account}`
-                      : "On, built in")}
-              </Line>
-            );
-          },
-        )}
-        {NOT_YET.map(({ moduleId, name }) => (
-          <Line key={moduleId} moduleId={moduleId} name={name} state="off">
-            {NOT_YET_TEXT}
-          </Line>
-        ))}
-      </ul>
-    </Page>
-  );
-}
-
-const Line = ({
-  moduleId,
-  name,
-  state,
-  children,
-}: {
-  moduleId: string;
-  name: string;
-  state: "on" | "off" | "trouble";
-  children: ReactNode;
-}) => (
-  <li className="flex items-center gap-3.5 border-t-[1.5px] border-mh-rule py-3">
-    <ChannelMark moduleId={moduleId} state={state} size="l" />
-    <span>
-      <b className="block text-mh-lg leading-tight font-semibold">{name}</b>
-      <span
-        className={`text-mh-sm ${state === "trouble" ? "font-semibold text-mh-red" : "text-mh-ink-soft"}`}
-      >
-        {children}
-      </span>
-    </span>
-  </li>
 );
 
 /** Read only until the composer comes. */

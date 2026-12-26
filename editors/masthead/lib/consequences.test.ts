@@ -5,6 +5,7 @@ import {
   movesAlong,
   offSlot,
   placesLost,
+  presetsLost,
   verdictsChanged,
 } from "./consequences.js";
 import { roomOf, type Room } from "./room.js";
@@ -90,6 +91,19 @@ describe("a channel that is switched off", () => {
 
   it("changes nothing where it gets nothing already", () => {
     expect(placesLost(posts, before, off("linkedin"), "linkedin")).toEqual([]);
+  });
+});
+
+describe("presets", () => {
+  it("lose a channel that is removed, or go with their main place", () => {
+    const without = (id: string) =>
+      roomAfter(after(ready, changes.removeChannel({ id })));
+    expect(presetsLost(before, without("substack"))).toEqual([
+      { name: "Substack letter", disappears: true },
+    ]);
+    expect(presetsLost(before, without("mastodon"))).toEqual([
+      { name: "Social only", disappears: false },
+    ]);
   });
 });
 

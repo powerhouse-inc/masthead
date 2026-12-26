@@ -255,3 +255,23 @@ export function movesAlong(
     tooLate,
   };
 }
+
+// ── presets without a channel ─────────────────────────────────────────────
+
+export interface PresetLost {
+  name: string;
+  /** All of it goes, since no post could use what is left. */
+  disappears: boolean;
+}
+
+/** The presets that lose a place, or go with it. */
+export const presetsLost = (
+  { publication: { presets } }: Room,
+  { publication: afterwards }: Room,
+): PresetLost[] =>
+  presets.flatMap(({ id, name, destinations }) => {
+    const left = afterwards.presets.find((preset) => preset.id === id);
+    const disappears = left === undefined;
+    const isSame = left?.destinations.length === destinations.length;
+    return isSame ? [] : [{ name, disappears }];
+  });

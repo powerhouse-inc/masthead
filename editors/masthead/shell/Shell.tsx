@@ -101,17 +101,18 @@ function Arrival({
 }): ReactNode {
   const { posts } = useReady();
   const [said, setSaid] = useState("");
-  const shown = useRef(`${view} ${id}`);
+  const { isOver } = VIEWS[view];
+  const here = isOver ? view : `${view} ${id}`;
+  const shown = useRef(here);
   const post = posts.find((one) => view === "post" && one.id === id);
   const name = post ? titleOf(post) : VIEWS[view].name;
   useEffect(() => {
-    const here = `${view} ${id}`;
     if (shown.current === here) return;
     shown.current = here;
     scroller.current?.scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
     setSaid(name);
-  }, [view, id, name, main, scroller]);
+  }, [here, name, main, scroller]);
   return (
     <p className="sr-only" aria-live="polite">
       {said}

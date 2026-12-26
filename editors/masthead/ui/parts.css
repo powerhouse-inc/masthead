@@ -1,0 +1,127 @@
+/* Integrations and Settings: a part of the publication below a thick line, its
+   name on the left and what belongs to it on the right. */
+@layer external-packages {
+  .mh-part {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 14px 24px;
+    padding: 18px 0 30px;
+    border-top: 3px solid var(--mh-ink);
+    scroll-margin-top: 150px;
+  }
+  @container mh (width <= 1100px) {
+    .mh-part {
+      grid-template-columns: minmax(0, 1fr);
+      padding-bottom: 24px;
+    }
+  }
+
+  .mh-cells {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+    column-gap: 32px;
+    /* The first name stands level with the part's own. */
+    margin-top: -14px;
+  }
+  @container mh (width <= 1100px) {
+    .mh-cells {
+      margin-top: -6px;
+    }
+  }
+  .mh-cell {
+    position: relative;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    min-height: 4.875rem;
+    padding: 11px 0;
+    border-bottom: 1.5px solid var(--mh-rule);
+
+    /* All of the cell opens it, but for the switch. */
+    & > div > h3 > a::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+    &:has(> div > h3 > a:hover) {
+      background: var(--mh-wash);
+      box-shadow:
+        -10px 0 0 var(--mh-wash),
+        10px 0 0 var(--mh-wash);
+    }
+    & > .mh-switch {
+      z-index: 1;
+    }
+  }
+
+  /* A round field to find something, and a round choice beside it. */
+  .mh-round .mh-field {
+    border-radius: 999px;
+    padding-inline: 16px;
+  }
+  .mh-search {
+    position: relative;
+
+    & svg {
+      position: absolute;
+      left: 13px;
+      top: 50%;
+      width: 16px;
+      height: 16px;
+      transform: translateY(-50%);
+      pointer-events: none;
+    }
+    & .mh-field {
+      padding-left: 38px;
+    }
+  }
+
+  /* What somebody has to know before, beside a blue line. */
+  .mh-notes {
+    display: grid;
+    gap: 7px;
+    padding-left: 14px;
+    border-left: 4px solid var(--mh-pencil-line);
+
+    &[data-look="red"] {
+      border-color: var(--mh-red);
+    }
+  }
+  .mh-steps {
+    display: grid;
+    gap: 9px;
+    counter-reset: step;
+
+    & > li {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr);
+      gap: 10px;
+      counter-increment: step;
+    }
+    & > li::before {
+      content: counter(step);
+      display: grid;
+      place-items: center;
+      width: 24px;
+      height: 24px;
+      border: 1.5px solid var(--mh-pencil-line);
+      border-radius: 50%;
+      color: var(--mh-pencil);
+      font-weight: 600;
+      font-size: 0.78125rem;
+    }
+  }
+  .mh-facts {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 5px 16px;
+    padding: 12px 0;
+    border-block: 1.5px solid var(--mh-rule);
+    font-size: 0.84375rem;
+
+    & dt {
+      color: var(--mh-ink-soft);
+    }
+  }
+}
