@@ -7,6 +7,8 @@
  * DEV publishes no size for a cover, so this is what Masthead takes.
  */
 export const MAX_TAGS = 4;
+export const TAG_LENGTH = 30;
+export const TITLE_LENGTH = 128;
 
 export const IMAGE = {
   types: ["image/jpeg", "image/png", "image/webp", "image/gif"],
