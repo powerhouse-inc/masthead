@@ -73,9 +73,9 @@ interface Run {
 
 /** As the engine's journal has it: with the time at which the channel answered. */
 export const answeredNow = (says: SendResult): SendResult =>
-  says.kind === "sent" || says.kind === "refused"
-    ? { at: new Date().toISOString(), ...says }
-    : says;
+  says.kind === "running" || says.kind === "not-sent"
+    ? says
+    : { at: new Date().toISOString(), ...says };
 
 /**
  * Answers as the bridge promises, see "What the publisher has to know" in
@@ -169,7 +169,8 @@ export class FakeEngine {
   crash(): void {
     for (const run of this.runs) {
       if (run.says.kind === "running") {
-        run.says = { kind: "unclear", reason: "The Switchboard stopped." };
+        const reason = "The Switchboard stopped.";
+        run.says = answeredNow({ kind: "unclear", reason });
       }
     }
   }

@@ -28,6 +28,8 @@ export const NOT_HANDED_OVER =
   "For an hour, Masthead couldn't hand this over to its channel. Nothing was posted. Send it again, or leave it out. If it fails once more, whoever runs the Switchboard finds the reason in its log.";
 export const LONG_IN_LINE =
   "This has waited for more than an hour, because other posts to this channel are ahead of it. Nothing was posted yet. If it doesn't go out within two hours of its time, Masthead asks you what to do.";
+export const LOOKED_TOO_EARLY =
+  "The first try was still on its way when somebody wanted this sent again. It is over now, and may have arrived meanwhile. Look at the channel once more before you send it again.";
 export const NEVER_CAME_BACK =
   "For more than an hour, the channel hasn't said what became of this post. This channel gets no other post until that call ends or the Switchboard is restarted. So ask whoever runs the Switchboard to restart it, and look at the channel before you send the post again.";
 

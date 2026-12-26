@@ -258,7 +258,8 @@ class Outside {
       // What had waited goes out by itself later.
       if (this.random.chance(40)) continue;
       if (this.random.chance(50)) this.arrives(run);
-      run.says = { kind: "unclear", reason: "The Switchboard stopped." };
+      const reason = "The Switchboard stopped.";
+      run.says = answeredNow({ kind: "unclear", reason });
     }
   }
 }

@@ -24,6 +24,7 @@ import {
 import {
   BLOG_LATE,
   BLOG_SILENT,
+  LOOKED_TOO_EARLY,
   NO_ANSWER_TEXT,
   NOT_READY,
   NOTHING_POSTED,
@@ -107,6 +108,12 @@ export function createHandOver(
     if (!unsure) return accountNow(channelId);
     const before = await askFor(claim, claim.claimed_at);
     if (before === undefined || before.kind === "sent") return before;
+    // Whoever has looked can't have seen what arrived after that.
+    const isOutdated =
+      before.kind === "unclear" &&
+      before.at !== undefined &&
+      Date.parse(before.at) > Date.parse(claim.due_at ?? before.at);
+    if (isOutdated) return { kind: "unclear", reason: LOOKED_TOO_EARLY };
     let now = await accountNow(channelId);
     if (now.account === null && claim.account !== null) {
       // A name can be old or missing until the connection is tried.

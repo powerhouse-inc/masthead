@@ -217,7 +217,9 @@ page can go by its connection.
 
 **A send that never comes back** keeps its channel's line until the call ends or
 the Switchboard is restarted. People can decide about its place after an hour, but
-"send it again" waits for the same line, so nothing goes twice.
+"send it again" waits for the same line. If the first try was over only after
+somebody said so, it can have arrived since they looked: the place is `UNCLEAR`
+again, and they look once more.
 
 **`NEEDS_ACTION` becomes `SENT` by itself** if the post is out, only its link was
 missing, and nobody waits for that any more.

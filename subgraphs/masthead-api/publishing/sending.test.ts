@@ -584,6 +584,29 @@ describe("when it can't be sent right away", () => {
       expect(world.engine.arrived).toHaveLength(1);
     });
 
+    it("isn't sent again by a word from before it was over", async () => {
+      const { id } = await hangs();
+      await world.says(id, x, "QUEUED");
+      world.clock("10:05");
+      // It arrives, and nobody hears of that, as somebody restarts it now.
+      world.restart();
+      world.engine.fate = () => SENT;
+      await world.at("10:06", id);
+      await world.at("10:07", id);
+      expect(world.engine.tries).toHaveLength(1);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        status: "UNCLEAR",
+        error: expect.stringMatching(
+          /^The first try was still on its way.*Look at the channel once more/,
+        ) as string,
+      });
+      // Now they have looked.
+      await world.says(id, x, "QUEUED");
+      await world.at("10:08", id);
+      expect(status(id)).toBe("SENT");
+      expect(world.engine.tries).toHaveLength(2);
+    });
+
     it("is known to be out if it comes back with that", async () => {
       const { id, comesBack } = await hangs();
       comesBack(SENT);

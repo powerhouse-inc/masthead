@@ -8,8 +8,8 @@
  */
 
 /**
- * With `at`, the engine's journal says when the channel answered. It can be days
- * before anybody asks.
+ * With `at`, the engine's journal says when the channel answered, or when the run
+ * broke off. It can be days before anybody asks.
  */
 export type SendResult =
   | { kind: "sent"; url?: string; at?: string }
@@ -26,7 +26,7 @@ export type SendResult =
       at?: string;
     }
   /** Nobody knows. A person looks at the channel first. */
-  | { kind: "unclear"; reason: string };
+  | { kind: "unclear"; reason: string; at?: string };
 
 export interface Step {
   status: string;
@@ -215,8 +215,8 @@ function linkIn(output: unknown): { url?: string } {
 export function resultOf(run: Run): SendResult {
   const result = saidBy(run);
   const at = run.steps.at(0)?.endedAt ?? run.endedAt;
-  const isAnswer = result.kind === "sent" || result.kind === "refused";
-  return at && isAnswer ? { ...result, at } : result;
+  if (result.kind === "running" || result.kind === "not-sent") return result;
+  return at ? { ...result, at } : result;
 }
 
 function saidBy(run: Run): SendResult {
