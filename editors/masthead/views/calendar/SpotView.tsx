@@ -1,6 +1,7 @@
 /** A time of a day, with the slot, the posts and the teasers that have it. */
-import type { Spot } from "../../lib/calendar.js";
+import { dayAndClock, type Spot } from "../../lib/calendar.js";
 import { keyOf } from "../../lib/moving-slots.js";
+import { useRoom } from "../../lib/use-newsroom.js";
 import { DropZone, FollowTile, PostTile } from "../../ui/index.js";
 import { FillSlot } from "./FillSlot.js";
 
@@ -15,6 +16,7 @@ export function SpotView({
   /** For the narrow columns of the week. */
   isShort?: boolean;
 }) {
+  const { times } = useRoom();
   const { at, slot, isPast, posts, missed, teasers } = spot;
   const isBare = posts.length + missed.length + teasers.length === 0;
   const content = (
@@ -25,11 +27,12 @@ export function SpotView({
       {missed.map((post) => (
         <PostTile key={`missed ${post.id}`} post={post} isShort={isShort} />
       ))}
-      {teasers.map(({ post, channels }) => (
+      {teasers.map(({ post, channels, outBy }) => (
         <FollowTile
           key={`teasers ${post.id}`}
           post={post}
           channels={channels}
+          outBy={outBy === null ? null : dayAndClock(outBy, at, times)}
         />
       ))}
       {slot && !isPast && posts.length === 0 && (

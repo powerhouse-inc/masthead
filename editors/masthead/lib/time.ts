@@ -95,12 +95,16 @@ export function timesIn(timezone: string | null | undefined) {
   const dayOfMonth = (at: number) => local(at).getUTCDate();
   const shortDay = (at: number) => `${weekday(at)} ${dayOfMonth(at)}`;
 
+  /** `Thu 14 Jan`. */
+  const fullDay = (at: number) =>
+    `${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]}`;
+
   function dayName(at: number, now: number): string {
     const away = day(at) - day(now);
     if (away === 0) return "today";
     if (away === 1) return "tomorrow";
     if (away === -1) return "yesterday";
-    return `${shortDay(at)} ${MONTHS[local(at).getUTCMonth()]}`;
+    return fullDay(at);
   }
 
   return {
@@ -113,6 +117,7 @@ export function timesIn(timezone: string | null | undefined) {
     weekday,
     dayOfMonth,
     shortDay,
+    fullDay,
     dayName,
     when: (at: number, now: number) => `${dayName(at, now)}, ${clockName(at)}`,
     /** For the middle of a sentence. */

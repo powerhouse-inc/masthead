@@ -94,18 +94,20 @@ export function followingLook(
       status !== "WAITING" &&
       status !== "QUEUED",
   );
+  const wentWrong = tried
+    .flatMap(
+      ({ channelId, status }) =>
+        TROUBLE[status]?.(room.channelName(channelId)) ?? [],
+    )
+    .at(0);
   if (tried.length === channels.length) {
-    const trouble = tried
-      .flatMap(
-        ({ channelId, status }) =>
-          TROUBLE[status]?.(room.channelName(channelId)) ?? [],
-      )
-      .at(0);
     const isSending = tried.some(({ status }) => status === "SENDING");
     const stage = isSending ? "sending" : "out";
-    return { tone: "out", stage, trouble: trouble ?? null };
+    return { tone: "out", stage, trouble: wentWrong ?? null };
   }
   const stage = "coming";
+  // Another one still waits, and that is no reason to say nothing.
+  if (wentWrong) return { tone: "held", stage, trouble: wentWrong };
   if (PLANNED.has(state.status) && !isApproved(state, room.rules)) {
     return { tone: "pencil", stage, trouble: null };
   }
