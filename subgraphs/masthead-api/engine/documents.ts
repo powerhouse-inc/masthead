@@ -10,17 +10,20 @@ import {
   type Grant,
   type PHDocument,
 } from "document-model";
+import { problem } from "../errors.js";
 import { datedAfter } from "../writes.js";
 import {
   createDocument,
   forget,
   idOf,
   isOurs,
+  isRemembered,
+  NOT_IN_USE,
   remember,
   remembered,
   unmark,
 } from "../permissions/create.js";
-import { byId, existing } from "../permissions/by-id.js";
+import { byId, existing, ifNotGone } from "../permissions/by-id.js";
 import { documentsIn } from "../permissions/find.js";
 import { freeNow, withOwnId } from "../permissions/own-id.js";
 import { hangsOnlyUnder } from "../permissions/parents.js";
@@ -144,6 +147,23 @@ export async function findDocument<TKind extends Kind>(
 }
 
 /**
+ * Refuses if the channel has a document that may be in use, though it can't be
+ * used now. Whoever connects the channel hasn't asked to delete one.
+ */
+async function requireNone(kind: Kind, channelId: string): Promise<void> {
+  const id = await remembered(noteFor(kind, channelId));
+  if (!id || (await isRemembered(id, NOT_IN_USE))) return;
+  if (!(await ifNotGone(id))) return;
+  // Without its drive it looks wrong, too.
+  const driveId = await knownDrive();
+  if (driveId) await ifNotGone(driveId);
+  throw problem(
+    "CHANGED",
+    "This channel's connection was changed past Masthead, so it can't be used, and nothing was changed now. Disconnect the channel, which deletes the connection, and connect it again.",
+  );
+}
+
+/**
  * The id of the channel's document, which is made if there is none. What a crash
  * has left of an earlier one can't be finished, and is deleted.
  */
@@ -155,9 +175,11 @@ export async function needDocument(
   const driveId = await lockedDrive();
   const found = await findDocument(kind, channelId);
   if (found) {
+    await forget(found.header.id, NOT_IN_USE);
     await allowOperations(kind, found);
     return found.header.id;
   }
+  await requireNone(kind, channelId);
   await deleteDocument(kind, channelId, beforeDeleting);
 
   const type = TYPES[kind];
@@ -167,6 +189,7 @@ export async function needDocument(
   };
   const id = await idOf(type, origin);
   // Before it exists, so that it is found again, whatever happens.
+  await remember(id, NOT_IN_USE);
   await remember(id, noteFor(kind, channelId));
   const { state } = await switchboard().client.read.newDocument(type);
   const { global } = state as unknown as { global: object };
@@ -178,6 +201,7 @@ export async function needDocument(
     driveId,
     listed: false,
   });
+  await forget(id, NOT_IN_USE);
   return id;
 }
 
@@ -192,7 +216,11 @@ export async function apply(id: string, actions: Action[]): Promise<void> {
   throw new Error(`A change of a ${document.header.documentType} was refused`);
 }
 
-/** Deletes the channel's document. Does nothing if there is none. */
+/**
+ * Deletes the channel's document. Does nothing if there is none. Only for a
+ * channel that somebody disconnects or that is certainly gone, and for what
+ * `requireNone` lets through.
+ */
 export async function deleteDocument(
   kind: Kind,
   channelId: string,
@@ -201,7 +229,9 @@ export async function deleteDocument(
   const note = noteFor(kind, channelId);
   const id = await remembered(note);
   if (!id) return;
-  if (await byId(id)) {
+  if (await ifNotGone(id)) {
+    // So that this can be finished by whatever comes next.
+    await remember(id, NOT_IN_USE);
     await before(id);
     await unmark(id);
     const { write } = switchboard().client;
@@ -210,6 +240,7 @@ export async function deleteDocument(
   }
   // Last, or a crash before it would leave the document behind for good.
   await forget(id, note);
+  await forget(id, NOT_IN_USE);
 }
 
 /** The workflows of all channels. */

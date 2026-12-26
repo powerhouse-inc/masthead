@@ -331,6 +331,14 @@ export async function remember(
   await permissions.grantPermission(documentId, note, "READ", host.key);
 }
 
+/**
+ * What says for certain that nobody uses a document: it isn't finished yet, or is
+ * about to be deleted. It is noted before anything else and taken away before
+ * anybody can use the document. Without it, Masthead deletes nothing of its own
+ * by itself, whatever looks wrong: see `ifNotGone` for what is certainly gone.
+ */
+export const NOT_IN_USE = "not-in-use";
+
 /** The ids of all documents that `remember` has noted for this. */
 export async function allRemembered(what: string): Promise<string[]> {
   const { permissions, host } = switchboard();

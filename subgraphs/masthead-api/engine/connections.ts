@@ -20,7 +20,7 @@ import {
 } from "../access.js";
 import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
-import { byId, isDeleted } from "../permissions/by-id.js";
+import { byId, ifNotGone, isDeleted } from "../permissions/by-id.js";
 import { enforcement } from "../permissions/enforcement.js";
 import {
   documentsIn,
@@ -168,13 +168,17 @@ async function tryIt(
   return answer;
 }
 
-/** Whether a post of the publication is going out on the channel right now. */
+/**
+ * Whether a post of the publication is going out on the channel right now.
+ * Refuses if one can't be found at the moment, for that could be the one.
+ */
 async function isPosting(
   publication: PublicationDocument,
   channelId: string,
 ): Promise<boolean> {
   const drive = driveOf(publication);
-  for await (const post of documentsIn(drive, Post.documentModel.global.id)) {
+  const type = Post.documentModel.global.id;
+  for await (const post of documentsIn(drive, type, ifNotGone)) {
     if (
       isPost(post) &&
       post.state.global.deliveries.some(

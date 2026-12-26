@@ -137,11 +137,12 @@ const asPublicationOf = async (
 /**
  * What hangs under a drive of ours and has this type, a few at a time, the first
  * link first. That it hangs there says nothing of who has made it: `isPostOf`
- * does, for posts.
+ * does, for posts. `whenAbsent` is as in `inPages`, for ids of any type.
  */
 export async function* documentsIn(
   driveId: DriveId,
   type: string,
+  whenAbsent?: (id: string) => Promise<unknown>,
 ): AsyncGenerator<PHDocument> {
   const { relations } = switchboard();
   const ids: string[] = [];
@@ -154,7 +155,7 @@ export async function* documentsIn(
     ids.push(...page.results.map(({ targetId }) => targetId));
     cursor = page.nextCursor;
   }
-  for await (const document of inPages(ids)) {
+  for await (const document of inPages(ids, undefined, whenAbsent)) {
     if (document.header.documentType === type) yield document;
   }
 }

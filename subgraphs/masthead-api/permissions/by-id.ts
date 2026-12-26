@@ -6,7 +6,7 @@
  */
 import type { ViewFilter } from "@powerhousedao/reactor";
 import { createAction, type PHDocument } from "document-model";
-import { logFailure } from "../errors.js";
+import { logFailure, problem } from "../errors.js";
 import { withOwnId } from "./own-id.js";
 import { switchboard } from "./switchboard.js";
 
@@ -44,21 +44,50 @@ export async function existing<TDocument extends PHDocument = PHDocument>(
  * Whether the document was deleted, for certain. It can also be missing for a
  * moment, while the reactor reads its documents in again, and what this says
  * decides whether others go, too.
+ *
+ * The reactor's client would do with a slug as well, and once a document is
+ * deleted, its id leads to whoever has it as theirs.
  */
 export async function isDeleted(id: string): Promise<boolean> {
-  if (await byId(id, { scopes: ["document"] })) return false;
   try {
     // With the decisions on, this finds deleted ones, too.
-    const { header, state } = await switchboard().client.read.get(id);
-    // Somebody else's can have the id as its slug by now.
-    return header.id === id && state.document.isDeleted === true;
+    const { state } = await switchboard().view.get(id, {
+      scopes: ["document"],
+    });
+    return state.document.isDeleted === true;
   } catch {
     return false;
   }
 }
 
 /**
- * Deletes a document, unless it is deleted already. The links to it stay, and
+ * The document, or nothing if there certainly is none: it was deleted, or never
+ * made. For whatever deletes or replaces something because a document is gone:
+ * one that only can't be found at the moment is refused here.
+ */
+export async function ifNotGone<TDocument extends PHDocument = PHDocument>(
+  id: string,
+): Promise<TDocument | undefined> {
+  const document = await byId<TDocument>(id);
+  if (document || (await isDeleted(id))) return document;
+  // The reactor asks its log for this, where everything stays.
+  if (!(await switchboard().client.write.isDocumentIdTaken(id))) {
+    return undefined;
+  }
+  logOnce(
+    `Document ${id}`,
+    "the reactor can't find it, and doesn't say that it was deleted. Until it does either, Masthead leaves alone whatever belongs to it",
+  );
+  throw problem(
+    "NOT_NOW",
+    "The Switchboard can't find a part of this at the moment, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs the Switchboard: its log says which document it is.",
+  );
+}
+
+/**
+ * Deletes a document, unless it is deleted already. Call it only with something
+ * that proves that the document may go: what it belongs to `isDeleted`, or it is
+ * `NOT_IN_USE`. That something can't be found proves nothing. The links to it stay, and
  * lead nowhere: `deleteDocument` takes them back as well, and fails with that
  * when the drive went first.
  */
@@ -84,11 +113,13 @@ const PAGE = 20;
 
 /**
  * The documents with these ids, page by page. Those that are gone are left out,
- * and so is one that can't be read: it must not stop the others.
+ * and so is one that can't be read: it must not stop the others. Whoever must
+ * not miss one gets the ids of all that were left out, with `whenAbsent`.
  */
 export async function* inPages(
   ids: string[],
   view?: ViewFilter,
+  whenAbsent?: (id: string) => Promise<unknown>,
 ): AsyncGenerator<PHDocument> {
   const { read } = switchboard().client;
   for (let from = 0; from < ids.length; from += PAGE) {
@@ -106,5 +137,8 @@ export async function* inPages(
       }
     }
     yield* documents;
+    if (!whenAbsent) continue;
+    const found = new Set(documents.map(({ header }) => header.id));
+    for (const id of page) if (!found.has(id)) await whenAbsent(id);
   }
 }

@@ -6,7 +6,7 @@
  */
 import type { GlobalStateOf } from "document-model";
 import type { Post } from "../../document-models/post/index.js";
-import { byId } from "./permissions/by-id.js";
+import { ifNotGone } from "./permissions/by-id.js";
 import { isPost } from "./permissions/find.js";
 import type { PostsDB, PostTables } from "./post-tables.js";
 
@@ -47,7 +47,8 @@ export async function takenBy(
     .execute();
   for (const { post_id: other } of rows) {
     if (other === postId || apart.includes(other)) continue;
-    const post = await byId(other);
+    // One that only can't be found at the moment still has it.
+    const post = await ifNotGone(other);
     if (post && isPost(post) && HAS[kind](post.state.global, value)) {
       if (counts(post.state.global)) return other;
       continue;

@@ -4,7 +4,11 @@
  * without a request, a subgraph gets the permission tables. Both hand them over
  * with `introduce`.
  */
-import type { IDocumentIndexer, IReactorClient } from "@powerhousedao/reactor";
+import type {
+  IDocumentIndexer,
+  IDocumentView,
+  IReactorClient,
+} from "@powerhousedao/reactor";
 import type {
   DocumentPermissionService,
   IAuthorizationService,
@@ -20,6 +24,8 @@ export interface Switchboard {
   client: Pick<IReactorClient, "read" | "write">;
   /** What hangs under what. The client's own methods for it know slugs, too. */
   relations: Pick<IDocumentIndexer, "getIncoming" | "getOutgoing">;
+  /** The documents by id only, also those that are deleted. */
+  view: Pick<IDocumentView, "get">;
   authorization: IAuthorizationService;
   /** Only where the Switchboard decides access per document. */
   permissions?: DocumentPermissionService;

@@ -9,12 +9,14 @@ import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
 import { logFailure, problem } from "../errors.js";
 import { write } from "../writes.js";
-import { byId, erase, existing, isDeleted } from "./by-id.js";
+import { erase, existing, ifNotGone, isDeleted } from "./by-id.js";
 import {
   forget,
   idOf,
   isMarked,
+  isRemembered,
   makeDocument,
+  NOT_IN_USE,
   NotOurs,
   place,
   remember,
@@ -31,7 +33,6 @@ import {
 } from "./find.js";
 import { makeGroup } from "./groups.js";
 import { ICON } from "./icon.js";
-import { parentsOf } from "./parents.js";
 import { policyOf } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
@@ -89,12 +90,8 @@ export async function makePublication(
       try {
         return await makeOrCheck(begun, input);
       } catch (error) {
-        if (
-          !(error instanceof NotOurs) ||
-          (await isPlaced(begun.publicationId))
-        ) {
-          throw error;
-        }
+        if (!(error instanceof NotOurs)) throw error;
+        await requireUnfinished(await idOf(groupDocumentType, begun.seed));
       }
     }
     await discard(begun, note);
@@ -134,12 +131,13 @@ async function isWhole({ seed, driveId, publicationId }: Plan) {
 async function planOf(note: string): Promise<Plan | undefined> {
   const id = await remembered(note);
   if (!id) return undefined;
-  const first = (await isMarked(id)) ? await byId(id) : undefined;
-  if (first) {
-    const { createdAtUtcIso, sig } = first.header;
-    return planFrom({ nonce: sig.nonce, createdAtUtcIso });
-  }
-  if (await isPlaced(id)) throw new NotOurs(`${id} isn't Masthead's any more`);
+  if (await isMarked(id)) {
+    const first = await ifNotGone(id);
+    if (first) {
+      const { createdAtUtcIso, sig } = first.header;
+      return planFrom({ nonce: sig.nonce, createdAtUtcIso });
+    }
+  } else await requireUnfinished(id);
   await discardFirst(id, note);
   return undefined;
 }
@@ -150,7 +148,9 @@ async function begin(note: string): Promise<Plan> {
     createdAtUtcIso: new Date().toISOString(),
   };
   // First of all, so that whatever breaks off is found again.
-  await remember(await idOf(groupDocumentType, seed), note);
+  const id = await idOf(groupDocumentType, seed);
+  await remember(id, NOT_IN_USE);
+  await remember(id, note);
   return planFrom(seed);
 }
 
@@ -196,16 +196,19 @@ async function make(
   }
   await place(publicationId, PUBLICATION, driveId, true);
   await permissions.grantPermission(driveId, founder, "READ", host.key);
+  await forget(groups.admins, NOT_IN_USE);
   await finish(publicationId, driveId);
   return plan;
 }
 
 /**
- * Whether the document has a place in a drive. Then somebody may be using it, and
- * nothing may be deleted, whatever else looks wrong.
+ * Lets only that go on to be deleted which nobody has ever used. The publication
+ * with this first group was finished once if the note is gone, whatever else
+ * looks wrong.
  */
-async function isPlaced(id: string): Promise<boolean> {
-  return (await byId(id)) !== undefined && (await parentsOf(id)).length > 0;
+async function requireUnfinished(first: string): Promise<void> {
+  if (await isRemembered(first, NOT_IN_USE)) return;
+  throw new NotOurs(`${first} isn't Masthead's any more`);
 }
 
 // ── what can't be finished ────────────────────────────────────────────────
@@ -230,6 +233,7 @@ async function discard(
 async function discardFirst(id: string, note: string): Promise<void> {
   await discardDocument(id);
   await forget(id, note);
+  await forget(id, NOT_IN_USE);
 }
 
 async function discardDocument(id: string): Promise<void> {

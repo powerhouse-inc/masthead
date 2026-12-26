@@ -235,6 +235,9 @@ class Store {
     },
   };
 
+  /** The reactor's own look at the documents. */
+  readonly view = { get: (id: string) => this.read.get(id) };
+
   /** The index of what hangs under what. */
   readonly relations = {
     getIncoming: async (id: string) => {
@@ -551,6 +554,7 @@ export function createTestApi({
       host,
       client,
       relations: store.relations as unknown as Switchboard["relations"],
+      view: store.view as unknown as Switchboard["view"],
       authorization: rules,
       permissions: args.documentPermissionService,
     });

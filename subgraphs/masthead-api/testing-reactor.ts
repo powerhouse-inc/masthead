@@ -281,6 +281,7 @@ export async function createTestReactor({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,
       relations: documentIndexer,
+      view: documentView,
       authorization: rules,
       permissions,
     });

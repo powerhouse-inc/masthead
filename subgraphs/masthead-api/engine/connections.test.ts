@@ -357,6 +357,33 @@ describe("mastheadDisconnect", () => {
     expect(await call()).toBe(true);
   });
 
+  it("is refused while it can't be told whether one is", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const sending = await postTo(channelId, "SENDING");
+    const [post] = api.documents("masthead/post");
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    const gap = vi.spyOn(read, "getMany").mockImplementation((ids, ...rest) =>
+      getMany(
+        ids.filter((id) => id !== post.header.id),
+        ...rest,
+      ),
+    );
+    const call = () => run("mastheadDisconnect", { channelId });
+    await expect(call()).rejects.toMatchObject(
+      refusal("NOT_NOW", /Try again in a minute/),
+    );
+    expect(double.secrets.size).toBe(3);
+    gap.mockRestore();
+    sending.deliveries[0].status = "UNCLEAR";
+    // One that is certainly gone holds up nobody.
+    await (
+      await switchboard().client.write.deleteDocument(post.header.id)
+    ).readable;
+    expect(await call()).toBe(true);
+  });
+
   it("isn't held up by a post that somebody else has made", async () => {
     const channelId = await addChannel();
     await connect(channelId);

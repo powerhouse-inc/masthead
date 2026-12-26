@@ -52,12 +52,13 @@ export const postIndexFactoryBuilder = (
   patience: Partial<Patience & { hostWait: number; healAfter: number }> = {},
 ) => {
   // A subgraph isn't told the Switchboard's key, and has no client of its own
-  // outside a request. The API needs both, and the index of what hangs under
-  // what, which only processors get.
+  // outside a request. The API needs both, and the reactor's own look at the
+  // documents and at what hangs under what, which only processors get.
   introduce({
     host: module.host,
     client: module.client,
     relations: module.getReadModel<IDocumentIndexer>("document-indexer"),
+    view: module.getReadModel<IDocumentView>("document-view"),
   });
   // For what AI makes: it saves files outside a request, too.
   introduceFiles(module.attachments);

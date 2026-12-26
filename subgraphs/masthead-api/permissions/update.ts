@@ -5,7 +5,7 @@ import { publicationLock } from "../access.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
 import { datedAfter } from "../writes.js";
-import { existing, inPages } from "./by-id.js";
+import { existing, ifNotGone, inPages } from "./by-id.js";
 import {
   allMarked,
   isOurs,
@@ -40,7 +40,11 @@ export async function updatePolicies(): Promise<void> {
   let isComplete = true;
   // Without the content, which can be long, and there may be many.
   const ids = await allMarked();
-  for await (const document of inPages(ids, { scopes: ["auth"] })) {
+  // One that can't be found now has to be looked at again.
+  const whenAbsent = (id: string) =>
+    ifNotGone(id).catch(() => void (isComplete = false));
+  const view = { scopes: ["auth"] };
+  for await (const document of inPages(ids, view, whenAbsent)) {
     if (!earlierPolicyOf(document)) continue;
     const { id } = document.header;
     try {
