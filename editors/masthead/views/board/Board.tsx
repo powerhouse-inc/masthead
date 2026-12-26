@@ -21,10 +21,16 @@ import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useOlder, type Older } from "../../lib/use-older.js";
 import { useIsPhone, useWidth } from "../../lib/use-width.js";
 import { startOf } from "../../lib/weeks.js";
-import { EmptyState, LinkButton, Moving } from "../../ui/index.js";
+import {
+  EmptyState,
+  LinkButton,
+  Moving,
+  StatusMark,
+  type MoveChoice,
+} from "../../ui/index.js";
 import { OlderNote } from "../calendar/OlderNote.js";
 import { Archive } from "./Archive.js";
-import { BoardColumn } from "./BoardColumn.js";
+import { BoardColumn, statusOf } from "./BoardColumn.js";
 import { BoardHead } from "./BoardHead.js";
 import { BoardJump } from "./BoardJump.js";
 import { focusCard, onCardKey } from "./card-keys.js";
@@ -45,6 +51,10 @@ const EMPTY: Record<Step, string> = {
   APPROVED: "Nothing is ready to go out.",
   OUT: "Nothing went out in the last two weeks.",
 };
+/** For a phone, where the columns are too far apart to tap them. */
+const PLACES: readonly MoveChoice[] = [...STEPS, "ARCHIVED" as const].map(
+  (key) => ({ key, mark: <StatusMark status={statusOf(key)} bare /> }),
+);
 const NOTHING_FITS = "Nothing here fits.";
 
 /** The way to what went out before, and back. */
@@ -139,6 +149,7 @@ export function Board({ place }: { place: Place }) {
           : "Left and right choose a column. Enter drops it."
       }
       hint="Let go over a column. Each one says what that does."
+      places={isPhone ? PLACES : undefined}
     >
       <div
         ref={area}

@@ -1,6 +1,6 @@
 /** A step on the way out, with the posts that stand there. */
 import { memo, useId, useState, type ReactNode } from "react";
-import { COLUMN_NAMES, type Step } from "../../lib/board.js";
+import { COLUMN_NAMES, type Column, type Step } from "../../lib/board.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { DropZone, StatusMark, useTarget } from "../../ui/index.js";
 import { BoardCard } from "./BoardCard.js";
@@ -10,7 +10,8 @@ const MORE = 50;
 
 export const columnId = (step: Step) => `mh-column-${step}`;
 
-export const statusOf = (step: Step) => (step === "OUT" ? "PUBLISHED" : step);
+export const statusOf = (column: Column) =>
+  column === "OUT" ? "PUBLISHED" : column;
 
 /** The first posts, and beyond them the one that somebody is busy with. */
 export function useFirst(

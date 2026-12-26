@@ -83,6 +83,10 @@
     & > .mh-press {
       border-radius: 999px;
     }
+    /* Its name is what a drop does. */
+    & .mh-verb {
+      display: none;
+    }
   }
 
   /* ── what was put away ──────────────────────────────────────────────── */
@@ -120,7 +124,6 @@
     min-height: 300px;
     padding-bottom: 12px;
     border-radius: 0 0 3px 3px;
-    scroll-margin: 7.5rem 0 8rem;
 
     &[data-step="CHANGES_REQUESTED"] {
       --mh-col-line: var(--mh-red);
@@ -232,6 +235,7 @@
   }
   .mh-moving .mh-col {
     --mh-col-back: var(--mh-paper);
+    scroll-margin: 8rem 0 0;
 
     &[data-open],
     &[data-aim],
@@ -264,7 +268,7 @@
       opacity: 0.35;
     }
     /* Its head says so already, and what comes of it as well. */
-    & > .mh-verb,
+    & > .mh-rail,
     & > .mh-press > .mh-verb {
       display: none;
     }
@@ -296,6 +300,9 @@
     }
     .mh-col {
       min-height: 170px;
+    }
+    .mh-moving .mh-col {
+      scroll-margin-bottom: 8rem;
     }
   }
 
@@ -330,7 +337,9 @@
     }
     .mh-col {
       min-height: 0;
-      scroll-margin: 10rem 0 0;
+    }
+    .mh-moving .mh-col {
+      scroll-margin: 9.5rem 0 0;
     }
     .mh-col-head {
       position: relative;
