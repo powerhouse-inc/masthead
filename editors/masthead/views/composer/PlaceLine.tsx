@@ -3,18 +3,10 @@ import type { Destination, PostDoc } from "../../lib/newsroom.js";
 import { inSentence } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
 import { useRoom } from "../../lib/use-newsroom.js";
-import {
-  Button,
-  ChannelMark,
-  IconButton,
-  Menu,
-  type MenuItem,
-} from "../../ui/index.js";
+import { Menu, type MenuItem } from "../../ui/index.js";
 import { useAskFirst } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
 import {
-  addable,
-  addingMeans,
   DELAYS,
   mainsFor,
   placeSays,
@@ -142,45 +134,5 @@ export function PlaceLine({
         </label>
       )}
     </div>
-  );
-}
-
-/** The plus at the end of the line. */
-export function AddPlace({ draft, post }: { draft: Draft; post: PostDoc }) {
-  const room = useRoom();
-  const { add } = usePlaces(draft);
-  const ask = useAskFirst();
-  const offered = addable(post.state, room);
-  const items = offered.map(
-    ({ channelId, moduleId, name, choice, says }): MenuItem => ({
-      key: channelId,
-      label: name,
-      hint: says,
-      start: <ChannelMark moduleId={moduleId} size="s" />,
-      isOff: choice === null,
-      onSelect: () => {
-        if (choice) ask(() => void add(choice));
-      },
-    }),
-  );
-  const means = addingMeans(post.state);
-  const note =
-    items.length === 0
-      ? "The post goes everywhere already. An admin can connect more places in Integrations."
-      : (means ?? "Where else should it go?");
-  return (
-    <Menu label="Add a place" items={items} note={note} align="end">
-      {(trigger) => (
-        <span className="ml-2.5 flex-none">
-          {post.state.destinations.length === 0 ? (
-            <Button {...trigger} icon="plus" look="quiet">
-              Add a place
-            </Button>
-          ) : (
-            <IconButton {...trigger} icon="plus" label="Add a place" />
-          )}
-        </span>
-      )}
-    </Menu>
   );
 }

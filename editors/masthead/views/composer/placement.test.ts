@@ -7,7 +7,6 @@ import { channelStateIn } from "../../lib/channel-state.js";
 import type { PostState } from "../../lib/newsroom.js";
 import { allProblems, grouped, lacksAddress, problemsAt } from "./advice.js";
 import {
-  addable,
   addingMeans,
   mainBack,
   mainsFor,
@@ -27,24 +26,6 @@ const without = (...ids: string[]): PostState => ({
 });
 
 describe("the places of a post", () => {
-  it("can be added with the role that fits, or say why not", () => {
-    const offered = addable(without("x"), room);
-    const of = (id: string) => offered.find((one) => one.channelId === id);
-    expect(of("blog")).toBeUndefined();
-    expect(of("x")?.choice).toMatchObject({ role: "TEASER" });
-    expect(of("x")?.says).toMatch(/^Teaser, .* after the main place$/);
-    expect(of("linkedin")).toMatchObject({
-      choice: null,
-      says: "Sign in to LinkedIn first",
-    });
-    expect(of("substack")?.choice).toMatchObject({ role: "COPY" });
-    const empty = addable({ ...kettle, destinations: [] }, room);
-    const roles = Object.fromEntries(
-      empty.map(({ channelId, choice }) => [channelId, choice?.role]),
-    );
-    expect(roles).toMatchObject({ blog: "MAIN", x: "POST" });
-  });
-
   it("keep the main place while others point to it", () => {
     expect(whyItStays(kettle, "blog", room)).toMatch(/point to it/);
     expect(whyItStays(kettle, "x", room)).toBeNull();

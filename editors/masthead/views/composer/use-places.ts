@@ -5,12 +5,19 @@ import type {
   DestinationChoice,
   PostDoc,
 } from "../../lib/newsroom.js";
+import { withPlace } from "../../lib/picking.js";
 import { delayText } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useMounted } from "../../lib/use-mounted.js";
 import { useAskFirst } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
-import { choiceOf, mainBack, wholeChoiceOf, withMain } from "./placement.js";
+import {
+  choiceOf,
+  choicesOf,
+  mainBack,
+  wholeChoiceOf,
+  withMain,
+} from "./placement.js";
 import { refusal } from "./saver.js";
 
 export function usePlaces(draft: Draft) {
@@ -34,14 +41,6 @@ export function usePlaces(draft: Draft) {
       takesAway: `text:${channelId}`,
       ...(seen === undefined ? {} : { seen }),
     });
-  const put = (choice: DestinationChoice) =>
-    set((places) => [
-      ...places
-        .filter((one) => one.channelId !== choice.channelId)
-        .map(choiceOf),
-      choice,
-    ]);
-
   /**
    * Puts a place back, with its text. `approval` is the one that the person
    * knew of when it went: if there is another by now, they are asked, as long
@@ -78,12 +77,23 @@ export function usePlaces(draft: Draft) {
 
   return {
     isBusy,
-    add: (choice: DestinationChoice) =>
-      act(() => put(choice), {
-        done: `Added ${room.channelName(choice.channelId)}.`,
-        // It had no text then. One that somebody has written since stays.
-        undo: () => without(choice.channelId, choice.text ?? ""),
-      }),
+    /** As what people mean by it: a teaser, a copy, or a post of its own. */
+    add: (channelId: string) =>
+      act(
+        () =>
+          draft.change((on, { state }) =>
+            actions.setDestinations(
+              postId,
+              withPlace(choicesOf(state), channelId, room),
+              on,
+            ),
+          ),
+        {
+          done: `Added ${room.channelName(channelId)}.`,
+          // It has no text yet. One that somebody has written since stays.
+          undo: () => without(channelId, ""),
+        },
+      ),
     remove: (channelId: string) => {
       const { state } = draft.view().post;
       const place = state.destinations.find(

@@ -5,6 +5,7 @@ import type {
   DestinationChoice,
   PostState,
 } from "../../lib/newsroom.js";
+import type { PlaceChoice } from "../../lib/picking.js";
 import { channelTrouble, inSentence } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { capital, delayText, joined } from "../../lib/time.js";
@@ -40,6 +41,14 @@ export const wholeChoiceOf = (place: Destination): DestinationChoice => ({
   mediaId: place.mediaId,
   withoutMedia: place.withoutMedia,
 });
+
+/** For `lib/picking.ts`, which knows nothing of texts. */
+export const choicesOf = ({ destinations }: PostState): PlaceChoice[] =>
+  destinations.map(({ channelId, role, delayMinutes }) => ({
+    channelId,
+    role,
+    delayMinutes,
+  }));
 
 const mainOf = ({ destinations }: PostState) =>
   destinations.find(({ role }) => role === "MAIN");
@@ -140,55 +149,6 @@ export function mainsFor(state: PostState, room: Room): MainChoice[] {
           : []),
       ].join(" ");
       return { channelId: id, why, says };
-    });
-}
-
-/** What a new place is for, by what there is and what it takes. */
-function roleFor(state: PostState, roles: readonly Role[]): Role | null {
-  const order: Role[] = mainOf(state)
-    ? ["TEASER", "COPY", "POST"]
-    : ["MAIN", "POST"];
-  return order.find((role) => roles.includes(role)) ?? null;
-}
-
-export interface Addable {
-  channelId: string;
-  moduleId: string;
-  name: string;
-  /** Null if it can't be added, and `why` says the reason. */
-  choice: DestinationChoice | null;
-  says: string;
-}
-
-const USUAL_DELAY = 30;
-
-/** Every channel that the post doesn't go to. */
-export function addable(state: PostState, room: Room): Addable[] {
-  const last = state.destinations.findLast(({ role }) => role === "TEASER");
-  return room.publication.channels
-    .filter(
-      ({ id }) => !state.destinations.some(({ channelId }) => channelId === id),
-    )
-    .map(({ id, moduleId, name }) => {
-      const base = { channelId: id, moduleId, name };
-      const trouble = channelTrouble(id, room);
-      if (trouble) return { ...base, choice: null, says: `${trouble} first` };
-      const roles = room.moduleOf(id)?.content.roles ?? [];
-      const role = roleFor(state, roles);
-      if (role === null) {
-        const says = "It takes only a copy, which needs a main place first";
-        return { ...base, choice: null, says };
-      }
-      const delayMinutes =
-        role === "TEASER" ? (last?.delayMinutes ?? USUAL_DELAY) : 0;
-      const choice = { channelId: id, role, delayMinutes };
-      const when =
-        role === "TEASER"
-          ? delayMinutes === 0
-            ? ", at once"
-            : `, ${delayText(delayMinutes)} after the main place`
-          : "";
-      return { ...base, choice, says: `${ROLE_NAMES[role]}${when}` };
     });
 }
 
