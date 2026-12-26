@@ -138,10 +138,11 @@ function requireSeen(
   { expectedRevision, seenReviews }: Sending["args"],
 ): void {
   const { contentRevision, reviews } = post.state.global;
-  const takesBack = actions.some(({ type }) => type === "WITHDRAW");
-  if (takesBack && (expectedRevision == null || seenReviews == null)) {
-    throw badAction();
-  }
+  const has = (wanted: string) => actions.some(({ type }) => type === wanted);
+  const saysNothing = expectedRevision == null || seenReviews == null;
+  if (has("WITHDRAW") && saysNothing) throw badAction();
+  // Nobody needs both at once, and it would take the post back, too.
+  if (has("ARCHIVE") && has("RESTORE")) throw badAction();
   const now = { contentRevision, reviews: reviews.length };
   if (expectedRevision != null && expectedRevision !== contentRevision) {
     throw problem(
@@ -306,7 +307,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       }),
       seenReviews: ph.Int({
         description:
-          "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. `WITHDRAW` needs this and `expectedRevision`: it takes back an approval.",
+          "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. Name it with every change to a post that is in review or approved, or the change takes back an approval that nobody has seen. `WITHDRAW` isn't taken without this and `expectedRevision`.",
       }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),

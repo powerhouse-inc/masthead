@@ -150,7 +150,7 @@ export const MastheadPostChange = ph.object("MastheadPostChange", {
     changedAt: ph.DateTime({
       required: true,
       description:
-        "`header.lastModifiedAtUtcIso` of the document. Once a copy of it has got this far, it holds the change.",
+        "`header.lastModifiedAtUtcIso` of the document. Once a copy has got this far, it holds what the Switchboard has signed, such as the schedule. For what the caller has signed, look in the copy for the operation with the action's id, without `error` or `deniedReason`: a copy that hasn't got the publication's groups yet refuses it for a moment, and its date is the same.",
     }),
     madeOn: ph.Int({
       required: true,

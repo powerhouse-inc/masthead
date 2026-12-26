@@ -1160,6 +1160,57 @@ describe("whoever takes a post back", () => {
     });
   });
 
+  it("can't do it in a roundabout way that asks nothing", async () => {
+    const postId = await approvedPost();
+    const [archive, restore] = [
+      actions.archive({ by: eli, at }),
+      actions.restore({ by: eli, at }),
+    ];
+    for (const steps of [
+      [archive, restore, submit(eli)],
+      [archive, comment(eli), restore],
+      [restore, archive],
+    ]) {
+      const list = await signedBy(eli, postId, steps);
+      await expectRefused(
+        postId,
+        () => send(postId, eli, list),
+        "BAD_ACTION",
+        /Reload the page/,
+      );
+    }
+    await reactor.send(postId, eli.id, [archive]);
+    await reactor.send(postId, eli.id, [restore, submit(eli)]);
+  });
+
+  it("can say with any other change what they have seen, too", async () => {
+    const steps = [
+      edit(bo, { body: "New" }),
+      goTo(bo, { delayMinutes: 5 }),
+      actions.archive({ by: eli, at }),
+      actions.addMedia({
+        ...{ id: "m", ref: `attachment://v1:${"0".repeat(64)}`, kind: "IMAGE" },
+        ...{ alt: "", mimeType: "image/png", bytes: 1, aiGenerated: false },
+        ...{ by: bo, at },
+      }),
+    ];
+    for (const step of steps) {
+      const { by } = step.input;
+      const postId = await submittedPost();
+      await reactor.send(postId, eli.id, [review(eli)]);
+      const list = await signedBy(by, postId, [step]);
+      const { contentRevision, reviews } = await expectRefused(
+        postId,
+        () => send(postId, by, list, { seenReviews: 0 }),
+        "CONFLICT",
+        /Read the review/,
+      );
+      expect(reviews).toBe(1);
+      const seen = { seenReviews: 1, expectedRevision: contentRevision };
+      await send(postId, by, list, seen);
+    }
+  });
+
   it("has to say what they have seen", async () => {
     const postId = await approvedPost();
     const { contentRevision: expectedRevision } = await stateOf(postId);
