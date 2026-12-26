@@ -7,6 +7,7 @@ import type { ConnectForm } from "../lib/newsroom.js";
 import { rulesOf } from "../lib/standing.js";
 import forms from "./connect-forms.json" with { type: "json" };
 import { sampleModules } from "./modules.js";
+import { SAMPLE_AI } from "./sample-ai.js";
 import { samplePosts } from "./sample-posts.js";
 import {
   fullPublication,
@@ -54,6 +55,7 @@ const common = (delay: number) => ({
   modules: sampleModules,
   offset: SAMPLE_NOW - Date.now(),
   ideas: IDEAS,
+  ai: SAMPLE_AI,
   signInPage: SIGN_IN_PAGE,
   forms: forms as Record<string, ConnectForm>,
   delay,

@@ -3,7 +3,12 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { Problem } from "../../../lib/compose.js";
 import type { Role } from "../../../lib/roles.js";
-import type { Channel, PostDoc } from "./newsroom.js";
+import type { AiActions } from "./ai-actions.js";
+import type { ChannelCheck, ChannelUse, ConnectForm } from "./connecting.js";
+import type { PostDoc } from "./newsroom.js";
+
+export type * from "./ai-actions.js";
+export type * from "./connecting.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
 
@@ -262,58 +267,7 @@ export interface PublicationActions {
   removeMember(memberId: string): Answering;
 }
 
-export interface ConnectField {
-  name: string;
-  label: string;
-  description: string | null;
-  required: boolean;
-  /** Typed once, stored encrypted and never shown again. */
-  secret: boolean;
-  type: "TEXT" | "LONG_TEXT" | "YES_NO" | "CHOICE";
-  options: readonly { label: string; value: string }[];
-  defaultValue: string | null;
-}
-
-export interface ConnectForm {
-  /** What to do at the service first. Steps are numbered `1. … 2. …`. */
-  description: string | null;
-  /** Whether the person signs in at the service after the form. */
-  signIn: boolean;
-  /**
-   * What to register there as the callback address. Null if there is nothing to
-   * register, or if the Switchboard doesn't know its own address.
-   */
-  callbackAddress: string | null;
-  fields: readonly ConnectField[];
-}
-
-export interface ChannelCheck {
-  state: Channel["connectionState"];
-  /** Whose account it is, as the service says. */
-  account: string | null;
-  /** How many people get the newsletter. Null for others, or if not known. */
-  readers: number | null;
-  /** ISO time, if the readers were counted. */
-  countedAt: string | null;
-  /** What is wrong, and what to do about it. Never quotes a key. */
-  problem: string | null;
-  /** The keys are kept, and the person has to sign in at the service next. */
-  signIn: boolean;
-}
-
-export interface ChannelUse {
-  /** Presets that lose the channel, or go because they lose their main place. */
-  presets: readonly { id: string; name: string; disappears: boolean }[];
-  /** Posts that aren't finished and go there. */
-  postIds: readonly string[];
-}
-
 type Saved<T extends { id: string }> = Omit<T, "id"> & { id?: string };
-
-export interface AiActions {
-  /** Titles that fit the publication and that it hasn't had yet. */
-  findIdeas(slot: SlotChoice): Answering<readonly string[]>;
-}
 
 export type Actions = WritingActions &
   ReviewActions &

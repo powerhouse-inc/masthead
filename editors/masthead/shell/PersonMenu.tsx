@@ -1,4 +1,4 @@
-import { can, type Role } from "../../../lib/roles.js";
+import type { Role } from "../../../lib/roles.js";
 import { hrefOf } from "../lib/place.js";
 import { useReady } from "../lib/use-newsroom.js";
 import { initialsOf } from "../ui/Avatar.js";
@@ -15,17 +15,14 @@ export const ROLE_NAMES: Record<Role, string> = {
 export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const { me } = useReady();
   const { extras = [] } = useHost();
-  const items: MenuItem[] = [];
-  if (can(me.role, "manageSettings", false)) {
-    items.push({
+  const items: MenuItem[] = [
+    {
       key: "settings",
       label: "Settings",
       hint: "Slots, members, review rules",
       href: hrefOf("settings"),
       start: <Icon name="settings" />,
-    });
-  }
-  items.push(
+    },
     { key: "shortcuts", label: "Shortcuts", onSelect: onShortcuts },
     ...extras
       .filter(({ isExtra }) => !isExtra)
@@ -35,7 +32,7 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
         hint,
         onSelect: run,
       })),
-  );
+  ];
   return (
     <Menu
       label="You"

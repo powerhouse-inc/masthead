@@ -574,3 +574,50 @@ describe("the server", () => {
     expect(Date.now() + room.snapshot().offset).toBe(SAMPLE_NOW);
   });
 });
+
+describe("the AI in the settings", () => {
+  const KEY = "sk-or-nobody-may-see-this";
+
+  it("counts a failed video at what an admin says that it cost", async () => {
+    const { actions } = desk();
+    const before = await value(actions.aiSpending());
+    const [video] = before.failedVideos;
+    const after = await value(actions.correctVideo(video.id, 0.1));
+    expect(before.usedUsd - after.usedUsd).toBeCloseTo(video.countedUsd - 0.1);
+    expect(after.failedVideos[0].correctedUsd).toBe(0.1);
+    const more = actions.correctVideo(video.id, video.countedUsd + 1);
+    expect((await refusal(more)).code).toBe("INVALID");
+  });
+
+  it("runs on a key of its own, which never comes back", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    room.setAi(false);
+    expect(room.snapshot().ai).toMatchObject({ key: null });
+    expect(room.snapshot().hasAi).toBe(false);
+    expect((await refusal(actions.aiModels("text"))).message).toMatch(/key/);
+    await value(actions.saveAiKey(KEY));
+    expect(room.snapshot().ai).toMatchObject({
+      key: "PUBLICATION",
+      missing: null,
+    });
+    expect(room.snapshot().hasAi).toBe(true);
+    expect(JSON.stringify(room.snapshot())).not.toContain(KEY);
+    await value(actions.removeAiKey());
+    expect(room.snapshot().hasAi).toBe(false);
+  });
+
+  it("is for admins, but everybody sees what was spent", async () => {
+    for (const me of ["dario", "mika"] as const) {
+      const { actions } = atDesk(sampleNewsroom(), me);
+      expect((await done(actions.aiSpending())).ok).toBe(true);
+      for (const act of [
+        actions.correctVideo("failed-1", 0),
+        actions.saveAiKey(KEY),
+        actions.removeAiKey(),
+      ]) {
+        expect((await refusal(act)).code).toBe("FORBIDDEN");
+      }
+    }
+  });
+});

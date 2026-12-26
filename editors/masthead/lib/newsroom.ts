@@ -20,7 +20,7 @@ import type { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import type { IntegrationModule } from "../../../integrations/types.js";
 import type { Role } from "../../../lib/roles.js";
-import type { Actions, Answering } from "./actions.js";
+import type { Actions, AiState, Answering } from "./actions.js";
 
 export type * from "./actions.js";
 
@@ -103,6 +103,8 @@ export interface Ready {
   modules: readonly IntegrationModule[];
   /** Whether the AI has a key. Without one nothing offers it. */
   hasAi: boolean;
+  /** The same for the settings, with what is missing and whose key it is. */
+  ai: AiState;
   /**
    * Why no channel with a service behind it can be connected or get a post, and
    * what to do about it. Null if they can. The blog, and what people publish by

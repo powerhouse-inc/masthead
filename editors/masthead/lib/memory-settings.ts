@@ -13,7 +13,6 @@ import { channelSteps } from "./memory-channels.js";
 import type { Memory } from "./memory-newsroom.js";
 import { Refused } from "./memory-posts.js";
 import type {
-  AiActions,
   ChannelUse,
   ConnectForm,
   PublicationActions,
@@ -153,13 +152,3 @@ function useOf(memory: Memory, channelId: string): ChannelUse {
       .map(({ id }) => id),
   };
 }
-
-export const aiActions = (memory: Memory): AiActions => ({
-  findIdeas: () =>
-    answer(memory, async () => {
-      await memory.wait();
-      await memory.wait();
-      const had = new Set(memory.posts().map(({ state }) => state.title));
-      return memory.ideas().filter((title) => !had.has(title));
-    }),
-});

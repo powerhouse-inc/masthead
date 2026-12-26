@@ -10,6 +10,7 @@ import type { IntegrationModule } from "../../../integrations/types.js";
 import type { ChannelOf } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
 import { slotTimes } from "../../../lib/slots.js";
+import { memoryAi, type SampleAi } from "./memory-ai.js";
 import {
   answer,
   fail,
@@ -26,7 +27,7 @@ import {
   type StoredPost,
 } from "./memory-posts.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
-import { aiActions, publicationActions } from "./memory-settings.js";
+import { publicationActions } from "./memory-settings.js";
 import type {
   Actions,
   Answer,
@@ -58,6 +59,8 @@ export interface MemoryOptions {
   images?: ReadonlyMap<string, string>;
   /** What connecting takes, by module. */
   forms?: Readonly<Record<string, ConnectForm>>;
+  /** The models on offer and what was spent. */
+  ai?: SampleAi;
   /** Where the pretended services let people sign in. */
   signInPage?: string;
 }
@@ -144,7 +147,6 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     options.posts.map((post) => [post.document.header.id, post]),
   );
   let online = true;
-  let hasAi = ideas.length > 0;
   let workflows = true;
   let asked = 0;
   let current: Ready | null = null;
@@ -229,13 +231,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     lookForDue(memory);
   };
 
+  const ai = memoryAi(memory, changed, ideas.length > 0, options.ai);
   const actions = neverThrowing({
     ...writingActions(memory),
     ...reviewActions(memory),
     ...planActions(memory),
     ...deliveryActions(memory),
     ...publicationActions(memory, forms),
-    ...aiActions(memory),
+    ...ai.actions,
   });
 
   return {
@@ -249,7 +252,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         offset,
         online,
         modules,
-        hasAi,
+        hasAi: ai.state().key !== null,
+        ai: ai.state(),
         warning: null,
         driveAddress: "https://switchboard.example/d/put-right",
         workflowsMissing: memory.workflowsMissing(),
@@ -299,9 +303,6 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       workflows = next;
       changed();
     },
-    setAi(next) {
-      hasAi = next;
-      changed();
-    },
+    setAi: ai.setSwitchboardKey,
   };
 }

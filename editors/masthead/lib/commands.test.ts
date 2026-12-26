@@ -43,9 +43,9 @@ describe("what the palette offers", () => {
     expect(labels("holidays")).toEqual([]);
   });
 
-  it("offers settings only to those who may change them", () => {
+  it("offers settings to everybody, since everybody may read them", () => {
     expect(labels("settings")).toEqual(["Open settings"]);
-    expect(labels("settings", "mika")).toEqual([]);
+    expect(labels("settings", "mika")).toEqual(["Open settings"]);
   });
 
   it("says when a post goes out", () => {
