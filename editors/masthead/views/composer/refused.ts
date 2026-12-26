@@ -1,5 +1,7 @@
 /** Another text or file for the one place that has refused the post. */
 import type { PostDoc, PostState } from "../../lib/newsroom.js";
+import { channelTrouble } from "../../lib/places.js";
+import type { Room } from "../../lib/room.js";
 import { compose } from "../../../../lib/compose.js";
 import type { IntegrationModule } from "../../../../integrations/types.js";
 
@@ -8,6 +10,21 @@ export interface RefusedChange {
   mediaId: string | null;
   withoutMedia: boolean;
 }
+
+/**
+ * Whether a place has refused the post and could take another text now. While
+ * its channel is off, anything would be refused, so that comes first.
+ */
+export const canRewrite = (
+  { status, deliveries }: PostState,
+  channelId: string,
+  room: Room,
+): boolean =>
+  status === "PUBLISHING" &&
+  deliveries.some(
+    (one) => one.channelId === channelId && one.status === "FAILED",
+  ) &&
+  channelTrouble(channelId, room) === null;
 
 const placeIn = (state: PostState, channelId: string) =>
   state.destinations.find((one) => one.channelId === channelId);
@@ -73,6 +90,19 @@ const rewritesIn = (kept: string): Rewrites => {
 
 export const rewriteOf = (kept: string, channelId: string) =>
   rewritesIn(kept)[channelId] ?? null;
+
+/** Of two pages: for a place that both have rewritten, one after the other. */
+export function joinRewrites(older: string, now: string): string {
+  const [before, after] = [rewritesIn(older), rewritesIn(now)];
+  const all = { ...before, ...after };
+  for (const [channelId, one] of Object.entries(before)) {
+    const other = after[channelId];
+    if (one && other && one.text !== other.text) {
+      all[channelId] = { ...other, text: `${one.text}\n\n${other.text}` };
+    }
+  }
+  return JSON.stringify(all);
+}
 
 /** Null forgets the one for this place. Those for the others stay. */
 export function withRewrite(

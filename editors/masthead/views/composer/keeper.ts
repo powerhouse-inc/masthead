@@ -52,19 +52,45 @@ export type Keeper = ReturnType<typeof createKeeper>;
 
 export function createKeeper(options: KeeperOptions) {
   const { storage, publicationId, personId, session, isAlive } = options;
+  function write(key: string, text: string | null): boolean {
+    try {
+      if (text === null) storage.removeItem(key);
+      else storage.setItem(key, text);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   /** For what doesn't fit back in. Then it is there as long as the page. */
   const aside = new Map<string, Kept>();
   return {
     /** False if this device can't keep it. */
     keep(postId: string, kept: Kept | null): boolean {
       const key = keyOf(publicationId, personId, postId, session);
-      try {
-        if (kept) storage.setItem(key, JSON.stringify(kept));
-        else storage.removeItem(key);
-        return true;
-      } catch {
-        return false;
-      }
+      return write(key, kept && JSON.stringify(kept));
+    },
+    /** One small text about a post, by its name. */
+    small(postId: string, name: string) {
+      const of = `${postId}/${name}`;
+      const key = keyOf(publicationId, personId, of, session);
+      return {
+        read: () => storage.getItem(key) ?? "",
+        /** False if this device can't keep it. */
+        write: (text: string): boolean => write(key, text || null),
+        /** What pages that are gone have left of it. */
+        async left(): Promise<{ text: string; forget: () => void }[]> {
+          const found = [];
+          for (const { key: other, parts } of keysIn(storage)) {
+            if (parts[0] !== publicationId || parts[1] !== personId) continue;
+            if (parts[2] !== of || parts[3] === session) continue;
+            if (await isAlive(parts[3])) continue;
+            const text = storage.getItem(other);
+            if (!text) continue;
+            found.push({ text, forget: () => storage.removeItem(other) });
+          }
+          return found;
+        },
+      };
     },
     /** What this page has kept of the post itself. */
     own: (postId: string): Kept | null =>
@@ -142,29 +168,6 @@ export function openSession(): {
       if (other === session) return true;
       const all = await locks?.query();
       return Boolean(all?.held?.some(({ name }) => name === nameOf(other)));
-    },
-  };
-}
-
-/** One small text of a person's about a post, by its name. */
-export function keptText(
-  storage: Storage,
-  publicationId: string,
-  personId: string,
-  postId: string,
-  name: string,
-) {
-  // The post's own words have a page's name in the last place, this never.
-  const key = keyOf(publicationId, personId, `${postId}/${name}`, "");
-  return {
-    read: () => storage.getItem(key) ?? "",
-    write: (text: string) => {
-      try {
-        if (text) storage.setItem(key, text);
-        else storage.removeItem(key);
-      } catch {
-        // It is still on the screen.
-      }
     },
   };
 }

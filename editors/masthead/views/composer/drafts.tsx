@@ -10,10 +10,12 @@ import {
 } from "react";
 import type { Newsroom } from "../../lib/newsroom.js";
 import { useToaster } from "../../ui/Toasts.js";
+import { onDevice } from "../../lib/device.js";
 import type { Field } from "../../lib/words.js";
 import type { Draft, DraftView } from "./draft.js";
 import type { Older } from "./keeper.js";
 import { createDrafts, type Drafts } from "./open-drafts.js";
+import type { Outbox } from "./outbox.js";
 import type { Upload, Uploads } from "./uploads.js";
 
 const DraftsContext = createContext<Drafts | null>(null);
@@ -27,7 +29,7 @@ export function DraftsProvider({
   children: ReactNode;
 }) {
   const drafts = useMemo(
-    () => createDrafts({ newsroom, storage: localStorage }),
+    () => createDrafts({ newsroom, storage: onDevice }),
     [newsroom],
   );
   useEffect(() => {
@@ -49,7 +51,7 @@ export function DraftsProvider({
   return <DraftsContext value={drafts}>{children}</DraftsContext>;
 }
 
-function useDrafts(): Drafts {
+export function useDrafts(): Drafts {
   const drafts = useContext(DraftsContext);
   if (!drafts) throw new Error("A draft needs a <DraftsProvider>.");
   return drafts;
@@ -77,6 +79,12 @@ export const useDraftView = (draft: Draft): DraftView =>
 export function useUploads(postId: string): [readonly Upload[], Uploads] {
   const uploads = useDrafts().uploads(postId);
   return [useSyncExternalStore(uploads.subscribe, uploads.view), uploads];
+}
+
+/** The notes about a post that are on their way. */
+export function useOutbox(postId: string): [readonly string[], Outbox] {
+  const outbox = useDrafts().outbox(postId);
+  return [useSyncExternalStore(outbox.subscribe, outbox.view), outbox];
 }
 
 /**

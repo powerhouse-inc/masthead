@@ -73,6 +73,8 @@ export function AskForm({
         value={comment}
         error={error}
         autoFocus
+        // What was typed after it was sent would go with the form.
+        readOnly={isBusy}
         onChange={(event) => setComment(event.target.value)}
       />
       <Do>

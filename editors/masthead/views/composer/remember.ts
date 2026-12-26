@@ -1,24 +1,14 @@
 /** A few words that aren't part of the post yet, such as a note being typed. */
-import { useCallback, useState } from "react";
-import { useReady } from "../../lib/use-newsroom.js";
-import { keptText } from "./keeper.js";
+import { useSyncExternalStore } from "react";
+import { useDrafts } from "./drafts.js";
+import type { SmallName } from "./open-drafts.js";
+import type { SmallText } from "./small.js";
 
 /** Like a state, and still there after a reload or another screen. */
 export function useRemembered(
   postId: string,
-  name: string,
-): [string, (text: string) => void] {
-  const { publication, me } = useReady();
-  const [kept] = useState(() =>
-    keptText(localStorage, publication.id, me.id, postId, name),
-  );
-  const [text, setText] = useState(kept.read);
-  const set = useCallback(
-    (next: string) => {
-      setText(next);
-      kept.write(next);
-    },
-    [kept],
-  );
-  return [text, set];
+  name: SmallName,
+): [string, SmallText["set"]] {
+  const text = useDrafts().small(postId, name);
+  return [useSyncExternalStore(text.subscribe, text.get), text.set];
 }

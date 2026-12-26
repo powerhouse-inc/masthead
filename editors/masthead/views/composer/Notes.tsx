@@ -8,8 +8,10 @@ import {
   useMinute,
   useReady,
   useRoom,
+  wordsOf,
 } from "../../lib/use-newsroom.js";
-import { Button, Field, IconButton } from "../../ui/index.js";
+import { Button, Field, IconButton, useToaster } from "../../ui/index.js";
+import { useOutbox } from "./drafts.js";
 import { useRemembered } from "./remember.js";
 
 interface Said {
@@ -46,16 +48,27 @@ export function Notes({ post }: { post: PostDoc }) {
   const { actions } = useReady();
   const room = useRoom();
   const now = useMinute();
-  const { act, isBusy } = useAct();
+  const { act } = useAct();
+  const { say } = useToaster();
   const [note, setNote] = useRemembered(post.id, "note");
+  const [sending, outbox] = useOutbox(post.id);
   const all = saidIn(post.state);
 
   async function send(event?: FormEvent) {
     event?.preventDefault();
-    const words = note.trim();
-    if (!words || isBusy) return;
-    const answer = await act(() => actions.comment(post.id, words));
-    if (answer.ok) setNote("");
+    const answer = await outbox.send();
+    if (answer && !answer.ok) {
+      say({
+        text: `${wordsOf(answer.error)} Your note is back in its field.`,
+        isRefusal: true,
+      });
+    }
+  }
+  /** Only one's own words can be said again, and they stay if that fails. */
+  async function sayAgain(text: string) {
+    const answer = await actions.comment(post.id, text);
+    if (!answer.ok) outbox.back(text);
+    return answer;
   }
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== "Enter" || event.shiftKey) return;
@@ -66,7 +79,7 @@ export function Notes({ post }: { post: PostDoc }) {
   return (
     <div>
       <h2 className="font-semibold">Notes</h2>
-      {all.length > 0 && (
+      {all.length + sending.length > 0 && (
         <ul className="mt-2 grid gap-3">
           {all.map(({ key, who, at, text, deed, commentId }) => (
             <li key={key} className="flex items-start gap-1 text-mh-sm">
@@ -91,10 +104,9 @@ export function Notes({ post }: { post: PostDoc }) {
                           () => actions.removeComment(post.id, commentId),
                           {
                             done: "Removed.",
-                            // Only one's own words can be said again.
                             undo:
                               who === room.me.id && text !== null
-                                ? () => actions.comment(post.id, text)
+                                ? () => sayAgain(text)
                                 : undefined,
                           },
                         )
@@ -102,6 +114,15 @@ export function Notes({ post }: { post: PostDoc }) {
                     />
                   </span>
                 )}
+            </li>
+          ))}
+          {sending.map((text, index) => (
+            <li key={index} className="text-mh-sm wrap-anywhere">
+              <b className="font-semibold">
+                {capital(room.shortName(room.me.id))}
+              </b>{" "}
+              <span className="text-mh-ink-soft">Sending</span>
+              <p className="whitespace-pre-line">{text}</p>
             </li>
           ))}
         </ul>
@@ -119,9 +140,7 @@ export function Notes({ post }: { post: PostDoc }) {
         />
         {note.trim() && (
           <div>
-            <Button type="submit" busy={isBusy}>
-              Send the note
-            </Button>
+            <Button type="submit">Send the note</Button>
           </div>
         )}
       </form>

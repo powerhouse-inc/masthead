@@ -5,7 +5,7 @@
  *
  * It knows no React. `drafts.tsx` hands it to the screens.
  */
-import type { Newsroom, Ready } from "../../lib/newsroom.js";
+import type { Answer, Newsroom, Ready } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
 import { createDraft, type Draft } from "./draft.js";
 import {
@@ -15,7 +15,23 @@ import {
   type Keeper,
   type Older,
 } from "./keeper.js";
+import { createOutbox, joinLists, type Outbox } from "./outbox.js";
+import { joinRewrites } from "./refused.js";
+import { createSmallText, joinLines, type SmallText } from "./small.js";
 import { createUploads, type Uploads } from "./uploads.js";
+
+const JOINS = {
+  note: joinLines,
+  "note-sent": joinLists,
+  change: joinLines,
+  refused: joinRewrites,
+};
+export type SmallName = keyof typeof JOINS;
+
+const NOBODY_HERE: Answer = {
+  ok: false,
+  error: { code: "SIGNED_OUT", message: "Sign in again to send this." },
+};
 
 const readyIn = (newsroom: Newsroom): Ready | null => {
   const now = newsroom.snapshot();
@@ -48,6 +64,8 @@ export function createDrafts({
   const hidden = new Set<string>();
   /** Files on their way, also after the screen is closed. */
   const uploads = new Map<string, Uploads>();
+  const small = new Map<string, SmallText>();
+  const outboxes = new Map<string, Outbox>();
   /** On how many screens each is. */
   const shown = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -167,6 +185,35 @@ export function createDrafts({
       taken.set(postId, [...(taken.get(postId) ?? []), key]);
       if (isKept) forgetTaken(postId);
     },
+    /** A small text beside the post, by its name. */
+    small(postId: string, name: SmallName): SmallText {
+      const key = `${postId}/${name}`;
+      const known =
+        small.get(key) ??
+        createSmallText(run().keeper, postId, name, JOINS[name]);
+      small.set(key, known);
+      return known;
+    },
+    /** The notes about a post that are typed, and those on their way. */
+    outbox(postId: string): Outbox {
+      const known =
+        outboxes.get(postId) ??
+        createOutbox({
+          typed: this.small(postId, "note"),
+          sent: this.small(postId, "note-sent"),
+          comment: (text) =>
+            ready()?.actions.comment(postId, text) ??
+            Promise.resolve(NOBODY_HERE),
+          has: (text) =>
+            ready()
+              ?.posts.find(({ id }) => id === postId)
+              ?.state.comments.some(
+                (one) => one.author.id === personId && one.text === text,
+              ) ?? false,
+        });
+      outboxes.set(postId, known);
+      return known;
+    },
     /** What earlier pages have left of a post and it doesn't have. */
     async older(postId: string): Promise<Older[]> {
       const { keeper } = run();
@@ -193,7 +240,8 @@ export function createDrafts({
       const open = [...drafts.values()].filter((draft) => !draft.isSaved());
       for (const draft of open) void draft.flush();
       const files = [...uploads.values()].some((one) => one.view().length > 0);
-      return open.length > 0 || files;
+      const loose = [...small.values()].some((one) => !one.isKept());
+      return open.length > 0 || files || loose;
     },
     /** The app is closed. What is on its way still ends. */
     stop: () => {
