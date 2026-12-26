@@ -22,6 +22,7 @@ import { newNonce } from "./once.js";
 import type { PlaceChoice } from "./picking.js";
 import { samePlaces } from "./presets.js";
 import { refusalOf } from "./refusals.js";
+import { slotOf, titleOf } from "./standing.js";
 
 /** A new post as it was chosen. It can be kept as JSON. */
 export interface Wanted {
@@ -32,25 +33,29 @@ export interface Wanted {
   slot: { at: number; slotId: string | null } | null;
 }
 
-/** All tries for one post. */
+/** All tries for one post. It can be kept as JSON, too. */
 export interface Attempt {
   /** See `NewPost`. */
   origin: string;
   /** What each of them asked for. */
   tries: Wanted[];
+  /** Posts that looked just like it before it was sent, and aren't it. */
+  before: string[];
+  /** The post itself, once an answer has named it. */
+  postId: string | null;
+  /** The post was made without its slot, which is still to be asked for. */
+  owesSlot: boolean;
 }
 
 export const freshAttempt = (): Attempt => ({
   origin: newNonce(),
   tries: [],
+  before: [],
+  postId: null,
+  owesSlot: false,
 });
 
 type Slot = Wanted["slot"];
-
-const slotIn = ({ schedule }: PostState): Slot =>
-  schedule
-    ? { at: Date.parse(schedule.slotAt), slotId: schedule.slotId ?? null }
-    : null;
 
 const sameSlot = (one: Slot, other: Slot) =>
   one?.at === other?.at && one?.slotId === other?.slotId;
@@ -60,17 +65,17 @@ const choiceOf = (slot: NonNullable<Slot>) => ({
   slotId: slot.slotId ?? undefined,
 });
 
-const isWish = (state: PostState, wanted: Wanted) =>
-  state.title === wanted.title &&
-  state.brief === wanted.brief &&
-  samePlaces(state.destinations, wanted.destinations) &&
-  sameSlot(slotIn(state), wanted.slot);
+/** Its words and places, which is all that somebody can lose. */
+type Words = Pick<Wanted, "title" | "brief" | "destinations">;
 
-export const sameWish = (one: Wanted, other: Wanted) =>
+export const sameWords = (one: Words, other: Words) =>
   one.title === other.title &&
   one.brief === other.brief &&
+  samePlaces(one.destinations, other.destinations);
+
+export const sameWish = (one: Wanted, other: Wanted) =>
+  sameWords(one, other) &&
   one.status === other.status &&
-  samePlaces(one.destinations, other.destinations) &&
   sameSlot(one.slot, other.slot);
 
 /**
@@ -78,7 +83,6 @@ export const sameWish = (one: Wanted, other: Wanted) =>
  * broken off in the middle, so each part counts by itself.
  */
 function isAsLeft(state: PostState, tries: readonly Wanted[]): boolean {
-  const slot = slotIn(state);
   const isEmpty =
     state.body === "" &&
     state.excerpt === "" &&
@@ -93,69 +97,102 @@ function isAsLeft(state: PostState, tries: readonly Wanted[]): boolean {
     tries.some(({ status }) => status === state.status) &&
     tries.some(({ title }) => title === state.title) &&
     tries.some(({ brief }) => brief === state.brief) &&
-    tries.some((one) => samePlaces(one.destinations, state.destinations)) &&
-    (slot === null || tries.some((one) => sameSlot(one.slot, slot)))
+    tries.some((one) => samePlaces(one.destinations, state.destinations))
   );
 }
 
-/**
- * The posts, without one that an earlier try may have made unheard. Its slot is
- * free for the next try, which is about the same post.
- */
-export const withoutOurs = (
+/** The post that these tries have made, if the snapshot shows which one it is. */
+export function oursIn(
   posts: readonly PostDoc[],
-  { tries }: Attempt,
+  { tries, before, postId }: Attempt,
   me: string,
-): readonly PostDoc[] =>
-  tries.length === 0
-    ? posts
-    : posts.filter(
-        ({ state }) => state.author?.id !== me || !isAsLeft(state, tries),
-      );
+): PostDoc | null {
+  const isOurs = ({ id, state }: PostDoc) =>
+    postId === null
+      ? state.author?.id === me &&
+        !before.includes(id) &&
+        isAsLeft(state, tries)
+      : id === postId;
+  return posts.find(isOurs) ?? null;
+}
 
-/** Changes the post to what is wanted now. */
-async function broughtUpTo(
+/** All the others. The slot of our own is free for the next try. */
+export function withoutOurs(
+  posts: readonly PostDoc[],
+  attempt: Attempt,
+  me: string,
+): readonly PostDoc[] {
+  const ours = oursIn(posts, attempt, me);
+  return ours ? posts.filter((post) => post !== ours) : posts;
+}
+
+// ── making it ─────────────────────────────────────────────────────────────
+
+const LOOKS = 100;
+const LOOK = 100;
+
+/**
+ * The post in the snapshot. A newsroom holds it once it has answered, so this
+ * only waits if one doesn't keep that promise.
+ */
+async function seen(latest: () => Snapshot, postId: string) {
+  for (let look = 0; look < LOOKS; look++) {
+    const ready = latest();
+    const post =
+      ready.status === "ready" && ready.posts.find(({ id }) => id === postId);
+    if (post) return { ready, post };
+    await new Promise((resolve) => setTimeout(resolve, LOOK));
+  }
+  return null;
+}
+
+/** Gives the post the words that are wanted now. */
+async function reworded(
   { actions }: Ready,
-  made: CreatedPost,
-  state: PostState,
-  wanted: Wanted,
-): Promise<Answer<CreatedPost>> {
-  const { postId } = made;
+  { id, state }: PostDoc,
+  { title, brief, destinations }: Wanted,
+): Promise<Answer<unknown>> {
   let revision = state.contentRevision;
-  if (state.title !== wanted.title) {
-    const { title } = wanted;
-    const answer = await actions.editPost(postId, { title }, revision);
+  if (state.title !== title) {
+    const answer = await actions.editPost(id, { title }, revision);
     if (!answer.ok) return answer;
     revision = answer.value;
   }
-  if (!samePlaces(state.destinations, wanted.destinations)) {
-    const { destinations } = wanted;
-    const answer = await actions.setDestinations(
-      postId,
-      destinations,
-      revision,
-    );
+  if (!samePlaces(state.destinations, destinations)) {
+    const answer = await actions.setDestinations(id, destinations, revision);
     if (!answer.ok) return answer;
   }
-  if (state.brief !== wanted.brief) {
-    const answer = await actions.editBrief(postId, wanted.brief);
+  if (state.brief !== brief) {
+    const answer = await actions.editBrief(id, brief);
     if (!answer.ok) return answer;
   }
-  let withoutSlot: Refusal | null = null;
-  if (!sameSlot(slotIn(state), wanted.slot)) {
-    const answer = wanted.slot
-      ? await actions.schedule(postId, choiceOf(wanted.slot))
-      : await actions.unschedule(postId);
-    if (!answer.ok && answer.error.code !== "SLOT_TAKEN") return answer;
-    if (!answer.ok) withoutSlot = answer.error;
-  }
-  return { ok: true, value: { ...made, withoutSlot } };
+  return { ok: true, value: null };
+}
+
+/** Why a post that had its slot has none any more. */
+function lostSlot(ready: Ready, postId: string, slot: NonNullable<Slot>) {
+  const other = ready.posts.find(
+    ({ id, state }) =>
+      id !== postId && state.status !== "ARCHIVED" && slotOf(state) === slot.at,
+  );
+  return other
+    ? {
+        code: "SLOT_TAKEN" as const,
+        message: `“${titleOf(other)}” has this slot now.`,
+      }
+    : {
+        code: "REFUSED" as const,
+        message: "Somebody has taken it out of its slot meanwhile.",
+      };
 }
 
 /**
- * Makes the post, or ends in the one that an earlier try has made. `attempt` is
- * changed on the way, and `keep` is called each time, before anything is sent,
- * so that it can be kept over a reload.
+ * Makes the post, or ends in the one that an earlier try has made, with the
+ * words and the slot that are wanted now. `attempt` is changed on the way, and
+ * `keep` is called each time, before anything is sent, so that it can be kept
+ * over a reload.
+ *
+ * If it ends in a refusal, `attempt.postId` says whether the post is there.
  */
 export async function createOnce(
   latest: () => Snapshot,
@@ -163,38 +200,83 @@ export async function createOnce(
   attempt: Attempt,
   keep: (attempt: Attempt) => void = () => undefined,
 ): Answering<CreatedPost> {
-  const ready = latest();
-  if (ready.status !== "ready") {
+  const start = latest();
+  if (start.status !== "ready") {
     return { ok: false, error: refusalOf({ code: "SIGNED_OUT" }) };
   }
-  const send = () => {
-    const { slot, ...rest } = wanted;
-    return ready.actions.createPost({
-      ...rest,
-      slot: slot ? choiceOf(slot) : undefined,
-      origin: attempt.origin,
-    });
-  };
-  const isAgain = attempt.tries.some((one) => sameWish(one, wanted));
-  if (!isAgain) attempt.tries = [...attempt.tries, wanted];
+  const { actions, me } = start;
+  const earlier = attempt.tries;
+  const wasThere = oursIn(start.posts, attempt, me.id) !== null;
+  if (!earlier.some((one) => sameWish(one, wanted))) {
+    const alike = {
+      ...freshAttempt(),
+      tries: [wanted],
+      before: attempt.before,
+    };
+    const others = withoutOurs(start.posts, attempt, me.id).filter(
+      (post) => oursIn([post], alike, me.id) !== null,
+    );
+    attempt.before = [...attempt.before, ...others.map(({ id }) => id)];
+    attempt.tries = [...earlier, wanted];
+  }
   keep(attempt);
 
-  const answer = await send();
-  if (!answer.ok || answer.value.withoutSlot) return answer;
+  // Asked for again, a slot would come back that an editor has taken away.
+  const { slot, ...words } = wanted;
+  const isFirst = earlier.length === 0;
+  const answer = await actions.createPost({
+    ...words,
+    slot: isFirst && slot ? choiceOf(slot) : undefined,
+    origin: attempt.origin,
+  });
+  if (!answer.ok) return answer;
   const { postId } = answer.value;
-  const now = latest();
-  const post =
-    now.status === "ready" ? now.posts.find(({ id }) => id === postId) : null;
-  if (!post || now.status !== "ready" || isWish(post.state, wanted)) {
-    return answer;
-  }
-  if (isAsLeft(post.state, attempt.tries)) {
-    return broughtUpTo(now, answer.value, post.state, wanted);
-  }
-  // Somebody has gone on with it. The same wish again means that post.
-  if (isAgain) return answer;
-  attempt.origin = newNonce();
-  attempt.tries = [wanted];
+  attempt.postId = postId;
+  if (!isFirst && !wasThere) attempt.owesSlot = true;
   keep(attempt);
-  return send();
+
+  const now = await seen(latest, postId);
+  if (!now) return { ok: false, error: refusalOf({ code: "FAILED" }) };
+  const { ready, post } = now;
+  if (!sameWords(post.state, wanted)) {
+    if (!isAsLeft(post.state, attempt.tries)) {
+      // Somebody has gone on with it. If it can only have been made from this
+      // wish, it is that post. Otherwise these words aren't in it anywhere.
+      if (attempt.tries.length === 1) return answer;
+      Object.assign(attempt, freshAttempt());
+      return createOnce(latest, wanted, attempt, keep);
+    }
+    const changed = await reworded(ready, post, wanted);
+    if (!changed.ok) return changed;
+  }
+
+  const made = (withoutSlot: Refusal | null, has = wanted.slot) => ({
+    ok: true as const,
+    value: { ...answer.value, slot: has && choiceOf(has), withoutSlot },
+  });
+  const has: Slot = answer.value.slot && {
+    at: answer.value.slot.at.getTime(),
+    slotId: answer.value.slot.slotId ?? null,
+  };
+  if (sameSlot(has, slot)) return made(null);
+  // An editor has moved it.
+  if (has && !attempt.tries.some((one) => sameSlot(one.slot, has))) {
+    return made(null, has);
+  }
+  if (answer.value.withoutSlot) return made(answer.value.withoutSlot, null);
+  if (!slot) {
+    const freed = await actions.unschedule(postId);
+    return freed.ok ? made(null) : freed;
+  }
+  const isOld = earlier.some((one) => sameSlot(one.slot, slot));
+  if (isOld && !attempt.owesSlot) {
+    return made(lostSlot(ready, postId, slot), null);
+  }
+  attempt.owesSlot = true;
+  keep(attempt);
+  const planned = await actions.schedule(postId, choiceOf(slot));
+  if (planned.ok) return made(null);
+  return planned.error.code === "SLOT_TAKEN"
+    ? made(planned.error, null)
+    : planned;
 }

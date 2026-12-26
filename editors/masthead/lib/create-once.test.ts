@@ -4,6 +4,7 @@ import { atDesk, done, refusal, value } from "../dev/testing.js";
 import {
   createOnce,
   freshAttempt,
+  oursIn,
   withoutOurs,
   type Wanted,
 } from "./create-once.js";
@@ -156,6 +157,140 @@ it("doesn't take the slot of a try for somebody else's", async () => {
   expect(count()).toBe(1);
   expect(withoutOurs(latest().posts, attempt, "noor").length).toBe(before);
   expect(withoutOurs(latest().posts, attempt, "dario").length).toBe(before + 1);
+});
+
+describe("the words of the last try", () => {
+  // The sewing machine's.
+  const taken = { at: Date.parse("2027-01-12T10:00:00Z"), slotId: "2-10:00" };
+  const change = { title: "Two toasters", brief: "Four springs." };
+
+  it("arrive also if the slot is taken", async () => {
+    const attempt = freshAttempt();
+    newsroom.loseNextAnswer();
+    await done(createOnce(latest, wanted({ slot: taken }), attempt));
+    const { postId, withoutSlot } = await value(
+      createOnce(latest, wanted({ ...change, slot: taken }), attempt),
+    );
+    expect(withoutSlot?.code).toBe("SLOT_TAKEN");
+    expect(made(postId)).toMatchObject(change);
+    expect(count()).toBe(1);
+  });
+
+  it("arrive also if the snapshot is late", async () => {
+    const attempt = freshAttempt();
+    newsroom.loseNextAnswer();
+    await done(createOnce(latest, wanted(), attempt));
+    const { id } = latest().posts.at(-1)!;
+    const from = Date.now() + 3000;
+    const late = () => {
+      const ready = latest();
+      const posts = ready.posts.filter((one) => one.id !== id);
+      return Date.now() >= from ? ready : { ...ready, posts };
+    };
+    const { postId } = await value(createOnce(late, wanted(change), attempt));
+    expect(made(postId)).toMatchObject(change);
+  });
+
+  it("aren't said to be there if nobody can look", async () => {
+    const attempt = freshAttempt();
+    const { posts } = latest();
+    const never = () => ({ ...latest(), posts });
+    const why = await refusal(createOnce(never, wanted(change), attempt));
+    expect(why.code).toBe("FAILED");
+    // Which one it is, is known by then.
+    expect(attempt.postId).toBe(latest().posts.at(-1)?.id);
+  });
+
+  it("aren't dropped if somebody changes the post at the same time", async () => {
+    const attempt = freshAttempt();
+    newsroom.loseNextAnswer();
+    await done(createOnce(latest, wanted(), attempt));
+    const first = latest().posts.at(-1)!;
+    const { actions } = latest();
+    const racing = () => ({
+      ...latest(),
+      actions: {
+        ...actions,
+        async editPost(...input: Parameters<typeof actions.editPost>) {
+          await actions.editPost(
+            first.id,
+            { body: "Somebody else’s." },
+            first.state.contentRevision,
+          );
+          return actions.editPost(...input);
+        },
+      },
+    });
+    const other = wanted(change);
+    expect((await refusal(createOnce(racing, other, attempt))).code).toBe(
+      "CONFLICT",
+    );
+    // The next try can't be in that post any more, so it gets one of its own.
+    const { postId } = await value(createOnce(latest, other, attempt));
+    expect(postId).not.toBe(first.id);
+    expect(made(postId)).toMatchObject(change);
+    expect(made(first.id).body).toBe("Somebody else’s.");
+  });
+});
+
+describe("a slot that the post doesn't have any more", () => {
+  it("isn't taken again against an editor, and the person is told", async () => {
+    const attempt = freshAttempt();
+    newsroom.loseNextAnswer();
+    await done(createOnce(latest, wanted({ slot: SUNDAY }), attempt));
+    const { id } = latest().posts.at(-1)!;
+    await value(latest().actions.unschedule(id));
+    const again = await value(
+      createOnce(latest, wanted({ slot: SUNDAY }), attempt),
+    );
+    expect(again.postId).toBe(id);
+    expect(made(id).schedule).toBeNull();
+    expect(again.withoutSlot?.message).toBe(
+      "Somebody has taken it out of its slot meanwhile.",
+    );
+  });
+
+  it("is still asked for if only that step broke off", async () => {
+    const attempt = freshAttempt();
+    newsroom.setOnline(false);
+    await done(createOnce(latest, wanted({ slot: SUNDAY }), attempt));
+    newsroom.setOnline(true);
+    const { actions } = latest();
+    const broken = () => ({
+      ...latest(),
+      actions: {
+        ...actions,
+        schedule: () =>
+          Promise.resolve({
+            ok: false as const,
+            error: { code: "FAILED" as const, message: "No." },
+          }),
+      },
+    });
+    await refusal(createOnce(broken, wanted({ slot: SUNDAY }), attempt));
+    const { postId, withoutSlot } = await value(
+      createOnce(latest, wanted({ slot: SUNDAY }), attempt),
+    );
+    expect(withoutSlot).toBeNull();
+    expect(made(postId).schedule?.slotId).toBe("7-10:00");
+    expect(count()).toBe(1);
+  });
+});
+
+it("doesn't take an older post with the same words for its own", async () => {
+  const older = await value(
+    createOnce(latest, wanted({ slot: SUNDAY }), freshAttempt()),
+  );
+  const attempt = freshAttempt();
+  newsroom.loseNextAnswer();
+  await done(createOnce(latest, wanted({ slot: NEXT }), attempt));
+  const mine = oursIn(latest().posts, attempt, "noor");
+  expect(mine?.id).toBe(latest().posts.at(-1)?.id);
+  expect(mine?.id).not.toBe(older.postId);
+  const blank = freshAttempt();
+  newsroom.setOnline(false);
+  await done(createOnce(latest, wanted({ slot: SUNDAY }), blank));
+  expect(oursIn(latest().posts, blank, "noor")).toBeNull();
 });
 
 describe("a slot that somebody else has taken", () => {
