@@ -1,12 +1,16 @@
-/** Reading a post on the Desk, and saying yes or no to exactly that text. */
+/**
+ * Reading a post on the Desk or in the Board's panel, and saying yes or no to
+ * exactly that text.
+ */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { happenedTo } from "../../lib/happened.js";
-import type { PostDoc } from "../../lib/newsroom.js";
+import type { PostDoc, Refusal } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useKeptNote } from "../../lib/use-kept-note.js";
+import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { PostTexts } from "../PostTexts.js";
@@ -17,14 +21,24 @@ import { Do } from "./Row.js";
 export function ReviewHere({
   post,
   channelId,
+  inDialog = false,
+  asks = false,
 }: {
   post: PostDoc;
   /** Only this place, for a text that was changed on its way. */
   channelId?: string;
+  /**
+   * It was opened to be read, so the text is there at once. Refusals stand
+   * beside the buttons, since nobody can get at a toast behind a dialog.
+   */
+  inDialog?: boolean;
+  /** The question what should change is open from the start. */
+  asks?: boolean;
 }) {
   /** The post as it was opened. A verdict is about this text and no other. */
-  const [read, setRead] = useState<PostDoc | null>(null);
-  const [isAsking, setAsking] = useState(false);
+  const [read, setRead] = useState<PostDoc | null>(inDialog ? post : null);
+  const [isAsking, setAsking] = useState(asks);
+  const words = useKeptNote(post.id, ["change", channelId].join(" ").trim());
   const { isGone, hold } = useOpenRow();
   const { wanted, want } = useReading();
   const text = useRef<HTMLDivElement>(null);
@@ -37,6 +51,9 @@ export function ReviewHere({
     hold(true);
     text.current?.focus({ preventScroll: true });
   }, [post, hold]);
+  useEffect(() => {
+    if (inDialog) text.current?.focus({ preventScroll: true });
+  }, [inDialog]);
   function close() {
     setRead(null);
     setAsking(false);
@@ -107,6 +124,8 @@ export function ReviewHere({
           read={read}
           channelId={channelId}
           isGone={isGone}
+          text={words}
+          autoFocus={!asks}
           onCancel={() => {
             flushSync(() => setAsking(false));
             ask.current?.querySelector("button")?.focus();
@@ -126,6 +145,7 @@ export function ReviewHere({
             read={read}
             channelId={channelId}
             why={hasChanged ? "Read the new text first." : null}
+            inDialog={inDialog}
             onEnd={close}
           />
           <div ref={ask} className="contents">
@@ -142,18 +162,25 @@ function Approve({
   read,
   channelId,
   why,
+  inDialog,
   onEnd,
 }: {
   read: PostDoc;
   channelId?: string;
   why: string | null;
+  inDialog: boolean;
   onEnd: () => void;
 }) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const refused = inDialog
+    ? (why: Refusal) => setRefusal(wordsOf(why))
+    : undefined;
 
   async function approve() {
+    setRefusal(null);
     /** The post as it is now: its slot may have changed while it was read. */
     const current = (posts: readonly PostDoc[]) =>
       posts.find(({ id }) => id === read.id) ?? read;
@@ -162,22 +189,34 @@ function Approve({
         ? await act(() => actions.approveDestination(read, channelId), {
             done: (verdict, { posts }, now) =>
               approvedPlaceSays(verdict, current(posts), channelId, room, now),
+            refused,
           })
         : await act(() => actions.approve(read), {
             done: (verdict, { posts }, now) =>
               approvedSays(verdict, current(posts), room, now),
+            refused,
           });
     if (answer.ok) onEnd();
   }
   return (
-    <Button
-      look="solid"
-      busy={isBusy}
-      busyLabel="Approving"
-      why={why}
-      onClick={() => void approve()}
-    >
-      Approve
-    </Button>
+    <>
+      {refusal !== null && (
+        <p
+          role="alert"
+          className="w-full border-l-4 border-mh-red pl-3 font-semibold text-mh-red"
+        >
+          {refusal}
+        </p>
+      )}
+      <Button
+        look="solid"
+        busy={isBusy}
+        busyLabel="Approving"
+        why={why}
+        onClick={() => void approve()}
+      >
+        Approve
+      </Button>
+    </>
   );
 }
