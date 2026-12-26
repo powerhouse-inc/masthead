@@ -14,8 +14,8 @@ import {
   type Operation,
   type PHDocument,
 } from "document-model";
-import { logFailure } from "../errors.js";
-import { byId } from "./by-id.js";
+import { isAnswer, logFailure } from "../errors.js";
+import { byId, ifNotGone } from "./by-id.js";
 import { grantsAgain, isOurs, madeFor } from "./create.js";
 import { driveIsClosed } from "./drive.js";
 import {
@@ -26,11 +26,12 @@ import {
   isPostOf,
   type DriveId,
 } from "./find.js";
-import { isBlocked, withOwnId } from "./own-id.js";
+import { withOwnId } from "./own-id.js";
 import {
   DISCUSS,
   EDIT_POSTS,
   grantsFrom,
+  groupsOf,
   policiesOf,
   sameGrants,
   SERVER_ONLY,
@@ -39,7 +40,16 @@ import {
 } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
-export type HistoryCheck = { ok: true } | { ok: false; reason: string };
+export type HistoryCheck =
+  | { ok: true }
+  /** A no, for as long as nobody changes the post. */
+  | { ok: false; reason: string }
+  /**
+   * It couldn't be checked just now, which says nothing of the post. Ask again,
+   * and never make a final no of it. The text says why. It has a name of its own
+   * so that nobody takes it for a `reason`.
+   */
+  | { ok: false; later: string };
 
 const BY_PEOPLE = new Set([...WRITE_POST, ...DISCUSS, ...EDIT_POSTS]);
 const BY_THE_SWITCHBOARD = new Set(SERVER_ONLY);
@@ -56,6 +66,9 @@ const CHANGED =
 const LOST =
   "Something that somebody did to this post, such as an edit or a request for changes, was accepted and no longer counts. So nobody can tell whether it should go out like this. Copy its text into a new post and have it reviewed.";
 
+const UNREAD =
+  "The Switchboard couldn't read all of this post and its publication just now, so it isn't published yet. If this lasts for more than a few minutes, ask whoever runs the Switchboard to look at its log.";
+
 /**
  * Whether the post was made for this publication, and everything in its history
  * is what it says it is.
@@ -66,15 +79,43 @@ export async function checkHistory(
 ): Promise<HistoryCheck> {
   let problem: Problem | undefined;
   try {
+    await requireReadable(postId, publicationId);
     problem = await problemOf(postId, publicationId);
+    // Something may have been missing just now, and looked like a change.
+    if (problem) await requireReadable(postId, publicationId);
   } catch (error) {
-    // The log has it already.
-    if (isBlocked(error)) return { ok: false, reason: error.message };
-    throw error;
+    // The log has these already.
+    if (isAnswer(error)) return { ok: false, later: error.message };
+    logFailure(`Post ${postId} couldn't be checked`, error);
+    return { ok: false, later: UNREAD };
   }
   if (!problem) return { ok: true };
   logFailure(`Post ${postId} can't be published`, problem.detail);
   return { ok: false, reason: problem.reason };
+}
+
+/**
+ * Refuses unless the post, its publication, the drive and the groups can all be
+ * found, or are certainly gone. What only can't be found at the moment would
+ * look like a post that somebody has tampered with.
+ */
+async function requireReadable(
+  postId: string,
+  publicationId: string,
+): Promise<void> {
+  await ifNotGone(postId);
+  const publication = await ifNotGone(publicationId);
+  if (!publication) return;
+  const driveId = madeFor(publication);
+  const groups = groupsOf(publication.state.auth.grants);
+  for (const id of [
+    driveId,
+    groups?.admins,
+    groups?.editors,
+    groups?.authors,
+  ]) {
+    if (id) await ifNotGone(id);
+  }
 }
 
 interface Problem {
@@ -121,6 +162,8 @@ async function problemOf(
   const [document, auth, global] = await Promise.all(
     ["document", "auth", "global"].map((scope) => operationsOf(postId, scope)),
   );
+  // For a moment, the id can lead to whoever has it as a slug.
+  if (madeBy(document) !== postId) throw new Error("Its log couldn't be read");
   const itself = countingRows(document);
   const access = countingRows(auth);
   if (
@@ -205,6 +248,11 @@ function isOnlyUpgraded(
   }
   return true;
 }
+
+/** The id of the document that a log is about. */
+const madeBy = (document: Operation[]) =>
+  (document.at(0)?.action.input as { documentId?: string } | undefined)
+    ?.documentId;
 
 const versionIn = ({ input }: Action): number =>
   (input as { toVersion: number }).toVersion;

@@ -497,34 +497,68 @@ describe("a stranger's document whose slug is one of our ids", () => {
     const by = await claim(publicationId);
     const { read, write } = reactor.client;
     const execute = write.execute.bind(write);
-    const frees = countFrees();
+    let tries = 0;
     // However often Masthead frees it, it is claimed again before it goes on.
-    const ambiguous = (id: string) =>
-      new Error(
-        `Ambiguous identifier "${id}": matches both document ID "${id}" and slug for document ID "${by}". Please use get()`,
+    const refuse = (id: string) => {
+      // Half a minute goes by after so many of them.
+      if (++tries % 100 === 0) skipped += 30_000;
+      return Promise.reject(
+        new Error(
+          `Ambiguous identifier "${id}": matches both document ID "${id}" and slug for document ID "${by}". Please use get()`,
+        ),
       );
+    };
+    let skipped = 0;
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => now() + skipped);
     vi.spyOn(write, "execute").mockImplementation((id, ...rest) =>
-      id === publicationId
-        ? Promise.reject(ambiguous(id))
-        : execute(id, ...rest),
+      id === publicationId ? refuse(id) : execute(id, ...rest),
     );
-    vi.spyOn(read, "getOperations").mockImplementation((id) =>
-      Promise.reject(ambiguous(id)),
-    );
+    vi.spyOn(read, "getOperations").mockImplementation(refuse);
     const message = expect.stringMatching(
       /Try again.*its log says which/,
     ) as string;
     await expect(
       run("mastheadUpdateSettings", { tagline: "New" }),
     ).rejects.toMatchObject({ extensions: { code: "BLOCKED" }, message });
-    expect(frees()).toBeLessThan(8);
+    // It doesn't give up after a few tries.
+    expect(tries).toBe(100);
+    // That says nothing of the post, so it is no final answer.
     await expect(checkHistory(postId, publicationId)).resolves.toEqual({
       ok: false,
-      reason: message,
+      later: message,
     });
     expect(logged()).toContainEqual(expect.stringContaining(by));
-    expect(logged().length).toBeLessThan(6);
+    expect(logged().length).toBeLessThan(10);
   });
+
+  it.each([1, 8])(
+    "stops nothing if it is claimed in a loop, connections: %i",
+    async (connections) => {
+      const { publicationId, postId, run } = await atWork();
+      const settings = () =>
+        run("mastheadUpdateSettings", { tagline: `At ${Date.now()}` });
+      const history = () => checkHistory(postId, publicationId);
+      for (const [id, act, good] of [
+        [publicationId, settings, true],
+        [postId, history, { ok: true }],
+      ] as const) {
+        let isOver = false;
+        const loops = Array.from({ length: connections }, async () => {
+          while (!isOver) await claim(id);
+        });
+        try {
+          for (let n = 0; n < 4; n++) {
+            await expect(act()).resolves.toEqual(good);
+          }
+        } finally {
+          isOver = true;
+          await Promise.all(loops);
+        }
+      }
+      expect(logged().length).toBeLessThan(20);
+    },
+  );
 
   it("doesn't keep Masthead from testing the permissions", async () => {
     const probe = () =>

@@ -21,6 +21,7 @@ import { postTables } from "../post-tables.js";
 import { start } from "../start.js";
 import { PEOPLE, refusal, testDatabase } from "../testing.js";
 import { createTestReactor, type TestReactor } from "../testing-reactor.js";
+import { checkHistory } from "./audit.js";
 import { findPublication, groupsIn } from "./find.js";
 import { POLICIES } from "./policy.js";
 
@@ -227,6 +228,80 @@ it("doesn't end the look for earlier policies while one can't be found", async (
   } finally {
     POLICIES[type] = [today];
   }
+});
+
+describe("whether a post may be published", () => {
+  const ok = { ok: true };
+  const LATER = expect.objectContaining({
+    ok: false,
+    later: expect.stringMatching(/minute/) as string,
+  }) as object;
+
+  it.each(["post", "publication", "drive", "admins", "authors"])(
+    "is told later while its %s can't be found",
+    async (what) => {
+      const { driveId, publicationId, groups, post } = await reactor.newsroom();
+      const postId = await post(bo);
+      const ids: Record<string, string> = {
+        ...groups,
+        ...{ post: postId, publication: publicationId, drive: driveId },
+      };
+      const check = () => checkHistory(postId, publicationId);
+      await expect(check()).resolves.toEqual(ok);
+      await without([ids[what]], async () => {
+        await expect(check()).resolves.toEqual(LATER);
+      });
+      await expect(check()).resolves.toEqual(ok);
+    },
+  );
+
+  it("is told later if it went missing in the middle, or can't be read", async () => {
+    const { publicationId, driveId, groups, post } = await reactor.newsroom();
+    const postId = await post(bo);
+    const { read } = reactor.client;
+    const check = () => checkHistory(postId, publicationId);
+    // Found at first, and then the drive goes missing for a while.
+    const getMany = read.getMany.bind(read);
+    let looks = 0;
+    const gap = vi.spyOn(read, "getMany").mockImplementation((ids, ...rest) => {
+      const isGap = ids.includes(driveId) && ++looks > 1;
+      return getMany(isGap ? [] : ids, ...rest);
+    });
+    await expect(check()).resolves.toEqual(LATER);
+    expect(looks).toBeGreaterThan(1);
+    gap.mockRestore();
+
+    const broken = vi
+      .spyOn(read, "getOperations")
+      .mockRejectedValue(new Error("the database is gone"));
+    await expect(check()).resolves.toEqual(LATER);
+    expect(logged()).toContainEqual(
+      expect.stringMatching(new RegExp(`${postId}.*database is gone`)),
+    );
+    broken.mockRestore();
+
+    // For a moment, its id has led to somebody else's log.
+    const getOperations = read.getOperations.bind(read);
+    const other = vi
+      .spyOn(read, "getOperations")
+      .mockImplementation((_, ...rest) =>
+        getOperations(groups.admins, ...rest),
+      );
+    await expect(check()).resolves.toEqual(LATER);
+    other.mockRestore();
+    await expect(check()).resolves.toEqual(ok);
+  });
+
+  it("isn't mistaken for a no by whoever only looks at the reason", async () => {
+    const answer = await checkHistory("never-made", "never-made");
+    expect(answer).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/doesn't exist/) as string,
+    });
+    if (answer.ok) return;
+    // @ts-expect-error: it has to be told apart from "later" first.
+    expect(answer.reason).toBeDefined();
+  });
 });
 
 describe("a post", () => {

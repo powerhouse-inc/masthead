@@ -13,8 +13,7 @@ import {
   creationActions,
   groupDocumentType,
 } from "document-model";
-import { isAnswer, logFailure, problem } from "../errors.js";
-import { withLock } from "../locks.js";
+import { logFailure, problem } from "../errors.js";
 import { isMarked } from "./marks.js";
 import { switchboard } from "./switchboard.js";
 
@@ -37,22 +36,33 @@ const legible = (id: string) => JSON.stringify(id.slice(0, 80)).slice(1, -1);
 
 /**
  * The claim that made the reactor refuse an id, if the id is that of a document
- * of ours, or of the one that is being made. Any other slug is its owner's, also
- * one that is the id of somebody else's document.
+ * of ours. Any other slug is its owner's, also one that is the id of somebody
+ * else's document. The ids in `ours` need no look, and it gets those that had one.
  */
 async function claimIn(
   error: unknown,
-  unfinished?: string,
+  ours = new Set<string>(),
 ): Promise<Claim | undefined> {
   const message = error instanceof Error ? error.message : "";
   const [, id, rest] = AMBIGUOUS.exec(message) ?? [];
   if (!id || !rest) return undefined;
-  if (id !== unfinished && !(await isMarked(id))) return undefined;
+  if (!ours.has(id) && !(await isMarked(id))) return undefined;
+  ours.add(id);
   return { id, by: legible(rest.replace(/"\. Please use [^"]*$/, "")) };
 }
 
-/** Somebody has to be very quick to claim an id again that often in between. */
-const TRIES = 5;
+/** So long a task is tried if somebody claims the id again and again. */
+const LONGEST_MS = 25_000;
+
+/** So soon it is tried again, as the id may be free for a moment only. */
+const AGAIN_MS = 3;
+
+/**
+ * So many jobs free the same id at once, if it was claimed again after the first.
+ * With one, whoever claims it over several connections has nearly always just done
+ * so, and a read hardly ever comes in between.
+ */
+const AT_ONCE = 4;
 
 /**
  * What a task needs of the job that frees an id. A write goes on once that is
@@ -64,7 +74,10 @@ type Stage = "written" | "readable";
 /**
  * Does something that takes an id or a slug, with an id of ours: a write up to
  * the point where the reactor has accepted it, or a read, for which `needs` is
- * "readable". If somebody claims the id, it is freed, and this is done again.
+ * "readable". If somebody claims the id, it is freed, and this is done again:
+ * every few milliseconds, also while the id is being freed. So somebody who
+ * claims it in a loop has to win every time, and this only once.
+ *
  * `unfinished` is the id of a document that Masthead is just making, which has no
  * mark yet.
  */
@@ -73,43 +86,32 @@ export async function withOwnId<T>(
   needs: Stage = "written",
   unfinished?: string,
 ): Promise<T> {
-  try {
-    return await task();
-  } catch (error) {
-    const claim = await claimIn(error, unfinished);
-    if (!claim) throw error;
-    // The others that wait for the same find it done.
-    return withLock(`own-id:${claim.id}`, () =>
-      insist(task, needs, unfinished),
-    );
-  }
-}
-
-async function insist<T>(
-  task: () => Promise<T>,
-  needs: Stage,
-  unfinished?: string,
-): Promise<T> {
-  for (let tries = 0; ; tries++) {
+  const until = Date.now() + LONGEST_MS;
+  const began = performance.now();
+  const ours = new Set(unfinished === undefined ? [] : [unfinished]);
+  for (;;) {
+    const since = performance.now();
     try {
       return await task();
     } catch (error) {
-      const claim = await claimIn(error, unfinished);
+      const claim = await claimIn(error, ours);
       if (!claim) throw error;
-      if (tries === TRIES) {
+      if (Date.now() > until) {
         throw problem(
           "BLOCKED",
           "Somebody on this Switchboard keeps taking the id of a part of this publication, so this couldn't be done. Try again in a moment. If that doesn't help, ask whoever runs this Switchboard: its log says which document does it.",
         );
       }
-      await free(claim, needs);
+      const jobs = freeing(claim, needs, began, since);
+      await Promise.race([...jobs, sleep(AGAIN_MS)]);
     }
   }
 }
 
-/** Whether this is what `withOwnId` has said. */
-export const isBlocked = (error: unknown): error is Error =>
-  isAnswer(error) && error.extensions.code === "BLOCKED";
+const sleep = (ms: number) =>
+  new Promise<void>((go) => {
+    setTimeout(go, ms);
+  });
 
 /**
  * Takes a slug away from the document that has it, and changes nothing else
@@ -135,6 +137,37 @@ async function free({ id, by }: Claim, needs: Stage): Promise<void> {
   await freed[needs];
   tell({ id, by });
   lookAgainLater(id);
+}
+
+/** The jobs that free an id just now, by the id and what is needed of them. */
+const running = new Map<string, Set<Promise<void>>>();
+
+/** When the last such job was over. */
+const freedAt = new Map<string, number>();
+
+/**
+ * Frees an id that was refused to somebody who had asked at `since`, for a task
+ * that goes on since `began`. The jobs are shared by all who wait for the same.
+ */
+function freeing(
+  claim: Claim,
+  needs: Stage,
+  began: number,
+  since: number,
+): Iterable<Promise<void>> {
+  const key = `${needs} ${claim.id}`;
+  const jobs = running.get(key) ?? new Set();
+  running.set(key, jobs);
+  const last = freedAt.get(key) ?? 0;
+  // Whoever had asked before that was over can find it free now.
+  if (last > since) return [Promise.resolve()];
+  if (jobs.size < (last > began ? AT_ONCE : 1)) {
+    const job = free(claim, needs)
+      .then(() => void freedAt.set(key, performance.now()))
+      .finally(() => jobs.delete(job));
+    jobs.add(job);
+  }
+  return jobs;
 }
 
 /**
