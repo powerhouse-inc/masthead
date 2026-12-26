@@ -153,11 +153,11 @@ export function createScheduler({
   const isDue = (id: string, updatedAt?: string): boolean => {
     const wait = waits.get(id);
     if (!wait || wait.until <= Date.now()) return true;
-    // A failure isn't over because the post says something else.
+    // A failure isn't over because the post says something else. After `wake`,
+    // nobody knows which one was looked at, so it is looked at once more.
     return (
       wait.failures === 0 &&
       updatedAt !== undefined &&
-      wait.updatedAt !== undefined &&
       wait.updatedAt !== updatedAt
     );
   };

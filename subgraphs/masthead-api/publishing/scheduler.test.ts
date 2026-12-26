@@ -313,6 +313,14 @@ describe("wake", () => {
     expect(looks).toEqual(["a", "a"]);
   });
 
+  it("doesn't make the next round miss a change that came after it", async () => {
+    due = [post("a", { updatedAt: "1" })];
+    await scheduler.wake("a");
+    // Without a word to this process, such as another time.
+    due = [post("a", { updatedAt: "2" })];
+    expect(await rounds(3)).toEqual([["a"], [], []]);
+  });
+
   it("waits for a time that is a moment ahead", async () => {
     const at = Date.now() + 500;
     look = () => Promise.resolve(Date.now() < at ? at : null);
