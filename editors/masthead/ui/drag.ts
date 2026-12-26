@@ -63,6 +63,8 @@ export function followPointer(press: Press, mover: Mover) {
     ghost.className += " mh-ghost";
     ghost.removeAttribute("data-movable");
     ghost.style.width = `${Math.min(box.width, 240)}px`;
+    // For a screen that hangs it below the pointer, and not where it was held.
+    ghost.style.setProperty("--mh-grabbed", `${press.y - box.top}px`);
     layer.append(ghost);
     app!.append(layer);
     app!.dataset.dragging = "";

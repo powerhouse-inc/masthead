@@ -64,10 +64,11 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
     function onChange() {
       // Connect's router can announce the same address again.
       if (window.location.hash === shown) return;
-      const isSameScreen =
-        placeIn(shown).view === placeIn(window.location.hash).view;
+      const { view: from } = placeIn(shown);
       shown = window.location.hash;
-      const next = () => setPlace(placeIn(shown));
+      const place = { ...placeIn(shown), from };
+      const isSameScreen = place.view === from;
+      const next = () => setPlace(place);
       const canGlide = "startViewTransition" in document;
       if (isSameScreen || isCalm() || document.hidden || !canGlide) {
         return next();

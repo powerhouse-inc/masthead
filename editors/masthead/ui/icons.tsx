@@ -43,6 +43,10 @@ const ICONS = {
     more: <rect x="4.5" y="5.5" width="15" height="14" rx="1.5" />,
   },
   board: { d: "M5 5v14M12 5v9M19 5v12" },
+  archive: {
+    d: "M6 9.5V19h12V9.5M10 13h4",
+    more: <rect x="4" y="5" width="16" height="4.5" rx="1" />,
+  },
   plug: { d: "M9 4v5M15 4v5M6.5 9h11v3a5.5 5.5 0 0 1-11 0zM12 17.5V21" },
   settings: {
     d: "M4 7h8M18 7h2M4 17h2M12 17h8",

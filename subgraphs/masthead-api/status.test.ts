@@ -91,3 +91,11 @@ describe("mastheadMe", () => {
     });
   });
 });
+
+it("the server's time is there for everybody, signed in or not", async () => {
+  const api = createTestApi({ signedIn: false });
+  const before = Date.now();
+  const time = await api.run<string>("mastheadTime");
+  expect(Date.parse(time)).toBeGreaterThanOrEqual(before);
+  expect(new Date(time).toISOString()).toBe(time);
+});
