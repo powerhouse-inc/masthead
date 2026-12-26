@@ -6,9 +6,12 @@
  */
 import type { Action } from "document-model";
 import {
+  afterFailure,
+  isUnanswered,
   withAnswer,
   type PageCopy,
   type PagePost,
+  type PageStatus,
   type RoomAnswer,
 } from "../../lib/page-copy.js";
 
@@ -94,6 +97,13 @@ const BEHIND = 250;
 /** Longer than that nobody waits for a clock that was put back. */
 const PATIENCE = 2000;
 
+/** So long an action without an answer is sent again, and so often. */
+const MINUTE = 60_000;
+const AGAIN = 1000;
+
+const codeOf = (error: unknown) =>
+  error instanceof Refused ? error.code : null;
+
 const sleep = (ms: number) =>
   new Promise<void>((go) => {
     setTimeout(go, ms);
@@ -101,6 +111,8 @@ const sleep = (ms: number) =>
 
 export class Page {
   copy: PageCopy | null = null;
+  status: PageStatus = "loading";
+  online = true;
   /** The server's clock minus this one's. */
   offset = 0;
   private asking: Promise<unknown> = Promise.resolve();
@@ -138,6 +150,8 @@ export class Page {
       data?: Record<string, T> | null;
       errors?: { message: string; extensions?: Record<string, unknown> }[];
     };
+    // Something else has answered, or a 401 that says nothing of the person.
+    if (!data && !errors) throw new Error("This isn't Masthead's answer");
     const error = errors?.at(0);
     if (error) {
       const { code = "FAILED", ...more } = error.extensions ?? {};
@@ -156,10 +170,15 @@ export class Page {
       const sent = Date.now();
       const answer = await this.call<RoomAnswer>(ROOM, {
         ...{ since: this.copy?.mark, from },
+      }).catch((error: unknown) => {
+        const isReady = this.status === "ready";
+        Object.assign(this, afterFailure(codeOf(error), isReady));
+        throw error;
       });
       // Half of the way there and back is as good as one can tell.
       this.offset = Date.parse(answer.time) - (sent + Date.now()) / 2;
       this.copy = withAnswer(this.copy, answer);
+      [this.status, this.online] = ["ready", true];
       return this.copy;
     });
     this.asking = next.catch(() => undefined);
@@ -169,8 +188,21 @@ export class Page {
   /** Does something with a call, and ends once the copy holds it. */
   async run<T>(query: string, variables: object = {}): Promise<T> {
     const value = await this.call<T>(query, variables);
-    await this.ask();
+    await this.patiently(() => this.ask());
     return value;
+  }
+
+  /** Tries for a minute while nobody answers. Only for what counts once. */
+  private async patiently<T>(task: () => Promise<T>): Promise<T> {
+    for (const until = Date.now() + MINUTE; ;) {
+      try {
+        return await task();
+      } catch (error) {
+        if (!isUnanswered(codeOf(error)) || Date.now() >= until) throw error;
+        this.online = false;
+        await sleep(AGAIN);
+      }
+    }
   }
 
   /**
@@ -189,7 +221,7 @@ export class Page {
       const actions = await this.desk.sign(postId, dated(steps, first));
       try {
         const variables = { postId, actions, ...seen };
-        return await this.run<Change>(SEND, variables);
+        return await this.patiently(() => this.run<Change>(SEND, variables));
       } catch (error) {
         const isLate = error instanceof Refused && error.code === "CLOCK";
         if (!isLate || tries === 5) throw error;
