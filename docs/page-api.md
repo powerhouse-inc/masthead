@@ -129,7 +129,8 @@ What it leads to depends on whether the page has a copy already. **Once it is `r
 | `UNAUTHENTICATED`, or Connect has nobody signed in any more                           | `signed-out`                             | `signed-out`                                                |
 | `FORBIDDEN`, `NOT_A_MEMBER`                                                           | `not-a-member`                           | `not-a-member`                                              |
 | `NOT_READY`: it is starting, or lacks settings                                        | `not-ready`, with `mastheadFeatures`     | Stays `ready`, `online` is false                            |
-| `DRIVE_OPEN`, `DRIVE_LINKED`, `NOT_SET_UP`                                            | `failed`, with the message               | Stays `ready`, `online` is true. Actions end in the message |
+| `NOT_SET_UP`: this drive has no publication                                           | `no-publication`, with `mastheadMe`      | Stays `ready`, `online` is true. Actions end in the message |
+| `DRIVE_OPEN`, `DRIVE_LINKED`                                                          | `failed`, with the message               | Stays `ready`, `online` is true. Actions end in the message |
 | No answer, or one that isn't from this API: no JSON, no `data` and no `errors`, a 401 | Stays `loading`, `failed` after a minute | Stays `ready`, `online` is false                            |
 | `GRAPHQL_VALIDATION_FAILED`: right after a start the API can be missing for a moment  | The same                                 | The same                                                    |
 | Every other code                                                                      | The same                                 | Stays `ready`, `online` is true                             |

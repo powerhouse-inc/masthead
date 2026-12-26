@@ -9,6 +9,7 @@
  * and then, so that the page opens by itself when that is over.
  */
 import {
+  isUnanswered,
   withAnswer,
   type PageCopy,
   type RoomAnswer,
@@ -88,9 +89,13 @@ const kindOf = (error: unknown): string => {
   return error instanceof Refused ? error.code : "no-answer";
 };
 
-/** Whether nothing works as long as this lasts. */
+/** Whether nobody is there to answer. Every other failure is an answer. */
 const isAway = (kind: string) =>
-  kind === "no-answer" || kind === "not-let-in" || FOR_GOOD.has(kind);
+  kind === "no-answer" || kind === "not-let-in" || isUnanswered(kind);
+
+/** The server's no, for whoever waits for the copy: it doesn't pass soon. */
+const isSettled = ({ kind, count }: Row) =>
+  !isAway(kind) && !OUTSIDE.has(kind) && (FOR_GOOD.has(kind) || count >= 3);
 
 /**
  * Whether it is time to tell the person that they can't work here. Whoever is at
@@ -210,7 +215,7 @@ export function createWatch(options: WatchOptions) {
       asOf = kept.time;
       clock.begin(kept.offset);
       setTimeout(() => {
-        if (asOf === null || !isOnline) return;
+        if (asOf === null || !isOnline || row) return;
         isOnline = false;
         changed();
       }, DOUBT);
@@ -237,18 +242,22 @@ export function createWatch(options: WatchOptions) {
           : "The Switchboard can’t check your sign-in right now. Masthead tries again by itself.";
   }
 
+  function refuseAll(error: unknown) {
+    const all = waiting;
+    waiting = [];
+    for (const { stop } of all) stop(error as Error);
+  }
+
   async function failed(error: unknown) {
     const kind = kindOf(error);
     row =
       row?.kind === kind
         ? { ...row, count: row.count + 1 }
         : { kind, since: now(), count: 1 };
-    // Anything else can go wrong once, although the server is there.
-    if (!OUTSIDE.has(kind) && (isAway(kind) || row.count > 1)) {
-      isOnline = false;
-    }
+    if (!OUTSIDE.has(kind)) isOnline = !isAway(kind);
     if (!isOver(row, now(), copy !== null)) {
       if (copy) await tell(error, row);
+      if (isSettled(row)) refuseAll(error);
       return;
     }
     isGone = kind === "signed-out";
@@ -259,9 +268,7 @@ export function createWatch(options: WatchOptions) {
     trouble = null;
     // They have signed out, or aren't a member any more.
     if (kind === "signed-out" || OUTSIDE.has(kind)) void keeping?.forget();
-    const all = waiting;
-    waiting = [];
-    for (const { stop } of all) stop(error as Error);
+    refuseAll(error);
   }
 
   async function question() {

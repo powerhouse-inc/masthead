@@ -157,10 +157,6 @@ describe("what passes", () => {
     ["no answer", () => new NoAnswer("")],
     ["a sign-in that Renown can't confirm", () => new NotLetIn("")],
     ["a Switchboard that has just started", () => new Refused("", "NOT_READY")],
-    ["a drive that stands open", () => new Refused("", "DRIVE_OPEN")],
-    ["a drive that is linked", () => new Refused("", "DRIVE_LINKED")],
-    ["a publication that isn't found", () => new Refused("", "NOT_SET_UP")],
-    ["a mistake of the Switchboard", () => new Refused("", "FAILED")],
   ])("leaves the copy where it is: %s", async (_, trouble) => {
     const { server, watch, wait } = setting();
     watch.look(true);
@@ -209,6 +205,30 @@ describe("what passes", () => {
     await wait(3000);
     expect(watch.copy()!.posts).toBe(after.posts);
   });
+});
+
+describe("a no that says nothing about the person", () => {
+  it.each(["DRIVE_OPEN", "DRIVE_LINKED", "NOT_SET_UP", "FAILED"])(
+    "is an answer, so the page stays and is online: %s",
+    async (code) => {
+      const { server, watch, wait, until } = setting();
+      watch.look(true);
+      await wait(50);
+      const before = watch.copy();
+      server.trouble = () => new Refused("Close it.", code);
+      await wait(600_000);
+      expect(watch.copy()).toBe(before);
+      expect(watch.isOnline()).toBe(true);
+      expect(watch.trouble()).toBe("Close it.");
+      // Whoever waits for the copy hears the reason, and not after a minute.
+      const waiting = expect(watch.fresh(until())).rejects.toThrow("Close it.");
+      await wait(20_000);
+      await waiting;
+      server.trouble = null;
+      await wait(20_000);
+      expect(watch.trouble()).toBeNull();
+    },
+  );
 });
 
 describe("a trouble that lasts", () => {

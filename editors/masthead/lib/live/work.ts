@@ -11,6 +11,7 @@ import {
   createSender,
   isRepeated,
   PATIENCE,
+  sentOnce,
   untilAnswered,
   type Change,
   type Line,
@@ -108,7 +109,7 @@ export function createWork(line: Line) {
       }
     }
     try {
-      return await certain(until, () => once(until - now()));
+      return await certain(until, () => sentOnce(line, until, once));
     } catch (error) {
       if (!find || !(error instanceof NoAnswer)) throw error;
       watch.lost();
@@ -190,7 +191,9 @@ export function createWork(line: Line) {
         copy();
         // Nothing is done on what somebody saw at an earlier visit, either.
         if (!watch.isOnline() || !watch.isConfirmed()) {
-          await watch.fresh(now() + LOOK).catch(() => {
+          await watch.fresh(now() + LOOK).catch((error: unknown) => {
+            // The server is there, and says why nothing works.
+            if (error instanceof Refused) throw error;
             watch.lost();
             throw new NeverSent("There is no connection");
           });

@@ -89,7 +89,8 @@ export async function untilAnswered<T>(
       return await call(Math.min(left, LIMIT));
     } catch (error) {
       const isUnknown = error instanceof NoAnswer;
-      if (!isUnknown && !(error instanceof NotLetIn)) {
+      const isUndone = error instanceof NotLetIn || isStarting(error);
+      if (!isUnknown && !isUndone) {
         // What it says of the second one can come from the first.
         if (isOpen && error instanceof Refused) throw asRepeated(error);
         throw error;
@@ -99,9 +100,32 @@ export async function untilAnswered<T>(
       try {
         await watch.fresh(until);
       } catch (why) {
-        if (why instanceof SignedOut) throw why;
+        if (why instanceof SignedOut || why instanceof Refused) throw why;
         throw isOpen ? new NoAnswer("") : error;
       }
+    }
+  }
+}
+
+/** Masthead is still starting, so nothing was done, and the call can go again. */
+const isStarting = (error: unknown): error is Refused =>
+  error instanceof Refused && error.code === "NOT_READY";
+
+/** Makes a call that mustn't be done twice: again only if it wasn't done. */
+export async function sentOnce<T>(
+  { watch, now }: { watch: Pick<Watch, "lost" | "fresh">; now: () => number },
+  until: number,
+  call: (limit: number) => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    try {
+      return await call(until - now());
+    } catch (error) {
+      if (!isStarting(error)) throw error;
+      watch.lost();
+      await watch.fresh(until).catch((why: unknown) => {
+        throw why instanceof NoAnswer ? error : why;
+      });
     }
   }
 }

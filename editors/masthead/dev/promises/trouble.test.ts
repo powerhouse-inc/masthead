@@ -247,17 +247,28 @@ describe("trouble on the way", () => {
     Object.assign(bo.way, { isDown: false, isStarting: true });
     await sleep(1500);
     bo.way.isStarting = false;
-    const result = await editing;
-    if (!result.ok) {
-      // It may have given up before it was sent, and then it says so.
-      expect(result.error.code).toBe("OFFLINE");
-      await vi.waitFor(() => expect(bo.ready().online).toBe(true), 20_000);
-      await value(bo.actions.editPost(postId, { body: "Through it." }, on));
-    }
+    await value(editing);
     expect((await stateOf(postId)).body).toBe("Through it.");
     expect(states).toEqual(new Set(["ready"]));
     expect(bo.newsroom.snapshot()).not.toBe(before);
     stop();
+  });
+
+  it("waits while a Switchboard starts, and then does each thing once", async () => {
+    const { ada } = await open();
+    const postId = await written(ada);
+    ada.way.isStarting = true;
+    const all = Promise.all([
+      value(ada.actions.comment(postId, "Early.")),
+      value(ada.actions.saveSlot({ weekday: 2, time: "10:00" })),
+    ]);
+    await vi.waitFor(() => expect(ada.ready().online).toBe(false));
+    await sleep(2500);
+    ada.way.isStarting = false;
+    await all;
+    expect(ada.ready().online).toBe(true);
+    expect(ada.ready().publication.state.slots).toHaveLength(1);
+    expect((await stateOf(postId)).comments).toHaveLength(1);
   });
 
   it(`says the same as the documents after ${ROUNDS} random steps of two people, from ${SEED}`, async () => {
