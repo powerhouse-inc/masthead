@@ -84,30 +84,44 @@ function firstState(
 
 // ── once, however often it is asked for ───────────────────────────────────
 
+/** A post, and the revision that it began with. */
+interface Begun {
+  postId: string;
+  contentRevision: number;
+}
+
 /** The post that an earlier call with this key has made. */
 async function madeBefore(
   db: PostTables,
   key: string,
   driveId: string,
-): Promise<string | undefined> {
+): Promise<Begun | undefined> {
   const row = await db
     .selectFrom("creations")
-    .select(["nonce", "created_at"])
+    .select(["nonce", "created_at", "content_revision"])
     .where("key", "=", key)
     .executeTakeFirst();
   if (!row) return undefined;
   const { nonce, created_at: createdAtUtcIso } = row;
-  const id = await idOf(TYPE, { nonce, createdAtUtcIso });
+  const postId = await idOf(TYPE, { nonce, createdAtUtcIso });
   // What broke off in the middle can't be used, and nobody ever sees it.
-  if (!(await isMarked(id))) return undefined;
-  await place(id, TYPE, driveId, true);
-  return id;
+  if (!(await isMarked(postId))) return undefined;
+  await place(postId, TYPE, driveId, true);
+  return { postId, contentRevision: row.content_revision };
 }
 
-async function begin(db: PostTables, key: string): Promise<Origin> {
+async function begin(
+  db: PostTables,
+  key: string,
+  contentRevision: number,
+): Promise<Origin> {
   const nonce = crypto.randomUUID();
   const createdAtUtcIso = now();
-  const row = { nonce, created_at: createdAtUtcIso };
+  const row = {
+    nonce,
+    created_at: createdAtUtcIso,
+    content_revision: contentRevision,
+  };
   await db
     .insertInto("creations")
     .values({ key, ...row })
@@ -121,19 +135,21 @@ async function make(
   key: string,
   member: Member,
   input: NewPost,
-): Promise<string> {
+): Promise<Begun> {
   const { drive, publication } = member;
   requireStorable([input.title, input.brief]);
   const global = firstState(member, input);
   if (input.slot) requireTime(input.slot, publication.state.global);
-  return createDocument({
-    origin: await begin(db, key),
+  const { contentRevision } = global;
+  const postId = await createDocument({
+    origin: await begin(db, key, contentRevision),
     type: TYPE,
     policy: postPolicy(switchboard().host.key, groupsIn(publication)),
     global,
     driveId: drive.id,
     listed: true,
   });
+  return { postId, contentRevision };
 }
 
 /** Gives the new post its time, or tells why it has none: it is there anyway. */
@@ -162,13 +178,17 @@ function create(call: Asking & { args: NewPost }) {
         [member.actor.id, member.drive.id, checkedOrigin(args.origin)].join(),
       )
       .digest("hex");
-    const postId =
+    const { postId, contentRevision } =
       (await madeBefore(db, key, member.drive.id)) ??
       (await make(db, key, member, args));
     const withoutSlot = args.slot && (await takeSlot(call, postId, args.slot));
-    const post = await asItIs(call, postId);
-    // Nobody has had it open before.
-    return { ...post, madeOn: post.contentRevision, withoutSlot };
+    // Others may have written in it since an earlier call, and given it another
+    // time. The caller has only ever seen what it began with.
+    const { revision, schedule } = await asItIs(call, postId);
+    return {
+      ...{ postId, revision, madeOn: contentRevision, contentRevision },
+      ...{ slotAt: schedule?.slotAt, slotId: schedule?.slotId, withoutSlot },
+    };
   });
 }
 

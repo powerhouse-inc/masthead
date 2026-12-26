@@ -49,7 +49,8 @@ describe("a new post", () => {
       destinations,
     });
     expect(answer).toEqual({
-      ...{ revision: 0, madeOn: 1, contentRevision: 1, withoutSlot: null },
+      ...{ revision: 0, madeOn: 1, contentRevision: 1 },
+      ...{ slotAt: null, slotId: null, withoutSlot: null },
     });
     const [post] = postsIn(api, driveId);
     expect(post.header).toMatchObject({ id: postId, name: "Post" });
@@ -158,6 +159,21 @@ describe("a new post", () => {
   });
 });
 
+describe("a new post at the time of a slot that another one has", () => {
+  it("is made without a time, whether it names the slot or not", async () => {
+    const { api, driveId, slotId } = await furnished();
+    const create = creator(api, driveId);
+    await create({ slot: { slotAt, slotId } }, editor);
+    for (const slot of [{ slotAt, slotId }, { slotAt }]) {
+      await expect(create({ slot }, editor)).resolves.toMatchObject({
+        withoutSlot: { code: "SLOT_TAKEN" },
+        slotAt: null,
+        slotId: null,
+      });
+    }
+  });
+});
+
 describe("a post that is asked for twice", () => {
   const origin = "0123456789abcdef";
 
@@ -173,6 +189,27 @@ describe("a post that is asked for twice", () => {
     await expect(create(args, editor)).resolves.toEqual(once);
     expect(postsIn(api, driveId)).toHaveLength(1);
     expect(api.listed(driveId)).toHaveLength(2);
+  });
+
+  it("has the revision that it began with, whoever has written in it since", async () => {
+    const { api, driveId } = await furnished();
+    const create = creator(api, driveId);
+    for (const [destinations, first] of [
+      [[], 0],
+      [[BLOG], 1],
+    ] as const) {
+      const args = { origin: `${origin}-${first}`, destinations };
+      const { postId, ...once } = await create(args);
+      expect(once).toMatchObject({ madeOn: first, contentRevision: first });
+      const by = { id: editor };
+      const at = new Date().toISOString();
+      const body = "Eli's text";
+      await api.write(postId, Post.actions.editContent({ body, by, at }));
+      // Whoever saves on it gets a CONFLICT, and doesn't write over Eli's text.
+      await expect(
+        create({ ...args, destinations: [BLOG] }),
+      ).resolves.toMatchObject({ madeOn: first, contentRevision: first });
+    }
   });
 
   it("stays as it is by then, and says why it has no slot", async () => {
@@ -209,8 +246,11 @@ describe("a post that is asked for twice", () => {
     const { postId } = await create(args, editor);
     const later = "2099-01-06T12:00:00.000Z";
     await api.run("mastheadSchedule", { postId, slotAt: later }, admin);
+    // The answer names the time that it really has.
     await expect(create(args, editor)).resolves.toMatchObject({
       withoutSlot: null,
+      slotAt: later,
+      slotId: null,
     });
     expect(postsIn(api, driveId)[0].state.global.schedule).toEqual({
       slotAt: later,

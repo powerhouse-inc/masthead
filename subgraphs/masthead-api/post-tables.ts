@@ -13,6 +13,8 @@ export interface PostsDB {
     key: string;
     nonce: string;
     created_at: string;
+    /** The `contentRevision` that the post begins with. */
+    content_revision: number;
   };
   /** Which post may have which time or address: see `claims.ts`. */
   claims: {
@@ -69,6 +71,7 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("key", "varchar(64)", (col) => col.primaryKey())
     .addColumn("nonce", "varchar(64)", (col) => col.notNull())
     .addColumn("created_at", "varchar(32)", (col) => col.notNull())
+    .addColumn("content_revision", "integer", (col) => col.notNull())
     .execute();
   await db.schema
     .createTable("claims")

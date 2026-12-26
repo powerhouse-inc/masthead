@@ -176,7 +176,13 @@ export const MastheadCreatedPost = ph.object("MastheadCreatedPost", {
     postId: ph.OID({ required: true }),
     revision: ph.Int({ required: true }),
     madeOn: ph.Int({ required: true, description: "As `contentRevision`." }),
-    contentRevision: ph.Int({ required: true }),
+    contentRevision: ph.Int({
+      required: true,
+      description:
+        "What the post began with, also if somebody has written in it since. Saving on it then gives `CONFLICT`.",
+    }),
+    slotAt: ph.DateTime({ description: "The time that it has by now." }),
+    slotId: ph.OID(),
     withoutSlot: ph.ref(MastheadRefusal, {
       description:
         "Why the post is there and didn't get its time, such as SLOT_TAKEN.",

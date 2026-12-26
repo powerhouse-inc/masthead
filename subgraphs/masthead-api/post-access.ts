@@ -152,10 +152,10 @@ export async function postsOf(
 export async function asItIs({ request }: Asking, postId: string) {
   const post = await readFor(request, Post, postId);
   if (!post) throw notFound();
-  const { contentRevision, status } = post.state.global;
+  const { contentRevision, status, schedule } = post.state.global;
   // A new document may have none yet.
   const { global: revision = 0 } = post.header.revision;
-  return { postId, revision, contentRevision, status };
+  return { postId, revision, contentRevision, status, schedule };
 }
 
 /** The same after a change that was made on this `contentRevision`. */
