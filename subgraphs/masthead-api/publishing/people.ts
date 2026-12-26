@@ -555,7 +555,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSaveLink", {
     description:
-      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then.",
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then, unless Masthead sent the post itself more than two hours before that: then it asks first.",
     args: {
       ...DELIVERY,
       url: ph.String({ required: true }),
