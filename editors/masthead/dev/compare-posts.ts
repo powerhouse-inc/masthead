@@ -221,6 +221,10 @@ export function compareSending(
   }
 }
 
+/** When a place gets it that has a time already. */
+const listedAt = (doc: ReturnType<typeof asDoc>, id: string, room: Room) =>
+  upcoming(doc, room).find(({ channelId }) => channelId === id)!.at!;
+
 /** What is said of each place that is still to come, one by one. */
 function comparePlaces(
   stored: StoredPost,
@@ -247,7 +251,15 @@ function comparePlaces(
             ? "at "
             : "waits for the link";
     const name = room.channelName(channelId);
-    expect(progressOf(place, state, room, now)).toContain(`${name}: ${real}`);
+    const says = progressOf(place, state, room, now);
+    if (real === "at ") {
+      const zone = room.publication.timezone ?? "UTC";
+      const next = listedAt(doc, channelId, room);
+      const when = momentIn(zone, next);
+      const isToday = when.day === momentIn(zone, now).day;
+      const day = isToday ? "" : `on ${when.day} `;
+      expect(says).toBe(`${name}: ${day}at ${when.clock}`);
+    } else expect(says).toContain(`${name}: ${real}`);
     const again = sentAgainSays(doc, channelId, room, now);
     expect(again.includes("on its way"), again).toBe(real === "next");
     expect(again.includes("There is no link"), again).toBe(
