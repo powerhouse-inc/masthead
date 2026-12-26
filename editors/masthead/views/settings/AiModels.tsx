@@ -45,7 +45,7 @@ function OneKind({
   const [isOpen, setOpen] = useState(false);
   const chosenId = publication[`${kind}Model`] ?? null;
   return (
-    <li className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 border-t-[1.5px] border-mh-rule py-3.5 mh-phone:grid-cols-1!">
+    <li className="grid grid-cols-[88px_minmax(0,1fr)_auto] items-start gap-x-4 gap-y-2 border-t-[1.5px] border-mh-rule py-3.5 mh-phone:grid-cols-1! mh-phone:justify-items-start!">
       <h3 className="mh-hl text-mh-h-sm">{name}</h3>
       <div className="grid gap-1">
         {offer.status === "loading" && (

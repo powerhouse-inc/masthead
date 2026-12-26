@@ -22,6 +22,13 @@ import {
 } from "./SlotMoves.js";
 import { useMayChange } from "./use-may.js";
 
+/** Made once: there are hundreds, and nobody types into them. */
+const ZONES = TIMEZONES.map((zone) => (
+  <option key={zone} value={zone}>
+    {zone.replaceAll("_", " ")}
+  </option>
+));
+
 export function PublicationPart() {
   const ready = useReady();
   const { state } = ready.publication;
@@ -152,11 +159,10 @@ export function PublicationPart() {
             value={value.timezone}
             onChange={(event) => change({ timezone: event.target.value })}
           >
-            {[...new Set([value.timezone, ...TIMEZONES])].map((zone) => (
-              <option key={zone} value={zone}>
-                {zone.replaceAll("_", " ")}
-              </option>
-            ))}
+            {!TIMEZONES.includes(value.timezone) && (
+              <option value={value.timezone}>{value.timezone}</option>
+            )}
+            {ZONES}
           </Field>
           {timezone !== undefined && (
             <div className="mh-notes">

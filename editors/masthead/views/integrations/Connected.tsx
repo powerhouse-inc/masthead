@@ -23,12 +23,16 @@ export function Connected({
   const { publication, times } = useRoom();
   const now = useMinute();
   const heading = useRef<HTMLHeadingElement>(null);
-  const isNew = useRef(check !== null);
+  // The channel is connected a moment before the answer to that is here.
+  const isNew = useRef(isBusy || check !== null);
   const isLetter = module.category === "newsletter";
   // The form that had the focus is gone.
   useEffect(() => {
-    if (isNew.current) heading.current?.focus();
-  }, []);
+    const { activeElement } = document;
+    const isLost =
+      activeElement === document.body || activeElement?.tagName === "DIALOG";
+    if (check !== null && isLost) heading.current?.focus();
+  }, [check]);
   // The number belongs beside every newsletter, and only the service knows it.
   useEffect(() => {
     if (isLetter && !isNew.current) void test();
