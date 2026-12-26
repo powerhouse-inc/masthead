@@ -7,6 +7,8 @@
 import type { Kept } from "./draft.js";
 
 const START = "masthead:words:";
+/** Where what is begun on New post stands among the small texts: no post's. */
+export const TRAY = ["new", "tray"] as const;
 
 /** Whether the page with this name is still open somewhere. */
 export type IsAlive = (session: string) => Promise<boolean>;

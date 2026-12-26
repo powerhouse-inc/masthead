@@ -1,12 +1,30 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom } from "../../dev/sample.js";
 import type { Newsroom, Ready } from "../../lib/newsroom.js";
+import { createKeeper, TRAY } from "./keeper.js";
 import { createDrafts } from "./open-drafts.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
 
 const settled = () => vi.advanceTimersByTimeAsync(20_000);
+
+const shelfOf = (
+  items: Map<string, string>,
+  state = { isFull: false },
+): Storage => ({
+  get length() {
+    return items.size;
+  },
+  clear: () => items.clear(),
+  getItem: (key) => items.get(key) ?? null,
+  key: (index) => [...items.keys()][index] ?? null,
+  removeItem: (key) => void items.delete(key),
+  setItem(key, value) {
+    if (state.isFull) throw new DOMException("Full", "QuotaExceededError");
+    items.set(key, value);
+  },
+});
 
 /** Noor's browser, in which posts can disappear and she can be signed out. */
 function browser() {
@@ -38,19 +56,7 @@ function browser() {
   };
   const items = new Map<string, string>();
   const state = { isFull: false };
-  const storage: Storage = {
-    get length() {
-      return items.size;
-    },
-    clear: () => items.clear(),
-    getItem: (key) => items.get(key) ?? null,
-    key: (index) => [...items.keys()][index] ?? null,
-    removeItem: (key) => void items.delete(key),
-    setItem(key, value) {
-      if (state.isFull) throw new DOMException("Full", "QuotaExceededError");
-      items.set(key, value);
-    },
-  };
+  const storage = shelfOf(items, state);
   const alive = new Set<string>();
   const open = (session: string) => {
     alive.add(session);
@@ -91,6 +97,27 @@ describe("words that somebody has left unsaved", () => {
     expect(post().excerpt).toBe("From the train");
     expect(await drafts.unsaved()).toEqual([]);
     expect(drafts.get("kettle")).toBeNull();
+  });
+
+  it("aren’t what a closed tab has begun on New post", async () => {
+    const { items, open } = browser();
+    const { publication, me } = sampleNewsroom().snapshot();
+    const closed = createKeeper({
+      storage: shelfOf(items),
+      publicationId: publication.id,
+      personId: me.id,
+      session: "a",
+      isAlive: () => Promise.resolve(false),
+    });
+    closed.small("kettle", "note").write("A note");
+    closed.small(...TRAY).write('{"drafts":[],"ideas":[],"line":"A lamp"}');
+    const drafts = open("b");
+    expect(await drafts.unsaved()).toEqual([]);
+    // Nor does it hide a note for a post that is gone.
+    closed.small("no-such-post", "note").write("Another note");
+    expect(await drafts.unsaved()).toMatchObject([
+      { postId: "no-such-post", isGone: true },
+    ]);
   });
 
   it("are listed after a crash, also without opening the post", async () => {
