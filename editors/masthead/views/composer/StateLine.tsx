@@ -13,12 +13,14 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { missedSlotOf, slotOf, titleOf } from "../../lib/standing.js";
-import { useMinute, useRoom } from "../../lib/use-newsroom.js";
+import { capital } from "../../lib/time.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { fieldsOf, type Field } from "../../lib/words.js";
 import { Button, StatusMark, useToaster } from "../../ui/index.js";
 import { keepCaretInView } from "./caret.js";
 import { isStuck, type Draft, type DraftView } from "./draft.js";
-import { fieldName } from "./naming.js";
+import { fieldName, namesOf } from "./naming.js";
+import { writersOf } from "./news.js";
 import { CopyButton, NOTICES } from "./Notices.js";
 
 /** Whether the header, in which `mark` is, has been scrolled out of view. */
@@ -192,6 +194,7 @@ function Trouble({
   const room = useRoom();
   const now = useMinute();
   const { say } = useToaster();
+  const { online } = useReady();
   const { saving, post, clashes, isKept } = view;
   const loose = !isKept && <OnlyHere view={view} />;
   if (saving.is === "held") {
@@ -226,7 +229,8 @@ function Trouble({
     );
   }
   if (saving.is === "clash") {
-    const [field] = clashes.keys();
+    const [[field, { base }]] = clashes;
+    const who = capital(namesOf(writersOf(field, base, post), room));
     return (
       <Says
         actions={
@@ -238,7 +242,7 @@ function Trouble({
           </>
         }
       >
-        <b className="font-semibold">Not saved yet.</b> Somebody has changed{" "}
+        <b className="font-semibold">Not saved yet.</b> {who} changed{" "}
         {fieldName(field, room)} at the same time as you, so there are two
         versions of it.
       </Says>
@@ -249,12 +253,14 @@ function Trouble({
       <Says
         actions={
           <>
-            <Button onClick={draft.retry}>Try now</Button>
+            {/* Offline it can't help, and goes on by itself afterwards. */}
+            {online && <Button onClick={draft.retry}>Try now</Button>}
             {loose}
           </>
         }
       >
-        <b className="font-semibold">Not saved.</b> {saving.why.message}
+        <b className="font-semibold">Not saved.</b>{" "}
+        {online ? saving.why.message : "It will be, once you are online again."}
         {isKept &&
           " Your words are kept on this device, also for 7 days after you sign out."}
       </Says>

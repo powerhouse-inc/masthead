@@ -45,10 +45,13 @@ function deedsOf(
   for (const one of news) {
     if (one.what === "words") {
       const words = newWordsIn(one);
+      // An address and tags have no words to count.
+      const hasCount =
+        isCounted && one.field !== "slug" && one.field !== "tags";
       const many = `${words} new ${words === 1 ? "word" : "words"}`;
       changed.push(
         fieldName(one.field, room) +
-          (!isCounted ? "" : words > 0 ? ` (${many})` : " (words taken out)"),
+          (!hasCount ? "" : words > 0 ? ` (${many})` : " (words taken out)"),
       );
     } else if (one.what === "cover") changed.push("the cover");
     else if (one.what === "place") {
