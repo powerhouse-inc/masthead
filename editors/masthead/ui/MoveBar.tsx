@@ -7,11 +7,13 @@ export function MoveBar({
   mover,
   rules,
   keys,
+  hint,
 }: {
   held: Held;
   mover: Mover;
   rules: MoveRules;
   keys: string;
+  hint: string;
 }) {
   const target = aim === null ? null : rules.target(id, aim);
   const isChoosing = how === "choose";
@@ -37,7 +39,7 @@ export function MoveBar({
             <b>{target.place}.</b> {target.why ?? target.says}
           </p>
         ) : (
-          <p>Let go over a place that is marked.</p>
+          <p>{hint}</p>
         )}
         {isChoosing && <p className="mh-movebar-keys">{keys}</p>}
       </div>
@@ -48,6 +50,7 @@ export function MoveBar({
             type="button"
             className="mh-btn"
             data-main
+            aria-disabled={target?.why ? true : undefined}
             onClick={() => void mover.drop()}
           >
             Drop it

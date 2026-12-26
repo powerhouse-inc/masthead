@@ -303,3 +303,14 @@ describe("a swap", () => {
     }
   });
 });
+
+it("doesn't guess which of two posts at one time should give way", async () => {
+  const newsroom = sampleNewsroom();
+  const { actions } = atDesk(newsroom);
+  // Somebody has typed in the time of a slot that is taken.
+  await value(actions.schedule("bulb", { at: new Date(at("14T10:00")) }));
+  const target = rulesOf(newsroom).target("kettle", key("14T10:00"));
+  expect(target?.why).toBe(
+    "2 posts have this time already. Move one of them first.",
+  );
+});

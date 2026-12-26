@@ -276,6 +276,11 @@
       color: var(--mh-ink);
     }
   }
+  .mh-movebar .mh-btn[data-main][aria-disabled="true"] {
+    border-color: var(--mh-on-ink-soft);
+    background: none;
+    color: var(--mh-on-ink-soft);
+  }
   .mh-movebar-text {
     min-width: 0;
   }

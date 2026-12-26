@@ -173,8 +173,12 @@ export function createMover(first: MoveRules, voice: Voice): Mover {
         return;
       }
       if (target.why !== null) {
-        // Who chooses can go on choosing.
-        if (how === "drag") hold(null);
+        // Who chooses has the reason in sight, and can go on choosing.
+        if (how === "choose") {
+          voice.tell(target.why);
+          return;
+        }
+        hold(null);
         voice.refuse(target.why);
         return;
       }

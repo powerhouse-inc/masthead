@@ -14,6 +14,8 @@ const EDGE = 70;
 const FASTEST = 16;
 /** So long the pointer rests on a button that turns the page. */
 const REST = 550;
+/** So close to the left or right edge, resting turns the page as well. */
+const BRINK = 18;
 
 interface Press {
   id: string;
@@ -75,9 +77,13 @@ export function followPointer(press: Press, mover: Mover) {
     ghost.style.transform = `translate(${toX}px, ${toY}px) rotate(-1.5deg)`;
   }
 
-  /** On a button that turns the page, resting is pressing. */
+  /** On a button that turns the page, or at that edge, resting is pressing. */
   function rest(below: Element | null) {
-    const on = below?.closest<HTMLElement>("[data-turns]") ?? null;
+    const { left, right } = app!.getBoundingClientRect();
+    const way = x < left + BRINK ? "back" : x > right - BRINK ? "on" : null;
+    const on =
+      below?.closest<HTMLElement>("[data-turns]") ??
+      app!.querySelector<HTMLElement>(`[data-turns="${way}"]`);
     if (resting?.on === on) return;
     clearTimeout(resting?.timer);
     if (on === null) {

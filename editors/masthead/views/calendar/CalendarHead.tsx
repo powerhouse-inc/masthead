@@ -46,7 +46,7 @@ export function CalendarHead({
         <IconButton
           icon="left"
           label={`The ${kind} before`}
-          data-turns
+          data-turns="back"
           onClick={() => onShow(periodWith(period, { by: -1 }))}
         />
         <Button
@@ -59,7 +59,7 @@ export function CalendarHead({
         <IconButton
           icon="right"
           label={`The ${kind} after`}
-          data-turns
+          data-turns="on"
           onClick={() => onShow(periodWith(period, { by: 1 }))}
         />
       </div>

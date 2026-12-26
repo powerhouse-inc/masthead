@@ -83,7 +83,7 @@ export function slotRules(
     const others = (taken.get(at) ?? []).filter(({ id }) => id !== post.id);
     if (others.length === 0) return { kind: "take", at, slotId: slot.slotId };
     if (others.length > 1) {
-      return `${others.length} posts go out then already. Move one of them first.`;
+      return `${others.length} posts have this time already. Move one of them first.`;
     }
     const [other] = others;
     const fixed = whyFixed(other, room, isOnline);

@@ -87,7 +87,7 @@ describe("choosing with the keys", () => {
     mover.pickUp("a", "choose");
     mover.step("right");
     await mover.drop();
-    expect(refused).toEqual(["It is closed."]);
+    expect(told.at(-1)).toBe("It is closed.");
     expect(dropped).toEqual([]);
     expect(mover.held()?.aim).toBe("middle");
   });

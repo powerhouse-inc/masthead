@@ -35,10 +35,12 @@ export interface MovingProps {
   onAim?: (key: string) => void;
   /** What the arrow keys do here, in a sentence for the bar. */
   keys: string;
+  /** What to do with something under the pointer, as long as it is nowhere. */
+  hint: string;
   children: ReactNode;
 }
 
-export function Moving({ rules, onAim, keys, children }: MovingProps) {
+export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
   const { say } = useToaster();
   const [said, setSaid] = useState("");
   const [app, setApp] = useState<Element | null>(null);
@@ -148,7 +150,13 @@ export function Moving({ rules, onAim, keys, children }: MovingProps) {
       {held &&
         app &&
         createPortal(
-          <MoveBar held={held} mover={mover} rules={rules} keys={keys} />,
+          <MoveBar
+            held={held}
+            mover={mover}
+            rules={rules}
+            keys={keys}
+            hint={hint}
+          />,
           app,
         )}
     </MovingContext>
