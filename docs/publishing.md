@@ -39,26 +39,51 @@ The two orders that everything else rests on:
 It takes the publication's lock and then the post's, and never holds them while
 it waits for a network. The first line that doesn't hold ends it.
 
-| #   | Has to hold                                              | Otherwise                                                                    |
-| --- | -------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| 1   | Post and publication are ours, and the drive is closed   | Held, for admins. Tried again, since it can be put right                     |
-| 2   | Approved                                                 | `markMissed` (`NOT_APPROVED`) once its slot has passed                       |
-|     | Its time has come                                        | Nothing                                                                      |
-|     | At most 2 hours late (`GRACE` in `lib/deliveries.ts`)    | `markMissed` (`TOO_LATE`)                                                    |
-|     | Approved before its slot                                 | `markMissed` (`NOT_APPROVED`)                                                |
-| 3   | `checkHistory`                                           | Held, for admins. Not tried again until somebody gives the post another time |
-| 4   | The approvals are enough under today's rules and members | `returnToReview` with the reason, and then missed                            |
-| 5   | No problem that stops it, and its address is free        | `returnToReview` with the reason, and then missed                            |
-| 6   | Its files are there and are what the post says           | Fetched outside the locks, and then from line 1                              |
-| 7   | Seal, `startPublishing`, a row for each place            | The next look finishes it                                                    |
+| #   | Has to hold                                               | Otherwise                                                                    |
+| --- | --------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| 1   | Post and publication are ours, and the drive is closed    | Held, for admins. Tried again, since it can be put right                     |
+| 2   | Approved                                                  | `markMissed` (`NOT_APPROVED`) once its slot has passed                       |
+|     | Its time has come                                         | Nothing                                                                      |
+|     | At most 2 hours late (`GRACE` in `lib/deliveries.ts`)     | `markMissed` (`TOO_LATE`)                                                    |
+|     | Approved before its slot                                  | `markMissed` (`NOT_APPROVED`)                                                |
+| 3   | `checkHistory`                                            | Held, for admins. Not tried again until somebody gives the post another time |
+| 4   | The approvals are enough under today's rules and members  | `returnToReview` with the reason, and then missed                            |
+| 5   | No problem that stops it, and its address is free         | `returnToReview` with the reason, and then missed                            |
+| 6   | Seal every place, `startPublishing`, a row for each place | The next look finishes it                                                    |
+
+Before line 3, a swap of times that a crash has cut in half is finished
+(`swaps.ts`). If that isn't certain, both posts are held until a person has given
+them a time.
 
 A channel that is off, disconnected or gone stops only its own place, which
-starts as `FAILED`. So does a file or an image that can't be had.
+starts as `FAILED`.
 
-What a crash leaves between the steps of line 7:
+What a crash leaves between the steps of line 6:
 
 - **sealed, not started:** nothing is out. The next look seals again, over it.
 - **started, no rows:** the next look adds a row for each delivery without one.
+
+`checkHistory` sees only what this reactor has judged again so far. The door is
+the first barrier (`accepted.ts`), and this is the second one, not the only one.
+
+## Sealed copies
+
+`copies.ts` makes a copy from the approved post in line 6, and nothing that goes
+out is made from anything else: no send, no try after that, no teaser, no article
+on the blog. `{link}` and the addresses of files are the only things filled in
+later, and a copy with a `{link}` left in it never goes.
+
+- **Files** are had right after the start, outside the locks, for all places at
+  once, also for teasers that go out in three days. An upload has to be of the
+  type and size that the post says. An image from another server is copied, at
+  most 8 MB, and is what its bytes say. If one can't be had, its place is
+  `FAILED` and says which. "Send it again" tries once more to get it.
+- A copy gets the next number when its files are in it, and when a **changed text**
+  was approved. The old ones stay. Before a changed text is sealed, the history
+  and the approval are checked again.
+- A post that says something else than its copy, without a change that people
+  reviewed, changes nothing: the copy goes out.
+- If the copy is lost, nothing is sent, and the text says what to do.
 
 ## The states of a delivery
 
@@ -76,7 +101,8 @@ word is what lets such a delivery go again, with the same id and `repeat`.
 
 ### Every way from one state to the next
 
-"Post" is the status in the document. A dash means that it doesn't change.
+"Post" is the status in the document. A dash means that it doesn't change. While
+a row is `unsure`, every `FAILED` in this table is `UNCLEAR`.
 
 | From (post, row)                      | What happens                                              | Post                          | Row                                        |
 | ------------------------------------- | --------------------------------------------------------- | ----------------------------- | ------------------------------------------ |
@@ -87,6 +113,8 @@ word is what lets such a delivery go again, with the same id and `repeat`.
 | `QUEUED`/`WAITING`, `ready`           | Released, but the engine is off: waits up to 2 hours      | `QUEUED` with the reason      | - (later `FAILED`)                         |
 | `QUEUED`/`WAITING`, `ready`           | Released: claimed                                         | `SENDING`                     | `claimed`                                  |
 | `QUEUED`/`WAITING`, any               | The article was taken off the blog, and this points to it | `SKIPPED`                     | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | A file of its copy can't be had                           | `FAILED`, which one and why   | -                                          |
+| `QUEUED`/`WAITING`, `known`: sent     | Only an older copy of the post says so, such as a backup  | what the result means         | -                                          |
 | `SENDING`, `claimed`                  | The channel is still on, and the account the same: handed | -                             | `handed`                                   |
 | `SENDING`, `claimed`                  | The channel went off meanwhile                            | `FAILED`; `unsure`: `UNCLEAR` | `known`                                    |
 | any, `claimed` by a past process      | A crash before the hand-over                              | -                             | `ready`, same id                           |
@@ -130,3 +158,70 @@ the channel moved to another account; leaving out a place that is out already.
 `SENT` and `SKIPPED` are the end. A post whose places are all left out is a draft
 again; if it is published anew, that is another round with new rows' contents and
 new ids.
+
+## The timer
+
+`scheduler.ts` asks every 15 seconds, and only brings posts to `look`:
+
+1. posts whose row isn't `noted`: something of them isn't in the post yet. They
+   come first and need no index;
+2. `duePosts` of the index, page by page;
+3. `passedPosts`: a slot has passed without an approval.
+
+- Each publication has a lane of its own with 3 looks at a time, because the looks
+  of one wait for the same lock. A look that takes longer than 150 seconds isn't
+  waited for, and one that finds its publication locked empties the lane.
+- A look says when the next one makes sense. Until then the post is left alone,
+  unless it has changed, and for 10 minutes at most.
+- After a failure the waits grow from 15 seconds to 10 minutes.
+- `wake(postId)` looks at once, for whoever has just changed something. It must
+  not be called while holding a lock, and nobody waits for it.
+
+What may keep posts from going out is said once in the log and in
+`mastheadFeatures.publishingTroubles`: an index that hasn't swept for half an
+hour, an engine that is off, a clock that has jumped, posts that can't be looked
+at, a database that doesn't answer.
+
+## Who is told what
+
+| Who                | Where                                                                    | What                                        |
+| ------------------ | ------------------------------------------------------------------------ | ------------------------------------------- |
+| Editors and admins | The delivery's status and `error`, and `mastheadDeliveries` for the rest | Everything that needs a decision            |
+| Editors            | `missedReason`, `returnReason`                                           | Why a post didn't go out at its slot        |
+| Admins             | `mastheadHeld`, and `held` in `mastheadDeliveries`                       | Posts whose history or place isn't sound    |
+| Everybody          | `mastheadFeatures.publishing` and `publishingTroubles`                   | What whoever runs the Switchboard has to do |
+
+## The blog, and the files
+
+`blog.ts` has the place for the blog: `setBlogPlace({ publish })`. The publisher
+asks `publish(article)` whether the article answers at its address, with the
+sealed copy. The answers are those of a send:
+
+- "sent" with the article's `url`, from `articleUrl`;
+- "running" while it doesn't answer yet. It is asked again every 15 seconds, and
+  after an hour the delivery is `UNCLEAR`;
+- "refused" with a reason once a person has to look. `article.since` says when it
+  was first asked.
+
+It is asked again after every restart, so asking twice must change nothing. Until
+somebody sets a place, the blog says that it isn't running.
+
+**What is on the blog** is in the ledger, and needs no document: the row of the
+channel `blog` with a `known` result of the kind "sent" and no `off_at`, and the
+sealed copy with the row's `copy_number`. `off_at` is written before the document
+says so, so an article is gone at once, also if a crash comes in between.
+
+**Files** are served at `mediaBaseOf(subgraph)`/`<name>`, which has no route yet.
+`ledger.file(name)` gives the row: `mime_type`, `bytes`, and either `data` in
+base64 or, in `source`, `ref:` and the attachment's reference. Names are looked up
+only once a post has started. The texts of a copy have placeholders for these
+addresses: `inputOf(copy, link, mediaBase)` fills them in, for the blog as for a
+channel.
+
+## The tests
+
+- `random-run.test.ts` plays many posts, results, people and crashes at random and
+  checks the four sentences. `MASTHEAD_ROUNDS` and `MASTHEAD_SEED` make it longer
+  or another one. If it fails, it prints the seed and the whole story.
+- `reactor.test.ts` goes from the door to the channels on a real reactor.
+- `pnpm test:engine` does it on a real Switchboard, with kills and outages.
