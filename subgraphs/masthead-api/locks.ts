@@ -2,30 +2,93 @@
  * One after another, for things that must not overlap, such as reading a
  * document and writing it back. The locks are in memory, so they hold within
  * one Switchboard process, which is all Masthead runs on.
+ *
+ * A key is never taken away from a task, however long it takes. What the reactor
+ * hasn't answered can still come through, dated before whatever others would
+ * have changed by then, and it would undo what they were told is done.
  */
-const KEY = Symbol.for("masthead.locks");
+import { logFailure, problem } from "./errors.js";
+
+const KEY = Symbol.for("masthead.lines");
+
+/** Whoever has waited that long gets an answer, and their task never runs. */
+const PATIENCE_MS = 60_000;
+
+/** Longer than any honest write: the reactor gives one up after four times 30 s. */
+const LONGEST_MS = 150_000;
+
+const busy = () =>
+  problem(
+    "BUSY",
+    "The Switchboard is still busy with an earlier change here, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs it to start it again.",
+  );
+
+const STUCK =
+  "the reactor hasn't answered for minutes, so nobody else can change this until it does, or the Switchboard starts again";
+
+/** Those who stand in line for a key. */
+interface Line {
+  /** Settled once the last task that has the key alone is over. */
+  alone: Promise<unknown>;
+  /** Settled once everybody who has come so far is through. */
+  all: Promise<unknown>;
+  length: number;
+}
 
 /** Kept on `globalThis`, so that a reload of the code doesn't drop them. */
-const holder = globalThis as { [KEY]?: Map<string, Promise<void>> };
-const locks = (holder[KEY] ??= new Map<string, Promise<void>>());
+const holder = globalThis as { [KEY]?: Map<string, Line> };
+const lines = (holder[KEY] ??= new Map<string, Line>());
+
+type Task<T> = () => Promise<T>;
 
 /**
  * Runs the task once every earlier task with the same key is over. Never ask
  * for a key while holding it: that waits forever.
  */
-export async function withLock<T>(
+export const withLock = <T>(key: string, task: Task<T>): Promise<T> =>
+  inLine(key, task, false);
+
+/**
+ * Runs the task beside others that share the key, but never beside one that has
+ * it alone. Nobody overtakes: who wants it alone waits for those before them
+ * only.
+ */
+export const withShared = <T>(key: string, task: Task<T>): Promise<T> =>
+  inLine(key, task, true);
+
+async function inLine<T>(
   key: string,
-  task: () => Promise<T>,
+  task: Task<T>,
+  shares: boolean,
 ): Promise<T> {
-  const run = (locks.get(key) ?? Promise.resolve()).then(task);
-  const over = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  locks.set(key, over);
-  try {
-    return await run;
-  } finally {
-    if (locks.get(key) === over) locks.delete(key);
-  }
+  const start = Promise.resolve();
+  const line = lines.get(key) ?? { alone: start, all: start, length: 0 };
+  lines.set(key, line);
+  const { promise: gone, reject: go } = Promise.withResolvers<never>();
+  let hasGone = false;
+  const patience = setTimeout(() => {
+    hasGone = true;
+    go(busy());
+  }, PATIENCE_MS);
+  const run = (shares ? line.alone : line.all).then(async () => {
+    clearTimeout(patience);
+    // Its caller has the answer already that nothing was changed.
+    if (hasGone) return gone;
+    const watch = setTimeout(() => logFailure(key, STUCK), LONGEST_MS);
+    try {
+      return await task();
+    } finally {
+      clearTimeout(watch);
+    }
+  });
+  // Whoever is next goes on also after a task that failed.
+  const over = Promise.allSettled([line.all, run]);
+  line.all = over;
+  if (!shares) line.alone = over;
+  line.length++;
+  // Not when the caller goes: the key is held until the task is over.
+  void over.then(() => {
+    if (--line.length === 0) lines.delete(key);
+  });
+  return Promise.race([run, gone]);
 }

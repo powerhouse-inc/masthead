@@ -19,6 +19,7 @@ import {
   HardenedPGliteDialect,
   ReactorBuilder,
   ReactorClientBuilder,
+  type InProcessReactorModule,
   type IReactorClient,
 } from "@powerhousedao/reactor";
 import type { SubgraphArgs } from "@powerhousedao/reactor-api";
@@ -44,7 +45,13 @@ import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
 import { postPolicy, SERVER_ONLY, type Groups } from "./permissions/policy.js";
 import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
-import { callerOf, NEW, PEOPLE, type Created } from "./testing.js";
+import {
+  callerOf,
+  NEW,
+  PEOPLE,
+  testDatabase,
+  type Created,
+} from "./testing.js";
 import { authorization, doorsOf, Permissions } from "./testing-permissions.js";
 
 export const ALL_FLAGS = {
@@ -106,6 +113,24 @@ export function dated<TAction extends Action>(
   };
 }
 
+/** The actions as they are, signed with this key for this document. */
+export const signed = (
+  signer: TestSigner,
+  documentId: string,
+  actions: Action[],
+  branch = "main",
+): Promise<Action[]> =>
+  Promise.all(
+    actions.map(async (action) => {
+      const signature = await signer.signAction(action, { documentId, branch });
+      const { user, app } = signer;
+      return {
+        ...action,
+        context: { signer: { user, app, signatures: [signature] } },
+      } as Action;
+    }),
+  );
+
 /** The step made right now, however long ago it was written down. */
 export const now =
   (step: Step): Step =>
@@ -131,6 +156,29 @@ export interface Person {
     actions: Action[],
     branch?: string,
   ) => Promise<Outcome>;
+}
+
+/** What a post is like after a change through the API. */
+export interface Changed {
+  postId: string;
+  revision: number;
+  changedAt: string;
+  madeOn: number;
+  contentRevision: number;
+  status: string;
+}
+
+interface Sending {
+  /** The date of the first action, by the clock of the person's device. */
+  from?: number;
+  /** The way to the Switchboard, in milliseconds. */
+  delay?: number;
+  expectedRevision?: number;
+  seenReviews?: number;
+}
+
+interface Refused {
+  extensions: { code: string; time: string; after: string };
 }
 
 export interface Newsroom {
@@ -167,33 +215,35 @@ export async function createTestReactor({
   const signer = server ?? (await newSigner(SWITCHBOARD_WALLET, "switchboard"));
   // As Renown does: a key may sign for the one address it was issued to.
   const issued = new Map([[signer.app.key, signer.user?.address]]);
-  const builder = new ReactorBuilder()
-    .withDocumentModelSources([
-      driveDocumentModelModule,
-      ...groupModels,
-      ...documentModels,
-    ])
-    .withExecutorConfig({ featureFlags: flags });
-  if (database) {
-    builder.withKysely(
-      new Kysely({ dialect: new HardenedPGliteDialect(database) }),
-    );
+  const trustPolicy = {
+    authorizeSigner: ({ user }: { user: { address: string } }, key: string) =>
+      Promise.resolve(
+        issued.has(key) &&
+          issued.get(key)?.toLowerCase() === user.address.toLowerCase(),
+      ),
+  };
+  /** A reactor that trusts these keys, with an empty database or this one. */
+  async function build(own: TestSigner, stored?: PGlite) {
+    const builder = new ReactorBuilder()
+      .withDocumentModelSources([
+        driveDocumentModelModule,
+        ...groupModels,
+        ...documentModels,
+      ])
+      .withExecutorConfig({ featureFlags: flags });
+    if (stored) {
+      builder.withKysely(
+        new Kysely({ dialect: new HardenedPGliteDialect(stored) }),
+      );
+    }
+    const { client, reactorModule } = await new ReactorClientBuilder()
+      .withReactorBuilder(builder)
+      .withSigner({ signer: own, trustPolicy })
+      .buildModule();
+    if (!reactorModule) throw new Error("There is no reactor");
+    return { client, reactorModule };
   }
-  const module = await new ReactorClientBuilder()
-    .withReactorBuilder(builder)
-    .withSigner({
-      signer,
-      trustPolicy: {
-        authorizeSigner: ({ user }, key) =>
-          Promise.resolve(
-            issued.has(key) &&
-              issued.get(key)?.toLowerCase() === user.address.toLowerCase(),
-          ),
-      },
-    })
-    .buildModule();
-  const { client, reactorModule } = module;
-  if (!reactorModule) throw new Error("There is no reactor");
+  const { client, reactorModule } = await build(signer, database);
   const { reactor, eventBus, documentIndexer, documentView } = reactorModule;
 
   // ── the API on it ───────────────────────────────────────────────────────
@@ -209,6 +259,7 @@ export async function createTestReactor({
     reactorClient: client,
     authorizationService: rules,
     documentPermissionService: permissions,
+    relationalDb: testDatabase,
   } as unknown as SubgraphArgs;
   /** Makes the API work on this reactor. The last one started counts. */
   const activate = () => {
@@ -344,26 +395,82 @@ export async function createTestReactor({
     }
   }
 
+  /**
+   * The steps, made from the post as it is now, and stamped from this time on:
+   * now, or just after the last thing that happened to the post.
+   */
+  async function made(postId: string, steps: readonly Step[], from?: number) {
+    const { header, state } = await readPost(postId);
+    const last = Date.parse(header.lastModifiedAtUtcIso);
+    const first = from ?? Math.max(Date.now(), last + 1);
+    return steps.map((step, index) =>
+      dated(
+        typeof step === "function" ? step(state.global) : step,
+        first + index,
+      ),
+    );
+  }
+
+  /** Sends steps through the API, signed by this person and dated now. */
+  async function send(
+    postId: string,
+    by: string,
+    steps: Step[],
+    { from, delay = 0, expectedRevision, seenReviews }: Sending = {},
+  ): Promise<Changed> {
+    const { signer: own } = await person(by);
+    const { global } = (await readPost(postId)).state;
+    const actions = await signed(own, postId, await made(postId, steps, from));
+    if (delay > 0) await new Promise((go) => setTimeout(go, delay));
+    const args = {
+      ...{ postId, actions, expectedRevision, seenReviews },
+      // Whoever takes a post back says what they have seen of it.
+      ...(actions.some(({ type }) => type === "WITHDRAW") && {
+        expectedRevision: expectedRevision ?? global.contentRevision,
+        seenReviews: seenReviews ?? global.reviews.length,
+      }),
+    };
+    return api.run<Changed>("mastheadSend", args, by);
+  }
+
+  /**
+   * The same as the app does it: stamps and signs once more, by the server's
+   * clock, if that is what was wrong.
+   */
+  async function act(
+    postId: string,
+    by: string,
+    steps: Step[],
+    sending: Sending = {},
+  ): Promise<Changed & { tries: number }> {
+    let { from, delay } = sending;
+    for (let tries = 1; ; tries++) {
+      try {
+        const options = { ...sending, from, delay };
+        return { ...(await send(postId, by, steps, options)), tries };
+      } catch (error) {
+        const { code, time, after } = (error as Refused).extensions;
+        if (code !== "CLOCK" || tries === 20) throw error;
+        from = Math.max(Date.parse(time), Date.parse(after) + 1);
+        delay = 0;
+      }
+    }
+  }
+
   /** Hands over operations as a sync with another reactor does. */
   async function sync(
     documentId: string,
     signedBy: Person,
     ...actions: Action[]
   ): Promise<void> {
-    const target = { documentId, branch: "main" };
-    const operations = await Promise.all(
-      actions.map(async (action, index) => {
-        const { user, app } = signedBy.signer;
-        const signature = await signedBy.signer.signAction(action, target);
-        const signer = { user, app, signatures: [signature] };
-        return {
-          id: crypto.randomUUID(),
-          index,
-          skip: 0,
-          hash: "",
-          timestampUtcMs: action.timestampUtcMs,
-          action: { ...action, context: { signer } },
-        } as Operation;
+    const operations = (await signed(signedBy.signer, documentId, actions)).map(
+      (action, index): Operation => ({
+        id: crypto.randomUUID(),
+        index,
+        skip: 0,
+        hash: "",
+        timestampUtcMs: action.timestampUtcMs,
+        action,
       }),
     );
     const job = await reactor.load(documentId, "main", operations);
@@ -385,10 +492,34 @@ export async function createTestReactor({
     return page.results;
   };
 
+  // ── another reactor ─────────────────────────────────────────────────────
+
+  /**
+   * One that gets operations of this one in whatever order a test loads them,
+   * as the reactor in somebody's Connect does.
+   */
+  async function replica() {
+    const other = await build(await newSigner());
+    return {
+      client: other.client,
+      load: async (documentId: string, rows: Operation[]) => {
+        const { reactor: own } = other.reactorModule;
+        const job = await own.load(documentId, "main", rows);
+        const { error } = await other.client.read.waitForJob(job.id);
+        if (error) throw new Error(error.message);
+      },
+      quiet: () => quiet(other.reactorModule),
+      stop: () => other.reactorModule.reactor.kill().completed,
+    };
+  }
+
   return {
     activate,
     client,
     reactor,
+    /** Waits until the reactor has judged again whatever it wants to. */
+    quiet: () => quiet(reactorModule),
+    replica,
     permissions,
     /** What people do past the API, as the Switchboard lets them. */
     doors: doorsOf(rules, permissions, client),
@@ -404,10 +535,25 @@ export async function createTestReactor({
     newPost,
     readPost,
     play,
+    made,
+    send,
+    act,
     sync,
     operations,
     stop: () => reactor.kill().completed,
   };
+}
+
+/** Waits until nothing is left in the queue, nor comes into it any more. */
+async function quiet({
+  queue,
+  executorManager,
+}: InProcessReactorModule): Promise<void> {
+  for (let still = 0; still < 5; still++) {
+    await new Promise((go) => setTimeout(go, 5));
+    const { activeJobs } = executorManager.getStatus();
+    if (activeJobs > 0 || (await queue.totalSize()) > 0) still = 0;
+  }
 }
 
 /** Whose wallet the Switchboard is signed in with. */

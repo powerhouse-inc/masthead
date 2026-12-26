@@ -77,7 +77,7 @@ Masthead tests at the start whether the permissions work, and refuses everything
 
 - **"Sign the Switchboard in"** also comes when an earlier sign-in has run out. Repeat step 1 and restart.
 - **"Only people chosen by whoever runs this Switchboard"**: `pnpm vetra` lets everybody create publications. Anywhere else, add the address to `MASTHEAD_FOUNDERS`.
-- **Connect stays at "Loading editor"**: it keeps its reactor in a shared worker, and Powerhouse 6.3.9 leaves the model of groups out of that worker. Without the groups Connect can't tell who may read, and shows nothing of a publication. Open Connect with `?reactorClient=in-process`, or set the backend's `kind` to `in-process` in `hosts/connect/host.js`. Vetra Studio isn't affected.
+- **Connect stays at "Loading editor"**: it keeps its reactor in a shared worker, and Powerhouse 6.3.9 leaves the model of groups out of that worker. Without the groups Connect can't tell who may read, and shows nothing of a publication. This project's own Connect keeps its reactor on the main thread, by the `kind` `in-process` of the backend in `hosts/connect/host.js`. Do the same in the other one, or open it with `?reactorClient=in-process`. Vetra Studio isn't affected.
 - **Restart after changing a setting.** Masthead tests the permissions once, at the start, and remembers the answer.
 - **Don't delete `.ph/.keypair.json` alone.** Only the key that made the documents can change their members, and the drives belong to it. To start afresh, stop Vetra and delete all of `.ph/`.
 - **Coding agents** aren't signed in. Through `reactor-mcp` they can use drives that are open, and see nothing of a publication.

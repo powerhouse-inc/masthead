@@ -28,6 +28,7 @@ import {
   driveDocumentType,
   type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import {
   decide,
   documentFromCreation,
@@ -89,6 +90,19 @@ export interface Created {
 
 /** Pages are short, so code that reads only the first one fails its test. */
 const PAGE = 2;
+
+type Database = ReturnType<typeof createTestRelationalDb>;
+let database: Database | undefined;
+
+/**
+ * The Switchboard's database, for the API's own tables. All tests of a file
+ * share one, which starts once it is needed: each publication has rows of its
+ * own.
+ */
+export const testDatabase = {
+  createNamespace: (name: string) =>
+    (database ??= createTestRelationalDb()).createNamespace(name),
+} as unknown as Database;
 
 const MODELS = [
   driveDocumentModelModule,
@@ -196,6 +210,22 @@ class Store {
           .filter((parent) => !this.hidden.has(parent))
           .map((parent) => this.known(parent)),
         options: { cursor: "0", limit: parents.length },
+      };
+    },
+    getOutgoingRelationshipEdges: async (
+      id: string,
+      _type: string,
+      _view: unknown,
+      { cursor }: { cursor: string },
+    ) => {
+      await moment();
+      const from = Number(cursor);
+      const all = [...(this.children.get(id) ?? [])];
+      return {
+        results: all
+          .slice(from, from + PAGE)
+          .map((targetId) => ({ sourceId: id, targetId })),
+        ...(from + PAGE < all.length && { nextCursor: String(from + PAGE) }),
       };
     },
     /** Nobody signs anything here, so there is nothing to tell from a log. */
@@ -443,6 +473,7 @@ export function createTestApi({
   const args = {
     readClient: store.read,
     authorizationService: rules,
+    relationalDb: testDatabase,
     documentPermissionService:
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
   } as unknown as SubgraphArgs;

@@ -144,12 +144,13 @@ Frank's decision: the reactor's document permission system enforces the roles. E
 - **The Switchboard signs** what needs an overview: creating posts, slots, schedule, publishing, members, channels. Its grant leaves out everything people sign, because it signs whatever reaches it unsigned.
 - Anything not listed is refused for everyone, undo and redo included.
 
-**What the reactor can't judge.** It judges an action by the date its sender wrote on it, so an edit could be slipped in under an older approval. Four things close that, tested on 6.3.9:
+**What the reactor can't judge.** It judges an action by the date its sender wrote on it, so an edit could be slipped in under an older approval. It does so again whenever something changes, and in every other reactor, by the roles of that date. Five things close that, tested on 6.3.9:
 
 1. **One door.** The app sends signed actions through a Masthead mutation. It accepts only the caller's own signature, a current date, and the publication's real rules, and passes the action on unchanged. The Switchboard's permission tables keep every other door shut.
 2. **An approval names its text.** It carries a hash of everything that would be published, and the reducer refuses it for any other text.
-3. **The policy is part of a document's creation.** One added afterwards could be undercut by an action dated before it.
-4. **The history is checked before publishing,** and what goes out is a sealed copy in the API's own table. The blog, retries and later teasers use that copy, so a changed history can't change what is online.
+3. **Actions and changes of roles never change places.** What somebody signs has to be dated after the last change of any role, at most half a second ahead of the server's clock. A change of a role is dated after everything that was let in. So what was accepted stays accepted.
+4. **The policy is part of a document's creation.** One added afterwards could be undercut by an action dated before it.
+5. **The history is checked before publishing,** also for anything that counted once and doesn't any more, and what goes out is a sealed copy in the API's own table. The blog, retries and later teasers use that copy, so a changed history can't change what is online.
 
 **What Masthead can't close itself.** On 6.3.9 the workflow engine runs on every signed-in person's behalf without asking what they may read. A workflow with the trigger `document-event` gets every change to every document, and a connection can be used by whoever knows its id. Both were shown on a local Switchboard.
 
@@ -161,6 +162,7 @@ Frank's decision: the reactor's document permission system enforces the roles. E
 ## Slots and the scheduler
 
 - Slots become concrete times in the publication's time zone. A time skipped by the clock change moves to the next valid minute; a repeated one runs once, the first time.
+- The time of a slot holds one post, also if somebody schedules another one without naming the slot. Posts that all name none can share a time.
 - A post may take a slot before it is approved. The calendar shows it as at risk.
 - The API checks every 15 seconds for due posts. It re-reads the post and the publication, checks the post's history, and that the approvals still satisfy today's rules and that every approver may still review, and only then starts publishing. If the rules got stricter, the post goes back to review and its editors see why.
 - After downtime a post still goes out up to 2 hours late. After that it is marked missed and needs a new slot. Approval must come before the slot: a post approved after it is missed, too.
@@ -320,6 +322,8 @@ It should feel like a newsroom on deadline: fast, dense where it helps, one bold
 - The drive badge counts what needs you.
 
 ## Limits
+
+How much a post and one call can hold is in `lib/limits.ts`, for the API and the app, so that nobody can slow down everybody else.
 
 One Switchboard process, as in Power Chat: locks and AI limits are in memory, so two processes on one database aren't supported. Nobody can delete a publication yet but an admin of the Switchboard. Everyone who reaches a document sees its name and its policy, so names say nothing. Without the engine, posts go only to the blog and to hand-offs, and the Integrations screen says why. Drafts are readable by every member, and deleted text stays in a document's history. What someone's Connect has synced stays there after they leave.
 

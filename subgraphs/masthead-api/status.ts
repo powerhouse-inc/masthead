@@ -6,6 +6,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import {
+  lookTwice,
   mayProtect,
   requireCaller,
   requireDrive,
@@ -51,10 +52,8 @@ async function whoAmI({
       mayProtect(person) &&
       (await findPublication(driveId)) !== undefined &&
       (await stateOf(driveId)) === "open";
-    const { actor, publication } = await requireMember(
-      subgraph,
-      request,
-      driveId,
+    const { actor, publication } = await lookTwice(driveId, () =>
+      requireMember(subgraph, request, driveId),
     );
     return {
       ...answer,
@@ -68,9 +67,7 @@ async function whoAmI({
   }
 }
 
-/**
- * These two answer everywhere: they are how the app finds out what is missing.
- */
+/** These answer everywhere: they are how the app finds out what is missing. */
 export const statusEntries = <TSubgraph extends BaseSubgraph>(
   schema: SchemaBuilder<TSubgraph>,
 ): SubgraphSchemaEntry<TSubgraph>[] => [
@@ -81,6 +78,13 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
       const state = await enforcement();
       return { ready: state.ok, missing: state.ok ? [] : state.missing };
     },
+  }),
+
+  schema.query("mastheadTime", {
+    description:
+      "The server's time. What people sign has to be dated by it, and not by their own clock.",
+    type: ph.DateTime({ required: true }),
+    resolve: () => new Date().toISOString(),
   }),
 
   schema.query("mastheadMe", {

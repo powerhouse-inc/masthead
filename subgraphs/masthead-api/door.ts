@@ -1,0 +1,317 @@
+/**
+ * The one door through which people's signed actions reach a post. It refuses
+ * what the reactor can't judge, and passes the rest on unchanged: it never signs
+ * for anybody. All actions of a call get in, or none.
+ */
+import type {
+  BaseSubgraph,
+  SchemaBuilder,
+  SubgraphSchemaEntry,
+} from "@powerhousedao/reactor-api";
+import {
+  hostScalars,
+  ph,
+  type Action,
+  type GlobalStateOf,
+} from "document-model";
+import { Post } from "../../document-models/post/index.js";
+import type { Publication } from "../../document-models/publication/index.js";
+import { tooMuchAfter } from "../../lib/limits.js";
+import { rulesOf } from "../../lib/publication.js";
+import { requireCaller } from "./access.js";
+import { noteAccepted } from "./accepted.js";
+import { keepApproved } from "./approved.js";
+import { note, takenBy } from "./claims.js";
+import {
+  badAction,
+  clockProblem,
+  isCurrent,
+  namesRules,
+  requireActions,
+  requireFew,
+  requirePeoplesActions,
+  requireRoom,
+  requireRules,
+  requireSignatures,
+  requireStorable,
+  signatureProblem,
+  tooMuch,
+} from "./door-checks.js";
+import { isAnswer, logFailure, problem } from "./errors.js";
+import { groupsIn } from "./permissions/find.js";
+import { lastChangeOf } from "./permissions/groups.js";
+import {
+  changed,
+  POST_ID,
+  withPosts,
+  type Asking,
+  type AtPost,
+} from "./post-access.js";
+import { postTables, type PostTables } from "./post-tables.js";
+import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
+import { MastheadPostChange } from "./schema.js";
+import { noteSent, sentBefore } from "./sent.js";
+import { apply, rehearse } from "./writes.js";
+
+type State = GlobalStateOf<typeof Post>;
+
+interface Sending extends Asking {
+  args: {
+    postId: string;
+    actions: readonly unknown[];
+    expectedRevision?: number | null;
+    seenReviews?: number | null;
+  };
+}
+
+async function send(call: Sending) {
+  const { args, request, subgraph } = call;
+  const { postId } = args;
+  requireCaller(request, "work on this post");
+  requireFew(args.actions);
+  const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
+  return withPosts(call, [postId], alone, async ([at]) => {
+    const actions = requireActions(args.actions);
+    await requireSignatures(actions, at.actor.id, postId);
+    requirePeoplesActions(actions);
+    const { header, state } = at.post;
+    const groups = groupsIn(at.publication);
+    const roles = await lastChangeOf(groups);
+    const moment = {
+      now: Date.now(),
+      after: [header.lastModifiedAtUtcIso, roles].sort()[1],
+      slotAt: state.global.schedule?.slotAt ?? null,
+    };
+    const { contentRevision: madeOn } = state.global;
+    const db = await postTables(subgraph);
+    if (!isCurrent(actions, moment)) {
+      const before = await sentBefore(db, postId, actions);
+      if (!before) throw clockProblem(moment, madeOn);
+      // All of it is in already, and only the answer got lost.
+      return { ...(await changed(call, postId, before.madeOn)), ...before };
+    }
+    requireRules(actions, rulesOf(at.publication.state.global));
+    requireSeen(actions, at, args);
+    requireStorable(actions);
+    requireRoom(actions);
+    const states = await play(actions, at, db);
+    const { contentRevision } = states[states.length - 1];
+    await noteSent(db, postId, actions, { madeOn, contentRevision });
+    // Before it changes, in case that failed the last time.
+    await keepApproved(db, postId, [state.global]);
+    noteAccepted(
+      groups,
+      Date.parse(actions[actions.length - 1].timestampUtcMs),
+    );
+    await passOn(request.clients, postId, actions);
+    try {
+      await keepApproved(db, postId, states);
+    } catch (error) {
+      // The actions are in, and that is what the caller asks for.
+      logFailure(`Post ${postId}: its approved version isn't kept yet`, error);
+    }
+    return changed(call, postId, madeOn);
+  });
+}
+
+/** Whether it needs the publication to stand still, by its rules or its posts. */
+function dependsOnOthers(sent: unknown): boolean {
+  const { type = "", input } = Object(sent) as Partial<Action>;
+  return (
+    namesRules({ type }) ||
+    typeof (Object(input) as { slug?: unknown }).slug === "string"
+  );
+}
+
+// ── what the caller has seen ──────────────────────────────────────────────
+
+/**
+ * Refuses what was made on another text, or before a review that has come in
+ * since. Whoever takes a post back takes back its approval, too, so they always
+ * have to say what they have seen.
+ *
+ * Reviews are counted, since they are never removed, and have no part in the
+ * revision of the text. The number of operations would do for neither: it goes
+ * up with every comment, and can be another one in the caller's own reactor.
+ */
+function requireSeen(
+  actions: readonly Action[],
+  { post }: AtPost,
+  { expectedRevision, seenReviews }: Sending["args"],
+): void {
+  const { contentRevision, reviews } = post.state.global;
+  const takesBack = actions.some(({ type }) => type === "WITHDRAW");
+  if (takesBack && (expectedRevision == null || seenReviews == null)) {
+    throw badAction();
+  }
+  const now = { contentRevision, reviews: reviews.length };
+  if (expectedRevision != null && expectedRevision !== contentRevision) {
+    throw problem(
+      "CONFLICT",
+      "Somebody has changed this text at the same time, so nothing was changed. Compare both versions.",
+      now,
+    );
+  }
+  if (seenReviews != null && seenReviews !== reviews.length) {
+    throw problem(
+      "CONFLICT",
+      "Somebody has reviewed this post at the same time, so nothing was changed. Read the review first.",
+      now,
+    );
+  }
+}
+
+// ── what the actions would do ─────────────────────────────────────────────
+
+/**
+ * Plays the actions on a copy, and returns the post after each of them. The
+ * reactor would keep a refused action in the history, and it could come back to
+ * life there.
+ */
+async function play(
+  actions: Action[],
+  at: AtPost,
+  db: PostTables,
+): Promise<State[]> {
+  const publication = at.publication.state.global;
+  const states: State[] = [];
+  let { post } = at;
+  for (const action of actions) {
+    const before = post.state.global;
+    if (action.type === "SUBMIT") requireReady(before, publication);
+    post = rehearse(Post, post, [action]);
+    const after = post.state.global;
+    const over = tooMuchAfter(before, after);
+    if (over) throw tooMuch(over);
+    requireChannels(placesIn(action, after), publication);
+    requireWorthApproving(action, after, publication);
+    if (after.slug && after.slug !== before.slug) {
+      await takeAddress(after.slug, at, db);
+    }
+    states.push(after);
+  }
+  return states;
+}
+
+/**
+ * An approval says that this may go out. The post may have changed since it was
+ * submitted, and then whoever approves it has to see that it can't.
+ */
+function requireWorthApproving(
+  { type, input }: Action,
+  post: State,
+  publication: GlobalStateOf<typeof Publication>,
+): void {
+  const { verdict, channelId } = input as {
+    verdict?: string;
+    channelId: string;
+  };
+  if (!namesRules({ type }) || verdict !== "APPROVE") return;
+  if (type === "REVIEW") requireReady(post, publication);
+  else requirePlaceReady(post, publication, channelId);
+}
+
+/** The places that an action says something about. */
+function placesIn(
+  { type, input }: Action,
+  { destinations }: State,
+): State["destinations"] {
+  if (type === "SET_DESTINATIONS") return destinations;
+  if (type !== "EDIT_DESTINATION") return [];
+  const { channelId } = input as { channelId: string };
+  return destinations.filter((place) => place.channelId === channelId);
+}
+
+/** An address on the blog belongs to one post of the publication. */
+async function takeAddress(
+  slug: string,
+  { post, publication }: AtPost,
+  db: PostTables,
+): Promise<void> {
+  const claim = {
+    publicationId: publication.header.id,
+    kind: "slug" as const,
+    value: slug,
+    postId: post.header.id,
+  };
+  const other = await takenBy(db, claim);
+  if (other !== undefined) {
+    throw problem(
+      "REFUSED",
+      "Another post has this address already. Choose another one.",
+      { postId: other },
+    );
+  }
+  await note(db, claim);
+}
+
+// ── passing them on ───────────────────────────────────────────────────────
+
+async function passOn(
+  clients: Asking["request"]["clients"],
+  postId: string,
+  actions: Action[],
+): Promise<void> {
+  let result;
+  try {
+    result = await apply(clients, postId, actions);
+  } catch (error) {
+    throw reasonOf(error);
+  }
+  if (result?.allApplied) return;
+  throw problem(
+    "REFUSED",
+    "Somebody else changed this post at the same moment. Reload the page and try again.",
+  );
+}
+
+/**
+ * The reactor's own refusals, for people. It goes by today's roles, as long as
+ * nothing in the post is later than the actions. Its messages aren't for the log.
+ */
+function reasonOf(error: unknown): Error {
+  if (isAnswer(error)) return error;
+  const { job } = Object(error) as { job?: { error?: { name?: string } } };
+  const errorName = job?.error?.name ?? (error as Error | undefined)?.name;
+  switch (errorName) {
+    case "AuthorizationDeniedError":
+      return problem(
+        "FORBIDDEN",
+        "You may not do this to this post. Authors change their own posts, and editors all of them. Ask an editor or admin.",
+        { errorName },
+      );
+    case "InvalidSignatureError":
+      return signatureProblem({ errorName });
+    default:
+      return new Error(`The reactor didn't take it: ${errorName}`);
+  }
+}
+
+// ── GraphQL ───────────────────────────────────────────────────────────────
+
+export const doorEntries = <TSubgraph extends BaseSubgraph>(
+  schema: SchemaBuilder<TSubgraph>,
+): SubgraphSchemaEntry<TSubgraph>[] => [
+  schema.mutation("mastheadSend", {
+    description:
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
+    args: {
+      postId: POST_ID,
+      actions: ph.list(hostScalars.JSONObject({ required: true }), {
+        required: true,
+        description:
+          "Actions of the post document, each signed by the caller for this post and the branch main, with their address in lower case. `context.signer` has one signature and what `actionSignerIdentity` gives, and nothing else of the signed-in user. `at` in its input is the action's own date.",
+      }),
+      expectedRevision: ph.Int({
+        description:
+          "The post's `contentRevision` that the change was made on. If the text has changed since, the answer is `CONFLICT`, with the current `contentRevision` and the number of `reviews`.",
+      }),
+      seenReviews: ph.Int({
+        description:
+          "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. `WITHDRAW` needs this and `expectedRevision`: it takes back an approval.",
+      }),
+    },
+    type: ph.ref(MastheadPostChange, { required: true }),
+    resolve: send,
+  }),
+];
