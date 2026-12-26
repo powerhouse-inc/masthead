@@ -83,10 +83,14 @@
     margin-bottom: 4px;
   }
 
-  .mh-spare-zone > .mh-verb,
-  .mh-spare-zone > .mh-press > .mh-verb {
-    top: 5px;
-    bottom: auto;
+  /* A toast may lie over its lower end. */
+  .mh-spare-zone > .mh-press,
+  .mh-spare-zone > .mh-rail {
+    align-items: flex-start;
+
+    & > .mh-verb {
+      margin: 5px 6px 0 0;
+    }
   }
 
   /* ── the page, and how it turns ─────────────────────────────────────── */
@@ -336,12 +340,10 @@
     }
   }
   .mh-month .mh-verb {
-    bottom: 4px;
-    right: 4px;
+    margin: 0 4px 4px 0;
   }
   /* It says that it is free, which is enough until one aims at it. */
-  .mh-month .mh-spot:not([data-aim]) > .mh-month-free ~ * .mh-verb,
-  .mh-month .mh-spot:not([data-aim]) > .mh-month-free ~ .mh-verb {
+  .mh-month .mh-spot:not([data-aim]) > .mh-month-free ~ * > .mh-verb {
     display: none;
   }
   .mh-bar-sign {

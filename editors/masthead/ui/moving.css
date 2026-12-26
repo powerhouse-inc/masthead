@@ -131,8 +131,7 @@
 
   /* ── places ─────────────────────────────────────────────────────────── */
 
-  [data-target].mh-spot,
-  [data-target].mh-spare-zone {
+  .mh-moving [data-target] {
     position: relative;
     scroll-margin: 10.5rem 0 8rem;
   }
@@ -160,10 +159,19 @@
     animation: mh-breathe 900ms infinite alternate ease-in-out;
   }
 
-  .mh-press {
+  .mh-press,
+  .mh-rail {
     position: absolute;
     inset: 0;
     z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+  }
+  .mh-rail {
+    pointer-events: none;
+  }
+  .mh-press {
     border-radius: 3px;
     cursor: pointer;
 
@@ -171,12 +179,13 @@
       outline-offset: 2px;
     }
   }
-  /* A tag on the mark, so that it covers as little as possible. */
+  /* A tag on the mark at the lower end, so that it covers as little as possible.
+     If that end is out of sight, it stays above the bar. */
   .mh-verb {
-    position: absolute;
-    right: 6px;
-    bottom: -11px;
-    z-index: 2;
+    position: sticky;
+    top: 8rem;
+    bottom: 8rem;
+    margin: 0 6px -11px 0;
     padding: 3px 8px 4px;
     border-radius: 999px;
     background: var(--mh-slab);
@@ -187,7 +196,7 @@
     white-space: nowrap;
     pointer-events: none;
 
-    [data-aim] > &,
+    [data-aim] > .mh-rail > &,
     [data-aim] > .mh-press > & {
       background: var(--mh-ink);
       color: var(--mh-on-ink);
@@ -342,8 +351,12 @@
     .mh-app:has(.mh-toast) .mh-movebar {
       bottom: 9.5rem;
     }
-    [data-target].mh-spot {
+    .mh-moving [data-target] {
       scroll-margin: 8rem 0 16rem;
+    }
+    .mh-verb {
+      top: 7.5rem;
+      bottom: 13rem;
     }
   }
 

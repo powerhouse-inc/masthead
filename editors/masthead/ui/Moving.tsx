@@ -18,6 +18,7 @@ import { createMover, type Arrow, type MoveRules } from "../lib/moving.js";
 import { MoveBar } from "./MoveBar.js";
 import { MovingContext } from "./moving-context.js";
 import { useToaster } from "./Toasts.js";
+import { OPEN, useThingFocus } from "./use-thing-focus.js";
 
 const ARROWS: Partial<Record<string, Arrow>> = {
   ArrowLeft: "left",
@@ -25,9 +26,6 @@ const ARROWS: Partial<Record<string, Arrow>> = {
   ArrowUp: "up",
   ArrowDown: "down",
 };
-/** A dialog or a menu that is open has the keys to itself. */
-const OPEN = "dialog[open], [role=menu]:popover-open";
-const WRITING = "input, textarea, select, [contenteditable]";
 
 export interface MovingProps {
   rules: MoveRules;
@@ -48,17 +46,7 @@ export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
   /** What was moved with the keys or by a tap, and not by a drag. */
   const chosen = useRef(new Set<string>());
 
-  /** The keyboard goes along with what it has moved. */
-  const focusOn = useCallback((id: string, key: string | null) => {
-    const active = document.activeElement;
-    if (active?.closest(WRITING) || document.querySelector(OPEN)) return;
-    const thing = `[data-movable="${CSS.escape(id)}"] a`;
-    const place = key && `[data-target="${CSS.escape(key)}"] ${thing}`;
-    const found =
-      (place && area.current?.querySelector<HTMLElement>(place)) ||
-      area.current?.querySelector<HTMLElement>(thing);
-    (found || area.current)?.focus({ preventScroll: !found });
-  }, []);
+  const focusOn = useThingFocus(area);
 
   const [mover] = useState(() =>
     createMover(rules, {

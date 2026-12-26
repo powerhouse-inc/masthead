@@ -3,7 +3,7 @@ import { isFree, type CalendarDay, type Spot } from "../../lib/calendar.js";
 import { MONTHS } from "../../lib/period.js";
 import { hrefOf } from "../../lib/place.js";
 import { followingLook, planLook } from "../../lib/plan-look.js";
-import { keyOf } from "../../lib/slot-moves.js";
+import { keyOf } from "../../lib/moving-slots.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useIsPhone } from "../../lib/use-width.js";

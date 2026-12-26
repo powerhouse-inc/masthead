@@ -9,7 +9,7 @@ import {
   type Period,
 } from "../../lib/period.js";
 import type { Place } from "../../lib/place.js";
-import { timeOf } from "../../lib/slot-moves.js";
+import { timeOf } from "../../lib/moving-slots.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useOlder } from "../../lib/use-older.js";
 import { turnTo } from "../../lib/use-place.js";

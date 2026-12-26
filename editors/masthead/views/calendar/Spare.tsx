@@ -3,7 +3,7 @@ import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
-import { NO_SLOT } from "../../lib/slot-moves.js";
+import { NO_SLOT } from "../../lib/moving-slots.js";
 import { useLetters } from "../../lib/use-letters.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useIsPhone } from "../../lib/use-width.js";

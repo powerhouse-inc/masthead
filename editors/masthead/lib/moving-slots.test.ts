@@ -7,7 +7,7 @@ import type { MemoryNewsroom } from "./memory-newsroom.js";
 import type { Arrow } from "./moving.js";
 import { roomOf } from "./room.js";
 import { plannedSays } from "./said.js";
-import { keyOf, NO_SLOT, slotRules, timeOf } from "./slot-moves.js";
+import { keyOf, NO_SLOT, slotRules, timeOf } from "./moving-slots.js";
 import { slotOf } from "./standing.js";
 import { DAY, HOUR } from "./time.js";
 
