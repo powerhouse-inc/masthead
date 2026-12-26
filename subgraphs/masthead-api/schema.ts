@@ -24,6 +24,16 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
     workflowsMissing: ph.String({
       description: "Why not, and what whoever runs the Switchboard can do.",
     }),
+    publishing: ph.Boolean({
+      required: true,
+      description:
+        "Whether approved posts go out by themselves at their time. After a start it takes a moment.",
+    }),
+    publishingTroubles: ph.list(ph.String({ required: true }), {
+      required: true,
+      description:
+        "What may keep posts from going out right now, such as a clock that has jumped, and what to do about it.",
+    }),
   },
 });
 

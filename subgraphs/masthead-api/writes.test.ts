@@ -18,8 +18,8 @@ describe("the index", () => {
       const [found] = api
         .documents("masthead/publication")
         .filter(({ header }) => header.id === id);
-      const state = found?.state as { global: { name: string } } | undefined;
-      seen.push(state?.global.name ?? "a post");
+      const state = (found?.state ?? {}) as { global?: { name: string } };
+      seen.push(state.global?.name ?? "a post");
     });
     try {
       await api.run("mastheadUpdateSettings", { driveId, name: "New" }, admin);

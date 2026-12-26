@@ -14,10 +14,11 @@ import { relationalSealKeys, setSealKeys } from "./engine/seal-store.js";
 import { relationalTries, setTries } from "./engine/tries.js";
 import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
-import { withEnforcement } from "./permissions/enforcement.js";
+import { enforcement, withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { startPublishing, stopPublishing } from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -56,8 +57,20 @@ export class MastheadApiSubgraph extends Subgraph {
     setTries(relationalTries(this.relationalDb));
     // Not waited for: the Switchboard serves other things, too.
     start()
-      .then(() => prepareChannels(this))
+      .then(async () => {
+        // Nothing goes out where the roles aren't enforced.
+        const isReady = (await enforcement()).ok;
+        if (isReady && !this.isOver) await startPublishing(this);
+        await prepareChannels(this);
+      })
       .catch((error: unknown) => logFailure("The start failed", error));
     return Promise.resolve();
+  }
+
+  private isOver = false;
+
+  override async onDisconnect(): Promise<void> {
+    this.isOver = true;
+    await stopPublishing();
   }
 }

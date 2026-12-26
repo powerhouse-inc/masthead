@@ -39,6 +39,8 @@ export interface PostsDB {
     /** The time that the first post had, as JSON. */
     first: string;
     second: string;
+    /** Who wanted it, for whoever finishes it. */
+    by_id: string;
   };
   /** Each version of a post that was approved: see `approved.ts`. */
   approved: {
@@ -112,6 +114,7 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("post_b", "varchar(255)", (col) => col.notNull())
     .addColumn("first", "text", (col) => col.notNull())
     .addColumn("second", "text", (col) => col.notNull())
+    .addColumn("by_id", "varchar(255)", (col) => col.notNull())
     .addPrimaryKeyConstraint("swaps_key", ["post_a", "post_b"])
     .execute();
   await db.schema

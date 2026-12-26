@@ -1,0 +1,103 @@
+/**
+ * The publisher and its timer, once for the Switchboard, with what they need of
+ * it. Everything else calls `wake` after it has changed what may go out.
+ */
+import type { BaseSubgraph } from "@powerhousedao/reactor-api";
+import { createHash } from "node:crypto";
+import { sharedIndex } from "../../../processors/post-index/queries.js";
+import { takenBy } from "../claims.js";
+import { createEngine } from "../engine/engine.js";
+import { sealKeys } from "../engine/seal-store.js";
+import { checkHistory } from "../permissions/audit.js";
+import { enforcement } from "../permissions/enforcement.js";
+import { postTables } from "../post-tables.js";
+import { blogPlace } from "./blog.js";
+import { fetchImage, getFile, lookAtFile } from "./files.js";
+import { relationalLedger, type Ledger } from "./ledger.js";
+import { createPublisher, type PublisherParts } from "./publisher.js";
+import { createScheduler, type Scheduler } from "./scheduler.js";
+import { settleSwap, settleSwaps } from "./swaps.js";
+import { publishingTables } from "./tables.js";
+
+type Host = Pick<BaseSubgraph, "graphqlManager" | "relationalDb" | "http">;
+
+const sleep = (ms: number) =>
+  new Promise<void>((go) => {
+    setTimeout(go, ms).unref();
+  });
+
+export const ledgerOf = ({
+  relationalDb,
+}: Pick<Host, "relationalDb">): Ledger =>
+  relationalLedger(() => publishingTables(relationalDb));
+
+/** Where the files of sealed copies are served. Task 8b adds the route. */
+export const mediaBaseOf = ({ http }: Pick<Host, "http">): string =>
+  `${http.baseUrl}/media`;
+
+/** What the publisher works with on a Switchboard. */
+export function partsOf(host: Host): PublisherParts {
+  const posts = () => postTables(host);
+  const files = { lookAtFile, fetchImage, sleep };
+  return {
+    ledger: ledgerOf(host),
+    engine: createEngine(host),
+    blog: blogPlace,
+    async connectionOf(channelId) {
+      // Every new connection has another key, which itself stays where it is.
+      const key = await sealKeys().get(channelId);
+      return key && createHash("sha256").update(key).digest("hex");
+    },
+    mediaBase: () => mediaBaseOf(host),
+    getFile: (wanted, postId) => getFile(wanted, postId, files),
+    checkHistory,
+    addressTakenBy: async (publicationId, value, postId) =>
+      takenBy(await posts(), { publicationId, kind: "slug", value, postId }),
+    settleSwap: async (postId, publication) =>
+      settleSwap(await posts(), postId, publication),
+    sleep,
+  };
+}
+
+const KEY = Symbol.for("masthead.publishing");
+/** Kept on `globalThis`, so that a reload of the code ends the old one. */
+const holder = globalThis as { [KEY]?: Scheduler };
+
+/** Starts it. Call this only once enforcement is confirmed. */
+export async function startPublishing(
+  host: Host,
+  parts: PublisherParts = partsOf(host),
+): Promise<Scheduler> {
+  await holder[KEY]?.stop();
+  const scheduler = createScheduler({
+    publisher: createPublisher(parts),
+    index: sharedIndex,
+    settleSwaps: async () => settleSwaps(await postTables(host)),
+    isAllowed: async () => (await enforcement()).ok,
+    sleep,
+  });
+  holder[KEY] = scheduler;
+  scheduler.start();
+  return scheduler;
+}
+
+/** Ends the timer. What is on its way is asked for after the next start. */
+export async function stopPublishing(): Promise<void> {
+  const scheduler = holder[KEY];
+  holder[KEY] = undefined;
+  await scheduler?.stop();
+}
+
+/**
+ * Has the publisher look at the post at once instead of at the next round. Call
+ * it after a write, and never while holding a lock. Nothing waits for it.
+ */
+export function wake(postId: string): void {
+  void holder[KEY]?.wake(postId);
+}
+
+/** Whether posts go out by themselves, and what may keep them from it. */
+export const publishingState = (): { isOn: boolean; troubles: string[] } => ({
+  isOn: holder[KEY]?.isRunning() ?? false,
+  troubles: holder[KEY]?.troubles() ?? [],
+});

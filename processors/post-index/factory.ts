@@ -25,6 +25,7 @@ import {
   isIntroduced,
   publicKeyOf,
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
+import { introduceAttachments } from "../../subgraphs/masthead-api/publishing/files.js";
 import { up } from "./migrations.js";
 import { sayOnce, sleep, within } from "./patience.js";
 import { PATIENCE, PostIndex, type Patience } from "./processor.js";
@@ -53,6 +54,8 @@ export const postIndexFactoryBuilder = (
   // A subgraph isn't told the Switchboard's key, and has no client of its own
   // outside a request. The API needs both.
   introduce({ host: module.host, client: module.client });
+  // To look at the files of a post before they go out.
+  introduceAttachments(module.attachments);
   const { hostWait = HOST_WAIT, healAfter = HEAL_AFTER, ...rest } = patience;
   const { limit, first, longest } = { ...PATIENCE, ...rest };
 

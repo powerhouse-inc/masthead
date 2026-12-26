@@ -277,6 +277,7 @@ async function trade(
   const times = {
     first: JSON.stringify(first),
     second: JSON.stringify(second),
+    by_id: a.actor.id,
   };
   await db
     .insertInto("swaps")

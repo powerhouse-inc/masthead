@@ -20,6 +20,7 @@ import { enforcement, requireEnforcement } from "./permissions/enforcement.js";
 import { findPublication } from "./permissions/find.js";
 import { MastheadFeatures, MastheadMe } from "./schema.js";
 import { writersWarning } from "./publications.js";
+import { publishingState } from "./publishing/runtime.js";
 import type { Call } from "./shared.js";
 
 const NOTHING = {
@@ -78,11 +79,14 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
     resolve: async ({ subgraph }) => {
       const state = await enforcement();
       const workflows = await available(subgraph);
+      const publishing = publishingState();
       return {
         ready: state.ok,
         missing: state.ok ? [] : state.missing,
         workflows: workflows.ok,
         workflowsMissing: workflows.ok ? null : workflows.reason,
+        publishing: publishing.isOn,
+        publishingTroubles: publishing.troubles,
       };
     },
   }),
