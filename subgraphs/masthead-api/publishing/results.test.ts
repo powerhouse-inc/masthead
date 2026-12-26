@@ -18,9 +18,16 @@ describe("what a result means", () => {
   it("is SENT with its link, if that is one", () => {
     const url = "https://a.example/1";
     expect(mean({ kind: "sent", url })).toEqual({ status: "SENT", url });
-    for (const other of ["not a link", "http://a.example/1", undefined]) {
+    for (const other of [
+      ...["not a link", "http://a.example/1", undefined],
+      ...["https://a.example/{link}", "https://a.example/1\nhttps://b.example"],
+    ]) {
       expect(mean({ kind: "sent", url: other })).toEqual({ status: "SENT" });
     }
+    // In the one form that everybody reads the same.
+    expect(mean({ kind: "sent", url: "https://a.example/ü\n" }).url).toBe(
+      "https://a.example/%C3%BC",
+    );
   });
 
   it("asks for the link if others wait for it", () => {

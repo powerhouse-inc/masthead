@@ -5,6 +5,7 @@
 import type { GlobalStateOf } from "document-model";
 import type { Publication } from "../../../document-models/publication/index.js";
 import { whereLeads } from "../../../lib/new-channel.js";
+import { postLink } from "../../../lib/post-link.js";
 import { UnsafeAddress } from "../../../lib/safe-fetch.js";
 import { problem } from "../errors.js";
 import { fetchPublic } from "./files.js";
@@ -30,30 +31,50 @@ const isDraft = ({ pathname, searchParams, hostname }: URL) =>
   [...searchParams.keys()].some((name) => NOT_LIVE_QUERY.test(name)) ||
   /^(?:preview|draft)\./.test(hostname);
 
+// ── what people were asked ────────────────────────────────────────────────
+
+/** An answer counts for so long, and after a restart it is asked for again. */
+const COUNTS = 24 * 60 * 60_000;
+const MOST = 1000;
+/** Who was asked about which link, and when. */
+const asked = new Map<string, number>();
+
+function ask(question: string): void {
+  asked.delete(question);
+  asked.set(question, Date.now());
+  if (asked.size > MOST) asked.delete(asked.keys().next().value!);
+}
+const wasAsked = (question: string) =>
+  Date.now() - (asked.get(question) ?? -Infinity) < COUNTS;
+
+/** What the person says of the link, besides pasting it. */
+export interface Word {
+  /** That they have opened it, and that the post is there. */
+  hasOpened: boolean;
+  /** Who says it, and of which delivery. */
+  key: string;
+}
+
 /**
- * The link as it was pasted, tracking included, if it leads to a post that is
- * out. Otherwise it throws a reason for the person. It fetches the link, so hold
- * no lock.
+ * The link in the one form that everybody reads the same, tracking included, if
+ * it leads to a post that is out. Otherwise it throws a reason for the person. It
+ * fetches the link, so hold no lock.
  *
- * Some servers let nobody but browsers look. `hasOpened` is the person's word
- * that the link works, and counts only then.
+ * Some servers let nobody but browsers look, and most channels have no address
+ * to compare a link with. Then the person is asked, and `hasOpened` is their
+ * answer. It counts only if they were asked about exactly this link.
  */
 export async function checkedLink(
   typed: string,
   { settings, name }: Pick<Channel, "settings" | "name">,
-  hasOpened = false,
-  fetchPage = fetchPublic,
+  { hasOpened, key }: Word,
+  fetchPage: (address: string) => ReturnType<typeof fetchPublic> = fetchPublic,
 ): Promise<string> {
-  const link = typed.trim();
-  const url = URL.parse(link);
-  if (url?.protocol !== "https:") {
-    throw refused("The link has to start with https://");
-  }
-  if (url.username || url.password) {
-    throw refused("The link contains a user name or password. Take it out.");
-  }
-  const address = settings.find(({ key }) => key === "address")?.value;
-  // Without an address, all that is known is that it can't be a start page.
+  const read = postLink(typed);
+  if ("problem" in read) throw refused(read.problem);
+  const { url } = read;
+  const link = url.href;
+  const address = settings.find((one) => one.key === "address")?.value;
   const leads = whereLeads(link, address ?? url.origin);
   if (leads === "start") {
     throw refused("That is the start page. Paste the link of the post itself.");
@@ -68,11 +89,17 @@ export async function checkedLink(
       "This link is for a draft or a preview, which others can't open. Publish the post there, and paste the link that readers get.",
     );
   }
-  const unsure = (why: string) => {
-    if (hasOpened) return link;
+
+  const question = JSON.stringify([key, link]);
+  /** Gives the link if the person has said that it works, or asks them. */
+  const unsure = (...why: string[]) => {
+    if (hasOpened && wasAsked(question)) return link;
+    ask(question);
+    const whose = `Masthead doesn't know the address of ${name}, and this link is on ${url.host}.`;
+    const all = [...why, ...(address === undefined ? [whose] : [])];
     throw problem(
       "LINK_UNSURE",
-      `${why} Open the link in a private window. If the post is there, save it once more and say so.`,
+      `${all.join(" ")} Open the link in a private window. If your post is there, save it once more and say so.`,
     );
   };
   let page: Awaited<ReturnType<typeof fetchPublic>>;
@@ -103,5 +130,11 @@ export async function checkedLink(
   if (isDraft(last)) {
     throw refused("This link leads to a draft or a preview. Publish it first.");
   }
-  return link;
+  // As many pages do whose post is gone, or was never there.
+  if (whereLeads(end, address ?? last.origin) === "start") {
+    throw refused(
+      "This link leads to the start page, so there is no post at it. Publish the post there first, and check the link.",
+    );
+  }
+  return address === undefined ? unsure() : link;
 }

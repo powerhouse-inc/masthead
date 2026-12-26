@@ -216,6 +216,16 @@ have seen it:
 | `NEEDS_APPROVAL`                                                        | Approve the change (through the door) | `QUEUED`         | `ready`, new id; its new text is sealed before it goes |
 | the blog's `SENT`                                                       | Take it off the blog                  | -                | `off_at`; what waits for it is `SKIPPED`               |
 
+**A pasted link** is saved in the one form that everybody reads the same
+(`lib/post-link.ts`): https, at most 2,000 characters, no space, no invisible
+character and no `{link}`. It has to be on the channel's address, lead to no
+draft, sign-in or start page, and answer. Two things only a person can know: that
+a link works whose server lets nobody look, and that it is theirs if the channel
+has no address to compare it with. Then the answer is `LINK_UNSURE` with the
+link's host. `hasOpened` counts only from somebody who was asked about exactly
+this link in the last day. What a channel gives back as its link has the same
+form, or it counts as none.
+
 Refused, with a reason: sending again what is `SENDING` or known to be out; a
 teaser whose article was taken down (only "leave it out" is left); a repeat after
 the channel moved to another account; leaving out a place that is out already.

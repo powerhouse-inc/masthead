@@ -522,9 +522,15 @@ async function play(seed: number, steps = STEPS) {
   const slow: Asked[] = [];
   const shortOf = (postId: unknown) =>
     [...owner].find(([, id]) => id === postId)?.[0];
+  /** Whoever pastes a link is asked about it, and says that it works. */
+  const answered = async ({ name, args }: Asked) => {
+    if (args.url) await api.run(name, args, editor).catch(() => {});
+    const word = args.url ? { hasOpened: true } : {};
+    return api.run(name, { ...args, ...word }, editor);
+  };
   const ask = ({ name, args }: Asked): void => {
     const label = `${name.slice(8)} ${shortOf(args.postId)} ${nameOf(String(args.channelId))}`;
-    void api.run(name, args, editor).then(
+    void answered({ name, args }).then(
       () => say(`${label}: ok`),
       (error: { extensions?: { code?: string } }) =>
         say(`${label}: ${error.extensions?.code ?? "?"}`),
@@ -783,13 +789,13 @@ async function play(seed: number, steps = STEPS) {
         }
         const args = { postId, channelId, seenAt };
         const url = `https://daily.substack.com/p/${++version}`;
-        const [name, more] =
+        const [name, more]: [string, object] =
           status === "NEEDS_ACTION"
             ? ["mastheadSaveLink", { url }]
             : turns < 6
               ? ["mastheadRetryDelivery", {}]
               : ["mastheadSkipDelivery", {}];
-        await api.run(name, { ...args, ...more }, editor).catch(() => {});
+        await answered({ name, args: { ...args, ...more } }).catch(() => {});
         void scheduler!.wake(postId);
         break;
       }

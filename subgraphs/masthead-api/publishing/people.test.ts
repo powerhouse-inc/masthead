@@ -188,6 +188,14 @@ describe("sending again", () => {
 });
 
 describe("a person's word that it is there", () => {
+  /** With a link on a channel whose address nobody knows, so they are asked. */
+  const confirm = async (args: object) => {
+    await expect(run("mastheadConfirmDelivery", args)).rejects.toMatchObject(
+      refusal("LINK_UNSURE", /this link is on/),
+    );
+    return run("mastheadConfirmDelivery", { ...args, hasOpened: true });
+  };
+
   it("ends an unclear delivery, with the link if there is one", async () => {
     const id = await sent(
       [
@@ -199,7 +207,7 @@ describe("a person's word that it is there", () => {
     );
     await run("mastheadConfirmDelivery", seen(id));
     const url = "https://social.example/found";
-    await run("mastheadConfirmDelivery", { ...seen(id, hook), url });
+    await confirm({ ...seen(id, hook), url });
     expect(world.stateOf(id)).toMatchObject({
       status: "PUBLISHED",
       deliveries: [
@@ -225,7 +233,7 @@ describe("a person's word that it is there", () => {
       refusal("LINK_NEEDED", /wait for its link/),
     );
     const url = "https://daily.example/1";
-    await run("mastheadConfirmDelivery", { ...args, url });
+    await confirm({ ...args, url });
     expect(world.engine.arrived.at(-1)?.input.text).toBe(`Read ${url}`);
     expect(world.stateOf(id).status).toBe("PUBLISHED");
   });

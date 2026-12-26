@@ -101,6 +101,15 @@ const kindOf = ({ publication }: AtPost, channelId: string) =>
 const isSame = (one: string, other: string) =>
   Date.parse(one) === Date.parse(other);
 
+/** What a person decides is about the delivery as they have seen it. */
+function requireSeen(seenAt: string, delivery: Delivery): void {
+  if (isSame(seenAt, delivery.at)) return;
+  throw problem(
+    "CONFLICT",
+    "Something has happened to this since you looked. Look at it again, and then decide.",
+  );
+}
+
 const onItsWay = () =>
   problem(
     "SENDING",
@@ -131,12 +140,7 @@ async function decide(
       const { contentRevision, publishRound } = at.post.state.global;
       if (!isDone(delivery)) {
         // Before anything else: they may be about to end what they haven't seen.
-        if (!isSame(seenAt, delivery.at)) {
-          throw problem(
-            "CONFLICT",
-            "Something has happened to this since you looked. Look at it again, and then decide.",
-          );
-        }
+        requireSeen(seenAt, delivery);
         if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
           throw refusal(new DeliveryFinal(), POST_WORDS);
         }
@@ -211,15 +215,19 @@ const retry = (call: Deciding) =>
 
 /** The link that the person gives, checked before anything is locked. */
 async function linkFrom(call: Deciding): Promise<string | null> {
-  const { postId, channelId, url, hasOpened } = call.args;
+  const { postId, channelId, seenAt, url, hasOpened } = call.args;
   const at = await requirePostToRead(call, postId);
   requireRole(at, "handleDelivery");
-  deliveryIn(at, channelId);
+  const delivery = deliveryIn(at, channelId);
+  // Before they are asked about the link, which would be for nothing.
+  if (delivery.status !== "SENT") requireSeen(seenAt, delivery);
   if (url == null || url.trim() === "") return null;
   const { channels } = at.publication.state.global;
   const channel = channels.find(({ id }) => id === channelId);
   const { name, settings } = channel ?? { name: "the channel", settings: [] };
-  return checkedLink(url, { name, settings }, hasOpened ?? false);
+  const key = [at.actor.id, postId, channelId].join(" ");
+  const word = { hasOpened: hasOpened ?? false, key };
+  return checkedLink(url, { name, settings }, word);
 }
 
 /** What a person is asked about, as nobody else can know it. */
@@ -432,7 +440,7 @@ const DELIVERY = {
 const LINK = {
   hasOpened: ph.Boolean({
     description:
-      "The person has opened the link in a private window, and the post is there. Counts only after `LINK_UNSURE`, where the server doesn't let Masthead look.",
+      "The person has opened the link in a private window, and the post is there. Counts only once they were asked with `LINK_UNSURE` about exactly this link: because its server doesn't let Masthead look, or because the channel has no address to compare it with. If the Switchboard has restarted since, they are asked once more.",
   }),
 };
 const CHANGE = ph.ref(MastheadPostChange, { required: true });
@@ -474,7 +482,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSaveLink", {
     description:
-      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. What waits for it goes out then.",
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then.",
     args: {
       ...DELIVERY,
       url: ph.String({ required: true }),
