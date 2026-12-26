@@ -381,10 +381,11 @@ async function fire(
   const { deliveryId, repeat: isRepeat } = input;
   const workflowId = workflow.header.id;
   await tries().began(channelId, deliveryId, before + 1);
+  let result: SendResult;
   try {
     const payload = sealed(key, workflow, input);
     const run = await tell<Run>(host, "fire", { workflowId, payload });
-    return resultOf({ ...run, isRepeat });
+    result = resultOf({ ...run, isRepeat });
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
     // It may have begun all the same, and only the journal knows. This throws
@@ -392,12 +393,15 @@ async function fire(
     const { runs } = await lookUp(host, workflowId, deliveryId);
     // Not by their number: an old one may be pruned at the same moment.
     const begun = runs.find(({ id }) => !earlier.some((one) => one.id === id));
-    if (begun) return resultOf(begun);
-    await tries().began(channelId, deliveryId, before);
-    return notSent(
-      "The workflow engine didn't start. Send it again in a moment.",
-    );
+    result = begun
+      ? resultOf(begun)
+      : notSent("The workflow engine didn't start. Send it again in a moment.");
   }
+  // This run did nothing, so nobody misses it if the journal loses it.
+  if (result.kind === "not-sent") {
+    await tries().began(channelId, deliveryId, before);
+  }
+  return result;
 }
 
 async function outcome(

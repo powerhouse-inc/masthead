@@ -967,6 +967,28 @@ describe("when the journal has lost a try", () => {
     expect(result).toMatchObject({ kind: "unclear" });
   });
 
+  it("one that certainly didn't go out can go out on a new connection", async () => {
+    const { channel, channelId } = await connected();
+    const deliveryId = newId("delivery");
+    await sealKeys().set(channelId, "ab".repeat(32));
+    expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
+      kind: "not-sent",
+      reason: expect.stringMatching(/connect the channel again/) as string,
+    });
+    expect(double.runs).toHaveLength(1);
+    // The person does so, but disconnects it first.
+    await engine.disconnect(channelId);
+    await engine.connect(channel, FIELDS);
+    const since = new Date(Date.now() + 1000);
+    expect(await engine.outcome(channelId, deliveryId, since)).toMatchObject({
+      kind: "not-sent",
+    });
+    expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
+      kind: "sent",
+    });
+    expect(double.sent).toHaveLength(1);
+  });
+
   it("nothing is lost by a new version of Masthead", async () => {
     const { channelId, workflowId } = await connected();
     const [refused, sent] = [newId("delivery"), newId("delivery")];
