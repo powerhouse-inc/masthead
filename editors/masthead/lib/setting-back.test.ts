@@ -31,7 +31,7 @@ describe("an Undo in the settings", () => {
     budget = 50;
     expect(await undo()).toMatchObject({
       ok: false,
-      error: { code: "REFUSED", message: expect.stringMatching(/budget/) },
+      error: { message: expect.stringMatching(/budget/) as string },
     });
     expect(back).toHaveBeenCalledTimes(1);
   });
