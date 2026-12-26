@@ -126,6 +126,12 @@ Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody,
 
 Masthead has no button for it. An administrator of the Switchboard deletes the publication's drive. Nobody can open the publication then, and its slug is free. The next start deletes the publication and its groups, and says so in the log. The posts stay in the database.
 
+That is the one case in which Masthead deletes finished documents by itself. For everything else that you write: that something can't be found proves nothing. Ask `isDeleted` or `ifNotGone` in `permissions/by-id.ts`, or look for the note `NOT_IN_USE`, which a document has until it is finished.
+
+## Whether a post may go out
+
+`checkHistory` has three answers: yes, no with a `reason`, and `later`, when it couldn't read something. `later` says nothing of the post. Ask again after a while, and never hold a post for good because of it.
+
 ## Changing a policy, or the model of a document
 
 Each document keeps the policy that it was made with, and the history of a post is checked against it before the post is published. So a policy in `permissions/policy.ts` isn't edited once a version with it is released. `POLICIES` there has every policy of each kind, today's first, and says how to add one. At the next start, the documents that exist get the new one.

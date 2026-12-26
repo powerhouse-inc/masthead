@@ -31,4 +31,18 @@ Powerhouse 6.3.9 lets everybody who is signed in give a document of theirs any s
 [masthead] Document … : document … had its id as a slug, so that nobody could tell the two apart. Masthead has taken the slug away from it, and changed nothing else there.
 ```
 
-Once is nothing to worry about. If somebody does it in a loop, the log says so the 10th time, the 100th, and so on. People go on working in Masthead meanwhile. Connect may not find the drive by its address until ten seconds after the loop has ended. To end it, find out whose document it is and take away their access to the Switchboard.
+Once is nothing to worry about. If somebody does it in a loop, the log says so the 10th time, the 100th, and so on. People go on working in Masthead meanwhile, as fast as the load on the Switchboard allows. If a change doesn't get through within 25 seconds, Masthead says so and nothing was changed. A post that can't be checked because of it isn't refused, it is checked again later. Connect may not find the drive by its address until ten seconds after the loop has ended. To end it, find out whose document it is and take away their access to the Switchboard.
+
+## A document that can't be found
+
+After a restore, or while the reactor reads its documents in again, it may not find some of them for a while. Masthead deletes and replaces nothing because of that. Whoever needs such a document is told to try again in a minute, and the log names it:
+
+```
+[masthead] Document …: the reactor can't find it, and doesn't say that it was deleted. Until it does either, Masthead leaves alone whatever belongs to it
+```
+
+If it lasts, look at the reactor's own messages in the log, and restart the Switchboard. The same goes for a document that was erased with the Switchboard's privacy requests: nothing says of it any more that it was deleted. So if a publication is to be erased, delete its drive first, and restart the Switchboard, before you have the rest erased.
+
+## A publication that is gone from the list
+
+Masthead finds its publications by a right that nobody can use, `masthead:publications`. If somebody takes it away from a publication by hand, nobody finds that publication any more. Its documents stay. The log says so at each start, with what to put back into the table `DocumentPermission`. If another publication has got the same address in the meantime, change that one's first.
