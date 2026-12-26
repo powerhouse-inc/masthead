@@ -85,7 +85,7 @@
 
   .mh-spare-zone > .mh-verb,
   .mh-spare-zone > .mh-press > .mh-verb {
-    top: -9px;
+    top: 5px;
     bottom: auto;
   }
 
@@ -403,10 +403,6 @@
         flex: none;
         align-self: center;
       }
-    }
-    .mh-spare-zone > .mh-verb,
-    .mh-spare-zone > .mh-press > .mh-verb {
-      top: 6px;
     }
     .mh-spare-head {
       flex: 0 0 132px;
