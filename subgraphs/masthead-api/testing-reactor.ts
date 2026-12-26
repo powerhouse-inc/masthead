@@ -560,6 +560,8 @@ export async function createTestReactor({
     signer,
     key: signer.app.key,
     run: api.run,
+    /** Answers a whole query, as a page sends it. */
+    execute: api.execute,
     person,
     newPerson,
     addDrive,

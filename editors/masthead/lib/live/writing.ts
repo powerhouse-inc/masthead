@@ -12,7 +12,7 @@ import type {
   WritingActions,
 } from "../newsroom.js";
 import { newNonce } from "../once.js";
-import { Refused } from "./errors.js";
+import { Cancelled, Refused } from "./errors.js";
 import type { Files } from "./files.js";
 import { CREATE_POST } from "./queries.js";
 import { refusalFrom } from "./refusing.js";
@@ -202,6 +202,8 @@ export function writingActions(work: Work, files: Files): WritingActions {
         async () => {
           assertMay(work.post(postId), "editPost");
           const facts = await files.upload(file, options);
+          // Also if it was there already, and nothing had to go up.
+          if (options.signal?.aborted) throw new Cancelled("Stopped");
           const id = generateId();
           const step = actions.addMedia({ id, ...facts, ...about, ...who });
           // The way up can take long. Its minute begins only now.

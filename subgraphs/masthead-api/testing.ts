@@ -409,8 +409,30 @@ export function callerOf(
   };
   const list = (items: string[]) =>
     items.length > 0 ? `(${items.join(", ")})` : "";
+  const execute = (
+    source: string,
+    variableValues: Record<string, unknown>,
+    caller?: string,
+  ) =>
+    graphql({
+      ...{ schema, source, variableValues },
+      contextValue: {
+        headers: { host: "switchboard.example" },
+        user: caller && {
+          address: caller,
+          chainId: 1,
+          networkId: "eip155",
+          appKey: "did:key:test",
+        },
+        clients: /^\s*mutation\b/.test(source)
+          ? clients
+          : { read: clients.read },
+      },
+    });
 
   return {
+    /** Answers a whole query, as a page sends it. */
+    execute,
     /** The names of every mutation the API has. */
     mutations: Object.keys(mutations),
     /** The names of the arguments that a query or mutation takes. */
@@ -430,24 +452,13 @@ export function callerOf(
       const kind = name in mutations ? "mutation" : "query";
       const field = { ...queries, ...mutations }[name];
       const used = field.args.filter((arg) => args[arg.name] !== undefined);
-      const { data, errors } = await graphql({
-        schema,
-        source:
-          `${kind} ${list(used.map((arg) => `$${arg.name}: ${String(arg.type)}`))} ` +
+      const { data, errors } = await execute(
+        `${kind} ${list(used.map((arg) => `$${arg.name}: ${String(arg.type)}`))} ` +
           `{ ${name} ${list(used.map((arg) => `${arg.name}: $${arg.name}`))} ` +
           `${select(field.type)} }`,
-        variableValues: args,
-        contextValue: {
-          headers: { host: "switchboard.example" },
-          user: caller && {
-            address: caller,
-            chainId: 1,
-            networkId: "eip155",
-            appKey: "did:key:test",
-          },
-          clients: kind === "mutation" ? clients : { read: clients.read },
-        },
-      });
+        args,
+        caller,
+      );
       if (errors) throw errors[0];
       return data?.[name] as T;
     },
