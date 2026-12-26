@@ -39,6 +39,7 @@ import type {
 import { Kysely } from "kysely";
 import { documentModels } from "../../document-models/document-models.js";
 import { Post } from "../../document-models/post/index.js";
+import { keepAcceptedIn } from "./accepted.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { createDocument } from "./permissions/create.js";
 import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
@@ -264,6 +265,7 @@ export async function createTestReactor({
   /** Makes the API work on this reactor. The last one started counts. */
   const activate = () => {
     process.env.MASTHEAD_FOUNDERS = "*";
+    keepAcceptedIn(testDatabase);
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,

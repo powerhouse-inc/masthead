@@ -99,10 +99,8 @@ async function send(call: Sending) {
     await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
     await keepApproved(db, postId, [state.global]);
-    noteAccepted(
-      groups,
-      Date.parse(actions[actions.length - 1].timestampUtcMs),
-    );
+    const { timestampUtcMs: last } = actions[actions.length - 1];
+    await noteAccepted(groups, Date.parse(last));
     await passOn(request.clients, postId, actions);
     try {
       await keepApproved(db, postId, states);

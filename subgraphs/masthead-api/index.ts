@@ -7,6 +7,7 @@ import {
   type SchemaBuilder,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
+import { keepAcceptedIn } from "./accepted.js";
 import { channelEntries } from "./channels.js";
 import { doorEntries } from "./door.js";
 import { connectionEntries, prepareChannels } from "./engine/connections.js";
@@ -51,6 +52,7 @@ export class MastheadApiSubgraph extends Subgraph {
       authorization: this.authorizationService,
       permissions: this.documentPermissionService,
     });
+    keepAcceptedIn(this.relationalDb);
     // Each channel's seal key and what was sent, in the API's own database.
     setSealKeys(relationalSealKeys(this.relationalDb));
     setTries(relationalTries(this.relationalDb));
