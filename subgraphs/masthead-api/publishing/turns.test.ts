@@ -34,9 +34,11 @@ it("gives a post its turn before one that has some already", async () => {
   void add("c", "c1");
   await settled();
   await end("a1");
-  await end("a2");
-  expect(begun.slice(2)).toEqual(["b1", "c1"]);
   await end("b1");
+  await end("c1");
+  // The second one of `a` is still running all the time.
+  expect(begun).toEqual(["a1", "a2", "b1", "c1", "b2"]);
+  await end("a2");
   expect(begun.at(-1)).toBe("a3");
 });
 
