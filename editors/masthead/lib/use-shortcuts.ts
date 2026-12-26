@@ -2,6 +2,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { digitOf, hasAltGr, letterOf, shortcutOf } from "./commands.js";
 import { hrefOf } from "./place.js";
+import { typeAhead } from "./type-ahead.js";
 import { hasLetters } from "./use-letters.js";
 import { goTo, isHere } from "./use-place.js";
 
@@ -21,6 +22,12 @@ const wantsLink = (target: EventTarget | null) =>
 /** A dialog or a menu that is open has the keys to itself. */
 const isCovered = (app: Element) =>
   app.querySelector("dialog[open], [role=menu]:popover-open") !== null;
+
+/** The first words of a new post, whose page isn't there yet. */
+const startsText = (event: KeyboardEvent) =>
+  !isTyping(event.target) &&
+  (isHere("new") || isHere("post")) &&
+  typeAhead.take(event);
 
 interface Handlers {
   openPalette: () => void;
@@ -47,6 +54,11 @@ export function useShortcuts(
         target === document.body ||
         (target instanceof Node && app.current?.contains(target));
       if (!isOurs) return;
+      if (startsText(event)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
       const letter = letterOf(event);
       const isCommand = (event.ctrlKey || event.metaKey) && !hasAltGr(event);
       if (isCommand && /^[zy]$/.test(letter)) {
@@ -80,6 +92,34 @@ export function useShortcuts(
 /** Something that has a use for keys of its own. */
 const PRESSABLE = "button, a, select, summary";
 
+/** Whether a key is meant for this app, and nothing is open over it. */
+const isFor = (app: Element, target: EventTarget | null) =>
+  (target === document.body ||
+    (target instanceof Node && app.contains(target))) &&
+  !isCovered(app);
+
+/**
+ * Ctrl or Cmd with Enter, also while somebody writes: on to what comes next. It
+ * only goes there, and presses nothing.
+ */
+export function useGoOn(part: RefObject<HTMLElement | null>, goOn: () => void) {
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const { key, target, ctrlKey, metaKey, shiftKey, altKey } = event;
+      if (key !== "Enter" || !(ctrlKey || metaKey) || shiftKey || altKey)
+        return;
+      const app = part.current?.closest(".mh");
+      if (!app || !isFor(app, target)) return;
+      event.preventDefault();
+      if (!event.repeat) goOn();
+    }
+    // Before a button that has the focus takes it for a press.
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [part, goOn]);
+}
+
 /** What a single key of a screen can be. */
 export interface ScreenKey {
   letter: string;
@@ -107,10 +147,7 @@ export function useKeys(
       if (event.defaultPrevented) return;
       const hasModifier = ctrlKey || metaKey || altKey || hasAltGr(event);
       if (!app || hasModifier || repeat || !hasLetters()) return;
-      const isOurs =
-        target === document.body ||
-        (target instanceof Node && app.contains(target));
-      if (!isOurs || isTyping(target) || isCovered(app)) return;
+      if (!isFor(app, target) || isTyping(target)) return;
       const isOnButton =
         target instanceof Element && target.closest(PRESSABLE) !== null;
       const digit = isOnButton ? null : digitOf(event);

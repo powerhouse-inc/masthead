@@ -1,5 +1,6 @@
 /** The plus at the end of the line: New post's own choice of places. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isNowhere } from "../../lib/focus.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { mainIn, mainOffers, offers } from "../../lib/picking.js";
 import { inSentence } from "../../lib/places.js";
@@ -15,8 +16,17 @@ export function AddPlace({ draft, post }: { draft: Draft; post: PostDoc }) {
   const [isOpen, setOpen] = useState(false);
   const isEmpty = post.state.destinations.length === 0;
   const open = () => setOpen(true);
+  // With the first place, another button takes the place of this one.
+  const part = useRef<HTMLSpanElement>(null);
+  const wasEmpty = useRef(isEmpty);
+  useEffect(() => {
+    if (wasEmpty.current && !isEmpty && isNowhere()) {
+      part.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
+    wasEmpty.current = isEmpty;
+  }, [isEmpty]);
   return (
-    <span className="ml-2.5 flex-none">
+    <span ref={part} className="ml-2.5 flex-none">
       {isEmpty ? (
         <Button icon="plus" look="quiet" aria-haspopup="dialog" onClick={open}>
           Add a place
@@ -73,8 +83,13 @@ function Choose({
   const isCopy = (id: string) =>
     offered.some(({ channelId, role }) => channelId === id && role === "COPY");
   return (
-    <Dialog title="Where else should it go?" onClose={onClose}>
-      <div className="grid gap-4">
+    <Dialog
+      title={
+        places.length === 0 ? "Where should it go?" : "Where else should it go?"
+      }
+      onClose={onClose}
+    >
+      <div className="grid gap-4" data-start>
         {means && (
           <p className="border-l-4 border-mh-pencil-line pl-3">{means}</p>
         )}

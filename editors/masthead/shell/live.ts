@@ -35,7 +35,7 @@ export function progressOf(
     case "SENDING":
       return `${name}: sending`;
     case "SENT":
-      return `${name}: posted`;
+      return `${name}: out`;
     case "FAILED":
       return `${name}: failed`;
     case "UNCLEAR":

@@ -1,6 +1,7 @@
 /**
  * What the app says after somebody has done something. It says what becomes of
- * the post, so it reads the post as it is after the change, never before.
+ * the post, so it reads the post as it is after the change, never before. And it
+ * names the post: by then, another one may be on the screen.
  */
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
@@ -12,17 +13,22 @@ import {
   whyRefused,
   whyStuck,
 } from "./places.js";
-import { isApproved, missedSlotOf, slotOf, titleOf } from "./standing.js";
+import { isApproved, missedSlotOf, quoted, slotOf } from "./standing.js";
 import { joined } from "./time.js";
 import { waitsFor } from "./waiting.js";
 
 type Verdict = "approved" | "waiting";
 
-const stillWaits = (state: PostState, room: Room, channelId?: string) => {
+const stillWaits = (
+  what: string,
+  state: PostState,
+  room: Room,
+  channelId?: string,
+) => {
   const who = waitsFor(state, room, channelId);
   return who === null
-    ? "Approved. Too few others can approve it as well."
-    : `Approved. It still waits for ${who}.`;
+    ? `You approved ${what}. Too few others can approve it as well.`
+    : `You approved ${what}. It still waits for ${who}.`;
 };
 
 /** When an approved post goes out, and which of its places get nothing. */
@@ -40,37 +46,41 @@ function goesOutAt(
 
 export function approvedSays(
   verdict: Verdict,
-  { state }: PostDoc,
+  post: PostDoc,
   room: Room,
   now: number,
 ): string {
-  if (verdict === "waiting") return stillWaits(state, room);
+  const { state } = post;
+  const title = quoted(post);
+  if (verdict === "waiting") return stillWaits(title, state, room);
   if (missedSlotOf(state, room.rules) !== null) {
-    return "Approved, but its slot has passed. Choose a new one.";
+    return `${title} is approved, but its slot has passed. Choose a new one.`;
   }
   const at = slotOf(state);
   return at === null
-    ? ["Approved. It still needs a slot.", ...whyHeld(state, room)].join(" ")
-    : `Approved. ${goesOutAt(state, at, "It", room, now)}`;
+    ? [
+        `${title} is approved. It still needs a slot.`,
+        ...whyHeld(state, room),
+      ].join(" ")
+    : `${title} is approved. ${goesOutAt(state, at, "It", room, now)}`;
 }
 
 /** After somebody has asked for changes: who has to make them. */
-export function sentBackSays(
-  { author, contributors }: PostState,
-  { me, shortName }: Room,
-): string {
+export function sentBackSays(post: PostDoc, { me, shortName }: Room): string {
+  const { author, contributors } = post.state;
+  const title = quoted(post);
   if (author && author.id !== me.id)
-    return `Sent back to ${shortName(author.id)}.`;
+    return `Sent ${title} back to ${shortName(author.id)}.`;
   const others = contributors.filter(({ id }) => id !== me.id);
   return others.length > 0
-    ? `Sent back to ${joined(others.map(({ id }) => shortName(id)))}.`
-    : "Sent back. It is yours to change.";
+    ? `Sent ${title} back to ${joined(others.map(({ id }) => shortName(id)))}.`
+    : `Sent ${title} back. It is yours to change.`;
 }
 
 /** After the post got a slot. */
 export function plannedSays(post: PostDoc, room: Room, now: number): string {
   const { state } = post;
-  const title = `“${titleOf(post)}”`;
+  const title = quoted(post);
   const at = slotOf(state) ?? now;
   const refused = whyRefused(state, room);
   if (refused !== null) {
@@ -90,15 +100,15 @@ export function swappedSays(
 ): string {
   const rest =
     slotOf(other.state) === null
-      ? `“${titleOf(other)}” has no slot now.`
+      ? `${quoted(other)} has no slot now.`
       : plannedSays(other, room, now);
   return `${plannedSays(post, room, now)} ${rest}`;
 }
 
 /** After Undo, with the post as it is then. */
-export const undoneSays = ({ state }: PostDoc): string =>
-  slotOf(state) === null
-    ? "Undone. It has no slot again and needs one."
+export const undoneSays = (post: PostDoc): string =>
+  slotOf(post.state) === null
+    ? `Undone. ${quoted(post)} has no slot again and needs one.`
     : "Undone.";
 
 /**
@@ -154,8 +164,8 @@ export const approvedPlaceSays = (
   now: number,
 ): string =>
   verdict === "waiting"
-    ? stillWaits(post.state, room, channelId)
-    : `Approved. ${placeOf(post, channelId, room, now).says}`;
+    ? stillWaits(`the change to ${quoted(post)}`, post.state, room, channelId)
+    : `The change to ${quoted(post)} is approved. ${placeOf(post, channelId, room, now).says}`;
 
 export function sentAgainSays(
   post: PostDoc,
@@ -165,6 +175,6 @@ export function sentAgainSays(
 ): string {
   const { isNow, says } = placeOf(post, channelId, room, now);
   return isNow
-    ? `It is on its way to ${room.channelName(channelId)} again.`
-    : says;
+    ? `${quoted(post)} is on its way to ${room.channelName(channelId)} again.`
+    : `${quoted(post)}: ${says}`;
 }

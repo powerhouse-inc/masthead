@@ -122,6 +122,7 @@ function textTroubles(state: PostState, room: Room): Troubles {
 const CHANGES: Partial<Record<ProblemCode, string>> = {
   "role-not-offered": "Choose another role for",
   "main-without-link": "Choose another role for",
+  "address-missing": "Add an address for",
   "alt-missing": "Add a description for",
   "alt-too-long": "Shorten the description for",
   "media-missing": "Add an image or video for",
@@ -137,6 +138,7 @@ const CHANGES: Partial<Record<ProblemCode, string>> = {
  */
 const FIXED: Partial<Record<ProblemCode, string>> = {
   "title-missing": "It has no title",
+  "address-missing": "It has no address",
   "role-not-offered": "It has the wrong role there",
   "main-without-link": "It has the wrong role there",
   "alt-missing": "Its file has no description",
@@ -231,21 +233,34 @@ function unfitTrouble(state: PostState, channelId: string, room: Room) {
 
 // ── its channel ───────────────────────────────────────────────────────────
 
-/** What to do so that the channel can get something, or null if it can. */
-export function channelTrouble(channelId: string, room: Room): string | null {
+/**
+ * What is the matter with a channel, beside its name, or null if it can get
+ * something. The same words wherever it is told.
+ */
+export function channelStands(channelId: string, room: Room): string | null {
   const channel = room.channel(channelId);
-  if (!channel) return "A place is gone";
-  if (!room.moduleOf(channelId)) return `${channel.name} isn’t available`;
-  if (!channel.enabled) return `${channel.name} is switched off`;
+  if (!channel) return "Gone";
+  if (!room.moduleOf(channelId)) return "Not available here";
+  if (!channel.enabled) return "Switched off";
   if (channel.connectionState === "NEEDS_RECONNECT") {
     return room.moduleOf(channelId)?.signIn
-      ? `Sign in to ${channel.name}`
-      : `Connect ${channel.name} again`;
+      ? "Needs a new sign-in"
+      : "Has to be connected again";
   }
-  if (channel.connectionState === "DISCONNECTED") {
-    return `Connect ${channel.name}`;
-  }
-  return null;
+  return channel.connectionState === "DISCONNECTED" ? "Not connected" : null;
+}
+
+/** The same with its name, as a sentence. */
+export function channelTrouble(channelId: string, room: Room): string | null {
+  const stands = channelStands(channelId, room);
+  if (stands === null) return null;
+  const channel = room.channel(channelId);
+  if (!channel) return "A place is gone";
+  const says = stands
+    .replace(/^Not /, "isn’t ")
+    .replace(/^Switched /, "is switched ")
+    .replace(/^(?:Needs|Has) /, (verb) => verb.toLowerCase());
+  return `${channel.name} ${says}`;
 }
 
 // ── all of it ─────────────────────────────────────────────────────────────

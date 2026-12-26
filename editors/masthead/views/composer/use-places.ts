@@ -1,17 +1,24 @@
 /** Adding, changing and taking out places, each with what it says after. */
 import type { Answer, DestinationChoice, PostDoc } from "../../lib/newsroom.js";
+import { quoted } from "../../lib/standing.js";
 import { delayText } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useAskFirst, useIsAskable } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
-import { addPlace, changeMain, takeOut, type WayBack } from "./place-changes.js";
+import {
+  addPlace,
+  changeMain,
+  takeOut,
+  type WayBack,
+} from "./place-changes.js";
 import { choiceOf } from "./placement.js";
 import { refusal } from "./saver.js";
 
 export function usePlaces(draft: Draft) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(draft.view().post);
+  const title = quoted(draft.view().post);
   const ask = useAskFirst();
   const isAskable = useIsAskable();
   const { postId } = draft;
@@ -47,13 +54,13 @@ export function usePlaces(draft: Draft) {
     /** As what people mean by it: a teaser, a copy, or a post of its own. */
     add: (channelId: string) =>
       act(() => addPlace(places, channelId), {
-        done: `Added ${room.channelName(channelId)}.`,
+        done: `Added ${room.channelName(channelId)} to ${title}.`,
         // It has no text yet. One that somebody has written since stays.
         undo: back,
       }),
     remove: (channelId: string) =>
       act(() => takeOut(places, channelId), {
-        done: `Took ${room.channelName(channelId)} out.`,
+        done: `Took ${room.channelName(channelId)} out of ${title}.`,
         // Putting it back takes the approval away, so nothing offers it lightly.
         mayUndo: (way) => way !== null,
         undo: back,
@@ -61,7 +68,7 @@ export function usePlaces(draft: Draft) {
     /** Another main place. Teasers and copies stay, with their texts. */
     setMain: (channelId: string) =>
       act(() => changeMain(places, channelId), {
-        done: `${room.channelName(channelId)} is the main place now.`,
+        done: `${room.channelName(channelId)} is the main place of ${title} now.`,
         mayUndo: (way) => way !== null,
         undo: back,
       }),
@@ -88,7 +95,7 @@ export function usePlaces(draft: Draft) {
             ),
           ),
         {
-          done: `${room.channelName(channelId)} follows ${delayMinutes === 0 ? "at once" : `after ${delayText(delayMinutes)}`} now.`,
+          done: `${room.channelName(channelId)} follows ${title} ${delayMinutes === 0 ? "at once" : `after ${delayText(delayMinutes)}`} now.`,
         },
       ),
   };

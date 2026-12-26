@@ -148,15 +148,16 @@ describe("a place that was only just added", () => {
     // A copy goes out with the text of the post, so it needs none of its own.
     const copy = await done(
       noor.draft.change((on, { state }) =>
-      noor.actions.setDestinations(
-        POST,
-        state.destinations.map(({ channelId, role }) => ({
-          ...{ channelId, delayMinutes: 0 },
-          role: channelId === id ? "COPY" : role,
-        })),
-        on,
+        noor.actions.setDestinations(
+          POST,
+          state.destinations.map(({ channelId, role }) => ({
+            ...{ channelId, delayMinutes: 0 },
+            role: channelId === id ? "COPY" : role,
+          })),
+          on,
+        ),
       ),
-    ));
+    );
     expect(copy.ok).toBe(true);
     await approve(newsroom);
     expect(await done(way!.go(null))).toMatchObject({ ok: false });

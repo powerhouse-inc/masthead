@@ -352,12 +352,33 @@ export function wayOut(
     : [`add ${editors}`];
 }
 
-/** Why nobody can approve it, and what to do about that. Null if they can. */
-export function noWay(
+/** The same as a sentence, with who can do it. Empty if there is nothing to do. */
+export function wayOutSays(
   state: PostState,
   { rules, me }: Room,
   channelId?: string,
+): string {
+  const ways = wayOut(state, rules, channelId);
+  if (ways.length === 0) return "";
+  const who = can(me.role, "manageMembers", false) ? "You can" : "An admin can";
+  return `${who} ${OR.format(ways)}.`;
+}
+
+/** Whether nothing is missing any more once this person approves the post. */
+export const isEnoughFrom = (
+  state: PostState,
+  id: string,
+  rules: ReviewRules,
+): boolean =>
+  approvalState(withApprovalOf(matterOf(state), [id]), rules).approved;
+
+/** Why nobody can approve it, and what to do about that. Null if they can. */
+export function noWay(
+  state: PostState,
+  room: Room,
+  channelId?: string,
 ): string | null {
+  const { rules } = room;
   const wait = waitOf(state, rules, channelId);
   if (!("lacking" in wait)) return null;
   const { lacking } = wait;
@@ -370,7 +391,5 @@ export function noWay(
     lacking === 1
       ? "one approval is missing"
       : `${inWords(lacking)} approvals are missing`;
-  const who = can(me.role, "manageMembers", false) ? "You can" : "An admin can";
-  const ways = OR.format(wayOut(state, rules, channelId));
-  return `${all} ${missing}. ${who} ${ways}.`;
+  return `${all} ${missing}. ${wayOutSays(state, room, channelId)}`;
 }

@@ -20,6 +20,9 @@ import { awaitsReviewBy, noWay, waitsFor } from "./waiting.js";
 export const titleOf = ({ state }: Pick<PostDoc, "state">): string =>
   state.title.trim() || "Untitled post";
 
+/** For a sentence that has to say which post it is about. */
+export const quoted = (post: Pick<PostDoc, "state">) => `“${titleOf(post)}”`;
+
 export const rulesOf = (publication: PublicationState): ReviewRules => ({
   requiredApprovals: publication.requiredApprovals,
   allowSelfApproval: publication.allowSelfApproval,
@@ -78,7 +81,7 @@ export const STATUS_NAMES: Record<PostState["status"], string> = {
   CHANGES_REQUESTED: "Changes asked for",
   APPROVED: "Approved",
   PUBLISHING: "Going out",
-  PUBLISHED: "Published",
+  PUBLISHED: "Out",
   ARCHIVED: "Archived",
 };
 

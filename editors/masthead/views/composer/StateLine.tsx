@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { missedSlotOf, slotOf, titleOf } from "../../lib/standing.js";
+import { missedSlotOf, quoted, slotOf, titleOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { fieldsOf, type Field } from "../../lib/words.js";
@@ -223,7 +223,10 @@ function Trouble({
             <Button
               onClick={() => {
                 const undo = draft.revert();
-                say({ text: "The approved text is back.", undo });
+                say({
+                  text: `${quoted(post)} has its approved text again.`,
+                  undo,
+                });
               }}
             >
               Undo it

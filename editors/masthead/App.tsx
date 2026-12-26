@@ -57,9 +57,16 @@ export function App({ newsroom, host }: AppProps) {
       }
     }
   }, [here, isOut, person]);
+  // Nobody is told to do what they can't get at any more.
+  const isClosed = here === null && snapshot.status !== "loading";
+  const { tellNeeds } = host;
+  useEffect(() => {
+    if (isClosed) tellNeeds?.(0);
+  }, [isClosed, tellNeeds]);
   return (
     <div ref={root} className="mh">
-      <div className="mh-app">
+      {/* For a click beside everything: see `lib/focus.ts`. */}
+      <div className="mh-app" tabIndex={-1}>
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
             <DraftsProvider key={desk} newsroom={newsroom}>

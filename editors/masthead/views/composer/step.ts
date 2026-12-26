@@ -6,8 +6,8 @@ import type { Room } from "../../lib/room.js";
 import { isApproved, slotOf } from "../../lib/standing.js";
 import { joined } from "../../lib/time.js";
 import { awaitsReviewBy } from "../../lib/waiting.js";
-import { problemSays } from "../../lib/now.js";
-import { grouped, lacksAddress, spotOf } from "./advice.js";
+import { isOfPost, problemSays } from "../../lib/now.js";
+import { grouped, spotOf } from "./advice.js";
 import { goalAt, type Goal } from "./goal.js";
 
 export type Step =
@@ -48,27 +48,31 @@ export interface Obstacle {
 
 /** What has to change before anybody can review it, each said once. */
 export function obstaclesOf(
-  state: PostState,
   problems: readonly Problem[],
   room: Room,
 ): Obstacle[] {
-  const stops = grouped(problems.filter(({ level }) => level === "stop"));
-  const found = stops.map(({ channelIds, message, code }): Obstacle => {
+  const isStart = ({ code }: Problem) =>
+    code === "title-missing" || code === "no-text";
+  // The title makes the address as soon as there is some text.
+  const makesAddress = problems.some(isStart);
+  const stops = grouped(
+    problems.filter(
+      ({ level, code }) =>
+        level === "stop" && !(makesAddress && code === "address-missing"),
+    ),
+  );
+  return stops.map(({ channelIds, message, code }): Obstacle => {
     const [first = null] = channelIds;
     const spot = code.startsWith("alt-") ? "alt" : spotOf({ code });
-    // A missing title is the post's, wherever it was noticed.
-    const isShared = code === "title-missing" || first === null;
+    const isShared = isOfPost(code) || first === null;
     const names = () => joined(channelIds.map(room.channelName));
     return {
       goal: goalAt(first, spot),
       text: isShared
         ? message
-        : problemSays({ channelId: first, message }, names),
+        : problemSays({ channelId: first, code, message }, names),
     };
   });
-  if (!lacksAddress(state)) return found;
-  const text = "Give the post an address.";
-  return [...found, { goal: goalAt(null, "address"), text }];
 }
 
 /** Whether this person may ask for a review, and take the post back. */
@@ -84,5 +88,5 @@ export function withoutApproval(
   const at = slotOf(state);
   if (at === null) return "It has no slot yet.";
   if (at <= now) return "Its slot has passed.";
-  return `Without that, it stays here ${room.times.whenAt(at, now)}.`;
+  return `If nobody approves it by ${room.times.when(at, now)}, it won’t go out.`;
 }

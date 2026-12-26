@@ -60,7 +60,7 @@ export const WHAT_TO_DO: Record<Limit, string> = {
   altText: `The description of the image or video is too long. ${shorten("altText")}`,
   allTexts: `The text and those for the channels are too long together. Shorten them to ${most("allTexts")} characters in all.`,
   name: `The name is too long. ${shorten("name")}`,
-  label: `The slot's name is too long. ${shorten("label")}`,
+  label: `The slot’s name is too long. ${shorten("label")}`,
   tagline: `The tagline is too long. ${shorten("tagline")}`,
   styleGuide: `The style guide is too long. Shorten it to ${most("styleGuide")} characters.`,
   setting: `What is entered for the channel is too long. Shorten it to ${most("setting")} characters.`,

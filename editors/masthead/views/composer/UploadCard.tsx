@@ -8,10 +8,13 @@ import type { Upload, Uploads } from "./uploads.js";
 export function UploadCard({
   upload: { id, file, address, alt, isAi, isCover, state, part, why },
   uploads,
+  title,
   hasCover,
 }: {
   upload: Upload;
   uploads: Uploads;
+  /** The post's, quoted. */
+  title: string;
   /** The post has a cover, and the file isn't for a place of its own. */
   hasCover: boolean;
 }) {
@@ -24,7 +27,7 @@ export function UploadCard({
   async function send() {
     const added = await uploads.send(id);
     if (!added?.unused) return;
-    const text = `The ${noun} is in the post, but not used yet. ${wordsOf(added.unused)}`;
+    const text = `The ${noun} is in ${title}, but not used yet. ${wordsOf(added.unused)}`;
     say({ text, isRefusal: true });
   }
   function onSubmit(event: FormEvent) {

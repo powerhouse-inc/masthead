@@ -7,6 +7,8 @@ export interface Host {
   isDark: boolean;
   /** Changes the theme of everything, not only of the app. */
   setDark: (isDark: boolean) => void;
+  /** Hears how many things need the person, for a badge outside the app. */
+  tellNeeds?: (count: number) => void;
   /** Goes to a publication's new drive. */
   openDrive: (drive: NewDrive) => Promise<void>;
   /**

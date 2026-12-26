@@ -115,7 +115,7 @@ export function boardRules(
     const free = freeSlots(posts, room, now, 1).at(0);
     return free
       ? { kind: "schedule", at: free.at, slotId: free.slot.id }
-      : "There is no free slot. An admin sets the weekly slots in the settings.";
+      : "There is no free slot. An admin can add slots in the settings.";
   }
 
   /** What it would do, or why not. */

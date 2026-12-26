@@ -4,7 +4,12 @@ import { whyImagesWait } from "../../lib/outside.js";
 import { turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
-import { mayAsk, whyNotMine, whyNotReady } from "../../lib/verdicts.js";
+import {
+  beforeReview,
+  mayAsk,
+  whyNotMine,
+  whyNotReady,
+} from "../../lib/verdicts.js";
 import { noWay } from "../../lib/waiting.js";
 import { newSays, readSays } from "../../lib/what-is-new.js";
 import { useInbox } from "../../lib/use-inbox.js";
@@ -33,7 +38,6 @@ export function NotPart({ view: { saving } }: Pick<ReviewPartProps, "view">) {
 /** Asking for a review, or what has to change before. */
 export function Submit({
   view,
-  typed,
   problems,
   steps,
   onGo,
@@ -44,8 +48,9 @@ export function Submit({
     ({ verdict }) => verdict === "REQUEST_CHANGES",
   );
   const isAgain = state.status === "CHANGES_REQUESTED";
-  const obstacles = obstaclesOf(typed.state, problems, room);
+  const obstacles = obstaclesOf(problems, room);
   const isOpen = view.saving.is === "clash";
+  const { isUpToMe, says } = beforeReview(state, room);
   if (!maySubmit(view.post, room)) {
     const author = state.author
       ? room.shortName(state.author.id)
@@ -69,7 +74,7 @@ export function Submit({
         <p>
           {state.returnReason
             ? `It was approved before, but it came back: ${state.returnReason}`
-            : "Someone else has to approve it before it can go out."}
+            : says}
         </p>
       )}
       <Button
@@ -85,7 +90,11 @@ export function Submit({
         }
         onClick={() => void steps.submit()}
       >
-        {isAgain ? "Ask for review again" : "Ask for review"}
+        {isUpToMe
+          ? "Go on to approval"
+          : isAgain
+            ? "Ask for review again"
+            : "Ask for review"}
       </Button>
       {obstacles.length > 0 && (
         <ul className="grid gap-1.5 text-mh-sm">
@@ -194,7 +203,7 @@ export function Judge({
   /** What somebody has begun to write in it, and a way to throw it away. */
   started: [words: string, set: (words: string) => void];
 }) {
-  const { draft, view, typed, problems, reading } = props;
+  const { draft, view, problems, reading } = props;
   const { post, news } = view;
   const { state } = post;
   const room = useRoom();
@@ -202,7 +211,7 @@ export function Judge({
   const covers = useId();
   const [words, setWords] = started;
   const isMine = whyNotMine(state, room) === null;
-  const obstacles = obstaclesOf(typed.state, problems, room);
+  const obstacles = obstaclesOf(problems, room);
   return (
     <>
       <p>

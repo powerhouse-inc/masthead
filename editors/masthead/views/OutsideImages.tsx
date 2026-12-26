@@ -49,7 +49,7 @@ export function OutsideImages({
               {image.url}
             </p>
             {image.state === "FAILED" && mayChange && (
-              <CopyAgain postId={post.id} url={image.url} />
+              <CopyAgain post={post} url={image.url} />
             )}
           </li>
         ))}
@@ -59,15 +59,15 @@ export function OutsideImages({
 }
 
 /** The other server may have had a bad moment. */
-function CopyAgain({ postId, url }: { postId: string; url: string }) {
+function CopyAgain({ post, url }: { post: PostDoc; url: string }) {
   const { actions } = useReady();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   return (
     <div className="mt-1.5">
       <Button
         busy={isBusy}
         busyLabel="Copying"
-        onClick={() => void act(() => actions.copyAgain(postId, url))}
+        onClick={() => void act(() => actions.copyAgain(post.id, url))}
       >
         Copy it again
       </Button>

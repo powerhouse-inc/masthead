@@ -59,7 +59,7 @@ export function RulesPart() {
     <Part
       id="rules"
       title="Review rules"
-      about="Nothing goes out unless it is approved. An approval counts for exactly one text: whoever changes a word asks for a new one."
+      about="Nothing goes out unless it is approved. If anybody changes a word, the post needs a new approval."
     >
       <form className="grid max-w-160 gap-4" noValidate onSubmit={save}>
         <fieldset className="contents" disabled={!mayChange || isBusy}>
@@ -87,7 +87,7 @@ export function RulesPart() {
           </div>
           <Checkbox
             label="Editors and admins may approve their own words"
-            hint="Without it, somebody else has to read everything that a person wrote."
+            hint="If this is off, somebody else has to approve each post."
             isOn={ownWords}
             disabled={!mayChange || isBusy}
             onChange={(isOn) => {

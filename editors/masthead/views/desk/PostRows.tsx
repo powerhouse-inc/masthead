@@ -1,12 +1,11 @@
 /** What a person has to do about a post that isn't out yet. */
-import { can } from "../../../../lib/roles.js";
 import { freeSlots } from "../../lib/gaps.js";
 import { askedFor, missedBecause } from "../../lib/happened.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { stepSeen } from "../../lib/revision.js";
 import { hrefOf } from "../../lib/place.js";
 import { whyRefused } from "../../lib/places.js";
-import { titleOf } from "../../lib/standing.js";
+import { quoted } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import {
   useAct,
@@ -50,7 +49,7 @@ export function Reapprove({ post }: { post: PostDoc }) {
           busyLabel="Sending"
           onClick={() =>
             void act(() => actions.resubmit(post.id, stepSeen(post.state)), {
-              done: `“${titleOf(post)}” is in review again.`,
+              done: `${quoted(post)} is in review again.`,
             })
           }
         >
@@ -90,42 +89,36 @@ export function Missed({ post }: { post: PostDoc }) {
   const now = useMinute();
   const { moveTo, isBusy } = usePlan();
   const next = freeSlots(posts, room, now, 1).at(0);
-  const mayMove = can(room.me.role, "schedule", false);
   /** Another slot alone doesn't help. */
   const isRefused = whyRefused(post.state, room) !== null;
   return (
     <>
       <Why>
         {missedBecause(post.state, room)}{" "}
-        {!mayMove
-          ? "An editor can give it another slot."
-          : next && `The next free slot is ${room.times.whenAt(next.at, now)}.`}
+        {next && `The next free slot is ${room.times.whenAt(next.at, now)}.`}
       </Why>
-      {mayMove && (
-        <Do>
-          {isRefused && (
-            <LinkButton look="solid" href={hrefOf("post", post.id)}>
-              Open the post
-            </LinkButton>
-          )}
-          {next && (
-            <Button
-              look={isRefused ? "line" : "solid"}
-              busy={isBusy}
-              onClick={() =>
-                void moveTo(post, {
-                  at: new Date(next.at),
-                  slotId: next.slot.id,
-                })
-              }
-            >
-              Move to {room.times.shortDay(next.at)},{" "}
-              {room.times.clock(next.at)}
-            </Button>
-          )}
-          <MoveMenu post={post} label="Choose another slot" />
-        </Do>
-      )}
+      <Do>
+        {isRefused && (
+          <LinkButton look="solid" href={hrefOf("post", post.id)}>
+            Open the post
+          </LinkButton>
+        )}
+        {next && (
+          <Button
+            look={isRefused ? "line" : "solid"}
+            busy={isBusy}
+            onClick={() =>
+              void moveTo(post, {
+                at: new Date(next.at),
+                slotId: next.slot.id,
+              })
+            }
+          >
+            Move to {room.times.shortDay(next.at)}, {room.times.clock(next.at)}
+          </Button>
+        )}
+        <MoveMenu post={post} label="Choose another slot" />
+      </Do>
     </>
   );
 }

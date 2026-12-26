@@ -1,7 +1,8 @@
 /** The bar on top, and the same places at the bottom of a phone. */
-import { useMemo, type ReactNode } from "react";
-import { needsOf } from "../lib/needs.js";
+import { useEffect, type ReactNode } from "react";
+import { needsSay } from "../lib/drive-badge.js";
 import { hrefOf, type View } from "../lib/place.js";
+import { useNeedCount } from "../lib/use-need-count.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import { usePlace } from "../lib/use-place.js";
 import { Icon, IconButton, LinkButton } from "../ui/index.js";
@@ -16,32 +17,37 @@ const PLACES: { view: View; label: string; icon: IconName }[] = [
   { view: "integrations", label: "Integrations", icon: "plug" },
 ];
 
-function useNeedCount(): number {
-  const { posts } = useReady();
-  const room = useRoom();
-  const now = useMinute();
-  return useMemo(() => needsOf(posts, room, now).length, [posts, room, now]);
+/** The same number for Connect, on the publication's drive. */
+export function TellNeeds() {
+  const count = useNeedCount();
+  const { tellNeeds } = useHost();
+  useEffect(() => tellNeeds?.(count), [count, tellNeeds]);
+  return null;
 }
 
 function PlaceLinks({ children }: { children: (place: Link) => ReactNode }) {
-  const { view } = usePlace();
+  const { view, opener } = usePlace();
   const count = useNeedCount();
   return PLACES.map((place) =>
     children({
       ...place,
       isHere: view === place.view,
+      isFrom: view === "post" && opener === place.view,
       count: place.view === "desk" && count > 0 ? count : null,
     }),
   );
 }
-type Link = (typeof PLACES)[number] & { isHere: boolean; count: number | null };
+type Link = (typeof PLACES)[number] & {
+  isHere: boolean;
+  /** The post on the screen was opened from there. */
+  isFrom: boolean;
+  count: number | null;
+};
 
 const Count = ({ count }: { count: number }) => (
   <span className="mh-count">
     <span aria-hidden="true">{count}</span>
-    <span className="sr-only">
-      {count === 1 ? "1 thing needs you" : `${count} things need you`}
-    </span>
+    <span className="sr-only">{needsSay(count)}</span>
   </span>
 );
 
@@ -70,11 +76,12 @@ export function Bar({
       </div>
       <nav className="mh-nav" aria-label="Main">
         <PlaceLinks>
-          {({ view, label, isHere, count }) => (
+          {({ view, label, isHere, isFrom, count }) => (
             <a
               key={view}
               href={hrefOf(view)}
               aria-current={isHere ? "page" : undefined}
+              data-from={isFrom || undefined}
             >
               {label}
               {count !== null && <Count count={count} />}
@@ -123,6 +130,7 @@ export function TabBar() {
               key={place.view}
               href={hrefOf(place.view)}
               aria-current={place.isHere ? "page" : undefined}
+              data-from={place.isFrom || undefined}
             >
               <Icon name={place.icon} />
               {place.label}

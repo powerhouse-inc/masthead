@@ -10,14 +10,15 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
+import { quoted } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useInbox } from "../../lib/use-inbox.js";
 import {
+  refusalSays,
   useAct,
   useMinute,
   useReady,
   useRoom,
-  wordsOf,
 } from "../../lib/use-newsroom.js";
 import { Button, LinkButton, useToaster } from "../../ui/index.js";
 import { LinkForm } from "./HandOff.js";
@@ -57,7 +58,7 @@ export const seenAtOf = ({ post: { state }, channelId }: Row): string =>
 function useSendAgain({ post, channelId }: Row, mayBeThere: boolean) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const { say } = useToaster();
   const [isOver, setOver] = useState(false);
   const inbox = useInbox();
@@ -77,7 +78,7 @@ function useSendAgain({ post, channelId }: Row, mayBeThere: boolean) {
           ),
         refused(why) {
           if (why.code === "ONLY_SKIP") setOver(true);
-          else say({ text: wordsOf(why), isRefusal: true });
+          else say({ text: refusalSays(why, post), isRefusal: true });
         },
       },
     );
@@ -100,7 +101,7 @@ const Over = ({ post, channelId }: Row) => (
 export function Unclear({ post, channelId }: Row) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy: isConfirming } = useAct();
+  const { act, isBusy: isConfirming } = useAct(post);
   const { say } = useToaster();
   const again = useSendAgain({ post, channelId }, true);
   const isBusy = isConfirming || again.isBusy;
@@ -134,10 +135,10 @@ export function Unclear({ post, channelId }: Row) {
                     seenAtOf({ post, channelId }),
                   ),
                 {
-                  done: `Marked as posted on ${name}.`,
+                  done: `${quoted(post)} counts as out on ${name}.`,
                   refused(why) {
                     if (why.code === "LINK_NEEDED") setLinkNeeded(true);
-                    else say({ text: wordsOf(why), isRefusal: true });
+                    else say({ text: refusalSays(why, post), isRefusal: true });
                   },
                 },
               )
@@ -252,7 +253,7 @@ export function LeaveOut({
 }: Row & { look?: "solid" | "line" | "quiet" }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const followers = useFollowers({ post, channelId });
   const name = room.channelName(channelId);
   const names = joined(followers.map((one) => room.channelName(one.channelId)));
@@ -265,8 +266,8 @@ export function LeaveOut({
           () => actions.skip(post.id, channelId, seenAtOf({ post, channelId })),
           {
             done: names
-              ? `Left ${name} out, and ${names} with it.`
-              : `Left ${name} out.`,
+              ? `Left ${name} out of ${quoted(post)}, and ${names} with it.`
+              : `Left ${name} out of ${quoted(post)}.`,
           },
         )
       }
@@ -280,7 +281,7 @@ export function LeaveOut({
 export function NoLink({ post }: { post: PostDoc }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const waiting = strandedPlaces(post.state, room, useMinute());
   const names = joined(waiting.map(room.channelName));
   async function leaveOut() {

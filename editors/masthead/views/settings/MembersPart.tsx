@@ -41,7 +41,7 @@ export function MembersPart() {
       {mayChange && (
         <div>
           <Button icon="plus" onClick={() => setAdding(true)}>
-            Add somebody
+            Add a member
           </Button>
         </div>
       )}

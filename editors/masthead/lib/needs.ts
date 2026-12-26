@@ -1,4 +1,7 @@
-/** What needs this person now, and what waits for others. */
+/**
+ * What needs this person now, and what waits for others: only what they can do
+ * something about counts as theirs.
+ */
 import { can } from "../../../lib/roles.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
@@ -205,7 +208,10 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
   ) {
     add("reapprove");
   }
-  if (goesOn) found.push(...aboutTexts(post, room, now));
+  // Once it is on its way, its text is locked, and editors can leave it out.
+  const mayLeaveOut =
+    state.status === "PUBLISHING" && can(me.role, "handleDelivery", false);
+  if (goesOn || mayLeaveOut) found.push(...aboutTexts(post, room, now));
   const missed = missedSlotOf(state, rules);
   if (
     missed !== null &&
@@ -225,7 +231,7 @@ function aboutPost(post: PostDoc, room: Room, now: number): Ranked[] {
 
 /**
  * Channels that can't get anything, if something is planned for them. Only an
- * admin can do something about it, but an editor has to know whom to ask.
+ * admin can do something about it, and an editor has to know whom to ask.
  */
 function aboutChannels(posts: readonly PostDoc[], room: Room, now: number) {
   if (!can(room.me.role, "schedule", false)) return [];
@@ -266,11 +272,40 @@ function aboutBeingAlone(room: Room): Ranked[] {
   return [{ rank: SOMETIME, need: { key: "alone", kind: "alone" } }];
 }
 
+/** Whether this person can do it, and not only somebody else. */
+function isTheirs({ kind, post }: Need, { me: { role } }: Room): boolean {
+  switch (kind) {
+    case "missed":
+      return can(role, "schedule", false);
+    case "reconnect":
+      return can(role, "manageChannels", false);
+    case "no-way":
+      return can(role, "manageMembers", false);
+    case "unfit":
+      // Its text is locked by then, and all that is left is to leave it out.
+      return (
+        post.state.status !== "PUBLISHING" || can(role, "handleDelivery", false)
+      );
+    default:
+      return true;
+  }
+}
+
+/** What this person can deal with, the most urgent first. */
 export const needsOf = (
   posts: readonly PostDoc[],
   room: Room,
   now: number,
-): Need[] =>
+): Need[] => allNeeds(posts, room, now).filter((need) => isTheirs(need, room));
+
+/** What holds up their posts, and only somebody else can do something about. */
+export const asksOf = (
+  posts: readonly PostDoc[],
+  room: Room,
+  now: number,
+): Need[] => allNeeds(posts, room, now).filter((need) => !isTheirs(need, room));
+
+const allNeeds = (posts: readonly PostDoc[], room: Room, now: number): Need[] =>
   [
     ...posts.flatMap((post) => [
       ...aboutDeliveries(post, room, now),

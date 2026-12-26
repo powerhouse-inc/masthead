@@ -21,7 +21,7 @@ export const mediumImport: IntegrationModule = {
   name: "Medium (import)",
   category: "publishing",
   summary:
-    "Import the published post into Medium, then bring back the story's link.",
+    "Import the published post into Medium, then bring back the story’s link.",
   content: {
     shape: "article",
     // Medium copies a page, so the post must be online somewhere first.
@@ -42,15 +42,15 @@ export const mediumImport: IntegrationModule = {
     openUrl: "https://medium.com/p/import",
     ownPage: { fits: isOwnPage, example: "https://medium.com/@name" },
     steps: [
-      "Open Medium's import page and sign in.",
+      "Open Medium’s import page and sign in.",
       "Paste the address of the published post and press Import.",
       "Press See your story. It opens a draft: compare it with the post, add the topics by hand, then publish it.",
-      "If the import fails, write a new story and paste the title, text and images. Under More settings, Advanced settings, say that it was first published elsewhere and enter the post's address.",
-      "Copy the story's link and paste it here.",
+      "If the import fails, write a new story and paste the title, text and images. Under More settings, Advanced settings, say that it was first published elsewhere and enter the post’s address.",
+      "Copy the story’s link and paste it here.",
     ],
   },
   notes: [
     "Free. A person imports the post on Medium and brings back the link.",
-    "Medium copies the page at the main post's address and names that page as the original.",
+    "Medium copies the page at the main post’s address and names that page as the original.",
   ],
 };

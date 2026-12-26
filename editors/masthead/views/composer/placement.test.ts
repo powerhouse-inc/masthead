@@ -5,7 +5,7 @@ import { sampleNewsroom } from "../../dev/sample.js";
 import { atDesk, roomFor, value, withChannel } from "../../dev/testing.js";
 import { channelStateIn } from "../../lib/channel-state.js";
 import type { PostState } from "../../lib/newsroom.js";
-import { allProblems, grouped, lacksAddress, problemsAt } from "./advice.js";
+import { allProblems, grouped, problemsAt } from "./advice.js";
 import {
   addingMeans,
   mainBack,
@@ -200,10 +200,11 @@ describe("what stands in the way", () => {
   });
 
   it("is said once for all the places it is about", () => {
-    const [first] = grouped(allProblems(broken, room));
-    expect(first.code).toBe("link-missing");
-    expect(first.channelIds.length).toBeGreaterThan(1);
-    expect(lacksAddress(broken)).toBe(true);
-    expect(lacksAddress(kettle)).toBe(false);
+    const link = grouped(allProblems(broken, room)).find(
+      ({ code }) => code === "link-missing",
+    );
+    expect(link?.channelIds.length).toBeGreaterThan(1);
+    const codes = grouped(allProblems(broken, room)).map(({ code }) => code);
+    expect(codes).toContain("address-missing");
   });
 });

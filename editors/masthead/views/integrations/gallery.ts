@@ -137,7 +137,7 @@ function connectionOf(channel: Channel, module: IntegrationModule): string {
   if (connectionState === "NEEDS_RECONNECT") {
     return module.signIn ? "Needs a new sign-in" : "Has to be connected again";
   }
-  if (connectionState === "DISCONNECTED") return "Not connected yet";
+  if (connectionState === "DISCONNECTED") return "Not connected";
   return accountLabel ? `Connected as ${accountLabel}` : "Connected";
 }
 

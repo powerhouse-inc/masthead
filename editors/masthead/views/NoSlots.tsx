@@ -13,7 +13,7 @@ export function NoSlots() {
         action={
           maySet && (
             <LinkButton look="solid" href={hrefOf("settings", "slots")}>
-              Set the first slot
+              Add a slot
             </LinkButton>
           )
         }

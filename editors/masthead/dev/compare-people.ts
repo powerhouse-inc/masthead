@@ -217,18 +217,21 @@ function mayAnswer(
     case "unfit":
       if (state.status !== "PUBLISHING") return may("editPost");
       // Locked, until the channel has refused it. Without a link it never does.
-      return !hopeless(state, now).includes(need.channelId ?? "");
+      return (
+        may("handleDelivery") &&
+        !hopeless(state, now).includes(need.channelId ?? "")
+      );
     case "changes":
     case "unfinished":
       return may("editPost");
     case "reapprove":
       return may("submitPost");
     case "missed":
-      return isOwn || may("schedule");
-    case "no-way":
-      return may("manageMembers") || may("editPost");
-    case "reconnect":
       return may("schedule");
+    case "no-way":
+      return may("manageMembers");
+    case "reconnect":
+      return may("manageChannels");
     case "alone":
       return may("manageSettings");
     default:

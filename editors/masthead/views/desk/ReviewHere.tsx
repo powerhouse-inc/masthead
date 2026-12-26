@@ -227,7 +227,7 @@ function Approve({
 }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(read);
   const inbox = useInbox();
   const [refusal, setRefusal] = useState<string | null>(null);
   const refused = inDialog

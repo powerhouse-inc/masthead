@@ -16,9 +16,9 @@ describe("the Mailchimp module", () => {
 
   it("says that an email can't be taken back, and that keys expire", () => {
     const notes = mailchimp.notes.join("\n");
-    expect(notes).toMatch(/can't be taken back/);
+    expect(notes).toMatch(/can’t be taken back/);
     expect(notes).toMatch(/after a year/);
     expect(notes).toMatch(/150 characters/);
-    expect(notes).toMatch(/don't edit, rename or duplicate/);
+    expect(notes).toMatch(/don’t edit, rename or duplicate/);
   });
 });

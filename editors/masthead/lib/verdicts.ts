@@ -7,16 +7,52 @@ import {
   approvalState,
   destinationApprovalState,
 } from "../../../document-models/post/approval.js";
-import { blocking, problems } from "../../../lib/compose.js";
+import { blocking } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
-import { channelStateIn } from "./channel-state.js";
+import { problemsIn } from "./channel-state.js";
 import type { PostState } from "./newsroom.js";
 import { problemSays } from "./now.js";
 import type { Room } from "./room.js";
 import { approversOf } from "./standing.js";
-import { awaitsPlace, awaitsReviewBy, noWay, waitsFor } from "./waiting.js";
+import {
+  awaitsPlace,
+  awaitsReviewBy,
+  isEnoughFrom,
+  noWay,
+  waitsFor,
+  wayOutSays,
+} from "./waiting.js";
 
 const mayReview = ({ me }: Room) => can(me.role, "review", false);
+
+/**
+ * Who has to say yes to a text that isn't in review yet, and whether this
+ * person's yes is all it takes. Then a review is only a step to the approval.
+ */
+export function beforeReview(
+  state: PostState,
+  room: Room,
+): { isUpToMe: boolean; says: string } {
+  const { me, rules } = room;
+  // Nobody has written on an empty page yet, and whoever looks at it will.
+  const written =
+    state.contributors.length > 0
+      ? state
+      : { ...state, contributors: [{ id: me.id, approvedBy: [] }] };
+  if (mayReview(room) && isEnoughFrom(written, me.id, rules)) {
+    const says = "You can approve it yourself once it is in review.";
+    return { isUpToMe: true, says };
+  }
+  const who = waitsFor(written, room);
+  const inReview = { ...written, status: "IN_REVIEW" as const };
+  const says =
+    who === null
+      ? `Nobody can approve it yet. ${wayOutSays(written, room)}`
+      : awaitsReviewBy(inReview, me.id, rules)
+        ? `Once it is in review, it waits for ${who}.`
+        : "Someone else has to approve it before it can go out.";
+  return { isUpToMe: false, says };
+}
 
 /** Whether this person can ask for changes now. */
 export const mayAsk = (
@@ -82,14 +118,9 @@ export function whyNotReady(
   channelId?: string,
 ): string | null {
   const isWhole = channelId === undefined;
-  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-  const first = blocking(
-    problems(state, room.moduleOf, channelStateIn(room)),
-  ).find((one) => isWhole || one.channelId === channelId);
-  const what = first
-    ? problemSays(first, room.channelName)
-    : isWhole && hasMain && !state.slug
-      ? "Give the post an address."
-      : null;
-  return what && `It can’t go out like this. ${what}`;
+  const first = blocking(problemsIn(state, room)).find(
+    (one) => isWhole || one.channelId === channelId,
+  );
+  if (!first) return null;
+  return `It can’t go out like this. ${problemSays(first, room.channelName)}`;
 }

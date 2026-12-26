@@ -12,6 +12,8 @@ import {
 } from "../../lib/new-slot.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { goesTo } from "../../lib/picking-words.js";
+import { hrefOf } from "../../lib/place.js";
+import { adminsOf } from "../../lib/room.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 
@@ -48,6 +50,7 @@ export const WhenField = memo(function WhenField({
     );
   }
 
+  const mayAdd = can(room.me.role, "manageSlots", false);
   const next = nextSlotFor(places, free, room, now);
   const slot = slotFor({ when, places }, free, room, now);
   const sooner =
@@ -74,7 +77,7 @@ export const WhenField = memo(function WhenField({
       : slot
         ? goesTo(places, slot.at, room)
         : free.length === 0
-          ? "There is no free slot. It waits until somebody gives it one. An admin sets slots in the settings."
+          ? `There is no free slot. It waits until somebody gives it one.${mayAdd ? "" : ` ${capital(adminsOf(room))} can add slots.`}`
           : "It waits until somebody gives it a slot.";
 
   function choose(picked: string) {
@@ -119,7 +122,14 @@ export const WhenField = memo(function WhenField({
         {trouble ? (
           <p className="font-semibold text-mh-red">{trouble.text}</p>
         ) : (
-          <p className="text-pretty text-mh-ink-soft">{about}</p>
+          <p className="text-pretty text-mh-ink-soft">
+            {about}{" "}
+            {mayAdd && free.length === 0 && (
+              <a className="mh-link" href={hrefOf("settings", "slots")}>
+                Add a slot
+              </a>
+            )}
+          </p>
         )}
       </div>
       {sooner && (

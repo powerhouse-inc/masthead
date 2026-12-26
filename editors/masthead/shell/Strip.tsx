@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { layLine } from "../lib/line.js";
 import { hrefOf } from "../lib/place.js";
 import type { RunItem } from "../lib/runsheet.js";
+import { outSays } from "../lib/payoff.js";
 import { placeTrouble } from "../lib/places.js";
 import { titleOf } from "../lib/standing.js";
 import { capital, DAY, HOUR, joined } from "../lib/time.js";
@@ -30,7 +31,7 @@ function clockWidth(isLong: boolean, isPhone: boolean) {
 }
 
 export function Strip() {
-  const { now, items, live } = useRun();
+  const { now, items, live, payoff } = useRun();
   const room = useRoom();
   const isPhone = useIsPhone();
   const [strip, width] = useWidth<HTMLDivElement>();
@@ -67,7 +68,38 @@ export function Strip() {
       data-still={isStill || undefined}
     >
       <div className="mh-strip-track">
-        {live ? (
+        {payoff ? (
+          <>
+            <span className="mh-clock" data-size="out">
+              It’s out
+            </span>
+            <div
+              className="mh-strip-item"
+              style={{ ...glideTo(first), maxWidth: rem(width - first) }}
+            >
+              <a
+                className="font-mh-head no-underline"
+                dir="auto"
+                href={hrefOf("post", payoff.post.id)}
+              >
+                <b>{titleOf(payoff.post)}</b>
+              </a>
+              <span>
+                {outSays(payoff, room)}{" "}
+                {payoff.out.url !== null && (
+                  <a
+                    className="mh-link"
+                    href={payoff.out.url}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    Look at it
+                  </a>
+                )}
+              </span>
+            </div>
+          </>
+        ) : live ? (
           <>
             <Countdown left={0} />
             <a
@@ -105,6 +137,7 @@ export function Strip() {
           </a>
         )}
         {!live &&
+          !payoff &&
           line &&
           shown.map(({ key, isSure }, index) => (
             <i
@@ -114,7 +147,7 @@ export function Strip() {
               style={glideTo(line.places[index])}
             />
           ))}
-        {!isPhone && !live && more > 0 && (
+        {!isPhone && !live && !payoff && more > 0 && (
           <a
             className="mh-link absolute top-0 right-0 bottom-2 grid place-items-center text-mh-sm"
             href={hrefOf("calendar")}
@@ -124,7 +157,7 @@ export function Strip() {
         )}
       </div>
       <div className="mh-line" />
-      {fuse !== null && next && !live && (
+      {fuse !== null && next && !live && !payoff && (
         <>
           <div className="mh-fuse" data-lead />
           <div
