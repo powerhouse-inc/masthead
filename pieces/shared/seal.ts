@@ -28,6 +28,10 @@ const A_LITTLE_MORE_SECONDS = 5 * 60;
 /**
  * How long a seal is good for: until every run that the engine still starts has
  * begun. A copy of a run can't be sent later than this.
+ *
+ * Until then a copy that somebody else starts does go out a second time: it is
+ * no repeat, so the piece doesn't look for the first one. Nobody can make a
+ * copy, because nobody but Masthead can read a run or the workflow.
  */
 export const SEAL_VALID_MS =
   (LONGEST_WAIT_SECONDS + A_LITTLE_MORE_SECONDS) * 1000;
