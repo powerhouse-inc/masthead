@@ -8,9 +8,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { emptyNewsroom } from "../../editors/masthead/dev/sample.js";
-import { SEND, ROOM } from "../../scripts/page-example/page.js";
-import { MastheadApiSubgraph } from "./index.js";
-import { DISCUSS, EDIT_POSTS, WRITE_POST } from "./permissions/policy.js";
+import { SEND, ROOM } from "./page.js";
+import { MastheadApiSubgraph } from "../../subgraphs/masthead-api/index.js";
+import {
+  DISCUSS,
+  EDIT_POSTS,
+  WRITE_POST,
+} from "../../subgraphs/masthead-api/permissions/policy.js";
 
 /** The copy that built the schema. Vitest gives `import` another one. */
 const { getNamedType, isObjectType, parse, validate } = createRequire(
@@ -18,6 +22,7 @@ const { getNamedType, isObjectType, parse, validate } = createRequire(
 )("graphql") as typeof GraphQL;
 
 const project = join(import.meta.dirname, "../..");
+const api = join(project, "subgraphs/masthead-api");
 const docs = readFileSync(join(project, "docs/page-api.md"), "utf8");
 const subgraph = new MastheadApiSubgraph({} as unknown as SubgraphArgs);
 const schema = createSchema([], subgraph.resolvers, subgraph.typeDefs);
@@ -87,7 +92,7 @@ it("names every mutation, here or with the AI", () => {
 
 it("has every code that the API answers with", () => {
   const files = (folder: string): string[] =>
-    readdirSync(join(import.meta.dirname, folder), {
+    readdirSync(join(api, folder), {
       withFileTypes: true,
     }).flatMap((entry) => {
       const path = join(folder, entry.name);
@@ -97,7 +102,7 @@ it("has every code that the API answers with", () => {
     });
   const codes = new Set<string>();
   for (const file of files(".")) {
-    const code = readFileSync(join(import.meta.dirname, file), "utf8");
+    const code = readFileSync(join(api, file), "utf8");
     for (const [, name] of code.matchAll(/problem\(\s*"([A-Z_]+)"/g)) {
       if (!name.startsWith("AI_")) codes.add(name);
     }

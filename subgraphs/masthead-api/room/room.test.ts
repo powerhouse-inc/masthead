@@ -16,13 +16,14 @@ import { postTables } from "../post-tables.js";
 import { createNewsroom, PEOPLE, refusal, testDatabase } from "../testing.js";
 import {
   createTestReactor,
+  signed,
   type Newsroom,
   type Step,
   type TestReactor,
 } from "../testing-reactor.js";
 import { afterChange, together } from "./news.js";
 import { setOutsideImages, type OutsideImage } from "./outside.js";
-import { forgetRooms } from "./rooms.js";
+import { forgetRooms, roomFor } from "./rooms.js";
 
 const { actions } = Post;
 const at = "2026-01-01T00:00:00.000Z";
@@ -713,6 +714,27 @@ it("begins another reading for what changes the moment one ends", async () => {
     expect(copy.posts.get(postId)!.revision).toBeGreaterThanOrEqual(revision);
     await Promise.all(asking);
   }
+});
+
+it("isn't content with a reading that is just over", async () => {
+  const [one, two] = [await post("One"), await post("Two")];
+  await ask();
+  const copy = await roomFor(room.driveId);
+  // Past the API, so that nobody has told it yet.
+  const { signer } = await reactor.person(bo.id);
+  const [written] = await signed(signer, two, [
+    ...(await reactor.made(two, [edit(bo, { title: "Later" })])),
+  ]);
+  const { write } = switchboard().client;
+  await (
+    await write.execute(two, "main", [written])
+  ).readable;
+  afterChange(one);
+  await copy.catchUp();
+  // At the very moment when that reading ends.
+  afterChange(two);
+  await copy.catchUp();
+  expect(copy.post(two)?.state.title).toBe("Later");
 });
 
 it("waits for nobody who holds the publication", async () => {
