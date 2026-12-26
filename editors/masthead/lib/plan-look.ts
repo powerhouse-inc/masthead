@@ -3,7 +3,7 @@
  * this also knows what time it is: once its slot has come, a post is about to go
  * out, late, or in need of another slot, before anything in it has changed.
  */
-import type { PostState } from "./newsroom.js";
+import type { Delivery, PostState } from "./newsroom.js";
 import {
   heldPlaces,
   placeTrouble,
@@ -66,26 +66,56 @@ export function planLook(
     : { ...plain, text: "Goes out any moment" };
 }
 
-/**
- * How places that follow on another day stand. Black, if they get it by
- * themselves. Otherwise `trouble` says in a few words what is in the way.
- */
+/** What a person has to do about a place that was tried already. */
+const TROUBLE: Partial<Record<Delivery["status"], (name: string) => string>> = {
+  FAILED: (name) => `${name} failed`,
+  UNCLEAR: (name) => `Check ${name}`,
+  NEEDS_ACTION: (name) => `Publish it on ${name}`,
+  NEEDS_APPROVAL: (name) => `${name} needs an approval`,
+};
+
+export interface FollowingLook {
+  /** Black, if they get it by themselves, and calm once they have been tried. */
+  tone: "ink" | "pencil" | "held" | "out";
+  stage: "coming" | "sending" | "out";
+  /** What is in the way, or went wrong, in a few words. */
+  trouble: string | null;
+}
+
+/** How places that follow on another day stand. */
 export function followingLook(
   state: PostState,
   channels: readonly string[],
   room: Room,
-): { tone: "ink" | "pencil" | "held"; trouble: string | null } {
+): FollowingLook {
+  const tried = state.deliveries.filter(
+    ({ channelId, status }) =>
+      channels.includes(channelId) &&
+      status !== "WAITING" &&
+      status !== "QUEUED",
+  );
+  if (tried.length === channels.length) {
+    const trouble = tried
+      .flatMap(
+        ({ channelId, status }) =>
+          TROUBLE[status]?.(room.channelName(channelId)) ?? [],
+      )
+      .at(0);
+    const isSending = tried.some(({ status }) => status === "SENDING");
+    const stage = isSending ? "sending" : "out";
+    return { tone: "out", stage, trouble: trouble ?? null };
+  }
+  const stage = "coming";
   if (PLANNED.has(state.status) && !isApproved(state, room.rules)) {
-    return { tone: "pencil", trouble: null };
+    return { tone: "pencil", stage, trouble: null };
   }
   const held = heldPlaces(state, room).filter((id) => channels.includes(id));
-  if (held.length === 0) return { tone: "ink", trouble: null };
-  const trouble = held
-    .flatMap((channelId) => placeTrouble(state, channelId, room) ?? [])
-    .at(0);
-  return {
-    tone: "held",
-    trouble:
-      trouble ?? refusalTrouble(state, room) ?? "Held up with the main post",
-  };
+  if (held.length === 0) return { tone: "ink", stage, trouble: null };
+  const trouble =
+    held
+      .flatMap((channelId) => placeTrouble(state, channelId, room) ?? [])
+      .at(0) ??
+    refusalTrouble(state, room) ??
+    "Held up with the main post";
+  return { tone: "held", stage, trouble };
 }

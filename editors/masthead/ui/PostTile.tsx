@@ -98,6 +98,8 @@ function Route({ post }: { post: PostDoc }) {
   );
 }
 
+const STAGES = { coming: "", sending: ", going out", out: ", out" };
+
 /** Teasers on another day than their main post, which they follow. */
 export function FollowTile({
   post,
@@ -112,7 +114,7 @@ export function FollowTile({
   clock?: string;
 }) {
   const room = useRoom();
-  const { tone, trouble } = followingLook(post.state, channels, room);
+  const { tone, stage, trouble } = followingLook(post.state, channels, room);
   const what = channels.length > 1 ? "Teasers" : "Teaser";
   return (
     <a
@@ -128,7 +130,7 @@ export function FollowTile({
       <span className="mh-hl">{titleOf(post)}</span>
       <small data-urgent={trouble ? true : undefined}>
         {clock && `${clock} `}
-        {trouble ?? what}
+        {trouble ?? `${what}${STAGES[stage]}`}
       </small>
     </a>
   );
