@@ -28,7 +28,7 @@ const { channels: SAMPLE } = base.publication.state;
 const DEV = { ...SAMPLE[0], id: "dev", moduleId: "dev", name: "DEV" };
 
 /** Numbers from 0 to 1 that look random (mulberry32). */
-function dice(seed: number) {
+export function dice(seed: number) {
   let state = seed;
   const next = () => {
     state = (state + 0x6d2b79f5) | 0;
@@ -151,7 +151,7 @@ export function randomNewsroom(seed: number): RandomNewsroom {
       return {
         channelId,
         role,
-        delayMinutes: channelId === main ? 0 : pick([0, 0, 5, 30]),
+        delayMinutes: channelId === main ? 0 : pick([0, 0, 5, 30, 1440, 4320]),
         ...(chance(0.5) ? { text: `${written(by)}${link}` } : {}),
         ...(files.length > 0 && chance(0.2) ? { mediaId: pick(files).id } : {}),
       };
@@ -361,7 +361,8 @@ export function randomNewsroom(seed: number): RandomNewsroom {
     const link = role === "TEASER" || chance(0.5) ? " {link}" : "";
     const long = chance(0.7) ? " and so on".repeat(120) : "";
     const text = `${written(by.id)}${long}${link}`;
-    const delayMinutes = role === "TEASER" ? pick([0, 30, 120]) : undefined;
+    const delayMinutes =
+      role === "TEASER" ? pick([0, 30, 120, 2880]) : undefined;
     const change = { channelId, text, delayMinutes };
     play(actions.editDestination({ ...change, by, at }));
   }

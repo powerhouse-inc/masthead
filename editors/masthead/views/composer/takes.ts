@@ -31,6 +31,20 @@ export function whyNotFile({ type, size, name }: File): string | null {
   return null;
 }
 
+/** So many are explained one by one. */
+const EXPLAINED = 3;
+
+/** The same for several at once, each by its name. Null if all of them fit. */
+export function whyNotFiles(files: readonly File[]): string | null {
+  const unfit = files.filter((file) => whyNotFile(file) !== null);
+  if (unfit.length === 0) return null;
+  const rest = unfit.slice(EXPLAINED).map(({ name }) => `“${name}”`);
+  return [
+    ...unfit.slice(0, EXPLAINED).map(whyNotFile),
+    ...(rest.length > 0 ? [`${joined(rest)} can’t be used, either.`] : []),
+  ].join(" ");
+}
+
 function kindSays(rule: MediaRule, noun: string): string | null {
   if (rule.use === "none") return null;
   // What is over the app's own limit never gets here.

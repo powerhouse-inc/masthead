@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { roomFor, withChannel } from "../dev/testing.js";
-import { helpAfterRefusal } from "./after-refusal.js";
+import { helpAfterRefusal, toConnect } from "./after-refusal.js";
 import type { PostState } from "./newsroom.js";
 
 const { room, post } = roomFor("noor");
@@ -11,6 +11,18 @@ const withX = (change: Partial<PostState["destinations"][number]>) => ({
   destinations: kettle.destinations.map((one) =>
     one.channelId === "x" ? { ...one, ...change } : one,
   ),
+});
+
+describe("the button that makes a channel ready", () => {
+  it("says what to do, not what is wrong", () => {
+    const x = (change: Parameters<typeof withChannel>[2]) =>
+      toConnect("x", withChannel(room, "x", change));
+    expect(x({ enabled: false })).toBe("Switch X on");
+    expect(x({ connectionState: "NEEDS_RECONNECT" })).toBe("Sign in to X");
+    expect(x({ connectionState: "DISCONNECTED" })).toBe("Connect X");
+    expect(x({ moduleId: "gone" })).toBe("Look at X");
+    expect(toConnect("gone", room)).toBe("Look at the integrations");
+  });
 });
 
 describe("after a channel has refused a post", () => {

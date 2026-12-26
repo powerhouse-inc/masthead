@@ -51,16 +51,58 @@ describe("what stands in the way of a review", () => {
     };
     const found = obstaclesOf(state, allProblems(state, noor.room), noor.room);
     expect(found).toEqual([
-      { channelId: null, text: "Add a title." },
+      { channelId: "#title", text: "Add a title." },
       {
-        channelId: "x",
+        channelId: "x#text",
         text: "X, Mastodon and Discord: Add {link} to the text, where the main post's link goes.",
       },
-      { channelId: null, text: "Give the post an address." },
+      { channelId: "#slug", text: "Give the post an address." },
     ]);
     expect(
       obstaclesOf(kettle, allProblems(kettle, noor.room), noor.room),
     ).toEqual([]);
+  });
+});
+
+describe("where something can be changed", () => {
+  const goalOf = (state: PostState, room = noor.room) =>
+    obstaclesOf(state, allProblems(state, room), room).map(
+      ({ channelId }) => channelId,
+    );
+  const ghost = withChannel(noor.room, "discord", {
+    moduleId: "ghost",
+    name: "Ghost",
+  });
+
+  it("is the field of the post, wherever it was noticed", () => {
+    const copy = kettle.destinations.map((one) =>
+      one.channelId === "discord"
+        ? { ...one, role: "COPY" as const, text: null }
+        : one,
+    );
+    const long = {
+      ...kettle,
+      destinations: copy,
+      excerpt: "Long. ".repeat(80),
+    };
+    expect(goalOf(long, ghost)).toEqual(["#excerpt"]);
+    expect(
+      goalOf({ ...long, excerpt: "", title: "T".repeat(300) }, ghost),
+    ).toEqual(["#title"]);
+  });
+
+  it("is the place itself, its text, its image or that image's words", () => {
+    expect(goalOf(noor.post("tram").state)).toEqual(["linkedin"]);
+    const [cover] = kettle.media;
+    expect(goalOf({ ...kettle, media: [{ ...cover, alt: "" }] })).toEqual([
+      "blog#alt",
+    ]);
+    const heavy = { ...cover, id: "heavy", bytes: 900_000_000 };
+    const media = [cover, heavy];
+    const destinations = kettle.destinations.map((one) =>
+      one.channelId === "x" ? { ...one, mediaId: "heavy" } : one,
+    );
+    expect(goalOf({ ...kettle, media, destinations })).toEqual(["x#media"]);
   });
 });
 

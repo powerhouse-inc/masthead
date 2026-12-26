@@ -1,5 +1,11 @@
+/**
+ * The email that Buttondown sends, for the piece and for its preview. So it is
+ * pure, and imports nothing of a server.
+ */
 import markdownit from "markdown-it";
-import { PLACEHOLDER } from "../../../integrations/buttondown/title.js";
+import { PLACEHOLDER } from "../../integrations/buttondown/title.js";
+import type { PublishInput } from "../../integrations/types.js";
+import { oneLine } from "../text.js";
 
 const md = markdownit();
 
@@ -124,3 +130,28 @@ export function markdownForEmail(markdown: string): string {
 /** An image in Markdown. */
 export const imageInMarkdown = (alt: string, url: string): string =>
   `![${alt.replace(/\s+/g, " ").replace(/[\\[\]]/g, "\\$&")}](${url})`;
+
+/** What stands in people's inboxes, before they open it. */
+export const inboxOf = ({
+  title,
+  excerpt,
+}: Pick<PublishInput, "title" | "excerpt">) => ({
+  subject: oneLine(title),
+  preview: excerpt.trim(),
+});
+
+const reader = markdownit({ linkify: true });
+// Else a `&lt;` right behind an address is taken as part of it.
+reader.inline.ruler.disable("linkify");
+
+/**
+ * What readers see of that Markdown, once Buttondown has filled in its
+ * templates. Safe to put in a page: HTML in it is escaped, and images are gone.
+ */
+export const htmlOf = (markdown: string): string =>
+  reader.render(
+    Object.entries(TEMPLATE_TAGS).reduce(
+      (text, [open, tag]) => text.replaceAll(tag, open),
+      markdown,
+    ),
+  );

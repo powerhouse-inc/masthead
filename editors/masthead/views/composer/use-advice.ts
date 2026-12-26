@@ -27,6 +27,8 @@ export interface Advice {
   /** Of all places, a moment after the typing stops. */
   all: Problem[];
   lengths: ReadonlyMap<string, Length>;
+  /** As `typed`, a moment after the typing stops. */
+  settled: PostDoc;
 }
 
 const lengthAt = ({ state }: PostDoc, channelId: string, room: Room) => {
@@ -46,11 +48,18 @@ export function useAdvice(view: DraftView, openId: string | null): Advice {
   const isHere = typed.state.destinations.some(
     ({ channelId }) => channelId === openId,
   );
+  // Once it is on its way, nothing of it can be changed here, and "Where it is
+  // now" says what can still be done.
+  const isOver = /^(?:PUBLISHING|PUBLISHED|ARCHIVED)$/.test(typed.state.status);
   const here = useMemo(
-    () => (openId && isHere ? problemsAt(typed.state, openId, room) : []),
-    [typed, openId, isHere, room],
+    () =>
+      openId && isHere && !isOver ? problemsAt(typed.state, openId, room) : [],
+    [typed, openId, isHere, isOver, room],
   );
-  const all = useMemo(() => allProblems(later.state, room), [later, room]);
+  const all = useMemo(
+    () => (isOver ? [] : allProblems(later.state, room)),
+    [later, isOver, room],
+  );
   const others = useMemo(() => {
     const ids = later.state.destinations.map(({ channelId }) => channelId);
     return new Map(ids.map((id) => [id, lengthAt(later, id, room)]));
@@ -65,5 +74,5 @@ export function useAdvice(view: DraftView, openId: string | null): Advice {
       known.flatMap(([id, length]) => (length ? [[id, length]] : [])),
     );
   }, [others, openId, open]);
-  return { typed, here, all, lengths };
+  return { typed, here, all, lengths, settled: later };
 }

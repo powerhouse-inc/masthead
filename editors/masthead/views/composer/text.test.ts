@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { countX } from "../../../../lib/text.js";
+import { countWords } from "../../lib/count-words.js";
 import { slugFor } from "../../lib/slug.js";
-import { countWords, overFrom } from "./limits.js";
+import { overFrom } from "./limits.js";
 import { linesOf, marksOf, newWordsBy, type MarksOf } from "./marks.js";
 import { isAddress, linked, marked, withLink, type Typed } from "./typing.js";
 

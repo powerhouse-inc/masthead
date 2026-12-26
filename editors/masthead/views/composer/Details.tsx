@@ -22,6 +22,9 @@ export const Details = memo(function Details(props: DetailsProps) {
   const { view, problems } = props;
   const room = useRoom();
   const { state } = view.post;
+  const isOnBlog = state.destinations.some(
+    ({ channelId }) => room.moduleOf(channelId)?.delivery.kind === "blog",
+  );
   const lacks = lacksAddress({
     ...state,
     slug: view.words.slug?.trim() || null,
@@ -46,11 +49,12 @@ export const Details = memo(function Details(props: DetailsProps) {
           field="slug"
           label="Address"
           isLine
-          hint={
-            lacks
-              ? "It needs one before a review."
-              : `On the blog: …/${room.publication.slug ?? "blog"}/${view.words.slug?.trim() || "such-as-this"}`
-          }
+          hint={[
+            isOnBlog
+              ? `On the blog: …/${room.publication.slug ?? "blog"}/${view.words.slug?.trim() || "such-as-this"}`
+              : "Only the blog uses it, and this post doesn’t go there.",
+            ...(lacks ? ["It needs one before a review."] : []),
+          ].join(" ")}
           placeholder="such-as-this"
         />
         <Detail
@@ -97,7 +101,7 @@ function Detail({
   const id = useId();
   const refusal = view.refused.get(field);
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-read={field}>
       <p className="mh-label">{label}</p>
       <Clashes draft={draft} view={view} field={field} />
       <InkField

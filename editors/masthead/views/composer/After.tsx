@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
-import { shortAddress } from "../../lib/page-address.js";
+import { liveLink, shortAddress } from "../../lib/page-address.js";
 import { inSentence, placesOf, whyStuck } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { strandedPlaces, upcoming } from "../../lib/runsheet.js";
@@ -14,6 +14,7 @@ import { Failed, LeaveOut, NoLink, Unclear } from "../desk/DeliveryRows.js";
 import { HandOff } from "../desk/HandOff.js";
 import { ReviewHere } from "../desk/ReviewHere.js";
 import type { Draft } from "./draft.js";
+import type { Goal } from "./goal.js";
 import { Ledger } from "./Ledger.js";
 import { Sure, type Question } from "./Sure.js";
 import { useSteps } from "./use-steps.js";
@@ -75,7 +76,7 @@ export function After({
 }: {
   draft: Draft;
   post: PostDoc;
-  onGo: (channelId: string | null) => void;
+  onGo: (goal: Goal) => void;
 }) {
   const room = useRoom();
   const now = useMinute();
@@ -101,7 +102,8 @@ export function After({
             (one) => one.channelId === channelId,
           );
           if (!delivery) return [];
-          const { status, url } = delivery;
+          const { status } = delivery;
+          const link = liveLink(state, delivery);
           const isRed = TROUBLE.has(status) || stranded.includes(channelId);
           const isPending = status === "WAITING" || status === "QUEUED";
           const isHeld = isPending && whyStuck(state, channelId, room) !== null;
@@ -120,14 +122,14 @@ export function After({
                 >
                   {deliverySays(post, delivery, room, now)}
                 </p>
-                {url && state.offBlogAt === null && (
+                {link && (
                   <a
                     className="mh-link text-mh-sm"
-                    href={url}
+                    href={link}
                     target="_blank"
                     rel="noreferrer"
                   >
-                    {shortAddress(url)}
+                    {shortAddress(link)}
                   </a>
                 )}
                 {mayHandle ? (
@@ -192,7 +194,7 @@ function ToDo({
   post: PostDoc;
   delivery: Delivery;
   isHeld: boolean;
-  onGo: (channelId: string | null) => void;
+  onGo: (goal: Goal) => void;
 }) {
   const room = useRoom();
   switch (status) {

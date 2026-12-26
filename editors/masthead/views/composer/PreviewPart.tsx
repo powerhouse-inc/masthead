@@ -8,6 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { compose } from "../../../../lib/compose.js";
+import { publishInput } from "../../../../lib/publish-input.js";
+import { notesFor } from "../../../../lib/sent/notes.js";
 import type { Destination, PostDoc } from "../../lib/newsroom.js";
 import { inSentence } from "../../lib/places.js";
 import { slotOf } from "../../lib/standing.js";
@@ -40,21 +42,33 @@ export const PreviewPart = memo(function PreviewPart({
   const main = state.destinations.find((one) => one.role === "MAIN");
   const mainModule = main && room.moduleOf(main.channelId);
   const isThere = state.destinations.some((one) => one.channelId === channelId);
-  const composed = useMemo(
-    () => (module && isThere ? compose(state, channelId, module) : null),
-    [state, channelId, module, isThere],
-  );
-  const mainComposed = useMemo(
-    () =>
-      main && mainModule && main.channelId !== channelId
-        ? compose(state, main.channelId, mainModule)
-        : null,
+  const link = useMemo(() => mainLink(state, room), [state, room]);
+  const sent = useMemo(() => {
+    if (!module || !isThere) return null;
+    const url = link?.url ?? null;
+    const input = publishInput(state, channelId, module, {
+      link: url,
+      addressOf: ({ ref }) => ref,
+      deliveryId: channelId,
+    });
+    const { media } = compose(state, channelId, module);
+    return { input, media, notes: notesFor(module, input) };
+  }, [state, channelId, module, isThere, link]);
+  const page = useMemo(
+    () => ({
+      title: state.title,
+      excerpt: state.excerpt,
+      media:
+        main && mainModule && main.channelId !== channelId
+          ? compose(state, main.channelId, mainModule).media
+          : null,
+    }),
     [state, main, mainModule, channelId],
   );
   const frame = useRef<HTMLDivElement>(null);
   useFollow(frame, caret);
 
-  if (!module || !composed) {
+  if (!module || !sent) {
     return (
       <p className="text-mh-ink-soft">
         This place isn’t available any more, so there is nothing to show.
@@ -72,6 +86,7 @@ export const PreviewPart = memo(function PreviewPart({
       ? null
       : Math.max(start, state.publishingStartedAt ? 0 : now) +
         delayMinutes * MINUTE;
+  const channel = room.channel(channelId);
   const author = state.author ? room.fullName(state.author.id) : null;
   return (
     <>
@@ -91,11 +106,11 @@ export const PreviewPart = memo(function PreviewPart({
       </div>
       <div ref={frame} className="mh-cx-frame">
         {createElement(previewOf(module), {
-          composed,
-          state,
-          place,
+          input: sent.input,
+          media: sent.media,
           module,
-          account: room.channel(channelId)?.accountLabel ?? null,
+          settings: channel?.settings ?? [],
+          account: channel?.accountLabel ?? null,
           publication: {
             name: name ?? "",
             slug: slug ?? null,
@@ -103,10 +118,17 @@ export const PreviewPart = memo(function PreviewPart({
             timezone: timezone ?? null,
           },
           author,
-          link: mainLink(state, room),
-          main: mainComposed,
+          link,
+          page,
           at,
         })}
+        {sent.notes.length > 0 && (
+          <ul className="mh-cx-notes" aria-label="About this preview">
+            {sent.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
       </div>
     </>
   );

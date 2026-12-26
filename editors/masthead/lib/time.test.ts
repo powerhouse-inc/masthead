@@ -29,6 +29,21 @@ describe("times in the publication's zone", () => {
     expect(lisbon.shortDay(at("2027-01-17T10:00:00Z"))).toBe("Sun 17");
   });
 
+  it("names the year of a day in another one", () => {
+    expect(lisbon.dayName(at("2028-01-14T10:00:00Z"), NOW)).toBe(
+      "Fri 14 Jan 2028",
+    );
+    const eve = at("2026-12-31T22:00:00Z");
+    expect(lisbon.dayName(eve, NOW)).toBe("Thu 31 Dec 2026");
+    // Tomorrow is near enough, and by the year of the zone.
+    expect(lisbon.dayName(at("2027-01-01T09:00:00Z"), eve)).toBe("tomorrow");
+    const later = at("2027-01-03T09:00:00Z");
+    expect(lisbon.clockAfter(later, eve)).toBe("on Sun 3 Jan 2027 at 09:00");
+    expect(
+      timesIn("Asia/Kolkata").dayName(eve, at("2027-02-01T00:00:00Z")),
+    ).toBe("Fri 1 Jan");
+  });
+
   it("takes the zone's midnight for what counts as today", () => {
     const late = at("2027-01-12T23:30:00Z");
     expect(lisbon.dayName(late, NOW)).toBe("today");

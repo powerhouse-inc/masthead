@@ -19,6 +19,17 @@ export type Help =
   | "again"
   | "leave-out";
 
+/** For the button that leads to the channel: what to do, not what is wrong. */
+export function toConnect(channelId: string, room: Room): string {
+  const channel = room.channel(channelId);
+  if (!channel) return "Look at the integrations";
+  if (!room.moduleOf(channelId)) return `Look at ${channel.name}`;
+  if (!channel.enabled) return `Switch ${channel.name} on`;
+  return channel.connectionState === "NEEDS_RECONNECT"
+    ? `Sign in to ${channel.name}`
+    : `Connect ${channel.name}`;
+}
+
 const helpFor = ({ code }: Problem): Help | null => {
   if (code.startsWith("media-") || code.startsWith("alt-")) return "file";
   const isFixed =

@@ -53,7 +53,7 @@ export function Ledger({
             <button
               type="button"
               aria-pressed={whose === writer}
-              title="Show these words in the text"
+              title="Go to these words"
               onClick={() => onWhose(whose === writer ? null : writer)}
             >
               <Avatar name={room.fullName(writer)} />

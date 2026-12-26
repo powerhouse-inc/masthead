@@ -3,12 +3,19 @@ import { useMemo } from "react";
 import { localeOf } from "../../../../../lib/blog/locale.js";
 import { prose } from "../../../../../lib/blog/prose.js";
 import { MediaView } from "../../../ui/index.js";
-import { Html, Nothing } from "./parts.js";
+import { Html } from "./Html.js";
+import { Nothing } from "./parts.js";
 import type { PreviewProps } from "./types.js";
 
-export function Blog({ composed, publication, author, at }: PreviewProps) {
+export function Blog({
+  input: { title, excerpt, html, tags },
+  media,
+  publication,
+  author,
+  link,
+  at,
+}: PreviewProps) {
   const { name, slug, language, timezone } = publication;
-  const { title, excerpt, html, tags, media } = composed;
   const locale = useMemo(
     () =>
       localeOf({
@@ -40,7 +47,7 @@ export function Blog({ composed, publication, author, at }: PreviewProps) {
         </p>
         {media && <MediaView media={media} />}
         {shown.trim() ? (
-          <Html className="mh-pv-prose" html={shown} />
+          <Html className="mh-pv-prose" html={shown} link={link} />
         ) : (
           <p className="mt-5">
             <Nothing />

@@ -1,11 +1,14 @@
 /** What a person has to do about a post that is on its way. */
 import { waitsForLink } from "../../../../lib/deliveries.js";
-import { helpAfterRefusal, type Help } from "../../lib/after-refusal.js";
+import {
+  helpAfterRefusal,
+  toConnect,
+  type Help,
+} from "../../lib/after-refusal.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
-import { channelTrouble } from "../../lib/places.js";
 import { capital, joined } from "../../lib/time.js";
 import {
   useAct,
@@ -104,7 +107,6 @@ export function Failed({
   const room = useRoom();
   const { act, isBusy } = useAct();
   const name = room.channelName(channelId);
-  const trouble = channelTrouble(channelId, room);
   const delivery = post.state.deliveries.find(
     (candidate) => candidate.channelId === channelId,
   );
@@ -150,7 +152,7 @@ export function Failed({
             look={look}
             href={hrefOf("integrations", channelId)}
           >
-            {trouble}
+            {toConnect(channelId, room)}
           </LinkButton>
         );
       case "text":

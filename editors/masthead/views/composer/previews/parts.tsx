@@ -1,9 +1,13 @@
-/** Pieces that several previews are put together from. */
-import { useState, type MouseEvent, type ReactNode } from "react";
-import type { Composed } from "../../../../../lib/compose.js";
+/**
+ * Pieces that several previews are put together from. `data-sent` names what the
+ * place gets, and `as-sent.test.tsx` compares it with what the piece sends.
+ */
+import { useState, type ReactNode } from "react";
+import { marksIn } from "../../../../../lib/sent/marks.js";
 import { MediaView } from "../../../ui/index.js";
 import { initialsOf } from "../../../ui/Avatar.js";
-import type { MainLink } from "../link.js";
+import { asRead, type MainLink } from "../link.js";
+import type { Media } from "./types.js";
 
 /** Whose account it is, as a picture that nobody has uploaded. */
 export const Face = ({
@@ -19,44 +23,52 @@ export const Face = ({
 );
 
 export const Nothing = ({ children }: { children?: ReactNode }) => (
-  <span className="mh-pv-soft">{children ?? "Nothing written yet"}</span>
+  <span className="mh-pv-soft" data-aside>
+    {children ?? "Nothing written yet"}
+  </span>
 );
 
-const SPECIAL =
-  /(\{link\}|https?:\/\/[^\s<>]+|(?<![\p{L}\p{N}_&/])#[\p{L}\p{N}_]*\p{L}[\p{L}\p{N}_]*)/gu;
-
-/** A plain text with its links, as a platform shows it. */
+/** A plain text with its links, hashtags and names, as the platform shows it. */
 export function Plain({
   text,
   link,
-  hasTags = false,
+  moduleId,
 }: {
   text: string;
   link: MainLink | null;
-  /** Whether the place makes links of hashtags. */
-  hasTags?: boolean;
+  moduleId: string;
 }) {
   if (text.trim() === "") return <Nothing />;
-  return text.split(SPECIAL).map((part, index) => {
-    if (index % 2 === 0) return part;
-    if (part.startsWith("#") && !hasTags) return part;
-    // The parts of a text have no names of their own.
-    return (
-      <span key={index} className="mh-pv-link">
-        {part === "{link}" ? (link?.text ?? part) : part}
-      </span>
+  const parts: ReactNode[] = [];
+  let at = 0;
+  for (const { from, to, is } of marksIn(moduleId, text)) {
+    parts.push(asRead(text.slice(at, from), link));
+    parts.push(
+      <span key={from} className="mh-pv-link" data-is={is}>
+        {asRead(text.slice(from, to), link)}
+      </span>,
     );
-  });
+    at = to;
+  }
+  return (
+    <span data-sent="text">
+      {parts}
+      {asRead(text.slice(at), link)}
+    </span>
+  );
 }
 
 /** The start of a long text, as some places show it, with the rest a press away. */
 export function Fold({
   text,
   most,
+  more,
   children,
 }: {
   text: string;
   most: number;
+  /** What the place calls the way to the rest. */
+  more: string;
   children: (text: string) => ReactNode;
 }) {
   const [isOpen, setOpen] = useState(false);
@@ -64,23 +76,35 @@ export function Fold({
   const end = text.lastIndexOf(" ", most);
   return (
     <>
-      {children(text.slice(0, end > 0 ? end : most))}…{" "}
-      <button
-        type="button"
-        className="mh-pv-soft font-semibold"
-        onClick={() => setOpen(true)}
-      >
-        more
-      </button>
+      {children(text.slice(0, end > 0 ? end : most))}
+      <span data-aside>
+        …{" "}
+        <button
+          type="button"
+          className="mh-pv-more"
+          onClick={() => setOpen(true)}
+        >
+          {more}
+        </button>
+      </span>
     </>
   );
 }
 
-export const Attached = ({ media }: { media: Composed["media"] }) =>
+export const Attached = ({
+  media,
+  hasAiMark = false,
+}: {
+  media: Media | null;
+  /** The place says that it was made with AI. */
+  hasAiMark?: boolean;
+}) =>
   media && (
     <div className="mh-pv-media">
       <MediaView media={media} />
-      {media.aiGenerated && <small>Made with AI</small>}
+      {hasAiMark && media.aiGenerated && (
+        <small data-sent="ai">Made with AI</small>
+      )}
     </div>
   );
 
@@ -90,38 +114,29 @@ export function Card({
   description,
   site,
   media,
+  isSent = false,
 }: {
   title: string;
   description?: string;
   site: string;
-  media?: Composed["media"];
+  media?: Media | null;
+  /** The piece makes it. Otherwise the platform does, from the page. */
+  isSent?: boolean;
 }) {
   return (
-    <div className="mh-pv-card">
+    <div className="mh-pv-card" data-aside={!isSent || undefined}>
       {media && <MediaView media={media} />}
       <div>
-        <small>{site}</small>
-        <b>{title.trim() || "Untitled"}</b>
-        {description?.trim() && <p>{description}</p>}
+        <small data-aside>{site}</small>
+        <b data-sent="card-title">{title.trim() || "Untitled"}</b>
+        {description?.trim() && <p data-sent="card-text">{description}</p>}
       </div>
     </div>
   );
 }
 
-/** HTML from `renderMarkdown`, which escapes all that somebody typed. */
-export function Html({ html, className }: { html: string; className: string }) {
-  function onClick(event: MouseEvent) {
-    const link = (event.target as Element).closest("a");
-    if (!link) return;
-    // The writer's own tab stays with the text.
-    event.preventDefault();
-    window.open(link.href, "_blank", "noopener,noreferrer");
-  }
-  return (
-    <div
-      className={className}
-      onClick={onClick}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  );
-}
+export const Note = ({ children }: { children: ReactNode }) => (
+  <p className="mh-pv-soft mt-2 text-mh-xs" data-aside>
+    {children}
+  </p>
+);

@@ -1,5 +1,6 @@
 import { IMAGE } from "../../../../integrations/wordpress/limits.js";
 import type { PublishInput } from "../../../../integrations/types.js";
+import { textWithOrigin } from "../../../../lib/sent/wordpress.js";
 import { afterPosting, isCertain, Unclear } from "../../../shared/errors.js";
 import { escapeHtml } from "../../../shared/html.js";
 import { type Answer, checkAnswer, httpsUrl } from "../../../shared/http.js";
@@ -15,13 +16,7 @@ import { tagIds } from "../tags.js";
  * with `[` written so that no word in it runs a shortcode.
  */
 function contentOf(input: PublishInput, line: boolean) {
-  const { role, html, canonicalUrl } = input;
-  let content = html;
-  // A main post is the original itself.
-  if (line && role !== "MAIN" && canonicalUrl) {
-    const address = escapeHtml(canonicalUrl);
-    content += `\n<p>First published at <a href="${address}">${address}</a></p>`;
-  }
+  const content = textWithOrigin(input, line);
   return `<!-- wp:html -->\n${markOf(input.deliveryId)}\n${content.replaceAll("[", "&#91;")}\n<!-- /wp:html -->`;
 }
 
