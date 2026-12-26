@@ -6,6 +6,7 @@ import type { PostDoc, PostState } from "./newsroom.js";
 import { planLook } from "./plan-look.js";
 import type { Room } from "./room.js";
 import {
+  isApproved,
   missedSlotOf,
   slotOf,
   STATUS_NAMES,
@@ -46,6 +47,16 @@ export const columnOf = ({ status }: PostState): Column =>
 export const RECENT = 14;
 export const recentFrom = (now: number, { times }: Room): Day =>
   times.day(now) - RECENT;
+
+/** Whether it went out so long ago that "Out" leaves it out at first. */
+export const isOlder = (
+  { status, publishedAt }: PostState,
+  room: Room,
+  now: number,
+): boolean =>
+  status !== "PUBLISHING" &&
+  !!publishedAt &&
+  room.times.day(Date.parse(publishedAt)) < recentFrom(now, room);
 
 // ── order ─────────────────────────────────────────────────────────────────
 
@@ -172,18 +183,13 @@ export function boardOf(
   now: number,
   view: BoardView,
 ): BoardPage {
-  const from = recentFrom(now, room);
   const showsAll = view.showsOlder || isFiltering(view);
-  const isRecent = ({ status, publishedAt }: PostState) =>
-    status === "PUBLISHING" ||
-    !publishedAt ||
-    room.times.day(Date.parse(publishedAt)) >= from;
 
   const found = new Map<Column, PostDoc[]>();
   let older = 0;
   for (const post of matching(posts, view)) {
     const column = columnOf(post.state);
-    if (column === "OUT" && !showsAll && !isRecent(post.state)) {
+    if (column === "OUT" && !showsAll && isOlder(post.state, room, now)) {
       older++;
       continue;
     }
@@ -212,14 +218,21 @@ export interface Card extends Look {
   at: number | null;
   /** The last line. Null where the column says it already. */
   line: Standing | null;
+  /**
+   * Approved, and it goes nowhere until somebody gives it a slot. It is as black
+   * as one that goes out by itself, so the card has to say so.
+   */
+  lacksSlot: boolean;
 }
 
 export function cardOf(state: PostState, room: Room, now: number): Card {
   const { text, urgent, ...look } = planLook(state, room, now);
+  const at = cardTime(state, room);
   return {
     ...look,
-    at: cardTime(state, room),
+    at,
     line: lineOf(state, { text, urgent }, room),
+    lacksSlot: at === null && isApproved(state, room.rules),
   };
 }
 

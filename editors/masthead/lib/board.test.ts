@@ -168,6 +168,51 @@ describe("looking for a post", () => {
     ]);
   });
 
+  it("takes letters as somebody types them who doesn't have them", () => {
+    const named = [
+      "Die Straße der Schönheit",
+      "Smørrebrød for beginners",
+      "Œuvres complètes d’un café",
+      "Færøerne og Ålborg",
+      "Łódź, đá and Þingvellir",
+    ].map((title, index) => ({
+      ...posts[index],
+      state: { ...posts[index].state, title, status: "DRAFT" as const },
+    }));
+    const first = (find: string) =>
+      see({ find }, named).columns.DRAFT.map(({ state }) =>
+        state.title.slice(0, 4),
+      );
+    for (const find of [
+      "strasse",
+      "STRAẞE",
+      "Straße",
+      "schonheit",
+      "schoenheit",
+    ]) {
+      expect(first(find), find).toEqual(["Die "]);
+    }
+    for (const find of ["smorrebrod", "smoerrebroed", "Smørrebrød"]) {
+      expect(first(find), find).toEqual(["Smør"]);
+    }
+    for (const find of ["oeuvres", "completes"]) {
+      expect(first(find), find).toEqual(["Œuvr"]);
+    }
+    for (const find of ["faeroerne", "alborg", "aalborg"]) {
+      expect(first(find), find).toEqual(["Fær" + "ø"]);
+    }
+    for (const find of ["lodz", "da", "thingvellir"]) {
+      expect(first(find), find).toContain("Łódź");
+    }
+  });
+
+  it("takes two swapped letters for one mistake", () => {
+    expect(found({ find: "kettel" }).shown).toEqual(["kettle"]);
+    expect(found({ find: "ekttle" }).shown).toEqual(["kettle"]);
+    // Two mistakes are too many.
+    expect(found({ find: "ekttel" }).shown).toEqual([]);
+  });
+
   it("goes by channel, writer and tag, all at once", () => {
     expect(found({ channel: "linkedin" }).shown).toEqual(["tractor", "tram"]);
     expect(found({ person: "wren" }).shown).toEqual(
@@ -269,6 +314,22 @@ describe("what a card says", () => {
     const slot = Date.parse("2027-01-12T10:00:00.000Z");
     expect(says("sewing", slot + 1000)?.text).toBe("Goes out any moment");
     expect(says("zip", slot + 7 * DAY)?.text).toBe("Needs another slot");
+  });
+
+  it("doesn't pass an approved post without a slot off as one that goes out", () => {
+    const lacks = (id: string, in_ = room) =>
+      cardOf(post(id).state, in_, SAMPLE_NOW).lacksSlot;
+    expect(lacks("bulb")).toBe(true);
+    // Undo of a slot leaves a missed post without one.
+    const { state } = post("solder");
+    const undone = { ...state, missedAt: null, missedReason: null };
+    expect(cardOf(undone, room, SAMPLE_NOW).lacksSlot).toBe(true);
+    // It has a slot, or says already what is the matter, or isn't approved.
+    for (const id of ["sewing", "solder", "chain", "hinge", "holiday"]) {
+      expect(lacks(id), id).toBe(false);
+    }
+    const stricter = roomWith({ requiredApprovals: 2 }, "noor");
+    expect(lacks("bulb", stricter)).toBe(false);
   });
 
   it("says that an approval doesn't count any more", () => {
