@@ -11,6 +11,7 @@ import { hrefOf } from "../../lib/place.js";
 import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
 import { capital, joined } from "../../lib/time.js";
+import { useInbox } from "../../lib/use-inbox.js";
 import {
   useAct,
   useMinute,
@@ -53,14 +54,17 @@ export const seenAtOf = ({ post: { state }, channelId }: Row): string =>
  * Sends it again. If that can't work any more, `isOver` says so, and all that is
  * left is to leave it out.
  */
-function useSendAgain({ post, channelId }: Row) {
+function useSendAgain({ post, channelId }: Row, mayBeThere: boolean) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct();
   const { say } = useToaster();
   const [isOver, setOver] = useState(false);
-  const sendAgain = () =>
-    act(
+  const inbox = useInbox();
+  async function sendAgain() {
+    const step = { is: "again", channelId, mayBeThere } as const;
+    if (!(await inbox(post.id, step))) return;
+    await act(
       () =>
         actions.sendAgain(post.id, channelId, seenAtOf({ post, channelId })),
       {
@@ -77,6 +81,7 @@ function useSendAgain({ post, channelId }: Row) {
         },
       },
     );
+  }
   return { sendAgain: () => void sendAgain(), isBusy, isOver };
 }
 
@@ -97,7 +102,7 @@ export function Unclear({ post, channelId }: Row) {
   const room = useRoom();
   const { act, isBusy: isConfirming } = useAct();
   const { say } = useToaster();
-  const again = useSendAgain({ post, channelId });
+  const again = useSendAgain({ post, channelId }, true);
   const isBusy = isConfirming || again.isBusy;
   /** Somebody has come to wait for its link, and the server knows. */
   const [isLinkNeeded, setLinkNeeded] = useState(false);
@@ -161,7 +166,10 @@ export function Failed({
   onChange?: () => void;
 }) {
   const room = useRoom();
-  const { sendAgain, isBusy, isOver } = useSendAgain({ post, channelId });
+  const { sendAgain, isBusy, isOver } = useSendAgain(
+    { post, channelId },
+    false,
+  );
   const name = room.channelName(channelId);
   const delivery = post.state.deliveries.find(
     (candidate) => candidate.channelId === channelId,

@@ -1,10 +1,9 @@
 /** Giving a post another slot, with a way back. */
 import { useCallback } from "react";
-import { useSure } from "../ui/Sure.js";
-import { inboxQuestion } from "./audience.js";
 import type { Answering, PostDoc, Ready, SlotChoice } from "./newsroom.js";
 import { plannedSays, swappedSays, undoneSays } from "./said.js";
 import { slotOf, titleOf } from "./standing.js";
+import { useInbox } from "./use-inbox.js";
 import { useAct, useLatest, useReady, useRoom } from "./use-newsroom.js";
 import { wayBack, whyNoSwapBack, type PlanMove } from "./way-back.js";
 
@@ -28,47 +27,58 @@ export function usePlan() {
   const latest = useLatest();
   const room = useRoom();
   const { act, isBusy } = useAct();
-  const sure = useSure();
+  const inbox = useInbox();
+
+  /**
+   * Asks if an email goes out by that without anybody doing any more. `told`:
+   * the posts of which the person has read already whom they reach.
+   */
+  const isWanted = useCallback(
+    async (
+      slots: readonly { postId: string; at: number | null }[],
+      told: readonly string[] = [],
+    ) => {
+      for (const { postId, at } of slots) {
+        if (at === null || told.includes(postId)) continue;
+        if (!(await inbox(postId, { is: "plan", at }))) return false;
+      }
+      return true;
+    },
+    [inbox],
+  );
 
   const back = useCallback(
     async (move: PlanMove): Answering => {
-      const ready = latest();
-      if (ready.status !== "ready") return actions.unschedule(move.before.id);
-      const way = wayBack(move, ready, Date.now() + ready.offset);
+      const { id: postId } = move.before;
+      const find = () => {
+        const ready = latest();
+        return ready.status === "ready"
+          ? wayBack(move, ready, Date.now() + ready.offset)
+          : ({ kind: "unschedule" } as const);
+      };
+      let way = find();
+      if (way.kind === "schedule") {
+        // It may have been approved since.
+        const at = way.slot.at.getTime();
+        if (!(await isWanted([{ postId, at }]))) return LEFT;
+        way = find();
+      }
       switch (way.kind) {
         case "stay":
           return refused(way.why);
         case "unschedule":
-          return actions.unschedule(move.before.id);
+          return actions.unschedule(postId);
         case "schedule":
-          return actions.schedule(move.before.id, way.slot);
+          return actions.schedule(postId, way.slot);
       }
     },
-    [actions, latest],
+    [actions, latest, isWanted],
   );
 
-  /** Asks if an email goes out by that without anybody doing any more. */
-  const isWanted = useCallback(
-    async (slots: readonly { post: PostDoc; at: number | null }[]) => {
-      for (const { post, at } of slots) {
-        if (at === null) continue;
-        const now = Date.now() + offset;
-        const question = inboxQuestion(post.state, room, now, {
-          is: "plan",
-          at,
-        });
-        if (question && !(await sure(question))) return false;
-      }
-      return true;
-    },
-    [offset, room, sure],
-  );
-
-  /** `isAsked`: the person has read already whom it reaches. */
   const moveTo = useCallback(
-    async (post: PostDoc, slot: SlotChoice, isAsked = false) => {
+    async (post: PostDoc, slot: SlotChoice, told?: readonly string[]) => {
       const to = slot.at.getTime();
-      if (!isAsked && !(await isWanted([{ post, at: to }]))) return LEFT;
+      if (!(await isWanted([{ postId: post.id, at: to }], told))) return LEFT;
       const move = { before: post, to, movedAt: Date.now() + offset };
       return act(() => actions.schedule(post.id, slot), {
         done: (_, ready, moment) =>
@@ -82,23 +92,29 @@ export function usePlan() {
 
   /** The two trade their slots. If the first has none, the other loses its own. */
   const swap = useCallback(
-    async (post: PostDoc, other: PostDoc, isAsked = false) => {
+    async (post: PostDoc, other: PostDoc, told?: readonly string[]) => {
       const times = { at: slotOf(post.state), otherAt: slotOf(other.state) };
-      const moves = [
-        { post, at: times.otherAt },
-        { post: other, at: times.at },
+      const there = [
+        { postId: post.id, at: times.otherAt },
+        { postId: other.id, at: times.at },
       ];
-      if (!isAsked && !(await isWanted(moves))) return LEFT;
+      if (!(await isWanted(there, told))) return LEFT;
       const seen = { at: dateOf(times.at), otherAt: dateOf(times.otherAt) };
       return act(() => actions.swapSlots(post.id, other.id, seen), {
         done: (_, ready, moment) =>
           swappedSays(fresh(post, ready), fresh(other, ready), room, moment),
         undo: async () => {
-          const why = whyNoSwapBack(times, Date.now() + offset);
+          const here = [
+            { postId: post.id, at: times.at },
+            { postId: other.id, at: times.otherAt },
+          ];
+          const why = () => whyNoSwapBack(times, Date.now() + offset);
+          if (why() === null && !(await isWanted(here))) return LEFT;
+          const isOver = why();
           // The other way round, so that who had no slot has none again.
-          return why === null
+          return isOver === null
             ? actions.swapSlots(other.id, post.id, seen)
-            : refused(why);
+            : refused(isOver);
         },
         undone: (ready) => undoneSays(fresh(post, ready)),
       });

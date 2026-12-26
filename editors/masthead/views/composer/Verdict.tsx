@@ -1,6 +1,5 @@
 /** Asking for a review, and answering one. */
 import { useId } from "react";
-import { inboxQuestion } from "../../lib/audience.js";
 import { whyImagesWait } from "../../lib/outside.js";
 import { turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
@@ -8,7 +7,8 @@ import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk, whyNotMine, whyNotReady } from "../../lib/verdicts.js";
 import { noWay } from "../../lib/waiting.js";
 import { newSays, readSays } from "../../lib/what-is-new.js";
-import { Button, useSure } from "../../ui/index.js";
+import { useInbox } from "../../lib/use-inbox.js";
+import { Button } from "../../ui/index.js";
 import { Started } from "../desk/AskForm.js";
 import { Quote } from "../desk/Row.js";
 import { isStuck } from "./draft.js";
@@ -133,8 +133,7 @@ export function Approve({
   const { post, news } = view;
   const { state } = post;
   const room = useRoom();
-  const now = useMinute();
-  const sure = useSure();
+  const inbox = useInbox();
   const toRead = useToRead(reading);
   const isClash = view.saving.is === "clash";
   // What has just come in isn't among what is to be read before the next pause.
@@ -168,8 +167,7 @@ export function Approve({
     if ((await steps.approve()).ok) onApproved?.();
   };
   const ask = async () => {
-    const question = inboxQuestion(state, room, now, { is: "approve" });
-    if (question === null || (await sure(question))) await approve();
+    if (await inbox(post.id, { is: "approve" })) await approve();
   };
   return (
     <Button
