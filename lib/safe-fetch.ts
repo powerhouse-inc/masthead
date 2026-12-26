@@ -1,6 +1,6 @@
 /**
- * Fetching an address that somebody pasted, such as the link of a post. For the
- * server only.
+ * Fetching an address that somebody pasted, such as the link of a post, or
+ * sending something there. For the server only.
  *
  * Whoever pastes an address chooses where the Switchboard connects to, and that
  * can be a service that only its own network reaches. So a name is looked up
@@ -231,10 +231,13 @@ export function safeFetch(
   address: string | URL,
   {
     method = "GET",
+    body,
     headers = {},
     signal = AbortSignal.timeout(PATIENCE_MS),
   }: {
-    method?: "GET" | "HEAD";
+    method?: "GET" | "HEAD" | "POST";
+    /** For a POST, sent as it is. */
+    body?: string;
     headers?: Record<string, string>;
     signal?: AbortSignal;
   } = {},
@@ -247,6 +250,9 @@ export function safeFetch(
         accept: "*/*",
         "accept-encoding": "identity",
         "user-agent": "Masthead",
+        ...(body !== undefined && {
+          "content-length": String(Buffer.byteLength(body)),
+        }),
         ...headers,
       },
       // No connection that was opened for another request, and to who knows where.
@@ -274,6 +280,6 @@ export function safeFetch(
         incoming.destroy();
       }
     });
-    request.end();
+    request.end(body);
   });
 }

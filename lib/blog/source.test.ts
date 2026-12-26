@@ -19,4 +19,13 @@ describe("the source of the articles", () => {
     setArticlesSource(source);
     expect(articlesSource()).toBe(source);
   });
+
+  it("is the same one for a second copy of this module", async () => {
+    const { source } = memoryArticles(blog(), []);
+    setArticlesSource(source);
+    vi.resetModules();
+    const other = await import("./source.js");
+    expect(other.setArticlesSource).not.toBe(setArticlesSource);
+    expect(other.articlesSource()).toBe(source);
+  });
 });

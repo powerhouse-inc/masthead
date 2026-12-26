@@ -9,10 +9,12 @@ const NONE: Articles = {
   tags: () => Promise.resolve([]),
 };
 
-let current: Articles | null = null;
+const KEY = Symbol.for("masthead.blog-articles");
+/** Kept on `globalThis`: the two subgraphs may be separate bundles. */
+const holder = globalThis as { [KEY]?: Articles | null };
 
-export const articlesSource = (): Articles => current ?? NONE;
+export const articlesSource = (): Articles => holder[KEY] ?? NONE;
 
 export function setArticlesSource(source: Articles | null): void {
-  current = source;
+  holder[KEY] = source;
 }
