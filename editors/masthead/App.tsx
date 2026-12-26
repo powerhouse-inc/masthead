@@ -1,6 +1,6 @@
 /** Masthead. Where its data comes from and where it runs is handed in. */
 import { useEffect } from "react";
-import type { Newsroom } from "./lib/newsroom.js";
+import type { Newsroom, Snapshot } from "./lib/newsroom.js";
 import { PlaceProvider } from "./lib/use-place.js";
 import { ReadyProvider, useSnapshot } from "./lib/use-newsroom.js";
 import { RunProvider } from "./lib/use-run.js";
@@ -16,6 +16,16 @@ export interface AppProps {
   host: Host;
 }
 
+/**
+ * Whose words the page holds. For somebody else, everything below is made anew,
+ * so that nobody sees what another person has typed, a key least of all, or can
+ * take back what they did.
+ */
+const personAt = (snapshot: Snapshot): string =>
+  snapshot.status === "ready"
+    ? `${snapshot.publication.id} ${snapshot.me.id}`
+    : "nobody";
+
 export function App({ newsroom, host }: AppProps) {
   const snapshot = useSnapshot(newsroom);
   const [root, width] = useWidth<HTMLDivElement>("px");
@@ -25,7 +35,7 @@ export function App({ newsroom, host }: AppProps) {
       <div className="mh-app">
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
-            <ToastProvider>
+            <ToastProvider key={personAt(snapshot)}>
               {snapshot.status === "ready" ? (
                 <PlaceProvider>
                   <ReadyProvider newsroom={newsroom} ready={snapshot}>
