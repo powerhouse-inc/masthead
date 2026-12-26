@@ -546,14 +546,37 @@ describe("a connection whose channel is gone", () => {
     await lose(channelId);
     double.isOn = false;
     vi.useFakeTimers({ toFake: ["setTimeout"] });
-    const over = prepareChannels(host());
-    await vi.advanceTimersByTimeAsync(30_000);
+    const over = vi.fn();
+    void prepareChannels(host()).then(over);
+    for (let n = 0; n < 20; n++) await vi.advanceTimersByTimeAsync(5000);
+    expect(over).not.toHaveBeenCalled();
     expect(leftOver()).toEqual(ONE_LEFT);
     double.isOn = true;
-    await vi.advanceTimersByTimeAsync(30_000);
-    await over;
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(over).toHaveBeenCalled();
+    }, 20_000);
     vi.useRealTimers();
     expect(leftOver()).toEqual(NOTHING_LEFT);
+  });
+
+  it("stays, and the log says so, where the engine never runs", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await lose(channelId);
+    double.isOn = false;
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const over = vi.fn();
+    void prepareChannels(host()).then(over);
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(over).toHaveBeenCalled();
+    }, 20_000);
+    vi.useRealTimers();
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
+      /without a channel is still there: .*PH_WORKFLOWS_ENABLED/,
+    );
   });
 
   it("stays as long as not every publication can be read", async () => {

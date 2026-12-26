@@ -257,14 +257,14 @@ const LOOK_AGAIN_MS = 5000;
 /** The engine starts by itself, later than Masthead. */
 const PATIENCE_MS = 5 * 60_000;
 
-async function isRunning(engine: Engine): Promise<boolean> {
-  for (let waited = 0; waited <= PATIENCE_MS; waited += LOOK_AGAIN_MS) {
-    if ((await engine.available()).ok) return true;
+/** Waits for the engine, but not forever: it may be turned off. */
+async function untilItRuns(engine: Engine): Promise<void> {
+  for (let waited = 0; waited < PATIENCE_MS; waited += LOOK_AGAIN_MS) {
+    if ((await engine.available()).ok) return;
     await new Promise<void>((go) => {
       setTimeout(go, LOOK_AGAIN_MS).unref();
     });
   }
-  return false;
 }
 
 /**
@@ -277,7 +277,10 @@ export async function prepareChannels(host: Host): Promise<void> {
   if (!(await enforcement()).ok) return;
   // The connections first: a channel is in its publication before it has one.
   const gone = await withoutPublication(await engine.channels());
-  if (gone.length === 0 || !(await isRunning(engine))) return;
+  if (gone.length === 0) return;
+  // If it doesn't run by then, each says so in the log, and the next start
+  // tries again.
+  await untilItRuns(engine);
   for (const channelId of gone) {
     await whileMine(channelId, () => engine.disconnect(channelId)).catch(
       (error: unknown) =>
