@@ -40,11 +40,25 @@ export function PostMarks({
 }
 
 /** A post as an object: when, what, where to, and what holds it up. */
-export function PostCard({ post, at }: { post: PostDoc; at: number | null }) {
+export function PostCard({
+  post,
+  at,
+  leaves,
+}: {
+  post: PostDoc;
+  at: number | null;
+  /** Its time has come: it goes out, or is out and leaves the line. */
+  leaves?: "now" | "gone";
+}) {
   const room = useRoom();
   const now = useMinute();
-  const { tone, red, soon, idea } = look(post.state, room, now);
-  const { text, urgent } = standing(post.state, room);
+  const own = look(post.state, room, now);
+  const { red, soon, idea } = own;
+  // As black as it was while it hung there.
+  const tone = leaves ? "ink" : own.tone;
+  const { text, urgent } = leaves
+    ? { text: leaves === "gone" ? "Out" : "Going out", urgent: false }
+    : standing(post.state, room);
   return (
     <a
       className="mh-post"

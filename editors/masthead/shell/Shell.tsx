@@ -98,11 +98,15 @@ const Loading = () => (
 
 /** In the last minute and while something goes out, the band turns black. */
 function Moment({ root }: { root: RefObject<HTMLDivElement | null> }) {
-  const { isMoment } = useRun();
+  const { isMoment, payoff } = useRun();
   useLayoutEffect(() => {
     root.current?.setAttribute("data-moment", isMoment ? "live" : "");
   }, [root, isMoment]);
-  return null;
+  return (
+    <p className="sr-only" aria-live="polite">
+      {payoff && `It’s out: ${titleOf(payoff.post)}`}
+    </p>
+  );
 }
 
 /** After a change of screens: starts at the top, and says where one is. */

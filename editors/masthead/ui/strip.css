@@ -21,6 +21,10 @@
       font-size: 2.125rem;
       view-transition-name: mh-clock;
     }
+    & .mh-clock[data-size="out"] {
+      bottom: 14px;
+      font-size: 1.6875rem;
+    }
     & .mh-node {
       bottom: 0;
       width: 13px;
@@ -76,6 +80,9 @@
     }
     .mh-strip .mh-clock {
       font-size: 1.75rem;
+    }
+    .mh-strip .mh-clock[data-size="out"] {
+      font-size: 1.375rem;
     }
     .mh-strip .mh-node {
       display: none;
