@@ -64,7 +64,9 @@ async function askRoom(call: Asking) {
     }
     const around = await aroundOf(call, inside, actor);
     const from = room.reach(wanted, before);
-    if (!room.has(version, before, from) || me()?.role !== actor.role) {
+    const missing = room.missing(version, before, from);
+    if (missing.length > 0 || me()?.role !== actor.role) {
+      if (missing.length > 0) await room.fetch(missing);
       await room.catchUp();
       // What it needs may be changing with others right now. They get their turn.
       await new Promise<void>((go) => {

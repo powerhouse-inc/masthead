@@ -10,9 +10,10 @@
 import { randomUUID } from "node:crypto";
 import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
-import type { Authors } from "../../../lib/authors.js";
+import { NOBODY, type Authors, type Writers } from "../../../lib/authors.js";
 import type { Role } from "../../../lib/roles.js";
 import { keptTables } from "../accepted.js";
+import { logFailure } from "../errors.js";
 import { approvedWith, type ApprovedVersion } from "../approved.js";
 import { madeFor } from "../permissions/create.js";
 import {
@@ -75,9 +76,16 @@ export const MOST_RESTING = 500;
  */
 const MOST_PASSES = 50;
 
+/** So long after it failed, a post's history is looked at again. */
+const UNNAMED_MS = 60_000;
+
 /** Whether everything has happened to a post that will by itself. */
 const isResting = ({ status }: State) =>
   status === "PUBLISHED" || status === "ARCHIVED";
+
+/** What can change without a new revision. */
+const besides = ({ approved, authors, changedBy, outside }: RoomPost) =>
+  JSON.stringify([approved, authors, changedBy, outside]);
 
 export class Room {
   /** Another one after a restart: then everybody gets everything once. */
@@ -95,16 +103,22 @@ export class Room {
     people: Record<Role, string[]>;
   };
   private readonly entries = new Map<string, Entry>();
-  /** The posts that aren't there any more, and since which version. */
+  /**
+   * The posts that aren't there any more, and since which version. It only
+   * grows, by one id for each post that is deleted, which nobody does here.
+   */
   private readonly gone = new Map<string, number>();
   /** What has changed and wasn't read since. */
   private readonly stale = new Set<string>();
-  /** The same for what somebody asks for, though it hasn't changed. */
-  private readonly wanted = new Set<string>();
+  /** Whose words these hold couldn't be read, and when that was tried. */
+  private readonly unnamed = new Map<string, number>();
   /** What changes together at this moment, and isn't read until it is over. */
   private readonly held = new Set<string>();
   /** The posts that were made since the copy has begun. */
   private readonly made = new Set<string>();
+  /** The publication, once it is known which posts are its own. */
+  private listed?: string;
+  private fetching: Promise<void> = Promise.resolve();
   private loading?: Promise<void>;
   private running?: Promise<void>;
 
@@ -115,8 +129,8 @@ export class Room {
   /** Something has happened to a document. */
   hear(id: string): void {
     if (
-      !this.isLoaded ||
-      id === this.current?.document.header.id ||
+      this.listed === undefined ||
+      id === this.listed ||
       this.entries.has(id) ||
       this.made.has(id)
     ) {
@@ -213,6 +227,9 @@ export class Room {
   async catchUp(): Promise<void> {
     this.usedAt = Date.now();
     await this.load();
+    for (const [id, triedAt] of this.unnamed) {
+      if (Date.now() - triedAt >= UNNAMED_MS) this.hear(id);
+    }
     if (!this.running && this.due().length > 0) {
       this.running = this.take(this.publication.header.id);
     }
@@ -239,13 +256,43 @@ export class Room {
     return rest.some((at) => at < reached) ? reached : 0;
   }
 
-  /** Whether all that `since` gives is here. Otherwise it has to be read. */
-  has(version: number, had: number, from: number): boolean {
-    const missing = this.newsSince(version, had, from).filter(
-      ([, { post }]) => !post,
+  /** What `since` would give, and isn't here: `fetch` reads it. */
+  missing(version: number, had: number, from: number): string[] {
+    return this.newsSince(version, had, from).flatMap(([id, { post }]) =>
+      post ? [] : [id],
     );
-    for (const [id] of missing) this.wanted.add(id);
-    return missing.length === 0;
+  }
+
+  /**
+   * Reads posts that rest, for somebody who asks for them. One reading comes
+   * after the other, and nobody else waits for them.
+   */
+  fetch(ids: readonly string[]): Promise<void> {
+    const fetching = this.fetching.then(() => this.fetchNow(ids));
+    this.fetching = fetching.catch(() => undefined);
+    return fetching;
+  }
+
+  private async fetchNow(ids: readonly string[]): Promise<void> {
+    for (let at = 0; at < ids.length; at += PAGE) {
+      const asked = new Map<string, Entry>();
+      for (const id of ids.slice(at, at + PAGE)) {
+        const entry = this.entries.get(id);
+        const isBusy = this.stale.has(id) || this.held.has(id);
+        if (entry && !entry.post && !isBusy) asked.set(id, entry);
+      }
+      if (asked.size === 0) continue;
+      const found = await this.readPosts(
+        ...([[...asked.keys()], this.publication, new Map()] as const),
+      );
+      for (const [id, entry] of asked) {
+        // If it has changed meanwhile, the copy has it, or reads it next.
+        if (this.entries.get(id) !== entry || this.stale.has(id)) continue;
+        const post = found.find((one) => one.id === id);
+        if (post?.revision === entry.revision) entry.post = post;
+        else this.stale.add(id);
+      }
+    }
   }
 
   /** Lets go of posts that rest, but for the newest: they can be read again. */
@@ -257,9 +304,7 @@ export class Room {
   }
 
   private due(): string[] {
-    return [...new Set([...this.stale, ...this.wanted])].filter(
-      (id) => !this.held.has(id),
-    );
+    return [...this.stale].filter((id) => !this.held.has(id));
   }
 
   private load(): Promise<void> {
@@ -275,6 +320,7 @@ export class Room {
 
   private async readAll(): Promise<void> {
     this.entries.clear();
+    this.listed = undefined;
     const found = await findPublication(this.driveId);
     if (!found) throw new Error(`Drive ${this.driveId} has no publication`);
     const { id } = found.header;
@@ -293,6 +339,8 @@ export class Room {
       const isOurs = heard === id || this.entries.has(heard);
       if (!isOurs && !this.made.has(heard)) this.stale.delete(heard);
     }
+    // From here on it can, and hears of nothing else.
+    this.listed = id;
     await this.take(id);
     this.isLoaded = true;
   }
@@ -315,7 +363,6 @@ export class Room {
         for (const id of ids) {
           taken.add(id);
           this.stale.delete(id);
-          this.wanted.delete(id);
         }
         if (ids.includes(publicationId)) {
           publication = await this.readPublication();
@@ -368,8 +415,7 @@ export class Room {
       }
       const isOther =
         before?.revision !== post.revision ||
-        (before.post !== null &&
-          JSON.stringify(before.post.outside) !== JSON.stringify(post.outside));
+        (before.post !== null && besides(before.post) !== besides(post));
       this.entries.set(id, {
         version: isOther ? version : before.version,
         revision: post.revision,
@@ -392,6 +438,30 @@ export class Room {
     );
     const people = { AUTHOR: authors, EDITOR: editors, ADMIN: admins };
     return { document, people };
+  }
+
+  /**
+   * Whose words a post holds. Undefined if its history can't be had: it is shown
+   * without names then, so that one post never keeps all others away.
+   */
+  private async writersIn(
+    document: PostDocument,
+    read: ReadonlyMap<string, RoomPost>,
+  ): Promise<Writers | undefined> {
+    const { id } = document.header;
+    // What nobody was named for is nothing to go on from.
+    const before = this.unnamed.has(id)
+      ? undefined
+      : (read.get(id) ?? this.entries.get(id)?.post ?? undefined);
+    try {
+      const { authors, changedBy } = await writersOf(document, before);
+      this.unnamed.delete(id);
+      return { authors, changedBy };
+    } catch (error) {
+      logFailure(`The history of post ${id} can't be read`, error);
+      this.unnamed.set(id, Date.now());
+      return undefined;
+    }
   }
 
   private async readPosts(
@@ -430,25 +500,27 @@ export class Room {
         return undefined;
       }
       const { global: revision = 0 } = document.header.revision;
-      const before = read.get(id) ?? this.entries.get(id)?.post;
-      const { authors, changedBy } =
-        isKnown && row.revision === revision
-          ? {
-              authors: JSON.parse(row.authors) as Authors,
-              changedBy: row.changed_by,
-            }
-          : await writersOf(document, before ?? undefined);
-      await saveRow(
-        {
-          ...{ postId: id, publicationId: publication.header.id, revision },
-          restsSince: isResting(document.state.global)
-            ? lastModifiedAtUtcIso
-            : null,
-          ...{ authors, changedBy },
-        },
-        seen.get(id) ?? 0,
-        row,
-      );
+      const isUpToDate = isKnown && row.revision === revision;
+      const writers = isUpToDate
+        ? {
+            authors: JSON.parse(row.authors) as Authors,
+            changedBy: row.changed_by,
+          }
+        : await this.writersIn(document, read);
+      if (writers) {
+        await saveRow(
+          {
+            ...{ postId: id, publicationId: publication.header.id, revision },
+            restsSince: isResting(document.state.global)
+              ? lastModifiedAtUtcIso
+              : null,
+            ...writers,
+          },
+          seen.get(id) ?? 0,
+          row,
+        );
+      }
+      const { authors, changedBy } = writers ?? NOBODY;
       const last = versions.get(id);
       return {
         ...{ id, revision, changedAt: lastModifiedAtUtcIso },

@@ -11,7 +11,7 @@ import { Publication } from "../../document-models/publication/index.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
 import { problem, refusal, type Words } from "./errors.js";
 import { POST_WORDS } from "./post-errors.js";
-import { afterChange, beforeChange } from "./room/news.js";
+import { beforeChange } from "./room/news.js";
 
 /** Both kinds of documents have errors of the same name. */
 const wordsOf = (type: string): Words | undefined =>
@@ -78,14 +78,14 @@ export async function apply(
   documentId: string,
   actions: Action[],
 ) {
-  await beforeChange(documentId);
+  const end = await beforeChange(documentId);
   try {
     const handle = await write.execute(documentId, "main", actions);
     const { job } = await handle.readable;
     return job.result;
   } finally {
     // Also if it failed: nobody knows then what has become of it.
-    afterChange(documentId);
+    end();
   }
 }
 

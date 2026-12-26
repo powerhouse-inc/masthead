@@ -2112,7 +2112,7 @@ describe("the version that was approved last", () => {
   it("doesn't stop the approval if it can't be kept", async () => {
     const postId = await submittedPost();
     const keep = vi.spyOn(approved, "keepApproved");
-    keep.mockResolvedValueOnce();
+    keep.mockResolvedValueOnce(false);
     keep.mockRejectedValueOnce(new Error("database is gone"));
     await expect(
       reactor.send(postId, eli.id, [review(eli)]),

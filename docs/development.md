@@ -124,7 +124,7 @@ Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody,
 
 ## How pages see changes
 
-`mastheadRoom` answers from one copy of each publication in memory (`subgraphs/masthead-api/room/`). It reads a document again only after somebody has told it of a change. So **everything that changes a post, a publication or a group goes through `write` or `apply` in `writes.ts`**, or calls `beforeChange` and `afterChange` of `room/news.ts` itself. What changes several documents at once is wrapped in `together`, so that no answer holds half of it. `MASTHEAD_ROUNDS=100 pnpm exec vitest run subgraphs/masthead-api/room/random-run.test.ts` looks for what was forgotten.
+`mastheadRoom` answers from one copy of each publication in memory (`subgraphs/masthead-api/room/`). It reads a document again only after somebody has told it of a change. So **everything that changes a post, a publication or a group goes through `write` or `apply` in `writes.ts`**, or calls `beforeChange` of `room/news.ts` itself, and what that gives once the change is over. What changes beside the document, such as a copy of an image, is told with `afterChange`. What changes several documents at once is wrapped in `together`, so that no answer holds half of it. `MASTHEAD_ROUNDS=100 pnpm exec vitest run subgraphs/masthead-api/room/random-run.test.ts` looks for what was forgotten.
 
 ## Tests
 

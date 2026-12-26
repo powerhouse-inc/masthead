@@ -49,6 +49,7 @@ import {
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
+import { afterChange } from "./room/news.js";
 import { MastheadPostChange, MastheadSeenPlaceInput } from "./schema.js";
 import { noteSent, sentBefore } from "./sent.js";
 import { apply, rehearse } from "./writes.js";
@@ -114,7 +115,8 @@ async function send(call: Sending) {
     await noteAccepted(groups, Date.parse(last));
     await passOn(request.clients, postId, actions);
     try {
-      await keepApproved(db, postId, states);
+      // The pages may have asked already, and got the version of before.
+      if (await keepApproved(db, postId, states)) afterChange(postId);
     } catch (error) {
       // The actions are in, and that is what the caller asks for.
       logFailure(`Post ${postId}: its approved version isn't kept yet`, error);
