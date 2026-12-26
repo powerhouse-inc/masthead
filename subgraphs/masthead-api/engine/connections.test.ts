@@ -519,18 +519,22 @@ describe("a connection whose channel is gone", () => {
     );
   });
 
+  it("isn't for an admin of another publication", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await lose(channelId);
+    const { driveId: theirs } = await api.create(stranger);
+    await expect(
+      run("mastheadDisconnect", { channelId, driveId: theirs }, stranger),
+    ).rejects.toMatchObject(refusal("CHANNEL_NOT_FOUND", /Reload/));
+    expect(leftOver()).toEqual(ONE_LEFT);
+  });
+
   it("is taken down at the start, and no other", async () => {
     const [stays, goes] = [await addChannel(), await addChannel()];
     await connect(stays);
     await connect(goes);
     await lose(goes);
-    // Somebody's document that only says it is a publication changes nothing.
-    const drive = api.addDrive({ owner: stranger });
-    for (const global of [{}, { channels: [null] }, undefined]) {
-      const fake = Publication.utils.createDocument();
-      Object.assign(fake.state, { global });
-      api.addDocument(drive, fake);
-    }
     await prepareChannels(host());
     expect(leftOver()).toEqual(ONE_LEFT);
     expect(await run("mastheadCheckChannel", { channelId: stays })).toEqual({
@@ -579,25 +583,95 @@ describe("a connection whose channel is gone", () => {
     );
   });
 
-  it("stays as long as not every publication can be read", async () => {
-    const channelId = await addChannel();
-    await connect(channelId);
-    const { publicationId } = await run<{ publicationId: string }>(
-      "mastheadMe",
-    );
-    const { read } = switchboard().client;
-    const find = read.find.bind(read);
-    vi.spyOn(read, "find").mockImplementation(async (...args) => {
-      const page = await find(...args);
-      const hidden = (one: PHDocument) =>
-        one.header.id === publicationId
-          ? { ...one, state: { auth: one.state.auth } }
-          : one;
-      return { ...page, results: page.results.map(hidden) } as typeof page;
+  describe("can't be told from one in use by a look that sees too little:", () => {
+    /** Changes what the Switchboard gets when it reads the publication. */
+    async function publicationReadsAs(
+      change: (publication: PHDocument) => PHDocument[],
+      times = Infinity,
+    ) {
+      const { publicationId } = await run<{ publicationId: string }>(
+        "mastheadMe",
+      );
+      const { read } = switchboard().client;
+      let count = 0;
+      const changed = (found: PHDocument[]) =>
+        found.flatMap((one) =>
+          one.header.id === publicationId && count++ < times
+            ? change(structuredClone(one))
+            : [one],
+        );
+      const [find, getMany] = [read.find.bind(read), read.getMany.bind(read)];
+      vi.spyOn(read, "find").mockImplementation(async (...args) => {
+        const page = await find(...args);
+        return { ...page, results: changed(page.results) };
+      });
+      vi.spyOn(read, "getMany").mockImplementation(async (...args) =>
+        changed(await getMany(...args)),
+      );
+    }
+    const without = (channelId: string) => (one: PHDocument) => {
+      const { global } = one.state as unknown as {
+        global: { channels: { id: string }[] };
+      };
+      global.channels = global.channels.filter(({ id }) => id !== channelId);
+      return [one];
+    };
+
+    it("one that doesn't find the publication", async () => {
+      const [used, lost] = [await addChannel(), await addChannel()];
+      await connect(used);
+      await connect(lost);
+      await lose(lost);
+      const before = leftOver();
+      await publicationReadsAs(() => []);
+      await prepareChannels(host());
+      expect(leftOver()).toEqual(before);
     });
-    // The start writes that to the log.
-    await expect(prepareChannels(host())).rejects.toThrow(/can't be read/);
-    expect(leftOver()).toEqual(ONE_LEFT);
+
+    it("one that finds it without its content, or something else", async () => {
+      const channelId = await addChannel();
+      await connect(channelId);
+      for (const change of [
+        ({ state, ...one }: PHDocument) => [
+          { ...one, state: { auth: state.auth } as PHDocument["state"] },
+        ],
+        (one: PHDocument) => [
+          ...without(channelId)({
+            ...one,
+            header: { ...one.header, id: "with-its-id-as-its-slug" },
+          }),
+        ],
+      ]) {
+        await publicationReadsAs(change);
+        await prepareChannels(host());
+        vi.restoreAllMocks();
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        expect(leftOver()).toEqual(ONE_LEFT);
+      }
+    });
+
+    it("one that was wrong only the first time", async () => {
+      const channelId = await addChannel();
+      await connect(channelId);
+      await publicationReadsAs(without(channelId), 1);
+      await prepareChannels(host());
+      expect(leftOver()).toEqual(ONE_LEFT);
+    });
+
+    it("one that fails", async () => {
+      const [used, lost] = [await addChannel(), await addChannel()];
+      await connect(used);
+      await connect(lost);
+      const before = leftOver();
+      await publicationReadsAs(() => {
+        throw new Error("two documents go by this name");
+      });
+      await prepareChannels(host());
+      expect(leftOver()).toEqual(before);
+      expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
+        /couldn't be checked: two documents/,
+      );
+    });
   });
 });
 

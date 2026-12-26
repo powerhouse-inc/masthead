@@ -17,7 +17,6 @@ import {
   allowOperations,
   allWorkflows,
   apply,
-  channelsWithDocuments,
   deleteDocument,
   findDocument,
   hasDocuments,
@@ -35,7 +34,7 @@ import {
 import { isDeliveryId, lookUp, type Journal } from "./runs.js";
 import { AskLater, ask, available, tell, type Host } from "./runtime.js";
 import { deleteSecrets, replaceSecrets } from "./secrets.js";
-import { sealKeys } from "./seal-store.js";
+import { sealKeys, type Connected } from "./seal-store.js";
 import { tries } from "./tries.js";
 import {
   act,
@@ -57,12 +56,12 @@ export interface Engine {
 
   /** Whether a channel has a connection, or what is left of one. */
   hasConnection(channelId: string): Promise<boolean>;
-  /** Every channel that has one. */
-  channels(): Promise<string[]>;
+  /** Every channel that has one, and the publication it was connected for. */
+  channels(): Promise<Connected[]>;
 
   /** Saves how to sign in to a channel, in place of what was there. */
   connect(
-    channel: { id: string; moduleId: string },
+    channel: { id: string; moduleId: string; publicationId: string },
     fields: readonly { name: string; value: string }[],
   ): Promise<{ connectionId: string; workflowId: string }>;
 
@@ -476,16 +475,20 @@ export function createEngine(host: Host): Engine {
       }
     },
 
-    channels: channelsWithDocuments,
+    channels: () => sealKeys().channels(),
     hasConnection: hasDocuments,
 
-    async connect({ id: channelId, moduleId }, fields) {
+    async connect({ id: channelId, moduleId, publicationId }, fields) {
       const piece = pieceOf(moduleId);
       return forPerson(host, channelId, async () => {
         const form = await formOf(host, piece);
         const { config, secrets } = filledIn(form, fields);
         // Off until it is complete, so that nothing goes out half-way.
         await turnOff(host, channelId);
+        // The table first, so that whatever a crash leaves behind is in it. The
+        // connection gets the same key before the workflow is turned on again.
+        const sealKey = newSealKey();
+        await sealKeys().set({ channelId, publicationId }, sealKey);
         const connectionId = await needDocument("connection", channelId, (id) =>
           deleteSecrets(host, id),
         );
@@ -493,10 +496,6 @@ export function createEngine(host: Host): Engine {
           connectionId,
           connectionActions(piece, form.authType, config),
         );
-        // One key, to the table and to the connection, before the workflow is
-        // turned on. A crash leaves the channel off until it is connected again.
-        const sealKey = newSealKey();
-        await sealKeys().set(channelId, sealKey);
         await replaceSecrets(
           host,
           connectionId,

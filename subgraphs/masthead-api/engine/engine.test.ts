@@ -57,6 +57,14 @@ let ids = 0;
 /** Another delivery, or another channel. */
 const newId = (what: string) => `${what}-${String(++ids).padStart(8, "0")}`;
 
+/** A channel of some publication, for `connect`. */
+const channelOf = (moduleId: string, id = newId("channel")) => ({
+  id,
+  channelId: id,
+  moduleId,
+  publicationId: "the-daily",
+});
+
 /** Everything that was printed, to look for secrets in it. */
 const printed: string[] = [];
 
@@ -105,7 +113,7 @@ function crash() {
 
 async function connected() {
   const channelId = newId("channel");
-  const channel = { id: channelId, moduleId: "webhook" };
+  const channel = channelOf("webhook", channelId);
   const ids = await engine.connect(channel, FIELDS);
   return { channel, channelId, ...ids };
 }
@@ -266,7 +274,7 @@ describe("connecting a channel", () => {
     [[...FIELDS, { name: "hunter2", value: "x" }], "UNKNOWN_FIELD", /Reload/],
     [[...FIELDS, FIELDS[0]], "UNKNOWN_FIELD", /Reload/],
   ])("refuses a form such as %o", async (fields, code, message) => {
-    const channel = { id: newId("channel"), moduleId: "webhook" };
+    const channel = channelOf("webhook");
     const failure = await engine
       .connect(channel, fields)
       .catch((e: Error) => e);
@@ -279,7 +287,7 @@ describe("connecting a channel", () => {
   it("isn't for channels that need no connection", async () => {
     for (const moduleId of ["blog", "substack", "nope"]) {
       await expect(
-        engine.connect({ id: newId("channel"), moduleId }, FIELDS),
+        engine.connect(channelOf(moduleId), FIELDS),
       ).rejects.toMatchObject({ extensions: { code: "NO_CONNECTION_NEEDED" } });
     }
   });
@@ -290,7 +298,7 @@ describe("connecting a channel", () => {
       ok: false,
       reason: expect.stringMatching(/PH_WORKFLOWS_ENABLED=true/) as string,
     });
-    const channel = { id: newId("channel"), moduleId: "webhook" };
+    const channel = channelOf("webhook");
     await expect(engine.connect(channel, FIELDS)).rejects.toMatchObject({
       extensions: { code: "WORKFLOWS_OFF" },
       message: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
@@ -303,7 +311,7 @@ describe("connecting a channel", () => {
   });
 
   it("can be repeated, wherever it broke off", async () => {
-    const channel = { id: newId("channel"), moduleId: "webhook" };
+    const channel = channelOf("webhook");
     for (let step = 1, isOver = false; !isOver; step++) {
       for (const isDone of [false, true]) {
         const start = api.stopAt(step, isDone);
@@ -398,7 +406,7 @@ describe("signing in on the channel's own page", () => {
   ];
   const signingIn = async () => {
     const channelId = newId("channel");
-    await engine.connect({ id: channelId, moduleId: "x" }, app);
+    await engine.connect(channelOf("x", channelId), app);
     return channelId;
   };
 
@@ -970,7 +978,7 @@ describe("when the journal has lost a try", () => {
   it("one that certainly didn't go out can go out on a new connection", async () => {
     const { channel, channelId } = await connected();
     const deliveryId = newId("delivery");
-    await sealKeys().set(channelId, "ab".repeat(32));
+    await sealKeys().set(channel, "ab".repeat(32));
     expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
       kind: "not-sent",
       reason: expect.stringMatching(/connect the channel again/) as string,
@@ -1369,7 +1377,7 @@ describe("Masthead's seal", () => {
   });
 
   it("is written before the workflow is on, so a crash leaves no gap", async () => {
-    const channel = { id: newId("channel"), moduleId: "webhook" };
+    const channel = channelOf("webhook");
     // A stop after the table key, before the connection's secret of it.
     for (const at of ["createSecret"] as const) {
       double.before = (mutation) => {
@@ -1449,8 +1457,8 @@ describe("Masthead's seal", () => {
   });
 
   it("that doesn't fit the connection's key refuses no post either", async () => {
-    const { channelId } = await connected();
-    await sealKeys().set(channelId, "ab".repeat(32));
+    const { channel, channelId } = await connected();
+    await sealKeys().set(channel, "ab".repeat(32));
     const deliveryId = newId("delivery");
     const first = await engine.send(channelId, deliveryId, POST);
     expect(first).toMatchObject({ kind: "not-sent" });
