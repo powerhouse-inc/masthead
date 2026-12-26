@@ -11,7 +11,7 @@ import { publicationLock } from "../access.js";
 import type { ApprovedVersion } from "../approved.js";
 import { withLock } from "../locks.js";
 import { EngineDouble } from "../engine/testing.js";
-import { findPublication } from "../permissions/find.js";
+import { findPublication, type DriveId } from "../permissions/find.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { postTables } from "../post-tables.js";
 import { createNewsroom, PEOPLE, refusal, testDatabase } from "../testing.js";
@@ -746,6 +746,42 @@ it("begins another reading for what changes the moment one ends", async () => {
     copy = await next(copy);
     expect(copy.posts.get(postId)!.revision).toBeGreaterThanOrEqual(revision);
     await Promise.all(asking);
+  }
+});
+
+it("begins before a trade or after it, and never in the middle", async () => {
+  const { api, driveId } = await createNewsroom();
+  const run = <T>(name: string, args: object) =>
+    api.run<T>(name, args as Record<string, unknown>, ada.id);
+  const pair: string[] = [];
+  for (const days of [1, 2]) {
+    const { postId } = await run<{ postId: string }>("mastheadCreatePost", {
+      ...{ driveId, origin: crypto.randomUUID(), title: "News" },
+      status: "DRAFT",
+    });
+    const slotAt = new Date(Date.now() + days * 86_400_000).toISOString();
+    await run("mastheadSchedule", { postId, slotAt });
+    pair.push(postId);
+  }
+  const [postA, postB] = pair;
+  const at = new Date().toISOString();
+  for (let ticks = 0; ticks < 12; ticks++) {
+    forgetRooms();
+    // Two writes, and between them the posts have different titles.
+    const title = `Both ${ticks}`;
+    const change = (id: string) =>
+      api.write(id, actions.editContent({ title, by: ada, at }));
+    const changing = together(driveId, pair, async () => {
+      await change(postA);
+      await new Promise((go) => setTimeout(go, 100));
+      await change(postB);
+    });
+    for (let tick = 0; tick < ticks; tick++) await Promise.resolve();
+    const room = await roomFor(driveId as DriveId);
+    const titles = pair.map((id) => room.post(id)?.state.title);
+    expect([ticks, new Set(titles).size]).toEqual([ticks, 1]);
+    await changing;
+    for (const id of pair) afterChange(id);
   }
 });
 

@@ -88,7 +88,7 @@ export async function moveAll(
         await change();
       } catch (error) {
         settled.delete(driveId);
-        if (await putRight(driveId)) return;
+        if (await putRight(driveId, true)) return;
         throw error;
       }
       await forget(id);
@@ -108,7 +108,11 @@ const forget = async (publicationId: string) => {
  * Finishes what is noted for a publication, if anything is: puts the posts back,
  * unless the publication has changed, which came last. Says whether it had.
  */
-async function putRight(driveId: DriveId): Promise<boolean> {
+async function putRight(
+  driveId: DriveId,
+  /** Whether nobody sees the posts until this is over. */
+  isTogether: boolean,
+): Promise<boolean> {
   const publication = await findPublication(driveId);
   if (!publication) return false;
   const { id, revision } = publication.header;
@@ -121,9 +125,14 @@ async function putRight(driveId: DriveId): Promise<boolean> {
   if (!row) return false;
   const isDone = revision.global > row.revision;
   if (!isDone) {
-    for (const { postId, from, to } of JSON.parse(row.moves) as Move[]) {
-      await giveTime(postId, to, from, row.by_id);
-    }
+    const moves = JSON.parse(row.moves) as Move[];
+    const back = async () => {
+      for (const { postId, from, to } of moves) {
+        await giveTime(postId, to, from, row.by_id);
+      }
+    };
+    const ids = moves.map(({ postId }) => postId);
+    await (isTogether ? back() : together(driveId, ids, back));
   }
   await forget(id);
   settled.add(driveId);
@@ -149,7 +158,7 @@ export async function settleReplan(
   await withLock(lock, async () => {
     if (settled.has(driveId)) return;
     try {
-      await putRight(driveId);
+      await putRight(driveId, false);
       settled.add(driveId);
     } catch (error) {
       logFailure(`The posts of drive ${driveId} aren't put back yet`, error);

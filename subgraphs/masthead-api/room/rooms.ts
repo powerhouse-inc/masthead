@@ -32,7 +32,7 @@ interface Kept {
 
 const rooms = new Map<DriveId, Kept>();
 /** What changes together right now, by drive. A room begins after it. */
-const changing = new Map<DriveId, Promise<unknown>>();
+const changing = new Map<DriveId, Promise<void>>();
 let sweeper: NodeJS.Timeout | undefined;
 
 /** Forgets all of them, as a restart does. */
@@ -65,15 +65,18 @@ const listener: Listener = {
   },
   async together(named, ids, task) {
     const driveId = named as DriveId;
-    const release = await rooms.get(driveId)?.room.hold(ids);
-    const running = task().finally(() => release?.());
-    // A room that begins right now would read half of it.
-    const over = Promise.allSettled([running]);
+    const { promise: over, resolve: end } = Promise.withResolvers<void>();
+    // Before anything else: a room that begins now would read half of it, and
+    // one that is about to begin waits.
     changing.set(driveId, over);
+    let release: (() => void) | undefined;
     try {
-      return await running;
+      release = await rooms.get(driveId)?.room.hold(ids);
+      return await task();
     } finally {
+      release?.();
       if (changing.get(driveId) === over) changing.delete(driveId);
+      end();
     }
   },
 };
@@ -106,8 +109,11 @@ async function roomOf(driveId: DriveId, person: string): Promise<Kept> {
 
 /** With all that has happened until now. */
 async function ready(room: Room): Promise<void> {
-  // One that has begun leaves out what changes right now.
-  if (!room.isLoaded) await changing.get(room.driveId);
+  // One that has begun leaves out what changes right now. The others begin in
+  // the very moment in which nothing does.
+  while (!room.isLoaded && changing.has(room.driveId)) {
+    await changing.get(room.driveId);
+  }
   await room.catchUp();
 }
 
