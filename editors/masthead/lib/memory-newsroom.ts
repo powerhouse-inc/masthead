@@ -27,6 +27,7 @@ import {
   type PostStep,
   type StoredPost,
 } from "./memory-posts.js";
+import { createCopies } from "./memory-outside.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
 import { channelSteps, type Broken } from "./memory-channels.js";
 import { publicationActions } from "./memory-settings.js";
@@ -207,6 +208,15 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       publication,
     );
 
+  const copies = createCopies(() => shared.now());
+  /** Looks if a copy is there by now, which nobody has done anything for. */
+  let copied = "";
+  function lookAtCopies() {
+    const says = JSON.stringify(shared.posts().map(({ outside }) => outside));
+    if (says !== copied) changed();
+    copied = says;
+  }
+
   const shared: Server = {
     now: () => Math.round(start + performance.now()),
     iso: () => new Date(shared.now()).toISOString(),
@@ -235,8 +245,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         (time) => time.slotId === slotId,
       );
     },
-    posts: () => [...stored.values()].map(asDoc),
-    post: (postId) => asDoc(find(postId)),
+    posts: () => [...stored.values()].map((one) => copies.with(asDoc(one))),
+    post: (postId) => copies.with(asDoc(find(postId))),
     create(...steps) {
       const post = played(emptyPost(), ...steps);
       stored.set(post.document.header.id, post);
@@ -247,7 +257,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       const post = update(find(postId));
       stored.set(postId, post);
       changed();
-      return asDoc(post);
+      // The copying begins when a post is sent for a review.
+      return copies.with(asDoc(post));
     },
     changePublication: (...steps) => shared.commit(steps, []),
     tried: (...steps) => after(steps).state.global,
@@ -322,6 +333,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         }
         return address;
       });
+    const loadCopy = (postId: string, url: string) =>
+      answer(memory, () => {
+        const address = copies.load(memory.post(postId), url);
+        if (address === null) {
+          throw fail("FAILED", "There is no copy of this image yet.");
+        }
+        return address;
+      });
     function syncTime() {
       const next = memory.now() - Date.now();
       if (Math.abs(next - offset) < 1000) return;
@@ -357,6 +376,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       workflowsMissing: memory.workflowsMissing(),
       workflowsNearby: workflows,
       loadMedia,
+      loadCopy,
       syncTime,
       here: [...open].flatMap(([other, seen]) => (other === desk ? [] : seen)),
       lookAt,
@@ -377,12 +397,14 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         const timers = [
           setInterval(() => lookForDue(memory), LOOK),
           setInterval(() => finishSends(memory), BEAT),
+          setInterval(lookAtCopies, BEAT),
         ];
         return () => timers.forEach(clearInterval);
       },
       tick() {
         finishSends(memory);
         lookForDue(memory);
+        lookAtCopies();
       },
       skip(milliseconds) {
         start += milliseconds;

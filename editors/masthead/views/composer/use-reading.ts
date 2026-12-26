@@ -20,6 +20,7 @@ import {
   type WhatIsNew,
 } from "../../lib/what-is-new.js";
 import { LOOK_EVERY, scrollToBoxes, Sight } from "../../ui/in-sight.js";
+import { useSlowToEnd } from "../../ui/use-seen.js";
 import { spotOf } from "./on-screen.js";
 import {
   heardOf,
@@ -253,23 +254,16 @@ export function useNext({
   );
 }
 
-/** So long after the last of it, a press can approve. */
-const CALM = 1000;
-
 /**
  * As `useNext`, but the last one stays a moment longer: whoever presses one
  * button to go from place to place doesn't approve with a press too many.
  */
 export function useToRead(reading: Reading): ToRead | null {
   const next = useNext(reading);
-  const [held, hold] = useState(next);
-  if (next !== null && next !== held) hold(next);
-  useEffect(() => {
-    if (next !== null) return;
-    const timer = setTimeout(() => hold(null), CALM);
-    return () => clearTimeout(timer);
-  }, [next]);
-  return next ?? held;
+  const [last, setLast] = useState(next);
+  if (next !== null && next !== last) setLast(next);
+  const isOn = useSlowToEnd(next !== null);
+  return isOn ? (next ?? last) : null;
 }
 
 /** Whether all of the part has been on the screen. */

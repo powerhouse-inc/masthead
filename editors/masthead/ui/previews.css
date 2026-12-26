@@ -203,6 +203,10 @@
       sans-serif;
     text-align: start;
 
+    &[data-bad="true"] {
+      border-color: var(--mh-red);
+      color: var(--mh-red);
+    }
     & span {
       color: var(--pv-text);
       font-weight: 650;

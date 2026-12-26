@@ -13,6 +13,7 @@ import type {
   PostDoc,
   PostState,
 } from "./newsroom.js";
+import { hostOf, outsideIn } from "./outside.js";
 import { placesOf } from "./places.js";
 import type { Room } from "./room.js";
 import { joined } from "./time.js";
@@ -25,7 +26,9 @@ export type PartKey =
   /** The place itself: that it is there, and what it gets. */
   | `place:${string}`
   /** An image or a video, with its description. */
-  | `file:${string}`;
+  | `file:${string}`
+  /** Masthead's copy of an image from another server, by its address. */
+  | `outside:${string}`;
 
 export interface NewPart {
   key: PartKey;
@@ -173,6 +176,9 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
       const { text, approved } = own;
       add({ key: `${key}:${channelId}`, name, channelId, text, approved });
     }
+    if (channelId === withBody || (first === channelId && !withBody)) {
+      addOutside(channelId);
+    }
     const file = fileOf(state, place, room);
     if (file !== null && !shown.has(file)) {
       shown.add(file);
@@ -188,6 +194,17 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
     if (!shown.has(id)) addFile(id, { isHidden: true });
   }
 
+  /** What was approved had a copy of its own, which may show something else. */
+  function addOutside(channelId: string) {
+    const old = version ? outsideIn(version).map(({ url }) => url) : [];
+    for (const { url } of post.outside) {
+      if (old.includes(url)) continue;
+      const name = `the image from ${hostOf(url)}`;
+      const none = { text: "", approved: "" };
+      const about = { name, channelId, ...none, what: NEW_FILE, fileId: url };
+      add({ key: `outside:${url}`, ...about });
+    }
+  }
   function addFile(id: string, where: Partial<NewPart>) {
     const file = state.media.find((one) => one.id === id);
     if (!file) return;

@@ -101,6 +101,7 @@ export function asDoc(stored: StoredPost): PostDoc {
     approved,
     authors,
     changedBy,
+    outside: [],
   };
   docs.set(stored, doc);
   return doc;

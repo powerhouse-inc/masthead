@@ -11,6 +11,7 @@ import {
   type MouseEvent,
 } from "react";
 import { htmlAsRead, leadsNowhere, type MainLink } from "../link.js";
+import { useCopies } from "./copies.js";
 import { withLoadButtons } from "./images.js";
 
 /** Those that somebody has asked for since the app was opened. */
@@ -25,15 +26,16 @@ export function Html({
   className: string;
   link?: MainLink | null;
 }) {
+  const copies = useCopies();
   const [count, setCount] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   /** The image that has just been asked for, which the keyboard goes on from. */
   const last = useRef<string | null>(null);
   const shown = useMemo(
-    () => withLoadButtons(htmlAsRead(html, link), wanted),
+    () => withLoadButtons(htmlAsRead(html, link), wanted, copies),
     // `wanted` stays the same set, and `count` goes up with it.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [html, link, count],
+    [html, link, count, copies.images, copies.addresses],
   );
   useLayoutEffect(() => {
     if (last.current === null) return;

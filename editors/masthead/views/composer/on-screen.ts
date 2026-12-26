@@ -19,13 +19,15 @@ function frameOf(page: HTMLElement, part: NewPart): HTMLElement | null {
   const kind = key.slice(0, key.indexOf(":"));
   const selector = isHidden
     ? named("hidden", { part: key })
-    : kind === "place" || kind === "made"
-      ? named(kind === "made" ? "text" : "place", { channel })
-      : kind === "file"
-        ? named("media", { channel })
-        : key === "body" || kind === "text"
-          ? named("text", { field: key })
-          : named(key);
+    : kind === "outside"
+      ? named("outside", { part: key })
+      : kind === "place" || kind === "made"
+        ? named(kind === "made" ? "text" : "place", { channel })
+        : kind === "file"
+          ? named("media", { channel })
+          : key === "body" || kind === "text"
+            ? named("text", { field: key })
+            : named(key);
   return page.querySelector<HTMLElement>(selector);
 }
 
@@ -68,7 +70,7 @@ export function spotOf(
     return { frame, element, boxes: within(frame, element.getClientRects()) };
   }
   if (line === null) {
-    const isFile = part.key.startsWith("file:");
+    const isFile = /^(?:file|outside):/.test(part.key);
     const inner = isFile
       ? frame.querySelector(".mh-media[data-seen]")
       : part.key.startsWith("made:")

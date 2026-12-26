@@ -30,6 +30,7 @@ import type {
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
+import { whyImagesWait } from "./outside.js";
 import { arePlacesAsSeen, conflictWith, stepSeen } from "./revision.js";
 import { factsOf, isUsed, upload } from "./memory-media.js";
 import { assertFree, scheduled, slotOf } from "./memory-plan.js";
@@ -324,13 +325,17 @@ export function writingActions(memory: Memory): WritingActions {
 }
 
 export function reviewActions(memory: Memory): ReviewActions {
-  const judge = (read: PostDoc, comment?: string, channelId?: string) =>
-    change(memory, read.id, "review", ({ by, at }) => [
+  const judge = (read: PostDoc, comment?: string, channelId?: string) => {
+    const waits =
+      comment === undefined ? whyImagesWait(memory.post(read.id)) : null;
+    if (waits !== null) throw fail("REFUSED", waits);
+    return change(memory, read.id, "review", ({ by, at }) => [
       verdict(
         { by, at, comment, rules: memory.rules(), read: read.state },
         channelId,
       ),
     ]);
+  };
   return {
     approve: (read) =>
       answer(memory, () =>

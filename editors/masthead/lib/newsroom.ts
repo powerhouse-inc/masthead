@@ -80,6 +80,16 @@ export type ApprovedVersion = Pick<
   | "reviews"
 >;
 
+/** An image in a text that lies on another server. */
+export interface OutsideImage {
+  /** Its address, as the text has it. */
+  url: string;
+  /** `COPYING` until Masthead has its copy, or knows that it can't get one. */
+  state: "COPYING" | "COPIED" | "FAILED";
+  /** Why it can't be had, for people. Null unless it is `FAILED`. */
+  why: string | null;
+}
+
 export interface PostDoc {
   id: string;
   /** Goes up with every action, a comment included. */
@@ -95,6 +105,16 @@ export interface PostDoc {
   authors: Authors;
   /** Who last changed something that an approval covers, or the brief. */
   changedBy: string | null;
+  /**
+   * The images from other servers in its texts, as `outsideIn` in `outside.ts`
+   * finds them, once the post was sent for a review. Masthead copies them then,
+   * and the copies go out. A state can change without a new `revision`, and the
+   * snapshot has to tell. Empty while the post is written.
+   *
+   * As long as one isn't `COPIED`, `approve` and `approveDestination` end in
+   * `REFUSED`, with the words of `whyImagesWait`.
+   */
+  outside: readonly OutsideImage[];
 }
 
 export interface Me {
@@ -181,6 +201,8 @@ export interface Ready {
   };
   /** Ends in an address that an `<img>` or `<video>` can show. */
   loadMedia: (ref: string) => Answering<string>;
+  /** The same for Masthead's copy of an image from another server. */
+  loadCopy: (postId: string, url: string) => Answering<string>;
   /** Asks the server for its time again. The clock calls it after a jump. */
   syncTime: () => void;
   /** Who else has a post open. Empty where the newsroom can't tell. */

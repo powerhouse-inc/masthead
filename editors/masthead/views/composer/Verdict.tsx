@@ -1,6 +1,7 @@
 /** Asking for a review, and answering one. */
 import { useId } from "react";
 import { audienceSays, audiencesOf } from "../../lib/audience.js";
+import { whyImagesWait } from "../../lib/outside.js";
 import { slotOf, turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
@@ -148,7 +149,7 @@ export function Approve({
       ? "Read what is new first."
       : isClash
         ? "Choose between the two versions of the text first."
-        : null);
+        : whyImagesWait(post));
   if (toRead && whyNot === null && news.length === 0 && !isClash) {
     return (
       <Button

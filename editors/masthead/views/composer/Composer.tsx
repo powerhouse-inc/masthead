@@ -15,6 +15,7 @@ import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import type { NewPart } from "../../lib/what-is-new.js";
 import { idIn, isPlace, type Field } from "../../lib/words.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
+import { OutsideImages } from "../OutsideImages.js";
 import { After } from "./After.js";
 import { AskFirst } from "./AskFirst.js";
 import { Details } from "./Details.js";
@@ -368,6 +369,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                     input={input}
                   />
                   <TakenOut of={isOfText} />
+                  {openField === "body" && <OutsideImages post={post} />}
                 </ReadArea>
                 <ReadArea
                   name="media"

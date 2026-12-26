@@ -16,6 +16,7 @@ import { slotOf } from "../../lib/standing.js";
 import { delayText, MINUTE } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { mainLink } from "./link.js";
+import { CopiesContext, useCopiesOf } from "./previews/copies.js";
 import { previewOf } from "./previews/index.js";
 
 export interface Caret {
@@ -65,6 +66,7 @@ export const PreviewPart = memo(function PreviewPart({
     }),
     [state, main, mainModule, channelId],
   );
+  const copies = useCopiesOf(post);
   const frame = useRef<HTMLDivElement>(null);
   useFollow(frame, caret);
 
@@ -105,23 +107,25 @@ export const PreviewPart = memo(function PreviewPart({
         </span>
       </div>
       <div ref={frame} className="mh-cx-frame">
-        {createElement(previewOf(module), {
-          input: sent.input,
-          media: sent.media,
-          module,
-          settings: channel?.settings ?? [],
-          account: channel?.accountLabel ?? null,
-          publication: {
-            name: name ?? "",
-            slug: slug ?? null,
-            language: language ?? null,
-            timezone: timezone ?? null,
-          },
-          author,
-          link,
-          page,
-          at,
-        })}
+        <CopiesContext value={copies}>
+          {createElement(previewOf(module), {
+            input: sent.input,
+            media: sent.media,
+            module,
+            settings: channel?.settings ?? [],
+            account: channel?.accountLabel ?? null,
+            publication: {
+              name: name ?? "",
+              slug: slug ?? null,
+              language: language ?? null,
+              timezone: timezone ?? null,
+            },
+            author,
+            link,
+            page,
+            at,
+          })}
+        </CopiesContext>
         {sent.notes.length > 0 && (
           <ul className="mh-cx-notes" aria-label="About this preview">
             {sent.notes.map((note) => (

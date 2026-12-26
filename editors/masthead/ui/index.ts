@@ -10,6 +10,7 @@ export { EmptyState } from "./EmptyState.js";
 export { Field } from "./Field.js";
 export { Icon } from "./icons.js";
 export { InkText } from "./InkText.js";
+export { CopyView } from "./CopyView.js";
 export { MediaView } from "./MediaView.js";
 export { Menu, type MenuItem } from "./Menu.js";
 export type { MoveChoice } from "./MoveChoices.js";

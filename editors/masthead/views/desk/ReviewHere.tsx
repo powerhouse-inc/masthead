@@ -7,12 +7,14 @@ import { flushSync } from "react-dom";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { happenedTo } from "../../lib/happened.js";
 import type { PostDoc, Refusal } from "../../lib/newsroom.js";
+import { whyImagesWait } from "../../lib/outside.js";
 import { hrefOf } from "../../lib/place.js";
 import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
 import { mayAsk, whyNotApprove } from "../../lib/verdicts.js";
 import { Button, LinkButton } from "../../ui/index.js";
+import { useSeen } from "../../ui/use-seen.js";
 import { PostTexts } from "../PostTexts.js";
 import { useRemembered } from "../composer/remember.js";
 import { AskForm, Started } from "./AskForm.js";
@@ -52,6 +54,9 @@ export function ReviewHere({
   const { wanted, want } = useReading();
   const text = useRef<HTMLDivElement>(null);
   const ask = useRef<HTMLDivElement>(null);
+  const verdict = useRef<HTMLDivElement>(null);
+  // Nobody approves what hasn't been on their screen, here as in the Composer.
+  const seen = useSeen(text, read !== null);
   const room = useRoom();
   /** Nobody can say anything about it any more, not even no. */
   const isGone = hasLeft && !mayAsk(post.state, room, channelId);
@@ -99,6 +104,11 @@ export function ReviewHere({
       </Do>
     );
   }
+  /** To the next thing that is new, or to the button once there is none. */
+  function readOn() {
+    if (seen.goOn()) text.current?.focus({ preventScroll: true });
+    else verdict.current?.focus();
+  }
   const hasChanged =
     !isGone &&
     read !== post &&
@@ -111,6 +121,13 @@ export function ReviewHere({
         role="group"
         aria-label="The text to approve"
         className="outline-none"
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.target !== event.currentTarget) {
+            return;
+          }
+          event.preventDefault();
+          readOn();
+        }}
       >
         <PostTexts post={read} only={channelId} />
       </div>
@@ -155,29 +172,38 @@ export function ReviewHere({
           <div className="mt-3">
             <Started words={words[0]} />
           </div>
-          <Do>
-            <Approve
-              read={read}
-              channelId={channelId}
-              why={
-                hasChanged
-                  ? "Read the new text first."
-                  : whyNotApprove(post.state, room, channelId)
-              }
-              inDialog={inDialog}
-              onEnd={() => {
-                words[1]("");
-                close();
-              }}
-            />
-            <div ref={ask} className="contents">
-              <Button onClick={() => setAsking(true)}>
-                {hasStarted ? "Go on writing" : "Ask for changes"}
-              </Button>
-            </div>
-            {open}
-            {hasLeft && <Button onClick={close}>Close</Button>}
-          </Do>
+          <div
+            ref={verdict}
+            tabIndex={-1}
+            role="group"
+            aria-label="Your answer"
+          >
+            <Do>
+              <Approve
+                read={read}
+                channelId={channelId}
+                onRead={seen.isLeft ? readOn : null}
+                why={
+                  hasChanged
+                    ? "Read the new text first."
+                    : (whyNotApprove(post.state, room, channelId) ??
+                      whyImagesWait(post))
+                }
+                inDialog={inDialog}
+                onEnd={() => {
+                  words[1]("");
+                  close();
+                }}
+              />
+              <div ref={ask} className="contents">
+                <Button onClick={() => setAsking(true)}>
+                  {hasStarted ? "Go on writing" : "Ask for changes"}
+                </Button>
+              </div>
+              {open}
+              {hasLeft && <Button onClick={close}>Close</Button>}
+            </Do>
+          </div>
         </>
       )}
     </>
@@ -188,12 +214,15 @@ function Approve({
   read,
   channelId,
   why,
+  onRead,
   inDialog,
   onEnd,
 }: {
   read: PostDoc;
   channelId?: string;
   why: string | null;
+  /** Leads to what hasn't been on the screen, or null if all of it was. */
+  onRead: (() => void) | null;
   inDialog: boolean;
   onEnd: () => void;
 }) {
@@ -234,16 +263,22 @@ function Approve({
           {refusal}
         </p>
       )}
-      <Button
-        look="solid"
-        busy={isBusy}
-        busyLabel="Approving"
-        // Once it is there, but not answered yet, one has approved it already.
-        why={isBusy ? null : why}
-        onClick={() => void approve()}
-      >
-        Approve
-      </Button>
+      {why === null && onRead && !isBusy ? (
+        <Button look="solid" onClick={onRead}>
+          Read the rest first
+        </Button>
+      ) : (
+        <Button
+          look="solid"
+          busy={isBusy}
+          busyLabel="Approving"
+          // Once it is there, but not answered yet, one has approved it already.
+          why={isBusy ? null : why}
+          onClick={() => void approve()}
+        >
+          Approve
+        </Button>
+      )}
     </>
   );
 }
