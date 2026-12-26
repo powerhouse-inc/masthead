@@ -378,30 +378,33 @@ describe("the blog's API", () => {
 it("asks to come back when too many readers are there", async () => {
   const { source } = memoryArticles(blog(), many);
   setArticlesSource(source);
-  const ends: (() => void)[] = [];
-  const busy = Array.from({ length: 204 }, () =>
-    publicGate().run(() => new Promise<void>((go) => ends.push(go))),
-  );
+  let end = () => {};
+  const over = new Promise<void>((go) => (end = go));
+  const busy = Array.from({ length: 4 }, () => publicGate().run(() => over));
   const looked = vi.spyOn(source, "blog");
-  for (const field of [
+  const fields = [
     'mastheadBlog(slug: "the-daily") { name }',
     'mastheadArticles(blog: "the-daily") { next }',
     'mastheadArticle(blog: "the-daily", slug: "a1") { title }',
     'mastheadTags(blog: "the-daily") { tag }',
-  ]) {
-    await expect(ask(`{ ${field} }`)).rejects.toMatchObject({
-      message: expect.stringMatching(/Try again in a few seconds/) as string,
-      extensions: {
-        code: "TOO_BUSY",
-        http: { status: 503, headers: new Map([["retry-after", "5"]]) },
+  ];
+  const answers = await Promise.allSettled(
+    fields.map((one) => ask(`{ ${one} }`)),
+  );
+  for (const answer of answers) {
+    expect(answer).toMatchObject({
+      status: "rejected",
+      reason: {
+        message: expect.stringMatching(/Try again in a few seconds/) as string,
+        extensions: {
+          code: "TOO_BUSY",
+          http: { status: 503, headers: new Map([["retry-after", "5"]]) },
+        },
       },
     });
   }
   expect(looked).not.toHaveBeenCalled();
-  while (ends.length > 0) {
-    ends.shift()!();
-    await new Promise((go) => setImmediate(go));
-  }
+  end();
   await Promise.all(busy);
   expect(await ask(`{ mastheadBlog(slug: "the-daily") { name } }`)).toEqual({
     mastheadBlog: { name: "The Daily" },

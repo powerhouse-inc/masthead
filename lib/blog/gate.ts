@@ -16,9 +16,13 @@ export const RETRY_AFTER = 5;
 export interface GateLimits {
   /** How many work at once. */
   atOnce: number;
-  /** How many wait for their turn. Whoever comes then is turned away. */
+  /**
+   * How many wait for their turn. So many that hardly anybody is turned away at
+   * once: a request has cost the most before it gets here, and whoever doesn't
+   * have to wait for the refusal is back a moment later.
+   */
   waiting: number;
-  /** How long one waits. All times are in milliseconds. */
+  /** How long one waits, and is turned away then. All times in milliseconds. */
   patience: number;
   /** How long one works. A query that hangs would close the gate for good. */
   limit: number;
@@ -30,7 +34,7 @@ export interface GateLimits {
 
 const LIMITS: GateLimits = {
   atOnce: 4,
-  waiting: 200,
+  waiting: 10_000,
   patience: 3_000,
   limit: 30_000,
   breath: 25,
@@ -41,7 +45,8 @@ export type Gate = ReturnType<typeof createGate>;
 
 export function createGate(given: Partial<GateLimits> = {}) {
   const limits = { ...LIMITS, ...given };
-  const queue: (() => void)[] = [];
+  /** The first of them is the next. */
+  const queue = new Set<() => void>();
   let inside = 0;
   /** How many calls of the app go before the readers. */
   let first = 0;
@@ -50,9 +55,9 @@ export function createGate(given: Partial<GateLimits> = {}) {
   const hasRoom = () => !isResting && inside < (first > 0 ? 1 : limits.atOnce);
 
   function letIn(): void {
-    while (hasRoom()) {
-      const next = queue.shift();
-      if (!next) return;
+    for (const next of queue) {
+      if (!hasRoom()) return;
+      queue.delete(next);
       inside++;
       next();
     }
@@ -74,21 +79,21 @@ export function createGate(given: Partial<GateLimits> = {}) {
 
   /** Resolves once it is one's turn. */
   function turn(): Promise<void> {
-    if (queue.length === 0 && hasRoom()) {
+    if (queue.size === 0 && hasRoom()) {
       inside++;
       return Promise.resolve();
     }
-    if (queue.length >= limits.waiting) return Promise.reject(new TooBusy());
+    if (queue.size >= limits.waiting) return Promise.reject(new TooBusy());
     return new Promise((go, turnAway) => {
       const enter = () => {
         clearTimeout(timer);
         go();
       };
       const timer = setTimeout(() => {
-        queue.splice(queue.indexOf(enter), 1);
+        queue.delete(enter);
         turnAway(new TooBusy());
       }, limits.patience);
-      queue.push(enter);
+      queue.add(enter);
     });
   }
 

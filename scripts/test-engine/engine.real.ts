@@ -1095,6 +1095,8 @@ describe("a post", () => {
     it("a crowd that reads holds up nobody who works", async () => {
       await switchboard.order("manyArticles", { postId, count: 2000 });
       await restart("SIGTERM");
+      // What a start does by itself would be measured with it.
+      await sleep(10_000);
       const { url } = (await article("hello"))!.cover!;
       const work = async () => {
         const authorization = `Bearer ${await people.ada.token()}`;
@@ -1102,6 +1104,7 @@ describe("a post", () => {
         const answer = await switchboard.get("/graphql/masthead-api", {
           method: "POST",
           headers: { "content-type": "application/json", authorization },
+          signal: AbortSignal.timeout(20_000),
           body: JSON.stringify({
             query: `{ mastheadDeliveries(postId: "${postId}") { postId } }`,
           }),
@@ -1161,7 +1164,7 @@ describe("a post", () => {
         [200, blog],
         [200, file],
         [20, "/graphql/masthead-blog", tags],
-        // More than wait. `during` looks at what they are told.
+        // More than get their turn in time. `during` looks at what they are told.
         [400, "/graphql/masthead-blog", tags],
       ] as const) {
         const { half, last, statuses } = await during(readers, path, options);

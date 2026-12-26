@@ -239,8 +239,8 @@ publication gets one only if its admin insists, and a new one never by itself. I
 own first article then ends the old links.
 
 **What readers may cost.** Everything public, that is pages, files and the public
-subgraph, goes through one gate (`lib/blog/gate.ts`). 4 requests work at once, 200
-wait for up to 3 seconds, and whoever comes then gets 503 with `Retry-After`. While
+subgraph, goes through one gate (`lib/blog/gate.ts`). 4 requests work at once, the
+others wait for up to 3 seconds, and get 503 with `Retry-After` then. While
 a call of somebody who is signed in runs, readers go one at a time, with a breath
 between them. So those who write and publish don't wait behind a crowd. Where a blog is and whether
 it is on are in memory (`directory.ts`), and the list of what was ever out

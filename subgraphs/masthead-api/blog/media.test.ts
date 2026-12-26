@@ -566,7 +566,7 @@ describe("many readers at once", () => {
 
   it("don't keep others from a file while they stand still", async () => {
     await server.stop();
-    const answers = { most: 5, stalled: 100, idle: 60_000 };
+    const answers = { most: 5, stalled: 2000, idle: 60_000 };
     server = await serve(mediaHandler(world, { answers }));
     const name = await copied(8 * MB);
     const all = Array.from({ length: 5 }, () => deaf(name));
@@ -576,7 +576,7 @@ describe("many readers at once", () => {
     const early = await server.get(name);
     expect(early.status).toBe(503);
     expect(early.headers.get("retry-after")).toBe("5");
-    await new Promise((go) => setTimeout(go, 150));
+    await new Promise((go) => setTimeout(go, 2100));
     const answer = await server.get(name);
     expect((await answer.arrayBuffer()).byteLength).toBe(8 * MB);
     for (const { socket } of all) socket.destroy();
