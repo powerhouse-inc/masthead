@@ -1,23 +1,23 @@
-import { open, OUT } from "./lib.mjs";
-import { stage } from "./c1.mjs";
+import { open } from "./lib.mjs";
 const { browser, page, errors } = await open({
   query: "as=dario",
   hash: "#/post/kettle",
 });
-await stage(page);
 const posts = [
-  "solder",
-  "solder/mastodon",
-  "battery",
-  "kettle",
-  "kettle/x",
-  "sewing",
-  "zip",
-  "glue",
-  "letter41",
-  "hinge",
-  "holiday",
-  "tram/linkedin",
+  "desk",
+  "calendar",
+  "calendar/month",
+  "board",
+  "new",
+  "integrations",
+  "integrations/telegram",
+  "settings",
+  "post/kettle",
+  "post/battery",
+  "post/sewing/x",
+  "post/glue",
+  "post/letter41",
+  "post/holiday",
 ];
 let wide = 0,
   low = new Map(),
@@ -28,13 +28,16 @@ for (const theme of ["light", "dark"]) {
     theme,
   );
   for (const width of [
-    320, 390, 768, 1024, 1281, 1440,
+    320, 390, 600, 760, 761, 900, 1024, 1100, 1180, 1281, 1440, 1920,
   ]) {
     await page.setViewportSize({ width, height: 900 });
     for (const id of posts) {
-      await page.evaluate((h) => (location.hash = "#/post/" + h), id);
-      await page.waitForTimeout(130);
-      const views = width <= 760 ? ["Text", "Preview", "Review"] : [null];
+      await page.evaluate((h) => (location.hash = "#/" + h), id);
+      await page.waitForTimeout(id.startsWith("integrations/") ? 400 : 180);
+      const views =
+        width <= 760 && id.startsWith("post/")
+          ? ["Text", "Preview", "Review"]
+          : [null];
       for (const v of views) {
         if (v) {
           await page.getByRole("tab", { name: v, exact: true }).click();

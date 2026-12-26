@@ -673,6 +673,19 @@
       white-space: normal;
     }
   }
+  /* On a row of its own it begins where the text does. */
+  @container mh (760px < width <= 1280px) {
+    .mh-cx-next:has(.mh-covers) {
+      flex: 1 0 100%;
+      margin-left: 0;
+    }
+    .mh-cx-next > :has(> .mh-covers) {
+      flex: 1;
+    }
+    .mh-cx-next .mh-covers {
+      justify-content: flex-start;
+    }
+  }
   .mh-review-bar {
     position: sticky;
     bottom: 12px;
