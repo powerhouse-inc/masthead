@@ -16,7 +16,7 @@ import {
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
-import { tooMuchAfter } from "../../lib/limits.js";
+import { LIMITS, tooMuchAfter } from "../../lib/limits.js";
 import { rulesOf } from "../../lib/publication.js";
 import { requireCaller } from "./access.js";
 import { noteAccepted } from "./accepted.js";
@@ -49,7 +49,7 @@ import {
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
-import { MastheadPostChange } from "./schema.js";
+import { MastheadPostChange, MastheadSeenPlaceInput } from "./schema.js";
 import { noteSent, sentBefore } from "./sent.js";
 import { apply, rehearse } from "./writes.js";
 
@@ -61,7 +61,14 @@ interface Sending extends Asking {
     actions: readonly unknown[];
     expectedRevision?: number | null;
     seenReviews?: number | null;
+    seenPlaces?: readonly SeenPlace[] | null;
   };
+}
+
+interface SeenPlace {
+  channelId: string;
+  delayMinutes?: number | null;
+  at?: string | null;
 }
 
 async function send(call: Sending) {
@@ -69,6 +76,8 @@ async function send(call: Sending) {
   const { postId } = args;
   requireCaller(request, "work on this post");
   requireFew(args.actions);
+  const seenPlaces = args.seenPlaces ?? [];
+  if (seenPlaces.length > LIMITS.places) throw tooMuch("places");
   const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
   return withPosts(call, [postId], alone, async ([at]) => {
     const actions = requireActions(args.actions);
@@ -92,6 +101,7 @@ async function send(call: Sending) {
     }
     requireRules(actions, rulesOf(at.publication.state.global));
     requireSeen(actions, at, args);
+    requireSeenPlaces(actions, at, seenPlaces);
     requireStorable(actions);
     requireRoom(actions);
     const states = await play(actions, at, db);
@@ -156,6 +166,49 @@ function requireSeen(
       "CONFLICT",
       "Somebody has reviewed this post at the same time, so nothing was changed. Read the review first.",
       now,
+    );
+  }
+}
+
+/**
+ * Refuses what was made before a place has changed. Neither the revision nor the
+ * number of reviews tells that: a place that a channel has refused has reviews of
+ * its own, and before the post is out, taking a place away or another delay
+ * changes no approved words.
+ *
+ * Whoever changes a refused place replaces the last change of it, and what
+ * others said to that, so they always have to say what they have seen. The date
+ * of its delivery is enough: such a place only gets back to being refused with a
+ * new one.
+ */
+function requireSeenPlaces(
+  actions: readonly Action[],
+  { post }: AtPost,
+  seen: readonly SeenPlace[],
+): void {
+  for (const { type, input } of actions) {
+    if (type !== "REOPEN_DESTINATION") continue;
+    const { channelId } = input as { channelId?: unknown };
+    const isTheirs = (one: SeenPlace) => one.channelId === channelId;
+    if (!seen.some((one) => isTheirs(one) && one.at != null)) throw badAction();
+  }
+  const { contentRevision, reviews, destinations, deliveries } =
+    post.state.global;
+  for (const { channelId, delayMinutes, at } of seen) {
+    const isHere = (one: { channelId: string }) => one.channelId === channelId;
+    const place = destinations.find(isHere);
+    const delivery = deliveries.find(isHere);
+    if (
+      place &&
+      (delayMinutes == null || delayMinutes === place.delayMinutes) &&
+      (at == null || Date.parse(at) === Date.parse(delivery?.at ?? ""))
+    ) {
+      continue;
+    }
+    throw problem(
+      "CONFLICT",
+      "Somebody has changed or reviewed this place at the same time, so nothing was changed. Look at it again.",
+      { contentRevision, reviews: reviews.length, channelId },
     );
   }
 }
@@ -308,6 +361,10 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       seenReviews: ph.Int({
         description:
           "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. Name it with every change to a post that is in review or approved, or the change takes back an approval that nobody has seen. `WITHDRAW` isn't taken without this and `expectedRevision`.",
+      }),
+      seenPlaces: ph.list(ph.ref(MastheadSeenPlaceInput, { required: true }), {
+        description:
+          "The places as they were when the change was made. If one of them has changed since, the answer is `CONFLICT` with its `channelId`. `REOPEN_DESTINATION` isn't taken without the `at` of its place. With `SET_DESTINATIONS`, name all places with their delays, or the call can bring back what a colleague has just taken out.",
       }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),
