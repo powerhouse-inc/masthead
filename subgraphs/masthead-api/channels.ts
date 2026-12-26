@@ -17,6 +17,7 @@ import {
   requireMember,
   requireRole,
 } from "./access.js";
+import { removeConnected } from "./engine/connections.js";
 import { problem, refusal } from "./errors.js";
 import type { PublicationDocument } from "./permissions/find.js";
 import { postsOf } from "./post-access.js";
@@ -149,13 +150,15 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadRemoveChannel", {
     description:
-      "Removes a channel, also from the presets that use it. See mastheadChannelUse.",
+      "Disconnects a channel and removes it, also from the presets that use it. See mastheadChannelUse.",
     args: { ...CALL, id: ph.OID({ required: true }) },
     type: DONE,
     resolve: (call) =>
-      change(call, "manageChannels", () => [
-        actions.removeChannel({ id: call.args.id }),
-      ]),
+      removeConnected(call, () =>
+        change(call, "manageChannels", () => [
+          actions.removeChannel({ id: call.args.id }),
+        ]),
+      ),
   }),
 
   schema.query("mastheadChannelUse", {

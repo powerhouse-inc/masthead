@@ -16,6 +16,14 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
       required: true,
       description: "What whoever runs the Switchboard has to do first.",
     }),
+    workflows: ph.Boolean({
+      required: true,
+      description:
+        "Whether channels can be connected. Without workflows, only the blog and hand-offs work.",
+    }),
+    workflowsMissing: ph.String({
+      description: "Why not, and what whoever runs the Switchboard can do.",
+    }),
   },
 });
 
@@ -317,6 +325,92 @@ export const MastheadApprovedVersion = ph.object("MastheadApprovedVersion", {
       required: true,
       description:
         "The places that were changed and approved after publishing had started. `destinations` has their text.",
+    }),
+  },
+});
+
+export const MastheadConnectionState = ph.enum("MastheadConnectionState", {
+  values: ["DISCONNECTED", "CONNECTED", "NEEDS_RECONNECT"],
+});
+
+export const MastheadConnection = ph.object("MastheadConnection", {
+  description: "How a channel is connected, as of right now.",
+  fields: {
+    state: ph.ref(MastheadConnectionState, { required: true }),
+    account: ph.String({ description: "Whose account it posts to." }),
+    readers: ph.Int({
+      description:
+        "For a newsletter: how many people get it. Null if that isn't known.",
+    }),
+    countedAt: ph.DateTime({ description: "When the readers were counted." }),
+    problem: ph.String({
+      description: "What is wrong, and what to do about it.",
+    }),
+    signIn: ph.Boolean({
+      required: true,
+      description:
+        "Whether the person has to sign in now on the channel's own page. See mastheadStartSignIn.",
+    }),
+  },
+});
+
+export const MastheadFieldType = ph.enum("MastheadFieldType", {
+  values: ["TEXT", "LONG_TEXT", "YES_NO", "CHOICE"],
+});
+
+export const MastheadFieldOption = ph.object("MastheadFieldOption", {
+  fields: {
+    label: ph.String({ required: true }),
+    value: ph.String({ required: true }),
+  },
+});
+
+export const MastheadField = ph.object("MastheadField", {
+  fields: {
+    name: ph.String({ required: true }),
+    label: ph.String({ required: true }),
+    description: ph.String(),
+    required: ph.Boolean({ required: true }),
+    secret: ph.Boolean({
+      required: true,
+      description: "Whether to hide what is typed. It is never shown again.",
+    }),
+    type: ph.ref(MastheadFieldType, { required: true }),
+    options: ph.list(ph.ref(MastheadFieldOption, { required: true }), {
+      required: true,
+      description: "For a CHOICE.",
+    }),
+    defaultValue: ph.String({
+      description: "What counts if the field stays empty.",
+    }),
+  },
+});
+
+export const MastheadConnectForm = ph.object("MastheadConnectForm", {
+  fields: {
+    description: ph.String({
+      description: "Where the person finds what to enter.",
+    }),
+    redirectUri: ph.String({
+      description:
+        "To show above the fields, with a button to copy it: the address to register with the developer app, letter by letter. Null for other channels, and if the Switchboard doesn't know its own address.",
+    }),
+    signIn: ph.Boolean({
+      required: true,
+      description: "Whether signing in on the channel's own page comes next.",
+    }),
+    fields: ph.list(ph.ref(MastheadField, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const MastheadFieldInput = ph.input("MastheadFieldInput", {
+  fields: {
+    name: ph.String({ required: true }),
+    value: ph.String({
+      required: true,
+      description: "For YES_NO, true or false.",
     }),
   },
 });

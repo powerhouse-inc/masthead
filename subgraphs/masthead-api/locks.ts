@@ -46,7 +46,15 @@ type Task<T> = () => Promise<T>;
  * for a key while holding it: that waits forever.
  */
 export const withLock = <T>(key: string, task: Task<T>): Promise<T> =>
-  inLine(key, task, false);
+  inLine(key, task, { shares: false });
+
+/**
+ * The same for work that waits for servers elsewhere, such as sending to a
+ * channel. That can take many minutes and nothing is wrong then, so whoever is
+ * next waits as long as it takes.
+ */
+export const withSlowLock = <T>(key: string, task: Task<T>): Promise<T> =>
+  inLine(key, task, { shares: false, isSlow: true });
 
 /**
  * Runs the task beside others that share the key, but never beside one that has
@@ -54,27 +62,31 @@ export const withLock = <T>(key: string, task: Task<T>): Promise<T> =>
  * only.
  */
 export const withShared = <T>(key: string, task: Task<T>): Promise<T> =>
-  inLine(key, task, true);
+  inLine(key, task, { shares: true });
 
 async function inLine<T>(
   key: string,
   task: Task<T>,
-  shares: boolean,
+  { shares, isSlow = false }: { shares: boolean; isSlow?: boolean },
 ): Promise<T> {
   const start = Promise.resolve();
   const line = lines.get(key) ?? { alone: start, all: start, length: 0 };
   lines.set(key, line);
   const { promise: gone, reject: go } = Promise.withResolvers<never>();
   let hasGone = false;
-  const patience = setTimeout(() => {
-    hasGone = true;
-    go(busy());
-  }, PATIENCE_MS);
+  const patience = isSlow
+    ? undefined
+    : setTimeout(() => {
+        hasGone = true;
+        go(busy());
+      }, PATIENCE_MS);
   const run = (shares ? line.alone : line.all).then(async () => {
     clearTimeout(patience);
     // Its caller has the answer already that nothing was changed.
     if (hasGone) return gone;
-    const watch = setTimeout(() => logFailure(key, STUCK), LONGEST_MS);
+    const watch = isSlow
+      ? undefined
+      : setTimeout(() => logFailure(key, STUCK), LONGEST_MS);
     try {
       return await task();
     } finally {

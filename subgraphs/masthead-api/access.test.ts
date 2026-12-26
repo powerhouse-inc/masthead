@@ -3,6 +3,7 @@ import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
 import { Publication } from "../../document-models/publication/index.js";
 import { rulesOf } from "../../lib/publication.js";
+import { EngineDouble } from "./engine/testing.js";
 import {
   createNewsroom,
   createTestApi,
@@ -15,6 +16,21 @@ import { dated, newSigner, signed } from "./testing-reactor.js";
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
 
+/** The same with a workflow engine and a channel that is connected. */
+async function withChannel(moduleId: string, names: string[]) {
+  const { graphqlManager } = new EngineDouble();
+  const room = await furnished({ graphqlManager });
+  const { api, driveId } = room;
+  const run = (name: string, args: object) =>
+    api.run<string>(name, { driveId, ...args }, admin);
+  const channelId = await run("mastheadAddChannel", { moduleId, name: "New" });
+  const fields = names.map((name) => ({ name, value: "x" }));
+  await run("mastheadConnect", { channelId, fields });
+  return { ...room, channelId };
+}
+const withWebhook = () => withChannel("webhook", ["address", "secret"]);
+const withX = () => withChannel("x", ["client_id", "client_secret"]);
+
 describe("who may do what", () => {
   type Ids = Omit<Awaited<ReturnType<typeof room>>, "api" | "driveId">;
   const ALL = [admin, editor, author, reader, stranger];
@@ -23,8 +39,8 @@ describe("who may do what", () => {
   const at = new Date(0).toISOString();
 
   /** The furnished newsroom, with a draft and a post that is approved. */
-  async function room() {
-    const { api, driveId, ...ids } = await furnished();
+  async function room(base: typeof withWebhook = furnished) {
+    const { api, driveId, ...ids } = await base();
     const newPost = async () => {
       const args = { driveId, title: "News", status: "DRAFT" };
       const origin = crypto.randomUUID();
@@ -73,6 +89,7 @@ describe("who may do what", () => {
         ids: Ids,
         person: string,
       ) => Record<string, unknown> | Promise<Record<string, unknown>>;
+      base?: typeof withWebhook;
     }
   > = {
     // Whom MASTHEAD_FOUNDERS names, and here that is everyone.
@@ -176,6 +193,29 @@ describe("who may do what", () => {
       may: [admin, editor],
       args: ({ postId, approvedId }) => ({ postA: postId, postB: approvedId }),
     },
+    mastheadConnect: {
+      may: [admin],
+      args: ({ channelId }) => ({
+        channelId,
+        fields: ["address", "secret"].map((name) => ({ name, value: "y" })),
+      }),
+      base: withWebhook,
+    },
+    mastheadStartSignIn: {
+      may: [admin],
+      args: ({ channelId }) => ({ channelId }),
+      base: withX,
+    },
+    mastheadCheckChannel: {
+      may: [admin],
+      args: ({ channelId }) => ({ channelId }),
+      base: withWebhook,
+    },
+    mastheadDisconnect: {
+      may: [admin],
+      args: ({ channelId }) => ({ channelId }),
+      base: withWebhook,
+    },
   };
 
   it("has a row for every mutation", () => {
@@ -184,11 +224,12 @@ describe("who may do what", () => {
     );
   });
 
-  describe.each(Object.entries(TABLE))("%s", (name, { may, args }) => {
+  describe.each(Object.entries(TABLE))("%s", (name, row) => {
+    const { may, args, base } = row;
     if (may.length > 0) {
       it("lets in who may", async () => {
         for (const person of may) {
-          const { api, driveId, ...ids } = await room();
+          const { api, driveId, ...ids } = await room(base);
           const more = await args?.(ids, person);
           await expect(
             api.run(name, { driveId, ...more }, person),
@@ -198,7 +239,7 @@ describe("who may do what", () => {
     }
 
     it("refuses everyone else, and leaves everything as it was", async () => {
-      const { api, driveId, ...ids } = await room();
+      const { api, driveId, ...ids } = await room(base);
       const before = api.snapshot();
       for (const person of ALL.filter((one) => !may.includes(one))) {
         const more = await args?.(ids, person);
@@ -215,7 +256,7 @@ describe("who may do what", () => {
     });
 
     it("asks who isn't signed in to sign in", async () => {
-      const { api, driveId, ...ids } = await room();
+      const { api, driveId, ...ids } = await room(base);
       const before = api.snapshot();
       const more = await args?.(ids, author);
       const call = api.run(name, { driveId, ...more });

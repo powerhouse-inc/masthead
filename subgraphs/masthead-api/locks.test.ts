@@ -1,4 +1,4 @@
-import { withLock, withShared } from "./locks.js";
+import { withLock, withShared, withSlowLock } from "./locks.js";
 import { refusal } from "./testing.js";
 
 const later = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -143,6 +143,19 @@ describe("a task that doesn't end", () => {
     const all = Array.from({ length: 50 }, () => withLock("busy", quick));
     await vi.advanceTimersByTimeAsync(50_000);
     await Promise.all(all);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("may take long if it waits for servers elsewhere", async () => {
+    const minutes = () => new Promise<void>((go) => setTimeout(go, 600_000));
+    const seen: string[] = [];
+    const first = withSlowLock("channel", minutes);
+    const next = withSlowLock("channel", async () => void seen.push("next"));
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(seen).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await Promise.all([first, next]);
+    expect(seen).toEqual(["next"]);
     expect(log).not.toHaveBeenCalled();
   });
 });
