@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom } from "../dev/sample.js";
 import { atDesk, refusal, value } from "../dev/testing.js";
-import { outsideIn, whyImagesWait } from "./outside.js";
+import { outsideIn, shownOf, whyImagesWait } from "./outside.js";
 import { stepSeen } from "./revision.js";
 import { whatIsNew } from "./what-is-new.js";
 import { roomOf } from "./room.js";
@@ -62,6 +62,22 @@ describe("images from other servers", () => {
     const { loadCopy } = room.snapshot();
     expect(await value(loadCopy("battery", FINE))).toMatch(/^(blob|data):/);
     expect(await value(actions.approve(post()))).toBe("approved");
+  });
+
+  it("arrive in a text that somebody has open already", async () => {
+    const { room, post, wren } = await inReview(FINE);
+    const opened = post();
+    room.skip(5000);
+    room.tick();
+    const shown = shownOf(opened, post());
+    expect(shown?.outside).toMatchObject([{ state: "COPIED" }]);
+    // Of another text it is still what was opened.
+    const body = "Look away.";
+    await value(
+      wren.editPost("battery", { body }, post().state.contentRevision),
+    );
+    expect(shownOf(opened, post())).toBe(opened);
+    expect(shownOf(null, post())).toBeNull();
   });
 
   it("stop the post if one can't be had, with the reason", async () => {

@@ -5,6 +5,7 @@
  */
 import { renderMarkdown } from "../../../lib/markdown.js";
 import type { OutsideImage, PostDoc, PostState } from "./newsroom.js";
+import { fingerprintOf } from "./of-state.js";
 
 /** As `renderMarkdown` writes it. */
 const IMAGE = /<img src="([^"]*)" alt="([^"]*)"/g;
@@ -50,6 +51,19 @@ export function outsideIn({
     ({ url }, index) => all.findIndex((one) => one.url === url) === index,
   );
 }
+
+/** Whether an approval of one covers the other. */
+export const isSameText = (one: PostDoc, other: PostDoc) =>
+  one === other || fingerprintOf(one.state) === fingerprintOf(other.state);
+
+/**
+ * A post as somebody has opened it, with what has become of its images since:
+ * a copy can arrive while they read, and that changes nothing in the text.
+ */
+export const shownOf = (read: PostDoc | null, now: PostDoc): PostDoc | null =>
+  read === null || read.outside === now.outside || !isSameText(read, now)
+    ? read
+    : { ...read, outside: now.outside };
 
 export const hostOf = (url: string): string =>
   URL.parse(url)?.host ?? "another server";

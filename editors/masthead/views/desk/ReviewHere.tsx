@@ -2,12 +2,11 @@
  * Reading a post on the Desk or in the Board's panel, and saying yes or no to
  * exactly that text.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { happenedTo } from "../../lib/happened.js";
 import type { PostDoc, Refusal } from "../../lib/newsroom.js";
-import { whyImagesWait } from "../../lib/outside.js";
+import { isSameText, shownOf, whyImagesWait } from "../../lib/outside.js";
 import { hrefOf } from "../../lib/place.js";
 import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
@@ -59,6 +58,7 @@ export function ReviewHere({
   // Nobody approves what hasn't been on their screen, here as in the Composer.
   const seen = useSeen(text, read !== null);
   const room = useRoom();
+  const shown = useMemo(() => shownOf(read, post), [read, post]);
   /** Nobody can say anything about it any more, not even no. */
   const isGone = hasLeft && !mayAsk(post.state, room, channelId);
 
@@ -95,7 +95,7 @@ export function ReviewHere({
       Open the post
     </LinkButton>
   );
-  if (read === null) {
+  if (read === null || shown === null) {
     return (
       <Do>
         <Button look="solid" onClick={show}>
@@ -110,10 +110,7 @@ export function ReviewHere({
     if (seen.goOn()) text.current?.focus({ preventScroll: true });
     else verdict.current?.focus();
   }
-  const hasChanged =
-    !isGone &&
-    read !== post &&
-    fingerprint(read.state) !== fingerprint(post.state);
+  const hasChanged = !isGone && !isSameText(read, post);
   return (
     <>
       <div
@@ -130,7 +127,7 @@ export function ReviewHere({
           readOn();
         }}
       >
-        <PostTexts post={read} only={channelId} />
+        <PostTexts post={shown} only={channelId} />
       </div>
       {hasChanged && (
         <p
