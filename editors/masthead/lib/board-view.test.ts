@@ -21,6 +21,7 @@ describe("the board's address", () => {
       channel: "x",
       person: "0x9273",
       tag: "déjà vu",
+      needsMe: true,
       showsOlder: true,
       showsArchived: true,
     };
@@ -35,6 +36,13 @@ describe("the board's address", () => {
     expect(
       hrefOfBoard({ ...PLAIN_VIEW, find: "sewing machine", channel: "x" }),
     ).toBe("#/board?find=sewing+machine&channel=x");
+  });
+
+  it("says whose needs they are: those of whoever opens it", () => {
+    expect(hrefOfBoard({ ...PLAIN_VIEW, needsMe: true })).toBe(
+      "#/board?needs=me",
+    );
+    expect(there("#/board?needs=noor")).toEqual(PLAIN_VIEW);
   });
 
   it("doesn't care about what it doesn't know", () => {

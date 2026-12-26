@@ -228,27 +228,29 @@
 
   /* ── while a post is moved ──────────────────────────────────────────── */
 
-  /* What a drop does here, or why it can't. It lies over the cards, in the same
-     cell, so nothing moves when it comes and it never leaves its column. */
-  .mh-col-says,
-  .mh-col-cards,
-  .mh-col-empty {
-    grid-area: 2 / 1;
-  }
+  /* What a drop does here, or why it can't. The cards make room for it. */
   .mh-col-says {
     position: sticky;
     /* Below the head of the column. */
     top: 9.2rem;
     z-index: 2;
-    align-self: start;
+    display: grid;
+    grid-template-rows: 1fr;
     margin-top: -8px;
-    padding: 2px 3px 10px;
-    background: linear-gradient(var(--mh-col-back) 85%, transparent);
+    padding-inline: 3px;
+    background: var(--mh-col-back);
     color: var(--mh-ink-soft);
     font-size: 0.84375rem;
     line-height: 1.35;
-    animation: mh-fade var(--mh-quick);
+    transition: grid-template-rows var(--mh-quick);
 
+    @starting-style {
+      grid-template-rows: 0fr;
+    }
+    & > p {
+      overflow: hidden;
+      padding-bottom: 8px;
+    }
     & b {
       display: block;
       color: var(--mh-ink);
@@ -286,14 +288,45 @@
     & > .mh-col-head {
       background: var(--mh-col-back);
     }
-    &[data-shut] > .mh-col-cards {
-      opacity: 0.35;
-    }
     /* Its head says so already, and what comes of it as well. */
     & > .mh-verb-rail,
     & > .mh-press > .mh-verb {
       display: none;
     }
+  }
+  /* Where nothing can go, and where the one in hand comes from, the cards lose
+     their color. Faded, they couldn't be read any more. */
+  .mh-moving .mh-col[data-shut] .mh-post,
+  .mh-tile[data-size="l"]:is([data-held], [data-landing]) {
+    opacity: 1;
+    border-color: var(--mh-rule);
+    background: var(--mh-paper);
+    color: var(--mh-ink-soft);
+
+    &::before {
+      opacity: 0.35;
+    }
+    & small[data-urgent] {
+      color: inherit;
+    }
+    & .mh-mark {
+      border-color: var(--mh-rule);
+      background: none;
+      color: inherit;
+    }
+    & .mh-avatar {
+      background: var(--mh-wash);
+      color: inherit;
+    }
+  }
+  .mh-tile[data-size="l"]:is([data-held], [data-landing]) {
+    border-style: dashed;
+  }
+  /* The card in hand hangs below the pointer, so one can read what the column
+     says that it is over. */
+  .mh-app:has(.mh-board-page) .mh-ghost {
+    max-width: 190px;
+    margin-top: calc(var(--mh-grabbed, 0px) + 24px);
   }
   .mh-moving .mh-col[data-taking] {
     animation: mh-take 900ms infinite alternate ease-in-out;
@@ -397,6 +430,12 @@
       }
       & > button:focus-visible {
         outline-offset: -3px;
+      }
+      & .mh-count {
+        min-width: 17px;
+        height: 17px;
+        padding: 0 4px;
+        font-size: 0.71875rem;
       }
     }
     .mh-tile[data-size="l"] .mh-hl {

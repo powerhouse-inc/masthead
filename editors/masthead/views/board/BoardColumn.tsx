@@ -52,13 +52,15 @@ function ColumnSays({ step }: { step: Step }) {
   const { why, verb, says } = target;
   return (
     // The bar tells screen readers, one column after the other.
-    <p aria-hidden="true" className="mh-col-says">
-      {why ?? (
-        <>
-          <b>{verb}</b> {says}
-        </>
-      )}
-    </p>
+    <div aria-hidden="true" className="mh-col-says">
+      <p>
+        {why ?? (
+          <>
+            <b>{verb}</b> {says}
+          </>
+        )}
+      </p>
+    </div>
   );
 }
 

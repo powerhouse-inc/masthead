@@ -2,7 +2,14 @@
  * Back from a post leads to the same place on the board, with the keyboard on
  * the card that was opened. From any other screen, the board starts at the top.
  */
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import { STEPS, type Step } from "../../lib/board.js";
 import type { Place } from "../../lib/place.js";
 import type { Extra } from "./BoardColumn.js";
 import { focusCard } from "./card-keys.js";
@@ -65,4 +72,18 @@ export function useComeBack(
     scroller.scrollTop += card.getBoundingClientRect().top - spot.offset;
     focusCard(card, { preventScroll: true });
   }, [areaRef, spot]);
+}
+
+/** Once, as the board opens: the column to start at, or null for the top. */
+export function useStart(
+  areaRef: RefObject<HTMLElement | null>,
+  step: Step | null,
+) {
+  const [first] = useState(step);
+  useEffect(() => {
+    if (first === null || first === STEPS[0]) return;
+    areaRef.current
+      ?.querySelector(`[data-step="${first}"]`)
+      ?.scrollIntoView({ block: "start" });
+  }, [areaRef, first]);
 }

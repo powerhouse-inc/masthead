@@ -11,7 +11,7 @@ import { PLAIN_VIEW } from "../../lib/board-view.js";
 import { hasLetters, useLetters } from "../../lib/use-letters.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useIsPhone } from "../../lib/use-width.js";
-import { Avatar, ChannelMark, DropZone, Icon } from "../../ui/index.js";
+import { Avatar, Button, ChannelMark, DropZone, Icon } from "../../ui/index.js";
 import { FilterMenu } from "./FilterMenu.js";
 import type { Chosen } from "./use-board-view.js";
 
@@ -42,13 +42,19 @@ function useSlash(field: RefObject<HTMLInputElement | null>) {
 export function BoardHead({
   chosen: { view, show, type, settle },
   page,
+  needing,
   isAllHere,
+  isComplete,
   onEnter,
 }: {
   chosen: Chosen;
   page: BoardPage;
+  /** How many posts need the person who looks. */
+  needing: number;
   /** Whether the posts of long ago are loaded. */
   isAllHere: boolean;
+  /** Whether all posts are there that can fit. */
+  isComplete: boolean;
   /** From the search on to the first card. */
   onEnter: () => void;
 }) {
@@ -78,10 +84,18 @@ export function BoardHead({
             }}
           />
         </label>
+        <Button
+          look={view.needsMe ? "solid" : "line"}
+          aria-pressed={view.needsMe}
+          onClick={() => show({ needsMe: !view.needsMe })}
+        >
+          Needs me
+          {needing > 0 && <span className="mh-count">{needing}</span>}
+        </Button>
         <Filters view={view} show={show} />
         <p role="status" className="mh-found">
           {isOn &&
-            `${count} ${count === 1 ? "post fits" : "posts fit"}${isAllHere ? "" : " so far"}`}
+            `${count} ${count === 1 ? "post fits" : "posts fit"}${isComplete ? "" : " so far"}`}
         </p>
         {isOn && (
           <button

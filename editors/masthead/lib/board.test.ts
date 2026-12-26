@@ -14,10 +14,12 @@ import {
   choicesOf,
   columnOf,
   isFiltering,
+  needsOlder,
   STEPS,
 } from "./board.js";
 import { PLAIN_VIEW, type BoardView } from "./board-view.js";
 import { asDoc } from "./memory-posts.js";
+import { needsOf } from "./needs.js";
 import type { PostDoc } from "./newsroom.js";
 import { roomOf } from "./room.js";
 import { DAY, HOUR } from "./time.js";
@@ -223,6 +225,55 @@ describe("looking for a post", () => {
     expect(
       found({ tag: "sewing", person: "mika", find: "tram" }).shown,
     ).toEqual([]);
+  });
+
+  it("goes by what needs the person who looks, as the Desk does", () => {
+    const needed = (me: "noor" | "mika" | "dario") => {
+      const { room: hers } = roomFor(me);
+      const { columns } = boardOf(posts, hers, SAMPLE_NOW, {
+        ...PLAIN_VIEW,
+        needsMe: true,
+      });
+      return STEPS.flatMap((step) => ids(columns[step])).sort();
+    };
+    const onDesk = (me: "noor" | "mika" | "dario") =>
+      [
+        ...new Set(
+          needsOf(posts, roomFor(me).room, SAMPLE_NOW).flatMap(
+            (need) => need.post?.id ?? [],
+          ),
+        ),
+      ].sort();
+    for (const me of ["noor", "mika", "dario"] as const) {
+      expect(needed(me), me).toEqual(onDesk(me));
+    }
+    expect(needed("noor")).toContain("battery");
+    expect(needed("dario")).toContain("kettle");
+    expect(found({ needsMe: true, channel: "linkedin" }).shown).toEqual([
+      "tram",
+    ]);
+    expect(isFiltering({ ...PLAIN_VIEW, needsMe: true })).toBe(true);
+  });
+
+  it("knows whether posts of long ago can fit at all", () => {
+    // What needs somebody is always loaded.
+    expect(needsOlder({ ...PLAIN_VIEW, needsMe: true })).toBe(false);
+    expect(needsOlder({ ...PLAIN_VIEW, needsMe: true, tag: "a" })).toBe(false);
+    expect(needsOlder({ ...PLAIN_VIEW, tag: "a" })).toBe(true);
+    expect(needsOlder({ ...PLAIN_VIEW, showsArchived: true })).toBe(true);
+    expect(needsOlder(PLAIN_VIEW)).toBe(false);
+  });
+
+  it("counts for each column what needs somebody", () => {
+    const { needed } = see();
+    expect(needed).toEqual({
+      IDEA: 0,
+      DRAFT: 0,
+      IN_REVIEW: 1,
+      CHANGES_REQUESTED: 1,
+      APPROVED: 2,
+      OUT: 2,
+    });
   });
 
   it("finds archived posts as well, and says so apart", () => {

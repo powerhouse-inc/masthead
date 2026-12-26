@@ -12,6 +12,8 @@ export interface BoardView {
   person: string | null;
   /** As `tagKey` writes it. */
   tag: string | null;
+  /** What the person who opens it has to deal with, as on their Desk. */
+  needsMe: boolean;
   /** Everything that ever went out, not just the last two weeks. */
   showsOlder: boolean;
   showsArchived: boolean;
@@ -22,11 +24,13 @@ export const PLAIN_VIEW: BoardView = {
   channel: null,
   person: null,
   tag: null,
+  needsMe: false,
   showsOlder: false,
   showsArchived: false,
 };
 
 const YES = "yes";
+const ME = "me";
 
 export function viewIn(search = ""): BoardView {
   const chosen = new URLSearchParams(search);
@@ -36,6 +40,7 @@ export function viewIn(search = ""): BoardView {
     channel: one("channel"),
     person: one("by"),
     tag: one("tag"),
+    needsMe: chosen.get("needs") === ME,
     showsOlder: chosen.get("older") === YES,
     showsArchived: chosen.get("archived") === YES,
   };
@@ -46,6 +51,7 @@ export function hrefOfBoard({
   channel,
   person,
   tag,
+  needsMe,
   showsOlder,
   showsArchived,
 }: BoardView): string {
@@ -54,6 +60,7 @@ export function hrefOfBoard({
     channel,
     by: person,
     tag,
+    needs: needsMe ? ME : null,
     older: showsOlder ? YES : null,
     archived: showsArchived ? YES : null,
   }).flatMap(([name, value]) => (value ? [[name, value]] : []));

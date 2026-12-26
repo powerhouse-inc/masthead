@@ -2,6 +2,7 @@
 import { heldTime } from "./calendar.js";
 import type { BoardView } from "./board-view.js";
 import { fit, TYPO, wordsIn } from "./commands.js";
+import { needsOf } from "./needs.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { planLook } from "./plan-look.js";
 import type { Room } from "./room.js";
@@ -103,16 +104,43 @@ function sorted(
 export const tagKey = (tag: string) => tag.trim().toLowerCase();
 
 /** Whether some posts are left out because they don't fit. */
-export const isFiltering = ({ find, channel, person, tag }: BoardView) =>
+export const isFiltering = ({
+  find,
+  channel,
+  person,
+  tag,
+  needsMe,
+}: BoardView) =>
   channel !== null ||
   person !== null ||
   tag !== null ||
+  needsMe ||
   wordsIn(find).length > 0;
 
-function matching(posts: readonly PostDoc[], view: BoardView): PostDoc[] {
-  const { find, channel, person, tag } = view;
+/** Whether posts of long ago may be among those to show. */
+export const needsOlder = (view: BoardView): boolean =>
+  view.showsOlder ||
+  view.showsArchived ||
+  // What needs somebody is always loaded, however old it is.
+  (isFiltering(view) && !view.needsMe);
+
+/** The posts that this person has to deal with, by the rule of the Desk. */
+export const neededBy = (
+  posts: readonly PostDoc[],
+  room: Room,
+  now: number,
+): ReadonlySet<string> =>
+  new Set(needsOf(posts, room, now).flatMap(({ post }) => post?.id ?? []));
+
+function matching(
+  posts: readonly PostDoc[],
+  view: BoardView,
+  needing: ReadonlySet<string>,
+): PostDoc[] {
+  const { find, channel, person, tag, needsMe } = view;
   const chosen = posts.filter(
-    ({ state }) =>
+    ({ id, state }) =>
+      (!needsMe || needing.has(id)) &&
       (channel === null ||
         state.destinations.some(({ channelId }) => channelId === channel)) &&
       (person === null || state.author?.id === person) &&
@@ -175,6 +203,8 @@ export interface BoardPage {
   count: number;
   /** How many went out before the last two weeks and are left out. */
   older: number;
+  /** How many posts in each column need the person who looks. */
+  needed: Record<Step, number>;
 }
 
 export function boardOf(
@@ -182,12 +212,13 @@ export function boardOf(
   room: Room,
   now: number,
   view: BoardView,
+  needing = neededBy(posts, room, now),
 ): BoardPage {
   const showsAll = view.showsOlder || isFiltering(view);
 
   const found = new Map<Column, PostDoc[]>();
   let older = 0;
-  for (const post of matching(posts, view)) {
+  for (const post of matching(posts, view, needing)) {
     const column = columnOf(post.state);
     if (column === "OUT" && !showsAll && isOlder(post.state, room, now)) {
       older++;
@@ -208,7 +239,17 @@ export function boardOf(
     OUT: inOrder("OUT"),
   };
   const count = STEPS.reduce((sum, step) => sum + columns[step].length, 0);
-  return { columns, archived: inOrder("ARCHIVED"), count, older };
+  const neededIn = (step: Step) =>
+    columns[step].filter(({ id }) => needing.has(id)).length;
+  const needed = {
+    IDEA: neededIn("IDEA"),
+    DRAFT: neededIn("DRAFT"),
+    IN_REVIEW: neededIn("IN_REVIEW"),
+    CHANGES_REQUESTED: neededIn("CHANGES_REQUESTED"),
+    APPROVED: neededIn("APPROVED"),
+    OUT: neededIn("OUT"),
+  };
+  return { columns, archived: inOrder("ARCHIVED"), count, older, needed };
 }
 
 // ── a card ────────────────────────────────────────────────────────────────

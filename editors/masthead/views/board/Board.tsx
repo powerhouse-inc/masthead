@@ -11,6 +11,8 @@ import {
 import {
   boardOf,
   isFiltering,
+  neededBy,
+  needsOlder,
   recentFrom,
   STEPS,
   type Column,
@@ -41,10 +43,16 @@ import { SureDialog } from "./SureDialog.js";
 import { useBoardFocus } from "./use-board-focus.js";
 import { useBoardMoves } from "./use-board-moves.js";
 import { useBoardView } from "./use-board-view.js";
-import { spotFor, useComeBack } from "./use-come-back.js";
+import { spotFor, useComeBack, useStart } from "./use-come-back.js";
 
 /** Narrower than this, six columns side by side have no room for a title. */
 const SIX = 1020;
+
+/**
+ * So many cards are shown at first, by how many columns stand side by side. Of
+ * two rows, the second one is in sight as well.
+ */
+const LIMIT = { 1: 8, 3: 4, 6: 25 } as const;
 
 const EMPTY: Record<Step, string> = {
   IDEA: "No ideas. Write one down with New post.",
@@ -103,13 +111,14 @@ export function Board({ place }: { place: Place }) {
   // Typing comes first, and the cards follow.
   const view = useDeferredValue(chosen.view);
   const isFiltered = isFiltering(view);
+  const needing = useMemo(() => neededBy(posts, room, now), [posts, room, now]);
   const page = useMemo(
-    () => boardOf(posts, room, now, view),
-    [posts, room, now, view],
+    () => boardOf(posts, room, now, view, needing),
+    [posts, room, now, view, needing],
   );
-  const { columns, archived, count } = page;
+  const { columns, archived, count, needed } = page;
 
-  const wantsAll = isFiltered || view.showsOlder || view.showsArchived;
+  const wantsAll = needsOlder(view);
   const older = useOlder(
     wantsAll ? 0 : startOf(room.times, recentFrom(now, room)),
   );
@@ -126,6 +135,13 @@ export function Board({ place }: { place: Place }) {
     setExtra((all) => ({ ...all, [column]: (all[column] ?? 0) + count }));
   }, []);
   useComeBack(area, place, spot, { touched, extra });
+  // On a phone the columns lie below each other: it starts where one is needed.
+  useStart(
+    area,
+    isPhone && !spot && !isFiltered
+      ? (STEPS.find((step) => needed[step] > 0) ?? null)
+      : null,
+  );
   function touch({ target }: FocusEvent | PointerEvent) {
     const card = target instanceof Element && target.closest("[data-movable]");
     if (card instanceof HTMLElement) setTouched(card.dataset.movable ?? null);
@@ -134,11 +150,12 @@ export function Board({ place }: { place: Place }) {
   useBoardFocus(area, moves);
 
   const post = opened && posts.find(({ id }) => id === opened.postId);
-  const limit = perRow === 6 ? 25 : 8;
+  const limit = LIMIT[perRow];
   const order = STEPS.map((step) =>
     columns[step].map(({ id }) => id).join(" "),
   ).join("|");
   const nothingFits = isFiltered && count === 0;
+  const isDone = view.needsMe && needing.size === 0;
 
   return (
     <Moving
@@ -161,7 +178,9 @@ export function Board({ place }: { place: Place }) {
         <BoardHead
           chosen={chosen}
           page={page}
+          needing={needing.size}
           isAllHere={isAllHere}
+          isComplete={isAllHere || !wantsAll}
           onEnter={() =>
             focusCard(
               area.current?.querySelector("[data-step] [data-movable]") ??
@@ -191,19 +210,25 @@ export function Board({ place }: { place: Place }) {
             reviews it, and once it is approved, it goes out at its slot.
           </EmptyState>
         )}
-        {isPhone && !nothingFits && <BoardJump columns={columns} />}
+        {isPhone && !nothingFits && (
+          <BoardJump columns={columns} needed={needed} />
+        )}
         <div ref={body}>
           {nothingFits ? (
             <EmptyState
               title={
-                archived.length > 0 && view.showsArchived
-                  ? "No other post fits"
-                  : older.isHere
-                    ? "No post fits"
-                    : "No post fits so far"
+                isDone
+                  ? "Nothing needs you"
+                  : archived.length > 0 && view.showsArchived
+                    ? "No other post fits"
+                    : older.isHere
+                      ? "No post fits"
+                      : "No post fits so far"
               }
             >
-              {archived.length > 0 && view.showsArchived ? (
+              {isDone ? (
+                "Reviews, changes and missed slots that wait for you show up here, as on the desk."
+              ) : archived.length > 0 && view.showsArchived ? (
                 "What fits is in the archive, above."
               ) : archived.length > 0 ? (
                 <>
