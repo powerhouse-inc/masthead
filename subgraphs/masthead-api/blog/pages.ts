@@ -3,6 +3,12 @@
  * sitemap, for everybody. Whatever isn't out looks the same as what never was.
  */
 import { jsonFeed, rssFeed, sitemap } from "../../../lib/blog/feeds.js";
+import {
+  publicGate,
+  RETRY_AFTER,
+  TooBusy,
+  type Gate,
+} from "../../../lib/blog/gate.js";
 import { openCursor } from "../../../lib/blog/links.js";
 import {
   articlePage,
@@ -19,6 +25,7 @@ export interface PagesParts {
   articles: BlogArticles;
   /** Where the built-in blogs live, without a slash at the end. */
   base: () => string;
+  gate?: Gate;
 }
 
 interface Call {
@@ -55,7 +62,27 @@ function answer(request: Request, kind: Kind, text: string): Response {
     : new Response(text, { headers: all });
 }
 
-export function pageRoutes({ articles, base }: PagesParts): Route[] {
+const FULL =
+  "Too many readers are here right now. Try again in a few seconds.\n";
+/** It says nothing of the reason, which is in the log. */
+const FAILED = "Something went wrong. Try again in a moment.\n";
+
+const later = (text: string, seconds: number) =>
+  new Response(text, {
+    status: 503,
+    headers: {
+      ...NO_STORE,
+      "content-type": "text/plain; charset=utf-8",
+      "retry-after": String(seconds),
+      "x-content-type-options": "nosniff",
+    },
+  });
+
+export function pageRoutes({
+  articles,
+  base,
+  gate = publicGate(),
+}: PagesParts): Route[] {
   function nothing(blog: Blog | null): Response {
     const text = notFoundPage(blog, { base: base() });
     return new Response(text, {
@@ -68,41 +95,39 @@ export function pageRoutes({ articles, base }: PagesParts): Route[] {
   const route = (
     path: string,
     show: (blog: Blog, request: Request, call: Call) => Promise<Response>,
-  ): Route => ({
-    path,
-    async handler(request, call) {
+  ): Route => {
+    async function answerTo(request: Request, call: Call): Promise<Response> {
       const { blog: slug = "", article } = call.params;
-      try {
-        const blog = await articles.blog(slug);
-        if (!blog) return nothing(null);
-        if (blog.slug === slug) return await show(blog, request, call);
-        const rest = path
-          .split("/")
-          .slice(2)
-          .map((part) => (part === ":article" ? article : part));
-        const to = [base(), ...[blog.slug, ...rest].map(encodeURIComponent)];
-        return new Response(null, {
-          status: 301,
-          // Another publication may have the old address one day.
-          headers: {
-            location: to.join("/"),
-            "cache-control": "public, max-age=300",
-          },
-        });
-      } catch (error) {
-        logFailure("The blog can't be shown", error);
-        return new Response("Something went wrong. Try again in a moment.\n", {
-          status: 503,
-          headers: {
-            ...NO_STORE,
-            "content-type": "text/plain; charset=utf-8",
-            "retry-after": "30",
-            "x-content-type-options": "nosniff",
-          },
-        });
-      }
-    },
-  });
+      const blog = await articles.blog(slug);
+      if (!blog) return nothing(null);
+      if (blog.slug === slug) return show(blog, request, call);
+      const rest = path
+        .split("/")
+        .slice(2)
+        .map((part) => (part === ":article" ? article : part));
+      const to = [base(), ...[blog.slug, ...rest].map(encodeURIComponent)];
+      return new Response(null, {
+        status: 301,
+        // Another publication may have the old address one day.
+        headers: {
+          location: to.join("/"),
+          "cache-control": "public, max-age=300",
+        },
+      });
+    }
+    return {
+      path,
+      async handler(request, call) {
+        try {
+          return await gate.run(() => answerTo(request, call));
+        } catch (error) {
+          if (error instanceof TooBusy) return later(FULL, RETRY_AFTER);
+          logFailure("The blog can't be shown", error);
+          return later(FAILED, 30);
+        }
+      },
+    };
+  };
 
   async function newest(blog: Blog): Promise<Article[]> {
     const found: Article[] = [];

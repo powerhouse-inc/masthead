@@ -1,4 +1,5 @@
 import { Publication } from "../../../document-models/publication/index.js";
+import { createGate } from "../../../lib/blog/gate.js";
 import { sealCursor } from "../../../lib/blog/links.js";
 import { elements, xml } from "../../../lib/blog/testing.js";
 import { day } from "../publishing/testing.js";
@@ -218,6 +219,27 @@ it("says that it can't right now, without a reason and not for long", async () =
   expect(answer.headers.get("retry-after")).toBe("30");
   expect(answer.headers.get("cache-control")).toBe("no-store");
   expect(await answer.text()).not.toContain("secret");
+});
+
+it("asks to come back when too many readers are there", async () => {
+  await out("hello");
+  const gate = createGate({ atOnce: 1, waiting: 0 });
+  routes = pageRoutes({ articles: world.articles, base: () => BLOGS, gate });
+  const blog = vi.spyOn(world.articles, "blog");
+  let go = () => {};
+  const busy = gate.run(() => new Promise<void>((resolve) => (go = resolve)));
+  for (const address of [...ALL, "the-daily/hello", "no-such-blog"]) {
+    const answer = await get(address);
+    expect(answer.status, address).toBe(503);
+    expect(answer.headers.get("retry-after")).toBe("5");
+    expect(answer.headers.get("cache-control")).toBe("no-store");
+  }
+  // Whoever is turned away costs nothing, and isn't a line in the log.
+  expect(blog).not.toHaveBeenCalled();
+  expect(console.error).not.toHaveBeenCalled();
+  go();
+  await busy;
+  expect((await get("the-daily")).status).toBe(200);
 });
 
 it("keeps a feed small, however long the articles are", async () => {
