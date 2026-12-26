@@ -18,6 +18,7 @@ import { newsroomFor, STATES, type State } from "./states.js";
 
 const asked = new URLSearchParams(window.location.search);
 const askedState = STATES.find((state) => state === asked.get("state"));
+const askedDelay = Number(asked.get("delay")) || undefined;
 const people = Object.keys(PEOPLE) as (keyof typeof PEOPLE)[];
 const askedPerson = people.find((id) => id === asked.get("as")) ?? "noor";
 
@@ -84,7 +85,7 @@ function DevPage() {
   initTheme();
   const { theme, setTheme } = useTheme();
   const [newsroom, setNewsroom] = useState(() =>
-    newsroomFor(askedState ?? "sample", askedPerson),
+    newsroomFor(askedState ?? "sample", askedPerson, askedDelay),
   );
   useEffect(() => {
     if (!inMemory(newsroom)) return;
@@ -92,7 +93,8 @@ function DevPage() {
     return newsroom.start();
   }, [newsroom]);
   const host = useMemo<Host>(() => {
-    const show = (state: State) => setNewsroom(newsroomFor(state, askedPerson));
+    const show = (state: State) =>
+      setNewsroom(newsroomFor(state, askedPerson, askedDelay));
     return {
       isDark: theme === "dark",
       setDark: (isDark) => setTheme(isDark ? "dark" : "light"),
