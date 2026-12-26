@@ -4,7 +4,7 @@
  */
 import { useCallback, useId, useMemo, type ReactNode } from "react";
 import type { After } from "../../lib/after.js";
-import { movesAlong, offSlot, type Move } from "../../lib/consequences.js";
+import { movesAlong, offSlot, type Move } from "../../lib/slot-moves.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
 import { joined } from "../../lib/time.js";
