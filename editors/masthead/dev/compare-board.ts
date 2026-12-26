@@ -9,6 +9,7 @@ import { Post } from "../../../document-models/post/index.js";
 import { can } from "../../../lib/roles.js";
 import { boardRules } from "../lib/board-moves.js";
 import { cardOf, type Column } from "../lib/board.js";
+import { askedFor } from "../lib/happened.js";
 import { asDoc, verdict, type StoredPost } from "../lib/memory-posts.js";
 import type { PostState } from "../lib/newsroom.js";
 import type { Room } from "../lib/room.js";
@@ -30,6 +31,8 @@ export const seenOnBoard = {
   "scheduled and held": 0,
   "by itself": 0,
   "somebody else's": 0,
+  "asked in time": 0,
+  "asked for nothing": 0,
 };
 
 /** Where the documents say it is. */
@@ -197,5 +200,33 @@ export function compareBoard(
     const isHeld = !goesOut(planned!, at);
     seenOnBoard[isHeld ? "scheduled and held" : "schedule"]++;
     expect(target.says.includes("and goes out"), target.says).toBe(!isHeld);
+  }
+}
+
+/** Whether the time that a reviewer reads is one at which something goes out. */
+export function compareAsked(
+  stored: StoredPost,
+  server: RealServer,
+  room: Room,
+  now: number,
+) {
+  const state = stateOf(stored);
+  const says = askedFor(state, room, now);
+  const slot = state.schedule ? Date.parse(state.schedule.slotAt) : null;
+  if (says === null || slot === null || slot <= now) return;
+  const { rules } = server;
+  const approved = rules.reviewers.reduce((post, id) => {
+    const read = verdict({ by: { id }, at: iso(now), rules });
+    return after(post, read) ?? post;
+  }, stored);
+  if (stateOf(approved).status !== "APPROVED") return;
+  const begun = server.started(approved, slot);
+  const sent = begun ? [...server.sending(begun, slot).values()] : [];
+  const goesOut = sent.some((when) => when !== "never");
+  seenOnBoard[goesOut ? "asked in time" : "asked for nothing"]++;
+  expect(says.includes("It goes out"), says).toBe(goesOut);
+  if (goesOut) {
+    const isWhole = sent.every((when) => when !== "never");
+    expect(says.endsWith("if it is approved by then."), says).toBe(isWhole);
   }
 }

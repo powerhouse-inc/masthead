@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPost, goesTo, steps } from "../dev/build-post.js";
-import { roomFor } from "../dev/testing.js";
+import { roomFor, withChannel } from "../dev/testing.js";
 import { askedFor, happenedTo, missedBecause } from "./happened.js";
 
 const { room } = roomFor("dario");
@@ -150,6 +150,48 @@ describe("why it is somebody's turn", () => {
     );
     expect(says(...again)).toBe(
       "All of it was approved before and hasn’t changed. Somebody has to confirm it. It goes out today at 12:00 if it is approved by then.",
+    );
+  });
+
+  it("promises a time only for what can go out", () => {
+    const off = withChannel(room, "blog", { enabled: false });
+    const x = withChannel(room, "x", { enabled: false });
+    const state = post(submitted);
+    expect(askedFor(state, off, now)).toBe(
+      "Mika asks you to read it. Its slot is today at 12:00, but nothing of it goes out as things are. Blog gets nothing until it is switched on.",
+    );
+    const both = post(
+      steps.placed("mika", at("08:30"), [
+        goesTo.main("blog"),
+        goesTo.teaser("x", 30, "Read it: {link}"),
+      ]),
+      submitted,
+    );
+    expect(askedFor(both, x, now)).toBe(
+      "Mika asks you to read it. It goes out today at 12:00 if it is approved by then. X gets nothing until it is switched on.",
+    );
+    // The teaser waits for a link that the blog won't give.
+    expect(askedFor(both, off, now)).toMatch(
+      /nothing of it goes out as things are\. Blog gets nothing .* X waits for the link/,
+    );
+  });
+
+  it("says it without a slot, too", () => {
+    const off = withChannel(room, "blog", { enabled: false });
+    const free = { ...post(submitted), schedule: null };
+    expect(askedFor(free, room, now)).toMatch(
+      /It goes out once it has a slot\.$/,
+    );
+    expect(askedFor(free, off, now)).toMatch(
+      /It has no slot yet, and nothing of it would go out as things are\. Blog gets nothing until it is switched on\.$/,
+    );
+  });
+
+  it("says what is missing from the text", () => {
+    // Somebody has changed it while it was in review.
+    const state = { ...post(submitted), title: "" };
+    expect(askedFor(state, room, now)).toBe(
+      "Mika asks you to read it. Its slot is today at 12:00. Nothing of it goes out like this. A post with a main place needs a title.",
     );
   });
 
