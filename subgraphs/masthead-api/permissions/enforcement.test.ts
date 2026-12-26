@@ -67,12 +67,17 @@ describe("the settings", () => {
       postB: "2",
       seenAt: "2099-01-05T08:00:00.000Z",
       url: "https://a.example/1",
+      address: "https://a.example/a.png",
       fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);
     // Those of the AI are tried in `ai-api`.
     const others = api.mutations.filter((one) => !one.startsWith("mastheadAi"));
-    for (const name of [...others, "mastheadChannelUse", "mastheadApproved"]) {
+    const queries = [
+      ...["mastheadChannelUse", "mastheadApproved"],
+      ...["mastheadOutsideImages", "mastheadOutsideImage"],
+    ];
+    for (const name of [...others, ...queries]) {
       const args = Object.fromEntries(
         api.argumentsOf(name).map((key) => [key, values[key]]),
       );
