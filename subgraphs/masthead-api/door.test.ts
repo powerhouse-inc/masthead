@@ -1226,6 +1226,135 @@ describe("whoever takes a post back", () => {
   });
 });
 
+describe("whoever changes a place", () => {
+  const reopen = (by: { id: string }, text: string) =>
+    actions.reopenDestination({ channelId: letter, text, by, at });
+  const requestForPlace = (by: { id: string }): Step => {
+    const approval = reviewPlace(by) as (post: object) => Action;
+    return (post) => {
+      const { input, ...step } = approval(post);
+      const no = { verdict: "REQUEST_CHANGES", comment: "Name the source" };
+      return { ...step, input: { ...(input as object), ...no } };
+    };
+  };
+  const placeOf = async (postId: string) => {
+    const { deliveries } = await stateOf(postId);
+    const found = deliveries.find(({ channelId }) => channelId === letter);
+    if (!found) throw new Error("It goes nowhere");
+    return found;
+  };
+  /** What somebody's page says that they have seen. */
+  const seenBy = async (postId: string) => {
+    const { contentRevision, reviews } = await stateOf(postId);
+    const { channelId, at: when } = await placeOf(postId);
+    return {
+      expectedRevision: contentRevision,
+      seenReviews: reviews.length,
+      seenPlaces: [{ channelId, at: when }],
+    };
+  };
+
+  it("doesn't undo a change or a review of it that they haven't seen", async () => {
+    const postId = await refusedPlace();
+    const seen = await seenBy(postId);
+    const late = async () => {
+      const list = await signedBy(di, postId, [reopen(di, "Di's")]);
+      const more = await expectRefused(
+        postId,
+        () => send(postId, di, list, seen),
+        "CONFLICT",
+        /place .*Look at it again/,
+      );
+      expect(more).toMatchObject({ channelId: letter });
+    };
+    await reactor.send(postId, eli.id, [reopen(eli, "Eli's")]);
+    await late();
+    // It can be changed again now, and looks as it did to Di's page.
+    await reactor.send(postId, cy.id, [requestForPlace(cy)]);
+    await late();
+    await expect(placeOf(postId)).resolves.toMatchObject({
+      status: "FAILED",
+      error: "Name the source",
+      reviews: [{ reviewer: cy }],
+    });
+
+    const list = await signedBy(di, postId, [reopen(di, "Di's")]);
+    const now = await seenBy(postId);
+    const once = await send(postId, di, list, now);
+    await reactor.send(postId, eli.id, [comment(eli)]);
+    await expect(send(postId, di, list, now)).resolves.toMatchObject({
+      contentRevision: once.contentRevision,
+    });
+  });
+
+  it("has to say which state of a refused place they have seen", async () => {
+    const postId = await refusedPlace();
+    const list = await signedBy(di, postId, [reopen(di, "Di's")]);
+    const { seenPlaces, ...seen } = await seenBy(postId);
+    for (const places of [
+      undefined,
+      [],
+      [{ channelId: letter }],
+      [{ ...seenPlaces[0], channelId: "blog" }],
+    ]) {
+      await expectRefused(
+        postId,
+        () => send(postId, di, list, { ...seen, seenPlaces: places }),
+        "BAD_ACTION",
+        /Reload the page/,
+      );
+    }
+  });
+
+  it("can't name more places than a post can have", async () => {
+    const postId = await newPost();
+    const list = await signedBy(bo, postId, [comment(bo)]);
+    const seenPlaces = Array.from({ length: LIMITS.places + 1 }, () => ({
+      channelId: "blog",
+    }));
+    await expectRefused(
+      postId,
+      () => send(postId, bo, list, { seenPlaces }),
+      "TOO_MUCH",
+      /30 at most/,
+    );
+  });
+
+  it("doesn't bring back a place that a colleague has just taken out, or its delay", async () => {
+    const copy = { channelId: letter, role: "COPY" as const };
+    for (const change of [
+      actions.removeDestination({ channelId: letter, by: eli, at }),
+      actions.editDestination({
+        ...{ channelId: letter, delayMinutes: 60, by: eli, at },
+      }),
+    ]) {
+      const postId = await writtenPost();
+      await reactor.send(postId, bo.id, [goTo(bo, {}, copy)]);
+      const { contentRevision, destinations } = await stateOf(postId);
+      const seen = {
+        // It doesn't go up when a place goes, or with a delay.
+        expectedRevision: contentRevision,
+        seenPlaces: destinations.map(({ channelId, delayMinutes }) => ({
+          channelId,
+          delayMinutes,
+        })),
+      };
+      await reactor.send(postId, eli.id, [change]);
+      const { contentRevision: now } = await stateOf(postId);
+      expect(now).toBe(contentRevision);
+      const list = await signedBy(bo, postId, [
+        goTo(bo, { delayMinutes: 5 }, copy),
+      ]);
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list, seen),
+        "CONFLICT",
+        /place .*Look at it again/,
+      );
+    }
+  });
+});
+
 describe("the revision that a change was applied to", () => {
   const image = (id: string) =>
     actions.addMedia({
@@ -1448,6 +1577,20 @@ describe("an approval of a post that can't go out", () => {
 });
 
 describe("a post's address", () => {
+  it("is told how long it can be, however long it is", async () => {
+    const postId = await newPost();
+    for (const length of [81, 201, 5000]) {
+      const slug = "x".repeat(length);
+      const list = await signedBy(bo, postId, [edit(bo, { slug })]);
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list),
+        "INVALID_SLUG",
+        /up to 80 lowercase letters/,
+      );
+    }
+  });
+
   it("belongs to one post of the publication", async () => {
     const slug = slugs();
     const first = await newPost();

@@ -176,6 +176,19 @@ export const MastheadPostChange = ph.object("MastheadPostChange", {
   },
 });
 
+export const MastheadSeenPlaceInput = ph.input("MastheadSeenPlaceInput", {
+  description:
+    "A place of a post as somebody has seen it. If anything that is given here isn't so any more, the answer is `CONFLICT`.",
+  fields: {
+    channelId: ph.OID({ required: true }),
+    delayMinutes: ph.Int(),
+    at: ph.DateTime({
+      description:
+        "The `at` of its delivery, once the post is going out. It changes with every change and every review that decides something.",
+    }),
+  },
+});
+
 export const MastheadFirstStatus = ph.enum("MastheadFirstStatus", {
   values: ["IDEA", "DRAFT"],
 });

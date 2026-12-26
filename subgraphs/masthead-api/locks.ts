@@ -23,6 +23,12 @@ const busy = () =>
     "The Switchboard is still busy with an earlier change here, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs it to start it again.",
   );
 
+/** Longer than any honest post is on its way, with all that waits for it. */
+const LONGEST_LONG_MS = 2 * 60 * 60_000;
+
+const STUCK_LONG =
+  "it hasn't ended for two hours, so nothing else can happen there until it does, or the Switchboard starts again";
+
 const STUCK =
   "the reactor hasn't answered for minutes, so nobody else can change this until it does, or the Switchboard starts again";
 
@@ -58,8 +64,8 @@ export const withShared = <T>(key: string, task: Task<T>): Promise<T> =>
 
 /**
  * The same as `withLock` for a task that may honestly take many minutes, such as
- * sending a post. It waits as long for others like it, and nobody is told that
- * something is wrong.
+ * sending a post. It waits as long for others like it, and only the log says so
+ * if it never ends.
  */
 export const withLongLock = <T>(key: string, task: Task<T>): Promise<T> =>
   inLine(key, task, false, true);
@@ -84,8 +90,9 @@ async function inLine<T>(
     clearTimeout(patience);
     // Its caller has the answer already that nothing was changed.
     if (hasGone) return gone;
-    const tell = () => logFailure(key, STUCK);
-    const watch = isLong ? undefined : setTimeout(tell, LONGEST_MS);
+    const watch = isLong
+      ? setTimeout(() => logFailure(key, STUCK_LONG), LONGEST_LONG_MS)
+      : setTimeout(() => logFailure(key, STUCK), LONGEST_MS);
     try {
       return await task();
     } finally {

@@ -66,6 +66,9 @@ describe.each([
             where,
             undefined,
           ]);
+        } else if (field === "slug") {
+          // The document model says how long it can be, and nothing is stored.
+          expect(tooLongIn(type, put("x".repeat(1000)))).toBeUndefined();
         } else {
           const isComment = type === "ADD_COMMENT" && field === "text";
           const what = isComment ? "comment" : (LONGER[field] ?? "plain");

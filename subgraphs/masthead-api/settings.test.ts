@@ -108,6 +108,16 @@ describe("settings", () => {
     expect(api.snapshot()).toEqual(before);
   });
 
+  it("are told how long an address can be, however long it is", async () => {
+    const { api, driveId } = await createNewsroom();
+    for (const length of [61, 201]) {
+      const slug = "x".repeat(length);
+      await expect(
+        api.run("mastheadUpdateSettings", { driveId, slug }, admin),
+      ).rejects.toMatchObject(refusal("INVALID_SLUG", /up to 60 lowercase/));
+    }
+  });
+
   it("can't have a character that can't be stored", async () => {
     const { api, driveId } = await createNewsroom();
     for (const args of [{ styleGuide: "A\0" }, { tagline: "\ud83d" }]) {

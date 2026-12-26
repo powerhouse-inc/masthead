@@ -176,6 +176,7 @@ interface Sending {
   delay?: number;
   expectedRevision?: number;
   seenReviews?: number;
+  seenPlaces?: { channelId: string; delayMinutes?: number; at?: string }[];
 }
 
 interface Refused {
@@ -418,19 +419,27 @@ export async function createTestReactor({
     postId: string,
     by: string,
     steps: Step[],
-    { from, delay = 0, expectedRevision, seenReviews }: Sending = {},
+    { from, delay = 0, ...seen }: Sending = {},
   ): Promise<Changed> {
     const { signer: own } = await person(by);
     const { global } = (await readPost(postId)).state;
     const actions = await signed(own, postId, await made(postId, steps, from));
     if (delay > 0) await new Promise((go) => setTimeout(go, delay));
     const args = {
-      ...{ postId, actions, expectedRevision, seenReviews },
-      // Whoever takes a post back says what they have seen of it.
+      ...{ postId, actions },
+      // Whoever takes a post back, or changes a refused place, says what they
+      // have seen of it.
       ...(actions.some(({ type }) => type === "WITHDRAW") && {
-        expectedRevision: expectedRevision ?? global.contentRevision,
-        seenReviews: seenReviews ?? global.reviews.length,
+        expectedRevision: global.contentRevision,
+        seenReviews: global.reviews.length,
       }),
+      ...(actions.some(({ type }) => type === "REOPEN_DESTINATION") && {
+        seenPlaces: global.deliveries.map(({ channelId, at }) => ({
+          channelId,
+          at,
+        })),
+      }),
+      ...seen,
     };
     return api.run<Changed>("mastheadSend", args, by);
   }

@@ -154,6 +154,23 @@ describe("a task that doesn't end", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it("is in the log after two hours where it is known to take long", async () => {
+    const hour = 3_600_000;
+    let release = () => {};
+    const over = withLongLock(
+      "channel:1",
+      () => new Promise<void>((resolve) => (release = resolve)),
+    );
+    await vi.advanceTimersByTimeAsync(2 * hour - 1000);
+    expect(log).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(24 * hour);
+    expect(log.mock.calls).toEqual([
+      [expect.stringMatching(/channel:1: .*two hours.*starts again/)],
+    ]);
+    release();
+    await over;
+  });
+
   it("isn't meant if many wait for each other, and each is quick", async () => {
     const quick = () => new Promise<void>((go) => setTimeout(go, 1000));
     const all = Array.from({ length: 50 }, () => withLock("busy", quick));

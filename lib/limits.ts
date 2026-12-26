@@ -77,7 +77,9 @@ export const WHAT_TO_DO: Record<Limit, string> = {
 };
 
 /** The limits by the field that a text is in. All others are `plain`. */
-const TEXTS = new Map<string, Limit>([
+const TEXTS = new Map<string, Limit | null>([
+  // The document models refuse a long one, each with its own number.
+  ["slug", null],
   ["title", "title"],
   ["excerpt", "summary"],
   ["body", "body"],
@@ -104,7 +106,9 @@ export function tooLongIn(type: string, input: unknown): Limit | undefined {
   const look = (value: unknown, field: string): Limit | undefined => {
     if (typeof value === "string") {
       const isComment = type === "ADD_COMMENT" && field === "text";
-      const what = isComment ? "comment" : (TEXTS.get(field) ?? "plain");
+      const own = TEXTS.get(field);
+      if (own === null) return undefined;
+      const what = isComment ? "comment" : (own ?? "plain");
       return value.length > LIMITS[what] ? what : undefined;
     }
     if (typeof value !== "object" || value === null) return undefined;
