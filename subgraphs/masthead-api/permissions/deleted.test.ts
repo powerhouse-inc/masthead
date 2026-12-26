@@ -17,6 +17,9 @@ import { checkHistory } from "./audit.js";
 import { findPublication } from "./find.js";
 import { peopleIn } from "./groups.js";
 
+// Each test starts a Switchboard of its own.
+vi.setConfig({ testTimeout: 60_000 });
+
 const { admin: ada, author: bo, stranger: sam } = PEOPLE;
 
 let reactor: TestReactor;
