@@ -6,6 +6,7 @@ import { slotTimes } from "../../../lib/slots.js";
 import { can } from "../../../lib/roles.js";
 import { freshAttempt, type Attempt, type Wanted } from "./create-once.js";
 import type { PostDoc, Slot } from "./newsroom.js";
+import { newNonce } from "./once.js";
 import type { Place } from "./place.js";
 import {
   mainIn,
@@ -15,7 +16,7 @@ import {
   withMain,
   type PlaceChoice,
 } from "./picking.js";
-import { presetIn, whyUnusable, type Preset } from "./presets.js";
+import { presetIn, whyUnusable, type Preset, samePlaces } from "./presets.js";
 import type { Room } from "./room.js";
 import { slotOf, titleOf } from "./standing.js";
 import { HOUR } from "./time.js";
@@ -29,6 +30,8 @@ export type When =
 export type Start = "blank" | "brief" | "ai";
 
 export interface NewDraft {
+  /** Its own, whatever becomes of its try. */
+  id: string;
   /** The slot that came with the screen, so that a new one can be told apart. */
   opened: string | null;
   places: PlaceChoice[];
@@ -156,6 +159,7 @@ export function openDraft({
     came.chosen ?? (last && likeLastTime(last, room)) ?? usual(room);
   return {
     draft: {
+      id: newNonce(),
       opened,
       ...chosen,
       start: "blank",
@@ -274,7 +278,17 @@ export function slotTrouble(
   return { stops: false, text };
 }
 
+/** So many weeks ahead there is always one for every kind of post. */
+export const SLOTS_AHEAD = 60;
+
 // ── what is made of it ────────────────────────────────────────────────────
+
+/** Whether two states of a draft ask for the same post. */
+export const sameChoice = (one: NewDraft, other: NewDraft) =>
+  one.title.trim() === other.title.trim() &&
+  one.brief.trim() === other.brief.trim() &&
+  samePlaces(one.places, other.places) &&
+  JSON.stringify(one.when) === JSON.stringify(other.when);
 
 export function wantedFrom(
   draft: NewDraft,

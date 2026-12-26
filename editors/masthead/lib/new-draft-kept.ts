@@ -1,5 +1,6 @@
 /** Whether what the browser has kept is what this version of the app knows. */
 import type { LastTime, NewDraft } from "./new-draft.js";
+import type { Tray } from "./tray.js";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -29,6 +30,7 @@ const isAttempt = (value: unknown) =>
 
 export const isNewDraft = (value: unknown): value is NewDraft =>
   isObject(value) &&
+  isText(value.id) &&
   isTextOrNull(value.opened) &&
   arePlaces(value.places) &&
   (value.own === null || arePlaces(value.own)) &&
@@ -45,3 +47,21 @@ export const isLastTime = (value: unknown): value is LastTime =>
   isTextOrNull(value.presetId) &&
   arePlaces(value.places) &&
   typeof value.isLater === "boolean";
+
+const STATES: readonly unknown[] = ["open", "sending", "refused", "unheard"];
+const isItem = (value: unknown): value is Record<string, unknown> =>
+  isObject(value) && STATES.includes(value.state) && isTextOrNull(value.why);
+
+export const isTray = (value: unknown): value is Tray =>
+  isObject(value) &&
+  Array.isArray(value.drafts) &&
+  value.drafts.every((one) => isItem(one) && isNewDraft(one.draft)) &&
+  Array.isArray(value.ideas) &&
+  value.ideas.every(
+    (one) =>
+      isItem(one) &&
+      isText(one.id) &&
+      isText(one.title) &&
+      isAttempt(one.attempt),
+  ) &&
+  isText(value.line);
