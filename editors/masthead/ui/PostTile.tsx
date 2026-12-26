@@ -1,6 +1,6 @@
 /** A post that can be opened and moved, for the calendar and the board. */
 import type { ReactNode } from "react";
-import { followingOf, type Following } from "../lib/calendar.js";
+import { followingOf, whenOf, type Following } from "../lib/calendar.js";
 import type { PostDoc } from "../lib/newsroom.js";
 import { hrefOf } from "../lib/place.js";
 import { placesOf, stuckPlaces } from "../lib/places.js";
@@ -116,29 +116,22 @@ function Route({ post, isShort }: { post: PostDoc; isShort: boolean }) {
   const first = placesOf(post.state)
     .map(({ channelId }) => channelId)
     .filter((channelId) => !later.has(channelId));
-  const at = slotOf(post.state);
-  function clock(moment: number | null) {
-    if (moment === null) return isShort ? "later" : "after the link";
-    const isSameDay = at === null || times.day(moment) === times.day(at);
-    const day = isSameDay ? "" : `${times.weekday(moment)} `;
-    return `${day}${times.clockName(moment)}`;
-  }
+  const slot = slotOf(post.state);
   if (post.state.destinations.length === 0) return null;
   const shown = isShort ? following.slice(0, 1) : following;
   return (
     <span className="mh-route" data-short={isShort || undefined}>
       {first.length > 0 && <PostMarks post={post} only={first} />}
-      {shown.map(({ at: moment, channels }) => (
-        <span
-          key={moment}
-          className="mh-route-then"
-          title={moment === null ? "after the link" : undefined}
-        >
-          <small>{clock(moment)}</small>
-          <PostMarks post={post} only={channels} />
-        </span>
-      ))}
-      <More post={post} places={following.slice(shown.length)} clock={clock} />
+      {shown.map((one) => {
+        const when = whenOf(one, slot, times);
+        return (
+          <span key={one.at} className="mh-route-then" title={when}>
+            <small>{isShort && one.at === null ? "later" : when}</small>
+            <PostMarks post={post} only={one.channels} />
+          </span>
+        );
+      })}
+      <More post={post} places={following.slice(shown.length)} />
     </span>
   );
 }
@@ -147,19 +140,17 @@ function Route({ post, isShort }: { post: PostDoc; isShort: boolean }) {
 function More({
   post: { state },
   places,
-  clock,
 }: {
   post: PostDoc;
   places: readonly Following[];
-  clock: (at: number | null) => string;
 }) {
   const room = useRoom();
   const channels = places.flatMap((one) => one.channels);
   if (channels.length === 0) return null;
   const words = places
-    .map(({ at, channels: some }) => {
-      const names = joined(some.map(room.channelName));
-      return `${clock(at)} ${names}`;
+    .map((one) => {
+      const names = joined(one.channels.map(room.channelName));
+      return `${whenOf(one, slotOf(state), room.times)} ${names}`;
     })
     .join(", ");
   const held = stuckPlaces(state, room);
@@ -182,17 +173,21 @@ export function FollowTile({
   post,
   channels,
   size = "m",
+  outBy = null,
   clock,
 }: {
   post: PostDoc;
   channels: readonly string[];
   size?: "s" | "m";
+  /** If they went out much later: until when, such as `Thu 14:00`. */
+  outBy?: string | null;
   /** Its time, where nothing beside it says so. */
   clock?: string;
 }) {
   const room = useRoom();
   const { tone, stage, trouble } = followingLook(post.state, channels, room);
   const what = channels.length > 1 ? "Teasers" : "Teaser";
+  const by = stage === "out" && outBy !== null ? ` by ${outBy}` : "";
   return (
     <a
       className="mh-post mh-tile mh-tile-follows"
@@ -209,7 +204,7 @@ export function FollowTile({
       </span>
       <small data-urgent={trouble ? true : undefined}>
         {clock && `${clock} `}
-        {trouble ?? `${what}${STAGES[stage]}`}
+        {trouble ?? `${what}${STAGES[stage]}${by}`}
       </small>
     </a>
   );

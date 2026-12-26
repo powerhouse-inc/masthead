@@ -4,7 +4,7 @@ import type { Held, Mover, MoveRules } from "../lib/moving.js";
 import { MoveChoices, type MoveChoice } from "./MoveChoices.js";
 
 export function MoveBar({
-  held: { id, how, aim, news },
+  held: { id, how, aim, pointed, news },
   mover,
   rules,
   keys,
@@ -20,6 +20,8 @@ export function MoveBar({
   places?: readonly MoveChoice[];
 }) {
   const target = aim === null ? null : rules.target(id, aim);
+  const under =
+    pointed === null || pointed === aim ? null : rules.target(id, pointed);
   const isChoosing = how === "choose";
   const isListed = isChoosing && places !== undefined;
   const aside = isChoosing && !isListed ? rules.aside?.(id) : null;
@@ -50,7 +52,16 @@ export function MoveBar({
         ) : (
           <p>{hint}</p>
         )}
-        {isChoosing && <p className="mh-movebar-keys">{keys}</p>}
+        {isChoosing &&
+          (under ? (
+            // Whoever hears the page uses no pointer.
+            <p aria-hidden="true">
+              {under.why === null && "Click: "}
+              <b>{under.place}.</b> {under.why ?? under.says}
+            </p>
+          ) : (
+            <p className="mh-movebar-keys">{keys}</p>
+          ))}
       </div>
       {isListed && (
         <MoveChoices

@@ -12,15 +12,23 @@ import { startOf, type Day } from "./weeks.js";
 
 /** Places that get a post at the same time, later than the first ones. */
 export interface Following {
-  /** Null as long as nobody knows, because they wait for a link. */
+  /**
+   * Null as long as nobody knows, because they wait for a link, or for a main
+   * post that is late.
+   */
   at: number | null;
+  waitsForLink: boolean;
   channels: string[];
+  /**
+   * If they went out much later than planned: until when. Somebody may have
+   * noted it only then, so they may have been out before.
+   */
+  outBy: number | null;
 }
 
 /** Teasers on another day than their main post. */
-export interface Teasers {
+export interface Teasers extends Pick<Following, "channels" | "outBy"> {
   post: PostDoc;
-  channels: string[];
 }
 
 /** A time on a day, and what is there. */
@@ -71,7 +79,10 @@ export function heldTime(state: PostState): number | null {
  * was sent at the time it was planned for. The time in a delivery is that of the
  * note, and a person may write that hours later.
  */
-function timesOf(post: PostDoc, room: Room): Upcoming[] {
+interface Time extends Upcoming {
+  outBy?: number;
+}
+function timesOf(post: PostDoc, room: Room): Time[] {
   const { state } = post;
   const coming = upcoming(post, room);
   if (!state.publishingStartedAt) return coming;
@@ -81,17 +92,22 @@ function timesOf(post: PostDoc, room: Room): Upcoming[] {
   const main = state.destinations.find(({ role }) => role === "MAIN");
   const sent = deliveryOf(main?.channelId);
   const linked = sent?.status === "SENT" ? Date.parse(sent.at) : started;
-  return placesOf(state).flatMap((place): Upcoming[] => {
+  return placesOf(state).flatMap((place): Time[] => {
     const { channelId, delayMinutes } = place;
     const next = coming.find((one) => one.channelId === channelId);
     if (next) return [next];
-    const status = deliveryOf(channelId)?.status;
+    const delivery = deliveryOf(channelId);
     // Left out, or waiting for a link that never comes.
-    if (!status || NEVER_SENT.has(status)) return [];
+    if (!delivery || NEVER_SENT.has(delivery.status)) return [];
     const from = waitsForLink(place, room.moduleOf) ? linked : started;
-    return [{ channelId, at: from + delayMinutes * MINUTE }];
+    const at = from + delayMinutes * MINUTE;
+    const noted = Date.parse(delivery.at);
+    const isLater = delivery.status === "SENT" && noted - at > ON_TIME;
+    return [{ channelId, at, outBy: isLater ? noted : undefined }];
   });
 }
+/** The server looks every few seconds, and may have to try more than once. */
+const ON_TIME = 5 * MINUTE;
 const NEVER_SENT = new Set<Delivery["status"]>([
   "SKIPPED",
   "WAITING",
@@ -109,20 +125,60 @@ export function followingOf(
 ): Following[] {
   const { publishingStartedAt } = post.state;
   const slot = slotOf(post.state);
-  const isWaiting = !publishingStartedAt && slot !== null && slot <= now;
-  if (isWaiting && (isLate(slot, now) || needsSlot(post.state, room, now))) {
-    return [];
-  }
   const start = publishingStartedAt ? Date.parse(publishingStartedAt) : slot;
-  const found = new Map<number | null, string[]>();
-  for (const { channelId, at: exact } of timesOf(post, room)) {
-    const at = exact === null ? null : minuteOf(exact);
-    if (at !== null && start !== null && at <= minuteOf(start)) continue;
-    found.set(at, [...(found.get(at) ?? []), channelId]);
+  const isUnknown =
+    !publishingStartedAt &&
+    slot !== null &&
+    slot <= now &&
+    (isLate(slot, now) || needsSlot(post.state, room, now));
+  const found = new Map<number | null, Following>();
+  for (const { channelId, at: exact, outBy = null } of timesOf(post, room)) {
+    const planned = exact === null ? null : minuteOf(exact);
+    if (planned !== null && start !== null && planned <= minuteOf(start)) {
+      continue;
+    }
+    const at = isUnknown ? null : planned;
+    const waits = planned === null && !isUnknown;
+    const same = found.get(at) ?? {
+      at,
+      waitsForLink: waits,
+      channels: [],
+      outBy: null,
+    };
+    found.set(at, {
+      ...same,
+      channels: [...same.channels, channelId],
+      outBy: outBy === null ? same.outBy : Math.max(outBy, same.outBy ?? 0),
+    });
   }
-  return [...found]
-    .map(([at, channels]) => ({ at, channels }))
-    .sort((one, other) => (one.at ?? Infinity) - (other.at ?? Infinity));
+  return [...found.values()].sort(
+    (one, other) => (one.at ?? Infinity) - (other.at ?? Infinity),
+  );
+}
+
+/** A moment, with the day only if that isn't the one of `base`. */
+export function dayAndClock(
+  at: number,
+  base: number | null,
+  times: Times,
+): string {
+  const away = base === null ? 0 : Math.abs(times.day(at) - times.day(base));
+  const clock = times.clockName(at);
+  if (away === 0) return clock;
+  return away < 7
+    ? `${times.weekday(at)} ${clock}`
+    : `${times.fullDay(at)}, ${clock}`;
+}
+
+/** When places get the post, or got it, in a few words. `slot` is the post's. */
+export function whenOf(
+  { at, waitsForLink: waits, outBy }: Following,
+  slot: number | null,
+  times: Times,
+): string {
+  if (outBy !== null) return `by ${dayAndClock(outBy, slot, times)}`;
+  if (at !== null) return dayAndClock(at, slot, times);
+  return waits ? "after the link" : "later";
 }
 
 /** The days from `from` up to but not at `to`. */
@@ -169,9 +225,10 @@ export function daysOf(
     const missedAt = state.missedAt ? Date.parse(state.missedAt) : null;
     if (isShown(missedAt)) spotAt(missedAt).missed.push(post);
     if (at === null) continue;
-    for (const { at: later, channels } of followingOf(post, room, now)) {
+    for (const follows of followingOf(post, room, now)) {
+      const { at: later, channels, outBy } = follows;
       if (!isShown(later) || times.day(later) === times.day(at)) continue;
-      spotAt(later).teasers.push({ post, channels });
+      spotAt(later).teasers.push({ post, channels, outBy });
     }
   }
 

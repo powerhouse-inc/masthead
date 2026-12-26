@@ -41,14 +41,9 @@ export type BoardMove =
 
 const isColumn = (key: string): key is Column => key in COLUMN_NAMES;
 
-/** With the step that the post was at, to tell later what has happened. */
-interface Offer extends Target {
-  status: PostState["status"];
-}
-
 export type BoardRules = Omit<MoveRules, "drop" | "news"> & {
   /** What others have just done to it. `before` is what a drop meant then. */
-  news: NonNullable<MoveRules["news"]>;
+  news: (id: string, key: string, before: Target | null) => string;
   /** What dropping it there would do. Null if that isn't possible. */
   moveTo: (id: string, key: string) => BoardMove | null;
 };
@@ -209,7 +204,7 @@ export function boardRules(
     }
   }
 
-  function target(id: string, key: string): Offer | null {
+  function target(id: string, key: string): Target | null {
     const post = byId.get(id);
     if (!post || !isColumn(key)) return null;
     const { status } = post.state;
@@ -263,7 +258,7 @@ export function boardRules(
     target,
     news(id, _, before) {
       const post = byId.get(id);
-      const was = before && "status" in before ? before.status : undefined;
+      const was = before?.status;
       return !post || was === undefined || was === post.state.status
         ? "This has just changed."
         : hasMoved(post.state, was, room);

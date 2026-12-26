@@ -9,8 +9,10 @@ import {
   freeSlotsIn,
   isFree,
   outlookOf,
+  whenOf,
   withoutSlot,
   type CalendarDay,
+  type Following,
 } from "./calendar.js";
 import { asDoc, type PostStep } from "./memory-posts.js";
 import { sampleModules } from "../dev/modules.js";
@@ -195,8 +197,8 @@ describe("teasers", () => {
   });
 
   it("have no time as long as the link is missing", () => {
-    expect(followingOf(post("letter41"), room, NOW)).toEqual([
-      { at: null, channels: ["x", "discord"] },
+    expect(followingOf(post("letter41"), room, NOW)).toMatchObject([
+      { at: null, waitsForLink: true, channels: ["x", "discord"] },
     ]);
   });
 
@@ -227,9 +229,18 @@ describe("teasers of a post that is late", () => {
     expect(after(-1)).toBe(2);
     // The server looks within seconds.
     expect(after(0)).toBe(2);
-    expect(after(5)).toBe(0);
-    expect(after(60)).toBe(0);
-    expect(after(180)).toBe(0);
+    // They still come after the main post, and not at once.
+    for (const minutes of [5, 60, 180]) {
+      const later = followingOf(post("sewing"), room, slot + minutes * MINUTE);
+      expect(later).toEqual([
+        {
+          at: null,
+          waitsForLink: false,
+          channels: ["x", "bluesky", "discord"],
+          outBy: null,
+        },
+      ]);
+    }
   });
 
   it("have none if the post needs another slot", () => {
@@ -238,7 +249,10 @@ describe("teasers of a post that is late", () => {
       state: { ...post("kettle").state, schedule: state.schedule },
     };
     expect(followingOf(kettle, room, slot - 1)).toHaveLength(2);
-    expect(followingOf(kettle, room, slot)).toEqual([]);
+    const later = followingOf(kettle, room, slot);
+    expect(later.map(({ at, channels }) => [at, channels.length])).toEqual([
+      [null, 3],
+    ]);
   });
 });
 
@@ -305,6 +319,27 @@ describe("a teaser on the next day", () => {
     ]);
   });
 
+  it("says until when it was out if that was much later than planned", () => {
+    const outBy = (time: string, of = "SENT" as const) => {
+      const sent = out(steps.delivered("x", of, time, link));
+      const [, , wednesdays] = daysOf(
+        [sent],
+        here,
+        Date.parse(time),
+        THIS_WEEK,
+      );
+      const [found] = wednesdays.spots.flatMap(({ teasers }) => teasers);
+      const [follows] = followingOf(sent, here, Date.parse(time));
+      expect(follows.outBy).toBe(found.outBy);
+      return found.outBy;
+    };
+    expect(outBy(next)).toBeNull();
+    expect(outBy("2027-01-13T10:04:00.000Z")).toBeNull();
+    // Failed, and sent again on the next day.
+    const thursday = "2027-01-14T14:00:12.000Z";
+    expect(outBy(thursday)).toBe(Date.parse(thursday));
+  });
+
   it("is black before, calm after, and red if it needs somebody", () => {
     const looks = (post: PostDoc) => followingLook(post.state, ["x"], here);
     const as = (status: "SENT" | "SENDING" | "FAILED" | "UNCLEAR") =>
@@ -319,6 +354,73 @@ describe("a teaser on the next day", () => {
     expect(as("SENT")).toEqual(calm);
     expect(as("FAILED")).toEqual({ ...calm, trouble: "X failed" });
     expect(as("UNCLEAR")).toEqual({ ...calm, trouble: "Check X" });
+  });
+});
+
+describe("when a place gets it, in a few words", () => {
+  const slot = Date.parse("2027-01-12T10:00:00.000Z");
+  const when = (at: number | null, more: Partial<Following> = {}) =>
+    whenOf(
+      { at, waitsForLink: false, channels: [], outBy: null, ...more },
+      slot,
+      room.times,
+    );
+  const day = 24 * HOUR;
+
+  it("names the day only if it is another one", () => {
+    expect(when(slot + 30 * MINUTE)).toBe("10:30");
+    expect(when(slot + day)).toBe("Wed 10:00");
+    expect(when(slot + 7 * day)).toBe("Tue 19 Jan, 10:00");
+  });
+
+  it("says by when it was out, if it went out late", () => {
+    const late = { outBy: slot + day + 4 * HOUR };
+    expect(when(slot + 30 * MINUTE, late)).toBe("by Wed 14:00");
+    const same = { outBy: slot + 4 * HOUR };
+    expect(when(slot + 30 * MINUTE, same)).toBe("by 14:00");
+  });
+
+  it("promises no time that nobody knows", () => {
+    expect(when(null)).toBe("later");
+    expect(when(null, { waitsForLink: true })).toBe("after the link");
+  });
+});
+
+describe("two teasers at the same time", () => {
+  it("say it if one has failed, though the other one still waits", () => {
+    const { rules } = room;
+    const slot = "2027-01-12T10:00:00.000Z";
+    const { state } = asDoc(
+      buildPost(
+        {
+          id: "two",
+          title: "Two",
+          author: "mika",
+          at: "2026-12-01T09:00:00.000Z",
+          slug: "two",
+          body: "Text.",
+          destinations: [
+            goesTo.main("blog"),
+            goesTo.teaser("x", 1440, "Read it: {link}"),
+            goesTo.teaser("bluesky", 1440, "Read it: {link}"),
+          ],
+        },
+        steps.slot(slot, "noor", "2026-12-01T10:00:00Z"),
+        steps.submitted("mika", "2026-12-02T09:00:00.000Z"),
+        steps.approved("noor", "2026-12-02T10:00:00.000Z", rules),
+        steps.started(slot, rules, room.moduleOf),
+        steps.delivered("blog", "SENT", slot, { url: "https://p.example/two" }),
+        steps.delivered("x", "FAILED", "2027-01-13T10:00:01.000Z", {
+          error: "No.",
+        }),
+      ),
+    );
+    expect(followingLook(state, ["x", "bluesky"], room)).toEqual({
+      tone: "held",
+      stage: "coming",
+      trouble: "X failed",
+    });
+    expect(followingLook(state, ["bluesky"], room).trouble).toBeNull();
   });
 });
 

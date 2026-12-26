@@ -1,6 +1,11 @@
 /** The month in whole weeks. On a phone each day is a link to its week. */
 import { can } from "../../../../lib/roles.js";
-import { isFree, type CalendarDay, type Spot } from "../../lib/calendar.js";
+import {
+  dayAndClock,
+  isFree,
+  type CalendarDay,
+  type Spot,
+} from "../../lib/calendar.js";
 import { MONTHS } from "../../lib/period.js";
 import { hrefOf } from "../../lib/place.js";
 import { followingLook, planLook } from "../../lib/plan-look.js";
@@ -106,11 +111,12 @@ function MonthSpot({ spot }: { spot: Spot }) {
           <small>{clock}, missed</small>
         </PostTile>
       ))}
-      {teasers.map(({ post, channels }) => (
+      {teasers.map(({ post, channels, outBy }) => (
         <FollowTile
           key={`teasers ${post.id}`}
           post={post}
           channels={channels}
+          outBy={outBy === null ? null : dayAndClock(outBy, at, times)}
           size="s"
           clock={clock}
         />

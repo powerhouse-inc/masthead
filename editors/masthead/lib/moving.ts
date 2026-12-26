@@ -6,6 +6,8 @@
  * and `ui/Moving.tsx` brings the pointer, the keys and the words on the page.
  */
 
+import type { PostState } from "./newsroom.js";
+
 export type Arrow = "left" | "right" | "up" | "down";
 
 /** What dropping one certain thing on one certain place means at this moment. */
@@ -22,7 +24,9 @@ export interface Target {
   /** It is there now, so a drop changes nothing. */
   isHome?: boolean;
   /** What is there now and would have to go. */
-  other?: string;
+  other?: { id: string; name: string };
+  /** For a post: the step it is at, to tell later what others have done to it. */
+  status?: PostState["status"];
 }
 
 /**
@@ -48,10 +52,10 @@ export interface MoveRules {
   /** Null if there is no such place. */
   target: (id: string, key: string) => Target | null;
   /**
-   * What has changed at a place since `before`, in a sentence. Without it, the
-   * person reads that something has.
+   * What has changed at a place since `before`, in a sentence. Null if what the
+   * place says now is enough. Without it, the person reads that something has.
    */
-  news?: (id: string, key: string, before: Target | null) => string;
+  news?: (id: string, key: string, before: Target | null) => string | null;
   /** A place that no arrow leads to and that gets a button instead. */
   aside?: (id: string) => { key: string; label: string } | null;
   /** Moves it, says how that ended, and ends in whether it worked. */
@@ -66,6 +70,11 @@ export interface Held {
   how: How;
   /** The place it would go to now. */
   aim: string | null;
+  /**
+   * The place under the pointer, while one chooses. What a click would do there
+   * is shown, and it goes nowhere before that click.
+   */
+  pointed: string | null;
   /** What others have changed there since it was aimed at. */
   news: string | null;
 }
@@ -98,6 +107,8 @@ export interface Mover {
   /** False if it has to stay. Then the reason has been said. */
   pickUp: (id: string, how: How) => boolean;
   aimAt: (key: string | null) => void;
+  /** The pointer has moved onto a place, or off it. A drag aims instead. */
+  pointAt: (key: string | null) => void;
   /** Chooses the next place that way. */
   step: (arrow: Arrow) => void;
   /**
@@ -139,19 +150,27 @@ export function createMover(
     const target = from.target(id, key);
     return target && [target.verb, target.why, target.says].join();
   };
-  /** What has changed at the place in the last moments, or null. */
-  function newsAt(id: string, key: string): string | null {
+  /** What has changed at the place in the last moments, or null if nothing. */
+  function newsAt(id: string, key: string): { words: string | null } | null {
     past = past.filter(({ until }) => clock() - until < SETTLED);
     const offer = offerOf(rules, id, key);
     const other = past.find((one) => offerOf(one.rules, id, key) !== offer);
     if (!other) return null;
     const before = other.rules.target(id, key);
-    return rules.news?.(id, key, before) ?? "This has just changed.";
+    const words = rules.news
+      ? rules.news(id, key, before)
+      : "This has just changed.";
+    return { words };
+  }
+  /** Shows and says that, with what the place says now. */
+  function report(now: Held, key: string, words: string | null) {
+    hold({ ...now, aim: key, news: words });
+    voice.tell([words, describe(now.id, key)].filter(Boolean).join(" "));
   }
 
   function aimAt(key: string | null) {
     if (held === null || held.aim === key) return;
-    hold({ ...held, aim: key, news: null });
+    hold({ ...held, aim: key, pointed: null, news: null });
     if (key !== null) voice.tell(describe(held.id, key));
   }
   function cancel() {
@@ -180,9 +199,7 @@ export function createMover(
       past.push({ rules: before, until: clock() });
       if (aim === null) return;
       if (offerOf(before, id, aim) === offerOf(rules, id, aim)) return;
-      const news = newsAt(id, aim);
-      hold({ ...held, news });
-      voice.tell(`${news} ${describe(id, aim)}`);
+      report(held, aim, newsAt(id, aim)?.words ?? null);
     },
     held: () => held,
     landing: (id) => landing.get(id) ?? null,
@@ -203,7 +220,7 @@ export function createMover(
       }
       landed = null;
       past = [];
-      hold({ id, how, aim, news: null });
+      hold({ id, how, aim, pointed: null, news: null });
       if (aim !== null) {
         voice.tell(
           `Moving ${quoted(rules.nameOf(id))}. ${describe(id, aim)} The arrow keys choose, Enter drops it, Escape leaves it where it was.`,
@@ -212,6 +229,10 @@ export function createMover(
       return true;
     },
     aimAt,
+    pointAt(key) {
+      if (held?.how !== "choose" || held.pointed === key) return;
+      hold({ ...held, pointed: key });
+    },
     step(arrow) {
       if (held === null) return;
       const from = held.aim ?? rules.startOf(held.id);
@@ -244,8 +265,7 @@ export function createMover(
       const news = newsAt(id, key);
       if (news !== null) {
         // Also after a drag: now it is chosen, or left, on purpose.
-        hold({ id, how: "choose", aim: key, news });
-        voice.tell(`${news} ${describe(id, key)}`);
+        report({ ...held, how: "choose", pointed: null }, key, news.words);
         return;
       }
       landing.set(id, key);

@@ -360,7 +360,7 @@
     margin: 0 4px 4px 0;
   }
   /* It would lie over a title. The mark around the slot is enough until then. */
-  .mh-month .mh-spot:not([data-aim]) .mh-verb {
+  .mh-month .mh-spot:not([data-aim], [data-pointed]) .mh-verb {
     display: none;
   }
   .mh-bar-sign {
@@ -486,14 +486,6 @@
         flex-wrap: wrap;
         align-items: center;
         gap: 0 14px;
-      }
-      /* The signs are on the posts below as well, with their words. */
-      & .mh-tally-word {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip-path: inset(50%);
       }
       & .mh-iconbtn {
         width: 44px;

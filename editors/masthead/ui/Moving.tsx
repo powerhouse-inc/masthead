@@ -20,6 +20,7 @@ import type { MoveChoice } from "./MoveChoices.js";
 import { keyboardAt, moveKey } from "./move-keys.js";
 import { MovingContext } from "./moving-context.js";
 import { useToaster } from "./Toasts.js";
+import { usePointing } from "./use-pointing.js";
 import { OPEN, useThingFocus } from "./use-thing-focus.js";
 
 export interface MovingProps {
@@ -53,14 +54,14 @@ export function Moving({
   /** What was moved with the keys or by a tap, and not by a drag. */
   const chosen = useRef(new Set<string>());
 
-  const focusOn = useThingFocus(area);
-
   const [mover] = useState(() =>
     createMover(rules, {
       tell: setSaid,
       refuse: (text) => say({ text }),
     }),
   );
+  const focusOn = useThingFocus(area, mover.landed);
+  usePointing(area, mover);
   useLayoutEffect(() => {
     async function drop(id: string, key: string) {
       const isDone = await rules.drop(id, key);

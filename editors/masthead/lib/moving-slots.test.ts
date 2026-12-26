@@ -245,14 +245,58 @@ describe("what has changed at a slot", () => {
     );
   });
 
-  it("names the post itself if that has changed", async () => {
+  const changed = "This has just changed.";
+
+  it("doesn't guess what else has changed", async () => {
     const one = newsroom();
     const before = rulesOf(one).target("battery", sunday);
     const { actions, post } = atDesk(one, "noor");
     await value(actions.approve(post("battery")));
-    expect(rulesOf(one).news!("battery", sunday, before)).toBe(
-      "“How to tell a dead battery from a dead charger” has just changed.",
-    );
+    expect(rulesOf(one).news!("battery", sunday, before)).toBe(changed);
+  });
+
+  it("knows a post again that has got another title", async () => {
+    const one = newsroom();
+    const { actions, post } = atDesk(one);
+    const thursday = key("14T10:00");
+    const before = rulesOf(one).target("kettle", thursday);
+    await value(actions.withdraw("tram"));
+    const { contentRevision } = post("tram").state;
+    await value(actions.editPost("tram", { title: "Trams" }, contentRevision));
+    expect(rulesOf(one).news!("kettle", thursday, before)).toBe(changed);
+  });
+
+  it("says nothing of a post that goes out at that moment", () => {
+    const one = newsroom();
+    const slot = key("12T10:00");
+    const before = rulesOf(one).target("tram", slot);
+    expect(before?.other?.id).toBe("sewing");
+    one.skip(42 * 60_000);
+    const after = rulesOf(one);
+    // Not that it has left the slot. The reason is enough.
+    expect(after.target("tram", slot)?.why).toBe("This time has passed.");
+    expect(after.news!("tram", slot, before)).toBeNull();
+  });
+
+  it("says nothing if an admin takes the slot away", async () => {
+    const one = newsroom();
+    const before = rulesOf(one).target("kettle", sunday);
+    await value(atDesk(one).actions.removeSlot("7-10:00"));
+    const after = rulesOf(one);
+    expect(after.target("kettle", sunday)?.why).toMatch(/no slot/);
+    expect(after.news!("kettle", sunday, before)).toBeNull();
+  });
+
+  it("doesn't say that a post has come if another one has gone", async () => {
+    const one = newsroom();
+    const { actions } = atDesk(one);
+    const at10 = new Date(at("14T10:00"));
+    await value(actions.schedule("bulb", { at: at10 }));
+    const thursday = key("14T10:00");
+    const before = rulesOf(one).target("kettle", thursday);
+    expect(before?.why).toMatch(/^2 posts/);
+    await value(actions.unschedule("bulb"));
+    expect(rulesOf(one).news!("kettle", thursday, before)).toBe(changed);
   });
 });
 
