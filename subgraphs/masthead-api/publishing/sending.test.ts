@@ -365,6 +365,27 @@ describe("a crash", () => {
     },
   );
 
+  it("right after the post says that nobody knows, the row is finished", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    world.engine.fate = () => unclear(true);
+    const change = world.ledger.change.bind(world.ledger);
+    const broken = vi.spyOn(world.ledger, "change");
+    broken.mockImplementation((row, to) =>
+      to.noted === true && row.state === "known"
+        ? Promise.reject(new Error("gone"))
+        : change(row, to),
+    );
+    await world.at("09:00", id);
+    expect(status(id)).toBe("UNCLEAR");
+    expect(await world.unfinished()).toContain(id);
+    broken.mockRestore();
+    world.restart();
+    await world.at(1, id);
+    expect(await world.unfinished()).not.toContain(id);
+    expect(await world.row(id, x)).toMatchObject({ unsure: true });
+    expect(status(id)).toBe("UNCLEAR");
+  });
+
   it("after an automatic try was written into the post, it goes on as planned", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
     world.engine.fate = () => limited(600);

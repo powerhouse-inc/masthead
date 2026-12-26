@@ -343,6 +343,11 @@ export function createSettle(
         ) {
           // It is out, and nobody needs its link any more.
           steps.push(record(channelId, row, { status: "SENT" }));
+        } else if (!row.noted) {
+          // The post says it already, and a crash came right after that.
+          const unsure = isUnsure(row, result);
+          after.push([row, { noted: true, unsure }]);
+          continue;
         }
       }
       const isOpen =
