@@ -1,0 +1,147 @@
+/**
+ * The blog as a place for posts. Nothing is sent anywhere: the ledger has said
+ * that the article may be out, so this puts it where readers find it, and looks
+ * whether they do. With a site of one's own, that has to show it, too, before
+ * teasers link to it.
+ */
+import { Publication } from "../../../document-models/publication/index.js";
+import { articleUrl } from "../../../lib/blog/links.js";
+import { pointsToMain } from "../../../document-models/shared/checks.js";
+import type { SendResult } from "../engine/results.js";
+import { logFailure } from "../errors.js";
+import { madeFor } from "../permissions/create.js";
+import {
+  driveOf,
+  findPublication,
+  type DriveId,
+  type PublicationDocument,
+} from "../permissions/find.js";
+import { switchboard } from "../permissions/switchboard.js";
+import type { BlogPlace } from "../publishing/blog.js";
+import type { Copy } from "../publishing/copies.js";
+import type { Ledger, Row, SealedRow } from "../publishing/ledger.js";
+import type { Known } from "../publishing/results.js";
+import { isSwitchedOn, type BlogArticles } from "./articles.js";
+import { BLOG, type Shelf } from "./shelf.js";
+
+/** How long an article may take to show, before a person is asked. */
+export const PATIENCE = 10 * 60_000;
+
+/** What the place needs of a site of one's own: see `calls.ts`. */
+export interface SiteParts {
+  /** Tells the site what has become of the post's article, if there is news. */
+  tell: (postId: string) => Promise<void>;
+  /** Whether the site has been called about it, in vain or not. */
+  hasCalled: (postId: string) => Promise<boolean>;
+  /** Why the address doesn't answer, in words for people, if it doesn't. */
+  troubleAt: (address: string) => Promise<string | undefined>;
+}
+
+export interface PlaceParts {
+  ledger: Pick<Ledger, "rowsOf" | "copiesOf">;
+  shelf: Shelf;
+  articles: BlogArticles;
+  site: SiteParts;
+  /** Where the built-in blogs live. */
+  base: () => string;
+}
+
+const refused = (reason: string): SendResult => ({ kind: "refused", reason });
+
+const TAKEN_OFF = "The article was taken off the blog. Leave this place out.";
+const OFF =
+  "The blog is switched off, so nobody can read the article. Switch it on in the settings and send it again, or leave it out.";
+const TAKEN =
+  "Another article has this address already, so nothing was posted. Leave this place out, and copy the text into a new post.";
+
+/** The publication, as Masthead has made it. */
+async function publicationOf(
+  id: string,
+): Promise<PublicationDocument | undefined> {
+  const [document] = await switchboard().client.read.getMany([id]);
+  if (!Publication.utils.isDocumentOfType(document)) return undefined;
+  const driveId = madeFor(document) as DriveId | undefined;
+  const found = driveId && (await findPublication(driveId));
+  return found?.header.id === id ? found : undefined;
+}
+
+/** The link of the main post, for a copy that points to it. */
+function linkOfMain(
+  { role }: Copy,
+  rows: readonly Row[],
+  copies: readonly SealedRow[],
+): string | null {
+  if (!pointsToMain(role)) return null;
+  const main = copies.find(
+    ({ copy }) => (JSON.parse(copy) as Copy).role === "MAIN",
+  );
+  const row = rows.find(
+    (one) => one.channel_id === main?.channel_id && one.round === main.round,
+  );
+  if (row?.state !== "known" || row.result === null) return null;
+  const result = JSON.parse(row.result) as Known;
+  return (result.kind === "sent" && result.url) || null;
+}
+
+export function createBlogPlace(parts: PlaceParts): BlogPlace {
+  const { ledger, shelf, articles, site, base } = parts;
+
+  /** Asked again soon, and a person once that has gone on for too long. */
+  const late = (since: Date, reason: string): SendResult =>
+    Date.now() - since.getTime() < PATIENCE
+      ? { kind: "running" }
+      : { kind: "unclear", reason };
+
+  return {
+    async publish({ postId, publicationId, copy, since }) {
+      const rows = await ledger.rowsOf(postId);
+      const row = rows.find(({ channel_id }) => channel_id === BLOG);
+      if (!row || row.off_at !== null) return refused(TAKEN_OFF);
+      const publication = await publicationOf(publicationId);
+      if (!publication || !isSwitchedOn(publication)) return refused(OFF);
+      const { slug } = copy.facts;
+      const blogSlug = publication.state.global.slug;
+      if (!slug || !blogSlug || row.copy_number === null) {
+        return refused(
+          "The article has no address on the blog, so nothing was posted. Leave this place out, and copy the text into a new post.",
+        );
+      }
+      const there = await shelf.bySlug(publicationId, slug);
+      if (there && there.post_id !== postId) return refused(TAKEN);
+
+      const { round, copy_number: number } = row;
+      await shelf.put({
+        ...{ post_id: postId, publication_id: publicationId, copy },
+        ...{ drive_id: driveOf(publication), round, number, slug },
+        blog_slug: blogSlug,
+        main_url: linkOfMain(copy, rows, await ledger.copiesOf(postId, round)),
+        out_at: since.toISOString(),
+      });
+
+      // As a reader would come to it.
+      const blog = await articles.blog(blogSlug);
+      const article = blog && (await articles.one(blog, slug));
+      if (!blog || article?.title !== copy.title) {
+        return late(
+          since,
+          "The blog doesn't show the article yet. Ask whoever runs the Switchboard to look at its log, and then send it again.",
+        );
+      }
+      const url = articleUrl(blog, slug, base());
+      try {
+        await site.tell(postId);
+      } catch (error) {
+        logFailure(`Article ${postId}: its site isn't told`, error);
+      }
+      if (blog.siteAddress === null) return { kind: "sent", url };
+      const trouble = (await site.hasCalled(postId))
+        ? await site.troubleAt(url)
+        : "Masthead hasn't reached it yet.";
+      if (trouble === undefined) return { kind: "sent", url };
+      return late(
+        since,
+        `The article is out, but your site doesn't show it at ${url}. ${trouble} See to the site and send it again, or say that it is there.`,
+      );
+    },
+  };
+}

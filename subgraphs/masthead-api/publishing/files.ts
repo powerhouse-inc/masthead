@@ -67,22 +67,30 @@ const typeOf = (bytes: Uint8Array): string | undefined => {
   return imageFacts(bytes)?.type ?? (isMp4(bytes) ? "video/mp4" : undefined);
 };
 
+/** Opens a file that somebody has uploaded for the post, to be read once. */
+export async function openFile(
+  ref: string,
+  postId: string,
+): ReturnType<Attachments["download"]> {
+  const client = holder[KEY];
+  if (!client) throw new Error("The Switchboard gave no access to its files");
+  return client.download({
+    ref: ref as Parameters<Attachments["download"]>[0]["ref"],
+    documentId: postId,
+  });
+}
+
 /** Looks at a file of the post: it has to be what the post says of it. */
 export async function lookAtFile(
   ref: string,
   postId: string,
   { mimeType, bytes, kind }: Pick<Media, "mimeType" | "bytes" | "kind">,
 ): Promise<Fetched> {
-  const client = holder[KEY];
-  if (!client) throw new Error("The Switchboard gave no access to its files");
   const noun = kind === "VIDEO" ? "video" : "image";
   let header: { sizeBytes: number };
   let start: Uint8Array;
   try {
-    const file = await client.download({
-      ref: ref as Parameters<Attachments["download"]>[0]["ref"],
-      documentId: postId,
-    });
+    const file = await openFile(ref, postId);
     header = file.header;
     start = await firstBytes(file.body, 4096);
   } catch (error) {
