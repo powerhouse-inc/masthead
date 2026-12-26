@@ -16,6 +16,7 @@ import {
 import { createPortal } from "react-dom";
 import { createMover, type Arrow, type MoveRules } from "../lib/moving.js";
 import { MoveBar } from "./MoveBar.js";
+import type { MoveChoice } from "./MoveChoices.js";
 import { MovingContext } from "./moving-context.js";
 import { useToaster } from "./Toasts.js";
 import { OPEN, useThingFocus } from "./use-thing-focus.js";
@@ -35,10 +36,22 @@ export interface MovingProps {
   keys: string;
   /** What to do with something under the pointer, as long as it is nowhere. */
   hint: string;
+  /**
+   * The places, for the bar to list them. Then one taps them there, and nothing
+   * scrolls to them.
+   */
+  places?: readonly MoveChoice[];
   children: ReactNode;
 }
 
-export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
+export function Moving({
+  rules,
+  onAim,
+  keys,
+  hint,
+  places,
+  children,
+}: MovingProps) {
   const { say } = useToaster();
   const [said, setSaid] = useState("");
   const [app, setApp] = useState<Element | null>(null);
@@ -121,7 +134,11 @@ export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
     area.current = element;
     setApp(element?.closest(".mh-app") ?? null);
   }, []);
-  const moving = useMemo(() => ({ mover, rules }), [mover, rules]);
+  const isListed = places !== undefined;
+  const moving = useMemo(
+    () => ({ mover, rules, isListed }),
+    [mover, rules, isListed],
+  );
   return (
     <MovingContext value={moving}>
       <div
@@ -144,6 +161,7 @@ export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
             rules={rules}
             keys={keys}
             hint={hint}
+            places={places}
           />,
           app,
         )}

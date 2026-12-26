@@ -11,6 +11,7 @@ export { Icon } from "./icons.js";
 export { InkText } from "./InkText.js";
 export { MediaView } from "./MediaView.js";
 export { Menu, type MenuItem } from "./Menu.js";
+export type { MoveChoice } from "./MoveChoices.js";
 export { Moving } from "./Moving.js";
 export { useTarget } from "./moving-context.js";
 export { PostCard, PostMarks, TeaserCard } from "./PostCard.js";
