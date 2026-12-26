@@ -152,6 +152,22 @@ describe("looking for a post", () => {
     expect(found({ find: "machine" }).shown).toEqual(["hinge", "sewing"]);
   });
 
+  it("doesn't mix what is only alike with what fits", () => {
+    const [one, two] = ["Bread knives", "Break it, then fix it"].map(
+      (title, index) => ({
+        ...posts[index],
+        state: { ...posts[index].state, title, status: "DRAFT" as const },
+      }),
+    );
+    const titles = (find: string) =>
+      see({ find }, [one, two]).columns.DRAFT.map(({ state }) => state.title);
+    expect(titles("bread")).toEqual(["Bread knives"]);
+    expect(titles("breac").toSorted()).toEqual([
+      "Bread knives",
+      "Break it, then fix it",
+    ]);
+  });
+
   it("goes by channel, writer and tag, all at once", () => {
     expect(found({ channel: "linkedin" }).shown).toEqual(["tractor", "tram"]);
     expect(found({ person: "wren" }).shown).toEqual(
