@@ -184,14 +184,32 @@ describe("why a post can't go there", () => {
     expect(why("wren", "battery", "APPROVED")).toBe(
       "Authors write. Editors and admins approve.",
     );
-    expect(why("wren", "battery", "CHANGES_REQUESTED")).toBe(
-      "Authors write. Editors and admins approve.",
-    );
     expect(why("wren", "battery", "ARCHIVED")).toBe(
       "Only editors and admins can put a post away.",
     );
     expect(why("wren", "bulb", "OUT")).toBe(
       "Editors and admins choose the slot.",
+    );
+  });
+
+  it("isn't an approval of one's own, or having written some of it", async () => {
+    const newsroom = sampleNewsroom();
+    const rules = { requiredApprovals: 2, allowSelfApproval: false };
+    await value(newsroom.snapshot().actions.setReviewRules(rules));
+    const read = postIn(newsroom, "battery");
+    await value(newsroom.snapshot().actions.approve(read));
+    const { target, moveTo } = boardAt(newsroom);
+    expect(target("battery", "APPROVED")?.why).toBe(
+      "You have approved it already. It waits for Dario.",
+    );
+    expect(moveTo("battery", "CHANGES_REQUESTED")?.kind).toBe("ask");
+    expect(target("battery", "CHANGES_REQUESTED")?.says).toBe(
+      "Its text opens first, and you say there what should change. That takes your approval back.",
+    );
+    // Noor has changed the kettle post herself.
+    expect(moveTo("kettle", "CHANGES_REQUESTED")?.kind).toBe("ask");
+    expect(why("wren", "battery", "CHANGES_REQUESTED")).toBe(
+      "Only editors and admins send a post back.",
     );
   });
 
@@ -511,8 +529,7 @@ function attempt(
     case "IN_REVIEW":
       return actions.submit(id);
     case "CHANGES_REQUESTED":
-      // Somebody who has approved it may change their mind in the post itself.
-      return null;
+      return actions.requestChanges(post, "Not like that.");
     case "APPROVED":
       return actions.approve(post);
     case "ARCHIVED":

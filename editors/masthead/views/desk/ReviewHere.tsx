@@ -12,6 +12,7 @@ import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
 import { useKeptNote } from "../../lib/use-kept-note.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
+import { mayAsk, whyNotApprove } from "../../lib/verdicts.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { PostTexts } from "../PostTexts.js";
 import { AskForm } from "./AskForm.js";
@@ -39,11 +40,13 @@ export function ReviewHere({
   const [read, setRead] = useState<PostDoc | null>(inDialog ? post : null);
   const [isAsking, setAsking] = useState(asks);
   const words = useKeptNote(post.id, ["change", channelId].join(" ").trim());
-  const { isGone, hold } = useOpenRow();
+  const { isGone: hasLeft, hold } = useOpenRow();
   const { wanted, want } = useReading();
   const text = useRef<HTMLDivElement>(null);
   const ask = useRef<HTMLDivElement>(null);
   const room = useRoom();
+  /** Nobody can say anything about it any more, not even no. */
+  const isGone = hasLeft && !mayAsk(post.state, room, channelId);
 
   /** Shows the text as it is now, and takes the keyboard there. */
   const show = useCallback(() => {
@@ -144,7 +147,11 @@ export function ReviewHere({
           <Approve
             read={read}
             channelId={channelId}
-            why={hasChanged ? "Read the new text first." : null}
+            why={
+              hasChanged
+                ? "Read the new text first."
+                : whyNotApprove(post.state, room, channelId)
+            }
             inDialog={inDialog}
             onEnd={close}
           />
@@ -152,6 +159,7 @@ export function ReviewHere({
             <Button onClick={() => setAsking(true)}>Ask for changes</Button>
           </div>
           {open}
+          {hasLeft && <Button onClick={close}>Close</Button>}
         </Do>
       )}
     </>
@@ -212,7 +220,8 @@ function Approve({
         look="solid"
         busy={isBusy}
         busyLabel="Approving"
-        why={why}
+        // Once it is there, but not answered yet, one has approved it already.
+        why={isBusy ? null : why}
         onClick={() => void approve()}
       >
         Approve

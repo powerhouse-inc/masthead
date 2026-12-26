@@ -35,7 +35,7 @@ import { BoardHead } from "./BoardHead.js";
 import { BoardJump } from "./BoardJump.js";
 import { focusCard, onCardKey } from "./card-keys.js";
 import { Glide } from "./Glide.js";
-import { ReadPanel } from "./ReadPanel.js";
+import { ReadPanel } from "../ReadPanel.js";
 import { SureDialog } from "./SureDialog.js";
 import { useBoardMoves } from "./use-board-moves.js";
 import { useBoardView } from "./use-board-view.js";

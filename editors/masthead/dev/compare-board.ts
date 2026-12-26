@@ -27,6 +27,7 @@ export const seenOnBoard = {
   approve: 0,
   "not the last yes": 0,
   "may not approve": 0,
+  "may only ask": 0,
   schedule: 0,
   "scheduled and held": 0,
   "by itself": 0,
@@ -84,8 +85,8 @@ export function compareBoard(
         const judged = mayReview
           ? after(stored, verdict({ ...base, rules, comment }))
           : null;
-        // Somebody whose yes changes nothing isn't asked for an answer.
-        return judged && changes() ? judged : null;
+        // A yes that changes nothing isn't offered, and a no always counts.
+        return to === "CHANGES_REQUESTED" || changes() ? judged : null;
       }
       case "OUT":
         return null;
@@ -155,6 +156,9 @@ export function compareBoard(
     }
     if (to === "APPROVED" && from === "IN_REVIEW" && move === null) {
       seenOnBoard["may not approve"]++;
+      if (board.moveTo(doc.id, "CHANGES_REQUESTED")) {
+        seenOnBoard["may only ask"]++;
+      }
     }
     if (move === null || next === null) continue;
     if (move.kind in seenOnBoard) {

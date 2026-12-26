@@ -10,7 +10,6 @@ import {
   mayArchive,
   whoReads,
   whyNotReady,
-  whyNotReview,
   whyStays,
 } from "./board-why.js";
 import { COLUMN_NAMES, columnOf, STEPS, type Column } from "./board.js";
@@ -24,6 +23,7 @@ import type { Room } from "./room.js";
 import { isLate } from "./runsheet.js";
 import { goesOut, isApproved, slotOf, titleOf } from "./standing.js";
 import { capital } from "./time.js";
+import { hasApproved, mayAsk, whyNotApprove } from "./verdicts.js";
 
 /** What a drop does. The screen carries it out. */
 export type BoardMove =
@@ -160,12 +160,14 @@ export function boardRules(
         if (from !== "IN_REVIEW") {
           return "Only a post in review can be sent back.";
         }
-        return whyNotReview(state, room) ?? { kind: "ask" };
+        return mayAsk(state, room)
+          ? { kind: "ask" }
+          : "Only editors and admins send a post back.";
       case "APPROVED":
         if (from !== "IN_REVIEW") {
           return "Somebody has to review it first. Move it to In review.";
         }
-        return whyNotReview(state, room) ?? { kind: "approve" };
+        return whyNotApprove(state, room) ?? { kind: "approve" };
       case "OUT":
         return lookOut(post);
     }
@@ -188,7 +190,9 @@ export function boardRules(
           ? "Its text opens first, and you approve it there."
           : "Its text opens first, and you approve it there. Somebody else has to approve it, too.";
       case "ask":
-        return "Its text opens first, and you say there what should change.";
+        return hasApproved(state, room)
+          ? "Its text opens first, and you say there what should change. That takes your approval back."
+          : "Its text opens first, and you say there what should change.";
       case "schedule": {
         const when = times.whenAt(move.at, now);
         const held = whyHeld(state, room);
