@@ -8,7 +8,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { lastUndo, withToast, type Shown, type Toast } from "./toast-list.js";
+import { useHold } from "./use-hold.js";
+import {
+  lastUndo,
+  nextUndo,
+  withToast,
+  type Shown,
+  type Toast,
+} from "./toast-list.js";
 
 export type { Toast };
 
@@ -31,24 +38,26 @@ const SHOWN_FOR = 8000;
 /** Says what has just happened, the latest at the bottom, at the bottom left. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<readonly Shown[]>([]);
-  const [isHeld, setHeld] = useState(false);
   /** Also between two drawings, for two things said at once. */
   const current = useRef(shown);
   const count = useRef(0);
 
+  const { isHeld, box, on, passFocus } = useHold(shown);
+
   const show = useCallback((next: readonly Shown[]) => {
     current.current = next;
     setShown(next);
-    // With the last one goes what the pointer was on, and no event says so.
-    if (next.length === 0) setHeld(false);
   }, []);
   const say = useCallback(
     (toast: Toast) => show(withToast(current.current, toast, ++count.current)),
     [show],
   );
   const close = useCallback(
-    (id: number) => show(current.current.filter((toast) => toast.id !== id)),
-    [show],
+    (id: number) => {
+      passFocus(id, nextUndo(current.current, id));
+      show(current.current.filter((toast) => toast.id !== id));
+    },
+    [show, passFocus],
   );
   const takeBack = useCallback(
     ({ id, undo }: Shown) => {
@@ -72,10 +81,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         role="status"
         // Only what is new is read out, and not all of it again.
         aria-atomic="false"
-        onPointerEnter={() => setHeld(true)}
-        onPointerLeave={() => setHeld(false)}
-        onFocus={() => setHeld(true)}
-        onBlur={() => setHeld(false)}
+        ref={box}
+        {...on}
       >
         {shown.map((toast) => (
           <ToastRow
@@ -113,6 +120,7 @@ function ToastRow({
   return (
     <div
       className="mh-toast"
+      data-id={id}
       role={isRefusal ? "alert" : undefined}
       data-kind={isRefusal ? "refusal" : undefined}
     >

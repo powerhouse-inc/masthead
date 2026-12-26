@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { lastUndo, MOST, withToast, type Shown } from "./toast-list.js";
+import {
+  lastUndo,
+  MOST,
+  nextUndo,
+  withToast,
+  type Shown,
+} from "./toast-list.js";
 
 const undo = () => undefined;
 const say = (all: readonly Shown[], text: string, more = {}) =>
@@ -40,5 +46,14 @@ describe("what was said", () => {
     all = say(all, "Saved.");
     expect(lastUndo(all)?.text).toBe("Two is gone.");
     expect(lastUndo([])).toBeNull();
+  });
+  it("hands the focus on to the next Undo, or else to the one above", () => {
+    let all = say([], "1", { undo });
+    all = say(all, "2", { isRefusal: true });
+    all = say(all, "3", { undo });
+    expect(nextUndo(all, 1)).toBe(3);
+    expect(nextUndo(all, 2)).toBe(3);
+    expect(nextUndo(all, 3)).toBe(1);
+    expect(nextUndo(say([], "Alone.", { undo }), 1)).toBeNull();
   });
 });

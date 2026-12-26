@@ -32,3 +32,12 @@ export const withToast = (
 /** What Ctrl+Z takes back: the last thing first. */
 export const lastUndo = (shown: readonly Shown[]): Shown | null =>
   shown.findLast(({ undo }) => undo !== undefined) ?? null;
+
+/** Whose Undo the focus goes to once this one is gone: the next one down, or else the nearest above. */
+export function nextUndo(shown: readonly Shown[], id: number): number | null {
+  const at = shown.findIndex((toast) => toast.id === id);
+  const has = (toast: Shown) => toast.undo !== undefined;
+  const next =
+    shown.slice(at + 1).find(has) ?? shown.slice(0, at).findLast(has);
+  return next?.id ?? null;
+}
