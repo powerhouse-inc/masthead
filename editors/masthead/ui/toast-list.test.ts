@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isAnother,
   lastUndo,
   letIn,
   MOST,
@@ -72,6 +73,13 @@ describe("what was said", () => {
     expect(texts(full.waiting)).toEqual(["4"]);
     const freed = letIn({ ...full, shown: refusals.slice(1) });
     expect(texts(freed.shown)).toEqual(["2", "3", "4"]);
+  });
+  it("is for somebody else only if both are known", () => {
+    expect(isAnother("noor", "dario")).toBe(true);
+    expect(isAnother("noor", "noor")).toBe(false);
+    // Signed out, or not there yet, is nobody.
+    expect(isAnother(null, "noor")).toBe(false);
+    expect(isAnother("noor", null)).toBe(false);
   });
   it("is taken back by the keys from the last one on", () => {
     let all = say([], "One is gone.", { undo });

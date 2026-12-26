@@ -25,7 +25,9 @@ export function App({ newsroom, host }: AppProps) {
       <div className="mh-app">
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
-            <ToastProvider>
+            <ToastProvider
+              person={snapshot.status === "ready" ? snapshot.me.id : null}
+            >
               {snapshot.status === "ready" ? (
                 <PlaceProvider>
                   <ReadyProvider newsroom={newsroom} ready={snapshot}>
