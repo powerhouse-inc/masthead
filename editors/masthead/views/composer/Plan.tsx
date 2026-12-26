@@ -3,6 +3,7 @@ import { useState } from "react";
 import { freeSlots } from "../../lib/gaps.js";
 import type { PostDoc, SlotChoice } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
+import { whyNotNow } from "../../lib/now.js";
 import { routeOf } from "../../lib/route.js";
 import { comingUp, runSheet } from "../../lib/runsheet.js";
 import {
@@ -22,19 +23,9 @@ import { usePlan } from "../../lib/use-plan.js";
 import { Button, Dialog } from "../../ui/index.js";
 import { Choice, Group } from "./Choice.js";
 import type { Draft } from "./draft.js";
+import { alsoThen, hasPassed, keyOf, type Option } from "./planning.js";
 import { audienceSays, audiencesOf } from "./step.js";
 import { useSteps } from "./use-steps.js";
-
-/** What somebody can choose, by a name for the list. */
-type Option =
-  | { is: "slot"; at: number; slotId: string }
-  | { is: "time" }
-  | { is: "now" }
-  | { is: "none" }
-  | { is: "swap"; at: number; otherId: string };
-
-const keyOf = (option: Option) =>
-  "at" in option ? `${option.is} ${option.at}` : option.is;
 
 /** So many free slots at first. */
 const OFFERED = 6;
@@ -58,7 +49,10 @@ export function Plan({
   const { times } = room;
   const at = missedSlotOf(state, room.rules) === null ? slotOf(state) : null;
   const [count, setCount] = useState(OFFERED);
-  const [chosen, setChosen] = useState<Option | null>(null);
+  const [picked, setChosen] = useState<Option | null>(null);
+  // A slot can pass while the list is open. Then nothing is chosen any more.
+  const isGone = hasPassed(picked, now);
+  const chosen = isGone ? null : picked;
   const [date, setDate] = useState(() => times.date(at ?? now));
   const [time, setTime] = useState(() => (at === null ? "" : times.clock(at)));
 
@@ -80,7 +74,7 @@ export function Plan({
           ? typed
           : chosen.at;
   const approved = isApproved(state, room.rules);
-  const whyNotNow = !approved ? "Only an approved post can go out now." : null;
+  const notNow = whyNotNow(state, room);
   const isPast = chosen?.is === "time" && typed !== null && typed <= now;
   const why =
     chosen === null
@@ -89,7 +83,13 @@ export function Plan({
         ? "Enter a date and a time."
         : isPast
           ? "This time has passed. Choose a later one."
-          : null;
+          : chosen.is === "now"
+            ? notNow
+            : null;
+  const beside =
+    chosen?.is === "time" && typed !== null && why === null
+      ? alsoThen(posts, post, typed)
+      : null;
   const audiences = audiencesOf(state, room);
   const isSent = audiences.length > 0 && approved && target !== null;
 
@@ -173,19 +173,23 @@ export function Plan({
                 className="mh-field w-auto!"
                 value={date}
                 min={times.date(now)}
-                onFocus={() => setChosen({ is: "time" })}
-                onChange={({ target: field }) => setDate(field.value)}
+                onChange={({ target: field }) => {
+                  setDate(field.value);
+                  setChosen({ is: "time" });
+                }}
               />
               <input
                 type="time"
                 aria-label="Time"
                 className="mh-field w-auto!"
                 value={time}
-                onFocus={() => setChosen({ is: "time" })}
-                onChange={({ target: field }) => setTime(field.value)}
+                onChange={({ target: field }) => {
+                  setTime(field.value);
+                  setChosen({ is: "time" });
+                }}
               />
             </div>
-            <Choice {...pick({ is: "now" })} why={whyNotNow}>
+            <Choice {...pick({ is: "now" })} why={notNow}>
               Now
             </Choice>
             {at !== null && (
@@ -215,60 +219,67 @@ export function Plan({
             </Group>
           )}
         </div>
-        <div
-          className="grid gap-2 border-t-[1.5px] border-mh-rule pt-4"
-          aria-live="polite"
-        >
-          {chosen === null ? (
-            <p className="text-mh-ink-soft">
-              {at === null
-                ? "It has no slot yet."
-                : `Now it is planned for ${times.when(at, now)}. ${routeOf(state, at, room)}`}
-            </p>
-          ) : chosen.is === "none" ? (
-            <p>It has no slot then, and nothing goes out.</p>
-          ) : (
-            target !== null &&
-            why === null && (
-              <p>
-                {capital(times.when(target, now))}:{" "}
-                {routeOf(state, target, room)}
-                {!approved && " It has to be approved by then."}
+        <div className="mh-plan-end">
+          <div className="mh-plan-says" aria-live="polite">
+            {chosen === null ? (
+              <p className="text-mh-ink-soft">
+                {isGone
+                  ? "That time has just passed. Choose another one."
+                  : at === null
+                    ? "It has no slot yet."
+                    : `Now it is planned for ${times.when(at, now)}. ${routeOf(state, at, room)}`}
               </p>
-            )
-          )}
-          {swapped && (
-            <p>
-              “{titleOf(swapped.post)}”{" "}
-              {at === null
-                ? "has no slot then."
-                : `goes to ${times.when(at, now)} instead.`}
-            </p>
-          )}
-          {isSent && (
-            <p className="border-l-4 border-mh-red pl-3">
-              {audienceSays(audiences)} An email can’t be taken back.
-            </p>
-          )}
-        </div>
-        <div className="flex flex-wrap items-start gap-2">
-          <Button
-            look="solid"
-            type="submit"
-            busy={isBusy || isSwapping || steps.isBusy}
-            why={why ?? (chosen === null ? "Choose a time first." : null)}
-          >
-            {chosen?.is === "now"
-              ? "Publish it now"
-              : chosen?.is === "none"
-                ? "Take the slot away"
-                : chosen?.is === "swap"
-                  ? "Change places"
-                  : isSent
-                    ? "Yes, send it then"
-                    : "Take this time"}
-          </Button>
-          <Button onClick={onClose}>Cancel</Button>
+            ) : chosen.is === "none" ? (
+              <p>It has no slot then, and nothing goes out.</p>
+            ) : (
+              target !== null &&
+              why === null && (
+                <p>
+                  {capital(times.when(target, now))}:{" "}
+                  {routeOf(state, target, room)}
+                  {!approved && " It has to be approved by then."}
+                </p>
+              )
+            )}
+            {beside && (
+              <p className="border-l-4 border-mh-pencil-line pl-3">
+                “{titleOf(beside)}” is planned for the same time. Both would go
+                out then.
+              </p>
+            )}
+            {swapped && (
+              <p>
+                “{titleOf(swapped.post)}”{" "}
+                {at === null
+                  ? "has no slot then."
+                  : `goes to ${times.when(at, now)} instead.`}
+              </p>
+            )}
+            {isSent && (
+              <p className="border-l-4 border-mh-red pl-3">
+                {audienceSays(audiences)} An email can’t be taken back.
+              </p>
+            )}
+          </div>
+          <div className="flex flex-wrap items-start gap-2">
+            <Button
+              look="solid"
+              type="submit"
+              busy={isBusy || isSwapping || steps.isBusy}
+              why={why ?? (chosen === null ? "Choose a time first." : null)}
+            >
+              {chosen?.is === "now"
+                ? "Publish it now"
+                : chosen?.is === "none"
+                  ? "Take the slot away"
+                  : chosen?.is === "swap"
+                    ? "Change places"
+                    : isSent
+                      ? "Yes, send it then"
+                      : "Take this time"}
+            </Button>
+            <Button onClick={onClose}>Cancel</Button>
+          </div>
         </div>
       </form>
     </Dialog>

@@ -751,6 +751,24 @@
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
     gap: 18px 24px;
   }
+  /* What the choice comes to, and its button: in sight however long the list. */
+  .mh-plan-end {
+    position: sticky;
+    bottom: -26px;
+    display: grid;
+    gap: 14px;
+    margin: 0 -26px -26px;
+    padding: 14px 26px 22px;
+    border-top: 1.5px solid var(--mh-rule);
+    background: var(--mh-paper);
+  }
+  .mh-plan-says {
+    display: grid;
+    gap: 8px;
+    max-height: 30dvh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
   .mh-choice {
     display: flex;
     align-items: flex-start;
