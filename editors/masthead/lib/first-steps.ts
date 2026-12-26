@@ -2,7 +2,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { can } from "../../../lib/roles.js";
 import type { PostDoc } from "./newsroom.js";
-import { channelTrouble } from "./places.js";
 import type { Room } from "./room.js";
 
 export interface FirstStep {
@@ -18,10 +17,20 @@ export function firstSteps(posts: readonly PostDoc[], room: Room): FirstStep[] {
     {
       id: "channel",
       // The blog is there from the start.
-      isDone: channels.some(
-        ({ id, moduleId }) =>
-          moduleId !== "blog" && channelTrouble(id, room) === null,
-      ),
+      // Once, not now: what needs a person later is said elsewhere.
+      isDone:
+        channels.some(
+          ({ moduleId, connectionState, accountLabel }) =>
+            moduleId !== "blog" &&
+            // A sign-in that nobody has finished leaves no account.
+            (connectionState === "CONNECTED" || accountLabel != null),
+        ) ||
+        posts.some(({ state }) =>
+          state.deliveries.some(
+            ({ channelId, status }) =>
+              channelId !== "blog" && status === "SENT",
+          ),
+        ),
     },
     { id: "slot", isDone: slots.length > 0 },
     { id: "colleague", isDone: members.length > 1 },

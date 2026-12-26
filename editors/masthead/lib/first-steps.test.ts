@@ -46,6 +46,38 @@ describe("what to do first", () => {
     expect(stepsIn(newsroom)).toEqual([]);
   });
 
+  it("doesn't come back for a channel that has been connected", async () => {
+    const newsroom = emptyNewsroom();
+    const { actions } = atDesk(newsroom);
+    const id = await value(actions.addChannel("discord", "Discord"));
+    const keys = { webhookUrl: "https://discord.example/1" };
+    await value(actions.connectChannel(id, keys));
+    await value(actions.setChannelEnabled(id, false));
+    expect(open(newsroom)).not.toContain("channel");
+    await value(actions.setChannelEnabled(id, true));
+    newsroom.breakChannel(id, "key");
+    expect(open(newsroom)).not.toContain("channel");
+  });
+
+  it("doesn't count a sign-in that nobody has finished", async () => {
+    const newsroom = emptyNewsroom();
+    const { actions } = atDesk(newsroom);
+    const id = await value(actions.addChannel("x", "X"));
+    const keys = { client_id: "a", client_secret: "b" };
+    await value(actions.connectChannel(id, keys));
+    expect(open(newsroom)).toContain("channel");
+  });
+
+  it("stays away once something has gone out there", async () => {
+    const newsroom = sampleNewsroom();
+    const { actions } = atDesk(newsroom);
+    const { publication } = newsroom.snapshot();
+    for (const { id } of publication.state.channels) {
+      if (id !== "blog") await value(actions.disconnectChannel(id));
+    }
+    expect(stepsIn(newsroom)).toEqual([]);
+  });
+
   it("is nothing for a publication at work", () => {
     expect(stepsIn(sampleNewsroom())).toEqual([]);
   });
