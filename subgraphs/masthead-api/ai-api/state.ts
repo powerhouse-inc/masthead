@@ -54,7 +54,7 @@ export async function aiStateFor(
   const { key, whyNone, whyNoOwnKey } = there;
   const { videosLostOnNewKey, videosLostOnKeyRemoval } = there;
   type Use = typeof there.text;
-  const use = (model: Use): AiUse | null =>
+  const shown = (model: Use): AiUse | null =>
     model && {
       model: model.name,
       // Said only of a model that can be used.
@@ -65,7 +65,11 @@ export async function aiStateFor(
   return {
     key: key && KEYS[key],
     ...{ missing: whyNone, ownKeyMissing: whyNoOwnKey },
-    ...{ text: use(there.text), image: use(there.image) },
-    ...{ video: use(there.video), videosLostOnNewKey, videosLostOnKeyRemoval },
+    ...{ text: shown(there.text), image: shown(there.image) },
+    ...{
+      video: shown(there.video),
+      videosLostOnNewKey,
+      videosLostOnKeyRemoval,
+    },
   };
 }

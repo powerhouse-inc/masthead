@@ -138,7 +138,7 @@ export class Page {
       data?: Record<string, T> | null;
       errors?: { message: string; extensions?: Record<string, unknown> }[];
     };
-    const [error] = errors ?? [];
+    const error = errors?.at(0);
     if (error) {
       const { code = "FAILED", ...more } = error.extensions ?? {};
       throw new Refused(error.message, String(code), more);
@@ -212,6 +212,6 @@ function dated(steps: readonly Undated[], first: number): Action[] {
     return {
       ...{ id: crypto.randomUUID(), type, scope: "global" },
       ...{ timestampUtcMs: at, input: { ...(input as object), at } },
-    } as Action;
+    };
   });
 }

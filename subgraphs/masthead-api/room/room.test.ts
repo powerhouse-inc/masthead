@@ -372,7 +372,7 @@ describe("mastheadRoom", () => {
     const copy = await first();
     await reactor.send(postId, bo.id, [comment(bo)]);
     const { read } = switchboard().client;
-    const { getMany } = read;
+    const getMany = read.getMany.bind(read);
     let isFirst = true;
     vi.spyOn(read, "getMany").mockImplementation(async (ids, ...rest) => {
       if (isFirst && ids.includes(postId)) {
@@ -381,7 +381,7 @@ describe("mastheadRoom", () => {
         await room.run("mastheadUpdateSettings", { tagline: "Before" });
         await reactor.send(postId, bo.id, [edit(bo, { title: "After" })]);
       }
-      return getMany.call(read, ids, ...rest);
+      return getMany(ids, ...rest);
     });
     const now = await next(copy);
     expect(isFirst).toBe(false);
@@ -513,9 +513,7 @@ describe("posts that rest", () => {
     for (const ago of days.toSorted((one, other) => other - one)) {
       goTo(ago);
       const postId = await post(`${ago} days ago`);
-      await reactor.send(postId, ada.id, [
-        actions.archive({ by: ada, at }) as Step,
-      ]);
+      await reactor.send(postId, ada.id, [actions.archive({ by: ada, at })]);
       ids.set(ago, postId);
     }
     vi.useRealTimers();
@@ -556,14 +554,14 @@ describe("posts that rest", () => {
     await reactor.send(old, bo.id, [comment(bo)]);
     expect(idsIn(await ask(ada, { since: mark }))).toEqual([old]);
     // Also after a restart right after the change, before anybody has looked.
-    await reactor.send(old, ada.id, [actions.restore({ by: ada, at }) as Step]);
+    await reactor.send(old, ada.id, [actions.restore({ by: ada, at })]);
     forgetRooms();
     expect(idsIn(await ask())).toEqual([old]);
   });
 
   it("are read again after a crash right after a change of one", async () => {
     const [changed, other] = await archived(40, 41);
-    const step = actions.restore({ by: ada, at }) as Step;
+    const step = actions.restore({ by: ada, at });
     await reactor.send(changed, ada.id, [step]);
     // Nobody has asked since, so only the table can tell.
     forgetRooms();
@@ -608,9 +606,9 @@ describe("after a restart", () => {
     await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
     await reactor.send(postId, eli.id, [edit(eli, { body: "One two three" })]);
     const { read } = switchboard().client;
-    const { getOperations } = read;
+    const getOperations = read.getOperations.bind(read);
     vi.spyOn(read, "getOperations").mockImplementation(async (...args) => {
-      const page = await getOperations.apply(read, args);
+      const page = await getOperations(...args);
       // The last one is something else than what it did.
       const results = page.results.map((row) =>
         JSON.stringify(row.action.input).includes("three")

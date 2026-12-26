@@ -18,7 +18,8 @@ export const writeMark = ({ epoch, version, from, around }: Mark): string =>
 const MARK = /^([0-9a-f]{8})\.(\d{1,15})\.(\d{1,15})\.([0-9a-f]{12})$/;
 
 export function readMark(typed: string): Mark | undefined {
-  const [, epoch, version, from, around] = MARK.exec(typed) ?? [];
-  if (epoch === undefined) return undefined;
+  const found = MARK.exec(typed);
+  if (!found) return undefined;
+  const [, epoch, version, from, around] = found;
   return { epoch, version: Number(version), from: Number(from), around };
 }

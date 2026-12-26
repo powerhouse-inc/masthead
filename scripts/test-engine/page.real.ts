@@ -38,7 +38,7 @@ const folder = given ?? mkdtempSync(join(tmpdir(), "masthead-page-"));
 const server = `http://127.0.0.1:${PORT}`;
 
 let renown: Awaited<ReturnType<typeof startRenown>>;
-let switchboard: Switchboard;
+let switchboard: Switchboard | undefined;
 let copy: string;
 let people: Record<"ada" | "eli" | "bo" | "sam", Person>;
 let driveId: string;
@@ -372,10 +372,10 @@ it("moves a slot along with its post, and nobody sees half of it", async () => {
   expect(seen).toHaveLength(1);
 
   // Eli's page asks all the time meanwhile.
-  let isOver = false;
+  const watch = { isOver: false };
   const states = new Set<string>();
   const watching = (async () => {
-    while (!isOver) {
+    while (!watch.isOver) {
       const { posts: all, publication: its } = await eli.ask();
       const { slotAt } = all.get(postId)!.state.schedule!;
       states.add(`${its.state.slots[0].time} ${slotAt}`);
@@ -389,7 +389,7 @@ it("moves a slot along with its post, and nobody sees half of it", async () => {
     { slot, seen },
   );
   await sleep(300);
-  isOver = true;
+  watch.isOver = true;
   await watching;
   expect(states.size).toBe(2);
   expect(ada.post(postId).state.schedule!.slotAt).toBe(
@@ -421,8 +421,8 @@ it("goes on after a kill, with both pages as they were", async () => {
   const before = bo.copy!;
   void say(eli, postId, "Before the kill").catch(() => undefined);
   await sleep(40);
-  await switchboard.stop("SIGKILL");
-  switchboard.clear();
+  await switchboard?.stop("SIGKILL");
+  switchboard?.clear();
   await expect(bo.ask()).rejects.toThrow();
   // Whatever is on the screen stays there.
   expect(bo.copy).toBe(before);

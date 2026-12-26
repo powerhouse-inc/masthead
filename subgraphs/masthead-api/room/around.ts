@@ -73,8 +73,7 @@ export async function aroundOf(
     ...{ ai, workflowsMissing },
     // Whoever is signed in may create documents, and so workflows, on every
     // Switchboard that Masthead runs on. Who can sign in, nobody can tell here.
-    workflowsNearby:
-      subgraph.graphqlManager?.hasSubgraphHandler(WORKFLOWS) ?? true,
+    workflowsNearby: subgraph.graphqlManager.hasSubgraphHandler(WORKFLOWS),
     driveAddress: request.headers.host ? addressOf(driveId, request) : null,
     blogAddress:
       site ??

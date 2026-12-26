@@ -25,11 +25,13 @@ export class Presence {
     postId: string | null,
     isWriting: boolean,
   ): void {
-    const mine = this.pages.get(personId) ?? new Map<string, never>();
+    const mine =
+      this.pages.get(personId) ??
+      new Map<string, Looking & { until: number }>();
     mine.delete(page);
     if (postId !== null) {
       const until = Date.now() + LASTS_MS;
-      mine.set(page, { postId, personId, isWriting, until } as never);
+      mine.set(page, { postId, personId, isWriting, until });
     }
     const [oldest] = mine.keys();
     if (mine.size > MOST) mine.delete(oldest);

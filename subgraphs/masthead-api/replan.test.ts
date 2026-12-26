@@ -288,7 +288,8 @@ describe("mastheadReplan", () => {
     expect(middle).toHaveLength(3);
     for (const { publication, posts: all } of middle) {
       expect(publication!.state.slots[0].time).toBe("09:00");
-      expect(all.map(({ state }) => state.schedule?.slotAt).sort()).toEqual([
+      const times = all.map(({ state }) => state.schedule!.slotAt);
+      expect(times.toSorted((a, b) => a.localeCompare(b))).toEqual([
         monday(1),
         monday(2),
       ]);
