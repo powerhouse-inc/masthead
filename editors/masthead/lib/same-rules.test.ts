@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import { changed, compareChanges } from "../dev/compare-changes.js";
 import { compareTold, compareWaiting } from "../dev/compare-people.js";
+import { compareReplan, replans } from "../dev/compare-replans.js";
 import {
   comparePlanned,
   compareSending,
@@ -54,6 +55,26 @@ describe("what the app says of a post is what the rules make of it", () => {
     // Enough of it was allowed for the comparison to mean something.
     expect(steps).toBeGreaterThan(SEEDS * STEPS * 0.5);
     for (const [what, count] of Object.entries({ ...seen, ...changed })) {
+      expect(count, what).toBeGreaterThanOrEqual(5);
+    }
+  }, 60_000);
+});
+
+const REPLANS = 300;
+
+describe("what the page says of moving posts along with their slots", () => {
+  it(`is what becomes of them in ${REPLANS} random newsrooms`, async () => {
+    for (let seed = 1; seed <= REPLANS; seed++) {
+      try {
+        await compareReplan(seed);
+      } catch (error) {
+        if (error instanceof Error) {
+          error.message = `Seed ${seed}: ${error.message}`;
+        }
+        throw error;
+      }
+    }
+    for (const [what, count] of Object.entries(replans)) {
       expect(count, what).toBeGreaterThanOrEqual(5);
     }
   }, 60_000);

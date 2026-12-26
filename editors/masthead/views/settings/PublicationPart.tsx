@@ -15,8 +15,8 @@ import { Field } from "../../ui/index.js";
 import { postCount } from "../Affected.js";
 import { Part, Save } from "./Part.js";
 import {
+  movedSays,
   SlotMoves,
-  useMoveAll,
   useSlotMoves,
   type Choice,
 } from "./SlotMoves.js";
@@ -34,8 +34,6 @@ export function PublicationPart() {
   const { state } = ready.publication;
   const mayChange = useMayChange();
   const { act, isBusy } = useAct();
-  const moveAll = useMoveAll();
-  const [isMoving, setMoving] = useState(false);
   const [choice, setChoice] = useState<Choice>("stay");
   const [error, setError] = useState<string | null>(null);
   const { value, changed, isChanged, theirs, set, reset } = useEdits(
@@ -70,20 +68,17 @@ export function PublicationPart() {
   async function save(event: FormEvent) {
     event.preventDefault();
     if (!isChanged) return;
-    setMoving(true);
-    let moved = "";
+    const isAlong = choice === "along" && found.canMove > 0;
     const answer = await act(
-      async () => {
-        const saved = await ready.actions.updateSettings(changed);
-        if (saved.ok && choice === "along") moved = await moveAll(found.moves);
-        return saved;
-      },
+      () =>
+        isAlong
+          ? ready.actions.replan({ settings: changed }, found.seen)
+          : ready.actions.updateSettings(changed),
       {
-        done: () => `The settings are saved.${moved}`,
+        done: `The settings are saved.${movedSays(found, choice)}`,
         refused: (refusal) => setError(wordsOf(refusal)),
       },
     );
-    setMoving(false);
     if (answer.ok) {
       reset();
       setChoice("stay");
@@ -104,7 +99,7 @@ export function PublicationPart() {
         noValidate
         onSubmit={(event) => void save(event)}
       >
-        <fieldset className="contents" disabled={!mayChange || isMoving}>
+        <fieldset className="contents" disabled={!mayChange || isBusy}>
           <Field
             label="Name"
             value={value.name}

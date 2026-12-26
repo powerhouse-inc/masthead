@@ -210,8 +210,29 @@ export interface DeliveryActions {
   takeOffBlog(postId: string): Answering;
 }
 
+/** A planned post as the person saw it before a change of the slots. */
+export interface SeenPost {
+  postId: string;
+  at: Date;
+  /** Where it moves along to, or null if it can't and stays. */
+  to: Date | null;
+}
+
 /** For admins. */
 export interface PublicationActions {
+  /**
+   * Changes a slot, or settings with another time zone, and moves the planned
+   * posts along with their slots: all of it or nothing. `seen` is every post in
+   * a slot that the change concerns, as `slotChange` in `slot-moves.ts` lists
+   * them. If one of them isn't as the person saw it any more, or another one has
+   * come, it is `REFUSED` with its name.
+   */
+  replan(
+    change:
+      | { settings: SettingInput<"updateSettings"> }
+      | { slot: Saved<SettingInput<"saveSlot">> },
+    seen: readonly SeenPost[],
+  ): Answering;
   updateSettings(change: SettingInput<"updateSettings">): Answering;
   setReviewRules(rules: SettingInput<"setReviewRules">): Answering;
   setAiSettings(change: SettingInput<"setAiSettings">): Answering;

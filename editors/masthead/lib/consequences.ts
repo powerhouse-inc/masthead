@@ -39,7 +39,10 @@ export const inOrder = <T extends Line>(lines: T[]): T[] =>
   );
 
 /** The slot that the post has and hasn't missed. */
-export const aheadOf = (state: PostState, room: Room): number | null =>
+export const aheadOf = (
+  state: PostState,
+  room: Pick<Room, "rules">,
+): number | null =>
   missedSlotOf(state, room.rules) === null ? slotOf(state) : null;
 
 // ── a channel that gets nothing any more ──────────────────────────────────

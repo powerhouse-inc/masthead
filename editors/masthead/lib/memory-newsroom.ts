@@ -24,6 +24,7 @@ import {
   emptyPost,
   played,
   type PublicationDocument,
+  type PostStep,
   type StoredPost,
 } from "./memory-posts.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
@@ -86,6 +87,13 @@ export interface Memory {
   create(...steps: Action[]): string;
   save(postId: string, update: (stored: StoredPost) => StoredPost): PostDoc;
   changePublication(...steps: Action[]): void;
+  /** The publication as these would leave it. Throws if it refuses one. */
+  tried(...steps: Action[]): PublicationState;
+  /** Changes it and posts together. If one refuses, nothing is changed. */
+  commit(
+    steps: readonly Action[],
+    onPosts: readonly { postId: string; step: PostStep }[],
+  ): void;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
   /** Why channels with a service behind them don't work, or null. */
@@ -167,6 +175,12 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     return post;
   };
 
+  const after = (steps: readonly Action[]) =>
+    steps.reduce(
+      (document, step) => applied(Publication.reducer, document, step),
+      publication,
+    );
+
   const memory: Memory = {
     me() {
       const member = state().members.find(({ id }) => id === myId);
@@ -214,11 +228,15 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       changed();
       return asDoc(post);
     },
-    changePublication(...steps) {
-      publication = steps.reduce(
-        (document, step) => applied(Publication.reducer, document, step),
-        publication,
+    changePublication: (...steps) => memory.commit(steps, []),
+    tried: (...steps) => after(steps).state.global,
+    commit(steps, onPosts) {
+      const next = after(steps);
+      const moved = onPosts.map(
+        ({ postId, step }) => [postId, played(find(postId), step)] as const,
       );
+      publication = next;
+      for (const [postId, post] of moved) stored.set(postId, post);
       changed();
     },
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),

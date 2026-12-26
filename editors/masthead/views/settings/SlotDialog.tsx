@@ -6,8 +6,8 @@ import { joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { Button, Chip, Dialog, Field } from "../../ui/index.js";
 import {
+  movedSays,
   SlotMoves,
-  useMoveAll,
   useSlotMoves,
   type Choice,
 } from "./SlotMoves.js";
@@ -25,8 +25,6 @@ export function SlotDialog({
   const ready = useReady();
   const { publication } = useRoom();
   const { act, isBusy } = useAct();
-  const moveAll = useMoveAll();
-  const [isMoving, setMoving] = useState(false);
   const [days, setDays] = useState([day]);
   const [time, setTime] = useState(slot?.time ?? "10:00");
   const [label, setLabel] = useState(slot?.label ?? "");
@@ -69,11 +67,14 @@ export function SlotDialog({
     event.preventDefault();
     if (why !== null) return;
     const { actions } = ready;
-    setMoving(true);
-    let moved = "";
-    const answer = await act(
+    const first = { ...input, weekday: days[0] };
+    const isAlong = slot && choice === "along" && found.canMove > 0;
+    const answer = await act<unknown>(
       async () => {
-        const first = { ...input, weekday: days[0] };
+        if (isAlong) {
+          const change = { slot: { id: slot.id, ...first } };
+          return actions.replan(change, found.seen);
+        }
         const saved = await actions.saveSlot(
           slot ? { id: slot.id, ...first } : first,
         );
@@ -82,18 +83,16 @@ export function SlotDialog({
           const next = await actions.saveSlot({ ...input, weekday });
           if (!next.ok) return next;
         }
-        if (choice === "along") moved = await moveAll(found.moves);
         return saved;
       },
       {
         done: () =>
           days.length > 1
             ? `${days.length} slots at ${time} are there now.`
-            : `${slotName({ ...input, weekday: days[0] })}: saved.${moved}`,
+            : `${slotName(first)}: saved.${movedSays(found, choice)}`,
         refused: (refusal) => setError(wordsOf(refusal)),
       },
     );
-    setMoving(false);
     if (answer.ok) onClose();
   }
 
@@ -103,11 +102,11 @@ export function SlotDialog({
         <div className="grid gap-4">
           <p>
             {slotName(slot)} won’t come back every week any more.{" "}
-            {found.lines.length === 0
+            {found.stay.length === 0
               ? "No planned post is in it."
               : "Its planned posts still go out at the time they have:"}
           </p>
-          <SlotMoves found={found} choice="stay" onChoose={setChoice} />
+          <SlotMoves found={found} choice="stay" />
           <p role="alert" className="font-semibold text-mh-red empty:-mt-4">
             {error}
           </p>
@@ -206,7 +205,7 @@ export function SlotDialog({
           <Button
             look="solid"
             type="submit"
-            busy={isBusy || isMoving}
+            busy={isBusy}
             busyLabel="Saving"
             why={why}
           >

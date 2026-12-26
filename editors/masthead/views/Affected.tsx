@@ -1,5 +1,6 @@
 /** Which posts a change is about, and what becomes of each. */
 import { useState } from "react";
+import type { MoveLine } from "../lib/slot-moves.js";
 import type { Line } from "../lib/consequences.js";
 import { hrefOf } from "../lib/place.js";
 import { titleOf } from "../lib/standing.js";
@@ -10,7 +11,11 @@ import { Button } from "../ui/index.js";
 /** So many are read before somebody decides. */
 const FIRST = 5;
 
-export function Affected({ lines }: { lines: readonly Line[] }) {
+export function Affected({
+  lines,
+}: {
+  lines: readonly (Line & Partial<MoveLine>)[];
+}) {
   const { times } = useRoom();
   const now = useMinute();
   const [showsAll, setShowsAll] = useState(false);
@@ -19,8 +24,12 @@ export function Affected({ lines }: { lines: readonly Line[] }) {
   if (lines.length === 0) return null;
   return (
     <div>
-      <ul className="border-b-[1.5px] border-mh-rule">
-        {shown.map(({ post, at, text }) => (
+      <ul
+        className={`border-b-[1.5px] border-mh-rule ${showsAll ? "max-h-[46vh] overflow-y-auto overscroll-contain" : ""}`}
+        tabIndex={showsAll ? 0 : undefined}
+        aria-label={showsAll ? "All of these posts" : undefined}
+      >
+        {shown.map(({ post, at, to, text }) => (
           <li
             key={post.id}
             className="grid grid-cols-[108px_minmax(0,1fr)] gap-x-3 border-t-[1.5px] border-mh-rule py-2.5"
@@ -31,6 +40,15 @@ export function Affected({ lines }: { lines: readonly Line[] }) {
                 : post.state.status === "PUBLISHING"
                   ? "On its way"
                   : "No time yet"}
+              {at !== null && to != null && (
+                <b className="block font-semibold text-mh-ink">
+                  <span aria-hidden="true">→ </span>
+                  <span className="sr-only">moves to </span>
+                  {times.day(to) === times.day(at)
+                    ? times.clock(to)
+                    : capital(times.when(to, now))}
+                </b>
+              )}
             </span>
             <span className="min-w-0">
               <a
