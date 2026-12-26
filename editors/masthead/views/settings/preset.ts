@@ -43,7 +43,7 @@ export function withPlace(
   const delayMinutes = isMain ? 0 : (old?.delayMinutes ?? usual);
   const place = { channelId, role, delayMinutes };
   if (isMain) return [place, ...rest];
-  return old && !isMain
+  return old
     ? places.map((one) => (one.channelId === channelId ? place : one))
     : [...rest, place];
 }

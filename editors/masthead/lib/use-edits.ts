@@ -26,6 +26,6 @@ export function useEdits<T extends object>(part: string, now: T) {
     isChanged: Object.keys(changed).length > 0,
     theirs: theirsIn(edits, now),
     set: (change: Partial<T>) => put(typedInto(edits, now, change)),
-    reset: () => put(NONE as Edits<T>),
+    reset: () => put(NONE),
   };
 }

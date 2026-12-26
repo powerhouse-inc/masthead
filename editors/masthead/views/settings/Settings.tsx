@@ -4,8 +4,10 @@ import { hrefOf, type Place } from "../../lib/place.js";
 import { adminsOf } from "../../lib/room.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
+import { MembersPart } from "./MembersPart.js";
 import { PresetsPart } from "./PresetsPart.js";
 import { PublicationPart } from "./PublicationPart.js";
+import { RulesPart } from "./RulesPart.js";
 import { SlotsPart } from "./SlotsPart.js";
 import { useMayChange } from "./use-may.js";
 
@@ -13,12 +15,25 @@ const PARTS = [
   { id: "publication", name: "Publication", Component: PublicationPart },
   { id: "slots", name: "Slots", Component: SlotsPart },
   { id: "presets", name: "Presets", Component: PresetsPart },
+  { id: "members", name: "Members", Component: MembersPart },
+  { id: "rules", name: "Review rules", Component: RulesPart },
 ] as const;
 
+/**
+ * Brings a part up to below the band. `scrollIntoView` would push along whatever
+ * else can be scrolled, such as the app itself in its frame.
+ */
 function show(id: string | null) {
-  document
-    .getElementById(`part-${id}`)
-    ?.scrollIntoView({ behavior: isCalm() ? "auto" : "smooth" });
+  const part = document.getElementById(`part-${id}`);
+  const scroller = part?.closest(".mh-scroll");
+  if (!part || !scroller) return;
+  const band = scroller.querySelector(".mh-top")?.clientHeight ?? 0;
+  const away =
+    part.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  scroller.scrollTo({
+    top: scroller.scrollTop + away - band,
+    behavior: isCalm() ? "auto" : "smooth",
+  });
   document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
 }
 

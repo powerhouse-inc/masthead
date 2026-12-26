@@ -251,6 +251,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         modules,
         hasAi,
         warning: null,
+        driveAddress: "https://switchboard.example/d/put-right",
         workflowsMissing: memory.workflowsMissing(),
         workflowsNearby: workflows,
         loadMedia: (ref) =>

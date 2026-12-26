@@ -114,6 +114,11 @@ export interface Ready {
    * can read every draft, so admins have to be told.
    */
   workflowsNearby: boolean;
+  /**
+   * Where Connect gets the publication from. Whoever is added as a member needs
+   * it. Null if the Switchboard doesn't know its own address.
+   */
+  driveAddress: string | null;
   /** For admins: who else can change the drive, past Masthead's rules. */
   warning: string | null;
   /** Ends in an address that an `<img>` or `<video>` can show. */

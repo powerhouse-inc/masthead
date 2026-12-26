@@ -155,7 +155,10 @@ export function SlotDialog({
                     if (slot) setDays([weekday]);
                     else if (isOn)
                       setDays(days.filter((other) => other !== weekday));
-                    else setDays([...days, weekday].sort());
+                    else
+                      setDays(
+                        [...days, weekday].sort((one, other) => one - other),
+                      );
                   }}
                 >
                   {name.slice(0, 3)}
