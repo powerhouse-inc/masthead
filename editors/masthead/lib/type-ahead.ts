@@ -37,7 +37,7 @@ export function createTypeAhead() {
       else if (key === "Enter") {
         // It may still be the one that started the post.
         if (!repeat && typed.length > 0) typed.push("\n");
-      } else if ([...key].length === 1) typed.push(key);
+      } else if (/^.$/su.test(key)) typed.push(key);
       else return false;
       return true;
     },

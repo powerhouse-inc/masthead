@@ -47,6 +47,9 @@ export function ExampleWeek() {
         ))}
         {Object.entries(WEEK).flatMap(([clock, posts]) => [
           <div key={clock} className="mh-example-cell">
+            <span className="hidden mh-phone:block!">
+              {Object.keys(posts).at(0)}
+            </span>
             {clock}
           </div>,
           ...DAYS.map((day) => (

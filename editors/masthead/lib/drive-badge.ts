@@ -18,7 +18,7 @@ export function createCounts() {
       counts.set(driveId, count);
       for (const listener of [...listeners]) listener();
     },
-    subscribe(onChange: () => void) {
+    subscribe: (onChange: () => void) => {
       listeners.add(onChange);
       return () => void listeners.delete(onChange);
     },

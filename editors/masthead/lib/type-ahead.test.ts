@@ -6,7 +6,7 @@ const press = (key: string, more = {}) => ({
   ...more,
 });
 const typeAll = (ahead: ReturnType<typeof createTypeAhead>, text: string) =>
-  [...text].map((key) => ahead.take(press(key === "\n" ? "Enter" : key)));
+  text.split("").map((key) => ahead.take(press(key === "\n" ? "Enter" : key)));
 
 describe("what somebody types before the page of a new post is there", () => {
   it("is kept, and the page gets it", () => {

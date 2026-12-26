@@ -67,7 +67,7 @@ describe("settings", () => {
     [
       "mastheadSaveSlot",
       { weekday: 1, time: "09:00", label: "x".repeat(101) },
-      /slot's name .*100/,
+      /slot’s name .*100/,
     ],
     [
       "mastheadSavePreset",
