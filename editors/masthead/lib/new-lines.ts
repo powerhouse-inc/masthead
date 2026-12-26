@@ -22,8 +22,6 @@ export interface NewLine {
   key: string;
 }
 
-const breaksIn = (text: string) => text.split("\n").length - 1;
-
 /**
  * Each with its number among those that are the same, and how many there are:
  * with one more of them, nobody knows any more which of them was read.
@@ -49,8 +47,11 @@ export function newLinesOf(
     .join("")
     .split("\n");
   const lines = new Map<number, NewLine & { from: number }>();
-  /** Where it is in the text, and in the approved one. */
   let line = 0;
+  /**
+   * How many of the approved words stand before it. Not how many lines: which of
+   * two empty ones is new, nobody can tell.
+   */
   let from = 0;
   const at = (number: number) => {
     const none = { newWords: 0, gone: "", isBreak: true, key: "" };
@@ -67,7 +68,7 @@ export function newLinesOf(
       beside.gone += `${gone}\n`;
       beside.isBreak = false;
     } else if (gone !== "") at(line);
-    from += breaksIn(gone);
+    from += countWords(gone);
     if (fresh && first < 0) at(line);
     for (const [index, row] of own.entries()) {
       if (!fresh || row.trim() === "") continue;
@@ -75,7 +76,7 @@ export function newLinesOf(
       one.newWords += countWords(row);
       one.isBreak = false;
     }
-    if (!fresh) from += own.length - 1;
+    if (!fresh) from += countWords(text);
     line += own.length - 1;
   }
   const all = [...lines.values()];
