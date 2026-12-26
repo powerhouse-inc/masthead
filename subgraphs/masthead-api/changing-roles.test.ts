@@ -239,6 +239,47 @@ describe("what somebody did right before they got another role", () => {
   });
 });
 
+describe("a copy that has got a post before its groups", () => {
+  it("has the date of a change that it doesn't hold yet, but not its operation", async () => {
+    const postId = await room.post(bo.id);
+    await setRole(rae, "EDITOR");
+    const { changedAt } = await reactor.act(postId, rae.id, [
+      write(rae, "Rae's text"),
+    ]);
+    const own = (await reactor.operations(postId)).at(-1)?.action.id;
+    const subject = { address: PEOPLE.admin };
+    /** What the app of whoever has written it can tell. */
+    const look = async () => {
+      const { header, state } = await replica.client.read.get(postId, {
+        subject,
+      });
+      const rows = await replica.operations(postId);
+      return {
+        body: (state as { global?: { body: string } }).global?.body,
+        hasDate: header.lastModifiedAtUtcIso >= changedAt,
+        hasOwn: rows.some(
+          ({ action, error, deniedReason }) =>
+            action.id === own && !error && !deniedReason,
+        ),
+      };
+    };
+    // Rae isn't in it yet.
+    const { admins, editors, authors } = room.groups;
+    await copy(postId, admins, authors);
+    await expect(look()).resolves.toEqual({
+      body: "",
+      hasDate: true,
+      hasOwn: false,
+    });
+    await copy(editors);
+    await expect(look()).resolves.toEqual({
+      body: "Rae's text",
+      hasDate: true,
+      hasOwn: true,
+    });
+  });
+});
+
 describe("whoever gets another role at this moment", () => {
   it("is never told that they aren't a member", async () => {
     const postId = await submittedPost();

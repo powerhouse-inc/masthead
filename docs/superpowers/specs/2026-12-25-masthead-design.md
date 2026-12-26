@@ -148,7 +148,7 @@ Frank's decision: the reactor's document permission system enforces the roles. E
 
 1. **One door.** The app sends signed actions through a Masthead mutation. It accepts only the caller's own signature, a current date, and the publication's real rules, and passes the action on unchanged. The Switchboard's permission tables keep every other door shut.
 2. **An approval names its text.** It carries a hash of everything that would be published, and the reducer refuses it for any other text.
-3. **Actions and changes of roles never change places.** What somebody signs has to be dated after the last change of any role, at most half a second ahead of the server's clock. A change of a role is dated after everything that was let in. So what was accepted stays accepted.
+3. **Actions and changes of roles never change places.** What somebody signs has to be dated after the last change of any role, at most a tenth of a second ahead of the server's clock. A change of a role is dated after everything that was let in. So what was accepted stays accepted.
 4. **The policy is part of a document's creation.** One added afterwards could be undercut by an action dated before it.
 5. **The history is checked before publishing,** also for anything that counted once and doesn't any more, and what goes out is a sealed copy in the API's own table. The blog, retries and later teasers use that copy, so a changed history can't change what is online.
 

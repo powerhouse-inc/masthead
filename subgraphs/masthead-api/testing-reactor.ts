@@ -510,6 +510,12 @@ export async function createTestReactor({
         const { error } = await other.client.read.waitForJob(job.id);
         if (error) throw new Error(error.message);
       },
+      /** All rows of its log, whoever may read them. */
+      operations: async (documentId: string): Promise<Operation[]> => {
+        const { operationStore } = other.reactorModule;
+        const stream = [documentId, "global", "main"] as const;
+        return (await operationStore.getSince(...stream, -1)).results;
+      },
       quiet: () => quiet(other.reactorModule),
       stop: () => other.reactorModule.reactor.kill().completed,
     };
