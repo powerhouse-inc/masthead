@@ -35,24 +35,37 @@ export function SlotButton({
   const slot = publication.slots.find(
     ({ id }) => id === state.schedule?.slotId,
   );
-  const says =
-    at === null || isMissed ? "No slot yet" : capital(times.when(at, now));
-  const label = at === null || isMissed ? null : slot?.label;
+  const isOpen = at === null || isMissed;
+  const time = isOpen ? null : capital(times.when(at, now));
   if (!can(room.me.role, "schedule", false)) {
     return (
       <span className="text-mh-sm">
-        <span className="text-mh-ink-soft">{at !== null && "Slot "}</span>
-        {says}
+        {time ? (
+          <>
+            <span className="text-mh-ink-soft">Slot </span>
+            {time}
+          </>
+        ) : (
+          "No slot yet"
+        )}
       </span>
     );
   }
   return (
     <button type="button" className="mh-pick mh-when" onClick={onOpen}>
-      <span className="font-normal text-mh-ink-soft mh-phone:sr-only!">
-        {at === null || isMissed ? "Slot" : "Goes out"}{" "}
-      </span>
-      {says}
-      {label && <span className="mh-phone:hidden!"> ({label})</span>}
+      {time ? (
+        <>
+          <span className="font-normal text-mh-ink-soft mh-phone:sr-only!">
+            Goes out{" "}
+          </span>
+          {time}
+          {slot?.label && (
+            <span className="mh-phone:hidden!"> ({slot.label})</span>
+          )}
+        </>
+      ) : (
+        "Choose a slot"
+      )}
     </button>
   );
 }

@@ -4,11 +4,10 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { missedSlotOf, standing, STATUS_NAMES } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
-import { Button, StatusMark } from "../../ui/index.js";
-import type { Draft, Saving } from "./draft.js";
+import { StatusMark } from "../../ui/index.js";
+import { isStuck, type Draft, type Saving } from "./draft.js";
 
 export function Head({
-  draft,
   post,
   saving,
   news,
@@ -30,13 +29,14 @@ export function Head({
     <header className="flex min-h-9.5 flex-wrap items-center gap-x-4 gap-y-2">
       <StatusMark status={status} />
       {/* The status alone says enough in most cases. */}
-      {text !== STATUS_NAMES[post.state.status] &&
+      {!isMissed &&
+        text !== STATUS_NAMES[post.state.status] &&
         (urgent ? (
           <b className="font-semibold text-mh-red">{text}</b>
         ) : (
           <span className="text-mh-ink-soft">{text}</span>
         ))}
-      <SavingSays draft={draft} saving={saving} />
+      <SavingSays saving={saving} />
       <Present postId={post.id} />
       {news}
       <div className="mh-cx-next ml-auto flex flex-wrap items-center gap-2">
@@ -46,31 +46,12 @@ export function Head({
   );
 }
 
-function SavingSays({ draft, saving }: { draft: Draft; saving: Saving }) {
-  if (saving.is === "unsaved") {
-    const { code, message } = saving.why;
-    const isPassing = code === "OFFLINE" || code === "FAILED";
+/** In a word. What there is to say or to decide about it is in the state line. */
+function SavingSays({ saving }: { saving: Saving }) {
+  if (isStuck(saving)) {
     return (
-      <span
-        role="alert"
-        className="flex flex-wrap items-center gap-2 text-mh-sm"
-      >
-        <span>
-          <b className="font-semibold text-mh-red">Not saved.</b> {message}{" "}
-          {isPassing && "Your words are kept on this device."}
-        </span>
-        {isPassing && (
-          <Button look="quiet" onClick={draft.retry}>
-            Try now
-          </Button>
-        )}
-      </span>
-    );
-  }
-  if (saving.is === "clash" || saving.is === "held") {
-    return (
-      <b role="status" className="text-mh-sm font-semibold text-mh-red">
-        Not saved yet
+      <b className="text-mh-sm font-semibold text-mh-red">
+        {saving.is === "unsaved" ? "Not saved" : "Not saved yet"}
       </b>
     );
   }
