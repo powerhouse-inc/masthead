@@ -45,7 +45,7 @@ export function DropZone({ target: key, children, ...rest }: DropZoneProps) {
     >
       {children}
       {isOpen && how === "drag" && (
-        <span className="mh-rail" aria-hidden="true">
+        <span className="mh-verb-rail" aria-hidden="true">
           <span className="mh-verb">{target.verb}</span>
         </span>
       )}

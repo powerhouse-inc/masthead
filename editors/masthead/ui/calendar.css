@@ -91,7 +91,7 @@
 
   /* A toast may lie over its lower end. */
   .mh-spare-zone > .mh-press,
-  .mh-spare-zone > .mh-rail {
+  .mh-spare-zone > .mh-verb-rail {
     align-items: flex-start;
 
     & > .mh-verb {
@@ -459,7 +459,7 @@
       margin-right: 0;
     }
     /* Here it scrolls with the page. */
-    .mh-spare-zone > :is(.mh-press, .mh-rail) > .mh-verb {
+    .mh-spare-zone > :is(.mh-press, .mh-verb-rail) > .mh-verb {
       top: 7.5rem;
     }
     .mh-calendar {

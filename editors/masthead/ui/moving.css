@@ -180,7 +180,7 @@
   }
 
   .mh-press,
-  .mh-rail {
+  .mh-verb-rail {
     position: absolute;
     inset: 0;
     z-index: 2;
@@ -188,7 +188,7 @@
     align-items: flex-end;
     justify-content: flex-end;
   }
-  .mh-rail {
+  .mh-verb-rail {
     pointer-events: none;
   }
   .mh-press {
@@ -216,7 +216,7 @@
     white-space: nowrap;
     pointer-events: none;
 
-    [data-aim] > .mh-rail > &,
+    [data-aim] > .mh-verb-rail > &,
     [data-aim] > .mh-press > & {
       background: var(--mh-ink);
       color: var(--mh-on-ink);
