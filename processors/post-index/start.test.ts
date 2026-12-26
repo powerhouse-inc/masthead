@@ -199,6 +199,8 @@ describe("a failing query at the start", () => {
   it("is given up with the processor", async () => {
     quiet();
     const api = switchboardOf();
+    // Without the API, so that nothing else asks for anything.
+    api.forgetApi();
     api.fault.state.fail = () => true;
     const [processor] = await api.factory({ ...PATIENCE, hostWait: 20 })(
       "system",
