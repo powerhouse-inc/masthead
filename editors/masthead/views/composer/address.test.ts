@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { roomFor } from "../../dev/testing.js";
 import type { PostState } from "../../lib/newsroom.js";
 import { wordsOf } from "../../lib/words.js";
-import { addressFor, missingAddress } from "./address.js";
+import { addressFor, isTakenOut, missingAddress } from "./address.js";
 
 const noor = roomFor("noor");
 const wren = roomFor("wren");
@@ -68,5 +68,15 @@ describe("a post without an address", () => {
   it("gets none that would take back what somebody has read", () => {
     expect(missing({ ...kettle, status: "IN_REVIEW" })).toBeNull();
     expect(missing({ ...kettle, status: "APPROVED" })).toBeNull();
+  });
+});
+
+describe("an address that somebody has taken out", () => {
+  it("is one that the title would make, and not one that went with the title", () => {
+    expect(isTakenOut({ title: "Zips", slug: "" })).toBe(true);
+    expect(isTakenOut({ title: "Zips", slug: "zips" })).toBe(false);
+    expect(isTakenOut({ title: "", slug: "" })).toBe(false);
+    // A title without Latin letters makes none, so nobody has taken it out.
+    expect(isTakenOut({ title: "港", slug: "" })).toBe(false);
   });
 });
