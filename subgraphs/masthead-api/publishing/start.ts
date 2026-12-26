@@ -11,12 +11,14 @@ import { Post } from "../../../document-models/post/index.js";
 import { blocking, problems, type ProblemCode } from "../../../lib/compose.js";
 import { firstDeliveries, GRACE } from "../../../lib/deliveries.js";
 import { channelsOf, modulesOf, rulesOf } from "../../../lib/publication.js";
+import { sayOnce } from "../../../processors/post-index/patience.js";
 import type { PublicationDocument } from "../permissions/find.js";
 import { copyOf, sealedRow, withImagesOf } from "./copies.js";
 import { missingImages, outsideImages } from "./images.js";
 import type { SealedRow } from "./ledger.js";
 import { shortened } from "./results.js";
 import {
+  ASK_AGAIN,
   changed,
   HELD_AGAIN,
   iso,
@@ -31,6 +33,9 @@ import {
 import { nameOf, troubleOf } from "./words.js";
 
 const { actions } = Post;
+
+/** So long, a history that can't be read is nobody's trouble. */
+const LATE_IS_NEWS = 5 * 60_000;
 
 /** The troubles of a channel, which stop no other place. */
 const OF_THE_CHANNEL = new Set<ProblemCode>([
@@ -95,6 +100,13 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     if (Date.now() - slotAt > GRACE) return missed("TOO_LATE");
 
     const history = await parts.checkHistory(id, publication.header.id);
+    if ("later" in history) {
+      sayOnce("A post's history couldn't be read", `${id}: ${history.later}`);
+      // It is late by now, so admins have to know. It goes on all the same.
+      const isLate = Date.now() - slotAt > LATE_IS_NEWS;
+      if (isLate) await hold(post, history.later, true);
+      return nothing(Date.now() + ASK_AGAIN);
+    }
     if (!history.ok) {
       await hold(post, history.reason, false);
       return nothing();

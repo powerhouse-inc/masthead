@@ -1,8 +1,11 @@
 import { testDatabase } from "../testing.js";
 import { Passing, Unusable, type Fetched } from "./files.js";
+import { createCleaner, KEPT_UNUSED } from "./image-cleanup.js";
 import {
   createCopier,
   missingImages,
+  MOST_BYTES,
+  TOO_MUCH,
   type Copier,
   type CopierParts,
 } from "./images.js";
@@ -167,4 +170,134 @@ it("says what keeps people from approving, image by image", async () => {
   ]);
   expect(await missingImages(ledger, postId, all, at(5))).toHaveLength(4);
   expect(await missingImages(ledger, postId, [], at(5))).toEqual([]);
+});
+
+it("dates a copy by when it is there, and not by when it was fetched", async () => {
+  await ledger.wantImages(postId, [image("a")]);
+  const addFile = ledger.addFile.bind(ledger);
+  // It takes its time.
+  vi.spyOn(ledger, "addFile").mockImplementationOnce(async (file) => {
+    await addFile(file);
+    vi.setSystemTime(START + 5 * MINUTE);
+  });
+  await copier.copy(postId);
+  const [{ at }] = await rows();
+  expect(Date.parse(at)).toBeGreaterThanOrEqual(START + 5 * MINUTE);
+});
+
+describe("the limit of a post", () => {
+  const large = (share: number): Fetched => ({
+    ...fetched("AAAA"),
+    bytes: Math.floor(MOST_BYTES * share),
+  });
+  const keysOf = async (...names: string[]) =>
+    (await rows())
+      .filter(({ address }) => names.some((name) => address.endsWith(name)))
+      .map(({ key }) => key);
+
+  it("is for all its copies together, and says so", async () => {
+    await ledger.wantImages(postId, ["a", "b", "c"].map(image));
+    fetchImage.mockImplementation(() => Promise.resolve(large(0.4)));
+    await copier.copy(postId);
+    const found = await rows();
+    expect(found.filter(({ state }) => state === "copied")).toHaveLength(2);
+    expect(found.find(({ state }) => state === "failed")?.problem).toBe(
+      TOO_MUCH,
+    );
+    expect(TOO_MUCH).toMatch(/up to 60 MB for each post\. Take some out/);
+    // It can't work again, so nobody asks for it again.
+    expect(fetchImage).toHaveBeenCalledTimes(3);
+    expect(await ledger.filesOf(postId)).toHaveLength(2);
+  });
+
+  it("doesn't count what is in no text any more", async () => {
+    await ledger.wantImages(postId, [image("a")]);
+    fetchImage.mockImplementation(() => Promise.resolve(large(0.7)));
+    await copier.copy(postId);
+    await ledger.wantImages(postId, [image("b")]);
+    await ledger.noteUse(postId, await keysOf("b"));
+    await copier.copy(postId);
+    expect(await states()).toEqual(["copied", "copied"]);
+    // Back again, it is no other copy.
+    await ledger.noteUse(postId, await keysOf("a", "b"));
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a copy that is in no text any more", () => {
+  const DAY = 24 * 60 * MINUTE;
+  let bodies: Map<string, string | undefined>;
+  const clean = () =>
+    createCleaner({
+      ledger,
+      readPost: (id) => {
+        const body = bodies.get(id);
+        const global = { body, destinations: [{ text: "Hi" }] };
+        return Promise.resolve(
+          body === undefined ? undefined : ({ state: { global } } as never),
+        );
+      },
+      sleep: () => Promise.resolve(),
+    }).clean();
+  const text = (name: string) => `![a](${image(name).address})`;
+
+  beforeEach(async () => {
+    bodies = new Map([[postId, `${text("a")} ${text("b")}`]]);
+    await ledger.wantImages(postId, [image("a"), image("b")]);
+    await copier.copy(postId);
+    await clean();
+  });
+
+  it("goes after 30 days, with its file", async () => {
+    bodies.set(postId, text("b"));
+    await clean();
+    vi.setSystemTime(START + KEPT_UNUSED - DAY);
+    await clean();
+    expect(await rows()).toHaveLength(2);
+    vi.setSystemTime(START + KEPT_UNUSED + DAY);
+    await clean();
+    expect((await rows()).map(({ shown }) => shown)).toEqual(["a.example/b"]);
+    expect(await ledger.filesOf(postId)).toHaveLength(1);
+    // The other one is in use, however old it is.
+    vi.setSystemTime(START + 10 * KEPT_UNUSED);
+    await clean();
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it("counts anew if it was used again", async () => {
+    bodies.set(postId, text("b"));
+    await clean();
+    vi.setSystemTime(START + KEPT_UNUSED - DAY);
+    bodies.set(postId, `${text("a")} ${text("b")}`);
+    await clean();
+    bodies.set(postId, text("b"));
+    vi.setSystemTime(START + KEPT_UNUSED + DAY);
+    await clean();
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("stays if its post can't be read", async () => {
+    bodies.set(postId, text("b"));
+    await clean();
+    bodies.set(postId, undefined);
+    vi.setSystemTime(START + 2 * KEPT_UNUSED);
+    await clean();
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("stays for good once it was sealed", async () => {
+    const [{ name }] = await rows();
+    await ledger.seal([
+      {
+        ...{ id: crypto.randomUUID(), post_id: postId, channel_id: "blog" },
+        ...{ round: 1, number: 1, content_hash: "h", sealed_at: "now" },
+        copy: JSON.stringify({ images: [{ name }] }),
+      },
+    ]);
+    bodies.set(postId, "No image.");
+    await clean();
+    vi.setSystemTime(START + 2 * KEPT_UNUSED);
+    await clean();
+    expect((await rows()).map((row) => row.name)).toEqual([name]);
+  });
 });

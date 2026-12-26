@@ -8,9 +8,11 @@ import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
 import { GRACE, releasable, releaseTime } from "../../../lib/deliveries.js";
 import { modulesOf, rulesOf } from "../../../lib/publication.js";
+import { sayOnce } from "../../../processors/post-index/patience.js";
 import { logFailure } from "../errors.js";
 import {
   copyOf,
+  ForeignImage,
   inputOf,
   isComplete,
   LinkLeft,
@@ -20,6 +22,7 @@ import {
   withImagesOf,
   type Copy,
 } from "./copies.js";
+import { dueOf } from "./due.js";
 import type { Wanted } from "./files.js";
 import type { FileRow, ImageRow, Row, SealedRow } from "./ledger.js";
 import {
@@ -46,16 +49,21 @@ import {
 } from "./step.js";
 import {
   ANOTHER_TEXT,
+  FOREIGN_IMAGE,
   LOST_COPY,
+  OTHER_COPY,
   NO_ANSWER_TEXT,
   NO_LINK_COMES,
+  LINK_WAS_LATE,
   NOT_APPROVED_NOW,
   NOT_HANDED_OVER,
   NOT_PUBLIC,
   NOT_READY,
   NOTHING_POSTED,
   tooLate,
+  TRIED_IN_VAIN,
   troubleOf,
+  UNREAD,
   whereToLook,
 } from "./words.js";
 
@@ -71,7 +79,9 @@ export interface Place {
   delivery: Delivery;
   /** Whether the post itself still says that it is on its way. */
   isTaken: boolean;
-  row: Pick<Row, "unsure" | "not_before">;
+  row: Pick<Row, "unsure" | "not_before" | "failures">;
+  /** When it was to go, see `due.ts`. Null as long as nobody knows. */
+  due: number | null;
   copy: Copy;
   settings: PublicationState;
   /** Why its channel can't be used right now. */
@@ -89,7 +99,7 @@ export type Decision =
   | { kind: "fail"; reason: string }
   /** A person publishes it by hand. */
   | { kind: "ask" }
-  /** It goes out now, like this. It was `due` then. */
+  /** It goes out now, like this. It was to go when it was `due`. */
   | { kind: "claim"; input: ReturnType<typeof inputOf>; due: number };
 
 const wait: Decision = { kind: "wait" };
@@ -108,7 +118,10 @@ export function decisionOn(place: Place): Decision {
   }
   if (row.not_before !== null && row.not_before > iso(now)) return wait;
   // It was claimed again and again, and never got further.
+  const due = place.due ?? from!;
+  const isLate = now - due > GRACE;
   if (place.isTaken && now - Date.parse(delivery.at) > NO_ANSWER) {
+    if (isLate) return fail(tooLate(settings, due));
     // Before a repeat the engine is asked, and it hasn't said anything.
     return fail(row.unsure ? NO_ANSWER_TEXT : NOT_HANDED_OVER);
   }
@@ -129,45 +142,59 @@ export function decisionOn(place: Place): Decision {
   try {
     input = inputOf(copy, isPointing ? link : undefined, place.mediaBase);
   } catch (error) {
+    if (error instanceof ForeignImage) return fail(FOREIGN_IMAGE);
     if (!(error instanceof LinkLeft)) throw error;
     return fail(NO_LINK_COMES);
   }
   if (kind === "handoff") return { kind: "ask" };
   const off = kind === "piece" && !place.isOn.ok ? place.isOn.reason : null;
-  const due = dueSince(from, place);
-  if (now - due > GRACE) {
-    const why =
-      off === null ? undefined : `the workflow engine was off: ${off}`;
-    return fail(tooLate(settings, due, why));
+  if (isLate) {
+    return fail(tooLate(settings, due, whyLate(place, off, from!)));
   }
   if (off === null) return { kind: "claim", input, due };
   // It starts by itself, a little later than Masthead.
   return now - due > ENGINE_STARTS ? { kind: "wait", reason: off } : wait;
 }
 
-/**
- * Its time, or when a person or the channel last wanted it to go. Once it was
- * claimed, the row has kept that, and the delivery's date is the claim's.
- */
-const dueSince = (
-  from: number | null,
-  { row, delivery, isTaken }: Omit<Place, "copy">,
-) =>
-  Math.max(
-    from ?? 0,
-    Date.parse(row.not_before ?? "") || 0,
-    isTaken ? 0 : Date.parse(delivery.at),
-  );
+/** What has kept a place from going in time, if Masthead knows it. */
+function whyLate(
+  { due, row, delivery }: Place,
+  off: string | null,
+  from: number,
+): string | undefined {
+  if (off !== null) return `the workflow engine was off: ${off}`;
+  if (due !== null && from - due > GRACE) return LINK_WAS_LATE;
+  return row.failures > 0 && delivery.error
+    ? `${TRIED_IN_VAIN} ${delivery.error}`
+    : undefined;
+}
 
 /** The same if its copy can't be made ready, because something is broken. */
 export function whenBroken(place: Omit<Place, "copy">): Decision {
   const { state, delivery, settings, now } = place;
   const from = releaseTime(state, delivery.channelId, modulesOf(settings));
-  const waits = now - dueSince(from, place);
-  if (from === null || waits <= ENGINE_STARTS) return wait;
+  const waits = now - (place.due ?? now);
+  if (from === null || now < from || waits <= ENGINE_STARTS) return wait;
   return waits > NO_ANSWER
     ? fail(`${NOTHING_POSTED} ${NOT_READY}`)
     : { kind: "wait", reason: NOT_READY };
+}
+
+/**
+ * The same if nobody can say just now whether its changed text may go. That is
+ * never a no, and only the time ends it.
+ */
+export function whenLater(
+  place: Omit<Place, "copy">,
+  reason: string,
+): Decision {
+  const { state, delivery, row, settings, now } = place;
+  const from = releaseTime(state, delivery.channelId, modulesOf(settings));
+  if (from === null || now < from) return wait;
+  if (row.not_before !== null && row.not_before > iso(now)) return wait;
+  const waits = now - (place.due ?? from);
+  if (waits > GRACE) return fail(tooLate(settings, now - waits, UNREAD));
+  return waits > ENGINE_STARTS ? { kind: "wait", reason } : wait;
 }
 
 const mainOf = ({ destinations, deliveries }: State): Delivery | undefined =>
@@ -180,8 +207,10 @@ const mainOf = ({ destinations, deliveries }: State): Delivery | undefined =>
 // ── what comes of it ──────────────────────────────────────────────────────
 
 type Found =
-  | { value: Copy; number: number; wanted: Wanted[] }
-  | { problem: string };
+  | { value: Copy; number: number; wanted: Wanted[]; row: Row }
+  | { problem: string }
+  /** Nobody can say just now, and why. */
+  | { later: string };
 
 interface Sealed {
   copies: SealedRow[];
@@ -231,21 +260,27 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       );
       const place = {
         ...{ state, delivery, isTaken, row, settings },
+        due: dueOf(state, channelId, rows, modulesOf(settings)),
         ...{ trouble: troubleOf(settings, channelId), isOn: moment.isOn },
         ...{ mediaBase: parts.mediaBase(), now: Date.now() },
       };
       let copy: Found;
       let next: Decision;
       try {
-        copy = await copyFor(at, delivery, sealed, moment);
-        if (!("problem" in copy) && copy.wanted.length > 0) {
+        copy = await copyFor(at, delivery, row, sealed, moment);
+        if ("value" in copy && copy.wanted.length > 0) {
           step.wanted.push(...copy.wanted);
           continue;
         }
-        next =
-          "problem" in copy
-            ? fail(copy.problem)
-            : decisionOn({ ...place, copy: copy.value });
+        if ("later" in copy) {
+          step.isLater = true;
+          next = whenLater(place, copy.later);
+        } else {
+          next =
+            "problem" in copy
+              ? fail(copy.problem)
+              : decisionOn({ ...place, copy: copy.value });
+        }
       } catch (error) {
         // The other places don't wait for this one.
         logFailure(`Post ${id} can't be made ready for ${channelId}`, error);
@@ -273,12 +308,11 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
         );
       } else if (next.kind === "ask") {
         steps.push(record(channelId, row, { status: "NEEDS_ACTION" }));
-      } else if (!("problem" in copy)) {
-        const claim = await ledger.change(row, {
+      } else if ("value" in copy) {
+        const claim = await ledger.change(copy.row, {
           ...{ state: "claimed", token: crypto.randomUUID(), noted: false },
           ...{ claimed_at: iso(), copy_number: copy.number },
-          // For after a crash.
-          not_before: iso(next.due),
+          due_at: iso(next.due),
         });
         if (!claim) continue;
         claimed.push({
@@ -297,10 +331,15 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     return next;
   }
 
-  /** The sealed copy of what the place is to get now, whole. */
+  /**
+   * The sealed copy of what the place is to get now, whole. Only the one that its
+   * row names counts, and only with the hash that belongs to it: a try to seal
+   * that was given up on can come through at any time.
+   */
   async function copyFor(
     at: At,
     delivery: Delivery,
+    row: Row,
     { copies, files, images }: Sealed,
     { since }: Moment,
   ): Promise<Found> {
@@ -308,24 +347,28 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     const state = at.post.state.global;
     const settings = at.publication.state.global;
     const { channelId } = delivery;
-    const last = copies.find(({ channel_id }) => channel_id === channelId);
-    const hash = destinationFingerprint(state, channelId);
+    const last = copies.find(({ id }) => id === row.copy_id);
+    const isChanged = delivery.contributors.length > 0;
+    // Without a change that people reviewed, the post can say what it wants.
+    const hash = isChanged
+      ? destinationFingerprint(state, channelId)
+      : row.content_hash;
     let copy: Copy;
     let isNew = false;
-    const isChanged = delivery.contributors.length > 0;
-    if (last && (last.content_hash === hash || !isChanged)) {
-      // Without a change that people reviewed, the post can say what it wants.
+    if (last && last.content_hash === hash) {
       copy = JSON.parse(last.copy) as Copy;
     } else {
       if (!isChanged) {
-        return {
-          problem: modulesOf(settings)(channelId)
-            ? LOST_COPY
-            : troubleOf(settings, channelId)!,
-        };
+        const why = last ? OTHER_COPY : LOST_COPY;
+        return { problem: troubleOf(settings, channelId) ?? why };
       }
       const rules = rulesOf(settings);
       const history = await parts.checkHistory(id, at.publication.header.id);
+      if ("later" in history) {
+        const { later } = history;
+        sayOnce("A post's history couldn't be read", `${id}: ${later}`);
+        return { later };
+      }
       if (!history.ok) {
         await hold(at.post, history.reason, true);
         return { problem: history.reason };
@@ -353,13 +396,25 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       return { problem };
     }
     let number = last?.number ?? 0;
+    let mine = row;
     if (filled.needs.length === 0 && (isNew || !isComplete(copy))) {
-      number += 1;
+      const numbers = copies
+        .filter(({ channel_id }) => channel_id === channelId)
+        .map((one) => one.number);
+      number = Math.max(0, ...numbers) + 1;
       const seal = { round: state.publishRound, number };
-      await ledger.seal([sealedRow(state, id, channelId, seal, filled.copy)]);
+      const sealed = {
+        ...sealedRow(state, id, channelId, seal, filled.copy),
+        content_hash: hash!,
+      };
+      await ledger.seal([sealed]);
+      const named = { copy_id: sealed.id, content_hash: sealed.content_hash };
+      const changedRow = await ledger.change(row, named);
+      if (!changedRow) throw new Error("Somebody else has changed the row");
+      mine = changedRow;
     }
     return {
-      ...{ value: filled.copy, number },
+      ...{ value: filled.copy, number, row: mine },
       wanted: filled.needs,
     };
   }

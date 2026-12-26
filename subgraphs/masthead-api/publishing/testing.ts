@@ -31,6 +31,10 @@ export interface Try {
   input: Omit<PublishInput, "deliveryId">;
 }
 
+const EARLIER = {
+  ...{ kind: "unclear" as const, reason: "An earlier try may have gone out." },
+};
+
 /** What a try comes to: whether it arrives, and what the engine says of it. */
 export interface Fate {
   arrives: boolean;
@@ -70,6 +74,12 @@ interface Run {
   says: SendResult;
   isRepeat: boolean;
 }
+
+/** As the engine's journal has it: with the time at which the channel answered. */
+export const answeredNow = (says: SendResult): SendResult =>
+  says.kind === "running" || says.kind === "not-sent"
+    ? says
+    : { at: new Date().toISOString(), ...says };
 
 /**
  * Answers as the bridge promises, see "What the publisher has to know" in
@@ -140,11 +150,11 @@ export class FakeEngine {
     if (arrives) this.arrived.push(one);
     if (says === "ask later") {
       run.says = arrives
-        ? { kind: "sent", url: "https://social.example/late" }
+        ? answeredNow({ kind: "sent", url: "https://social.example/late" })
         : { kind: "unclear", reason: "The Switchboard stopped." };
       throw new AskLater("nobody can say");
     }
-    run.says = says;
+    run.says = answeredNow(says);
     return this.known(deliveryId)!;
   };
 
@@ -163,7 +173,8 @@ export class FakeEngine {
   crash(): void {
     for (const run of this.runs) {
       if (run.says.kind === "running") {
-        run.says = { kind: "unclear", reason: "The Switchboard stopped." };
+        const reason = "The Switchboard stopped.";
+        run.says = answeredNow({ kind: "unclear", reason });
       }
     }
   }
@@ -174,10 +185,11 @@ export class FakeEngine {
       all.find(({ says }) => says.kind === kind)?.says;
     const known = of("sent") ?? of("running");
     if (known) return known;
-    const isUnsure = of("unclear") || all.at(-1)?.isRepeat;
+    const unclear = of("unclear");
+    const isUnsure = unclear || all.at(-1)?.isRepeat;
     const newest = all.at(0)?.says;
     return newest && isUnsure && newest.kind !== "unclear"
-      ? { kind: "unclear", reason: "An earlier try may have gone out." }
+      ? { ...unclear, ...EARLIER }
       : newest;
   }
 }
@@ -410,19 +422,24 @@ export async function createWorld() {
       world.publisher = createPublisher(parts);
     },
     /** A person's word on a delivery, as the API writes it. */
-    says: (
+    async says(
       postId: string,
       channelId: string,
       status: "QUEUED" | "SKIPPED" | "SENT",
       url?: string,
-    ) =>
-      api.write(
+    ) {
+      const rows = await ledger.rowsOf(postId);
+      const row = rows.find(({ channel_id }) => channel_id === channelId);
+      if (row && status === "QUEUED")
+        await ledger.change(row, { due_at: now() });
+      await api.write(
         postId,
         Post.actions.recordDelivery({
           ...{ channelId, status, url, by: { id: editor }, at: now() },
           attempts: deliveryOf(postId, channelId).attempts,
         }),
-      ),
+      );
+    },
     unfinished: async () =>
       (await ledger.unfinished()).map(({ post_id }) => post_id),
     row: async (postId: string, channelId: string) => {

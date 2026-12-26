@@ -7,13 +7,18 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 const NAMESPACE = "masthead_publishing";
 
 export interface PublishingDB {
-  /** What goes to each place. A row is never changed once it has started. */
+  /**
+   * What goes to each place. Each try to seal has a row of its own, and nothing
+   * ever changes one: a try that was given up on can still come through. Which
+   * one counts is in `deliveries`.
+   */
   sealed: {
+    id: string;
     post_id: string;
     channel_id: string;
     /** The post's `publishRound`. */
     round: number;
-    /** Counts up for each place and round. */
+    /** Counts up for each place and round. Two tries can have the same. */
     number: number;
     /** `destinationFingerprint` of the place that it was made from. */
     content_hash: string;
@@ -31,15 +36,26 @@ export interface PublishingDB {
     state: "ready" | "claimed" | "handed" | "known";
     /** An earlier try under this id may have gone out. */
     unsure: boolean;
+    /** When the first such try was handed over. */
+    unsure_since: string | null;
     /** How often it was handed over in this round. */
     sends: number;
     /** How often it was tried again by itself since a person last decided. */
     failures: number;
     not_before: string | null;
+    /**
+     * When it was to go: by its post's time or its main post, by a person's word,
+     * or as the channel has said. Nothing goes by itself two hours after that, so
+     * no result, start or try of Masthead's own may change it.
+     */
+    due_at: string | null;
     /** Whoever claimed it, so that nobody else hands it over. */
     token: string | null;
     claimed_at: string | null;
     handed_at: string | null;
+    /** The sealed copy that counts, and the hash that it has to have. */
+    copy_id: string | null;
+    content_hash: string | null;
     /** The number of the sealed copy that was claimed. */
     copy_number: number | null;
     /** Whose account the last try went to, and by which connection. */
@@ -93,6 +109,8 @@ export interface PublishingDB {
     next_at: string;
     /** When the state last changed. */
     at: string;
+    /** Since when it is known to be in no text of the post any more. */
+    unused_since: string | null;
   };
   /** Posts that aren't sent, and why. */
   held: {
@@ -129,6 +147,7 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
   await db.schema
     .createTable("sealed")
     .ifNotExists()
+    .addColumn("id", "varchar(64)", (col) => col.primaryKey())
     .addColumn("post_id", "varchar(255)", (col) => col.notNull())
     .addColumn("channel_id", "varchar(255)", (col) => col.notNull())
     .addColumn("round", "integer", (col) => col.notNull())
@@ -136,12 +155,12 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .addColumn("content_hash", "varchar(64)", (col) => col.notNull())
     .addColumn("sealed_at", "varchar(32)", (col) => col.notNull())
     .addColumn("copy", "text", (col) => col.notNull())
-    .addPrimaryKeyConstraint("sealed_key", [
-      "post_id",
-      "channel_id",
-      "round",
-      "number",
-    ])
+    .execute();
+  await db.schema
+    .createIndex("sealed_of_post")
+    .ifNotExists()
+    .on("sealed")
+    .columns(["post_id", "round"])
     .execute();
   await db.schema
     .createTable("deliveries")
@@ -153,12 +172,16 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .addColumn("delivery_id", "varchar(64)", (col) => col.notNull().unique())
     .addColumn("state", "varchar(8)", (col) => col.notNull())
     .addColumn("unsure", "boolean", (col) => col.notNull())
+    .addColumn("unsure_since", "varchar(32)")
     .addColumn("sends", "integer", (col) => col.notNull())
     .addColumn("failures", "integer", (col) => col.notNull())
     .addColumn("not_before", "varchar(32)")
+    .addColumn("due_at", "varchar(32)")
     .addColumn("token", "varchar(64)")
     .addColumn("claimed_at", "varchar(32)")
     .addColumn("handed_at", "varchar(32)")
+    .addColumn("copy_id", "varchar(64)")
+    .addColumn("content_hash", "varchar(64)")
     .addColumn("copy_number", "integer")
     .addColumn("account", "text")
     .addColumn("connection", "varchar(64)")
@@ -208,6 +231,7 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .addColumn("tries", "integer", (col) => col.notNull())
     .addColumn("next_at", "varchar(32)", (col) => col.notNull())
     .addColumn("at", "varchar(32)", (col) => col.notNull())
+    .addColumn("unused_since", "varchar(32)")
     .addPrimaryKeyConstraint("images_key", ["post_id", "key"])
     .execute();
   await db.schema

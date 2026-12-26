@@ -91,7 +91,12 @@ describe("the blog's place", () => {
     const row = await world.row(id, "blog");
     const [sealed] = await world.ledger.copiesOf(id, 1);
     const copy = { ...(JSON.parse(sealed.copy) as Copy), title: "Better" };
-    const next = { ...sealed, number: 2, copy: JSON.stringify(copy) };
+    const next = {
+      ...sealed,
+      id: "next",
+      number: 2,
+      copy: JSON.stringify(copy),
+    };
     await world.ledger.seal([next]);
     world.clock("10:00");
     await world.ledger.change(row, { state: "handed", copy_number: 2 });
@@ -148,7 +153,7 @@ describe("the blog's place", () => {
     copy.facts.slug = "hello";
     copy.title = "Thief";
     await world.ledger.seal([
-      { ...sealed, number: 2, copy: JSON.stringify(copy) },
+      { ...sealed, id: "next", number: 2, copy: JSON.stringify(copy) },
     ]);
     await world.ledger.change(row, { state: "handed", copy_number: 2 });
     expect(await publish(second)).toMatchObject({ kind: "refused" });

@@ -22,9 +22,8 @@ import {
 } from "../permissions/find.js";
 import { postLock, type PostDocument } from "../post-access.js";
 import { createHandOver } from "./hand-over.js";
-import type { Row } from "./ledger.js";
 import { createRelease } from "./release.js";
-import { createSettle } from "./settle.js";
+import { createSettle, rowsFor } from "./settle.js";
 import { createStart } from "./start.js";
 import {
   ASK_AGAIN,
@@ -34,6 +33,7 @@ import {
   readPost,
   SECOND,
   type At,
+  type Flight,
   type Hold,
   type IsOn,
   type Moment,
@@ -79,7 +79,12 @@ export function createPublisher(
   /** The deliveries that this process is busy with, outside the locks. */
   const flying = new Set<string>();
   const running = new Set<Promise<void>>();
-  const isFlying = ({ delivery_id }: Row) => flying.has(delivery_id);
+  const begun = new Map<string, number>();
+  const flight: Flight = {
+    isFlying: ({ delivery_id }) => flying.has(delivery_id),
+    begunAt: ({ token }) => begun.get(token ?? ""),
+  };
+  const { isFlying } = flight;
 
   const hold: Hold = async (post, reason, passes) => {
     const { header, state } = post;
@@ -101,8 +106,8 @@ export function createPublisher(
   };
 
   const { startIfDue } = createStart(parts, hold);
-  const { handOver, ask } = createHandOver(parts, isOn);
-  const { offBlog, rowsFor, settled } = createSettle(parts, { isFlying, ask });
+  const { handOver, ask } = createHandOver(parts, isOn, begun);
+  const { offBlog, settled } = createSettle(parts, flight, ask);
   const { release, nextTime } = createRelease(parts, { hold, handOver });
 
   // ── one look ────────────────────────────────────────────────────────────
@@ -114,12 +119,14 @@ export function createPublisher(
   ): Promise<Step> {
     const named = await readPost(postId);
     const driveId = named && (madeFor(named) as DriveId | undefined);
-    // Never set up, or deleted.
+    // Deleted, or the reactor doesn't find it for a moment.
+    if (!named) return nothing(Date.now() + HELD_AGAIN);
+    // Never set up.
     if (!driveId) return nothing();
     return withLock(publicationLock(driveId), () =>
       withLock(postLock(postId), async () => {
         const post = await readPost(postId);
-        if (!post) return nothing();
+        if (!post) return nothing(Date.now() + HELD_AGAIN);
         const publication = await findPublication(driveId);
         if (!publication || !(await isPostOf(post, publication))) {
           await hold(post, FOREIGN, true);
@@ -180,7 +187,7 @@ export function createPublisher(
     let rows = await ledger.rowsOf(id);
     at = await offBlog(at, rows);
     if (at.post.state.global.status === "PUBLISHING") {
-      rows = await rowsFor(at, rows);
+      rows = await rowsFor(ledger, at, rows);
       ({ at, rows } = await settled(at, rows, step));
     }
     if (at.post.state.global.status !== "PUBLISHING") {
@@ -199,6 +206,9 @@ export function createPublisher(
     }
     // Otherwise nothing new goes out until somebody has closed the drive.
     step.next = await nextTime(at, moment);
+    if (step.isLater) {
+      step.next = Math.max(step.next ?? 0, Date.now() + ASK_AGAIN);
+    }
     if (!moment.isClosed) {
       const again = Date.now() + HELD_AGAIN;
       step.next = Math.max(step.next ?? again, again);

@@ -272,14 +272,20 @@ describe("a channel", () => {
 
   it("gets a post from a timer, signed and unchanged, and gives its link", async () => {
     const deliveryId = newId();
-    expect(await send(deliveryId)).toEqual({
-      kind: "sent",
-      url: "https://blog.example/posts/1",
+    const before = Date.now();
+    const sent = await send(deliveryId);
+    expect(sent).toEqual({
+      ...{ kind: "sent", url: "https://blog.example/posts/1" },
+      at: expect.any(String) as string,
     });
+    const { at } = sent as { at: string };
+    expect(Date.parse(at)).toBeGreaterThanOrEqual(before);
+    expect(Date.parse(at)).toBeLessThanOrEqual(Date.now());
     expect(receiver.received).toEqual([
       { deliveryId, text: POST.text, isSigned: true },
     ]);
-    expect(await outcome(deliveryId)).toMatchObject({ kind: "sent" });
+    // The journal keeps the time, whenever somebody asks.
+    expect(await outcome(deliveryId)).toMatchObject({ kind: "sent", at });
     // Not again, whoever asks.
     await send(deliveryId, { repeat: true });
     expect(receiver.count(deliveryId)).toBe(1);

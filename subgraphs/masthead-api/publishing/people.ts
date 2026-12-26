@@ -49,7 +49,14 @@ import {
 } from "../schema.js";
 import { CALL, now } from "../shared.js";
 import { rehearse, write } from "../writes.js";
-import { inputOf, isComplete, LinkLeft, type Copy } from "./copies.js";
+import {
+  ForeignImage,
+  inputOf,
+  isComplete,
+  LinkLeft,
+  type Copy,
+} from "./copies.js";
+import { dueOf } from "./due.js";
 import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
 import type { Known } from "./results.js";
@@ -60,7 +67,7 @@ import {
   requireTurnedOn,
   wake,
 } from "./runtime.js";
-import { isAwaited } from "./settle.js";
+import { isAwaited, isBlogMain, leftOutWithNote, rowsFor } from "./settle.js";
 import { isFinal } from "./step.js";
 import { mayBeOut } from "./words.js";
 
@@ -83,6 +90,8 @@ interface AtDelivery {
   at: AtPost;
   delivery: Delivery;
   row: Row | undefined;
+  /** All rows of this round. */
+  rows: Row[];
   /** The channel's module, unless the channel is gone. */
   kind: "blog" | "handoff" | "piece" | undefined;
   isOut: boolean;
@@ -110,13 +119,15 @@ const kindOf = ({ publication }: AtPost, channelId: string) =>
 const isSame = (one: string, other: string) =>
   Date.parse(one) === Date.parse(other);
 
-/** What a person decides is about the delivery as they have seen it. */
-function requireSeen(seenAt: string, delivery: Delivery): void {
-  if (isSame(seenAt, delivery.at)) return;
-  throw problem(
+const conflict = () =>
+  problem(
     "CONFLICT",
     "Something has happened to this since you looked. Look at it again, and then decide.",
   );
+
+/** What a person decides is about the delivery as they have seen it. */
+function requireSeen(seenAt: string, delivery: Delivery): void {
+  if (!isSame(seenAt, delivery.at)) throw conflict();
 }
 
 const onItsWay = () =>
@@ -146,7 +157,7 @@ async function decide(
     async ([at]) => {
       requireRole(at, "handleDelivery");
       const delivery = deliveryIn(at, channelId);
-      const { contentRevision, publishRound } = at.post.state.global;
+      const { contentRevision } = at.post.state.global;
       if (!isDone(delivery)) {
         // Before anything else: they may be about to end what they haven't seen.
         requireSeen(seenAt, delivery);
@@ -154,11 +165,12 @@ async function decide(
           throw refusal(new DeliveryFinal(), POST_WORDS);
         }
         if (delivery.status === "SENDING" && !isForAll) throw onItsWay();
-        const rows = await ledger.rowsOf(postId);
-        const row = inRound(rows, channelId, publishRound);
+        // The publisher makes them, and may not have got to that yet.
+        const rows = await rowsFor(ledger, at, await ledger.rowsOf(postId));
+        const row = rows.find((one) => one.channel_id === channelId);
         const isOut = resultIn(row)?.kind === "sent";
         const kind = kindOf(at, channelId);
-        await task({ at, delivery, row, kind, isOut }, ledger);
+        await task({ at, delivery, row, rows, kind, isOut }, ledger);
       }
       return changed(call, postId, contentRevision);
     },
@@ -180,12 +192,27 @@ const record = (
   ]);
 };
 
+/**
+ * Notes that it is to go from now on. It comes before the post says so: a crash
+ * in between leaves a place that nobody sends, and not one that is late already.
+ */
+async function wantNow(ledger: Ledger, row: Row | undefined) {
+  if (!row) throw conflict();
+  const isReady = row.state === "ready";
+  const changedRow = await ledger.change(row, {
+    due_at: now(),
+    // What was left of the tries before is over with that.
+    ...(isReady && { not_before: null, failures: 0 }),
+  });
+  if (!changedRow) throw conflict();
+}
+
 // ── the decisions ─────────────────────────────────────────────────────────
 
 const retry = (call: Deciding) =>
   decide(
     call,
-    async (found) => {
+    async (found, ledger) => {
       requireTurnedOn();
       const { at, delivery, isOut } = found;
       const state = at.post.state.global;
@@ -213,6 +240,7 @@ const retry = (call: Deciding) =>
       if (!delivery.approved) {
         throw refusal(new DeliveryNotApproved(), POST_WORDS);
       }
+      await wantNow(ledger, found.row);
       await record(call, found, "QUEUED");
     },
     // Somebody was faster, or pressed twice.
@@ -258,6 +286,26 @@ const canBeThere = (delivery: Delivery) =>
   isAsked(delivery) ||
   (isTurnedOff() && !["SENT", "SKIPPED"].includes(delivery.status));
 
+/**
+ * When it went out, for the teasers that wait for it. Of what Masthead has sent,
+ * it knows when that was, and after a restore it can have been days ago. What
+ * people publish by hand is out once they say so.
+ */
+function outAt({ at, delivery, row, rows, isOut }: AtDelivery): string {
+  const result = resultIn(row);
+  const known = result?.kind === "sent" ? result.at : undefined;
+  const isSent = isOut || delivery.status === "UNCLEAR" || row?.unsure;
+  const sentAt = known ?? row?.unsure_since ?? row?.handed_at ?? undefined;
+  if (isSent || isTurnedOff()) {
+    if (sentAt !== undefined) return sentAt;
+  }
+  if (!isTurnedOff()) return now();
+  const { global } = at.post.state;
+  const moduleOf = modulesOf(at.publication.state.global);
+  const due = dueOf(global, delivery.channelId, rows, moduleOf);
+  return due === null ? now() : new Date(due).toISOString();
+}
+
 async function confirm(call: Deciding) {
   const url = await linkFrom(call);
   const task = async (found: AtDelivery, ledger: Ledger) => {
@@ -282,9 +330,12 @@ async function confirm(call: Deciding) {
         "Other places wait for its link. Paste it, or leave those places out first.",
       );
     }
+    const result: Known = {
+      ...{ kind: "sent", at: outAt(found) },
+      ...(url !== null && { url }),
+    };
     await record(call, found, "SENT", { url });
     if (!row) return;
-    const result: Known = { kind: "sent", ...(url !== null && { url }) };
     await ledger.change(row, {
       ...{ state: "known", noted: true, known_at: now() },
       result: JSON.stringify(result),
@@ -376,17 +427,26 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
     "publication",
     async ([at]) => {
       requireRole(at, "takeOffBlog");
-      const { contentRevision, publishRound, deliveries } =
-        at.post.state.global;
-      const delivery = deliveries.find(({ channelId }) => channelId === BLOG);
-      const rows = await ledger.rowsOf(postId);
+      const state = at.post.state.global;
+      const { contentRevision, publishRound } = state;
+      const delivery = state.deliveries.find(
+        ({ channelId }) => channelId === BLOG,
+      );
+      const rows = (await ledger.rowsOf(postId)).filter(
+        ({ round }) => round === publishRound,
+      );
       const row = inRound(rows, BLOG, publishRound);
       if (delivery && !isFinal(delivery) && isOnBlog(delivery, row)) {
         await hide(ledger, { at });
         await record(call, { at, delivery }, "SKIPPED");
       } else {
         const who = { by: { id: at.actor.id }, at: now() };
-        const steps = [actions.takeOffBlog(who)];
+        const steps = [
+          ...(isBlogMain(state) && state.status === "PUBLISHING"
+            ? leftOutWithNote(state, at.publication.state.global, rows)
+            : []),
+          actions.takeOffBlog(who),
+        ];
         rehearse(Post, at.post, steps);
         await hide(ledger, { at });
         await write(call.request, Post, at.post, steps);
@@ -424,7 +484,11 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
 
   /** The text as it goes out, to copy it or to recognise it there. */
   const textOf = (channelId: string, role: string | undefined) => {
-    const sealed = copies.find(({ channel_id }) => channel_id === channelId);
+    const row = rows.find((one) => one.channel_id === channelId);
+    const sealed = copies.find(
+      ({ id, content_hash }) =>
+        id === row?.copy_id && content_hash === row.content_hash,
+    );
     const whole = sealed && (JSON.parse(sealed.copy) as Copy);
     if (!whole || !isComplete(whole)) return null;
     const copy = channelId === BLOG ? forReaders(whole) : whole;
@@ -439,7 +503,9 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         })),
       };
     } catch (error) {
-      if (error instanceof LinkLeft) return null;
+      if (error instanceof LinkLeft || error instanceof ForeignImage) {
+        return null;
+      }
       throw error;
     }
   };
@@ -555,7 +621,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSaveLink", {
     description:
-      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then.",
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then, unless Masthead sent the post itself more than two hours before that: then it asks first.",
     args: {
       ...DELIVERY,
       url: ph.String({ required: true }),

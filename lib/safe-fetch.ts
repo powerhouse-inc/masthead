@@ -98,11 +98,16 @@ const checkedLookup =
   (allowPrivate: boolean): LookupFunction =>
   (name, options, done) => {
     lookup(name, { ...options, all: true }, (error, found) => {
-      if (error || found.length === 0) {
+      if (error?.code === "ENOTFOUND") {
         done(
           new UnsafeAddress(`${name} can't be found. Check the address.`),
           "",
         );
+        return;
+      }
+      if (error || found.length === 0) {
+        // Such as EAI_AGAIN: nobody can say right now whether there is one.
+        done(error ?? new Error(`${name} has no address right now`), "");
         return;
       }
       if (
@@ -231,7 +236,7 @@ const PATIENCE_MS = 15_000;
 /**
  * Fetches an https address on a public server, once. A redirect comes back as
  * it is: whoever follows it calls this again. Throws `UnsafeAddress`, with a
- * reason for people, if the address can't be used, `OddAnswer` if what the
+ * reason for people, if the address can't be used or there is no such name, `OddAnswer` if what the
  * server sends isn't a page, and another error if it doesn't answer. Reading the
  * text throws as well if it breaks off.
  *

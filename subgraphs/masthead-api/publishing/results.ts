@@ -25,7 +25,14 @@ export interface Meaning {
   url?: string;
   error?: string;
   /** How the row goes on, if it is tried again by itself. */
-  again?: { isNewId: boolean; notBefore: string };
+  again?: {
+    isNewId: boolean;
+    notBefore: string;
+    /** The channel has said when to come back, so it is due then. */
+    dueAt?: string;
+  };
+  /** When it went out, if the engine or the channel says so. */
+  at?: string;
 }
 
 /** What else there is to know of a delivery. */
@@ -70,7 +77,7 @@ export const isUnsure = ({ unsure }: Pick<Row, "unsure">, result: Known) =>
   unsure || result.kind === "unclear";
 
 export function meaningOf(
-  row: Pick<Row, "unsure" | "failures">,
+  row: Pick<Row, "unsure" | "failures" | "handed_at">,
   result: Known,
   /** When it became known. */
   knownAt: string,
@@ -78,8 +85,9 @@ export function meaningOf(
 ): Meaning {
   if (result.kind === "sent") {
     const url = linkOf(result.url);
-    if (url !== undefined) return { status: "SENT", url };
-    if (!isAwaited) return { status: "SENT" };
+    const { at } = result;
+    if (url !== undefined) return { status: "SENT", url, at };
+    if (!isAwaited) return { status: "SENT", at };
     const error = `The post is out, and ${channel} gave no link back. Other places wait for it: copy the post's link there and paste it here.`;
     return { status: "NEEDS_ACTION", error };
   }
@@ -91,16 +99,14 @@ export function meaningOf(
       : `An earlier try may have gone out, and nobody knows. The last one says: ${reason}`;
     return { status: "UNCLEAR", error: `${why} ${where}` };
   }
-  const again = (isNewId: boolean, wait: number): Meaning => ({
-    status: "QUEUED",
-    error: reason,
-    again: {
-      isNewId,
-      notBefore: new Date(Date.parse(knownAt) + wait).toISOString(),
-    },
-  });
+  const after = (time: string, wait: number) =>
+    new Date(Date.parse(time) + wait).toISOString();
   if (result.kind === "not-sent" && row.failures < NOT_SENT_WAITS.length) {
-    return again(false, NOT_SENT_WAITS[row.failures]);
+    const notBefore = after(knownAt, NOT_SENT_WAITS[row.failures]);
+    return {
+      ...{ status: "QUEUED", error: reason },
+      again: { isNewId: false, notBefore },
+    };
   }
   if (
     result.kind === "refused" &&
@@ -109,7 +115,16 @@ export function meaningOf(
     // Later than that, it would be late by surprise.
     result.retryAfterMs <= GRACE
   ) {
-    return again(true, result.retryAfterMs);
+    // It has said so when it answered, which can be long before this was read.
+    const { at = knownAt, retryAfterMs: wait } = result;
+    const earliest = result.at ?? row.handed_at;
+    return {
+      ...{ status: "QUEUED", error: reason },
+      again: {
+        ...{ isNewId: true, notBefore: after(at, wait) },
+        ...(earliest !== null && { dueAt: after(earliest, wait) }),
+      },
+    };
   }
   return { status: "FAILED", error: reason };
 }

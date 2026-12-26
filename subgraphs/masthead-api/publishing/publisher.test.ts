@@ -122,6 +122,46 @@ describe("one look at a post", () => {
     expect(await world.ledger.held(id)).toBeUndefined();
   });
 
+  describe("whose history can't be read just now", () => {
+    const later = "The Switchboard couldn't read all of this post.";
+    beforeEach(() => {
+      world.history.mockResolvedValue({ ok: false, later });
+    });
+
+    it("is asked for again soon, and goes out then", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      const next = await world.at("09:00", id);
+      expect(next).toBeLessThanOrEqual(Date.now() + 15_000);
+      expect(world.stateOf(id).status).toBe("APPROVED");
+      expect(await world.ledger.held(id)).toBeUndefined();
+      world.history.mockResolvedValue({ ok: true });
+      await world.at("09:01", id);
+      expect(world.stateOf(id).status).toBe("PUBLISHED");
+    });
+
+    it("is told to admins after a while, and still goes out", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      await world.at("09:06", id);
+      expect(await world.ledger.held(id)).toMatchObject({
+        ...{ reason: later, passes: true },
+      });
+      world.history.mockResolvedValue({ ok: true });
+      await world.at("10:59", id);
+      expect(world.stateOf(id).status).toBe("PUBLISHED");
+      expect(await world.ledger.held(id)).toBeUndefined();
+    });
+
+    it("is missed after two hours, as every post", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      await world.at("10:59", id);
+      expect(world.stateOf(id).status).toBe("APPROVED");
+      await world.at("11:01", id);
+      expect(world.stateOf(id).missedReason).toBe("TOO_LATE");
+      expect(await world.ledger.held(id)).toBeUndefined();
+      expect(world.engine.tries).toEqual([]);
+    });
+  });
+
   it("sends a post back to review if the rules got stricter", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
     const { setReviewRules } = Publication.actions;

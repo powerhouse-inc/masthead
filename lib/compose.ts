@@ -15,6 +15,7 @@ import {
   inMarkdown,
   renderMarkdown,
 } from "./markdown.js";
+import { misplacedLink, renderWithLink } from "./markdown-link.js";
 import { fillLink } from "./text.js";
 
 type State = SourceOf<typeof PostState>;
@@ -128,22 +129,21 @@ function textOf(
   { content }: IntegrationModule,
   url: string | null,
 ): Pick<Composed, "text" | "markdown" | "html"> {
-  // Before anything is made of it, as an address in the Markdown becomes a link.
-  const fill = (text: string, address = url) =>
-    address === null ? text : fillLink(text, address);
+  const fill = (text: string) => (url === null ? text : fillLink(text, url));
   const own = textAndMedia(post, destination).text;
-  const isMarkdown = content.shape === "article" || destination.text === null;
-  const source = fill(own, isMarkdown && url !== null ? inMarkdown(url) : url);
+  const render = () =>
+    url === null ? renderMarkdown(own) : renderWithLink(own, url);
   if (content.shape === "article") {
-    return { markdown: source, ...renderMarkdown(source) };
+    const markdown = url === null ? own : fillLink(own, inMarkdown(url));
+    return { markdown, ...render() };
   }
-  let text = source;
+  let text = fill(own);
   if (destination.text === null) {
     if (destination.role === "TEASER") {
       const link = content.links === "clickable" ? fill(LINK) : "";
       text = [post.title.trim(), link].filter(Boolean).join("\n\n");
     } else {
-      text = renderMarkdown(source).text;
+      text = render().text;
     }
   }
   return { text, markdown: text, html: paragraphs(text) };
@@ -501,10 +501,13 @@ function tagProblems(
 const shortAddress = (address: string) =>
   address.length > 80 ? `${address.slice(0, 80)}…` : address;
 
+/** Also as it is written in a page. */
+const hasLink = (address: string) => /\{link\}|%7Blink%7D/i.test(address);
+
 const isHttps = (address: string) =>
   /^https:\/\//i.test(address) && URL.canParse(address);
 
-/** For each place. Each can take 8 MB, and people look at all of them. */
+/** For each post. Each can take 8 MB, and people look at all of them. */
 export const MOST_OUTSIDE_IMAGES = 100;
 
 /**
@@ -526,7 +529,7 @@ function imageProblems(
     return [{ level: "note", code: "image-left-out", message }];
   }
   const found = images
-    .filter(({ src }) => !isHttps(src))
+    .filter(({ src }) => !isHttps(src) && !hasLink(src))
     .map(({ shown }) =>
       stop(
         "image-address",
@@ -536,7 +539,7 @@ function imageProblems(
   const others = images.filter(({ src }) => isHttps(src));
   for (const { src, shown } of others) {
     if (!fixedImages(markdown).includes(src)) continue;
-    const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line.`;
+    const message = `An image in the text can't be replaced by a copy: ${shortAddress(shown)}. Write it in one line, and take it out of code blocks.`;
     found.push(stop("image-address", message));
   }
   if (others.length > MOST_OUTSIDE_IMAGES) {
@@ -547,6 +550,33 @@ function imageProblems(
     found.push({ level: "note", code: "image-copied", message });
   }
   return found;
+}
+
+/** A teaser without a text of its own is drafted from the title. */
+const isFromTitle = ({ role, text }: Destination) =>
+  role === "TEASER" && text === null;
+
+/** The images from other servers in all places together, each once. */
+function outsideImagesOf(post: State, moduleOf: ModuleOf): string[][] {
+  return post.destinations.map((destination) => {
+    const content = moduleOf(destination.channelId)?.content;
+    if (content?.shape !== "article" || content.bodyImages === "left-out") {
+      return [];
+    }
+    return imagesIn(textAndMedia(post, destination).text)
+      .map(({ src }) => src)
+      .filter(isHttps);
+  });
+}
+
+function tooManyImages(post: State, moduleOf: ModuleOf): Problem[] {
+  const places = outsideImagesOf(post, moduleOf);
+  const count = new Set(places.flat()).size;
+  // One place that has too many alone says so itself.
+  const isSaid = places.some((one) => one.length > MOST_OUTSIDE_IMAGES);
+  if (count <= MOST_OUTSIDE_IMAGES || isSaid) return [];
+  const message = `The texts of this post have ${count} images from other servers together, and Masthead copies up to ${MOST_OUTSIDE_IMAGES} for each post. Take some out.`;
+  return [{ channelId: null, ...stop("image-address", message) }];
 }
 
 function contentProblems(
@@ -642,6 +672,22 @@ function contentProblems(
       "There is no link to put in place of {link}. Take {link} out of the text.",
     );
   }
+  const isMarkdown = content.shape === "article" || destination.text === null;
+  const misplaced =
+    isMarkdown && !isFromTitle(destination)
+      ? misplacedLink(textAndMedia(post, destination).text)
+      : undefined;
+  if (misplaced === "reference") {
+    add(
+      "link-not-filled",
+      "{link} can't be the name of a reference or be in its definition, as in [our blog][{link}]. Write the link right there: [our blog]({link}).",
+    );
+  } else if (misplaced === "image") {
+    add(
+      "image-address",
+      "{link} is the address of a post and not of an image. Give the image its own address, or take it out.",
+    );
+  }
   // The text is the one thing that a link is filled into.
   for (const [where, words] of [
     ["title", title],
@@ -685,7 +731,8 @@ export function problems(
   const needsLink = post.destinations.some((destination) =>
     waitsForLink(destination, moduleOf),
   );
-  return post.destinations.flatMap((destination) => {
+  const whole = only === undefined ? tooManyImages(post, moduleOf) : [];
+  const ofPlaces = post.destinations.flatMap((destination) => {
     const { channelId, role } = destination;
     if (only !== undefined && channelId !== only) return [];
     const found: Problem[] = [];
@@ -732,4 +779,5 @@ export function problems(
     }
     return found;
   });
+  return [...whole, ...ofPlaces];
 }

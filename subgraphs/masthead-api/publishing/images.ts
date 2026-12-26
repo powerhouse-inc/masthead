@@ -15,6 +15,7 @@ import { modulesOf } from "../../../lib/publication.js";
 import { logFailure } from "../errors.js";
 import { isForGood, whyNot, type Fetched, type fetchImage } from "./files.js";
 import { keyOf, type ImageRow, type Ledger } from "./ledger.js";
+import { createTurns, type InTurn } from "./turns.js";
 
 type PostState = GlobalStateOf<typeof Post>;
 type PublicationState = GlobalStateOf<typeof Publication>;
@@ -23,7 +24,10 @@ type PublicationState = GlobalStateOf<typeof Publication>;
 export type Outside = Pick<ImageRow, "address" | "shown">;
 
 /** What the images of a post are asked of. */
-type Images = Pick<Ledger, "imagesOf" | "wantImages">;
+type Images = Pick<
+  Ledger,
+  "imagesOf" | "wantImages" | "noteUse" | "changeImage"
+>;
 
 // ── which ones ────────────────────────────────────────────────────────────
 
@@ -60,14 +64,16 @@ export function outsideImages(
 ): Outside[] {
   const moduleOf = modulesOf(publication);
   const found = new Map<string, Outside>();
+  const isFull = () => found.size >= MOST_OUTSIDE_IMAGES;
   for (const place of state.destinations) {
     const module = moduleOf(place.channelId);
     if (!module || !channelIds.includes(place.channelId)) continue;
     // The checks before a review refuse other addresses, and more of them.
-    const images = imagesFrom(state, place, module)
-      .filter(({ src }) => /^https:/i.test(src))
-      .slice(0, MOST_OUTSIDE_IMAGES);
+    const images = imagesFrom(state, place, module).filter(({ src }) =>
+      /^https:/i.test(src),
+    );
     for (const { src, shown } of images) {
+      if (isFull()) break;
       found.set(src, { address: src, shown });
     }
   }
@@ -81,9 +87,48 @@ export async function wantForReview(
   state: PostState,
   publication: Pick<PublicationState, "channels">,
 ): Promise<boolean> {
-  const images = outsideImages(state, publication, placesInReview(state));
+  const places = placesInReview(state);
+  const images = outsideImages(state, publication, places);
   await ledger.wantImages(postId, images);
+  if (places.length > 0) await noteUse(ledger, postId, state);
   return images.length > 0;
+}
+
+/** The addresses of all images in all texts of a post, for whatever place. */
+export function addressesIn({ body, destinations }: PostState): Set<string> {
+  const texts = [body, ...destinations.map(({ text }) => text ?? "")];
+  return new Set(texts.flatMap((text) => imagesIn(text).map(({ src }) => src)));
+}
+
+/**
+ * Notes which images are in no text of the post any more. They don't count for
+ * its limit, so what was too much can fit now.
+ */
+async function noteUse(
+  ledger: Images,
+  postId: string,
+  state: PostState,
+): Promise<void> {
+  const rows = await ledger.imagesOf(postId);
+  const used = addressesIn(state);
+  const isUsed = ({ address }: ImageRow) => used.has(address);
+  const isChanged = rows.some(
+    (row) => (row.unused_since === null) !== isUsed(row),
+  );
+  if (!isChanged) return;
+  await ledger.noteUse(
+    postId,
+    rows.filter(isUsed).map(({ key }) => key),
+  );
+  const again = {
+    ...{ state: "wanted" as const, problem: null, tries: 0 },
+    next_at: new Date().toISOString(),
+  };
+  for (const row of rows) {
+    if (row.state === "failed" && row.problem === TOO_MUCH && isUsed(row)) {
+      await ledger.changeImage(row, again);
+    }
+  }
 }
 
 // ── which one isn't there ─────────────────────────────────────────────────
@@ -126,7 +171,18 @@ export const isSeen = (
 ): boolean =>
   row?.state === "copied" && Date.parse(row.at) <= Date.parse(approvedAt);
 
+/** The image is there, and the database isn't. Fetching it again is no help. */
+class NotKept extends Error {
+  override name = "NotKept";
+}
+
 // ── copying ───────────────────────────────────────────────────────────────
+
+const MEGABYTE = 1024 * 1024;
+/** All copies that a post shows, together. */
+export const MOST_BYTES = 60 * MEGABYTE;
+export const TOO_MUCH =
+  "The images of this post have more than 60 MB together, and Masthead copies up to 60 MB for each post. Take some out, or use smaller ones.";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -136,37 +192,61 @@ const SOON = [SECOND, 4 * SECOND];
 const LATER = [MINUTE / 2, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE];
 /** So many of a post at once. */
 const TOGETHER = 4;
+/**
+ * So many of all posts at once. Each can take 8 MB, and somewhat more for a
+ * moment while it is written down.
+ */
+export const MOST_AT_ONCE = 6;
 /** What a crash or a database that was down has left is looked for so often. */
 const SWEEP = MINUTE;
 
 export interface CopierParts {
   ledger: Pick<
     Ledger,
-    "imagesOf" | "postsWantingImages" | "changeImage" | "addFile" | "dropFile"
+    | "imagesOf"
+    | "filesOf"
+    | "postsWantingImages"
+    | "changeImage"
+    | "addFile"
+    | "dropFile"
   >;
-  fetchImage: typeof fetchImage;
+  fetchImage: (address: string) => ReturnType<typeof fetchImage>;
   sleep: (ms: number) => Promise<void>;
+  /** Shared by everything that copies on this Switchboard. */
+  inTurn?: InTurn;
 }
 
 export type Copier = ReturnType<typeof createCopier>;
 
-export function createCopier({ ledger, fetchImage, sleep }: CopierParts) {
+export function createCopier({
+  ledger,
+  fetchImage,
+  sleep,
+  inTurn = createTurns(MOST_AT_ONCE),
+}: CopierParts) {
   /** The posts that are worked on, and whether something new has come. */
   const working = new Map<string, { task: Promise<void>; hasNews: boolean }>();
   const timers = new Map<string, NodeJS.Timeout>();
   let sweeper: NodeJS.Timeout | undefined;
   let isStopped = false;
 
-  /** The image, or why it can't be had. A failure that passes is tried again. */
-  async function had({
-    address,
-  }: ImageRow): Promise<
-    { file: Fetched } | { problem: string; isOver: boolean }
-  > {
+  /**
+   * Fetches the image and keeps it, or says why it can't be had. A failure that
+   * passes is tried again. It is its turn for as long as the image is in memory,
+   * and the time limit of a fetch begins only then.
+   */
+  async function had(
+    row: ImageRow,
+  ): Promise<{ problem: string; isOver: boolean } | undefined> {
     for (let turn = 0; ; turn++) {
       try {
-        return { file: await fetchImage(address) };
+        const problem = await inTurn(row.post_id, async () => {
+          if (isStopped) return undefined;
+          return keep(row, await fetchImage(row.address));
+        });
+        return problem === undefined ? undefined : { problem, isOver: true };
       } catch (error) {
+        if (error instanceof NotKept) throw error.cause;
         const isOver = isForGood(error);
         if (isOver || turn === SOON.length) {
           if (!isOver) logFailure("An image couldn't be copied yet", error);
@@ -177,29 +257,66 @@ export function createCopier({ ledger, fetchImage, sleep }: CopierParts) {
     }
   }
 
-  async function copyOne(row: ImageRow): Promise<void> {
-    const { post_id, address, tries } = row;
-    const got = await had(row);
-    const at = new Date().toISOString();
-    if (!("file" in got)) {
-      const { problem, isOver } = got;
-      const next = new Date(Date.now() + (LATER[tries] ?? 0)).toISOString();
-      await ledger.changeImage(row, {
-        ...{ problem, tries: tries + 1 },
-        ...(isOver || tries >= LATER.length
-          ? { state: "failed", at }
-          : { next_at: next }),
-      });
-      return;
-    }
-    const { file } = got;
+  /** The copies of a post are kept one after another, for their limit. */
+  const keeping = new Map<string, Promise<unknown>>();
+  function keep(row: ImageRow, file: Fetched): Promise<string | undefined> {
+    const { post_id } = row;
+    const before = keeping.get(post_id) ?? Promise.resolve();
+    const task = before.then(() => keepNow(row, file));
+    const over = task.catch(() => {});
+    keeping.set(post_id, over);
+    void over.then(() => {
+      if (keeping.get(post_id) === over) keeping.delete(post_id);
+    });
+    return task.catch((error: unknown) => {
+      throw new NotKept("The copy couldn't be kept", { cause: error });
+    });
+  }
+
+  /** Keeps a copy, or says why the post can't have it as well. */
+  async function keepNow(
+    row: ImageRow,
+    file: Fetched,
+  ): Promise<string | undefined> {
+    const { post_id, address } = row;
+    const [rows, files] = await Promise.all([
+      ledger.imagesOf(post_id),
+      ledger.filesOf(post_id),
+    ]);
+    const names = new Set(
+      rows
+        .filter((one) => one.state === "copied" && one.unused_since === null)
+        .map(({ name }) => name),
+    );
+    const bytes = files
+      .filter(({ name }) => names.has(name))
+      .reduce((sum, one) => sum + one.bytes, 0);
+    if (bytes + file.bytes > MOST_BYTES) return TOO_MUCH;
     const source = `src:${address}`;
-    await ledger.addFile({ ...file, post_id, source, at });
+    const now = () => new Date().toISOString();
+    await ledger.addFile({ ...file, post_id, source, at: now() });
     const copied = await ledger.changeImage(row, {
-      ...{ state: "copied", name: file.name, problem: null, at },
+      ...{ state: "copied", name: file.name, problem: null },
+      // Nobody can have looked at it before.
+      at: now(),
     });
     // Another process was faster, and that copy stays.
     if (!copied) await ledger.dropFile(file.name);
+    return undefined;
+  }
+
+  async function copyOne(row: ImageRow): Promise<void> {
+    const { tries } = row;
+    const failure = await had(row);
+    if (!failure) return;
+    const { problem, isOver } = failure;
+    const next = new Date(Date.now() + (LATER[tries] ?? 0)).toISOString();
+    await ledger.changeImage(row, {
+      ...{ problem, tries: tries + 1 },
+      ...(isOver || tries >= LATER.length
+        ? { state: "failed", at: new Date().toISOString() }
+        : { next_at: next }),
+    });
   }
 
   const isDue = ({ state, next_at }: ImageRow) =>

@@ -17,7 +17,7 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
 
 **Before**
 
-1. Write down when the backup was made. Everything that went out after that is what this is about.
+1. Write down when the backup was made. Everything that went out after that is what this is about. If your blog still opens, write down which articles came after that time, with their addresses. After the restore they are gone from it.
 2. Stop the Switchboard. If there are several, or your host starts a new one before it stops the old one, make sure that none is left.
 3. In the Switchboard's environment, set `MASTHEAD_PUBLISHING=off`, and `PH_WORKFLOWS_ENABLED=false`. The first one keeps Masthead from sending anything. The second one keeps the workflow engine from going on by itself with a post that was in its line at the moment of the backup. Neither is in the database, so the restore can't undo them.
 
@@ -28,34 +28,48 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
 
 **Tell Masthead what is out**
 
-6. Open each channel, and the blog of your publication, and list every post that went out after the time from step 1.
-7. Open each of them in Masthead. What to do depends on how it looks there:
+6. Open each channel, such as your page on LinkedIn, and list every post that went out after the time from step 1, with its link. Add the articles from step 1. If you couldn't write them down then, the teasers on the channels link to them.
+7. Open each post of the list in Masthead. What to do depends on how it looks there:
 
-   | The post in Masthead                                   | What you do                                                                                              |
-   | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
-   | It isn't there                                         | Nothing. It was written after the backup, and can't go out                                               |
-   | It has a time, and hasn't started                      | Take its time away, or archive it                                                                        |
-   | It is going out, and a place that is out isn't "Sent"  | Say of that place that it is there, and paste its link. This works for every place now, also if it waits |
-   | It is going out, and a changed text waits for approval | Approve the change first. Then say that it is there                                                      |
-   | It is going out, and a place isn't on its channel      | Nothing. Masthead sends it, or asks you about it                                                         |
+   | The post in Masthead                                          | What you do                                                                                                                         |
+   | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+   | It isn't there                                                | Nothing. It was written after the backup, and can't go out                                                                          |
+   | It was an article on your own blog, and hasn't started        | Not what the next two rows say. See below                                                                                           |
+   | It has a time, and hasn't started                             | Take its time away, or archive it                                                                                                   |
+   | It has no time: it is an idea, a draft, in review or approved | Archive it, so that nobody gives it a time again. It got its time after the backup                                                  |
+   | It is going out, and a place that is out isn't "Sent"         | Say of that place that it is there, and paste its link. This works for every place now, also if it waits, but not for your own blog |
+   | It is going out, and your own blog isn't "Sent"               | Nothing now. After step 10 Masthead puts the article there, or asks you: then send it again                                         |
+   | It is going out, and a changed text waits for approval        | Approve the change first. Then say that it is there                                                                                 |
+   | It is going out, and a place isn't on its channel             | Nothing. Masthead sends it, or asks you about it                                                                                    |
 
-   Start with the teasers, and do the main place last: once that has its link, whatever still waits goes out.
+   Start with the teasers, and do the main place last: once that has its link, whatever still waits for it can go. Masthead sends by itself only what isn't more than two hours late.
+
+   **An article on your own blog** is different, because it is gone. Its teasers are still out there, and lead to nothing until it is back. If you just gave its post a time again, the teasers would go out a second time. So:
+
+   - Take its time away, and take every place that is out off the post. Only the blog is left, and what hasn't gone out. Don't change its address, so that the teasers find it again.
+   - Have it approved. After step 10, publish it.
+   - If the post isn't in Masthead at all, write it anew, with the old address, and send it to the blog only.
 
 8. Look at the posts whose time is in the last two hours or still to come today. If one of them is out, step 7 has been forgotten for it.
 
 **Turn it on again**
 
-9. Wait until the backup is more than an hour and a half old. What the engine still has in its line can't go out any more by then.
+9. Wait until the backup is more than an hour and a half old. The workflow engine may still have a post in its line from the moment of the backup, and by then that can't go out any more.
 10. Set both back to what they were, and start the Switchboard again.
-11. Watch the first minutes. Whatever is due goes out, but nothing that is more than two hours late: a post that hasn't started is marked as missed, and a place of one that has asks an editor.
+11. Watch the first minutes. Whatever is due goes out, but nothing that is more than two hours late, also if it was on its way at the moment of the backup: a post that hasn't started is marked as missed, and a place of one that has asks an editor. Before anybody answers "send it again", they look at the channel.
+12. Publish the articles from step 7 that are to come back.
 
 `MASTHEAD_PUBLISHING` is on if it isn't set, or is `on`, `true`, `yes` or `1`. Anything else counts as off, also a misspelt `off`. While it is off, `mastheadFeatures` says so. A post that was on its way stays as it is, and an article can still be taken off the blog.
+
+**Alone, it doesn't stop everything:** if the Switchboard was stopped at the moment in which the workflow engine had just taken over a post, the engine sends that one after the next start. To be sure that nothing goes out, set `PH_WORKFLOWS_ENABLED=false` as well.
 
 ## One Switchboard at a time
 
 Two processes on the same databases can send a post twice, as each has locks of its own. A **rolling deployment** is just that: it starts the new one before it stops the old one. So set your host to stop the old one first. On Kubernetes that is the strategy `Recreate`. Masthead looks once more right before it sends, so an overlap of seconds does no harm, but don't rely on that.
 
 A post that is being sent while the Switchboard stops may or may not arrive. Masthead then asks an editor to look.
+
+If a channel never answers, no other post goes to it until the Switchboard is restarted. The post says so after an hour, and asks for that.
 
 ## The blog's address
 

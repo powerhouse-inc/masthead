@@ -96,7 +96,60 @@ describe("sending again", () => {
     );
   });
 
+  it("counts from then on, too, if a crash came before there were any notes", async () => {
+    await world.enable(x, false);
+    const id = await world.post({ to: [[x, "POST"]] });
+    const begin = vi.spyOn(world.ledger, "begin");
+    begin.mockRejectedValueOnce(new Error("the process is gone"));
+    world.clock("09:00");
+    await scheduler.wake(id);
+    expect(status(id)).toBe("FAILED");
+    expect(await world.ledger.rowsOf(id)).toEqual([]);
+    await world.enable(x, true);
+    world.clock("15:00");
+    await run("mastheadRetryDelivery", seen(id));
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("counts from then on, however late it was", async () => {
+    const id = await sent([[x, "POST"]], REFUSED);
+    world.clock("15:00");
+    world.engine.isOn = false;
+    await run("mastheadRetryDelivery", seen(id));
+    expect(status(id)).toBe("QUEUED");
+    world.engine.isOn = true;
+    world.clock("16:59");
+    await scheduler.wake(id);
+    await scheduler.idle();
+    expect(status(id)).toBe("SENT");
+  });
+
+  it("isn't given up on when a send hangs: it can be left out, and says so", async () => {
+    world.engine.accounts.set(x, "@ada");
+    const id = await world.post({
+      to: [
+        [x, "POST"],
+        [hook, "POST"],
+      ],
+    });
+    world.engine.fate = ({ channelId }) =>
+      channelId === x ? new Promise(() => {}) : SENT;
+    world.clock("09:00");
+    await scheduler.wake(id);
+    await vi.waitFor(() => expect(status(id, hook)).toBe("SENT"));
+    world.clock("10:01");
+    await scheduler.wake(id);
+    expect(status(id)).toBe("UNCLEAR");
+    await world.api.run("mastheadSkipDelivery", seen(id), editor);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "SKIPPED",
+      error: expect.stringMatching(/^This may be out on My x/) as string,
+    });
+    expect(world.stateOf(id).status).toBe("PUBLISHED");
+  });
+
   it("counts once, however often it is pressed", async () => {
+    world.engine.accounts.set(x, "@ada");
     const id = await sent([[x, "POST"]], unclear(true));
     let go = (_: Fate) => {};
     world.engine.fate = () => new Promise((resolve) => (go = resolve));
@@ -531,6 +584,54 @@ describe("taking an article off the blog", () => {
   });
 });
 
+it("a teaser that may be out says so when its article is taken off the blog", async () => {
+  world.engine.accounts.set(x, "@ada");
+  const id = await sent(
+    [
+      ["blog", "MAIN"],
+      [x, "TEASER"],
+    ],
+    unclear(true),
+  );
+  expect(status(id)).toBe("UNCLEAR");
+  // Wanted once more, and it can't go yet.
+  world.engine.isOn = false;
+  await run("mastheadRetryDelivery", seen(id));
+  expect(status(id)).toBe("QUEUED");
+  await run("mastheadTakeOffBlog", { postId: id });
+  expect(world.deliveryOf(id, x)).toMatchObject({
+    status: "SKIPPED",
+    error: expect.stringMatching(
+      /^This may be out on My x, .*tried on 5 January at 10:00, as @ada/,
+    ) as string,
+  });
+  expect(world.stateOf(id)).toMatchObject({
+    ...{ status: "PUBLISHED", offBlogAt: expect.any(String) as string },
+  });
+  expect(world.engine.tries).toHaveLength(1);
+});
+
+it("and also if a crash comes in between", async () => {
+  const id = await sent(
+    [
+      ["blog", "MAIN"],
+      [x, "TEASER"],
+    ],
+    unclear(true),
+  );
+  world.engine.isOn = false;
+  await run("mastheadRetryDelivery", seen(id));
+  world.api.beforeNextWrite(() => {
+    throw new Error("the process is gone");
+  });
+  await expect(run("mastheadTakeOffBlog", { postId: id })).rejects.toThrow();
+  await scheduler.wake(id);
+  expect(world.deliveryOf(id, x)).toMatchObject({
+    status: "SKIPPED",
+    error: expect.stringMatching(/may be out on My x/) as string,
+  });
+});
+
 describe("mastheadDeliveries", () => {
   it("gives what a person needs to decide", async () => {
     world.engine.accounts.set(x, "@ada");
@@ -809,6 +910,75 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     await scheduler.round();
     for (const post of [id, waiting, going]) await scheduler.wake(post);
     expect(world.engine.tries).toHaveLength(2);
+  });
+
+  it.each(["webhook", "substack"])(
+    "a teaser that was overlooked asks, and doesn't go days later: %s",
+    async (moduleId) => {
+      vi.unstubAllEnvs();
+      const main = moduleId === "webhook" ? hook : letter;
+      const id = await world.post({
+        to: [
+          [main, "MAIN"],
+          [x, "TEASER", { delayMinutes: 10 }],
+        ],
+      });
+      world.engine.isOn = false;
+      world.clock("09:00");
+      await scheduler.wake(id);
+      await turnOff();
+      vi.setSystemTime(Date.parse(day("09:00")) + 72 * 60 * 60_000);
+      const url = "https://daily.substack.com/p/1";
+      const word = { ...seen(id, main), url };
+      // Asked about its link once, as nobody knows the webhook's address.
+      await world.api
+        .run("mastheadConfirmDelivery", word, editor)
+        .catch(() => {});
+      await world.api
+        .run("mastheadConfirmDelivery", { ...word, hasOpened: true }, editor)
+        .catch(() => {});
+      expect(status(id, main)).toBe("SENT");
+      world.engine.isOn = true;
+      await turnOn();
+      world.clock(11);
+      await scheduler.wake(id);
+      await scheduler.idle();
+      expect(world.engine.tries).toEqual([]);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        status: "FAILED",
+        error: expect.stringMatching(
+          /^This was due on 5 January at 10:10\. /,
+        ) as string,
+      });
+    },
+  );
+
+  it("what was tried twice counts from the first time for its teasers", async () => {
+    vi.unstubAllEnvs();
+    const id = await sent(
+      [
+        [hook, "MAIN"],
+        [x, "TEASER"],
+      ],
+      unclear(true),
+      unclear(false),
+    );
+    world.clock("10:30");
+    await run("mastheadRetryDelivery", seen(id, hook));
+    expect(status(id, hook)).toBe("UNCLEAR");
+    world.clock("11:30");
+    const word = { ...seen(id, hook), url: "https://a.example/1" };
+    await world.api
+      .run("mastheadConfirmDelivery", word, editor)
+      .catch(() => {});
+    await run("mastheadConfirmDelivery", { ...word, hasOpened: true });
+    expect(status(id, hook)).toBe("SENT");
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(
+        /^This was due on 5 January at 10:00\. /,
+      ) as string,
+    });
   });
 
   it("the link is needed for what others wait for, also then", async () => {
