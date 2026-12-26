@@ -15,10 +15,10 @@ import {
   STEPS,
   type Step,
 } from "../../lib/board.js";
-import { hrefOfBoard } from "../../lib/board-view.js";
+import { hrefOfBoard, type BoardView } from "../../lib/board-view.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
-import { useOlder } from "../../lib/use-older.js";
+import { useOlder, type Older } from "../../lib/use-older.js";
 import { useIsPhone, useWidth } from "../../lib/use-width.js";
 import { startOf } from "../../lib/weeks.js";
 import { EmptyState, LinkButton, Moving } from "../../ui/index.js";
@@ -46,6 +46,37 @@ const EMPTY: Record<Step, string> = {
   OUT: "Nothing went out in the last two weeks.",
 };
 const NOTHING_FITS = "Nothing here fits.";
+
+/** The way to what went out before, and back. */
+function OutFoot({
+  view,
+  older,
+  count,
+}: {
+  view: BoardView;
+  older: Older;
+  /** How many there are. Null as long as nobody knows. */
+  count: number | null;
+}) {
+  const { showsOlder } = view;
+  return (
+    <div className="mh-col-foot">
+      <OlderNote older={older} />
+      {(showsOlder || count !== 0) && (
+        <a
+          className="mh-link"
+          href={hrefOfBoard({ ...view, showsOlder: !showsOlder })}
+        >
+          {showsOlder
+            ? "Only the last 2 weeks"
+            : count === null
+              ? "Show older posts"
+              : `Show ${count} older`}
+        </a>
+      )}
+    </div>
+  );
+}
 
 export function Board({ place }: { place: Place }) {
   const { posts, older: rest } = useReady();
@@ -174,16 +205,29 @@ export function Board({ place }: { place: Place }) {
                   keep={touched}
                   note={
                     step === "OUT" && !isFiltered && !view.showsOlder
-                      ? "in the last two weeks"
+                      ? "last 2 weeks"
                       : undefined
                   }
-                  empty={isFiltered ? NOTHING_FITS : EMPTY[step]}
-                />
+                  empty={
+                    isFiltered
+                      ? NOTHING_FITS
+                      : step === "OUT" && view.showsOlder
+                        ? "Nothing is out yet."
+                        : EMPTY[step]
+                  }
+                >
+                  {step === "OUT" && !isFiltered && (
+                    <OutFoot
+                      view={view}
+                      older={older}
+                      count={isAllHere ? page.older : null}
+                    />
+                  )}
+                </BoardColumn>
               ))}
             </Glide>
           )}
-          {/* todo: older */}
-          <OlderNote older={older} />
+          {isFiltered && <OlderNote older={older} />}
         </div>
       </div>
       {opened?.kind === "read" && post && (

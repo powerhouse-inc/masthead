@@ -55,7 +55,7 @@ export function BoardHead({
     <header className="mh-board-head">
       <h1 className="font-mh-head text-mh-h-xl leading-none">Board</h1>
       <div role="search" aria-label="Posts on the board" className="mh-filters">
-        <label className="mh-find">
+        <label className="mh-lookup">
           <Icon name="find" />
           <span className="sr-only">Find a title</span>
           <input

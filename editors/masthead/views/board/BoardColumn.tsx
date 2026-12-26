@@ -2,7 +2,7 @@
 import { memo, useId, useState, type ReactNode } from "react";
 import { COLUMN_NAMES, type Step } from "../../lib/board.js";
 import type { PostDoc } from "../../lib/newsroom.js";
-import { DropZone, StatusMark } from "../../ui/index.js";
+import { DropZone, StatusMark, useTarget } from "../../ui/index.js";
 import { BoardCard } from "./BoardCard.js";
 
 /** So many more come with each press. */
@@ -33,6 +33,23 @@ export function useFirst(
     </button>
   );
   return { shown, showMore };
+}
+
+/** While a post is moved: what a drop does here, or why it isn't possible. */
+function ColumnSays({ step }: { step: Step }) {
+  const target = useTarget(step);
+  if (!target || target.isHome) return null;
+  const { why, verb, says } = target;
+  return (
+    // The bar tells screen readers, one column after the other.
+    <p aria-hidden="true" className="mh-col-says">
+      {why ?? (
+        <>
+          <b>{verb}</b> {says}
+        </>
+      )}
+    </p>
+  );
 }
 
 export interface BoardColumnProps {
@@ -83,6 +100,7 @@ export const BoardColumn = memo(function BoardColumn({
             </span>
           </span>
         </h2>
+        <ColumnSays step={step} />
       </div>
       {posts.length === 0 ? (
         <p className="mh-col-empty">{empty}</p>
