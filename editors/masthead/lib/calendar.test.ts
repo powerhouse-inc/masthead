@@ -1,0 +1,296 @@
+import { describe, expect, it } from "vitest";
+import { buildPost, goesTo, steps } from "../dev/build-post.js";
+import { roomFor } from "../dev/testing.js";
+import { SAMPLE_NOW } from "../dev/sample.js";
+import {
+  clocksOf,
+  daysOf,
+  followingOf,
+  isFree,
+  outlookOf,
+  withoutSlot,
+  type CalendarDay,
+} from "./calendar.js";
+import { asDoc } from "./memory-posts.js";
+import { sampleModules } from "../dev/modules.js";
+import type { PostDoc, Slot } from "./newsroom.js";
+import { roomOf, type Room } from "./room.js";
+import { titleOf } from "./standing.js";
+import { HOUR } from "./time.js";
+import { dayIn } from "./weeks.js";
+
+const { room, posts, post } = roomFor("noor");
+const NOW = SAMPLE_NOW;
+const day = (text: string) => dayIn(text)!;
+const week = (text: string) => ({ from: day(text), to: day(text) + 7 });
+const THIS_WEEK = week("2027-01-11");
+
+/** The same publication, in another zone and with other slots. */
+function roomIn(
+  timezone: string,
+  ...slots: [weekday: number, time: string][]
+): Room {
+  const { publication, me, rules } = room;
+  const state = {
+    ...publication,
+    timezone,
+    slots: slots.map(([weekday, time]): Slot => {
+      const id = `${weekday}-${time}`;
+      return { id, weekday, time, label: null, presetId: null };
+    }),
+  };
+  return roomOf({
+    publication: { id: "p", state },
+    me,
+    rules,
+    modules: sampleModules,
+  });
+}
+
+/** `10:00 The title`, `10:00 free`, `10:00 -` for a slot that passed. */
+const told = (days: readonly CalendarDay[], { times }: Room) =>
+  days.map(({ spots }) =>
+    spots.map((spot) => {
+      const what = [
+        ...spot.posts.map(({ id }) => id),
+        ...spot.missed.map(({ id }) => `${id} missed`),
+        ...spot.teasers.map(
+          ({ post: of, channels }) => `${of.id} on ${channels.join()}`,
+        ),
+      ];
+      const none = isFree(spot) ? "free" : "-";
+      return `${times.clock(spot.at)} ${what.join() || none}`;
+    }),
+  );
+
+const planned = (id: string, at: string, ...later: [string, number][]) =>
+  asDoc(
+    buildPost(
+      {
+        id,
+        title: id,
+        author: "mika",
+        at: "2026-01-01T09:00:00.000Z",
+        destinations: [
+          goesTo.main("blog"),
+          ...later.map(([channel, delay]) =>
+            goesTo.teaser(channel, delay, "{link}"),
+          ),
+        ],
+      },
+      steps.slot(at, "noor", "2026-01-02T09:00:00.000Z"),
+    ),
+  );
+
+describe("a week of the sample", () => {
+  const days = daysOf(posts, room, NOW, THIS_WEEK);
+
+  it("has every slot and every post, also at a time of its own", () => {
+    expect(told(days, room)).toEqual([
+      ["18:00 letter41"],
+      ["08:52 glue", "10:00 sewing", "16:00 battery"],
+      ["12:00 kettle"],
+      ["10:00 tram"],
+      ["16:00 cafe"],
+      [],
+      ["10:00 free"],
+    ]);
+    expect(clocksOf(days, room.times)).toEqual([
+      "08:52",
+      "10:00",
+      "12:00",
+      "16:00",
+      "18:00",
+    ]);
+    const [, tuesday] = days;
+    expect(tuesday.spots.map(({ slot }) => slot?.label)).toEqual([
+      undefined,
+      "Long read",
+      "Quick fix",
+    ]);
+  });
+
+  it("keeps a missed post where it was, and lists it as without a slot", () => {
+    const before = daysOf(posts, room, NOW, week("2027-01-04"));
+    expect(told(before, room)).toEqual([
+      ["18:00 -"],
+      ["10:00 -", "16:00 -"],
+      ["12:00 -"],
+      ["10:00 hinge"],
+      ["16:00 solder missed"],
+      [],
+      ["10:00 -"],
+    ]);
+    expect(withoutSlot(posts, room, NOW).map(titleOf)).toEqual([
+      "Is this worth soldering? Three questions to ask first",
+      "Darning, explained with a light bulb",
+      expect.stringContaining("bike"),
+    ]);
+  });
+
+  it("shows what went out, even if somebody put it away since", () => {
+    const december = daysOf(posts, room, NOW, week("2026-12-21"));
+    expect(told(december, room)[1]).toContain("12:00 holiday");
+  });
+
+  it("doesn't show what was put away before it went out", () => {
+    const { state } = post("tram");
+    const away: PostDoc = {
+      ...post("tram"),
+      state: { ...state, status: "ARCHIVED" },
+    };
+    const [, , , thursday] = daysOf([away], room, NOW, THIS_WEEK);
+    expect(thursday.spots.map(isFree)).toEqual([true]);
+  });
+
+  it("counts what is still to come", () => {
+    // The tram's teaser needs a sign-in, so that post is held up.
+    expect(outlookOf(days, room)).toEqual({
+      sure: 1,
+      held: 1,
+      notApproved: 3,
+      free: 1,
+    });
+    const late = NOW + 2 * HOUR;
+    const later = daysOf(posts, room, late, THIS_WEEK);
+    expect(outlookOf(later, room).sure).toBe(0);
+  });
+
+  it("takes a post whose slot has passed unapproved as one to plan", () => {
+    const late = NOW + 24 * HOUR;
+    const ids = (now: number) =>
+      withoutSlot(posts, room, now).map(({ id }) => id);
+    expect(ids(NOW)).not.toContain("battery");
+    expect(ids(late)).toContain("battery");
+    // This one is approved, and goes out as soon as the server looks.
+    expect(ids(late)).not.toContain("sewing");
+  });
+});
+
+describe("teasers", () => {
+  it("come with their main post, each at its own time", () => {
+    const clocks = followingOf(post("sewing"), room).map(({ at, channels }) => [
+      at && room.times.clock(at),
+      ...channels,
+    ]);
+    expect(clocks).toEqual([
+      ["10:30", "x", "bluesky"],
+      ["12:00", "discord"],
+    ]);
+  });
+
+  it("have no time as long as the link is missing", () => {
+    expect(followingOf(post("letter41"), room)).toEqual([
+      { at: null, channels: ["x", "discord"] },
+    ]);
+  });
+
+  it("have a place of their own on another day, across a week, too", () => {
+    const sunday = planned(
+      "sunday",
+      "2027-01-17T22:00:00.000Z",
+      ["x", 60],
+      ["bluesky", 180],
+      ["discord", 24 * 60],
+    );
+    const next = week("2027-01-18");
+    expect(told(daysOf([sunday], room, NOW, next), room)[0]).toEqual([
+      "01:00 sunday on bluesky",
+      "18:00 free",
+      "22:00 sunday on discord",
+    ]);
+  });
+});
+
+describe("the clocks", () => {
+  // In Berlin they go forward on 28 March 2027, and back on 31 October.
+  const berlin = roomIn(
+    "Europe/Berlin",
+    [6, "02:30"],
+    [7, "02:30"],
+    [1, "02:30"],
+  );
+
+  it("move a slot out of the hour that is skipped", () => {
+    const days = daysOf([], berlin, NOW, week("2027-03-22"));
+    expect(told(days, berlin).slice(5)).toEqual([
+      ["02:30 free"],
+      ["03:00 free"],
+    ]);
+    expect(days.map(({ longer }) => longer / HOUR)).toEqual([
+      0, 0, 0, 0, 0, 0, -1,
+    ]);
+  });
+
+  it("give a slot the first of two times, and show a post at the second", () => {
+    const second = planned("second", "2027-10-31T01:30:00.000Z");
+    const [, , , , , , sunday] = daysOf(
+      [second],
+      berlin,
+      NOW,
+      week("2027-10-25"),
+    );
+    expect(sunday.longer).toBe(HOUR);
+    expect(
+      sunday.spots.map(({ at, slot, posts: here }) => [
+        new Date(at).toISOString(),
+        slot?.id ?? null,
+        here.length,
+      ]),
+    ).toEqual([
+      ["2027-10-31T00:30:00.000Z", "7-02:30", 0],
+      ["2027-10-31T01:30:00.000Z", null, 1],
+    ]);
+  });
+
+  it("may be half an hour or fifteen minutes off", () => {
+    const kolkata = roomIn("Asia/Kolkata", [1, "00:15"], [7, "23:45"]);
+    const days = daysOf([], kolkata, NOW, week("2027-01-18"));
+    expect(days[0].spots.map(({ at }) => new Date(at).toISOString())).toEqual([
+      "2027-01-17T18:45:00.000Z",
+    ]);
+    expect(told(days, kolkata)).toEqual([
+      ["00:15 free"],
+      [],
+      [],
+      [],
+      [],
+      [],
+      ["23:45 free"],
+    ]);
+    const nepal = roomIn("Asia/Kathmandu", [1, "00:00"]);
+    const [monday] = daysOf([], nepal, NOW, week("2027-01-18"));
+    expect(monday.spots[0].at).toBe(monday.start);
+  });
+
+  it("put a post on the publication's day, not on the reader's", () => {
+    const late = planned("late", "2027-01-13T23:30:00.000Z");
+    const inBerlin = daysOf([late], roomIn("Europe/Berlin"), NOW, THIS_WEEK);
+    expect(inBerlin.map(({ spots }) => spots.length)).toEqual([
+      0, 0, 0, 1, 0, 0, 0,
+    ]);
+    const inLisbon = daysOf([late], roomIn("Europe/Lisbon"), NOW, THIS_WEEK);
+    expect(inLisbon.map(({ spots }) => spots.length)).toEqual([
+      0, 0, 1, 0, 0, 0, 0,
+    ]);
+  });
+
+  it("neither lose nor repeat a slot over two years, whatever the zone", () => {
+    const zones = [
+      "Europe/Lisbon",
+      "America/New_York",
+      "Australia/Lord_Howe",
+      "Africa/Cairo",
+      "Asia/Beirut",
+    ];
+    for (const zone of zones) {
+      const here = roomIn(zone, [1, "00:00"], [5, "00:30"], [7, "23:59"]);
+      const from = day("2027-01-04");
+      for (let start = from; start < from + 728; start += 7) {
+        const days = daysOf([], here, NOW, { from: start, to: start + 7 });
+        const count = days.map(({ spots }) => spots.length);
+        expect(count, `${zone} ${start}`).toEqual([1, 0, 0, 0, 1, 0, 1]);
+      }
+    }
+  });
+});
