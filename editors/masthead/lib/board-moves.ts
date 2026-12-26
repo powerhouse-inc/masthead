@@ -16,6 +16,7 @@ import { needsSlot } from "./plan-look.js";
 import type { Room } from "./room.js";
 import { isLate } from "./runsheet.js";
 import { goesOut, isApproved, slotOf, titleOf } from "./standing.js";
+import { capital } from "./time.js";
 import { awaitsReviewBy, noWay, waitOf, waitsFor } from "./waiting.js";
 
 /** What a drop does. The screen carries it out. */
@@ -124,6 +125,11 @@ const whoReads = (state: PostState, room: Room, end = ".") => {
 };
 
 // ── the rules ─────────────────────────────────────────────────────────────
+
+/** With the step that the post was at, to tell later what has happened. */
+interface Offer extends Target {
+  status: PostState["status"];
+}
 
 export type BoardRules = Omit<MoveRules, "drop"> & {
   /** What dropping it there would do. Null if that isn't possible. */
@@ -282,22 +288,24 @@ export function boardRules(
     }
   }
 
-  function target(id: string, key: string): Target | null {
+  function target(id: string, key: string): Offer | null {
     const post = byId.get(id);
     if (!post || !isColumn(key)) return null;
+    const { status } = post.state;
     const place = COLUMN_NAMES[key];
     const stays = whyStays(post, room, isOnline);
     const move = stays ?? look(post, key);
     if (typeof move === "string") {
-      return { key, verb: "", place, says: "", why: move };
+      return { key, verb: "", place, says: "", why: move, status };
     }
     const isHome = move.kind === "stay";
     const verb = isHome
       ? ""
-      : move.kind === "submit" && post.state.status === "CHANGES_REQUESTED"
+      : move.kind === "submit" && status === "CHANGES_REQUESTED"
         ? VERBS.resubmit
         : VERBS[move.kind as keyof typeof VERBS];
-    return { key, verb, place, says: says(post, move), why: null, isHome };
+    const then = says(post, move);
+    return { key, verb, place, says: then, why: null, isHome, status };
   }
 
   function startOf(id: string): string | null {
@@ -331,6 +339,13 @@ export function boardRules(
       return isPossible ? { key: "ARCHIVED", label: VERBS.archive } : null;
     },
     target,
+    news(id, _, before) {
+      const post = byId.get(id);
+      const was = before && "status" in before ? before.status : undefined;
+      return !post || was === undefined || was === post.state.status
+        ? "This has just changed."
+        : hasMoved(post.state, was, room);
+    },
     moveTo(id, key) {
       const post = byId.get(id);
       if (!post || !isColumn(key)) return null;
@@ -339,6 +354,35 @@ export function boardRules(
       return typeof move === "string" ? null : move;
     },
   };
+}
+
+/** What others have just done to a post that somebody has in hand. */
+function hasMoved(state: PostState, was: unknown, { shortName }: Room): string {
+  const { status, reviews } = state;
+  const reviewer = reviews.at(-1)?.reviewer.id;
+  const who = reviewer === undefined ? "somebody" : shortName(reviewer);
+  const has = who === "you" ? "have" : "has";
+  switch (status) {
+    case "APPROVED":
+      return `${capital(who)} ${has} just approved it.`;
+    case "CHANGES_REQUESTED":
+      return `${capital(who)} ${has} just sent it back.`;
+    case "IN_REVIEW":
+      return was === "APPROVED"
+        ? "It has just gone back to review."
+        : "It has just gone to review.";
+    case "DRAFT":
+      return was === "IDEA"
+        ? "It has a text now, so it is a draft."
+        : "It is a draft again.";
+    case "ARCHIVED":
+      return "It was just put away.";
+    case "PUBLISHED":
+    case "PUBLISHING":
+      return "It has just gone out.";
+    case "IDEA":
+      return "This has just changed.";
+  }
 }
 
 function archiveSays(state: PostState, { times }: Room, now: number): string {

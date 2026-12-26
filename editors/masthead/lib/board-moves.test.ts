@@ -12,7 +12,7 @@ import {
 } from "./board-moves.js";
 import { columnOf, STEPS, type Column } from "./board.js";
 import type { MemoryNewsroom } from "./memory-newsroom.js";
-import type { Arrow } from "./moving.js";
+import { createMover, type Arrow } from "./moving.js";
 import type { Answering, PostDoc } from "./newsroom.js";
 import { roomOf } from "./room.js";
 import { slotOf } from "./standing.js";
@@ -332,6 +332,36 @@ describe("what others do meanwhile", () => {
     expect(isAsLeft(left, postIn(newsroom, "zip"))).toBe(true);
     await value(newsroom.snapshot().actions.approve(postIn(newsroom, "zip")));
     expect(isAsLeft(left, postIn(newsroom, "zip"))).toBe(false);
+  });
+
+  it("is told to whoever has the post in hand, and nothing moves", async () => {
+    const newsroom = sampleNewsroom({ me: "wren" });
+    const said: string[] = [];
+    const drop = vi.fn(() => Promise.resolve(true));
+    const rules = () => ({ ...boardAt(newsroom), drop });
+    const voice = {
+      tell: (text: string) => void said.push(text),
+      refuse: (text: string) => void said.push(text),
+    };
+    const mover = createMover(rules(), voice);
+    mover.pickUp("battery", "drag");
+    mover.aimAt("DRAFT");
+    // Dario approves it, and Wren lets go in the same moment.
+    newsroom.become("dario");
+    const read = postIn(newsroom, "battery");
+    await value(newsroom.snapshot().actions.approve(read));
+    newsroom.become("wren");
+    mover.follow(rules());
+    await mover.drop();
+    expect(drop).not.toHaveBeenCalled();
+    expect(mover.held()).toMatchObject({
+      how: "choose",
+      aim: "DRAFT",
+      news: "Dario has just approved it.",
+    });
+    expect(said.at(-1)).toBe(
+      "Dario has just approved it. Drafts. Its approval is gone then. It needs another review before it can go out.",
+    );
   });
 
   it("never takes an approval back that nobody has seen", async () => {
