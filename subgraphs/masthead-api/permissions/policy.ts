@@ -251,7 +251,16 @@ export type PolicyFor = (serverKey: string, groups: Groups) => Policy;
  * 2. Put the new one first, and leave the earlier ones behind it for good:
  *    without them, no post from before could be published any more.
  *
- * The next start gives the documents that exist today's policy.
+ * The next start gives the documents that exist today's policy. Until it gets to
+ * a document, the earlier one still says who may do what there.
+ *
+ * What an earlier policy has allowed counts for good, also if today's wouldn't:
+ * an approval stays one. So if a policy was a mistake, a new one isn't enough. It
+ * ends the mistake for whatever comes afterwards. Whether what was done by then
+ * may still go out, `checkHistory` has to decide: let it refuse the actions that
+ * nobody should have been allowed, by their type, their signer and the rights of
+ * that time, or have those posts reviewed again. Leaving the policy out of this
+ * list would stop every post that ever had it.
  */
 export const POLICIES: Record<string, PolicyFor[]> = {
   [driveDocumentType]: [drivePolicy],
