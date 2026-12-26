@@ -24,6 +24,21 @@ export const typedInto = <T extends object>(
   from: { ...pick(now, keysIn(change)), ...from },
 });
 
+/** So much of somebody else's words fits into a hint. */
+const QUOTED = 60;
+
+/** Says that somebody else has changed a field, or null if nobody has. */
+export function meanwhileSays(theirs: string | undefined): string | null {
+  if (theirs === undefined) return null;
+  const end = "Saving replaces it.";
+  if (theirs === "") return `Somebody has emptied this meanwhile. ${end}`;
+  if (theirs.length <= QUOTED) {
+    return `Somebody has changed this meanwhile to “${theirs}”. ${end}`;
+  }
+  const length = theirs.length.toLocaleString("en");
+  return `Somebody has changed this meanwhile: it has ${length} characters now. ${end}`;
+}
+
 /** What saving would change. */
 export const changedIn = <T extends object>(
   { typed }: Edits<T>,

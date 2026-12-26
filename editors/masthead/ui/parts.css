@@ -171,12 +171,20 @@
 
   /* ── settings ───────────────────────────────────────────────────────── */
 
+  /* It stays below the band, which is as high as the app is wide. */
   .mh-jump {
+    position: sticky;
+    z-index: 2;
     display: flex;
-    flex-wrap: wrap;
     gap: 6px;
+    margin-inline: calc(-1 * var(--mh-gutter));
+    padding: 12px var(--mh-gutter);
+    background: var(--mh-paper);
+    overflow-x: auto;
+    scrollbar-width: none;
 
     & a {
+      flex: none;
       text-decoration: none;
     }
     & a[aria-current] {

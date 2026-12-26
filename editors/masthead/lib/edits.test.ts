@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { changedIn, theirsIn, typedInto, type Edits } from "./edits.js";
+import {
+  changedIn,
+  meanwhileSays,
+  theirsIn,
+  typedInto,
+  type Edits,
+} from "./edits.js";
 
 const now = { name: "Put Right", tagline: "" };
 const none: Edits<typeof now> = { typed: {}, from: {} };
@@ -32,5 +38,21 @@ describe("what somebody has typed over what is there", () => {
     const later = { ...now, name: "Put Left" };
     expect(changedIn(edits, later)).toEqual({});
     expect(theirsIn(edits, later)).toEqual({});
+  });
+});
+
+describe("what is said of a colleague's change", () => {
+  it("quotes a short one, and only measures a long one", () => {
+    expect(meanwhileSays(undefined)).toBeNull();
+    expect(meanwhileSays("Put Straight")).toBe(
+      "Somebody has changed this meanwhile to “Put Straight”. Saving replaces it.",
+    );
+    expect(meanwhileSays("")).toBe(
+      "Somebody has emptied this meanwhile. Saving replaces it.",
+    );
+    const long = meanwhileSays("word ".repeat(1500));
+    expect(long).toBe(
+      "Somebody has changed this meanwhile: it has 7,500 characters now. Saving replaces it.",
+    );
   });
 });

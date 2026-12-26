@@ -616,6 +616,16 @@ describe("the server", () => {
   });
 });
 
+describe("the blog", () => {
+  it("has its full address, which follows the short one", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    expect(room.snapshot().blogAddress).toMatch(/^https:.*\/blog\/putright$/);
+    await value(actions.updateSettings({ slug: "put-left" }));
+    expect(room.snapshot().blogAddress).toMatch(/\/blog\/put-left$/);
+  });
+});
+
 describe("the AI in the settings", () => {
   const KEY = "sk-or-nobody-may-see-this";
 

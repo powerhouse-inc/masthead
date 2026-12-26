@@ -1,5 +1,7 @@
 /** Sets of places, so that nobody chooses the same ones every week. */
 import { useState } from "react";
+import { channelTrouble } from "../../lib/places.js";
+import type { Room } from "../../lib/room.js";
 import { joined } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, ChannelMark, Dialog } from "../../ui/index.js";
@@ -7,6 +9,12 @@ import { Part } from "./Part.js";
 import { PresetPanel } from "./PresetPanel.js";
 import { presetSays, type Preset } from "./preset.js";
 import { useMayChange } from "./use-may.js";
+
+/** As in the gallery: black gets posts, red needs a person, blue is off. */
+function markOf(channelId: string, room: Room) {
+  if (channelTrouble(channelId, room) === null) return "on";
+  return room.channel(channelId)?.enabled === false ? "off" : "trouble";
+}
 
 export function PresetsPart() {
   const room = useRoom();
@@ -35,6 +43,7 @@ export function PresetsPart() {
                     key={channelId}
                     moduleId={room.channel(channelId)?.moduleId ?? ""}
                     name={room.channelName(channelId)}
+                    state={markOf(channelId, room)}
                   />
                 ))}
               </span>

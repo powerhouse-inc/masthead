@@ -121,6 +121,11 @@ export interface Ready {
    * it. Null if the Switchboard doesn't know its own address.
    */
   driveAddress: string | null;
+  /**
+   * Where readers find the blog: the built-in one, or the publication's own
+   * site. Null if the Switchboard doesn't know its own address.
+   */
+  blogAddress: string | null;
   /** For admins: who else can change the drive, past Masthead's rules. */
   warning: string | null;
   /**

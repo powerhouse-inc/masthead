@@ -1,6 +1,7 @@
 /** What the publication is called, whose clock it is on, and how it sounds. */
 import { useMemo, useState, type FormEvent } from "react";
 import { after, changes } from "../../lib/after.js";
+import { meanwhileSays } from "../../lib/edits.js";
 import { LANGUAGES, TIMEZONES } from "../../lib/new-publication.js";
 import { timesIn } from "../../lib/time.js";
 import { useEdits } from "../../lib/use-edits.js";
@@ -60,10 +61,7 @@ export function PublicationPart() {
     set(part);
     setError(null);
   };
-  const meanwhile = (key: keyof typeof value) =>
-    theirs[key] === undefined
-      ? undefined
-      : `Somebody has changed this meanwhile to “${theirs[key]}”. Saving replaces it.`;
+  const meanwhile = (key: keyof typeof value) => meanwhileSays(theirs[key]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -103,7 +101,7 @@ export function PublicationPart() {
           <Field
             label="Name"
             value={value.name}
-            hint={meanwhile("name")}
+            hint={meanwhile("name") ?? undefined}
             error={value.name.trim() === "" ? "Give it a name." : null}
             autoComplete="off"
             onChange={(event) => change({ name: event.target.value })}
@@ -130,7 +128,23 @@ export function PublicationPart() {
             spellCheck={false}
             onChange={(event) => change({ slug: event.target.value })}
           />
-          {changed.slug !== undefined && <LinksBreak />}
+          {changed.slug !== undefined ? (
+            <LinksBreak />
+          ) : (
+            ready.blogAddress !== null && (
+              <p className="-mt-2 text-mh-sm wrap-anywhere">
+                Readers find it at{" "}
+                <a
+                  className="mh-link"
+                  href={ready.blogAddress}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {ready.blogAddress}
+                </a>
+              </p>
+            )
+          )}
           <Field
             as="select"
             label="Language"
@@ -176,6 +190,14 @@ export function PublicationPart() {
             value={value.styleGuide}
             onChange={(event) => change({ styleGuide: event.target.value })}
           />
+          {theirs.styleGuide !== undefined && theirs.styleGuide !== "" && (
+            <details className="mh-more">
+              <summary>Read the other version</summary>
+              <p className="mt-2 max-h-60 overflow-y-auto rounded-mh-page bg-mh-wash p-3 text-mh-sm wrap-anywhere whitespace-pre-wrap">
+                {theirs.styleGuide}
+              </p>
+            </details>
+          )}
           <p role="alert" className="font-semibold text-mh-red empty:-mt-4">
             {error}
           </p>

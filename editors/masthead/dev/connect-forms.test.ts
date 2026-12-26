@@ -70,7 +70,7 @@ describe("a module", () => {
     const { default: forms } = await import("./connect-forms.json", {
       with: { type: "json" },
     });
-    const all = forms as Record<string, ConnectForm>;
+    const all = forms as Partial<Record<string, ConnectForm>>;
     for (const { id, signIn = false } of modules) {
       expect(signIn, id).toBe(all[id]?.signIn ?? false);
     }

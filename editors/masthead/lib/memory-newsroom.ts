@@ -280,6 +280,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         ai: ai.state(),
         warning: null,
         driveAddress: "https://switchboard.example/d/put-right",
+        blogAddress: `https://switchboard.example/blog/${state().slug}`,
         workflowsMissing: memory.workflowsMissing(),
         workflowsNearby: workflows,
         loadMedia: (ref) =>
