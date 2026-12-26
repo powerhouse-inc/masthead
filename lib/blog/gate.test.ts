@@ -70,7 +70,7 @@ describe("the gate for readers", () => {
 
   it("lets one in at a time while somebody works, with a breath between", async () => {
     const { begun, ends, task } = tasks();
-    const gate = createGate({ atOnce: 3, waiting: 5, breath: 30 });
+    const gate = createGate({ atOnce: 3, waiting: 5, breath: 60 });
     let done = () => {};
     const work = gate.before(
       () => new Promise<string>((go) => (done = () => go("saved"))),
@@ -79,7 +79,7 @@ describe("the gate for readers", () => {
     await turn();
     expect(begun).toEqual([0]);
     ends[0]();
-    await turn();
+    await new Promise((go) => setTimeout(go, 10));
     // Whatever the other one needs next comes first.
     expect(begun).toEqual([0]);
     await vi.waitFor(() => expect(begun).toEqual([0, 1]));
