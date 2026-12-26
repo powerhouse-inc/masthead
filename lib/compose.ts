@@ -9,7 +9,7 @@ import { textAndMedia } from "../document-models/post/fingerprint.js";
 import type { PostState } from "../document-models/post/v1/definition.js";
 import type { IntegrationModule, MediaRule } from "../integrations/types.js";
 import { waitsForLink, type ModuleOf } from "./deliveries.js";
-import { imagesIn, renderMarkdown } from "./markdown.js";
+import { imagesIn, inMarkdown, renderMarkdown } from "./markdown.js";
 import { fillLink } from "./text.js";
 
 type State = SourceOf<typeof PostState>;
@@ -122,8 +122,11 @@ function textOf(
   url: string | null,
 ): Pick<Composed, "text" | "markdown" | "html"> {
   // Before anything is made of it, as an address in the Markdown becomes a link.
-  const fill = (text: string) => (url === null ? text : fillLink(text, url));
-  const source = fill(textAndMedia(post, destination).text);
+  const fill = (text: string, address = url) =>
+    address === null ? text : fillLink(text, address);
+  const own = textAndMedia(post, destination).text;
+  const isMarkdown = content.shape === "article" || destination.text === null;
+  const source = fill(own, isMarkdown && url !== null ? inMarkdown(url) : url);
   if (content.shape === "article") {
     return { markdown: source, ...renderMarkdown(source) };
   }

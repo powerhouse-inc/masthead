@@ -73,6 +73,11 @@ out is made from anything else: no send, no try after that, no teaser, no articl
 on the blog. `{link}` and the addresses of files are the only things filled in
 later, and a copy with a `{link}` left in it never goes.
 
+The texts come from `publishInput` in `lib/`, which the preview shows, too. The
+link goes into the Markdown first, and HTML and plain text are made from that. So
+`[our blog]({link})` is a link everywhere. Inside another address the link is
+encoded.
+
 - **Files** are had right after the start, outside the locks, for all places at
   once, also for teasers that go out in three days. An upload has to be of the
   type and size that the post says. An image from another server is copied, at

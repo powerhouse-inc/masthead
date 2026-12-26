@@ -144,7 +144,7 @@ export interface PublishInput {
   markdown: string;
   excerpt: string;
   tags: string[];
-  /** The main post, for a teaser. */
+  /** The main post, for a teaser or a copy. */
   link?: string;
   canonicalUrl?: string;
   media: {

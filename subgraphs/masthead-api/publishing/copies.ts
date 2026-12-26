@@ -4,13 +4,14 @@
  */
 import type { GlobalStateOf } from "document-model";
 import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
-import type { Post } from "../../../document-models/post/index.js";
+import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
+import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
 import type { PublishInput } from "../../../integrations/types.js";
-import { cleanLine, cleanText, escape } from "../../../lib/blog/escape.js";
-import { compose } from "../../../lib/compose.js";
+import { cleanLine, cleanText } from "../../../lib/blog/escape.js";
 import { imagesIn, renderMarkdown, withImages } from "../../../lib/markdown.js";
+import { publishInput } from "../../../lib/publish-input.js";
 import type { FileRow, SealedRow } from "./ledger.js";
 
 type PostState = GlobalStateOf<typeof Post>;
@@ -38,11 +39,16 @@ export interface CopiedImage {
 export interface Copy {
   moduleId: string;
   role: PublishInput["role"];
-  /** `{link}` is still in the texts. `inputOf` fills it in. */
   title: string;
+  /** `{link}` is still in the texts. `inputOf` fills it in. */
   text: string;
   html: string;
   markdown: string;
+  /**
+   * The Markdown that `text` was made from, where a place without formatting
+   * gets the post's body. Only if there is a `{link}` in it.
+   */
+  source?: string;
   excerpt: string;
   tags: string[];
   /** Whether it names the main post's address as the canonical one. */
@@ -63,6 +69,8 @@ export interface Copy {
   };
 }
 
+const LINK = "{link}";
+
 /**
  * Where a copy's own files are, until their real address is filled in: that can
  * change with the Switchboard's, and a sealed copy can't.
@@ -81,39 +89,33 @@ export function copyOf(
   const place = post.destinations.find((one) => one.channelId === channelId);
   if (!module || !place) throw new Error(`Nothing goes to ${channelId}`);
   const { content } = module;
-  const composed = compose(post, channelId, module);
-  const { media } = composed;
+  const isArticle = content.shape === "article";
+  const made = publishInput(post, channelId, module, {
+    ...{ link: null, addressOf: ({ ref }) => `ref:${ref}`, deliveryId: "" },
+  });
   const { name, slug, tagline, language, timezone } = publication;
   const author = publication.members.find(({ id }) => id === post.author?.id);
-  const isArticle = content.shape === "article";
+  const isFromBody =
+    !isArticle && place.text === null && place.role !== "TEASER";
   return {
     moduleId: module.id,
-    role: place.role,
-    title: cleanLine(composed.title),
-    text: cleanText(composed.text),
-    html: cleanText(composed.html),
-    markdown: cleanText(composed.markdown),
-    excerpt: cleanText(composed.excerpt),
-    tags: composed.tags.map(cleanLine),
+    role: made.role,
+    title: cleanLine(made.title),
+    text: cleanText(made.text),
+    html: cleanText(made.html),
+    markdown: cleanText(made.markdown),
+    ...(isFromBody &&
+      post.body.includes(LINK) && { source: cleanText(post.body) }),
+    excerpt: cleanText(made.excerpt),
+    tags: made.tags.map(cleanLine),
     isCanonical: place.role === "COPY" && content.canonical,
-    media: media
-      ? [
-          {
-            source: `ref:${media.ref}`,
-            name: null,
-            kind: media.kind,
-            alt: cleanText(media.alt),
-            mimeType: media.mimeType,
-            bytes: media.bytes,
-            width: media.width,
-            height: media.height,
-            aiGenerated: media.aiGenerated,
-          },
-        ]
-      : [],
+    media: made.media.map(({ url, width, height, ...file }) => ({
+      ...{ ...file, source: url, name: null, alt: cleanText(file.alt) },
+      ...{ width: width ?? null, height: height ?? null },
+    })),
     images:
       isArticle && content.bodyImages !== "left-out"
-        ? imagesIn(composed.markdown).map(({ src, shown }) => ({
+        ? imagesIn(made.markdown).map(({ src, shown }) => ({
             ...{ source: `src:${src}`, shown, name: null },
           }))
         : [],
@@ -214,53 +216,60 @@ export class LinkLeft extends Error {
   override name = "LinkLeft";
 }
 
-const LINK = "{link}";
-/** As Markdown writes it in an address. */
-const IN_ADDRESS = /%7Blink%7D/gi;
-
-const hasLink = (text: string) =>
-  text.includes(LINK) || text.search(IN_ADDRESS) !== -1;
+const hasLink = (text: string) => text.includes(LINK);
 
 /** Whether the text needs the main post's link to go out. */
-export const takesLink = ({ text, html, markdown }: Copy): boolean =>
-  [text, html, markdown].some(hasLink);
+export const takesLink = ({ text, markdown, source = "" }: Copy): boolean =>
+  [text, markdown, source].some(hasLink);
+
+type State = Parameters<typeof publishInput>[0];
+const EMPTY: State = Post.utils.createDocument().state.global;
+
+/** A post for one place that says nothing but the copy, to put its link in. */
+function postOf(copy: Copy, isArticle: boolean): State {
+  const { title, excerpt, tags, role, source } = copy;
+  const text = isArticle ? copy.markdown : copy.text;
+  const place: State["destinations"][number] = {
+    ...{ channelId: copy.moduleId, role, delayMinutes: 0, mediaId: null },
+    ...{ text: source === undefined ? text : null, withoutMedia: true },
+  };
+  return {
+    ...EMPTY,
+    ...{ title, excerpt, tags, body: source ?? "", destinations: [place] },
+  };
+}
 
 /**
- * In Markdown, these would end an address or mean something else. An underscore
- * between letters means nothing, and `utm_source` stays as it is.
+ * A copy as it leaves, with the main post's link and its files' addresses. The
+ * link goes into what the text was made from, as in the preview: both have it
+ * from `publishInput`.
  */
-const inMarkdown = (link: string) =>
-  link.replace(
-    /[()*[\]<>\\`~|]|(?<![a-z\d])_|_(?![a-z\d])/gi,
-    (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-
-/** A copy as it leaves, with the main post's link and its files' addresses. */
 export function inputOf(
   copy: Copy,
   link: string | undefined,
   /** Where the files are served, without a slash at the end. */
   mediaBase: string,
 ): Omit<PublishInput, "deliveryId"> {
-  const fill = (text: string, written = link) =>
-    written === undefined
-      ? text
-      : text.replaceAll(LINK, () => written).replace(IN_ADDRESS, () => written);
+  if (!isComplete(copy)) throw new Error("A copy lacks some of its files");
   const own = (text: string) =>
     text.replaceAll(PLACEHOLDER, () => `${mediaBase}/`);
+  const module = moduleById(copy.moduleId);
+  let texts: Pick<PublishInput, "text" | "html" | "markdown"> = copy;
+  if (module && link !== undefined && takesLink(copy)) {
+    const post = postOf(copy, module.content.shape === "article");
+    texts = publishInput(post, copy.moduleId, module, {
+      ...{ link, addressOf: () => "", deliveryId: "" },
+    });
+  }
   const input = {
     role: copy.role,
     title: copy.title,
-    text: fill(copy.text),
-    html: own(fill(copy.html, link && escape(link))),
-    markdown: own(
-      moduleById(copy.moduleId)?.content.shape === "article"
-        ? fill(copy.markdown, link && inMarkdown(link))
-        : fill(copy.markdown),
-    ),
+    text: own(cleanText(texts.text)),
+    html: own(cleanText(texts.html)),
+    markdown: own(cleanText(texts.markdown)),
     excerpt: copy.excerpt,
     tags: copy.tags,
-    ...(copy.role === "TEASER" && link !== undefined && { link }),
+    ...(pointsToMain(copy.role) && link !== undefined && { link }),
     ...(copy.isCanonical && link !== undefined && { canonicalUrl: link }),
     media: copy.media.map(({ source: _, name, width, height, ...rest }) => ({
       ...rest,
@@ -269,7 +278,6 @@ export function inputOf(
       ...(height != null && { height }),
     })),
   };
-  if (!isComplete(copy)) throw new Error("A copy lacks some of its files");
   const { title, excerpt, tags, text, html, markdown, media } = input;
   const all = [title, excerpt, ...tags, text, html, markdown];
   if ([...all, ...media.map(({ alt }) => alt)].some(hasLink)) {

@@ -146,6 +146,17 @@ export function renderMarkdown(markdown: string): {
   return { ...rendered(markdown) };
 }
 
+/**
+ * An address as it can stand anywhere in Markdown. These signs would end it or
+ * mean something else. An underscore between letters means nothing, and
+ * `utm_source` stays as it is.
+ */
+export const inMarkdown = (address: string): string =>
+  address.replace(
+    /[()*[\]<>\\`~|]|(?<![a-z\d])_|_(?![a-z\d])/gi,
+    (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+
 export interface Image {
   /** The address as the page uses it. */
   src: string;

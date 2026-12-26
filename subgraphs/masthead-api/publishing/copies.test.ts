@@ -2,12 +2,20 @@ import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import {
+  MAIN_LINK,
+  randomPost,
+} from "../../../editors/masthead/dev/random-post.js";
+import { modules } from "../../../integrations/registry.js";
+import { cleanLine } from "../../../lib/blog/escape.js";
+import { publishInput } from "../../../lib/publish-input.js";
+import {
   copyOf,
   inputOf,
   isComplete,
   LinkLeft,
   takesLink,
   withFiles,
+  type Copy,
 } from "./copies.js";
 
 type PostState = GlobalStateOf<typeof Post>;
@@ -27,7 +35,9 @@ const publication = {
   ...Publication.utils.createDocument().state.global,
   ...{ name: "The\nDaily", slug: "the-daily", language: "en" },
   members: [{ id: "ada", name: "Ada", role: "ADMIN" }],
-  channels: ["blog", "x", "webhook", "dev", "buttondown"].map(channel),
+  channels: ["blog", "x", "webhook", "dev", "buttondown", "mastodon"].map(
+    channel,
+  ),
 } as unknown as PublicationState;
 
 const place = (channelId: string, role: string, text?: string) => ({
@@ -64,6 +74,13 @@ const file = (source: string, rest: object = {}) => ({
   ...rest,
 });
 
+/** As if its files had been looked at. */
+const withNames = (one: Copy): Copy => ({
+  ...one,
+  media: one.media.map((file) => ({ ...file, name: "one.png" })),
+  images: [],
+});
+
 describe("a copy", () => {
   it("holds what the place gets, and what a reader sees beside it", () => {
     expect(copy("blog")).toEqual({
@@ -98,16 +115,72 @@ describe("a copy", () => {
     );
   });
 
-  it("fills a link into Markdown and into addresses", () => {
-    const text = "[More]({link}) and https://a.example/?to={link}, {link}";
+  it("has a link that can be clicked wherever its text names it", () => {
+    const text = "First published at [our blog]({link}). Also: {link}";
     const destinations = [place("blog", "MAIN"), place("dev", "COPY", text)];
     const input = inputOf(copy("dev", { destinations }), LINK, BASE);
     const encoded = "https://daily.example/a%5F%28b%29?x=1&utm_source=2";
+    const href = encoded.replace("&", "&amp;");
     expect(input.markdown).toBe(
-      `[More](${encoded}) and https://a.example/?to=${encoded}, ${encoded}`,
+      `First published at [our blog](${encoded}). Also: ${encoded}`,
     );
-    for (const value of Object.values(input)) {
-      expect(JSON.stringify(value)).not.toMatch(/\{link\}|%7Blink%7D/i);
+    expect(input.html).toContain(`<a href="${href}"`);
+    expect(input.html).toContain(">our blog</a>");
+    expect(input.html.match(/<a /g)).toHaveLength(2);
+    expect(input.text).toContain("our blog (https://daily.example/a");
+  });
+
+  it("has a link inside another address as a part of that", () => {
+    const text = "Share: https://a.example/?to={link}&t=1";
+    const destinations = [place("blog", "MAIN"), place("dev", "COPY", text)];
+    const { markdown, html } = inputOf(
+      copy("dev", { destinations }),
+      "https://daily.example/a?x=1&y=2#z",
+      BASE,
+    );
+    const inside = "https%3A%2F%2Fdaily.example%2Fa%3Fx%3D1%26y%3D2%23z";
+    expect(markdown).toBe(`Share: https://a.example/?to=${inside}&t=1`);
+    expect(html).toContain(`href="https://a.example/?to=${inside}&amp;t=1"`);
+  });
+
+  it("takes its text from the post's body with the link in that", () => {
+    const destinations = [place("blog", "MAIN"), place("mastodon", "COPY")];
+    const body = "By *us*, first at [our blog]({link}).";
+    const made = copy("mastodon", { body, destinations });
+    expect(takesLink(made)).toBe(true);
+    const { text } = inputOf(made, "https://daily.example/a", BASE);
+    expect(text).toBe("By us, first at our blog (https://daily.example/a).");
+  });
+
+  it("is what the preview shows, for random posts and every place", () => {
+    const addressOf = ({ ref }: { ref: string }) => ref;
+    for (const [seed, module] of modules.flatMap((one) =>
+      Array.from({ length: 12 }, (_, seed) => [seed, one] as const),
+    )) {
+      const { state, place: own } = randomPost(seed, module);
+      const channels = [{ ...channel(module.id), id: own.channelId }];
+      const sealed = copyOf(
+        state,
+        { ...publication, channels } as unknown as PublicationState,
+        own.channelId,
+        APPROVED,
+      );
+      const { media: _, ...shown } = publishInput(
+        state,
+        own.channelId,
+        module,
+        { link: MAIN_LINK, addressOf, deliveryId: "d" },
+      );
+      const { media: __, ...sent } = inputOf(
+        withNames(sealed),
+        MAIN_LINK,
+        BASE,
+      );
+      expect({ ...sent, deliveryId: "d" }).toEqual({
+        ...shown,
+        title: cleanLine(shown.title),
+        tags: shown.tags.map(cleanLine),
+      });
     }
   });
 
