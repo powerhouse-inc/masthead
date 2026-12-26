@@ -16,17 +16,21 @@ export const VIDEO_IS_KEPT =
 const model = (
   id: string,
   name: string,
-  usualUsd: number | null,
+  maxUsd: number,
   mayKeep = false,
+  priceFor = "one request for a draft of about 1,000 words",
 ): AiModel => ({
   id,
   name,
-  usualUsd,
+  maxUsd,
+  priceFor,
   mayKeep,
   privacy: mayKeep ? MAY_KEEP : KEEPS_NOTHING,
 });
-const video = (id: string, name: string, usualUsd: number): AiModel => ({
-  ...model(id, name, usualUsd, true),
+const image = (id: string, name: string, maxUsd: number, mayKeep = false) =>
+  model(id, name, maxUsd, mayKeep, "one image");
+const video = (id: string, name: string, maxUsd: number): AiModel => ({
+  ...model(id, name, maxUsd, true, "a video of 5 seconds at 720p"),
   privacy: VIDEO_IS_KEPT,
 });
 
@@ -44,9 +48,9 @@ export const SAMPLE_AI: SampleAi = {
     image: {
       usualId: "microsoft/mai-image-2.7",
       models: [
-        model("microsoft/mai-image-2.7", "MAI-Image 2.7", 0.035),
-        model("microsoft/mai-image-2.7-flash", "MAI-Image 2.7 Flash", 0.014),
-        model("krea/krea-2-large", "Krea 2 Large", null, true),
+        image("microsoft/mai-image-2.7", "MAI-Image 2.7", 0.055),
+        image("microsoft/mai-image-2.7-flash", "MAI-Image 2.7 Flash", 0.021),
+        image("krea/krea-2-large", "Krea 2 Large", 0.09, true),
       ],
     },
     video: {
@@ -59,6 +63,7 @@ export const SAMPLE_AI: SampleAi = {
     },
   },
   usedUsd: 6.42,
+  runningVideos: 1,
   failedVideos: [
     {
       id: "failed-1",

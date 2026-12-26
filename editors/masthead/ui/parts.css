@@ -130,6 +130,34 @@
     margin: 1px 0 0;
     accent-color: var(--mh-ink);
   }
+  /* "Show", inside the end of a secret field. */
+  .mh-reveal {
+    position: absolute;
+    /* Below the label. */
+    top: 1.6rem;
+    right: 0;
+    min-width: 58px;
+    height: 2.375rem;
+    padding: 0 12px;
+    font-weight: 600;
+    font-size: 0.84375rem;
+    text-decoration: underline;
+    text-decoration-color: var(--mh-pencil-line);
+    text-underline-offset: 3px;
+  }
+  .mh-secret {
+    position: relative;
+
+    & .mh-field {
+      padding-right: 66px;
+    }
+  }
+  @media (pointer: coarse) {
+    .mh-secret .mh-field,
+    .mh-reveal {
+      height: 2.75rem;
+    }
+  }
   .mh-more > summary {
     width: fit-content;
     cursor: pointer;

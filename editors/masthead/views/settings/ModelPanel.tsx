@@ -17,14 +17,12 @@ const SHOWN = 40;
 export function ModelPanel({
   kind,
   name,
-  per,
   offer: { models, usualId },
   chosenId,
   onClose,
 }: {
   kind: AiKind;
   name: string;
-  per: string;
   offer: AiOffer;
   chosenId: string | null;
   onClose: () => void;
@@ -94,10 +92,7 @@ export function ModelPanel({
               title={model.name}
               onChoose={() => setPicked(model.id)}
             >
-              {priceOf(model, per).replace(/^./, (first) =>
-                first.toUpperCase(),
-              )}
-              .{" "}
+              {priceOf(model).replace(/^./, (first) => first.toUpperCase())}.{" "}
               {model.mayKeep ? (
                 <b className="font-semibold text-mh-ink">
                   May keep what it gets for a while.

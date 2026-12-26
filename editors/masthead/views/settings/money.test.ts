@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { budgetIn, usd } from "./money.js";
+import { atMost, budgetIn, usd } from "./money.js";
 
 describe("dollars", () => {
   it("are short, and exact where it is less than ten cents", () => {
@@ -11,6 +11,15 @@ describe("dollars", () => {
       "$0.24",
       "$6.42",
       "$20.00",
+    ]);
+  });
+
+  it("are rounded up where they are a limit", () => {
+    expect([0.0061, 0.055, 0.24, 1.001].map(atMost)).toEqual([
+      "$0.01",
+      "$0.06",
+      "$0.24",
+      "$1.01",
     ]);
   });
 

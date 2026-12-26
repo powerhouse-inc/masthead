@@ -1,7 +1,6 @@
-/** One field for each input of a piece. A secret one can be shown while typed. */
-import { useState } from "react";
+/** One field for each input of a piece. */
 import type { ConnectField, ConnectForm } from "../../lib/newsroom.js";
-import { Checkbox, Field } from "../../ui/index.js";
+import { Checkbox, Field, FORGET, SecretField } from "../../ui/index.js";
 import { CopyAddress } from "./CopyAddress.js";
 import { Prose } from "./Prose.js";
 import { valueOf, type Typed } from "./typed.js";
@@ -41,17 +40,6 @@ export const KeyFields = ({
   </>
 );
 
-/** Password managers and the browser's own memory are asked to stay out. */
-const FORGET = {
-  autoComplete: "off",
-  autoCapitalize: "none",
-  autoCorrect: "off",
-  spellCheck: false,
-  "data-1p-ignore": true,
-  "data-lpignore": "true",
-  "data-bwignore": true,
-} as const;
-
 interface OneFieldProps {
   field: ConnectField;
   value: string;
@@ -61,9 +49,13 @@ interface OneFieldProps {
 
 function OneField({ field, value, error, onChange }: OneFieldProps) {
   const { label, description, required, secret, type, options } = field;
-  const [isShown, setShown] = useState(false);
   const hint = description === null ? undefined : <Prose text={description} />;
-  const name = required ? label : `${label} (if you like)`;
+  const shared = {
+    label: required ? label : `${label} (if you like)`,
+    hint,
+    error,
+  };
+  if (secret) return <SecretField {...shared} onChange={onChange} />;
   if (type === "YES_NO") {
     return (
       <Checkbox
@@ -77,11 +69,10 @@ function OneField({ field, value, error, onChange }: OneFieldProps) {
   if (type === "CHOICE") {
     return (
       <Field
+        {...shared}
         as="select"
         label={label}
-        hint={hint}
         value={value}
-        error={error}
         onChange={(event) => onChange(event.target.value)}
       >
         {options.map((option) => (
@@ -92,43 +83,25 @@ function OneField({ field, value, error, onChange }: OneFieldProps) {
       </Field>
     );
   }
-  if (type === "LONG_TEXT" && !secret) {
+  if (type === "LONG_TEXT") {
     return (
       <Field
-        as="textarea"
-        label={name}
-        hint={hint}
-        value={value}
-        error={error}
-        onChange={(event) => onChange(event.target.value)}
         {...FORGET}
+        {...shared}
+        as="textarea"
+        autoComplete="off"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
       />
     );
   }
   return (
-    <div className="relative">
-      <Field
-        {...FORGET}
-        label={name}
-        hint={hint}
-        // `new-password` keeps a browser from filling in one that it knows.
-        type={secret && !isShown ? "password" : "text"}
-        autoComplete={secret ? "new-password" : "off"}
-        value={value}
-        error={error}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      {secret && value !== "" && (
-        <button
-          type="button"
-          className="mh-link absolute top-0 right-0 text-mh-sm"
-          aria-pressed={isShown}
-          aria-label={`Show the ${label}`}
-          onClick={() => setShown(!isShown)}
-        >
-          {isShown ? "Hide" : "Show"}
-        </button>
-      )}
-    </div>
+    <Field
+      {...FORGET}
+      {...shared}
+      autoComplete="off"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+    />
   );
 }

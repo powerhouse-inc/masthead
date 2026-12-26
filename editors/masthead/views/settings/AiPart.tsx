@@ -4,9 +4,11 @@ import { AiKey } from "./AiKey.js";
 import { AiModels } from "./AiModels.js";
 import { AiSpent } from "./AiSpent.js";
 import { Part } from "./Part.js";
+import { useMayChange } from "./use-may.js";
 
 export function AiPart() {
   const { ai } = useReady();
+  const mayChange = useMayChange();
   return (
     <Part
       id="ai"
@@ -20,7 +22,8 @@ export function AiPart() {
         </div>
       )}
       {ai.key !== null && <AiModels />}
-      {ai.key !== null && <AiSpent key={ai.key} />}
+      {/* The server tells only admins about money. */}
+      {ai.key !== null && mayChange && <AiSpent key={ai.key} />}
       <AiKey />
     </Part>
   );

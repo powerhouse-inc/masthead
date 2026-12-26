@@ -16,6 +16,7 @@ export { Moving } from "./Moving.js";
 export { useTarget } from "./moving-context.js";
 export { PostCard, PostMarks, TeaserCard } from "./PostCard.js";
 export { FollowTile, PostTile } from "./PostTile.js";
+export { FORGET, SecretField } from "./SecretField.js";
 export { StatusMark } from "./StatusMark.js";
 export { Switch } from "./Switch.js";
 export { TabPanel, Tabs } from "./Tabs.js";

@@ -8,6 +8,7 @@ import type {
   AiOffer,
   AiSpending,
   AiState,
+  AiUse,
   FailedVideo,
 } from "./newsroom.js";
 
@@ -16,13 +17,22 @@ export interface SampleAi {
   /** Without the failed videos. */
   usedUsd: number;
   failedVideos: readonly FailedVideo[];
+  /** Being made at this moment. */
+  runningVideos: number;
 }
+
+const KINDS = [
+  ["text", "useTextAi"],
+  ["image", "useImageAi"],
+  ["video", "useVideoAi"],
+] as const;
 
 const NOTHING: AiOffer = { models: [], usualId: "" };
 const NO_AI: SampleAi = {
   offers: { text: NOTHING, image: NOTHING, video: NOTHING },
   usedUsd: 0,
   failedVideos: [],
+  runningVideos: 0,
 };
 
 const NO_KEY =
@@ -41,9 +51,35 @@ export function memoryAi(
   let hasOwn = false;
   let failedVideos = sample.failedVideos;
 
+  const useOf = (kind: AiKind): AiUse => {
+    const { models, usualId } = sample.offers[kind];
+    const id = memory.publication().state[`${kind}Model`] ?? usualId;
+    const model = models.find((one) => one.id === id);
+    if (model) {
+      const { name, mayKeep, privacy } = model;
+      return { model: name, mayKeep, privacy, problem: null };
+    }
+    const problem = `${id} isn’t offered any more. An admin has to choose another one.`;
+    return { model: id, mayKeep: true, privacy: "", problem };
+  };
   const state = (): AiState => {
+    const { role } = memory.me();
     const key = hasOwn ? "PUBLICATION" : isOnSwitchboard ? "SWITCHBOARD" : null;
-    return { key, missing: key === null ? NO_KEY : null, ownKeyMissing: null };
+    const kinds = KINDS.filter(([, doing]) => can(role, doing, false));
+    const isAdmin = can(role, "manageSettings", false);
+    const running = isAdmin ? sample.runningVideos : null;
+    return {
+      key,
+      missing: key === null ? NO_KEY : null,
+      ownKeyMissing: null,
+      uses:
+        key === null
+          ? {}
+          : Object.fromEntries(kinds.map(([kind]) => [kind, useOf(kind)])),
+      videosLostOnNewKey: running,
+      // Without an own key, there is none to remove.
+      videosLostOnKeyRemoval: isAdmin && !hasOwn ? 0 : running,
+    };
   };
   const spending = (): AiSpending => ({
     month: memory.iso().slice(0, 7),
@@ -75,12 +111,12 @@ export function memoryAi(
         return memory.ideas().filter((title) => !had.has(title));
       }),
     aiModels: (kind) =>
-      answer(memory, () => {
+      forAdmins(() => {
         const { missing } = state();
         if (missing !== null) throw fail("REFUSED", missing);
         return sample.offers[kind];
       }),
-    aiSpending: () => answer(memory, spending),
+    aiSpending: () => forAdmins(spending),
     correctVideo: (id, costUsd) =>
       forAdmins(() => {
         const video = failedVideos.find((one) => one.id === id);

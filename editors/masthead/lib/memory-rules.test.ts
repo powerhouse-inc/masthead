@@ -607,11 +607,12 @@ describe("the AI in the settings", () => {
     expect(room.snapshot().hasAi).toBe(false);
   });
 
-  it("is for admins, but everybody sees what was spent", async () => {
+  it("lists models and money for admins only", async () => {
     for (const me of ["dario", "mika"] as const) {
       const { actions } = atDesk(sampleNewsroom(), me);
-      expect((await done(actions.aiSpending())).ok).toBe(true);
       for (const act of [
+        actions.aiModels("text"),
+        actions.aiSpending(),
         actions.correctVideo("failed-1", 0),
         actions.saveAiKey(KEY),
         actions.removeAiKey(),
@@ -619,5 +620,31 @@ describe("the AI in the settings", () => {
         expect((await refusal(act)).code).toBe("FORBIDDEN");
       }
     }
+  });
+
+  it("tells everybody what is used, of what they may use", () => {
+    const kinds = { noor: 3, dario: 3, mika: 2 } as const;
+    for (const me of ["noor", "dario", "mika"] as const) {
+      const room = sampleNewsroom();
+      room.become(me);
+      const { uses } = room.snapshot().ai;
+      // Authors have no videos, so nothing is said of them.
+      expect(Object.keys(uses)).toHaveLength(kinds[me]);
+      expect(uses.text).toMatchObject({ mayKeep: false, problem: null });
+    }
+  });
+
+  it("tells admins how many videos a change of the key costs", async () => {
+    const room = sampleNewsroom();
+    const { actions } = atDesk(room);
+    const lost = () => {
+      const { videosLostOnNewKey, videosLostOnKeyRemoval } = room.snapshot().ai;
+      return [videosLostOnNewKey, videosLostOnKeyRemoval];
+    };
+    expect(lost()).toEqual([1, 0]);
+    await value(actions.saveAiKey(KEY));
+    expect(lost()).toEqual([1, 1]);
+    room.become("dario");
+    expect(lost()).toEqual([null, null]);
   });
 });
