@@ -9,7 +9,7 @@ import { logFailure, problem } from "../errors.js";
 import { mark } from "./create.js";
 import type { DriveId } from "./find.js";
 import { withOwnId } from "./own-id.js";
-import { parentsOf } from "./parents.js";
+import { hangsUnderOthers } from "./parents.js";
 import { switchboard } from "./switchboard.js";
 
 /**
@@ -40,7 +40,7 @@ export type DriveState = "closed" | "open" | "linked";
 
 /** Whether Masthead alone decides who gets into the drive. */
 export async function stateOf(driveId: DriveId): Promise<DriveState> {
-  if ((await parentsOf(driveId)).length > 0) return "linked";
+  if (await hangsUnderOthers(driveId)) return "linked";
   const { isProtected, isOwned } = await accessTo(driveId);
   return isProtected && isOwned ? "closed" : "open";
 }
