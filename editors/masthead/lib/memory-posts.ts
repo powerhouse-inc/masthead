@@ -7,6 +7,12 @@ import {
 } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
+import {
+  tooLongIn,
+  tooMuchAfter,
+  WHAT_TO_DO,
+  type Limit,
+} from "../../../lib/limits.js";
 import { versionOf } from "./approved.js";
 import { authorsAfter } from "./authors.js";
 import type { PostDoc, PostState } from "./newsroom.js";
@@ -27,8 +33,17 @@ interface Logged {
   operations: { global: { error?: string; errorName?: string }[] };
 }
 
+/** It is more than a post or a publication can hold, as the API has it. */
+export class TooMuch extends Error {
+  constructor(what: Limit) {
+    super(WHAT_TO_DO[what]);
+  }
+}
+
 /** Applies an action, or throws what the reducer has against it. */
 export function applied<D>(reducer: Reducer<D>, document: D, action: Action) {
+  const what = tooLongIn(action.type, action);
+  if (what) throw new TooMuch(what);
   const next = reducer(document, action);
   const { error, errorName } = (next as Logged).operations.global.at(-1) ?? {};
   if (error) throw new Refused(errorName ?? error);
@@ -78,6 +93,8 @@ export function played(stored: StoredPost, ...steps: PostStep[]): StoredPost {
       typeof step === "function" ? step(current.document.state.global) : step;
     const document = applied(Post.reducer, current.document, action);
     const now = document.state.global;
+    const what = tooMuchAfter(current.document.state.global, now);
+    if (what) throw new TooMuch(what);
     const approved = approvedAfter(current, now);
     return { document, approved, ...writersAfter(current, now, action) };
   }, stored);

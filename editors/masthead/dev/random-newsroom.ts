@@ -81,7 +81,7 @@ const CHANNELS = [
   "dev",
 ];
 /** Descriptions of an image: a good one, none, and one that is too long. */
-const ALTS = ["An old press", "A press", "", "And so on. ".repeat(200)];
+const ALTS = ["An old press", "A press", "", "And so on. ".repeat(180)];
 const NAMES = ["Ada", "Ben", "Cleo", "Dov", "Eda", "Finn"];
 /** All words of a text that stand for somebody's writing. */
 export const wordsIn = (text: string) => text.match(/\bw\d+\b/g) ?? [];

@@ -13,6 +13,7 @@ import {
   emptyPost,
   Refused,
   played,
+  TooMuch,
   verdict,
   type PostStep,
 } from "./memory-posts.js";
@@ -67,6 +68,10 @@ export async function answer<T>(
     return { ok: true, value };
   } catch (error) {
     if (error instanceof Failed) return { ok: false, error: error.refusal };
+    if (error instanceof TooMuch) {
+      const { message } = error;
+      return { ok: false, error: refusalOf({ code: "TOO_MUCH", message }) };
+    }
     if (error instanceof Refused) {
       return { ok: false, error: refusalOf({ name: error.message }) };
     }
