@@ -86,11 +86,36 @@
       font-size: 0.9375rem;
     }
   }
+  /* In reach and in view, however long the page is. */
+  .mh-go {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    padding-block: 10px;
+    background: var(--mh-paper);
+    box-shadow: 0 -10px 12px var(--mh-paper);
+  }
+  .mh-sooner {
+    margin-top: 6px;
+    padding: 6px 0;
+    color: var(--mh-pencil);
+    font-size: 0.84375rem;
+    text-align: left;
+
+    & b {
+      font-weight: 600;
+      text-decoration: underline;
+      text-decoration-color: var(--mh-pencil-line);
+      text-underline-offset: 3px;
+    }
+    &:hover b {
+      text-decoration-color: currentColor;
+    }
+  }
   .mh-idea {
     display: flex;
     align-items: center;
     gap: 8px;
-    width: min(100%, 520px);
 
     & .mh-field,
     & .mh-btn {
@@ -128,15 +153,15 @@
         justify-content: flex-end;
       }
     }
-    /* In reach of the thumb, however long the page is. */
     .mh-go {
-      position: sticky;
-      z-index: 2;
-      bottom: 0;
       margin-inline: calc(-1 * var(--mh-gutter));
-      padding: 10px var(--mh-gutter);
+      padding-inline: var(--mh-gutter);
       border-top: 1.5px solid var(--mh-rule);
-      background: var(--mh-paper);
+      box-shadow: none;
+    }
+    /* What was just said must not lie on the button. */
+    .mh-app:has(.mh-go) .mh-toasts {
+      bottom: 9rem;
     }
   }
 }

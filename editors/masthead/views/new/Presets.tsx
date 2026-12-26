@@ -70,7 +70,7 @@ export const Presets = memo(function Presets({
               form={form}
               data-card={card.key}
               checked={samePlaces(card.places, places)}
-              disabled={card.why !== null}
+              disabled={card.why !== null && !samePlaces(card.places, places)}
               onChange={() => onChoose(card)}
             />
             <MiniLine places={card.places} />

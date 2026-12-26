@@ -6,12 +6,20 @@ import { nameFor, presetIn } from "../../lib/presets.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { Button, Field } from "../../ui/index.js";
 
-export function SavePreset({ places }: { places: readonly PlaceChoice[] }) {
+export function SavePreset({
+  places,
+  onSaved,
+}: {
+  places: readonly PlaceChoice[];
+  /** This part is gone then, and its card is there. */
+  onSaved: () => void;
+}) {
   const room = useRoom();
   const { actions } = useReady();
   const { act, isBusy } = useAct();
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [wasOpen, setWasOpen] = useState(false);
   if (places.length === 0 || presetIn(places, room)) return null;
   if (!can(room.me.role, "manageSlots", false)) {
     return (
@@ -23,7 +31,13 @@ export function SavePreset({ places }: { places: readonly PlaceChoice[] }) {
   if (name === null) {
     return (
       <div className="mt-3">
-        <Button onClick={() => setName(nameFor(places, room))}>
+        <Button
+          autoFocus={wasOpen}
+          onClick={() => {
+            setWasOpen(true);
+            setName(nameFor(places, room));
+          }}
+        >
           Save as a preset
         </Button>
       </div>
@@ -46,7 +60,10 @@ export function SavePreset({ places }: { places: readonly PlaceChoice[] }) {
         refused: (refusal) => setError(wordsOf(refusal)),
       },
     );
-    if (answer.ok) setName(null);
+    if (!answer.ok) return;
+    setName(null);
+    setWasOpen(false);
+    onSaved();
   }
   return (
     <form

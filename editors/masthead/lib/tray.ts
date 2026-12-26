@@ -40,11 +40,11 @@ export interface Tray {
 }
 
 export interface TrayStore {
-  get(): Tray;
-  set(change: (tray: Tray) => Tray): void;
-  subscribe(onChange: () => void): () => void;
+  get: () => Tray;
+  set: (change: (tray: Tray) => Tray) => void;
+  subscribe: (onChange: () => void) => () => void;
   /** Runs the tasks one after another, however long each of them takes. */
-  inTurn<T>(task: () => Promise<T>): Promise<T>;
+  inTurn: <T>(task: () => Promise<T>) => Promise<T>;
 }
 
 const EMPTY: Tray = { drafts: [], ideas: [], line: "" };

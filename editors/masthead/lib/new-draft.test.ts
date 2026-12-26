@@ -3,15 +3,14 @@ import { SAMPLE_NOW } from "../dev/sample.js";
 import { roomFor, withChannel } from "../dev/testing.js";
 import { freeSlots } from "./gaps.js";
 import {
-  nextSlotFor,
   openDraft,
   slotIn,
-  slotTrouble,
   wantedFrom,
   withPlaces,
   withPreset,
   type NewDraft,
 } from "./new-draft.js";
+import { nextSlotFor, slotTrouble, soonerSlot } from "./new-slot.js";
 import { isNewDraft } from "./new-draft-kept.js";
 import { placeIn } from "./place.js";
 import { presetIn } from "./presets.js";
@@ -210,6 +209,26 @@ describe("the slot it is offered", () => {
     const soon = free[0].at - 50 * 60_000;
     expect(next("short", free, soon)).not.toBe(free[0]);
     expect(next("short", free.slice(0, 1), soon)).toBeNull();
+  });
+});
+
+describe("a slot that comes before the one that is offered", () => {
+  const sooner = (id: string, now = SAMPLE_NOW) =>
+    soonerSlot(preset(id).destinations, free, room, now);
+  it("is told, with what it is meant for", () => {
+    expect(sooner("blog-post")).toEqual({
+      at: Date.parse("2027-01-17T10:00:00Z"),
+      slot: free[0].slot,
+      isFor: "Social only",
+    });
+  });
+  it("isn't there if the next one of all is offered", () => {
+    expect(sooner("short")).toBeNull();
+    expect(soonerSlot([], [], room, SAMPLE_NOW)).toBeNull();
+  });
+  it("leaves the same hour to write it", () => {
+    const late = free[0].at - 50 * 60_000;
+    expect(sooner("blog-post", late)?.at).toBe(free[1].at);
   });
 });
 

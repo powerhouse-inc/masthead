@@ -1,13 +1,11 @@
 /** New post: where it goes, how it starts, when it goes out. */
-import { useCallback, useEffect, useId, useRef } from "react";
-import {
-  slotTrouble,
-  withPlaces,
-  withPreset,
-  type When,
-} from "../../lib/new-draft.js";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { withPlaces, withPreset } from "../../lib/new-draft.js";
+import { slotTrouble, type When } from "../../lib/new-slot.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { mainIn, type PlaceChoice } from "../../lib/picking.js";
+import { whyNoStart } from "../../lib/presets.js";
 import { useLetters } from "../../lib/use-letters.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useKeys } from "../../lib/use-shortcuts.js";
@@ -15,6 +13,7 @@ import { Button, EmptyState, LinkButton } from "../../ui/index.js";
 import { useIsPhone } from "../../lib/use-width.js";
 import { NotReady } from "../picker/NotReady.js";
 import { PlacePicker } from "../picker/PlacePicker.js";
+import { DraftRows } from "./DraftRows.js";
 import { IdeaLine } from "./IdeaLine.js";
 import { Presets, useCards, type PresetCard } from "./Presets.js";
 import { SavePreset } from "./SavePreset.js";
@@ -37,18 +36,22 @@ function Sheet({ place }: { place: Place }) {
   const part = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const idea = useRef<HTMLFormElement>(null);
+  const [isIdeaOpen, setIdeaOpen] = useState(false);
   const desk = useDraft(place);
   const { draft, notes, isBack, change, isBusy, refused, others, free } = desk;
   const cards = useCards(draft.own);
   const { places } = draft;
 
-  // Enter starts at once, so the focus begins on what is chosen.
-  useEffect(() => {
+  // Enter starts at once, so the focus begins on what is chosen, and comes back
+  // to it when the thing it was on is gone.
+  const focusChosen = useCallback(() => {
     const chosen =
       part.current?.querySelector<HTMLElement>("input[data-card]:checked") ??
       part.current?.querySelector<HTMLElement>(".mh-go button");
     chosen?.focus({ preventScroll: true });
   }, []);
+  const refocus = () => requestAnimationFrame(focusChosen);
+  useEffect(focusChosen, [focusChosen]);
 
   useEffect(() => {
     if (refused !== null) end.current?.scrollIntoView({ block: "nearest" });
@@ -64,35 +67,57 @@ function Sheet({ place }: { place: Place }) {
       ),
     [change, room],
   );
+  const ownBefore = useRef(draft.own);
   const setPlaces = useCallback(
-    (next: PlaceChoice[]) => change((before) => withPlaces(before, next, room)),
+    (next: PlaceChoice[], isUndo = false) =>
+      change((before) => {
+        if (isUndo) return { ...before, places: next, own: ownBefore.current };
+        ownBefore.current = before.own;
+        return withPlaces(before, next, room);
+      }),
     [change, room],
   );
   const setWhen = useCallback((when: When) => change({ when }), [change]);
+  const trouble = slotTrouble(draft.when, others, room, now);
+  const why =
+    whyNoStart(places, room) ??
+    (trouble?.stops ? "Choose another time first." : null);
+
+  function openIdea() {
+    flushSync(() => setIdeaOpen(true));
+    idea.current?.querySelector("input")?.focus();
+  }
   useKeys(part, ({ letter, digit }) => {
     if (letter === "n") {
-      idea.current?.querySelector("input")?.focus();
+      openIdea();
       return true;
     }
     const card = digit === null ? undefined : cards.at(digit - 1);
     if (!card || card.why !== null) return false;
     choose(card);
-    void desk.make();
+    if (!trouble?.stops) void desk.make();
     return true;
   });
 
-  const trouble = slotTrouble(draft.when, others, room, now);
-  const why =
-    places.length === 0
-      ? "Choose at least one place first."
-      : trouble?.stops
-        ? "Choose another time first."
-        : null;
   const start = (
     <div ref={end} className="mh-go">
-      <p role="alert" className="font-semibold text-mh-red not-empty:mb-2.5">
-        {refused}
-      </p>
+      <div role="alert" className="text-mh-red not-empty:mb-2.5">
+        {refused !== null && <p className="font-semibold">{refused}</p>}
+      </div>
+      {refused !== null && desk.isUnheard && (
+        <p className="mb-2.5">
+          <button
+            type="button"
+            className="mh-link"
+            onClick={() => {
+              desk.startAnother();
+              refocus();
+            }}
+          >
+            Start another post instead
+          </button>
+        </p>
+      )}
       <span className="mh-start">
         <Button
           look="solid"
@@ -113,8 +138,14 @@ function Sheet({ place }: { place: Place }) {
         <h1 className="font-mh-head text-mh-h-xl leading-none">
           Where does it go?
         </h1>
-        <IdeaLine input={idea} hasKeys={hasKeys} />
+        <IdeaLine
+          input={idea}
+          hasKeys={hasKeys}
+          isOpen={isIdeaOpen}
+          onOpen={openIdea}
+        />
       </header>
+      <DraftRows desk={desk} onDone={refocus} />
       {(isBack || notes.length > 0) && (
         <div className="mb-6 grid justify-items-start gap-1" role="status">
           {notes.map((note) => (
@@ -124,14 +155,15 @@ function Sheet({ place }: { place: Place }) {
           ))}
           {isBack && (
             <p>
-              {draft.attempt.tries.length > 0
-                ? "Your last try may have worked. Try again: it never makes a second post."
-                : "This is where you left off."}{" "}
+              This is where you left off.{" "}
               <button
                 type="button"
                 className="mh-link"
                 disabled={isBusy}
-                onClick={desk.startOver}
+                onClick={() => {
+                  desk.startOver();
+                  refocus();
+                }}
               >
                 Start over
               </button>
@@ -170,7 +202,7 @@ function Sheet({ place }: { place: Place }) {
               Enter starts writing. A number starts with that preset.
             </p>
           )}
-          <SavePreset places={places} />
+          <SavePreset places={places} onSaved={refocus} />
         </div>
         <section className="min-w-0" aria-labelledby={`${form}places`}>
           <h2 id={`${form}places`} className="mh-label">

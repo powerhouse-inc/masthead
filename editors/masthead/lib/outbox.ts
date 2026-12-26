@@ -9,12 +9,8 @@ import {
   type Attempt,
 } from "./create-once.js";
 import { freeSlots } from "./gaps.js";
-import {
-  sameChoice,
-  SLOTS_AHEAD,
-  wantedFrom,
-  type NewDraft,
-} from "./new-draft.js";
+import { sameChoice, wantedFrom, type NewDraft } from "./new-draft.js";
+import { SLOTS_AHEAD } from "./new-slot.js";
 import type { Answer, CreatedPost, Refusal, Snapshot } from "./newsroom.js";
 import { newNonce } from "./once.js";
 import { refusalOf } from "./refusals.js";

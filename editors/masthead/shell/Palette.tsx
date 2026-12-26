@@ -1,5 +1,6 @@
 /** Ctrl or Cmd+K: every post and every command, two letters away. */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   commandsFor,
   findCommands,
@@ -7,12 +8,13 @@ import {
   ideaIn,
   type Command,
 } from "../lib/commands.js";
-import { useIdea } from "../lib/use-idea.js";
+import { useIdeas } from "../lib/use-tray.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import { goTo } from "../lib/use-place.js";
 import { Modal } from "../ui/Dialog.js";
 import { StatusMark } from "../ui/index.js";
 import { useHost } from "./host.js";
+import { IdeaRows } from "./IdeaRows.js";
 
 /** The command that keeps what was typed. */
 const SAVE = "save idea";
@@ -22,9 +24,15 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const room = useRoom();
   const now = useMinute();
   const { extras, isDark, setDark } = useHost();
-  const { text: unsaved, save, isBusy, refused, type } = useIdea("palette");
-  // An idea that couldn't be saved is still there.
-  const [query, setQuery] = useState(unsaved && `${IDEA}${unsaved}`);
+  const { save, retry, drop, failed, sending } = useIdeas();
+  const [query, setQuery] = useState("");
+  const typed = useRef("");
+  /** Also for whoever waits, and wants to know what is there by then. */
+  const fill = (text: string) => {
+    typed.current = text;
+    setQuery(text);
+    setChosen(0);
+  };
   const [chosen, setChosen] = useState(0);
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -58,20 +66,24 @@ export function Palette({ onClose }: { onClose: () => void }) {
       ?.scrollIntoView({ block: "nearest" });
   }, [index, found]);
 
-  /** It stays open until the idea is safe. */
+  /**
+   * The line is empty at once, for the next idea. The palette closes once this
+   * one is safe, unless somebody has gone on typing.
+   */
   async function saveIdea() {
     const idea = ideaIn(query);
-    if (idea && (await save(idea.title))) onClose();
+    if (!idea) return;
+    fill(IDEA);
+    if ((await save(idea.title)) && typed.current === IDEA) onClose();
   }
   function run(command: Command | undefined) {
     if (!command) return;
     if (command.fill !== undefined) {
-      setQuery(command.fill);
-      setChosen(0);
-      return;
+      return fill(command.fill);
     }
     if (command.key === SAVE) return void saveIdea();
-    onClose();
+    // The focus goes back to where it was, and then away from there.
+    flushSync(onClose);
     if (command.href !== undefined) goTo(command.href);
     command.run?.();
   }
@@ -96,12 +108,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
         placeholder="Find a post or do something"
         className="w-full border-b-[1.5px] border-mh-rule bg-transparent px-5.5 py-4.5 font-mh-head text-[1.625rem] leading-tight outline-none placeholder:text-mh-ink-soft"
         value={query}
-        onFocus={(event) => event.target.select()}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setChosen(0);
-          if (unsaved !== "") type(ideaIn(event.target.value)?.title ?? "");
-        }}
+        onChange={(event) => fill(event.target.value)}
         onKeyDown={(event) => {
           const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
           if (step !== undefined && found.length > 0) {
@@ -130,13 +137,19 @@ export function Palette({ onClose }: { onClose: () => void }) {
           />
         ))}
       </ul>
-      {(isBusy || refused !== null) && (
-        <p
-          role="status"
-          className={`px-5.5 pb-4.5 ${refused === null ? "" : "font-semibold text-mh-red"}`}
-        >
-          {refused ?? "Saving the idea"}
+      {sending.length > 0 && (
+        <p role="status" className="px-5.5 pb-4.5 text-mh-ink-soft">
+          Saving “{sending[0].title}”
         </p>
+      )}
+      {failed.length > 0 && (
+        <div className="px-5.5 pb-4.5">
+          <IdeaRows
+            ideas={failed}
+            onRetry={({ id, title }) => void retry(id, title)}
+            onDrop={({ id }) => drop(id)}
+          />
+        </div>
       )}
       {found.length === 0 && (
         <p role="status" className="px-5.5 pb-4.5">

@@ -1,14 +1,15 @@
 /** The slot: the next free one that suits the post, another one, or none yet. */
 import { memo } from "react";
 import { can } from "../../../../lib/roles.js";
+import type { NewDraft } from "../../lib/new-draft.js";
 import {
   nextSlotFor,
   slotFor,
   slotTrouble,
+  soonerSlot,
   type FreeSlot,
-  type NewDraft,
   type When,
-} from "../../lib/new-draft.js";
+} from "../../lib/new-slot.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { goesTo } from "../../lib/picking-words.js";
 import { capital } from "../../lib/time.js";
@@ -49,6 +50,8 @@ export const WhenField = memo(function WhenField({
 
   const next = nextSlotFor(places, free, room, now);
   const slot = slotFor({ when, places }, free, room, now);
+  const sooner =
+    when.kind === "next" ? soonerSlot(places, free, room, now) : null;
   const trouble = slotTrouble(when, posts, room, now);
   const listed = free.slice(0, LISTED);
   const nameOf = (at: number, label?: string | null) =>
@@ -119,6 +122,18 @@ export const WhenField = memo(function WhenField({
           <p className="text-pretty text-mh-ink-soft">{about}</p>
         )}
       </div>
+      {sooner && (
+        <button
+          type="button"
+          className="mh-sooner"
+          onClick={() =>
+            onChange({ kind: "at", at: sooner.at, slotId: sooner.slot.id })
+          }
+        >
+          <b>Sooner: {capital(times.when(sooner.at, now))}</b>
+          {sooner.isFor !== null && `, meant for “${sooner.isFor}”`}
+        </button>
+      )}
     </div>
   );
 });

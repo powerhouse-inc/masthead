@@ -1,155 +1,166 @@
-/** The new post on the screen: kept while it is chosen, and then made once. */
+/** The new post on the screen, and what this person has begun besides. */
 import { useCallback, useMemo, useRef, useState } from "react";
-import { createOnce, sameWish, withoutOurs } from "../../lib/create-once.js";
+import { withoutOurs } from "../../lib/create-once.js";
 import { freeSlots } from "../../lib/gaps.js";
-import { forGood, forTheTab, keep, readKept } from "../../lib/kept.js";
-import { openDraft, wantedFrom, type NewDraft } from "../../lib/new-draft.js";
-import { isLastTime, isNewDraft } from "../../lib/new-draft-kept.js";
-import type { Answer, CreatedPost, Refusal } from "../../lib/newsroom.js";
+import { forGood, keep, readKept } from "../../lib/kept.js";
+import { openDraft, type NewDraft } from "../../lib/new-draft.js";
+import { SLOTS_AHEAD } from "../../lib/new-slot.js";
+import { isLastTime } from "../../lib/new-draft-kept.js";
 import { presetIn } from "../../lib/presets.js";
 import { hrefOf, type Place } from "../../lib/place.js";
-import { useMounted } from "../../lib/use-mounted.js";
 import {
-  useAct,
-  useLatest,
-  useMinute,
-  useReady,
-  useRoom,
-  wordsOf,
-} from "../../lib/use-newsroom.js";
-import { goTo } from "../../lib/use-place.js";
+  draftFor,
+  dropDraft,
+  itemOf,
+  putDraft,
+  type DraftItem,
+} from "../../lib/tray.js";
+import { draftSays } from "../../lib/tray-words.js";
+import { useMounted } from "../../lib/use-mounted.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { goTo, isHere } from "../../lib/use-place.js";
+import { BACK, useTray } from "../../lib/use-tray.js";
 import { useToaster } from "../../ui/index.js";
 
-/** So many weeks ahead there is always one for every kind of post. */
-const SLOTS_AHEAD = 60;
-
-const STILL_HERE =
-  "What you chose is still here. Try again: it never makes a second post.";
-
-/** A try can fail after it has worked, so this doesn't say that it hasn't. */
-export const failedSays = (refusal: Refusal): string =>
-  refusal.code === "FAILED"
-    ? `We couldn’t hear whether that worked. ${STILL_HERE}`
-    : refusal.code === "OFFLINE"
-      ? `You are offline. ${STILL_HERE}`
-      : wordsOf(refusal);
+/** By then the post is open, if nothing has come in between. */
+const GONE = 1000;
 
 export function useDraft(place: Place) {
   const { publication, posts } = useReady();
   const room = useRoom();
   const now = useMinute();
-  const latest = useLatest();
-  const { act, isBusy } = useAct();
+  const { tray, outbox, drafts } = useTray();
   const { say } = useToaster();
   const isMounted = useMounted();
-  const owner = `${publication.id}:${room.me.id}`;
-  const keys = {
-    draft: `masthead:new:${owner}`,
-    last: `masthead:last-post:${owner}`,
-  };
+  const me = room.me.id;
+  const lastKey = `masthead:last-post:${publication.id}:${me}`;
 
-  const [opened, setOpened] = useState(() =>
+  const open = (kept: NewDraft | null) =>
     openDraft({
       place,
-      kept: readKept(forTheTab, keys.draft, isNewDraft),
-      last: readKept(forGood, keys.last, isLastTime),
+      kept,
+      last: readKept(forGood, lastKey, isLastTime),
       room,
-    }),
-  );
-  const [refused, setRefused] = useState<string | null>(null);
+    });
+  const [opened, setOpened] = useState(() => open(draftFor(tray.get())));
   const current = useRef(opened.draft);
-  const isMaking = useRef(false);
   const { draft } = opened;
+  const item = itemOf({ drafts, ideas: [], line: "" }, draft.id);
 
-  const put = useCallback(
-    (next: NewDraft, isBack?: boolean) => {
-      current.current = next;
-      keep(forTheTab, `masthead:new:${owner}`, next);
-      setOpened((before) => ({
-        draft: next,
-        notes: [],
-        isBack: isBack ?? before.isBack,
-      }));
-      setRefused(null);
-    },
-    [owner],
-  );
+  const show = useCallback((next: ReturnType<typeof openDraft>) => {
+    current.current = next.draft;
+    setOpened(next);
+  }, []);
   const change = useCallback(
-    (to: Partial<NewDraft> | ((draft: NewDraft) => NewDraft)) =>
-      put(
-        typeof to === "function"
-          ? to(current.current)
-          : { ...current.current, ...to },
-      ),
-    [put],
+    (to: Partial<NewDraft> | ((draft: NewDraft) => NewDraft)) => {
+      const before = current.current;
+      const next = typeof to === "function" ? to(before) : { ...before, ...to };
+      current.current = next;
+      tray.set((all) => putDraft(all, next));
+      setOpened(({ isBack }) => ({ draft: next, notes: [], isBack }));
+    },
+    [tray],
   );
-
-  function startOver() {
-    const before = current.current;
-    const last = readKept(forGood, keys.last, isLastTime);
-    put(openDraft({ place, kept: null, last, room }).draft, false);
-    // As if nobody had touched it.
-    keep(forTheTab, keys.draft, null);
-    say({ text: "Started over.", undo: () => put(before, true) });
-  }
 
   // An earlier try may have made the post already, and taken the slot with it.
+  const attempt = item?.draft.attempt ?? draft.attempt;
   const others = useMemo(
-    () => withoutOurs(posts, draft.attempt, room.me.id),
-    [posts, draft.attempt, room.me.id],
+    () => withoutOurs(posts, attempt, me),
+    [posts, attempt, me],
   );
   const free = useMemo(
     () => freeSlots(others, room, now, SLOTS_AHEAD),
     [others, room, now],
   );
 
-  /** One try. Whatever is changed while it is on its way goes after it. */
-  async function send(): Promise<Answer<CreatedPost>> {
-    const { attempt } = current.current;
-    const wanted = wantedFrom(current.current, free, room, now);
-    const answer = await createOnce(latest, wanted, { ...attempt }, (tried) => {
-      current.current = { ...current.current, attempt: { ...tried } };
-      keep(forTheTab, keys.draft, current.current);
-    });
-    const isChanged = !sameWish(
-      wanted,
-      wantedFrom(current.current, free, room, now),
-    );
-    return answer.ok && isChanged ? send() : answer;
-  }
-
+  /** Sends what is on the screen. It goes on without the screen. */
   async function make() {
-    if (isMaking.current) return;
-    isMaking.current = true;
-    setRefused(null);
-    const answer = await act(send, {
-      refused: (refusal) => setRefused(failedSays(refusal)),
-    });
-    isMaking.current = false;
-    const made = current.current;
+    const { id } = current.current;
+    if (itemOf(tray.get(), id)?.state === "sending") return;
+    tray.set((all) => putDraft(all, current.current));
+    const answer = await outbox.sendDraft(id);
+    if (answer === null) return;
+    const isShown = isMounted() && current.current.id === id;
     if (!answer.ok) {
-      setOpened((before) => ({ ...before, draft: made }));
+      const failed = itemOf(tray.get(), id);
+      if (isHere("new") || !failed) return;
+      const { text } = draftSays({ ...failed, state: "refused" }, [], me);
+      say({ text, isRefusal: true, link: BACK });
       return;
     }
-    keep(forTheTab, keys.draft, null);
+    const made = isShown ? current.current : null;
     // A slot decides for itself, which says nothing about what is usual.
-    if (made.opened === null) {
-      keep(forGood, keys.last, {
+    if (made?.opened === null) {
+      keep(forGood, lastKey, {
         presetId: presetIn(made.places, room)?.id ?? null,
         places: made.places,
         isLater: made.when.kind === "later",
       });
     }
     const { postId, withoutSlot } = answer.value;
+    const href = hrefOf("post", postId);
+    const link = isShown ? undefined : { label: "Open it", href };
     if (withoutSlot) {
       const text = `Your post is there, but without a slot. ${withoutSlot.message}`;
-      say({ text, isRefusal: true });
+      say({ text, isRefusal: true, link });
+    } else if (!isShown) {
+      say({ text: "Your new post is there.", link });
     }
-    if (isMounted()) goTo(hrefOf("post", postId), true);
-    else if (!withoutSlot) say({ text: "Your new post is there." });
+    if (!isShown) return;
+    goTo(href, true);
+    // Somebody may have turned round before the post was drawn.
+    setTimeout(() => isMounted() && show(open(null)), GONE);
   }
 
-  return { ...opened, change, startOver, make, isBusy, refused, others, free };
+  /** Puts one from the tray on the screen. What is there now stays in it. */
+  function take({ draft: next }: DraftItem) {
+    show({ draft: next, notes: [], isBack: false });
+  }
+  const back = (gone: DraftItem) =>
+    tray.set((all) => ({ ...all, drafts: [...all.drafts, gone] }));
+
+  return {
+    ...opened,
+    change,
+    make,
+    others,
+    free,
+    isBusy: item?.state === "sending",
+    refused: item?.why ?? null,
+    /** The post may be there already. */
+    isUnheard: item?.state === "unheard",
+    /** All that isn't on the screen. */
+    beside: drafts.filter((one) => one.draft.id !== draft.id),
+    /** Leaves the one on the screen in the tray, and begins another. */
+    startAnother: () => show(open(null)),
+    startOver: () => {
+      tray.set((all) => dropDraft(all, draft.id));
+      show(open(null));
+      if (!item) return;
+      const undo = () => {
+        back(item);
+        take(item);
+      };
+      say({ text: "Started over.", undo });
+    },
+    goOn: take,
+    retry: (one: DraftItem) => {
+      take(one);
+      void make();
+    },
+    openPost: (one: DraftItem, postId: string) => {
+      tray.set((all) => dropDraft(all, one.draft.id));
+      goTo(hrefOf("post", postId));
+    },
+    drop: (one: DraftItem) => {
+      tray.set((all) => dropDraft(all, one.draft.id));
+      const isMaybe = one.state === "unheard";
+      const text = isMaybe
+        ? "If it got through, you find it on the board."
+        : "It is thrown away.";
+      say({ text, undo: () => back(one) });
+    },
+  };
 }
 
 export type DraftDesk = ReturnType<typeof useDraft>;
