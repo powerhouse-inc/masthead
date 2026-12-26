@@ -24,6 +24,15 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
     workflowsMissing: ph.String({
       description: "Why not, and what whoever runs the Switchboard can do.",
     }),
+    ai: ph.Boolean({
+      required: true,
+      description:
+        "Whether the Switchboard has a key for AI. A publication may also have one of its own.",
+    }),
+    aiMissing: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "What whoever runs the Switchboard can still set for AI.",
+    }),
   },
 });
 

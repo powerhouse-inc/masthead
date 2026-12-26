@@ -5,6 +5,7 @@ import type {
   SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
+import { aiFeatures } from "./ai-api/features.js";
 import {
   lookTwice,
   mayProtect,
@@ -83,6 +84,7 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
         missing: state.ok ? [] : state.missing,
         workflows: workflows.ok,
         workflowsMissing: workflows.ok ? null : workflows.reason,
+        ...aiFeatures(),
       };
     },
   }),

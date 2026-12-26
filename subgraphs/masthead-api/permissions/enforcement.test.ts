@@ -68,11 +68,9 @@ describe("the settings", () => {
       fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);
-    for (const name of [
-      ...api.mutations,
-      "mastheadChannelUse",
-      "mastheadApproved",
-    ]) {
+    // Those of the AI are tried in `ai-api`.
+    const others = api.mutations.filter((one) => !one.startsWith("mastheadAi"));
+    for (const name of [...others, "mastheadChannelUse", "mastheadApproved"]) {
       const args = Object.fromEntries(
         api.argumentsOf(name).map((key) => [key, values[key]]),
       );
