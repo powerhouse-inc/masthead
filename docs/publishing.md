@@ -6,8 +6,8 @@ This page is what its tests and its review go by.
 
 **Four sentences that always hold**
 
-1. Nothing goes out that wasn't approved exactly like that, and nothing is sent,
-   retried or linked from anything but its sealed copy.
+1. Nothing goes out that wasn't approved exactly like that, images included, and
+   nothing is sent, retried or linked from anything but its sealed copy.
 2. Nothing goes out twice without a person's word. "Not sent" and "failed" are
    claims, said only when they are certain.
 3. Nothing gets stuck in silence: whatever can't go on is told to somebody who can
@@ -34,9 +34,9 @@ What everything else rests on:
 - **Right before the engine starts,** in the channel's own line, which can take
   many minutes: this process still publishes, the row still has its token, the
   channel is still there and on, and the post isn't more than two hours late by
-  now. Otherwise nothing starts. So a channel that
-  is switched off gets nothing more, and of two processes that overlap, the one
-  that has lost the row sends nothing.
+  now. Otherwise nothing starts. So a channel that is switched off gets nothing
+  more, and of two processes that overlap, the one that has lost the row sends
+  nothing.
 - **After a send:** write the result into the row, then into the post. So a result
   that is known is never lost, and never asked for twice.
 
@@ -212,16 +212,17 @@ A result that is `known` is written into the post (`meaningOf` in `results.ts`):
 What people do. Each needs the locks, an editor, and a delivery that is as they
 have seen it:
 
-| From                                                                    | Who does what                         | Post             | Row                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------- | ---------------- | ------------------------------------------------------ |
-| `FAILED`                                                                | Send it again                         | `QUEUED`         | `ready`: a new id after "refused", else the same       |
-| `UNCLEAR`                                                               | Looked, it isn't there: send it again | `QUEUED`         | `ready`, same id, `unsure`: goes with `repeat`         |
-| `UNCLEAR`, `NEEDS_ACTION`, `FAILED`                                     | It is there                           | `SENT`           | `known`: sent                                          |
-| all but `SENT`, `SKIPPED` and `NEEDS_APPROVAL`, while publishing is off | It is there                           | `SENT`           | `known`: sent                                          |
-| all but `SENDING`, `SENT`                                               | Leave it out                          | `SKIPPED`        | -                                                      |
-| `FAILED`                                                                | Change its text (through the door)    | `NEEDS_APPROVAL` | -                                                      |
-| `NEEDS_APPROVAL`                                                        | Approve the change (through the door) | `QUEUED`         | `ready`, new id; its new text is sealed before it goes |
-| the blog's `SENT`                                                       | Take it off the blog                  | -                | `off_at`; what waits for it is `SKIPPED`               |
+| From                                                                    | Who does what                         | Post                  | Row                                                    |
+| ----------------------------------------------------------------------- | ------------------------------------- | --------------------- | ------------------------------------------------------ |
+| `FAILED`                                                                | Send it again                         | `QUEUED`              | `ready`: a new id after "refused", else the same       |
+| `UNCLEAR`                                                               | Looked, it isn't there: send it again | `QUEUED`              | `ready`, same id, `unsure`: goes with `repeat`         |
+| `UNCLEAR`, `NEEDS_ACTION`, `FAILED`                                     | It is there                           | `SENT`                | `known`: sent                                          |
+| all but `SENT`, `SKIPPED` and `NEEDS_APPROVAL`, while publishing is off | It is there                           | `SENT`                | `known`: sent                                          |
+| all but `SENDING`, `SENT`                                               | Leave it out                          | `SKIPPED`             | -                                                      |
+| all but `SENDING`, `SENT`, if the row is `known`: sent                  | Leave it out                          | `SENT` without a link | -                                                      |
+| `FAILED`                                                                | Change its text (through the door)    | `NEEDS_APPROVAL`      | -                                                      |
+| `NEEDS_APPROVAL`                                                        | Approve the change (through the door) | `QUEUED`              | `ready`, new id; its new text is sealed before it goes |
+| the blog's `SENT`                                                       | Take it off the blog                  | -                     | `off_at`; what waits for it is `SKIPPED`               |
 
 **A pasted link** is saved in the one form that everybody reads the same
 (`lib/post-link.ts`): https, at most 2,000 characters, no space, no invisible
@@ -297,7 +298,8 @@ sealed copy. The answers are those of a send:
 - "refused" with a reason once a person has to look. `article.since` says when it
   was first asked.
 
-It is asked again after every restart, so asking twice must change nothing. Until
+It may throw: that counts as no answer yet. It is asked again after every
+restart, so asking twice must change nothing. Until
 somebody sets a place, the blog says that it isn't running.
 
 **What is on the blog** is in the ledger, and needs no document: the row of the
@@ -314,8 +316,12 @@ channel.
 
 ## The tests
 
-- `random-run.test.ts` plays many posts, results, people and crashes at random and
-  checks the four sentences. `MASTHEAD_ROUNDS` and `MASTHEAD_SEED` make it longer
+- `random-run.test.ts` plays many posts, images, results, people and crashes at
+  random and checks the four sentences. In runs of their own nothing fails, and
+  there everything has to end as sent, and on time. `MASTHEAD_ROUNDS` and `MASTHEAD_SEED` make it longer
   or another one. If it fails, it prints the seed and the whole story.
+- `release.test.ts` has a table of what may go when, and `image-review.test.ts`
+  what people can approve.
 - `reactor.test.ts` goes from the door to the channels on a real reactor.
-- `pnpm test:engine` does it on a real Switchboard, with kills and outages.
+- `pnpm test:engine` does it on a real Switchboard, with kills, outages, a restore
+  and another server that changes its image.
