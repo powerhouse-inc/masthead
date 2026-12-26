@@ -116,10 +116,11 @@ export const withoutOurs = (
 /** Changes the post to what is wanted now. */
 async function broughtUpTo(
   { actions }: Ready,
-  postId: string,
+  made: CreatedPost,
   state: PostState,
   wanted: Wanted,
 ): Promise<Answer<CreatedPost>> {
+  const { postId } = made;
   let revision = state.contentRevision;
   if (state.title !== wanted.title) {
     const { title } = wanted;
@@ -148,7 +149,7 @@ async function broughtUpTo(
     if (!answer.ok && answer.error.code !== "SLOT_TAKEN") return answer;
     if (!answer.ok) withoutSlot = answer.error;
   }
-  return { ok: true, value: { postId, withoutSlot } };
+  return { ok: true, value: { ...made, withoutSlot } };
 }
 
 /**
@@ -188,7 +189,7 @@ export async function createOnce(
     return answer;
   }
   if (isAsLeft(post.state, attempt.tries)) {
-    return broughtUpTo(now, postId, post.state, wanted);
+    return broughtUpTo(now, answer.value, post.state, wanted);
   }
   // Somebody has gone on with it. The same wish again means that post.
   if (isAgain) return answer;

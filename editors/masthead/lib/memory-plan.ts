@@ -48,18 +48,20 @@ export function assertFree(
   }
 }
 
+/** The time that the post has. */
+export function slotOf(memory: Memory, postId: string): SlotChoice | null {
+  const { schedule: planned } = memory.post(postId).state;
+  if (!planned) return null;
+  const slotId = planned.slotId ?? undefined;
+  return { at: new Date(planned.slotAt), slotId };
+}
+
 export function planActions(memory: Memory): PlanActions {
   const schedule = (postId: string, slot: SlotChoice, ...own: string[]) => {
     assertFree(memory, slot, postId, ...own);
     change(memory, postId, "schedule", ({ by, at }) => [
       scheduled(slot, by, at),
     ]);
-  };
-  const slotOf = (postId: string): SlotChoice | null => {
-    const { schedule: planned } = memory.post(postId).state;
-    if (!planned) return null;
-    const slotId = planned.slotId ?? undefined;
-    return { at: new Date(planned.slotAt), slotId };
   };
   const unschedule = (postId: string) =>
     change(memory, postId, "schedule", ({ by, at }) => [
@@ -71,7 +73,10 @@ export function planActions(memory: Memory): PlanActions {
     swapSlots: (postId, otherId) =>
       answer(memory, () => {
         // Both times are checked before anything is changed.
-        const [mine, theirs] = [slotOf(postId), slotOf(otherId)];
+        const [mine, theirs] = [
+          slotOf(memory, postId),
+          slotOf(memory, otherId),
+        ];
         if (!theirs) throw fail("INVALID", "The other post has no slot.");
         if (mine) assertFree(memory, mine, postId, otherId);
         schedule(postId, theirs, otherId);

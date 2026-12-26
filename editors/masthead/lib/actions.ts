@@ -75,8 +75,10 @@ export interface NewPost {
   /**
    * 16 to 200 random characters that stand for this one post. Sent again with
    * the same ones, it ends in the post that is there already, as it is, and never
-   * makes a second. Keep them with what the person has chosen until the answer
-   * is there: `createOnce` in `create-once.ts` does all of that.
+   * makes a second. Only its slot is asked for again if it has none. As with
+   * every answer, the snapshot has to hold the post by then. Keep them with what
+   * the person has chosen until the answer is there: `createOnce` in
+   * `create-once.ts` does all of that.
    */
   origin?: string;
 }
@@ -89,6 +91,10 @@ export interface SlotChoice {
 
 export interface CreatedPost {
   postId: string;
+  /** The `contentRevision` that it started with, however often it was asked for. */
+  madeOn: number;
+  /** The time that it really has. */
+  slot: SlotChoice | null;
   /** Why the post is there and has no slot, for example because it was taken. */
   withoutSlot: Refusal | null;
 }

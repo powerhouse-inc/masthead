@@ -79,7 +79,7 @@ export interface Memory {
   save(postId: string, update: (stored: StoredPost) => StoredPost): PostDoc;
   changePublication(...steps: Action[]): void;
   /** The posts that were made with an origin, by it. */
-  origins: Map<string, string>;
+  origins: Map<string, { postId: string; madeOn: number }>;
   /** Whether what was done just now is done, and nobody hears of it. */
   losesAnswer(): boolean;
   keepFile(ref: string, file: File): void;

@@ -23,12 +23,13 @@ import type {
   RefusalCode,
   Revised,
   ReviewActions,
+  SlotChoice,
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
 import { conflictWith } from "./revision.js";
 import { factsOf, upload } from "./memory-media.js";
-import { assertFree, scheduled } from "./memory-plan.js";
+import { assertFree, scheduled, slotOf } from "./memory-plan.js";
 
 const { actions } = Post;
 
@@ -97,6 +98,17 @@ export function change(
   return memory.save(postId, (stored) => played(stored, ...steps(who)));
 }
 
+/** Why nobody can have this slot now, or null if somebody can. */
+function refusedSlot(memory: Memory, slot: SlotChoice): Refusal | null {
+  try {
+    assertFree(memory, slot);
+    return null;
+  } catch (error) {
+    if (error instanceof Failed) return error.refusal;
+    throw error;
+  }
+}
+
 export function writingActions(memory: Memory): WritingActions {
   const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
   /** Whatever the text is by now, which is why it says what it was. */
@@ -119,38 +131,41 @@ export function writingActions(memory: Memory): WritingActions {
   return {
     createPost: ({ title, brief, status, destinations, slot, origin }) =>
       run(() => {
-        const made = origin && memory.origins.get(origin);
-        if (made) return { postId: made, withoutSlot: null };
         const me = memory.me();
         const by = { id: me.id };
         const at = memory.iso();
-        // Only somebody faster is no reason to lose the post.
-        let withoutSlot: Refusal | null = null;
-        try {
-          if (slot) assertFree(memory, slot);
-        } catch (error) {
-          if (!(error instanceof Failed)) throw error;
-          if (error.refusal.code !== "SLOT_TAKEN") throw error;
-          withoutSlot = error.refusal;
+        const create = () => {
+          // Only somebody faster is no reason to lose the post.
+          const refused = slot ? refusedSlot(memory, slot) : null;
+          if (refused && refused.code !== "SLOT_TAKEN") {
+            throw new Failed(refused);
+          }
+          const { id: publicationId, driveId } = memory.publication();
+          const empty = emptyPost().document.state.global;
+          assertPlaces(memory, empty, destinations);
+          const ids = { publicationId, driveId };
+          const postId = memory.create(
+            actions.setUp({ ...ids, title, brief, status, by, at }),
+            actions.setDestinations({
+              destinations: [...destinations],
+              by,
+              at,
+            }),
+          );
+          const madeOn = memory.post(postId).state.contentRevision;
+          return { postId, madeOn };
+        };
+        const made = memory.origins.get(origin ?? "") ?? create();
+        if (origin) memory.origins.set(origin, made);
+        // Also when it is asked for again, as the API does.
+        const has = slotOf(memory, made.postId);
+        const withoutSlot = slot && !has ? refusedSlot(memory, slot) : null;
+        if (slot && !has && !withoutSlot) {
+          memory.save(made.postId, (post) =>
+            played(post, scheduled(slot, by, at)),
+          );
         }
-        const { id: publicationId, driveId } = memory.publication();
-        const empty = emptyPost().document.state.global;
-        assertPlaces(memory, empty, destinations);
-        const postId = memory.create(
-          actions.setUp({
-            publicationId,
-            driveId,
-            title,
-            brief,
-            status,
-            by,
-            at,
-          }),
-          actions.setDestinations({ destinations: [...destinations], by, at }),
-          ...(slot && !withoutSlot ? [scheduled(slot, by, at)] : []),
-        );
-        if (origin) memory.origins.set(origin, postId);
-        return { postId, withoutSlot };
+        return { ...made, slot: slotOf(memory, made.postId), withoutSlot };
       }),
     editPost: (postId, input, contentRevision) =>
       run(() => {
