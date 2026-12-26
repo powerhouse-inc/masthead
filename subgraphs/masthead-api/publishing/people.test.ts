@@ -654,7 +654,7 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
   beforeEach(() => vi.stubEnv("MASTHEAD_PUBLISHING", "off"));
   afterEach(() => vi.unstubAllEnvs());
 
-  it("nothing is started, sent, retried or taken off, and what is claimed stays", async () => {
+  it("nothing is started, sent or retried, and what is claimed stays", async () => {
     vi.unstubAllEnvs();
     const [unsure, claimed] = [
       await sent(
@@ -688,7 +688,6 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     world.clock("09:30");
     for (const [name, args] of [
       ["mastheadRetryDelivery", seen(unsure)],
-      ["mastheadTakeOffBlog", { postId: unsure }],
       ["mastheadPublishNow", { postId: due }],
     ] as const) {
       await expect(world.api.run(name, args, editor)).rejects.toMatchObject(
@@ -697,9 +696,14 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     }
     for (const id of [unsure, claimed, due]) wake(id);
     expect(status(unsure)).toBe("UNCLEAR");
-    expect(world.stateOf(unsure).offBlogAt).toBeNull();
     expect(world.stateOf(due).status).toBe("APPROVED");
     expect(await world.row(claimed, x)).toEqual(row);
+    expect(world.engine.tries).toHaveLength(length);
+    // An article can be taken down in an emergency: that sends nothing.
+    const { api } = world;
+    await api.run("mastheadTakeOffBlog", { postId: unsure }, editor);
+    expect(world.stateOf(unsure).offBlogAt).not.toBeNull();
+    expect((await world.row(unsure, "blog")).off_at).not.toBeNull();
     expect(world.engine.tries).toHaveLength(length);
     expect(await world.api.run("mastheadFeatures", {})).toMatchObject({
       publishing: false,

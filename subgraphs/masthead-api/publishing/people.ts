@@ -322,7 +322,6 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
     "publication",
     async ([at]) => {
       requireRole(at, "takeOffBlog");
-      requireTurnedOn();
       const { contentRevision, publishRound } = at.post.state.global;
       const who = { by: { id: at.actor.id }, at: now() };
       const steps = [actions.takeOffBlog(who)];
@@ -513,7 +512,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadTakeOffBlog", {
     description:
-      "Takes an article off the blog. What waits for it is left out. What other places already have stays there.",
+      "Takes an article off the blog, also while publishing is turned off. What waits for it is left out. What other places already have stays there.",
     args: { postId: POST_ID },
     type: CHANGE,
     resolve: takeOffBlog,

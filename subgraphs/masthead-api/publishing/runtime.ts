@@ -108,9 +108,9 @@ const ON = ["", "on", "true", "1", "yes"];
 export const isTurnedOff = (): boolean =>
   !ON.includes((process.env[SWITCH] ?? "").trim().toLowerCase());
 
-const TURNED_OFF = `Publishing is turned off on this Switchboard with ${SWITCH}, so nothing goes out, is sent again or is taken off the blog. Whoever runs it takes the setting away, and restarts it.`;
+const TURNED_OFF = `Publishing is turned off on this Switchboard with ${SWITCH}, so nothing goes out or is sent again. Whoever runs it takes the setting away, and restarts it.`;
 
-/** Refuses what would send something, or take something down. */
+/** Refuses what would send something. */
 export function requireTurnedOn(): void {
   if (isTurnedOff()) throw problem("PUBLISHING_OFF", TURNED_OFF);
 }
