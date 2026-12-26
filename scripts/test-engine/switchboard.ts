@@ -161,6 +161,12 @@ export async function startSwitchboard(options: {
     return answer;
   }
 
+  /** How many megabytes the process has, as the computer sees it. */
+  const memory = () => {
+    const status = readFileSync(`/proc/${child.pid}/status`, "utf8");
+    return Number(/VmRSS:\s+(\d+)/.exec(status)?.[1]) / 1024;
+  };
+
   /** What a path of the Switchboard answers, with nobody signed in. */
   const get = (path: string, options: RequestInit = {}) =>
     fetch(`http://127.0.0.1:${port}${path}`, options);
@@ -247,5 +253,5 @@ export async function startSwitchboard(options: {
     }
     await sleep(250);
   }
-  return { gql, get, upload, order, stop, clear };
+  return { gql, get, memory, upload, order, stop, clear };
 }

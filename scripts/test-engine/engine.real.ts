@@ -18,7 +18,8 @@ import {
   readFileSync,
   rmSync,
 } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -42,6 +43,10 @@ const { actions } = Post;
 const PORT = Number(process.env.MASTHEAD_TEST_PORT ?? 20500);
 const given = process.env.MASTHEAD_TEST_FOLDER;
 const folder = given ?? mkdtempSync(join(tmpdir(), "masthead-engine-"));
+
+/** A Postgres server for all of it, in place of the folders. */
+const DATABASE = process.env.MASTHEAD_TEST_DATABASE;
+const MASTER_KEY = randomBytes(32).toString("hex");
 
 /** They must never be written down anywhere. */
 const PATH = "/hooks/catch/4711/Xk29TfQvLm";
@@ -101,6 +106,12 @@ const start = async (more: Record<string, string> = {}) => {
     folder,
     port: PORT,
     env: {
+      ...(DATABASE && {
+        DATABASE_URL: DATABASE,
+        PH_REACTOR_DATABASE_URL: DATABASE,
+        // The engine insists on one there. It is for this run only.
+        PH_WORKFLOWS_SECRETS_MASTER_KEY: MASTER_KEY,
+      }),
       ...more,
       RENOWN_URL: renown.url,
       AUTH_ENABLED: "true",
@@ -1079,6 +1090,117 @@ describe("a post", () => {
       expect((await read(`${BLOG}/hello`)).status).toBe(200);
       expect((await article("hello"))?.title).toBe("Hello readers");
       expect((await read(picturesAt.blog)).status).toBe(200);
+    });
+
+    it("a crowd that reads holds up nobody who works", async () => {
+      await switchboard.order("manyArticles", { postId, count: 2000 });
+      await restart("SIGTERM");
+      const { url } = (await article("hello"))!.cover!;
+      const work = async () => {
+        const authorization = `Bearer ${await people.ada.token()}`;
+        const from = performance.now();
+        const answer = await switchboard.get("/graphql/masthead-api", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization },
+          body: JSON.stringify({
+            query: `{ mastheadDeliveries(postId: "${postId}") { postId } }`,
+          }),
+        });
+        expect(await answer.text()).toContain(postId);
+        return performance.now() - from;
+      };
+      /** How long the work takes while so many read all the time. */
+      async function during(
+        readers: number,
+        path: string,
+        options?: RequestInit,
+      ) {
+        let isOver = false;
+        const statuses = new Map<number, number>();
+        const crowd = Array.from({ length: readers }, async () => {
+          while (!isOver) {
+            const answer = await switchboard.get(path, options);
+            await answer.arrayBuffer();
+            const { status, headers } = answer;
+            statuses.set(status, (statuses.get(status) ?? 0) + 1);
+            if (status === 503) expect(headers.get("retry-after")).toBe("5");
+            // As fast as they can, but for a breath.
+            if (status === 503) await sleep(20);
+          }
+        });
+        await sleep(300);
+        const times: number[] = [];
+        for (let i = 0; i < 20; i++) {
+          times.push(await work());
+          await sleep(50);
+        }
+        isOver = true;
+        await Promise.all(crowd);
+        times.sort((a, b) => a - b);
+        const [half, last] = [times[10], times[19]].map(Math.round);
+        console.log(
+          `${readers} at ${path.slice(-24)}: work takes ${half} ms, ${last} ms at most. Answers: ${JSON.stringify([...statuses])}`,
+        );
+        const odd = [...statuses.keys()].filter((one) => one !== 200);
+        expect(odd.filter((one) => one !== 503)).toEqual([]);
+        return { half, last, statuses };
+      }
+      const [blog, file] = [BLOG, url].map((one) =>
+        one.slice(PUBLIC_URL.length),
+      );
+      await during(0, "/");
+      const tags = {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          query: `{ ${Array.from({ length: 2 }, (_, i) => `t${i}: mastheadTags(blog: "the-daily") { tag count }`).join(" ")} ${Array.from({ length: 2 }, (_, i) => `a${i}: mastheadArticles(blog: "the-daily", first: 20) { items { title html } }`).join(" ")} }`,
+        }),
+      };
+      for (const [readers, path, options] of [
+        [200, `${blog}/old-news-77`],
+        [200, blog],
+        [200, file],
+        [20, "/graphql/masthead-blog", tags],
+        // More than wait. `during` looks at what they are told.
+        [400, "/graphql/masthead-blog", tags],
+      ] as const) {
+        const { half, last, statuses } = await during(readers, path, options);
+        if (readers === 400) expect(statuses.get(503)).toBeGreaterThan(0);
+        expect(half, path).toBeLessThan(700);
+        expect(last, path).toBeLessThan(2500);
+      }
+    });
+
+    it("500 who ask for a picture and read nothing hold it once", async () => {
+      const name = await switchboard.order<string>("copiedPicture", {
+        ...{ postId: "old-1", count: 8 * 1024 * 1024 },
+      });
+      const path = `${PACKAGE.slice(PUBLIC_URL.length)}/media/${name}`;
+      const whole = await switchboard.get(path);
+      expect((await whole.arrayBuffer()).byteLength).toBe(8 * 1024 * 1024);
+      const before = switchboard.memory();
+      const answers: string[] = [];
+      const all = Array.from({ length: 500 }, () => {
+        const socket = net.connect(PORT, "127.0.0.1");
+        socket.on("error", () => {});
+        socket.once("readable", () => {
+          answers.push(String(socket.read(12) ?? "").slice(9));
+        });
+        socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\n\r\n`);
+        return socket;
+      });
+      await vi.waitFor(() => expect(answers).toHaveLength(500), 20_000);
+      await sleep(1000);
+      const more = Math.round(switchboard.memory() - before);
+      const sent = answers.filter((one) => one === "200").length;
+      console.log(`${sent} of 500 who read nothing cost ${more} MB`);
+      expect(sent).toBe(200);
+      expect(more).toBeLessThan(400);
+      // Whoever reads gets it, since one that stands still makes room.
+      await sleep(5000);
+      const reader = await switchboard.get(path);
+      expect((await reader.arrayBuffer()).byteLength).toBe(8 * 1024 * 1024);
+      for (const socket of all) socket.destroy();
     });
 
     it("is gone everywhere once it is taken down", async () => {

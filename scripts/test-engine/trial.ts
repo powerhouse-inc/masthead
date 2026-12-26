@@ -9,6 +9,7 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
+import { randomBytes } from "node:crypto";
 import {
   readdirSync,
   readFileSync,
@@ -23,6 +24,9 @@ import {
   allWorkflows,
   findDocument,
 } from "../../subgraphs/masthead-api/engine/documents.js";
+import { nameForReaders } from "../../subgraphs/masthead-api/blog/files.js";
+import { blogTables } from "../../subgraphs/masthead-api/blog/tables.js";
+import { publishingTables } from "../../subgraphs/masthead-api/publishing/tables.js";
 import { createEngine } from "../../subgraphs/masthead-api/engine/engine.js";
 import { tell } from "../../subgraphs/masthead-api/engine/runtime.js";
 import {
@@ -50,13 +54,16 @@ interface Order {
     | "loseKey"
     | "loseChannel"
     | "post"
+    | "manyArticles"
+    | "copiedPicture"
     | "fireWithSealOf";
   channelId: string;
   deliveryId: string;
   input: Omit<PublishInput, "deliveryId">;
   since: string;
-  /** For `post`. */
+  /** For `post`, and for `manyArticles` the one to copy, and how often. */
   postId: string;
+  count: number;
   /** For `loseChannel`. */
   publicationId: string;
   /** For `fireWithSealOf`: how old the seal is. */
@@ -102,6 +109,107 @@ export class EngineTrialSubgraph extends Subgraph {
     renameSync(`${file}.tmp`, file.replace(".order.", ".answer."));
   }
 
+  /** As if so many more had gone out in the years before, each of 8 KB. */
+  private async copyArticle(postId: string, count: number): Promise<void> {
+    const ledger = await publishingTables(this.relationalDb);
+    const blog = await blogTables(this.relationalDb);
+    const of = "post_id";
+    const [sealed, row, article] = await Promise.all([
+      ledger
+        .selectFrom("sealed")
+        .selectAll()
+        .where(of, "=", postId)
+        .where("channel_id", "=", "blog")
+        .orderBy("number", "desc")
+        .executeTakeFirstOrThrow(),
+      ledger
+        .selectFrom("deliveries")
+        .selectAll()
+        .where(of, "=", postId)
+        .where("channel_id", "=", "blog")
+        .executeTakeFirstOrThrow(),
+      blog
+        .selectFrom("articles")
+        .selectAll()
+        .where(of, "=", postId)
+        .executeTakeFirstOrThrow(),
+    ]);
+    const text = `<p>${"The first proof came back at seven, still damp. ".repeat(6)}</p>`;
+    for (let from = 1; from <= count; from += 100) {
+      const part = Array.from({ length: 100 }, (_, i) => {
+        const n = from + i;
+        const out_at = new Date(Date.parse(article.out_at) - n * 3_600_000);
+        const { title } = JSON.parse(sealed.copy) as { title: string };
+        const renamed = sealed.copy.replaceAll(title, `Old news ${n}`);
+        const copy = {
+          ...(JSON.parse(renamed) as object),
+          html: text.repeat(28),
+        };
+        return {
+          post_id: `old-${n}`,
+          copy: JSON.stringify(copy),
+          slug: `old-news-${n}`,
+          tags: JSON.stringify([`year-${n % 40}`, "news"]),
+          out_at: out_at.toISOString(),
+        };
+      });
+      await ledger
+        .insertInto("sealed")
+        .values(part.map(({ post_id, copy }) => ({ ...sealed, post_id, copy })))
+        .execute();
+      await ledger
+        .insertInto("deliveries")
+        .values(
+          part.map(({ post_id }) => ({
+            ...{ ...row, post_id, delivery_id: crypto.randomUUID() },
+          })),
+        )
+        .execute();
+      await blog
+        .insertInto("articles")
+        .values(
+          part.map(({ copy: _, ...rest }) => ({
+            ...article,
+            ...rest,
+            changed_at: rest.out_at,
+          })),
+        )
+        .execute();
+    }
+  }
+
+  /** Gives an article a picture from another server, of so many bytes. */
+  private async addPicture(post_id: string, bytes: number): Promise<string> {
+    const ledger = await publishingTables(this.relationalDb);
+    const blog = await blogTables(this.relationalDb);
+    const file = `${randomBytes(18).toString("base64url")}.png`;
+    const source = "src:https://elsewhere.example/large.png";
+    await ledger
+      .insertInto("media")
+      .values({
+        ...{ name: file, post_id, source, mime_type: "image/png", bytes },
+        ...{ width: 4, height: 4, problem: null, at: new Date().toISOString() },
+        data: randomBytes(bytes).toString("base64"),
+      })
+      .execute();
+    const { copy } = await ledger
+      .selectFrom("sealed")
+      .select("copy")
+      .where("post_id", "=", post_id)
+      .executeTakeFirstOrThrow();
+    const images = [{ source, shown: "large.png", name: file }];
+    await ledger
+      .updateTable("sealed")
+      .set({
+        copy: JSON.stringify({ ...(JSON.parse(copy) as object), images }),
+      })
+      .where("post_id", "=", post_id)
+      .execute();
+    const name = nameForReaders(file);
+    await blog.insertInto("files").values({ name, post_id, file }).execute();
+    return name;
+  }
+
   private async carryOut(order: Order): Promise<unknown> {
     const { channelId, deliveryId, input, since } = order;
     switch (order.what) {
@@ -126,6 +234,10 @@ export class EngineTrialSubgraph extends Subgraph {
       }
       case "post":
         return (await switchboard().client.read.get(order.postId)).state;
+      case "manyArticles":
+        return this.copyArticle(order.postId, order.count);
+      case "copiedPicture":
+        return this.addPicture(order.postId, order.count);
       case "loseKey":
         return sealKeys().remove(channelId);
       case "loseChannel": {
