@@ -22,11 +22,11 @@ export function SlotsPart() {
       title="Slots"
       about={`When posts go out, week after week, on the clock of ${times.city}. Posts take the next free one, and the desk shows the gaps.`}
     >
-      <ol className="mh-week">
+      <ol className="mh-slotweek">
         {weekOf(slots).map(({ weekday, name, slots: all }) => (
           <li key={weekday} data-free={all.length === 0 || undefined}>
             <h3 className="text-mh-sm font-semibold">{name}</h3>
-            <div className="mh-week-slots">
+            <div className="mh-slotweek-day">
               {all.map((slot) => (
                 <SlotCard
                   key={slot.id}
@@ -96,10 +96,10 @@ function SlotCard({
     </>
   );
   return onOpen ? (
-    <button type="button" className="mh-slot" onClick={onOpen}>
+    <button type="button" className="mh-slotcard" onClick={onOpen}>
       {inside}
     </button>
   ) : (
-    <div className="mh-slot">{inside}</div>
+    <div className="mh-slotcard">{inside}</div>
   );
 }
