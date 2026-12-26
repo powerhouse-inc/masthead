@@ -14,7 +14,7 @@ import { switchboard } from "./switchboard.js";
 const logged = new Set<string>();
 
 /** For what is wrong with a document, and comes up again with every look. */
-function logOnce(what: string, error: unknown) {
+export function logOnce(what: string, error: unknown) {
   const about = `${what} ${String(error)}`;
   if (logged.has(about)) return;
   logged.add(about);
@@ -91,6 +91,55 @@ export async function ifNotGone<TDocument extends PHDocument = PHDocument>(
     "NOT_NOW",
     "The Switchboard can't find a part of this at the moment, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs the Switchboard: its log says which document it is.",
   );
+}
+
+/**
+ * Whether the document is there, for certain either way: refuses if that can't
+ * be told. For whatever is a yes or a no for good.
+ */
+export async function isThere(id: string): Promise<boolean> {
+  try {
+    const { state } = await switchboard().view.get(id, {
+      scopes: ["document"],
+    });
+    return state.document.isDeleted !== true;
+  } catch {
+    return (await ifNotGone(id)) !== undefined;
+  }
+}
+
+/**
+ * Refuses if the log has more of the document than what was read of it. While
+ * the reactor reads its documents in again, it can show one as it was a while
+ * ago. So whatever a document doesn't have says nothing before this has run,
+ * with the very document that was looked at.
+ */
+export async function requireCurrent(
+  { header: { id, revision } }: PHDocument,
+  scopes: string[] = ["global"],
+): Promise<void> {
+  const { read } = switchboard().client;
+  for (const scope of scopes) {
+    const { results } = await withOwnId(
+      () =>
+        read.getOperations(
+          id,
+          { scopes: [scope] },
+          { sinceRevision: revision[scope] ?? 0 },
+          { cursor: "", limit: 1 },
+        ),
+      "readable",
+    );
+    if (results.length === 0) continue;
+    logOnce(
+      `Document ${id}`,
+      "the reactor has shown an earlier state of it than its log has. Masthead concludes nothing from that, and looks again later",
+    );
+    throw problem(
+      "NOT_NOW",
+      "The Switchboard hasn't read all of this in yet, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs the Switchboard: its log says which document it is.",
+    );
+  }
 }
 
 /**

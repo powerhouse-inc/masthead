@@ -2,7 +2,9 @@
  * What a document hangs under. The Switchboard passes on every right to a
  * document to whatever hangs under it, so a second parent is a second way in.
  */
-import { byId, isDeleted } from "./by-id.js";
+import { problem } from "../errors.js";
+import { isThere } from "./by-id.js";
+import { withOwnId } from "./own-id.js";
 import { switchboard } from "./switchboard.js";
 
 /**
@@ -27,14 +29,14 @@ export async function parentsOf(documentId: string): Promise<string[]> {
 /**
  * Whether the document hangs under anything but this drive that rights could
  * come from. A deleted parent passes none on, and nobody can take its link back.
- * One that only can't be found counts.
+ * Refuses if it can't be told whether one is deleted.
  */
 export async function hangsUnderOthers(
   documentId: string,
   driveId?: string,
 ): Promise<boolean> {
   for (const id of await parentsOf(documentId)) {
-    if (id !== driveId && !(await isDeleted(id))) return true;
+    if (id !== driveId && (await isThere(id))) return true;
   }
   return false;
 }
@@ -44,9 +46,46 @@ export async function hangsOnlyUnder(
   documentId: string,
   driveId: string,
 ): Promise<boolean> {
+  if (!(await parentsOf(documentId)).includes(driveId)) {
+    if (!(await isLinked(documentId, driveId))) return false;
+    throw problem(
+      "NOT_NOW",
+      "The Switchboard hasn't read in yet where all parts of this publication belong, so nothing was changed. Try again in a minute.",
+    );
+  }
   return (
-    (await parentsOf(documentId)).includes(driveId) &&
-    !(await hangsUnderOthers(documentId, driveId)) &&
-    (await byId(driveId, { scopes: ["document"] })) !== undefined
+    !(await hangsUnderOthers(documentId, driveId)) && (await isThere(driveId))
   );
+}
+
+/** Whether the drive's log says that the document hangs there. */
+async function isLinked(documentId: string, driveId: string): Promise<boolean> {
+  const { read } = switchboard().client;
+  const actionTypes = ["ADD_RELATIONSHIP", "REMOVE_RELATIONSHIP"];
+  let is = false;
+  let cursor: string | undefined = "";
+  while (cursor !== undefined) {
+    const paging = { cursor, limit: 200 };
+    const page: Awaited<ReturnType<typeof read.getOperations>> =
+      await withOwnId(
+        () =>
+          read.getOperations(
+            driveId,
+            { scopes: ["document"] },
+            { actionTypes },
+            paging,
+          ),
+        "readable",
+      );
+    for (const { action, error, deniedReason } of page.results) {
+      const { targetId, relationshipType } = action.input as {
+        targetId?: string;
+        relationshipType?: string;
+      };
+      if (targetId !== documentId || relationshipType !== "child") continue;
+      if (!error && !deniedReason) is = action.type === actionTypes[0];
+    }
+    cursor = page.nextCursor;
+  }
+  return is;
 }

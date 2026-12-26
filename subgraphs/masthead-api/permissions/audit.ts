@@ -15,23 +15,22 @@ import {
   type PHDocument,
 } from "document-model";
 import { isAnswer, logFailure } from "../errors.js";
-import { byId, ifNotGone } from "./by-id.js";
+import { ifNotGone, requireCurrent } from "./by-id.js";
 import { grantsAgain, isOurs, madeFor } from "./create.js";
 import { driveIsClosed } from "./drive.js";
 import {
   driveOf,
-  findPublication,
   groupsIn,
+  isInPlace,
   isIntact,
   isPostOf,
-  type DriveId,
+  isPublication,
 } from "./find.js";
 import { withOwnId } from "./own-id.js";
 import {
   DISCUSS,
   EDIT_POSTS,
   grantsFrom,
-  groupsOf,
   policiesOf,
   sameGrants,
   SERVER_ONLY,
@@ -79,10 +78,19 @@ export async function checkHistory(
 ): Promise<HistoryCheck> {
   let problem: Problem | undefined;
   try {
-    await requireReadable(postId, publicationId);
-    problem = await problemOf(postId, publicationId);
-    // Something may have been missing just now, and looked like a change.
-    if (problem) await requireReadable(postId, publicationId);
+    // For both looks at once: while somebody claims the post's id in a loop,
+    // each read is a race, and those that run together win it together.
+    let logs: Promise<Log[]> | undefined;
+    const read = async (look: number) => {
+      logs ??= Promise.all([logOf(postId), logOf(postId)]);
+      return (await logs)[look];
+    };
+    problem = await problemOf(postId, publicationId, () => read(0), true);
+    // Any single look can be wrong for a moment, in both directions.
+    const again = await problemOf(postId, publicationId, () => read(1));
+    if (problem?.detail !== again?.detail) {
+      throw new Error("Two looks at it didn't say the same");
+    }
   } catch (error) {
     // The log has these already.
     if (isAnswer(error)) return { ok: false, later: error.message };
@@ -94,53 +102,49 @@ export async function checkHistory(
   return { ok: false, reason: problem.reason };
 }
 
-/**
- * Refuses unless the post, its publication, the drive and the groups can all be
- * found, or are certainly gone. What only can't be found at the moment would
- * look like a post that somebody has tampered with.
- */
-async function requireReadable(
-  postId: string,
-  publicationId: string,
-): Promise<void> {
-  await ifNotGone(postId);
-  const publication = await ifNotGone(publicationId);
-  if (!publication) return;
-  const driveId = madeFor(publication);
-  const groups = groupsOf(publication.state.auth.grants);
-  for (const id of [
-    driveId,
-    groups?.admins,
-    groups?.editors,
-    groups?.authors,
-  ]) {
-    if (id) await ifNotGone(id);
-  }
-}
-
 interface Problem {
   reason: string;
   /** For the log. */
   detail: string;
 }
 
-/** The publication, if it is the one that counts in its drive. */
-async function findIfInUse(publicationId: string) {
-  const document = await byId(publicationId);
-  const driveId = document && (madeFor(document) as DriveId | undefined);
-  const publication = driveId && (await findPublication(driveId));
-  return publication?.header.id === publicationId ? publication : undefined;
-}
-
+/**
+ * What speaks against the post, if anything does. Refuses if a part of it only
+ * can't be found, or was shown in an earlier state: that proves nothing.
+ */
 async function problemOf(
   postId: string,
   publicationId: string,
+  readLog: () => Promise<Log>,
+  /** Whether to ask the logs if both are as they are now. Once does for both. */
+  mustBeCurrent = false,
+): Promise<Problem | undefined> {
+  const post = await ifNotGone(postId);
+  if (!post) return { reason: GONE, detail: "it is gone" };
+  const publication = await ifNotGone(publicationId);
+  if (!publication) {
+    return { reason: FOREIGN, detail: "its publication is gone" };
+  }
+  const problem = await problemIn(post, publication, readLog);
+  if (!mustBeCurrent) return problem;
+  await requireCurrent(publication, ["auth", "global"]);
+  // Without a problem, its log was read, and compared with it.
+  if (problem) await requireCurrent(post, ["document", "auth", "global"]);
+  return problem;
+}
+
+async function problemIn(
+  post: PHDocument,
+  publication: PHDocument,
+  readLog: () => Promise<Log>,
 ): Promise<Problem | undefined> {
   const { key } = switchboard().host;
-  const post = await byId(postId);
-  if (!post) return { reason: GONE, detail: "it is gone" };
-  const publication = await findIfInUse(publicationId);
-  if (!publication || !(await isPostOf(post, publication))) {
+  const postId = post.header.id;
+  if (
+    !isPublication(publication) ||
+    !(await isInPlace(publication)) ||
+    !(await isPostOf(post, publication))
+  ) {
     return {
       reason: FOREIGN,
       detail: "it isn't one of the publication's posts, or is in other places",
@@ -159,11 +163,14 @@ async function problemOf(
     return { reason: CHANGED, detail: "its policy isn't ours" };
   }
 
-  const [document, auth, global] = await Promise.all(
-    ["document", "auth", "global"].map((scope) => operationsOf(postId, scope)),
-  );
+  const { document, auth, global } = await readLog();
+  const log = [...document, ...auth, ...global];
   // For a moment, the id can lead to whoever has it as a slug.
   if (madeBy(document) !== postId) throw new Error("Its log couldn't be read");
+  const { revision } = post.header;
+  if (log.some(({ index, action }) => index >= (revision[action.scope] ?? 0))) {
+    throw new Error("Its log has more than what was shown of it");
+  }
   const itself = countingRows(document);
   const access = countingRows(auth);
   if (
@@ -388,6 +395,22 @@ function isGenuine(operation: Operation, serverKey: string): boolean {
     named === named.toLowerCase() &&
     signer?.user.address === named
   );
+}
+
+/** Every scope of a post's log. */
+interface Log {
+  document: Operation[];
+  auth: Operation[];
+  global: Operation[];
+}
+
+async function logOf(documentId: string): Promise<Log> {
+  const [document, auth, global] = await Promise.all(
+    ["document", "auth", "global"].map((scope) =>
+      operationsOf(documentId, scope),
+    ),
+  );
+  return { document, auth, global };
 }
 
 /** All rows of a scope, oldest first, also those that were replaced. */

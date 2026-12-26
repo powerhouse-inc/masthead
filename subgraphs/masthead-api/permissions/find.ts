@@ -14,7 +14,7 @@ import {
   publicationOfDrive,
   sharedIndex,
 } from "../../../processors/post-index/queries.js";
-import { byId, inPages } from "./by-id.js";
+import { byId, ifNotGone, inPages, requireCurrent } from "./by-id.js";
 import {
   allRemembered,
   isMarked,
@@ -188,7 +188,10 @@ export async function formerKeys(): Promise<string[]> {
   return [...keys];
 }
 
-async function isInPlace(publication: PublicationDocument): Promise<boolean> {
+/** Whether it is a finished publication of ours. */
+export async function isInPlace(
+  publication: PublicationDocument,
+): Promise<boolean> {
   const groups = groupsOf(publication.state.auth.grants);
   const driveId = madeFor(publication);
   if (!groups || !driveId) return false;
@@ -207,6 +210,7 @@ export function driveOf(publication: PublicationDocument): DriveId {
 /**
  * Whether the publication and its groups are still as they were made, and hang
  * under their drive only. Under another one, they would be open to its owner.
+ * Refuses if that can't be told just now.
  */
 export async function isIntact(
   publication: PublicationDocument,
@@ -214,13 +218,18 @@ export async function isIntact(
   const { host } = switchboard();
   const driveId = driveOf(publication);
   const policy = policyOf(groupDocumentType, host.key);
+  const isGroup = async (id: string) => {
+    const group = await ifNotGone(id);
+    if (!group) return false;
+    if (await isOurs(group, policy, driveId)) return true;
+    await requireCurrent(group, ["auth", "global"]);
+    return false;
+  };
   const checks = await Promise.all([
     hangsOnlyUnder(publication.header.id, driveId),
     ...Object.values(groupsIn(publication)).flatMap((id) => [
       hangsOnlyUnder(id, driveId),
-      byId(id).then(
-        (group) => group !== undefined && isOurs(group, policy, driveId),
-      ),
+      isGroup(id),
     ]),
   ]);
   return checks.every(Boolean);
