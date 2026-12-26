@@ -5,6 +5,7 @@
  */
 import type { Insertable, Selectable } from "kysely";
 import { createHash } from "node:crypto";
+import { within } from "../../../processors/post-index/patience.js";
 import type { PublishingDB, PublishingTables } from "./tables.js";
 
 export type Row = Selectable<PublishingDB["deliveries"]>;
@@ -97,9 +98,30 @@ const FILE = [
   ...["width", "height", "problem", "at"],
 ] as (keyof Omit<FileRow, "data">)[];
 
+/** A query that takes longer has failed. It may still come through. */
+const LIMIT = 30_000;
+
+/**
+ * Whatever waits for a query holds locks, so none may take for ever. For the
+ * states of a delivery, one that is given up is like a crash right after it.
+ */
 export function relationalLedger(
   open: () => Promise<PublishingTables>,
+  limit = LIMIT,
 ): Ledger {
+  const ledger = unlimited(open);
+  const limited = Object.entries(ledger).map(([name, query]) => [
+    name,
+    (...args: unknown[]) =>
+      within(
+        (query as (...all: unknown[]) => Promise<unknown>)(...args),
+        limit,
+      ),
+  ]);
+  return Object.fromEntries(limited) as Ledger;
+}
+
+function unlimited(open: () => Promise<PublishingTables>): Ledger {
   return {
     async rowsOf(postId) {
       const db = await open();

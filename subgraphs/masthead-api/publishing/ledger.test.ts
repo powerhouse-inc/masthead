@@ -157,3 +157,9 @@ it("holds a post for one reason at a time", async () => {
   await ledger.letGo("held-1");
   expect(await ledger.held("held-1")).toBeUndefined();
 });
+
+it("gives up a query that never answers", async () => {
+  const hanging = relationalLedger(() => new Promise(() => {}), 20);
+  await expect(hanging.rowsOf("a")).rejects.toThrow("took longer than 20 ms");
+  await expect(hanging.unfinished()).rejects.toThrow("took longer than 20 ms");
+});

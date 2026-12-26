@@ -213,13 +213,17 @@ new ids.
 - A look says when the next one makes sense. Until then the post is left alone,
   unless it has changed, and for 10 minutes at most.
 - After a failure the waits grow from 15 seconds to 10 minutes.
+- Each query and call of a round has 30 seconds, and so has every query of the
+  ledger. One that never answers fails the round, and the next one goes on. An
+  engine that doesn't answer counts as off, so the blog doesn't wait for it.
 - `wake(postId)` looks at once, for whoever has just changed something. It must
   not be called while holding a lock, and nobody waits for it.
 
 What may keep posts from going out is said once in the log and in
 `mastheadFeatures.publishingTroubles`: an index that hasn't swept for half an
 hour, an engine that is off, a clock that has jumped, posts that can't be looked
-at, a database that doesn't answer.
+at, a database that doesn't answer, and, whatever the reason, that no round has
+ended for five minutes.
 
 With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and
 "publish now", "send it again" and "take it off the blog" are refused with

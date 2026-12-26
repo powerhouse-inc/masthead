@@ -7,7 +7,9 @@
  * its deliveries, `release.ts` what may go now, `hand-over.ts` the send itself,
  * and `words.ts` what people are told.
  */
+import { within } from "../../../processors/post-index/patience.js";
 import { publicationLock } from "../access.js";
+import type { Engine } from "../engine/engine.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
 import { madeFor } from "../permissions/create.js";
@@ -30,6 +32,7 @@ import {
   iso,
   nothing,
   readPost,
+  SECOND,
   type At,
   type Hold,
   type IsOn,
@@ -38,9 +41,22 @@ import {
   type Step,
   type Task,
 } from "./step.js";
-import { FOREIGN, OPEN } from "./words.js";
+import { ENGINE_SILENT, FOREIGN, OPEN } from "./words.js";
 
 export type { PublisherParts } from "./step.js";
+
+/** An engine that takes longer to say whether it runs counts as off. */
+const ENGINE_LIMIT = 30 * SECOND;
+
+/** Whether the engine runs. Always answers, or the blog would wait for it. */
+export const engineState = (
+  engine: Pick<Engine, "available">,
+  limit = ENGINE_LIMIT,
+): Promise<IsOn> =>
+  within(engine.available(), limit).catch((error: unknown) => {
+    logFailure("The workflow engine doesn't say whether it runs", error);
+    return { ok: false, reason: ENGINE_SILENT };
+  });
 
 export type Publisher = ReturnType<typeof createPublisher>;
 
@@ -112,7 +128,7 @@ export function createPublisher(parts: PublisherParts) {
     const since = iso();
     // Everything is had at the first turn, unless the post changes meanwhile.
     for (let turn = 0; turn < 5; turn++) {
-      const isOn = await engine.available();
+      const isOn = await engineState(engine);
       const step = await underLocks(postId, (at) => goOn(at, since, isOn));
       for (const task of step.tasks) begin(postId, task);
       if (step.wanted.length === 0) return step.next;

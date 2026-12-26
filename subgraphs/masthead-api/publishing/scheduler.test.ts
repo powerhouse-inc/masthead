@@ -186,6 +186,77 @@ describe("a round", () => {
     expect(looks).toEqual(["a"]);
   });
 
+  it.each(["duePosts", "passedPosts", "lastSweep"] as const)(
+    "ends although %s never answers",
+    async (name) => {
+      scheduler = make({ limit: 20 });
+      due = [post("a")];
+      vi.mocked(queries[name]).mockImplementationOnce(
+        () => new Promise<never>(() => {}),
+      );
+      await round();
+      expect(scheduler.troubles()).toEqual([
+        expect.stringMatching(/can't ask its database/),
+      ]);
+      pass(EVERY);
+      await round();
+      expect(looks).toContain("a");
+      expect(scheduler.troubles()).toEqual([]);
+    },
+  );
+
+  it.each(["isAllowed", "settleSwaps"])(
+    "ends although %s never answers",
+    async (name) => {
+      let calls = 0;
+      const once = () =>
+        calls++ === 0 ? new Promise(() => {}) : Promise.resolve(true);
+      scheduler = make({ limit: 20, [name]: once });
+      due = [post("a")];
+      await round();
+      pass(EVERY);
+      await round();
+      expect(looks).toContain("a");
+    },
+  );
+
+  it("goes on with an engine that never answers, and says so", async () => {
+    engine = new Promise(() => {}) as never;
+    scheduler = make({ limit: 20 });
+    pass(6 * MINUTE);
+    swept = new Date();
+    due = [post("a")];
+    await round();
+    expect(looks).toEqual(["a"]);
+    expect(scheduler.troubles()).toEqual([
+      expect.stringMatching(/workflow engine doesn't answer/),
+    ]);
+  });
+
+  it("is told if none has ended for five minutes, whatever holds it up", async () => {
+    // As if a limit didn't hold.
+    const { promise, resolve } = Promise.withResolvers<never[]>();
+    vi.mocked(queries.duePosts).mockImplementation(() => promise);
+    void scheduler.round();
+    pass(4 * MINUTE);
+    void scheduler.round();
+    expect(scheduler.troubles()).toEqual([]);
+    pass(2 * MINUTE);
+    void scheduler.round();
+    expect(scheduler.troubles()).toEqual([
+      expect.stringMatching(/hasn't got through .* for 6 minutes.*restart it/),
+    ]);
+    pass(MINUTE);
+    void scheduler.round();
+    const said = log.mock.calls.filter(([line]) =>
+      /minutes/.test(String(line)),
+    );
+    expect(said).toHaveLength(1);
+    resolve([]);
+    await round();
+    expect(scheduler.troubles()).toEqual([]);
+  });
+
   it("begins with the swaps that a crash has cut in half", async () => {
     const settleSwaps = vi.fn(() => {
       expect(looks).toEqual([]);
