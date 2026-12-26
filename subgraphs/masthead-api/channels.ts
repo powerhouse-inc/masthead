@@ -12,6 +12,7 @@ import { moduleById } from "../../integrations/registry.js";
 import type { IntegrationModule } from "../../integrations/types.js";
 import { newChannel } from "../../lib/new-channel.js";
 import { requireMember, requireRole } from "./access.js";
+import { removeConnected } from "./engine/connections.js";
 import { problem, refusal } from "./errors.js";
 import { MastheadChannelUse } from "./schema.js";
 import {
@@ -126,13 +127,15 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadRemoveChannel", {
     description:
-      "Removes a channel, also from the presets that use it. See mastheadChannelUse.",
+      "Disconnects a channel and removes it, also from the presets that use it. See mastheadChannelUse.",
     args: { ...CALL, id: ph.OID({ required: true }) },
     type: DONE,
     resolve: (call) =>
-      change(call, "manageChannels", () => [
-        actions.removeChannel({ id: call.args.id }),
-      ]),
+      removeConnected(call, () =>
+        change(call, "manageChannels", () => [
+          actions.removeChannel({ id: call.args.id }),
+        ]),
+      ),
   }),
 
   schema.query("mastheadChannelUse", {

@@ -69,6 +69,7 @@
   "scripts": {
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
+    "test:engine": "vitest run --config scripts/test-engine/vitest.config.ts",
     "test:coverage": "vitest run --coverage --passWithNoTests",
     "lint": "ph-cli generate connect-routes && oxlint --type-aware --type-check",
     "lint:fix": "ph-cli generate connect-routes && oxlint --type-aware --type-check --fix",
@@ -111,6 +112,7 @@
     "@powerhousedao/shared": "6.3.9",
     "@powerhousedao/switchboard": "6.3.9",
     "@powerhousedao/vetra-studio": "6.3.9",
+    "@powerhousedao/workflow": "6.3.9",
     "@renown/sdk": "6.3.9",
     "@tailwindcss/cli": "^4.1.18",
     "@tailwindcss/vite": "^4.1.18",
