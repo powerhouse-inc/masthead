@@ -112,8 +112,15 @@ describe("who and what stays", () => {
     );
     newsroom.become("dario");
     expect(rulesOf(newsroom).whyNot("sewing")).toBeNull();
+    expect(rulesOf(newsroom).paused).toBeNull();
     newsroom.setOnline(false);
-    expect(rulesOf(newsroom).whyNot("sewing")).toMatch(/offline/);
+    const { whyNot, paused } = rulesOf(newsroom);
+    // A pause, and not the post's or the person's own reason.
+    expect(paused).toMatch(/offline/);
+    expect(whyNot("sewing")).toBe(paused);
+    expect(whyNot("glue")).not.toBe(paused);
+    newsroom.become("mika");
+    expect(rulesOf(newsroom).whyNot("sewing")).toMatch(/^Editors/);
   });
 
   it("is over once it goes out", () => {

@@ -1,11 +1,12 @@
 /** A post that can be opened and moved, for the calendar and the board. */
 import type { ReactNode } from "react";
-import { followingOf } from "../lib/calendar.js";
+import { followingOf, type Following } from "../lib/calendar.js";
 import type { PostDoc } from "../lib/newsroom.js";
 import { hrefOf } from "../lib/place.js";
-import { placesOf } from "../lib/places.js";
+import { placesOf, stuckPlaces } from "../lib/places.js";
 import { followingLook, planLook } from "../lib/plan-look.js";
 import { slotOf, titleOf, type Look } from "../lib/standing.js";
+import { joined } from "../lib/time.js";
 import { useMinute, useRoom } from "../lib/use-newsroom.js";
 import { Icon } from "./icons.js";
 import { PostMarks } from "./PostCard.js";
@@ -15,11 +16,18 @@ export interface PostTileProps {
   post: PostDoc;
   /** `s` has its title and one line, for the month. */
   size?: "s" | "m";
+  /** Its way in one line: the first time, and how many places come after it. */
+  isShort?: boolean;
   /** The last line. Without it, how the post stands. */
   children?: ReactNode;
 }
 
-export function PostTile({ post, size = "m", children }: PostTileProps) {
+export function PostTile({
+  post,
+  size = "m",
+  isShort = false,
+  children,
+}: PostTileProps) {
   const room = useRoom();
   const now = useMinute();
   const look = planLook(post.state, room, now);
@@ -32,7 +40,7 @@ export function PostTile({ post, size = "m", children }: PostTileProps) {
       size={size}
       hint={size === "s" ? `${title}. ${text}` : undefined}
     >
-      {size === "m" && <Route post={post} />}
+      {size === "m" && <Route post={post} isShort={isShort} />}
       {children ?? <small data-urgent={urgent || undefined}>{text}</small>}
     </TileFrame>
   );
@@ -73,6 +81,7 @@ export function TileFrame({
     >
       <a
         className="mh-hl mh-tile-link"
+        dir="auto"
         href={hrefOf("post", post.id)}
         draggable={false}
         title={hint}
@@ -80,14 +89,15 @@ export function TileFrame({
         {title}
       </a>
       {children}
-      {movable.why === null && (
+      {(movable.why === null || movable.isPaused) && (
         <button
           type="button"
           data-stays
           className="mh-tile-move"
           aria-label={`Move “${title}”`}
           aria-pressed={movable.isHeld}
-          title="Move it (M)"
+          aria-disabled={movable.isPaused || undefined}
+          title={movable.why ?? "Move it (M)"}
           onClick={movable.pick}
         >
           <Icon name="move" />
@@ -98,7 +108,7 @@ export function TileFrame({
 }
 
 /** Where it goes, and when the places that follow get it. */
-function Route({ post }: { post: PostDoc }) {
+function Route({ post, isShort }: { post: PostDoc; isShort: boolean }) {
   const room = useRoom();
   const { times } = room;
   const following = followingOf(post, room, useMinute());
@@ -107,21 +117,61 @@ function Route({ post }: { post: PostDoc }) {
     .map(({ channelId }) => channelId)
     .filter((channelId) => !later.has(channelId));
   const at = slotOf(post.state);
-  const clock = (moment: number) =>
-    at !== null && times.day(moment) !== times.day(at)
-      ? `${times.weekday(moment)} ${times.clock(moment)}`
-      : times.clock(moment);
+  function clock(moment: number | null) {
+    if (moment === null) return isShort ? "later" : "after the link";
+    const isSameDay = at === null || times.day(moment) === times.day(at);
+    const day = isSameDay ? "" : `${times.weekday(moment)} `;
+    return `${day}${times.clockName(moment)}`;
+  }
   if (post.state.destinations.length === 0) return null;
+  const shown = isShort ? following.slice(0, 1) : following;
   return (
-    <span className="mh-route">
+    <span className="mh-route" data-short={isShort || undefined}>
       {first.length > 0 && <PostMarks post={post} only={first} />}
-      {following.map(({ at: moment, channels }) => (
-        <span key={moment} className="mh-route-then">
-          <small>{moment === null ? "after the link" : clock(moment)}</small>
+      {shown.map(({ at: moment, channels }) => (
+        <span
+          key={moment}
+          className="mh-route-then"
+          title={moment === null ? "after the link" : undefined}
+        >
+          <small>{clock(moment)}</small>
           <PostMarks post={post} only={channels} />
         </span>
       ))}
+      <More post={post} places={following.slice(shown.length)} clock={clock} />
     </span>
+  );
+}
+
+/** The places that have no room, as a number. Red if one of them is held up. */
+function More({
+  post: { state },
+  places,
+  clock,
+}: {
+  post: PostDoc;
+  places: readonly Following[];
+  clock: (at: number | null) => string;
+}) {
+  const room = useRoom();
+  const channels = places.flatMap((one) => one.channels);
+  if (channels.length === 0) return null;
+  const words = places
+    .map(({ at, channels: some }) => {
+      const names = joined(some.map(room.channelName));
+      return `${clock(at)} ${names}`;
+    })
+    .join(", ");
+  const held = stuckPlaces(state, room);
+  return (
+    <small
+      className="mh-route-more"
+      title={words}
+      data-urgent={channels.some((id) => held.includes(id)) || undefined}
+    >
+      <span aria-hidden="true">+{channels.length}</span>
+      <span className="sr-only">, {words}</span>
+    </small>
   );
 }
 
@@ -154,7 +204,9 @@ export function FollowTile({
       title={`${what} of “${titleOf(post)}”`}
     >
       {size === "m" && <PostMarks post={post} only={channels} />}
-      <span className="mh-hl">{titleOf(post)}</span>
+      <span className="mh-hl" dir="auto">
+        {titleOf(post)}
+      </span>
       <small data-urgent={trouble ? true : undefined}>
         {clock && `${clock} `}
         {trouble ?? `${what}${STAGES[stage]}`}

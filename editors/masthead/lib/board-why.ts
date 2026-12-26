@@ -6,6 +6,7 @@ import { approvalState } from "../../../document-models/post/approval.js";
 import { blocking, problems } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
 import { channelStateIn } from "./channel-state.js";
+import { OFFLINE } from "./moving-slots.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { titleOf } from "./standing.js";
@@ -25,20 +26,20 @@ export function whyStays(
   isOnline: boolean,
 ): string | null {
   if (!post) return "This post isn’t there any more.";
-  if (!isOnline) return "You are offline. Move it once the connection is back.";
   const { state } = post;
   const title = quoted(post);
   if (state.status === "PUBLISHING") {
     return `${title} is going out, so nothing can move it now.`;
   }
-  if (mayArchive(room)) return null;
+  const paused = isOnline ? null : OFFLINE;
+  if (mayArchive(room)) return paused;
   if (state.status === "PUBLISHED") {
     return `${title} is out. Only editors and admins can put it away.`;
   }
   if (state.status === "ARCHIVED") {
     return `${title} was put away. Only editors and admins can bring it back.`;
   }
-  if (mayWork(state, room)) return null;
+  if (mayWork(state, room)) return paused;
   const writer = state.author ? room.shortName(state.author.id) : "somebody";
   return `This is ${writer}’s post. ${state.author ? writer : "They"} and the editors can move it.`;
 }

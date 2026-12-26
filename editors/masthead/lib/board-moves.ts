@@ -16,6 +16,7 @@ import {
 import { COLUMN_NAMES, columnOf, STEPS, type Column } from "./board.js";
 import { freeSlots } from "./gaps.js";
 import type { Arrow, MoveRules, Target } from "./moving.js";
+import { OFFLINE } from "./moving-slots.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { whyHeld, whyRefused } from "./places.js";
 import { needsSlot } from "./plan-look.js";
@@ -235,6 +236,7 @@ export function boardRules(
       return post ? titleOf(post) : "This post";
     },
     whyNot: (id) => whyStays(byId.get(id), room, isOnline),
+    paused: isOnline ? null : OFFLINE,
     nowhere: "This post isn’t there any more.",
     startOf,
     next(_, from, arrow: Arrow) {

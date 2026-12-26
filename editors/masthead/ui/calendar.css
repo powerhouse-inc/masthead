@@ -18,6 +18,12 @@
     align-items: center;
     gap: 12px;
   }
+  .mh-next-free {
+    margin-right: 8px;
+    color: var(--mh-ink-soft);
+    font-size: 0.84375rem;
+    white-space: nowrap;
+  }
   .mh-calendar-body {
     display: grid;
     grid-template-columns: 208px minmax(0, 1fr);
@@ -89,6 +95,7 @@
     align-items: flex-start;
 
     & > .mh-verb {
+      top: 5px;
       margin: 5px 6px 0 0;
     }
   }
@@ -221,24 +228,27 @@
     padding-block: 0;
     border-bottom: 0;
   }
-  /* This moment, between what was and what is to come. */
-  [data-now]:is(.mh-week-time, .mh-week-cell)::before {
+  /* This moment, between what was and what is to come. Other days aren't there
+     yet, or are over, so the line is today's alone. */
+  .mh-week-cell[data-now][data-today]::before {
     content: "";
     position: absolute;
-    inset: -1.5px 0 auto;
-    height: 1.5px;
-    background: var(--mh-red);
-  }
-  .mh-week-cell[data-now][data-today]::before {
     inset: -3px 0 auto;
     z-index: 1;
     height: 4px;
+    background: var(--mh-red);
   }
   .mh-week-now {
     position: absolute;
     left: 0;
     top: -20px;
     color: var(--mh-red);
+  }
+
+  .mh-spot-when {
+    color: var(--mh-ink-soft);
+    font-size: 0.78125rem;
+    line-height: 1.2;
   }
 
   /* ── the week on a phone ────────────────────────────────────────────── */
@@ -314,6 +324,13 @@
     &[data-off] {
       background: var(--mh-wash);
     }
+    /* What is out has the color of such a day otherwise. */
+    &[data-off] .mh-post[data-tone="out"]:not([data-red]) {
+      border-color: var(--mh-rule);
+    }
+    &[data-off] .mh-post[data-tone="out"] {
+      background: var(--mh-paper);
+    }
     & .mh-spot {
       flex: none;
       gap: 4px;
@@ -342,8 +359,8 @@
   .mh-month .mh-verb {
     margin: 0 4px 4px 0;
   }
-  /* It says that it is free, which is enough until one aims at it. */
-  .mh-month .mh-spot:not([data-aim]) > .mh-month-free ~ * > .mh-verb {
+  /* It would lie over a title. The mark around the slot is enough until then. */
+  .mh-month .mh-spot:not([data-aim]) .mh-verb {
     display: none;
   }
   .mh-bar-sign {
@@ -412,7 +429,39 @@
       margin: 0;
     }
   }
+  /* So that a post's way still has room in one line. */
+  @container mh (width <= 1400px) {
+    .mh-week .mh-tile {
+      padding-inline: 6px;
+    }
+    .mh-week .mh-tile[data-soon] {
+      padding-left: 15px;
+    }
+    .mh-week .mh-route[data-short] {
+      column-gap: 3px;
+
+      & .mh-mark {
+        width: 18px;
+        height: 18px;
+      }
+      & .mh-marks,
+      & .mh-route-then {
+        gap: 1px;
+      }
+      & small {
+        font-size: 0.75rem;
+        letter-spacing: -0.02em;
+      }
+    }
+  }
   @container mh (width <= 760px) {
+    .mh-next-free {
+      margin-right: 0;
+    }
+    /* Here it scrolls with the page. */
+    .mh-spare-zone > :is(.mh-press, .mh-rail) > .mh-verb {
+      top: 7.5rem;
+    }
     .mh-calendar {
       padding-bottom: 3rem;
     }
@@ -421,15 +470,30 @@
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 24px;
+      gap: 4px 12px;
+      margin-bottom: 16px;
 
       & > :nth-child(n + 3) {
         width: 100%;
       }
-      & > button {
+      & .mh-link {
         min-height: 2.75rem;
+        margin-left: auto;
         text-align: left;
+      }
+      & .mh-calendar-note {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0 14px;
+      }
+      /* The signs are on the posts below as well, with their words. */
+      & .mh-tally-word {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
       }
       & .mh-iconbtn {
         width: 44px;

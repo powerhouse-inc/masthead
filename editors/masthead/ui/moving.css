@@ -106,6 +106,13 @@
       outline-offset: -2px;
     }
   }
+  .mh-tile-move[aria-disabled="true"] {
+    cursor: not-allowed;
+
+    & svg {
+      opacity: 0.45;
+    }
+  }
   @media (hover: none) {
     .mh-tile-move {
       opacity: 1;
@@ -127,6 +134,19 @@
     & small {
       white-space: nowrap;
     }
+  }
+  .mh-route[data-short] {
+    column-gap: 5px;
+
+    & .mh-marks {
+      gap: 2px;
+    }
+    & .mh-route-then {
+      gap: 3px;
+    }
+  }
+  .mh-route-more {
+    font-weight: 600;
   }
 
   /* ── places ─────────────────────────────────────────────────────────── */
@@ -184,7 +204,7 @@
   .mh-verb {
     position: sticky;
     top: 8rem;
-    bottom: 8rem;
+    bottom: 7rem;
     margin: 0 6px -11px 0;
     padding: 3px 8px 4px;
     border-radius: 999px;

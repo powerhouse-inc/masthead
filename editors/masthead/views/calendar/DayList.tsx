@@ -46,7 +46,7 @@ export function DayList({
             )}
             {spots.map((spot) => (
               <div key={spot.at} className="mh-days-spot">
-                <span className="mh-days-time">{times.clock(spot.at)}</span>
+                <span className="mh-days-time">{times.clockName(spot.at)}</span>
                 <SpotView spot={spot} isLoaded={isLoaded} />
               </div>
             ))}

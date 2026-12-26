@@ -34,6 +34,11 @@ export interface MoveRules {
   nameOf: (id: string) => string;
   /** Why it has to stay where it is, or null. */
   whyNot: (id: string) => string | null;
+  /**
+   * Why nothing at all can be moved for the moment, such as without a
+   * connection. `whyNot` gives the same for what could be moved otherwise.
+   */
+  paused?: string | null;
   /** The place that choosing starts from, or null if there is none. */
   startOf: (id: string) => string | null;
   /** Why there is none. */

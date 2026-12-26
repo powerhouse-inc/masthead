@@ -6,6 +6,7 @@ import {
   clocksOf,
   daysOf,
   followingOf,
+  freeSlotsIn,
   isFree,
   outlookOf,
   withoutSlot,
@@ -155,6 +156,19 @@ describe("a week of the sample", () => {
     const late = NOW + 2 * HOUR;
     const later = daysOf(posts, room, late, THIS_WEEK);
     expect(outlookOf(later, room).sure).toBe(0);
+  });
+
+  it("knows how many slots are free somewhere else", () => {
+    const free = (text: string, to = room) =>
+      freeSlotsIn(posts, to, NOW, week(text));
+    expect(free("2027-01-11")).toBe(1);
+    expect(free("2027-01-18")).toBe(3);
+    expect(free("2027-02-01")).toBe(7);
+    // Over, or nothing that could be free.
+    expect(free("2027-01-04")).toBeNull();
+    expect(free("2027-01-18", roomIn("Europe/Lisbon"))).toBeNull();
+    const full = roomIn("Europe/Lisbon", [2, "10:00"]);
+    expect(free("2027-01-18", full)).toBe(0);
   });
 
   it("takes a post whose slot has passed unapproved as one to plan", () => {

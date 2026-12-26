@@ -121,6 +121,8 @@ export function followPointer(press: Press, mover: Mover) {
 
   function onMove(event: PointerEvent) {
     if (event.pointerId !== pointerId) return;
+    // The button was let go where nobody could hear it.
+    if (event.buttons === 0) return onCancel();
     ({ clientX: x, clientY: y } = event);
     if (!isDragging) {
       if (Math.hypot(x - press.x, y - press.y) < FAR_ENOUGH) return;
@@ -144,7 +146,9 @@ export function followPointer(press: Press, mover: Mover) {
     end();
     void mover.drop();
   }
-  function onCancel() {
+  function onCancel(event?: Event) {
+    // Another finger's or pen's is none of ours.
+    if (event instanceof PointerEvent && event.pointerId !== pointerId) return;
     end();
     if (mover.held()?.how === "drag") mover.cancel();
   }

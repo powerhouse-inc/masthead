@@ -1,4 +1,5 @@
 /** The month in whole weeks. On a phone each day is a link to its week. */
+import { can } from "../../../../lib/roles.js";
 import { isFree, type CalendarDay, type Spot } from "../../lib/calendar.js";
 import { MONTHS } from "../../lib/period.js";
 import { hrefOf } from "../../lib/place.js";
@@ -9,6 +10,7 @@ import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { useIsPhone } from "../../lib/use-width.js";
 import { dayOfMonth, dayText, monthOf, type Day } from "../../lib/weeks.js";
 import { DropZone, FollowTile, PostTile } from "../../ui/index.js";
+import { EDITORS_GIVE } from "./FillSlot.js";
 import type { PageProps } from "./Week.js";
 
 export function Month({
@@ -87,10 +89,11 @@ function BigDay({ day, isOff }: CellProps) {
 }
 
 function MonthSpot({ spot }: { spot: Spot }) {
-  const { times } = useRoom();
+  const { times, me } = useRoom();
   const now = useMinute();
+  const hint = can(me.role, "schedule", false) ? "" : `. ${EDITORS_GIVE}`;
   const { at, slot, isPast, posts, missed, teasers } = spot;
-  const clock = times.clock(at);
+  const clock = times.clockName(at);
   const content = (
     <>
       {posts.map((post) => (
@@ -116,8 +119,8 @@ function MonthSpot({ spot }: { spot: Spot }) {
         <a
           className="mh-month-free"
           href={hrefOf("new", new Date(at).toISOString(), slot.id)}
-          aria-label={`${capital(times.when(at, now))} is free. New post`}
-          title={slot.label ?? undefined}
+          aria-label={`${capital(times.when(at, now))} is free. New post${hint}`}
+          title={`${slot.label ?? "Free slot"}${hint}`}
           draggable={false}
         >
           {clock} free

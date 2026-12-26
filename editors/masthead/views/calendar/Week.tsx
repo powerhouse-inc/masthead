@@ -74,7 +74,12 @@ export function Week({ days, isLoaded }: PageProps) {
               >
                 {spots.map((spot) => (
                   <Fragment key={spot.at}>
-                    <SpotView spot={spot} isLoaded={isLoaded} />
+                    {times.isTwice(spot.at) && (
+                      <small className="mh-spot-when">
+                        {times.clockName(spot.at)}
+                      </small>
+                    )}
+                    <SpotView spot={spot} isLoaded={isLoaded} isShort />
                   </Fragment>
                 ))}
               </div>

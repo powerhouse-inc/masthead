@@ -225,10 +225,15 @@ describe("a post that stays where it is", () => {
 
   it("is any while the connection is gone", () => {
     const newsroom = sampleNewsroom();
+    expect(boardAt(newsroom).paused).toBeNull();
     newsroom.setOnline(false);
-    expect(boardAt(newsroom).whyNot("zip")).toBe(
-      "You are offline. Move it once the connection is back.",
+    const { whyNot, paused } = boardAt(newsroom);
+    expect(paused).toBe(
+      "You are offline. You can move posts once the connection is back.",
     );
+    expect(whyNot("zip")).toBe(paused);
+    // This one wouldn't move with a connection, either.
+    expect(whyNot("glue")).toMatch(/is going out/);
   });
 });
 
