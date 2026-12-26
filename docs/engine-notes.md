@@ -49,9 +49,13 @@ allow it today's operations. Any other change of that policy makes every channel
 "not connected", so it needs a way for the documents that exist.
 
 **Removing a channel disconnects it first**, under the same locks, and is refused
-while a post is going out there. At the start, connections whose channel is in no
-publication any more are taken down, once the engine runs. If a publication of
-ours can't be read then, none is: the secrets couldn't be brought back.
+while a post is going out there. Masthead notes for each connection which
+publication its channel is in (`seal-store.ts`). At the start it takes down the
+connections whose channel is gone, once the engine runs. Only that one
+publication can say so: it has to be found by its id and not list the channel, and
+it is asked again right before. A publication that isn't found or can't be read
+says nothing, and its connections stay, because deleted secrets can't be brought
+back. So they also stay if somebody deletes the whole publication.
 
 ## Never twice, and after a crash
 
@@ -71,11 +75,11 @@ ours can't be read then, none is: the secrets couldn't be brought back.
   (`PH_WORKFLOWS_RUN_RETENTION_DAYS`), with the workflow of a channel that was
   disconnected, and when a database is restored. So Masthead notes by itself how
   many runs it has begun for each delivery (`tries.ts`), before the first one
-  waits for its turn and again before each one begins. If the journal has fewer,
-  if there is no note, or if a run says that it was a repeat and the one before
-  it is missing, only "sent" and "running" pass, and everything else is
-  **unclear**. The notes lie in the same database as the journal, so a backup has
-  both or neither.
+  waits for its turn and again before each one begins. A run that certainly sent
+  nothing doesn't count. If the journal has fewer, if there is no note, or if a
+  run says that it was a repeat and the one before it is missing, only "sent" and
+  "running" pass, and everything else is **unclear**. The notes lie in the same
+  database as the journal, so a backup has both or neither.
 - **A run that says `FAILED` may have been sent.** `results.ts` sorts the
   outcomes by the error's name. A timeout, a crash or an unknown error is
   unclear. A `PENDING` run still goes out by itself, also after a restart.
@@ -117,13 +121,21 @@ engine asks the registry and npm, and falls back to the local bundle if nobody h
 it. So a stranger's step with our connection runs **our** code, not theirs — and
 the seal then refuses it. `pnpm test:engine` runs all of these.
 
-This holds only while nobody but us can publish `@froid1911/*` to the configured
-registry or to npm: a version that is only there would run in place of ours. If the environment's registry lets arbitrary users publish
-under our name, a signed-in person could run their own code with a channel's
-connection and read its secret; the seal would not help. Keep the registry's
-publish rights to us. (Reported to Powerhouse; see the report.)
+**Whoever can publish under our pieces' names gets the secrets of the channels.**
+If a registry that the Switchboard asks, or npm, has a version of
+`@froid1911/piece-masthead-…` that isn't installed, a step that pins this version
+runs the code from there, with our connection. In a trial with a stand-in for the
+registry, a signed-in stranger's workflow got a channel's address, its secret and
+the seal's key that way. The seal doesn't help: it is our code that checks it.
 
-## Two findings for whoever runs the environment
+So **the scope `@froid1911` has to be ours in every registry in use**, on npm too.
+Names that the engine refuses to download, such as one with a `+`, would close
+this, but a Switchboard that loads Masthead itself from a registry's address
+(`PH_REGISTRY_PACKAGES`) refuses such names as well, and then nothing could be
+sent. The names stay as they are until Powerhouse binds a connection to the
+installed piece, and not only to its name.
+
+## For whoever runs the environment
 
 1. **Document-event triggers do no read-check (Powerhouse 6.3.9).** A signed-in
    stranger can build a workflow whose trigger fires on every document
@@ -132,25 +144,29 @@ publish rights to us. (Reported to Powerhouse; see the report.)
    is not Masthead's and affects every package. Until Powerhouse fixes it, only
    people who may read everything should be allowed to create workflows on a
    Switchboard that runs Masthead.
-2. **In production** set `PH_WORKFLOWS_ENABLED=true`, give Postgres a
+2. **Ask no registry in which others can publish under `@froid1911`.** See above.
+3. **In production** set `PH_WORKFLOWS_ENABLED=true`, give Postgres a
    `PH_WORKFLOWS_SECRETS_MASTER_KEY`, and set `PH_WORKFLOWS_SINGLETON_OWNER` to a
    steady name so a restart takes its workflows back at once. Ready-made pieces
    need npm reachable; ours don't.
 
 ## What the publisher has to know
 
-- **`send` right after the claim, and `outcome` for everything that was left
-  `SENDING`.** A delivery that never reached `send` is unclear, because nobody
-  saw it. One that waited for its turn in `send` is "not sent".
+- **Note "handed to the engine" in your own table right before you call `send`**,
+  and call `outcome` for everything that was left `SENDING`. If that note is
+  missing after a restart, `send` was never called, so the post certainly wasn't
+  sent. `outcome` can't know that: a delivery that it has never seen is unclear.
+  One that waited for its turn in `send` is "not sent".
 - **`running` can be the answer after a restart.** The post then goes out by
   itself. Keep the delivery on `SENDING` and ask again. `AskLater` means the same:
   nobody can say yet, never "not sent".
 - **Unclear stays unclear** under the same delivery id, whatever a later try says,
   unless it turns out to be sent. A new id knows nothing of the old one, so only
   a person may decide on it.
-- **After "not sent", use the same id, without `repeat`.** `repeat` says that an
-  earlier try may have gone out, and then "not sent" and "refused" become unclear
-  if the journal has no such try.
+- **`repeat` only after "unclear", and only when a person has looked and wants to
+  send it all the same.** It says that an earlier try may have gone out, so
+  nothing is ever "not sent" or "refused" under that id again. After "not sent",
+  use the same id **without** `repeat`.
 - **After a refusal, use a new id**, also after `RateLimited`: the same id without
   `repeat` only gives the old refusal back.
 - **`send` can take 15 minutes and more**, because it waits for the other posts of
