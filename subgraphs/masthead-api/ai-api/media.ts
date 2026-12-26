@@ -29,7 +29,7 @@ import {
   type Asked,
 } from "./common.js";
 import { ownFile, requireFiles, requirePost, sourceImage } from "./files.js";
-import { withKey } from "./keys.js";
+import { whileStarting } from "./keys.js";
 import { videoRunning } from "./problems.js";
 import {
   MastheadAiFile,
@@ -290,8 +290,11 @@ export const mediaEntries = <TSubgraph extends BaseSubgraph>(
       const shape = shapeOf(to, "image", args);
       requireFiles(to);
       const { publicationId, actorId } = ownerOf(to);
-      return to.slots.run("images", actorId, () =>
-        paid(to, args, "images", async () => {
+      return paid(
+        to,
+        args,
+        "images",
+        async () => {
           const from = args.fromRef
             ? await sourceImage(
                 to,
@@ -312,7 +315,8 @@ export const mediaEntries = <TSubgraph extends BaseSubgraph>(
           });
           await note(to, publicationId, actorId, made.images);
           return made;
-        }),
+        },
+        (task) => to.slots.run("images", actorId, task),
       );
     },
   }),
@@ -383,7 +387,7 @@ export const mediaEntries = <TSubgraph extends BaseSubgraph>(
                 args.postId,
               )
             : undefined;
-          const job = await withKey(publicationId, () =>
+          const job = await whileStarting(publicationId, () =>
             startVideo(to.kit, {
               ...askerOf(to),
               postId: args.postId,

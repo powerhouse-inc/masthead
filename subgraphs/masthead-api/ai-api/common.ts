@@ -5,7 +5,7 @@ import { requireMember, requireRole, type Member } from "../access.js";
 import type { Asker } from "../ai/deps.js";
 import { badInput, tooLong } from "../ai/problems.js";
 import { CALL, type Call } from "../shared.js";
-import { once, type ActionName } from "./requests.js";
+import { once, type ActionName, type Place } from "./requests.js";
 import { aiRuntime, type Runtime } from "./runtime.js";
 
 export { CALL };
@@ -56,9 +56,10 @@ export function paid<T>(
   args: { driveId: string; request: string },
   action: ActionName,
   make: () => Promise<T>,
+  place?: Place,
 ): Promise<T> {
   const { driveId: _, request, ...input } = args;
-  return once(to, ownerOf(to), request, action, input, make);
+  return once(to, ownerOf(to), request, action, input, make, place);
 }
 
 /** Refuses a text from the page that is longer than it can be. */

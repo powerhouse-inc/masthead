@@ -133,9 +133,13 @@ async function keep(
   }
 }
 
+/** Runs a task once there is a place for it, or refuses it. */
+export type Place = <T>(task: () => Promise<T>) => Promise<T>;
+
 /**
  * Makes the call once for this id, and gives what it gave. `input` is all that
- * was asked for.
+ * was asked for. A place is taken only for a call that still has to be made,
+ * and a refusal of one stores nothing.
  */
 export async function once<T>(
   runtime: Runtime,
@@ -144,6 +148,7 @@ export async function once<T>(
   action: ActionName,
   input: object,
   make: () => Promise<T>,
+  place?: Place,
 ): Promise<T> {
   const { db, now, running } = runtime;
   if (!REQUEST_ID.test(id)) throw badRequestId();
@@ -221,7 +226,13 @@ export async function once<T>(
     throw lost;
   }
 
-  const answer = claimAndMake();
+  /** What was made before needs no place. */
+  async function inItsPlace(take: Place): Promise<T> {
+    await expireAnswers(db, now());
+    return (await rowOf(db, owner, id)) ? before() : take(claimAndMake);
+  }
+
+  const answer = place ? inItsPlace(place) : claimAndMake();
   running.set(key, { hash, answer });
   try {
     return await answer;

@@ -5,16 +5,23 @@
  */
 import { giveUp } from "../ai/jobs.js";
 import { VIDEO } from "../ai/problems.js";
-import { withLock } from "../locks.js";
 import type { Runtime } from "./runtime.js";
 import { open } from "./secrets.js";
+import { createSharedLock, type SharedLock } from "./shared-lock.js";
+
+/** Kept on `globalThis`, so that a reload of the code doesn't drop it. */
+const KEY = Symbol.for("masthead.ai.key-locks");
+const global = globalThis as { [KEY]?: SharedLock };
+const locks = (global[KEY] ??= createSharedLock());
 
 /**
- * Held while a key changes and while a video is started, so that no video
- * starts with the old key and is overlooked.
+ * Held while a video is started, beside other starts. A change of the key takes
+ * it alone, so that no video starts with the old key and is overlooked.
  */
-export const withKey = <T>(publicationId: string, task: () => Promise<T>) =>
-  withLock(`ai-key:${publicationId}`, task);
+export const whileStarting = <T>(
+  publicationId: string,
+  task: () => Promise<T>,
+) => locks.shared(publicationId, task);
 
 /** The videos being made, each with whether it runs on an own key. */
 const running = ({ kit }: Runtime, publicationId: string) =>
@@ -81,7 +88,7 @@ export function changeKey(
   key: string | null,
   store: () => Promise<unknown>,
 ): Promise<void> {
-  return withKey(publicationId, async () => {
+  return locks.alone(publicationId, async () => {
     const lost = await lostBy(runtime, publicationId, key);
     await store();
     for (const job of lost) {

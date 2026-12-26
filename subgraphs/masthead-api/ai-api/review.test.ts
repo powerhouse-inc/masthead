@@ -427,3 +427,65 @@ it("says whether a call would fit the Switchboard's budget", async () => {
     test.run("mastheadAiPlanVideo", { seconds: 5 }, editor),
   ).resolves.toMatchObject({ fits: false });
 });
+
+describe("a request that was paid for", () => {
+  it("needs no place among the image calls", async () => {
+    test.service.answer(image());
+    const done = request();
+    const first = await images({ request: done });
+    const { held, release } = later();
+    test.service.route = () => async () => {
+      await held;
+      return image()();
+    };
+    const busyId = request();
+    const running = [images({ request: busyId }), images(), images()];
+    await vi.waitFor(() => expect(test.service.sent).toHaveLength(4));
+    const refused = request();
+    await expect(images({ request: refused })).rejects.toMatchObject(
+      refusal("AI_TOO_MANY_AT_ONCE", /Wait/),
+    );
+    await expect(images({ request: done })).resolves.toEqual(first);
+    // A second click on one that still runs, also after a reload.
+    const again = images({ request: busyId });
+    release();
+    const [answer] = await Promise.all(running);
+    await expect(again).resolves.toEqual(answer);
+    // Nothing was kept for the refused one.
+    await expect(images({ request: refused })).resolves.toBeDefined();
+  });
+});
+
+describe("starts of videos", () => {
+  it("don't wait for each other, and a change of the key for all", async () => {
+    const first = later();
+    let starts = 0;
+    test.service.route = ({ method, path }) => {
+      if (path === "/key") return works;
+      if (method !== "POST") return () => Response.json({ status: "pending" });
+      if (++starts > 1) return started;
+      return async () => {
+        await first.held;
+        return started();
+      };
+    };
+    const slowPost = test.addPost();
+    const slow = video({ postId: slowPost }, editor);
+    await vi.waitFor(() => expect(starts).toBe(1));
+    // Another person's start goes through while the first one hangs.
+    await expect(video({}, admin)).resolves.toMatchObject({
+      state: "RUNNING",
+    });
+    let saved = false;
+    const saving = test
+      .run("mastheadAiSetKey", { key: OWN })
+      .then(() => (saved = true));
+    await new Promise((done) => setTimeout(done, 200));
+    expect(saved).toBe(false);
+    first.release();
+    await Promise.all([slow, saving]);
+    await expect(videosOf(slowPost)).resolves.toMatchObject([
+      { state: "UNCLEAR" },
+    ]);
+  });
+});
