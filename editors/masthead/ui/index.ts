@@ -13,7 +13,7 @@ export { MediaView } from "./MediaView.js";
 export { Menu, type MenuItem } from "./Menu.js";
 export { Moving } from "./Moving.js";
 export { PostCard, PostMarks, TeaserCard } from "./PostCard.js";
-export { FollowTile, PostTile } from "./PostTile.js";
+export { FollowTile, PostTile, TileFrame } from "./PostTile.js";
 export { StatusMark } from "./StatusMark.js";
 export { Switch } from "./Switch.js";
 export { TabPanel, Tabs } from "./Tabs.js";

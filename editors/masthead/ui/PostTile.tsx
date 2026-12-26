@@ -5,7 +5,7 @@ import type { PostDoc } from "../lib/newsroom.js";
 import { hrefOf } from "../lib/place.js";
 import { placesOf } from "../lib/places.js";
 import { followingLook, planLook } from "../lib/plan-look.js";
-import { slotOf, titleOf } from "../lib/standing.js";
+import { slotOf, titleOf, type Look } from "../lib/standing.js";
 import { useMinute, useRoom } from "../lib/use-newsroom.js";
 import { Icon } from "./icons.js";
 import { PostMarks } from "./PostCard.js";
@@ -22,12 +22,40 @@ export interface PostTileProps {
 export function PostTile({ post, size = "m", children }: PostTileProps) {
   const room = useRoom();
   const now = useMinute();
-  const movable = useMovable(post.id);
-  const { tone, red, soon, idea, text, urgent } = planLook(
-    post.state,
-    room,
-    now,
+  const look = planLook(post.state, room, now);
+  const { text, urgent } = look;
+  const title = titleOf(post);
+  return (
+    <TileFrame
+      post={post}
+      look={look}
+      size={size}
+      hint={size === "s" ? `${title}. ${text}` : undefined}
+    >
+      {size === "m" && <Route post={post} />}
+      {children ?? <small data-urgent={urgent || undefined}>{text}</small>}
+    </TileFrame>
   );
+}
+
+/**
+ * What every post has that can be opened and moved: its look, its title as a
+ * link, and the button that picks it up. The rest is up to the screen.
+ */
+export function TileFrame({
+  post,
+  look: { tone, red, soon, idea },
+  size,
+  hint,
+  children,
+}: {
+  post: PostDoc;
+  look: Look;
+  size: "s" | "m" | "l";
+  hint?: string;
+  children: ReactNode;
+}) {
+  const movable = useMovable(post.id);
   const title = titleOf(post);
   return (
     <div
@@ -47,12 +75,11 @@ export function PostTile({ post, size = "m", children }: PostTileProps) {
         className="mh-hl mh-tile-link"
         href={hrefOf("post", post.id)}
         draggable={false}
-        title={size === "s" ? `${title}. ${text}` : undefined}
+        title={hint}
       >
         {title}
       </a>
-      {size === "m" && <Route post={post} />}
-      {children ?? <small data-urgent={urgent || undefined}>{text}</small>}
+      {children}
       {movable.why === null && (
         <button
           type="button"
