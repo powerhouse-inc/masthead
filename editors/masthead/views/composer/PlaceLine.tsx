@@ -50,6 +50,8 @@ export function PlaceLine({
   const ask = useAskFirst();
   const { channelId, role, delayMinutes } = place;
   const name = room.channelName(channelId);
+  /** Such as a teaser that has become the main place: its words stay. */
+  const hasOwnText = role === "MAIN" && Boolean(place.text?.trim());
   const says = placeSays(post.state, place, room);
   if (!mayEdit) return <p className="text-mh-sm text-mh-ink-soft">{says}</p>;
 
@@ -115,7 +117,7 @@ export function PlaceLine({
       </Menu>
       {!isLater ? (
         <span>
-          {ROLE_SAYS[role]}
+          {hasOwnText ? "It gets a text of its own." : ROLE_SAYS[role]}
           {role === "MAIN" &&
             room.moduleOf(channelId)?.delivery.kind === "handoff" &&
             " Somebody publishes it there by hand."}

@@ -154,6 +154,9 @@ describe("the places of a post", () => {
     expect(placeSays(kettle, main, room)).toBe(
       "Main place, with the whole post.",
     );
+    expect(placeSays(kettle, { ...main, text: "Short." }, room)).toBe(
+      "Main place, with a text of its own.",
+    );
     expect(placeSays(kettle, { ...teaser, delayMinutes: 0 }, room)).toBe(
       "Teaser, as soon as the blog is out.",
     );

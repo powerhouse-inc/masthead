@@ -250,6 +250,7 @@ export function placeSays(
   const { role, delayMinutes, channelId } = place;
   const after = main ? inSentence(main.channelId, room) : "the main place";
   if (role === "MAIN") {
+    if (place.text?.trim()) return "Main place, with a text of its own.";
     return room.moduleOf(channelId)?.delivery.kind === "handoff"
       ? "Main place, with the whole post. Somebody publishes it there by hand."
       : "Main place, with the whole post.";
