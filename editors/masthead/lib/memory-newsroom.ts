@@ -60,6 +60,8 @@ export interface MemoryOptions {
 /** What the files beside this one work with. */
 export interface Memory {
   me(): Me;
+  /** Does it as this person, whoever is at the desk by now. */
+  as<T>(personId: string, task: () => T): T;
   now(): number;
   iso(): string;
   wait(): Promise<void>;
@@ -140,6 +142,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   let hasAi = ideas.length > 0;
   let asked = 0;
   let isLosing = false;
+  let asking: string | null = null;
   let current: Ready | null = null;
   const listeners = new Set<() => void>();
   const changed = () => {
@@ -160,9 +163,19 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
 
   const memory: Memory = {
     me() {
-      const member = state().members.find(({ id }) => id === myId);
-      if (!member) throw new Error(`${myId} isn't a member.`);
+      const who = asking ?? myId;
+      const member = state().members.find(({ id }) => id === who);
+      if (!member) throw new Error(`${who} isn't a member.`);
       return { id: member.id, name: member.name, role: member.role };
+    },
+    as(personId, task) {
+      const before = asking;
+      asking = personId;
+      try {
+        return task();
+      } finally {
+        asking = before;
+      }
     },
     now: () => Math.round(start + performance.now()),
     iso: () => new Date(memory.now()).toISOString(),

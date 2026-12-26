@@ -51,12 +51,14 @@ export async function answer<T>(
   memory: Memory,
   task: () => T | Promise<T>,
 ): Promise<Answer<T>> {
+  // Whoever asks is who does it, also if somebody else is there by then.
+  const { id } = memory.me();
   await memory.wait();
   try {
     if (!memory.isOnline()) {
       throw fail("OFFLINE");
     }
-    const value = await task();
+    const value = await memory.as(id, task);
     if (memory.losesAnswer()) throw fail("FAILED");
     return { ok: true, value };
   } catch (error) {
