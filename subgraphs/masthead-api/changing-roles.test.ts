@@ -9,7 +9,7 @@ import { Post } from "../../document-models/post/index.js";
 import { rulesOf } from "../../lib/publication.js";
 import { checkHistory } from "./permissions/audit.js";
 import { findPublication } from "./permissions/find.js";
-import { PEOPLE } from "./testing.js";
+import { PEOPLE, refusal } from "./testing.js";
 import {
   createTestReactor,
   type Newsroom,
@@ -187,5 +187,63 @@ describe("what somebody did right before they got another role", () => {
     await reactor.quiet();
     await expect(stateOf(postId)).resolves.toMatchObject({ body: "Cy's text" });
     await expectAgreement(postId);
+  });
+});
+
+describe("whoever gets another role at this moment", () => {
+  it("is never told that they aren't a member", async () => {
+    const postId = await submittedPost();
+    let isOver = false;
+    const changing = (async () => {
+      for (const role of ["EDITOR", "ADMIN", "AUTHOR", "EDITOR", "ADMIN"]) {
+        await setRole(rae, role);
+      }
+      isOver = true;
+    })();
+    const ask = async (name: string, args: Record<string, unknown>) => {
+      const wrong: unknown[] = [];
+      let count = 0;
+      while (!isOver) {
+        await reactor.run(name, args, rae.id).then(
+          (answer) => {
+            const { member } = Object(answer) as { member?: unknown };
+            if (member === null) wrong.push(answer);
+          },
+          (error: unknown) => wrong.push(error),
+        );
+        count++;
+      }
+      expect(count).toBeGreaterThan(1);
+      return wrong;
+    };
+    const send = async () => {
+      const wrong: unknown[] = [];
+      while (!isOver) {
+        await reactor
+          .act(postId, rae.id, [comment(rae)])
+          .catch((error: unknown) => wrong.push(error));
+      }
+      return wrong;
+    };
+    const { driveId } = room;
+    const all = await Promise.all([
+      ask("mastheadMe", { driveId }),
+      ask("mastheadApproved", { postId }),
+      send(),
+      changing,
+    ]);
+    expect(all.flat()).toEqual([undefined]);
+  });
+
+  it("is told so if they really aren't one any more", async () => {
+    const postId = await submittedPost();
+    await room.run("mastheadRemoveMember", rae);
+    const { driveId } = room;
+    await expect(
+      reactor.run("mastheadMe", { driveId }, rae.id),
+    ).resolves.toMatchObject({ member: null });
+    await expect(
+      reactor.run("mastheadApproved", { postId }, rae.id),
+    ).rejects.toMatchObject(refusal("POST_NOT_FOUND", /ask an admin/));
   });
 });

@@ -171,7 +171,7 @@ async function publishNow(asking: Asking, at: AtPost): Promise<void> {
     throw refusal(new NotApproved(), POST_WORDS);
   }
   requireReady(post, publication);
-  // Not before the approval, whose sender's clock may be fast by a second.
+  // Not before the approval, whose sender's clock may be a little fast.
   const slotAt = new Date(nextDate(at.post)).toISOString();
   await change(asking, at, scheduled({ slotAt }, at));
 }

@@ -6,6 +6,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import {
+  lookTwice,
   mayProtect,
   requireCaller,
   requireDrive,
@@ -51,10 +52,8 @@ async function whoAmI({
       mayProtect(person) &&
       (await findPublication(driveId)) !== undefined &&
       (await stateOf(driveId)) === "open";
-    const { actor, publication } = await requireMember(
-      subgraph,
-      request,
-      driveId,
+    const { actor, publication } = await lookTwice(driveId, () =>
+      requireMember(subgraph, request, driveId),
     );
     return {
       ...answer,

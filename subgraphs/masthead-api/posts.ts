@@ -27,6 +27,7 @@ import {
   POST_ID,
   postLock,
   requirePost,
+  requirePostToRead,
   type Asking,
 } from "./post-access.js";
 import { postTables, type PostTables } from "./post-tables.js";
@@ -230,7 +231,7 @@ export const postEntries = <TSubgraph extends BaseSubgraph>(
     type: ph.ref(MastheadApprovedVersion),
     resolve: async (call) => {
       const { postId } = call.args;
-      const { post } = await requirePost(call, postId);
+      const { post } = await requirePostToRead(call, postId);
       const db = await postTables(call.subgraph);
       return (await lastApproved(db, postId, post.state.global)) ?? null;
     },

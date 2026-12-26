@@ -6,6 +6,7 @@ import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
 import { ph, type DocumentOf } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import {
+  lookTwice,
   publicationLock,
   readFor,
   requireCaller,
@@ -66,7 +67,10 @@ async function orNotFound<T>(check: Promise<T>): Promise<T> {
   }
 }
 
-/** The post, for a member of the publication that it was made for. */
+/**
+ * The post, for a member of the publication that it was made for. Hold the
+ * publication's lock, or share it: see `lookTwice`.
+ */
 export async function requirePost(
   { request, subgraph }: Asking,
   postId: string,
@@ -77,6 +81,19 @@ export async function requirePost(
   const post = await readFor(request, Post, postId);
   if (!post || !(await isPostOf(post, member.publication))) throw notFound();
   return { ...member, post };
+}
+
+/** The same for somebody who only reads it, and so holds no lock. */
+export async function requirePostToRead(
+  asking: Asking,
+  postId: string,
+): Promise<AtPost> {
+  const { request, subgraph } = asking;
+  requireCaller(request, "work on this post");
+  const driveId = await driveNamedBy(postId);
+  // Whoever has no business here can't hold up others.
+  await orNotFound(requireDrive(subgraph, request, driveId));
+  return lookTwice(driveId, () => requirePost(asking, postId));
 }
 
 /** The lock for everything that changes a post. */
