@@ -21,6 +21,7 @@ import {
 import type { MockInstance } from "vitest";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
+import { lockedDrive } from "../engine/drive.js";
 import { start } from "../start.js";
 import { createTestApi, PEOPLE } from "../testing.js";
 import { Permissions } from "../testing-permissions.js";
@@ -92,6 +93,28 @@ const updated = () => {
   }
 };
 afterEach(() => void Object.assign(POLICIES, TODAY));
+
+it("gives whatever is new today's policy, also if that is another function", async () => {
+  updated();
+  for (const type of Object.keys(TODAY)) {
+    // The functions of before stay as they are, behind the new one.
+    POLICIES[type] = [EARLIER[type], TODAY[type][0]];
+  }
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const reactor = await createTestReactor();
+  const { driveId } = await reactor.create(ada);
+  const { postId } = await reactor.run<{ postId: string }>(
+    "mastheadCreatePost",
+    { driveId, origin: crypto.randomUUID(), title: "Hello", status: "DRAFT" },
+    ada,
+  );
+  for (const id of [driveId, postId, await lockedDrive()]) {
+    const { state } = await reactor.client.read.get(id);
+    // Only the made-up ones have it.
+    expect(state.auth.grants.map((grant) => grant.id)).toContain("gone");
+  }
+  await reactor.stop();
+});
 
 const VERSION_2 = {
   models: [{ ...Post, version: 2 } as unknown as DocumentModelModule],
