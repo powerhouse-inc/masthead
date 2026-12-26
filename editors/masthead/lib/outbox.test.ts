@@ -30,7 +30,7 @@ const titles = () => added().map(({ state }) => state.title);
 const pass = (milliseconds: number) =>
   vi.advanceTimersByTimeAsync(milliseconds);
 const reload = () => {
-  tray = createTray(() => store, "tray");
+  tray = createTray(store, "tray");
   outbox = createOutbox(latest, tray, "noor");
 };
 /** What a screen begins with, as if it was opened now. */

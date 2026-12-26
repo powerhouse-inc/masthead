@@ -9,6 +9,8 @@ import { fieldsOf, type Field } from "../../lib/words.js";
 import { capital } from "../../lib/time.js";
 import { Button, useToaster } from "../../ui/index.js";
 import { useDrafts, useUnsaved } from "./drafts.js";
+import type { BesideWords } from "./beside.js";
+import { DAYS_KEPT } from "../../lib/sign-out.js";
 import type { Older } from "./keeper.js";
 import { fieldName } from "./naming.js";
 import { CopyButton, Excerpt } from "./Notices.js";
@@ -33,13 +35,24 @@ export function LeftWords() {
               {isGone && " (the post is gone)"}
             </span>
           ))}
-          . They are on this device, also for 7 days after you sign out.
+          .{" "}
+          {others.every(({ isKept }) => isKept) ? (
+            `They are on this device, also for ${DAYS_KEPT} days after you sign out.`
+          ) : (
+            <b className="font-semibold">
+              This device can’t keep them: open the post and copy them before
+              you close this page or sign out.
+            </b>
+          )}
         </p>
       )}
       {here?.isGone &&
         here.copies.map((one) => (
           <Gone key={one.key} title={here.title} copy={one} />
         ))}
+      {here?.isGone && here.beside.length > 0 && (
+        <GoneBeside title={here.title} notes={here.beside} />
+      )}
     </div>
   );
 }
@@ -86,6 +99,38 @@ function Gone({ title, copy }: { title: string; copy: Older }) {
           Throw them away
         </Button>
       </div>
+    </section>
+  );
+}
+
+/** Notes and answers that somebody had begun beside such a post. */
+function GoneBeside({
+  title,
+  notes,
+}: {
+  title: string;
+  notes: readonly BesideWords[];
+}) {
+  return (
+    <section
+      aria-label="What you wrote beside it"
+      className="grid max-h-[50vh] gap-3 overflow-y-auto border-l-4 border-mh-red bg-mh-red-wash px-[calc(var(--mh-gutter)-4px)] py-3 wrap-anywhere"
+    >
+      <p>
+        <b className="font-semibold">“{title}” isn’t here any more,</b> and this
+        note beside it was never sent. Copy what you need:
+      </p>
+      {notes.map(({ key, text, forget }) => (
+        <div key={key}>
+          <Excerpt text={text} />
+          <div className="mt-2 flex flex-wrap gap-2">
+            <CopyButton text={text} />
+            <Button look="quiet" onClick={forget}>
+              Throw it away
+            </Button>
+          </div>
+        </div>
+      ))}
     </section>
   );
 }

@@ -1,6 +1,7 @@
 /** What an admin does first in a new publication. */
 import { useCallback, useSyncExternalStore } from "react";
 import { can } from "../../../lib/roles.js";
+import { keepIn, onDevice } from "./device.js";
 import type { PostDoc } from "./newsroom.js";
 import type { Room } from "./room.js";
 
@@ -55,10 +56,10 @@ export function usePutAway(
   const key = `masthead:first-steps:${publicationId}:${personId}`;
   const isAway = useSyncExternalStore(
     subscribe,
-    () => localStorage.getItem(key) !== null,
+    () => onDevice.getItem(key) !== null,
   );
   const putAway = useCallback(() => {
-    localStorage.setItem(key, "away");
+    keepIn(onDevice, key, "away");
     for (const listener of listeners) listener();
   }, [key]);
   return [isAway, putAway];

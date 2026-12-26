@@ -1,6 +1,7 @@
 /** What a person has to know before they go on writing. */
 import { memo, useState, type ReactNode } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { channelTrouble, inSentence } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
@@ -9,6 +10,8 @@ import { Button, useToaster } from "../../ui/index.js";
 import type { Draft, DraftView, Kept, Leftover } from "./draft.js";
 import { useOlder } from "./drafts.js";
 import { fieldName } from "./naming.js";
+import { canRewrite, rewritesOf, withRewrite } from "./refused.js";
+import { useRemembered } from "./remember.js";
 
 function Notice({
   children,
@@ -72,6 +75,7 @@ export const Notices = memo(function Notices({
   const { leftovers } = view;
   return (
     <div id={NOTICES} className="grid gap-2 not-empty:mt-4">
+      <LostRewrites post={view.post} />
       {older.map((one) => (
         <OlderWords
           key={one.key}
@@ -109,6 +113,54 @@ export const Notices = memo(function Notices({
   );
 });
 
+/**
+ * New texts for places that had refused the post, once somebody else was faster
+ * or the channel is off. Their form is gone, and the words aren't.
+ */
+function LostRewrites({ post }: { post: PostDoc }) {
+  const room = useRoom();
+  const { say } = useToaster();
+  const [kept, keep] = useRemembered(post.id, "refused");
+  const { state } = post;
+  return rewritesOf(kept)
+    .filter(({ channelId }) => !canRewrite(state, channelId, room))
+    .map(({ channelId, change }) => {
+      const name = inSentence(channelId, room);
+      const trouble = channelTrouble(channelId, room);
+      return (
+        <Notice
+          key={channelId}
+          isRed
+          actions={
+            <>
+              <CopyButton text={change.text} />
+              <Button
+                look="quiet"
+                onClick={() => {
+                  keep((now) => withRewrite(now, channelId, null));
+                  say({
+                    text: "Thrown away.",
+                    undo: () =>
+                      keep((now) => withRewrite(now, channelId, change)),
+                  });
+                }}
+              >
+                Throw it away
+              </Button>
+            </>
+          }
+        >
+          <b className="font-semibold">
+            {trouble === null
+              ? `Your new text for ${name} wasn’t sent, as somebody has gone on with it.`
+              : `${trouble}. Your new text for ${name} waits here until that is over.`}
+          </b>
+          <Excerpt text={change.text} />
+        </Notice>
+      );
+    });
+}
+
 export const Excerpt = ({ text }: { text: string }) => (
   <p className="mt-1 max-h-40 max-w-[68ch] overflow-y-auto text-mh-sm whitespace-pre-line">
     {text}
@@ -122,7 +174,10 @@ export function leftoverSays(
 ): string {
   const name = fieldName(field, room);
   if (why === "gone") {
-    return `Somebody took this out of the post while you were writing ${name}. Your words aren’t saved:`;
+    return `This isn’t part of the post any more. Your words for ${name} weren’t saved:`;
+  }
+  if (why === "close") {
+    return `Somebody has just changed the same place in ${name}. These words of yours don’t fit there any more:`;
   }
   if (why === "older") {
     return `These words for ${name} are from an earlier visit and don’t fit what is there now:`;

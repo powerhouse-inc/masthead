@@ -26,6 +26,10 @@
   .mh-app:has(.mh-state) .mh-side {
     max-height: calc(100dvh - 11.5rem);
   }
+  /* The line knows its height. Toasts stand above it. */
+  .mh-app:has(.mh-state) .mh-toasts {
+    bottom: calc(var(--mh-state-height, 2.5rem) + 12px);
+  }
   @container mh (width <= 760px) {
     /* On top, where no keyboard comes over it. */
     .mh-state {
@@ -40,6 +44,9 @@
     }
     .mh-app:has(.mh-state) .mh-side {
       max-height: none;
+    }
+    .mh-app:has(.mh-state) .mh-toasts {
+      bottom: 4.875rem;
     }
   }
 }

@@ -9,12 +9,12 @@ import { happenedTo } from "../../lib/happened.js";
 import type { PostDoc, Refusal } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { approvedPlaceSays, approvedSays } from "../../lib/said.js";
-import { useKeptNote } from "../../lib/use-kept-note.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
 import { mayAsk, whyNotApprove } from "../../lib/verdicts.js";
 import { Button, LinkButton } from "../../ui/index.js";
 import { PostTexts } from "../PostTexts.js";
+import { useRemembered } from "../composer/remember.js";
 import { AskForm, Started } from "./AskForm.js";
 import { useOpenRow, useReading } from "./open-rows.js";
 import { Do } from "./Row.js";
@@ -42,7 +42,11 @@ export function ReviewHere({
   /** The post as it was opened. A verdict is about this text and no other. */
   const [read, setRead] = useState<PostDoc | null>(inDialog ? post : null);
   const [isAsking, setAsking] = useState(asks);
-  const words = useKeptNote(post.id, ["change", channelId].join(" ").trim());
+  // The same words as in the Composer, wherever somebody has begun them.
+  const words = useRemembered(
+    post.id,
+    channelId === undefined ? "change" : `change ${channelId}`,
+  );
   const hasStarted = words[0].trim() !== "";
   const { isGone: hasLeft, hold } = useOpenRow();
   const { wanted, want } = useReading();

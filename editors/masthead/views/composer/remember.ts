@@ -8,7 +8,8 @@ import type { SmallText } from "./small.js";
 export function useRemembered(
   postId: string,
   name: SmallName,
-): [string, SmallText["set"]] {
+): [text: string, set: SmallText["set"], isKept: boolean] {
   const text = useDrafts().small(postId, name);
-  return [useSyncExternalStore(text.subscribe, text.get), text.set];
+  const now = useSyncExternalStore(text.subscribe, text.get);
+  return [now, text.set, text.isKept()];
 }

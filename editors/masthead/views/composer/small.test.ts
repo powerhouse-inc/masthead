@@ -84,10 +84,10 @@ describe("a note", () => {
       said.push(text);
       return new Promise<Answer>((resolve) => answers.push(resolve));
     };
-    const open = async (session: string, has = (_: string) => false) => {
+    const open = async (session: string, count = (_: string) => 0) => {
       const typed = await page(session);
       const sent = await page(session, "note-sent");
-      return { typed, box: createOutbox({ typed, sent, comment, has }) };
+      return { typed, box: createOutbox({ typed, sent, comment, count }) };
     };
     const say = async (answer: Answer) => {
       await vi.advanceTimersByTimeAsync(0);
@@ -139,6 +139,28 @@ describe("a note", () => {
     expect(box.view()).toEqual([]);
   });
 
+  it("comes back also if the post has the same one from before", async () => {
+    const { open, say } = outbox();
+    const { typed, box } = await open("a", () => 1);
+    typed.set("Looks good");
+    const sending = box.send();
+    await say(NO);
+    expect(await sending).toEqual(NO);
+    expect(typed.get()).toBe("Looks good");
+  });
+
+  it("counts as sent if it is there, although the answer got lost", async () => {
+    const { open, say } = outbox();
+    let count = 1;
+    const { typed, box } = await open("a", () => count);
+    typed.set("Looks good");
+    const sending = box.send();
+    count = 2;
+    await say(NO);
+    expect((await sending)?.ok).toBe(true);
+    expect(typed.get()).toBe("");
+  });
+
   it("is offered again after a crash, unless it had arrived", async () => {
     const { alive, open } = outbox();
     const { typed, box } = await open("a");
@@ -148,7 +170,7 @@ describe("a note", () => {
     void box.send();
     typed.set("being typed");
     alive.delete("a");
-    const next = await open("b", (text) => text === "arrived");
+    const next = await open("b", (text) => (text === "arrived" ? 1 : 0));
     expect(next.typed.get()).toBe("not sent\nbeing typed");
   });
 });

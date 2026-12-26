@@ -5,6 +5,7 @@ import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { hasApproved } from "../../lib/verdicts.js";
 import { sentBackSays } from "../../lib/said.js";
 import { Button, Field } from "../../ui/index.js";
+import { OnlyOnPage } from "../composer/OnlyOnPage.js";
 import { Do, Quote } from "./Row.js";
 
 const LONG = 80;
@@ -43,7 +44,11 @@ export function AskForm({
   /** Somebody else has answered meanwhile, so it can't be sent back any more. */
   isGone: boolean;
   /** Where the words are kept, if they are to outlive the form. */
-  text?: [comment: string, setComment: (comment: string) => void];
+  text?: [
+    comment: string,
+    setComment: (comment: string) => void,
+    isKept?: boolean,
+  ];
   /** Another way to send it back, such as after saving first. */
   send?: (words: string) => Answering;
   /** Off where the text above it comes first. */
@@ -55,7 +60,7 @@ export function AskForm({
   const room = useRoom();
   const { act, isBusy } = useAct();
   const own = useState("");
-  const [comment, setComment] = text ?? own;
+  const [comment, setComment, isKept = true] = text ?? own;
   const [error, setError] = useState<string | null>(null);
   const words = comment.trim();
 
@@ -105,6 +110,7 @@ export function AskForm({
         readOnly={isBusy}
         onChange={(event) => setComment(event.target.value)}
       />
+      {!isKept && <OnlyOnPage />}
       {takesBack && (
         <p className="mt-2 text-mh-sm">
           You have approved it. Sent back, it needs your approval again.

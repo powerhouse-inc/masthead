@@ -25,6 +25,15 @@ export interface Older {
   kept: Kept;
 }
 
+/** A small text beside a post, such as a note that isn't sent. */
+export interface Small {
+  key: string;
+  postId: string;
+  name: string;
+  text: string;
+  forget: () => void;
+}
+
 const keyOf = (...parts: string[]) =>
   START + parts.map(encodeURIComponent).join(":");
 
@@ -94,6 +103,21 @@ export function createKeeper(options: KeeperOptions) {
         },
       };
     },
+    /** The small texts that pages which are gone have left. */
+    async smalls(): Promise<Small[]> {
+      const found: Small[] = [];
+      for (const { key, parts } of keysIn(storage)) {
+        const [publication, person, of, page] = parts;
+        if (publication !== publicationId || person !== personId) continue;
+        const at = of.indexOf("/");
+        if (at < 0 || page === session || (await isAlive(page))) continue;
+        const [postId, name] = [of.slice(0, at), of.slice(at + 1)];
+        const text = storage.getItem(key);
+        const forget = () => storage.removeItem(key);
+        if (text) found.push({ key, postId, name, text, forget });
+      }
+      return found;
+    },
     /** What this page has kept of the post itself. */
     own: (postId: string): Kept | null =>
       read(storage, keyOf(publicationId, personId, postId, session)),
@@ -101,10 +125,11 @@ export function createKeeper(options: KeeperOptions) {
      * What pages that are gone have left, and what this one has kept of posts
      * that aren't open any more, the latest first.
      */
-    async all(): Promise<(Older & { isOwn: boolean })[]> {
+    async all(): Promise<(Older & { isOwn: boolean; isKept: boolean })[]> {
       const found = [...aside.values()].map((one) => ({
         ...one,
         isOwn: false,
+        isKept: false,
       }));
       for (const { key, parts } of keysIn(storage)) {
         const [publication, person, postId, page] = parts;
@@ -114,7 +139,7 @@ export function createKeeper(options: KeeperOptions) {
         const isOwn = page === session;
         if (!isOwn && (await isAlive(page))) continue;
         const kept = read(storage, key);
-        if (kept) found.push({ key, postId, kept, isOwn });
+        if (kept) found.push({ key, postId, kept, isOwn, isKept: true });
       }
       return found.sort((one, two) => two.kept.at - one.kept.at);
     },

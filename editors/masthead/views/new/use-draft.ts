@@ -1,7 +1,7 @@
 /** The new post on the screen, and what this person has begun besides. */
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { withoutOurs } from "../../lib/create-once.js";
-import { forGood, keep, readKept } from "../../lib/kept.js";
+import { keepIn, onDevice, readKept } from "../../lib/device.js";
 import { openDraft } from "../../lib/new-draft.js";
 import { isLastTime } from "../../lib/new-draft-kept.js";
 import { presetIn } from "../../lib/presets.js";
@@ -50,7 +50,7 @@ export function useDraft(
         return openDraft({
           place,
           kept,
-          last: readKept(forGood, lastKey, isLastTime),
+          last: readKept(onDevice, lastKey, isLastTime),
           room: ready.status === "ready" ? roomOf(ready) : room,
         });
       },
@@ -92,7 +92,7 @@ export function useDraft(
     const made = isShown ? sheet.get().draft : null;
     // A slot decides for itself, which says nothing about what is usual.
     if (made?.opened === null) {
-      keep(forGood, lastKey, {
+      keepIn(onDevice, lastKey, {
         presetId: presetIn(made.places, room)?.id ?? null,
         places: made.places,
         isLater: made.when.kind === "later",

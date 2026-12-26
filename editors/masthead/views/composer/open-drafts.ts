@@ -8,7 +8,7 @@
  */
 import type { Newsroom, Ready } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
-import { createBeside } from "./beside.js";
+import { createBeside, type BesideWords } from "./beside.js";
 import { createDraft, type Draft } from "./draft.js";
 import { stillNewIn, textsOf } from "./fields.js";
 import {
@@ -40,6 +40,17 @@ export interface Unsaved {
   isGone: boolean;
   /** Copies on the device. Without one, this page still tries to save them. */
   copies: readonly Older[];
+  /** What was typed beside it, such as a note. Only if the post is gone. */
+  beside: readonly BesideWords[];
+  /** Whether the device has them. Otherwise they go with the page. */
+  isKept: boolean;
+}
+
+/** Something that couldn't be saved before signing out. */
+export interface Open {
+  text: string;
+  /** Otherwise it is lost once somebody signs out. */
+  isKept: boolean;
 }
 
 /** So long signing out waits for a server that doesn't answer. */
@@ -181,18 +192,44 @@ export function createDrafts({
     const byPost = new Map<string, Unsaved>();
     for (const [postId, draft] of drafts) {
       if (isShown(postId) || draft.isSaved()) continue;
-      const title = titleOf(draft.view().post);
-      byPost.set(postId, { postId, title, isGone: false, copies: [] });
+      const { post, isKept } = draft.view();
+      const about = { postId, title: titleOf(post), isGone: false, isKept };
+      byPost.set(postId, { ...about, copies: [], beside: [] });
     }
-    for (const { isOwn, ...one } of await run().keeper.all()) {
+    for (const { isOwn, isKept, ...one } of await run().keeper.all()) {
       const { key, postId, kept } = one;
       const post = postOf(postId);
       if (hidden.has(key) || (isOwn && drafts.has(postId))) continue;
       if (post && stillNewIn(kept, textsOf(post.state)).length === 0) continue;
       const title = post ? titleOf(post) : kept.title || "Untitled post";
       const known = byPost.get(postId);
-      const copies = [...(known?.copies ?? []), one];
-      byPost.set(postId, { postId, title, isGone: !post, copies });
+      byPost.set(postId, {
+        ...{ postId, title, isGone: !post },
+        copies: [...(known?.copies ?? []), one],
+        beside: [],
+        isKept: isKept && (known?.isKept ?? true),
+      });
+    }
+    // Beside a post that is there, they are found where they were typed.
+    for (const one of await beside.all()) {
+      const { postId } = one;
+      if (postOf(postId)) continue;
+      const known = byPost.get(postId);
+      byPost.set(postId, {
+        ...{ postId, title: known?.title ?? "Untitled post", isGone: true },
+        copies: known?.copies ?? [],
+        beside: [
+          ...(known?.beside ?? []),
+          {
+            ...one,
+            forget() {
+              one.forget();
+              changed();
+            },
+          },
+        ],
+        isKept: known?.isKept ?? beside.unsent().get(postId)?.isKept ?? true,
+      });
     }
     return [...byPost.values()];
   }
@@ -270,7 +307,7 @@ export function createDrafts({
      * Saves everything, before somebody signs out. Ends in the titles of the
      * posts for which that didn't work, and why.
      */
-    async saveAll(): Promise<string[]> {
+    async saveAll(): Promise<Open[]> {
       const waiting: Promise<unknown>[] = [
         ...[...drafts.values()].map((draft) => draft.flush()),
         ...[...uploads.values()].map((one) => one.idle()),
@@ -294,17 +331,20 @@ export function createDrafts({
         }[saving.is];
         const lost = isKept
           ? ""
-          : " This device can’t keep them, so copy them.";
-        return [says(postId, why + lost)];
+          : " This device can’t keep your words, so copy them.";
+        return { text: says(postId, why + lost), isKept };
       });
       const files = [...uploads]
         .filter(([, one]) => one.view().length > 0)
-        .map(([postId]) =>
-          says(postId, "A file isn’t in it yet, and the device can’t keep it."),
-        );
-      const notes = beside
-        .unsent()
-        .map((postId) => says(postId, "What you wrote beside it isn’t sent."));
+        .map(([postId]) => ({
+          text: says(postId, "A file isn’t in it yet, and can’t be kept."),
+          isKept: false,
+        }));
+      const notes = [...beside.unsent()].map(([postId, { isKept }]) => {
+        const lost = isKept ? "" : " This device can’t keep it, so copy it.";
+        const what = `What you wrote beside it isn’t sent.${lost}`;
+        return { text: says(postId, what), isKept };
+      });
       return [...texts, ...files, ...notes];
     },
     /** The app is closed. What is on its way still ends. */

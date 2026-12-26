@@ -8,6 +8,7 @@ import { allProblems, grouped, lacksAddress, problemsAt } from "./advice.js";
 import {
   addable,
   addingMeans,
+  mainBack,
   mainsFor,
   placeSays,
   rolesOf,
@@ -118,6 +119,38 @@ describe("the places of a post", () => {
     }
     expect(destinations.filter(({ role }) => role === "MAIN")).toHaveLength(1);
     vi.useRealTimers();
+  });
+
+  it("go back without a word lost that somebody has written since", () => {
+    const old = kettle.destinations;
+    const next = withMain(kettle, "substack", room)!;
+    const asPlaces = (choices: typeof next): PostState["destinations"] =>
+      choices.map((one) => ({
+        text: old.find((was) => was.channelId === one.channelId)?.text ?? null,
+        mediaId: null,
+        ...one,
+        withoutMedia: false,
+        delayMinutes: one.delayMinutes ?? 0,
+      }));
+    const roleOf = (all: typeof next, id: string) =>
+      all.find((one) => one.channelId === id)?.role;
+    const now = asPlaces(next);
+    const back = mainBack(kettle, now, "substack");
+    expect(roleOf(back, "blog")).toBe("MAIN");
+    expect(roleOf(back, "substack")).toBeUndefined();
+    expect(back).toHaveLength(old.length);
+    // Dario has added Bluesky meanwhile, and written something for Substack.
+    const [first] = now;
+    const more = [
+      ...now.map((one) =>
+        one.channelId === "substack" ? { ...one, text: "Dear all" } : one,
+      ),
+      { ...first, channelId: "bluesky", role: "TEASER" as const, text: "Hey" },
+    ];
+    const kept = mainBack(kettle, more, "substack");
+    expect(roleOf(kept, "bluesky")).toBe("TEASER");
+    expect(roleOf(kept, "substack")).toBe("COPY");
+    expect(kept.filter(({ role }) => role === "MAIN")).toHaveLength(1);
   });
 
   it("offer every place that can be the main one, or say why not", () => {

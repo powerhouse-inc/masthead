@@ -12,6 +12,7 @@ import {
 } from "../../lib/use-newsroom.js";
 import { Button, Field, IconButton, useToaster } from "../../ui/index.js";
 import { useOutbox } from "./drafts.js";
+import { OnlyOnPage } from "./OnlyOnPage.js";
 import { useRemembered } from "./remember.js";
 
 interface Said {
@@ -50,7 +51,7 @@ export function Notes({ post }: { post: PostDoc }) {
   const now = useMinute();
   const { act } = useAct();
   const { say } = useToaster();
-  const [note, setNote] = useRemembered(post.id, "note");
+  const [note, setNote, isKept] = useRemembered(post.id, "note");
   const [sending, outbox] = useOutbox(post.id);
   const all = saidIn(post.state);
 
@@ -138,6 +139,7 @@ export function Notes({ post }: { post: PostDoc }) {
           onChange={({ target }) => setNote(target.value)}
           onKeyDown={onKeyDown}
         />
+        {!isKept && <OnlyOnPage />}
         {note.trim() && (
           <div>
             <Button type="submit">Send the note</Button>

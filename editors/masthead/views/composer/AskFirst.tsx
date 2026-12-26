@@ -11,7 +11,8 @@ import { slotOf } from "../../lib/standing.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Dialog } from "../../ui/index.js";
 
-type Ask = (act: () => void) => void;
+/** `leave` is for whoever has to know that somebody didn’t want it. */
+type Ask = (act: () => void, leave?: () => void) => void;
 const AskContext = createContext<Ask>((act) => act());
 
 /** Runs it at once, or after a question if the post is approved. */
@@ -24,21 +25,28 @@ export function AskFirst({
   post: PostDoc;
   children: ReactNode;
 }) {
-  const [asked, setAsked] = useState<{ act: () => void } | null>(null);
+  const [asked, setAsked] = useState<{
+    act: () => void;
+    leave?: () => void;
+  } | null>(null);
   const isApproved = post.state.status === "APPROVED";
   const ask = useCallback<Ask>(
-    (act) => (isApproved ? setAsked({ act }) : act()),
+    (act, leave) => (isApproved ? setAsked({ act, leave }) : act()),
     [isApproved],
   );
   const { times } = useRoom();
   const now = useMinute();
   const at = slotOf(post.state);
   const close = () => setAsked(null);
+  const leave = () => {
+    asked?.leave?.();
+    close();
+  };
   return (
     <AskContext value={ask}>
       {children}
       {asked && (
-        <Dialog title="This takes the approval back" onClose={close}>
+        <Dialog title="This takes the approval back" onClose={leave}>
           <p>
             The post is approved
             {at !== null &&
@@ -57,7 +65,7 @@ export function AskFirst({
             >
               Change it
             </Button>
-            <Button onClick={close}>Leave it as it is</Button>
+            <Button onClick={leave}>Leave it as it is</Button>
           </div>
         </Dialog>
       )}

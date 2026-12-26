@@ -10,13 +10,13 @@ export interface OutboxOptions {
   /** Those on their way, kept until there is an answer. */
   sent: SmallText;
   comment: (text: string) => Answering;
-  /** Whether the post has this note of the same person. */
-  has: (text: string) => boolean;
+  /** How often the post has this note of the same person. */
+  count: (text: string) => number;
 }
 
 export type Outbox = ReturnType<typeof createOutbox>;
 
-const listIn = (kept: string): string[] => {
+export const listIn = (kept: string): string[] => {
   try {
     return JSON.parse(kept || "[]") as string[];
   } catch {
@@ -26,13 +26,11 @@ const listIn = (kept: string): string[] => {
 export const joinLists = (older: string, now: string) =>
   JSON.stringify([...listIn(older), ...listIn(now)]);
 
-export function createOutbox({ typed, sent, comment, has }: OutboxOptions) {
+export function createOutbox({ typed, sent, comment, count }: OutboxOptions) {
   const setList = (list: readonly string[]) =>
     sent.set(list.length > 0 ? JSON.stringify(list) : "");
-  const back = (texts: readonly string[]) => {
-    const all = texts.filter((text) => !has(text)).join("\n");
-    typed.set((now) => joinLines(all, now));
-  };
+  const back = (texts: readonly string[]) =>
+    typed.set((now) => joinLines(texts.join("\n"), now));
   let queue: Promise<unknown> = Promise.resolve();
   let running = 0;
   let view = listIn(sent.get());
@@ -42,7 +40,7 @@ export function createOutbox({ typed, sent, comment, has }: OutboxOptions) {
     const left = listIn(sent.get());
     view = left;
     if (running > 0 || left.length === 0) return;
-    back(left);
+    back(left.filter((text) => count(text) === 0));
     setList([]);
   }
   look();
@@ -59,12 +57,16 @@ export function createOutbox({ typed, sent, comment, has }: OutboxOptions) {
       const text = typed.get().trim();
       if (!text) return Promise.resolve(null);
       running++;
+      const before = count(text);
       setList([...listIn(sent.get()), text]);
       typed.set("");
       const sending = queue.then(async () => {
         // One before it was refused, and took this one back along with it.
         if (!listIn(sent.get()).includes(text)) return null;
-        const answer = await comment(text);
+        const heard = await comment(text);
+        // It is there, although nobody said so.
+        const isThere = !heard.ok && count(text) > before;
+        const answer: Answer = isThere ? { ok: true, value: undefined } : heard;
         const [, ...rest] = listIn(sent.get());
         setList(answer.ok ? rest : []);
         if (!answer.ok) back([text, ...rest]);

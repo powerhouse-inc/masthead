@@ -126,7 +126,7 @@ function Next(props: ReviewPartProps) {
               steps={steps}
               onSure={setQuestion}
               onAsk={() => setAsking(true)}
-              started={change}
+              started={[change[0], change[1]]}
             />
             {back}
           </>

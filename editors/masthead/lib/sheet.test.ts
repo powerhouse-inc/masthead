@@ -67,11 +67,11 @@ beforeEach(async () => {
   before = latest().posts.length;
   kept.clear();
   tray = createTray(
-    () => ({
+    {
       getItem: (key) => kept.get(key) ?? null,
       setItem: (key, value) => void kept.set(key, value),
       removeItem: (key) => void kept.delete(key),
-    }),
+    },
     "tray",
   );
   arrive();

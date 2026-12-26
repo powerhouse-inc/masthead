@@ -76,6 +76,30 @@ export function withMain(
   return isThere ? places : [...places, next];
 }
 
+/**
+ * Takes that back in the places as they are by then. Only the two that have
+ * changed go back, so whatever others have added or written since stays.
+ */
+export function mainBack(
+  { destinations: before }: PostState,
+  now: readonly Destination[],
+  channelId: string,
+): DestinationChoice[] {
+  const old = before.find(({ role }) => role === "MAIN");
+  const was = before.find((place) => place.channelId === channelId);
+  const back = now.flatMap((place): DestinationChoice[] => {
+    if (place.channelId === channelId) {
+      if (was) return [choiceOf(was)];
+      // It came with the change. Words in it since then are kept as a copy.
+      return place.text?.trim() ? [{ ...choiceOf(place), role: "COPY" }] : [];
+    }
+    if (place.channelId === old?.channelId) return [choiceOf(old)];
+    return [choiceOf(place)];
+  });
+  const isGone = old && !now.some((one) => one.channelId === old.channelId);
+  return isGone ? [wholeChoiceOf(old), ...back] : back;
+}
+
 export interface MainChoice {
   channelId: string;
   /** Why it can't be the main place, or null if it can. */

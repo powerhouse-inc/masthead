@@ -91,6 +91,14 @@ const rewritesIn = (kept: string): Rewrites => {
 export const rewriteOf = (kept: string, channelId: string) =>
   rewritesIn(kept)[channelId] ?? null;
 
+/** All that somebody has rewritten and not sent. */
+export const rewritesOf = (
+  kept: string,
+): { channelId: string; change: RefusedChange }[] =>
+  Object.entries(rewritesIn(kept)).flatMap(([channelId, change]) =>
+    change ? { channelId, change } : [],
+  );
+
 /** Of two pages: for a place that both have rewritten, one after the other. */
 export function joinRewrites(older: string, now: string): string {
   const [before, after] = [rewritesIn(older), rewritesIn(now)];

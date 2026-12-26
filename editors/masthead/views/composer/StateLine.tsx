@@ -125,6 +125,10 @@ function Line({
         scroller.scrollTop += next - height;
       }
       height = next;
+      element.parentElement?.style.setProperty(
+        "--mh-state-height",
+        `${next}px`,
+      );
       keepCaretInView(scroller);
     };
     adjust(element.offsetHeight);

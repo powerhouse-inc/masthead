@@ -3,9 +3,10 @@
  * far its own try has got. It belongs to no screen, so nothing is lost when one
  * closes, and a new one never writes over what is still on its way.
  */
-import { keep, type Store } from "./kept.js";
+import { keepIn } from "./device.js";
 import { freshAttempt, type Attempt } from "./create-once.js";
 import type { NewDraft } from "./new-draft.js";
+import type { Keeper } from "../views/composer/keeper.js";
 import { isTray } from "./new-draft-kept.js";
 
 /**
@@ -43,6 +44,8 @@ export interface TrayStore {
   get: () => Tray;
   set: (change: (tray: Tray) => Tray) => void;
   subscribe: (onChange: () => void) => () => void;
+  /** False if the device can't keep it, so that it goes with the tab. */
+  isKept: () => boolean;
   /** Runs the tasks one after another, however long each of them takes. */
   inTurn: <T>(task: () => Promise<T>) => Promise<T>;
 }
@@ -66,40 +69,91 @@ function cutOff<T extends DraftItem | IdeaItem>(item: T, attempt: Attempt): T {
 const attemptOf = ({ state }: DraftItem | IdeaItem, attempt: Attempt) =>
   state === "unheard" ? attempt : freshAttempt();
 
-function read(store: () => Store, key: string): Tray {
+/** What was kept, for a page that knows nothing of its tries. */
+const revived = (kept: Tray): Tray => ({
+  ...kept,
+  drafts: kept.drafts.map((one) => {
+    const item = cutOff(one, one.draft.attempt);
+    const attempt = attemptOf(item, item.draft.attempt);
+    return { ...item, draft: { ...item.draft, attempt } };
+  }),
+  ideas: kept.ideas.map((one) => {
+    const item = cutOff(one, one.attempt);
+    return { ...item, attempt: attemptOf(item, item.attempt) };
+  }),
+});
+
+function read(text: string | null): Tray {
   try {
-    const value: unknown = JSON.parse(store().getItem(key) ?? "null");
-    if (!isTray(value)) return EMPTY;
-    return {
-      ...value,
-      drafts: value.drafts.map((kept) => {
-        const item = cutOff(kept, kept.draft.attempt);
-        const attempt = attemptOf(item, item.draft.attempt);
-        return { ...item, draft: { ...item.draft, attempt } };
-      }),
-      ideas: value.ideas.map((kept) => {
-        const item = cutOff(kept, kept.attempt);
-        return { ...item, attempt: attemptOf(item, item.attempt) };
-      }),
-    };
+    const value: unknown = JSON.parse(text ?? "null");
+    return isTray(value) ? revived(value) : EMPTY;
   } catch {
     return EMPTY;
   }
 }
 
-export function createTray(store: () => Store, key: string): TrayStore {
-  let tray = read(store, key);
+/** Somebody has done more than to look at the page. */
+const isBegun = ({ draft, state }: DraftItem) =>
+  state !== "open" || draft.title.trim() !== "" || draft.brief.trim() !== "";
+const hasAny = ({ drafts, ideas, line }: Tray) =>
+  drafts.some(isBegun) || ideas.length > 0 || line.trim() !== "";
+
+/** Everything of `left` that this page has never had. */
+function joined(tray: Tray, left: Tray, known: ReadonlySet<string>): Tray {
+  const drafts = left.drafts.filter(
+    (one) => isBegun(one) && !known.has(one.draft.id),
+  );
+  const ideas = left.ideas.filter(({ id }) => !known.has(id));
+  const line = tray.line || (known.has(left.line) ? "" : left.line);
+  return {
+    drafts: [...drafts, ...tray.drafts],
+    ideas: [...ideas, ...tray.ideas],
+    line,
+  };
+}
+
+/**
+ * The tab has it at once after a reload. Beside that, the device keeps it as
+ * `copy`, since a tab can be closed: what a page that is gone has left there
+ * joins this one. See `keeper.ts` and `sign-out.ts`.
+ */
+export function createTray(
+  tab: Pick<Storage, "getItem" | "setItem" | "removeItem">,
+  key: string,
+  copy?: Pick<ReturnType<Keeper["small"]>, "write" | "left">,
+): TrayStore {
+  let tray = read(tab.getItem(key));
+  let isKept = true;
   let last: Promise<unknown> = Promise.resolve();
   const listeners = new Set<() => void>();
+  const known = new Set([
+    ...tray.drafts.map(({ draft }) => draft.id),
+    ...tray.ideas.map(({ id }) => id),
+    tray.line,
+  ]);
+  function keep() {
+    const isInTab = keepIn(tab, key, tray);
+    const text = hasAny(tray) ? JSON.stringify(tray) : "";
+    isKept = copy ? copy.write(text) : isInTab;
+  }
+  function set(change: (tray: Tray) => Tray) {
+    const next = change(tray);
+    if (next === tray) return;
+    tray = next;
+    keep();
+    for (const listener of listeners) listener();
+  }
+  if (hasAny(tray)) keep();
+  void copy?.left().then((all) => {
+    for (const { text, forget } of all) {
+      set((now) => joined(now, read(text), known));
+      if (isKept) forget();
+    }
+  });
   return {
     get: () => tray,
-    set(change) {
-      const next = change(tray);
-      if (next === tray) return;
-      tray = next;
-      keep(store, key, tray);
-      for (const listener of listeners) listener();
-    },
+    set,
+    isKept: () => isKept,
     subscribe(onChange) {
       listeners.add(onChange);
       return () => listeners.delete(onChange);
@@ -110,6 +164,25 @@ export function createTray(store: () => Store, key: string): TrayStore {
       return run;
     },
   };
+}
+
+/** What isn't a post yet, for somebody who is about to sign out. */
+export function begunIn(
+  tray: Pick<TrayStore, "get" | "isKept">,
+): { text: string; isKept: boolean }[] {
+  const { drafts, ideas, line } = tray.get();
+  const isKept = tray.isKept();
+  const names = [
+    ...drafts
+      .filter(isBegun)
+      .map(({ draft }) => draft.title.trim() || "A new post without a title"),
+    ...ideas.map(({ title }) => title),
+    ...(line.trim() ? [line.trim()] : []),
+  ];
+  return names.map((name) => ({
+    text: `“${name}” isn’t a post yet.${isKept ? "" : " This device can’t keep it, so copy it."}`,
+    isKept,
+  }));
 }
 
 // ── drafts ────────────────────────────────────────────────────────────────

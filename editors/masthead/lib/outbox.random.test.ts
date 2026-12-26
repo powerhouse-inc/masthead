@@ -76,7 +76,7 @@ function person(seed: number) {
       wired.set(ready.actions, actions);
       return { ...ready, actions };
     };
-    const tray = createTray(() => store, "tray");
+    const tray = createTray(store, "tray");
     const outbox = createOutbox(latest, tray, "noor");
     return { tray, outbox, latest, end: () => (hasEnded = true) };
   }

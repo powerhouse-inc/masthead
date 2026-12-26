@@ -146,6 +146,59 @@ describe("words that somebody has left unsaved", () => {
   );
 });
 
+describe("a device that is full", () => {
+  it("is never said to keep anything, on no screen and not at the door", async () => {
+    const { inside, open, device } = browser();
+    const drafts = open("a");
+    drafts.open("sewing");
+    device.isFull = true;
+    drafts.get("sewing")!.write("title", "Held");
+    drafts.small("tram", "note").set("Half a note");
+    void drafts.leave("sewing");
+    await settled();
+    expect(await drafts.unsaved()).toMatchObject([
+      { postId: "sewing", isKept: false },
+    ]);
+    const left = drafts.saveAll();
+    await settled();
+    expect(await left).toMatchObject([
+      { isKept: false, text: expect.stringMatching(/copy them\.$/) },
+      { isKept: false, text: expect.stringMatching(/copy it\.$/) },
+    ]);
+    device.isFull = false;
+    inside.setOnline(false);
+    drafts.open("sewing");
+    drafts.get("sewing")!.write("title", "Held, and kept");
+    await settled();
+    void drafts.leave("sewing");
+    await settled();
+    expect(await drafts.unsaved()).toMatchObject([{ isKept: true }]);
+  });
+});
+
+describe("what was typed beside a post that is gone", () => {
+  it("is still shown, whoever's page it was", async () => {
+    const { open, change, alive } = browser();
+    const first = open("a");
+    first.small("kettle", "note").set("Half a note");
+    first.small("tram", "change").set("Shorter, please");
+    alive.delete("a");
+    const drafts = open("b");
+    expect(await drafts.unsaved()).toEqual([]);
+    change({ gone: new Set(["kettle"]) });
+    const [found, ...others] = await drafts.unsaved();
+    expect(others).toEqual([]);
+    expect(found).toMatchObject({
+      postId: "kettle",
+      isGone: true,
+      copies: [],
+      beside: [{ text: "Half a note" }],
+    });
+    found.beside[0].forget();
+    expect(await drafts.unsaved()).toEqual([]);
+  });
+});
+
 describe("an Undo that is pressed once the screen is gone", () => {
   it("brings the words back into the post", async () => {
     const { open, post } = browser();
@@ -218,13 +271,15 @@ describe("signing out", () => {
     drafts.get("kettle")!.write("excerpt", "Offline");
     const second = drafts.saveAll();
     await settled();
-    expect(await second).toEqual([
+    const texts = (await second).map(({ text }) => text);
+    expect(texts).toEqual([
       expect.stringMatching(/^“.*”: .*(offline|connection)/i),
       expect.stringMatching(/isn’t saved yet\.$/),
       expect.stringMatching(
         /^“.*tram.*”: What you wrote beside it isn’t sent/i,
       ),
     ]);
+    expect((await second).every(({ isKept }) => isKept)).toBe(true);
   });
 
   it("doesn't wait forever for a server that is silent", async () => {
@@ -236,6 +291,8 @@ describe("signing out", () => {
     drafts.get("kettle")!.write("excerpt", "Mine");
     const left = drafts.saveAll();
     await settled();
-    expect(await left).toEqual([expect.stringMatching(/doesn’t answer/)]);
+    expect(await left).toMatchObject([
+      { text: expect.stringMatching(/doesn’t answer/) },
+    ]);
   });
 });

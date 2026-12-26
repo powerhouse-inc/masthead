@@ -1,7 +1,7 @@
 /** The tray of whoever is here, for screens. */
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { can } from "../../../lib/roles.js";
-import { forTheTab } from "./kept.js";
+import { forTheTab, onDevice } from "./device.js";
 import type { Answer, CreatedPost } from "./newsroom.js";
 import { createOutbox } from "./outbox.js";
 import { hrefOf } from "./place.js";
@@ -11,13 +11,26 @@ import { useMounted } from "./use-mounted.js";
 import { useAct, useLatest, useReady, useRoom } from "./use-newsroom.js";
 import { isHere } from "./use-place.js";
 import { useToaster } from "../ui/Toasts.js";
+import { createKeeper, openSession } from "../views/composer/keeper.js";
 
 /** One for each person and publication, as long as the page is there. */
 const trays = new Map<string, TrayStore>();
 
-function trayOf(owner: string): TrayStore {
-  const tray = trays.get(owner) ?? createTray(forTheTab, `masthead:${owner}`);
-  trays.set(owner, tray);
+let page: ReturnType<typeof openSession> | null = null;
+
+function trayOf(publicationId: string, personId: string): TrayStore {
+  const key = `masthead:tray:${publicationId}:${personId}`;
+  const known = trays.get(key);
+  if (known) return known;
+  page ??= openSession();
+  const keeper = createKeeper({
+    storage: onDevice,
+    publicationId,
+    personId,
+    ...page,
+  });
+  const tray = createTray(forTheTab, key, keeper.small("new", "tray"));
+  trays.set(key, tray);
   return tray;
 }
 
@@ -25,7 +38,7 @@ export function useTray() {
   const { publication } = useReady();
   const { me } = useRoom();
   const latest = useLatest();
-  const tray = trayOf(`tray:${publication.id}:${me.id}`);
+  const tray = trayOf(publication.id, me.id);
   const outbox = useMemo(
     () => createOutbox(latest, tray, me.id),
     [latest, tray, me.id],
