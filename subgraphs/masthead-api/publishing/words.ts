@@ -20,6 +20,8 @@ export const LONG_ON_ITS_WAY =
 export const ANOTHER_TEXT =
   "Change the text of this place, and have it reviewed, or leave the place out.";
 export const NOTHING_POSTED = "Nothing was posted.";
+export const STOPPING =
+  "The Switchboard stopped before this was sent. It goes out once it runs again.";
 export const NO_LINK_COMES =
   "The main post has no link that could be put in place of {link}. Leave this place out.";
 export const NOT_PUBLIC =

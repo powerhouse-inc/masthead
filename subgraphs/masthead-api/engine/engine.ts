@@ -47,6 +47,9 @@ import {
   type Workflow,
 } from "./workflows.js";
 
+/** Why a post isn't to be sent any more, or undefined if it still is. */
+export type Stop = () => Promise<string | undefined>;
+
 export interface Engine {
   /** Whether channels can be used here, or what has to be done first. */
   available(): Promise<{ ok: true } | { ok: false; reason: string }>;
@@ -84,12 +87,17 @@ export interface Engine {
    * With `repeat`, which says that an earlier try may have gone out, "not-sent"
    * and "refused" come back only if every earlier try is known.
    *
+   * It can wait long for its turn. So `stop` is asked once more right before the
+   * engine is told to start, while no other post to the channel can begin. With a
+   * reason from it, nothing starts, and the reason comes back as "not-sent".
+   *
    * Throws `AskLater` if nobody can say what happened. Then ask `outcome`.
    */
   send(
     channelId: string,
     deliveryId: string,
     input: Omit<PublishInput, "deliveryId">,
+    stop?: Stop,
   ): Promise<SendResult>;
 
   /**
@@ -324,6 +332,7 @@ async function sendOnce(
   host: Host,
   channelId: string,
   input: PublishInput,
+  stop?: Stop,
 ): Promise<SendResult> {
   const { deliveryId, repeat = false } = input;
   const workflow = await findDocument("workflow", channelId);
@@ -358,7 +367,9 @@ async function sendOnce(
     );
   } else {
     const before = Math.max(begun ?? 0, journal.runs.length);
-    result = await fire(host, channelId, workflow, input, journal, before);
+    result = await fire(host, channelId, workflow, input, {
+      ...{ earlier: journal.runs, before, stop },
+    });
   }
   return outcomeOf([result, ...earlier()]) ?? result;
 }
@@ -368,9 +379,16 @@ async function fire(
   channelId: string,
   workflow: Workflow,
   input: PublishInput,
-  { runs: earlier }: Journal,
-  /** How many runs were begun for the delivery until now. */
-  before: number,
+  {
+    earlier,
+    before,
+    stop,
+  }: {
+    earlier: Journal["runs"];
+    /** How many runs were begun for the delivery until now. */
+    before: number;
+    stop: Stop | undefined;
+  },
 ): Promise<SendResult> {
   const reason = await obstacle(host, channelId, workflow);
   if (reason) return notSent(reason);
@@ -380,6 +398,16 @@ async function fire(
   const { deliveryId, repeat: isRepeat } = input;
   const workflowId = workflow.header.id;
   await tries().began(channelId, deliveryId, before + 1);
+  // After the note: another process that asks now can't be told that nothing
+  // was sent, and so can't send it itself.
+  const over = await stop?.().catch((error: unknown) => {
+    logFailure("Nobody can say whether a post is still to be sent", error);
+    return "Masthead couldn't make sure that this may still go out. It tries again.";
+  });
+  if (over !== undefined) {
+    await tries().began(channelId, deliveryId, before);
+    return notSent(over);
+  }
   let result: SendResult;
   try {
     const payload = sealed(key, workflow, input);
@@ -570,7 +598,7 @@ export function createEngine(host: Host): Engine {
         : undefined;
     },
 
-    async send(channelId, deliveryId, input) {
+    async send(channelId, deliveryId, input, stop) {
       if (!isDeliveryId(deliveryId)) {
         const why = "Its delivery id has other signs than A-Z, 0-9, . _ -.";
         return input.repeat ? LOST : notSent(why);
@@ -582,7 +610,9 @@ export function createEngine(host: Host): Engine {
         const before = input.repeat ? 1 : 0;
         await orAskLater(() => tries().expect(channelId, deliveryId, before));
         return withLongLock(lockOf(channelId), () =>
-          orAskLater(() => sendOnce(host, channelId, { ...input, deliveryId })),
+          orAskLater(() =>
+            sendOnce(host, channelId, { ...input, deliveryId }, stop),
+          ),
         );
       });
     },

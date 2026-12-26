@@ -79,6 +79,8 @@ export class FakeEngine {
   isOn = true;
   /** What comes of the next try. */
   fate: (one: Try) => Fate | Promise<Fate> = () => SENT;
+  /** Resolves once it is a post's turn on its channel. */
+  turn: () => Promise<void> = () => Promise.resolve();
   /** By channel. None for a name that can't be told. */
   readonly accounts = new Map<string, string>();
   /** By channel: another one after each new connection. */
@@ -112,6 +114,7 @@ export class FakeEngine {
     channelId: string,
     deliveryId: string,
     input: Omit<PublishInput, "deliveryId">,
+    stop?: () => Promise<string | undefined>,
   ): Promise<SendResult> => {
     this.noted.add(deliveryId);
     if (!this.isOn) throw new AskLater("off");
@@ -125,6 +128,10 @@ export class FakeEngine {
     ) {
       return known;
     }
+    // The worst moment: it has looked for earlier runs already.
+    await this.turn();
+    const reason = await stop?.();
+    if (reason !== undefined) return { kind: "not-sent", reason };
     const one: Try = { channelId, deliveryId, input: structuredClone(input) };
     this.tries.push(one);
     const run: Run = { deliveryId, isRepeat, says: { kind: "running" } };

@@ -171,8 +171,9 @@ installed piece, and not only to its name.
   `repeat` only gives the old refusal back.
 - **`send` can take 15 minutes and more**, because it waits for the other posts of
   the channel. Don't let one channel hold up the others.
-- **Look before each send whether the channel is still there and switched on.** The
-  engine knows neither. A channel that was removed has no connection any more, but
+- **Look before each send whether the channel is still there and switched on,** in
+  `stop`, the last argument of `send`. It is asked when it is the post's turn,
+  right before the engine is told to start. The engine knows neither. A channel that was removed has no connection any more, but
   one that is switched off still sends.
 - **A new sign-in counts before `mastheadCheckChannel` runs**, so the account's
   name in the publication can be old. Compare it with `accountOf`, which knows no

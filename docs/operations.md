@@ -46,7 +46,7 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
 **Turn it on again**
 
 9. Wait until the backup is more than an hour and a half old. What the engine still has in its line can't go out any more by then.
-10. Take both settings away, and start the Switchboard again.
+10. Set both back to what they were, and start the Switchboard again.
 11. Watch the first minutes. Whatever is due goes out, but nothing that is more than two hours late: a post that hasn't started is marked as missed, and a place of one that has asks an editor.
 
 `MASTHEAD_PUBLISHING` is on if it isn't set, or is `on`, `true`, `yes` or `1`. Anything else counts as off, also a misspelt `off`. While it is off, `mastheadFeatures` says so. A post that was on its way stays as it is, and an article can still be taken off the blog.

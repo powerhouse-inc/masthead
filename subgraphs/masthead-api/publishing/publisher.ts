@@ -60,7 +60,11 @@ export const engineState = (
 
 export type Publisher = ReturnType<typeof createPublisher>;
 
-export function createPublisher(parts: PublisherParts) {
+export function createPublisher(
+  parts: PublisherParts,
+  /** Whether this process publishes. What waits for its turn then doesn't go. */
+  isOn: () => boolean = () => true,
+) {
   const { ledger, engine } = parts;
   /** The deliveries that this process is busy with, outside the locks. */
   const flying = new Set<string>();
@@ -87,7 +91,7 @@ export function createPublisher(parts: PublisherParts) {
   };
 
   const { startIfDue } = createStart(parts, hold);
-  const { handOver, ask } = createHandOver(parts);
+  const { handOver, ask } = createHandOver(parts, isOn);
   const { offBlog, rowsFor, settled } = createSettle(parts, { isFlying, ask });
   const { release, nextTime } = createRelease(parts, { hold, handOver });
 
@@ -124,12 +128,13 @@ export function createPublisher(parts: PublisherParts) {
    * is sent goes on after this returns.
    */
   async function look(postId: string): Promise<number | null> {
+    if (!isOn()) return null;
     // A failure to get a file counts for this look, and older ones don't.
     const since = iso();
     // Everything is had at the first turn, unless the post changes meanwhile.
     for (let turn = 0; turn < 5; turn++) {
-      const isOn = await engineState(engine);
-      const step = await underLocks(postId, (at) => goOn(at, since, isOn));
+      const engineIs = await engineState(engine);
+      const step = await underLocks(postId, (at) => goOn(at, since, engineIs));
       for (const task of step.tasks) begin(postId, task);
       if (step.wanted.length === 0) return step.next;
       for (let from = 0; from < step.wanted.length; from += 4) {
@@ -144,7 +149,7 @@ export function createPublisher(parts: PublisherParts) {
     return Date.now() + ASK_AGAIN;
   }
 
-  async function goOn(at: At, since: string, isOn: IsOn): Promise<Step> {
+  async function goOn(at: At, since: string, engineIs: IsOn): Promise<Step> {
     const isClosed =
       (await driveIsClosed(at.driveId)) && (await isIntact(at.publication));
     if (!isClosed) await hold(at.post, OPEN, true);
@@ -154,7 +159,7 @@ export function createPublisher(parts: PublisherParts) {
       if ("next" in started) return started;
       at = started;
     }
-    return deliver(at, { since, isOn, isClosed });
+    return deliver(at, { since, isOn: engineIs, isClosed });
   }
 
   async function deliver(at: At, moment: Moment): Promise<Step> {

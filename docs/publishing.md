@@ -26,11 +26,16 @@ This page is what its tests and its review go by.
 | `held` (own table)       | Posts that aren't sent, and why, for admins                           |
 | The engine's journal     | What became of a send that nobody waited for                          |
 
-The two orders that everything else rests on:
+What everything else rests on:
 
 - **Before a send:** claim the row, write `SENDING` into the post, note "handed
   over" in the row, then call the engine. So whatever isn't noted as handed over
   certainly wasn't sent.
+- **Right before the engine starts,** in the channel's own line, which can take
+  many minutes: this process still publishes, the row still has its token, and
+  the channel is still there and on. Otherwise nothing starts. So a channel that
+  is switched off gets nothing more, and of two processes that overlap, the one
+  that has lost the row sends nothing.
 - **After a send:** write the result into the row, then into the post. So a result
   that is known is never lost, and never asked for twice.
 
@@ -142,27 +147,29 @@ word is what lets such a delivery go again, with the same id and `repeat`.
 "Post" is the status in the document. A dash means that it doesn't change. While
 a row is `unsure`, every `FAILED` in this table is `UNCLEAR`.
 
-| From (post, row)                      | What happens                                               | Post                                              | Row                                        |
-| ------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------ |
-| none                                  | Publishing starts                                          | `QUEUED`, `WAITING`                               | `ready`, new id                            |
-| none                                  | It starts, and this place can't go                         | `FAILED`                                          | `ready`, new id                            |
-| `QUEUED`/`WAITING`, `ready`           | Released, by a person's hand                               | `NEEDS_ACTION`                                    | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | Released, but the channel is off, gone or disconnected     | `FAILED`                                          | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | Released, but the engine is off                            | `QUEUED` with the reason, and the same `at`       | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | Released more than 2 hours ago (`GRACE`)                   | `FAILED`: when it was due, and why it wasn't sent | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | Released: claimed                                          | `SENDING`                                         | `claimed`                                  |
-| `QUEUED`/`WAITING`, any               | The article was taken off the blog, and this points to it  | `SKIPPED`                                         | -                                          |
-| `QUEUED`/`WAITING`, `ready`           | A file of its copy can't be had, or isn't the approved one | `FAILED`, which one and why                       | -                                          |
-| `QUEUED`/`WAITING`, `known`: sent     | Only an older copy of the post says so, such as a backup   | what the result means                             | -                                          |
-| `SENDING`, `claimed`                  | The channel is still on, and the account the same: handed  | -                                                 | `handed`                                   |
-| `SENDING`, `claimed`                  | The channel went off meanwhile                             | `FAILED`; `unsure`: `UNCLEAR`                     | `known`                                    |
-| any, `claimed` by a past process      | A crash before the hand-over                               | -                                                 | `ready`, same id                           |
-| `SENDING`, `ready`                    | The same, one step later                                   | as if `QUEUED`                                    | as if `QUEUED`                             |
-| `SENDING`, `handed`                   | The engine answers                                         | -                                                 | `known`                                    |
-| `SENDING`, `handed` by a past process | The engine is asked for the outcome                        | -                                                 | `known`, or `handed` while it says running |
-| `SENDING`, `handed`                   | For an hour, nobody can say                                | -                                                 | `known`: unclear                           |
-| `SENDING`, `handed`                   | For more than an hour, this process waits for the engine   | `SENDING`, and says so                            | -                                          |
-| `SENDING`, no row                     | The tables were lost                                       | `UNCLEAR`                                         | `known`: unclear                           |
+| From (post, row)                      | What happens                                                 | Post                                              | Row                                        |
+| ------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------- | ------------------------------------------ |
+| none                                  | Publishing starts                                            | `QUEUED`, `WAITING`                               | `ready`, new id                            |
+| none                                  | It starts, and this place can't go                           | `FAILED`                                          | `ready`, new id                            |
+| `QUEUED`/`WAITING`, `ready`           | Released, by a person's hand                                 | `NEEDS_ACTION`                                    | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released, but the channel is off, gone or disconnected       | `FAILED`                                          | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released, but the engine is off                              | `QUEUED` with the reason, and the same `at`       | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released more than 2 hours ago (`GRACE`)                     | `FAILED`: when it was due, and why it wasn't sent | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | Released: claimed                                            | `SENDING`                                         | `claimed`                                  |
+| `QUEUED`/`WAITING`, any               | The article was taken off the blog, and this points to it    | `SKIPPED`                                         | -                                          |
+| `QUEUED`/`WAITING`, `ready`           | A file of its copy can't be had, or isn't the approved one   | `FAILED`, which one and why                       | -                                          |
+| `QUEUED`/`WAITING`, `known`: sent     | Only an older copy of the post says so, such as a backup     | what the result means                             | -                                          |
+| `SENDING`, `claimed`                  | The channel is still on, and the account the same: handed    | -                                                 | `handed`                                   |
+| `SENDING`, `claimed`                  | The channel went off meanwhile                               | `FAILED`; `unsure`: `UNCLEAR`                     | `known`                                    |
+| any, `claimed` by a past process      | A crash before the hand-over                                 | -                                                 | `ready`, same id                           |
+| `SENDING`, `ready`                    | The same, one step later                                     | as if `QUEUED`                                    | as if `QUEUED`                             |
+| `SENDING`, `handed`                   | It is its turn, and its channel is off, gone or disconnected | `FAILED`; `unsure`: `UNCLEAR`                     | `known`                                    |
+| `SENDING`, `handed`                   | It is its turn, and the Switchboard is stopping              | `QUEUED`, tried again after the start             | `known`: not sent                          |
+| `SENDING`, `handed`                   | The engine answers                                           | -                                                 | `known`                                    |
+| `SENDING`, `handed` by a past process | The engine is asked for the outcome                          | -                                                 | `known`, or `handed` while it says running |
+| `SENDING`, `handed`                   | For an hour, nobody can say                                  | -                                                 | `known`: unclear                           |
+| `SENDING`, `handed`                   | For more than an hour, this process waits for the engine     | `SENDING`, and says so                            | -                                          |
+| `SENDING`, no row                     | The tables were lost                                         | `UNCLEAR`                                         | `known`: unclear                           |
 
 **How late something may go.** Up to 2 hours, before the start and after it. A
 place is due at the latest of its release, its `not_before` and its delivery's

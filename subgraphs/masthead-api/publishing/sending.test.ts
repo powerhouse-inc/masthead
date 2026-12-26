@@ -507,6 +507,75 @@ describe("when it can't be sent right away", () => {
     ]);
   });
 
+  it("isn't sent to a channel that was switched off while it waited for its turn", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    await world.enable(x, false);
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.tries).toEqual([]);
+    expect(world.deliveryOf(id, x)).toMatchObject({
+      status: "FAILED",
+      error: expect.stringMatching(
+        /switched off\. Nothing was posted/,
+      ) as string,
+    });
+  });
+
+  it("isn't sent by a process that has lost it to another one meanwhile", async () => {
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    // Another process, which knows nothing of this one's line.
+    world.engine.turn = () => Promise.resolve();
+    const other = createPublisher(world.parts);
+    await other.look(id);
+    await other.idle();
+    expect(world.deliveryOf(id, x).status).toBe("QUEUED");
+    world.clock("09:01");
+    await other.look(id);
+    await other.idle();
+    expect(world.deliveryOf(id, x).status).toBe("SENT");
+    isTurn();
+    await world.publisher.idle();
+    expect(world.engine.arrived).toHaveLength(1);
+    expect(world.deliveryOf(id, x).status).toBe("SENT");
+  });
+
+  it("isn't sent by a process that is stopping, and goes out with the next one", async () => {
+    let isOn = true;
+    world.publisher = createPublisher(world.parts, () => isOn);
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    isOn = false;
+    isTurn();
+    await world.publisher.idle();
+    expect(await world.publisher.look(id)).toBeNull();
+    expect(world.engine.tries).toEqual([]);
+    world.restart();
+    await world.at(1, id);
+    await world.at(1, id);
+    expect(status(id)).toBe("SENT");
+    expect(world.engine.arrived).toHaveLength(1);
+  });
+
   it("doesn't let one channel hold up another, or another post", async () => {
     const both: Place[] = [
       [hook, "POST"],

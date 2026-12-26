@@ -4,7 +4,7 @@
  */
 import { moduleById } from "../../../integrations/registry.js";
 import { AskLater } from "../engine/runtime.js";
-import { findPublication } from "../permissions/find.js";
+import { findPublication, type DriveId } from "../permissions/find.js";
 import type { Copy, inputOf } from "./copies.js";
 import type { Row } from "./ledger.js";
 import type { Known } from "./results.js";
@@ -15,9 +15,18 @@ import {
   type At,
   type PublisherParts,
 } from "./step.js";
-import { NO_ANSWER_TEXT, NOTHING_POSTED, troubleOf } from "./words.js";
+import {
+  NO_ANSWER_TEXT,
+  NOTHING_POSTED,
+  STOPPING,
+  troubleOf,
+} from "./words.js";
 
-export function createHandOver(parts: PublisherParts) {
+export function createHandOver(
+  parts: PublisherParts,
+  /** Whether this process still publishes. */
+  isOn: () => boolean,
+) {
   const { ledger, engine } = parts;
 
   /** Writes a result down. It must not be lost, so this tries again. */
@@ -47,10 +56,7 @@ export function createHandOver(parts: PublisherParts) {
     const { channel_id: channelId, delivery_id: deliveryId, unsure } = claim;
     const isBlog = moduleById(copy.moduleId)?.delivery.kind === "blog";
     // Somebody may have switched it off since.
-    const now = await findPublication(driveId);
-    const trouble = now
-      ? troubleOf(now.state.global, channelId)
-      : `The publication can't be found. ${NOTHING_POSTED}`;
+    const trouble = await troubleNow(driveId, channelId);
     if (trouble) return know(claim, { kind: "stopped", reason: trouble });
     // The blog knows what it has, and asking it twice changes nothing.
     if (unsure && !isBlog) {
@@ -67,17 +73,57 @@ export function createHandOver(parts: PublisherParts) {
     });
     // Somebody else has it: another process, or it is settled.
     if (!handed) return false;
-    const result = isBlog
-      ? await parts.blog().publish({
-          ...{ postId: post.header.id, copy },
-          publicationId: publication.header.id,
-          since: new Date(handed.handed_at!),
-        })
-      : await engine.send(channelId, deliveryId, {
-          ...input,
-          ...(unsure && { repeat: true }),
-        });
-    return result.kind === "running" ? false : know(handed, result);
+    if (isBlog) {
+      const answer = await parts.blog().publish({
+        ...{ postId: post.header.id, copy },
+        publicationId: publication.header.id,
+        since: new Date(handed.handed_at!),
+      });
+      return answer.kind === "running" ? false : know(handed, answer);
+    }
+    let stopped: Known | undefined;
+    const result = await engine.send(
+      ...([channelId, deliveryId] as const),
+      { ...input, ...(unsure && { repeat: true }) },
+      async () => {
+        stopped = await whyNot(driveId, handed);
+        return stopped && "reason" in stopped ? stopped.reason : undefined;
+      },
+    );
+    if (result.kind === "running") return false;
+    // The engine can know of an earlier try that this row doesn't.
+    return know(handed, (result.kind === "not-sent" && stopped) || result);
+  }
+
+  /**
+   * Why a delivery that has waited for its turn isn't to be sent any more. It can
+   * have waited for many minutes.
+   */
+  async function whyNot(
+    driveId: DriveId,
+    { post_id, channel_id, delivery_id, token }: Row,
+  ): Promise<Known | undefined> {
+    if (!isOn()) return { kind: "not-sent", reason: STOPPING };
+    const rows = await ledger.rowsOf(post_id);
+    const isMine = rows.some(
+      (row) =>
+        row.channel_id === channel_id &&
+        row.delivery_id === delivery_id &&
+        row.state === "handed" &&
+        row.token === token,
+    );
+    // Then nobody notes this result either.
+    if (!isMine) return { kind: "not-sent", reason: STOPPING };
+    const reason = await troubleNow(driveId, channel_id);
+    return reason === undefined ? undefined : { kind: "stopped", reason };
+  }
+
+  /** Why its channel can't be used, as an admin has set it by now. */
+  async function troubleNow(driveId: DriveId, channelId: string) {
+    const publication = await findPublication(driveId);
+    return publication
+      ? troubleOf(publication.state.global, channelId)
+      : `The publication can't be found. ${NOTHING_POSTED}`;
   }
 
   /**

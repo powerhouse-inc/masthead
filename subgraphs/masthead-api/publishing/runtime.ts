@@ -132,8 +132,10 @@ export async function startPublishing(
   parts: PublisherParts = partsOf(host),
 ): Promise<Scheduler> {
   await holder[KEY]?.stop();
-  const scheduler = createScheduler({
-    publisher: createPublisher(parts),
+  // What an older one still has in line doesn't go any more.
+  const isOn = () => holder[KEY] === scheduler && !isTurnedOff();
+  const scheduler: Scheduler = createScheduler({
+    publisher: createPublisher(parts, isOn),
     index: sharedIndex,
     settleSwaps: async () => settleSwaps(await postTables(host)),
     isAllowed: async () => (await enforcement()).ok,
