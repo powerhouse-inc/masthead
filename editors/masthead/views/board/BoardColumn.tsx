@@ -101,8 +101,8 @@ export const BoardColumn = memo(function BoardColumn({
             </span>
           </span>
         </h2>
-        <ColumnSays step={step} />
       </div>
+      <ColumnSays step={step} />
       {posts.length === 0 ? (
         <p className="mh-col-empty">{empty}</p>
       ) : (
@@ -114,8 +114,10 @@ export const BoardColumn = memo(function BoardColumn({
           ))}
         </ul>
       )}
-      {showMore}
-      {children}
+      <div className="mh-col-foot">
+        {showMore}
+        {children}
+      </div>
     </DropZone>
   );
 });

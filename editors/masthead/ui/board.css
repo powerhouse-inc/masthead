@@ -56,6 +56,16 @@
       font-size: 0.84375rem;
     }
   }
+  /* The browser's own is blue, which means something here. */
+  .mh-lookup > input::-webkit-search-cancel-button {
+    width: 14px;
+    height: 14px;
+    appearance: none;
+    background: currentColor;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2 2l10 10M12 2L2 12' stroke='%23000' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    cursor: pointer;
+  }
   .mh-found {
     font-size: 0.84375rem;
 
@@ -71,6 +81,9 @@
     position: relative;
     margin-right: -10px;
     border-radius: 999px;
+  }
+  .mh-archive > .mh-btn[aria-expanded="true"] {
+    background: var(--mh-wash-strong);
   }
   .mh-archive-count {
     color: var(--mh-ink-soft);
@@ -176,7 +189,7 @@
     display: grid;
     justify-items: start;
     gap: 4px;
-    padding: 4px 2px;
+    padding-inline: 2px;
     font-size: 0.84375rem;
   }
   .mh-col-empty {
@@ -215,11 +228,20 @@
 
   /* ── while a post is moved ──────────────────────────────────────────── */
 
-  /* What a drop does here, or why it can't. It lies over the cards, so that
-     nothing moves when it comes. */
+  /* What a drop does here, or why it can't. It lies over the cards, in the same
+     cell, so nothing moves when it comes and it never leaves its column. */
+  .mh-col-says,
+  .mh-col-cards,
+  .mh-col-empty {
+    grid-area: 2 / 1;
+  }
   .mh-col-says {
-    position: absolute;
-    inset: 100% 0 auto;
+    position: sticky;
+    /* Below the head of the column. */
+    top: 9.2rem;
+    z-index: 2;
+    align-self: start;
+    margin-top: -8px;
     padding: 2px 3px 10px;
     background: linear-gradient(var(--mh-col-back) 85%, transparent);
     color: var(--mh-ink-soft);
@@ -291,6 +313,14 @@
   @container mh (width <= 1280px) {
     .mh-board-hint {
       display: none;
+    }
+  }
+  /* "Changes asked for" stays on one line. */
+  @container mh (1100px < width <= 1190px) {
+    .mh-col-head h2 {
+      gap: 5px;
+      font-size: 0.875rem;
+      white-space: nowrap;
     }
   }
   /* As `perRow` in views/board/Board.tsx: 1020 px of room are 1100 of the app. */

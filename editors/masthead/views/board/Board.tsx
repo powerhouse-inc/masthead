@@ -1,7 +1,7 @@
 /** All posts by how far they are. Moving one does the step that it means. */
 import {
-  useCallback,
   useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -70,7 +70,7 @@ function OutFoot({
 }) {
   const { showsOlder } = view;
   return (
-    <div className="mh-col-foot">
+    <>
       <OlderNote older={older} />
       {(showsOlder || count !== 0) && (
         <a
@@ -84,7 +84,7 @@ function OutFoot({
               : `Show ${count} older`}
         </a>
       )}
-    </div>
+    </>
   );
 }
 
@@ -122,16 +122,16 @@ export function Board({ place }: { place: Place }) {
   }
 
   /** The browser gives the focus back, unless the card has moved on. */
-  const closeAll = useCallback(() => {
-    const id = opened?.postId;
-    close();
-    requestAnimationFrame(() => {
-      if (id === undefined || document.activeElement !== document.body) return;
-      focusCard(
-        area.current?.querySelector(`[data-movable="${CSS.escape(id)}"]`),
-      );
-    });
-  }, [opened, close]);
+  const asked = useRef<string | null>(null);
+  useEffect(() => {
+    const id = asked.current;
+    asked.current = opened?.postId ?? null;
+    if (opened || id === null || document.activeElement !== document.body) {
+      return;
+    }
+    const card = `[data-movable="${CSS.escape(id)}"]`;
+    focusCard(area.current?.querySelector(card));
+  }, [opened]);
 
   const post = opened && posts.find(({ id }) => id === opened.postId);
   const limit = perRow === 6 ? 25 : 8;
@@ -242,15 +242,10 @@ export function Board({ place }: { place: Place }) {
         </div>
       </div>
       {opened?.kind === "read" && post && (
-        <ReadPanel post={post} asks={opened.asks} onClose={closeAll} />
+        <ReadPanel post={post} asks={opened.asks} onClose={close} />
       )}
       {opened?.kind === "sure" && post && (
-        <SureDialog
-          post={post}
-          to={opened.to}
-          moves={moves}
-          onClose={closeAll}
-        />
+        <SureDialog post={post} to={opened.to} moves={moves} onClose={close} />
       )}
     </Moving>
   );

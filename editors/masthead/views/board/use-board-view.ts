@@ -1,6 +1,7 @@
 /** What somebody has chosen to see on the board, kept in the address. */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hrefOfBoard, viewIn, type BoardView } from "../../lib/board-view.js";
+import { placeIn } from "../../lib/place.js";
 import { turnTo } from "../../lib/use-place.js";
 
 /** Browsers refuse a new address for each letter that somebody types. */
@@ -31,13 +32,17 @@ export function useBoardView(search: string | undefined): Chosen {
     },
     [view],
   );
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const settle = useCallback(() => {
-    if (typed !== null) show({});
+    clearTimeout(timer.current);
+    // The next screen has the address already while this one still fades.
+    const isHere = placeIn(window.location.hash).view === "board";
+    if (typed !== null && isHere) show({});
   }, [typed, show]);
   useEffect(() => {
     if (typed === null) return;
-    const timer = setTimeout(settle, PAUSE);
-    return () => clearTimeout(timer);
+    timer.current = setTimeout(settle, PAUSE);
+    return () => clearTimeout(timer.current);
   }, [typed, settle]);
   return { view, show, type: setTyped, settle };
 }
