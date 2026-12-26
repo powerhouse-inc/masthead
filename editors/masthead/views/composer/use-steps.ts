@@ -14,10 +14,15 @@ export function useSteps(draft: Draft) {
   const latest = (posts: readonly PostDoc[]) =>
     posts.find(({ id }) => id === postId) ?? draft.view().post;
 
-  const wasApproved = draft.view().post.state.status === "APPROVED";
+  const { status, schedule } = draft.view().post.state;
+  const wasApproved = status === "APPROVED";
+  /** Whether restoring it brings all of it back. */
+  const losesNothing =
+    status === "PUBLISHED" || (status === "DRAFT" && !schedule);
 
   return {
     isBusy,
+    losesNothing,
     submit: () =>
       act(() => draft.step(() => actions.submit(postId)), {
         done: "It is in review now.",
@@ -46,7 +51,7 @@ export function useSteps(draft: Draft) {
     archive: () =>
       act(() => draft.step(() => actions.archive(postId)), {
         done: "Archived.",
-        undo: () => actions.restore(postId),
+        undo: losesNothing ? () => actions.restore(postId) : undefined,
       }),
     restore: () => act(() => actions.restore(postId), { done: "It is back." }),
     takeOffBlog: () =>

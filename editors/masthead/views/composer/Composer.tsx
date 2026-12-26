@@ -30,6 +30,7 @@ import { Notices } from "./Notices.js";
 import { AddPlace, PlaceLine } from "./PlaceLine.js";
 import { Places, tabId } from "./Places.js";
 import { PreviewPart, type Caret } from "./PreviewPart.js";
+import { More } from "./More.js";
 import { NextStep } from "./NextStep.js";
 import { Plan, SlotButton } from "./Plan.js";
 import { RefusedPart, useRefusedChange } from "./RefusedPart.js";
@@ -207,6 +208,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             problems={advice.all}
           />
           <SlotButton post={post} onOpen={openPlan} />
+          <More draft={draft} post={post} />
         </Head>
         <Notices draft={draft} view={view} onShow={show} />
         <Title

@@ -132,21 +132,23 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
       onSubmit={save}
       noValidate
     >
-      <Field
-        label="Link of the published post"
-        hideLabel
-        type="url"
-        inputMode="url"
-        autoComplete="off"
-        placeholder={`${address ?? "https://…"}/…`}
-        hint={
-          address &&
-          `It has to be on ${shortAddress(address)}. ${ADDRESS_STAYS}`
-        }
-        value={url}
-        error={error}
-        onChange={(event) => setUrl(event.target.value)}
-      />
+      <div className="min-w-[min(100%,14rem)] flex-1">
+        <Field
+          label="Link of the published post"
+          hideLabel
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          placeholder={`${address ?? "https://…"}/…`}
+          hint={
+            address &&
+            `It has to be on ${shortAddress(address)}. ${ADDRESS_STAYS}`
+          }
+          value={url}
+          error={error}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+      </div>
       <Button look="solid" type="submit" busy={isBusy} busyLabel="Saving">
         {label}
       </Button>

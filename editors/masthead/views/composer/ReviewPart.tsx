@@ -70,7 +70,7 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
 });
 
 function Next(props: ReviewPartProps) {
-  const { draft, view, onPlan } = props;
+  const { draft, view, typed, problems, onPlan } = props;
   const { post } = view;
   const { state } = post;
   const room = useRoom();
@@ -104,6 +104,7 @@ function Next(props: ReviewPartProps) {
     );
   const mayPlan = can(room.me.role, "schedule", false);
   const at = slotOf(state);
+  const obstacles = obstaclesOf(typed.state, problems, room);
 
   const box = (() => {
     switch (stepOf(state, room)) {
@@ -139,6 +140,12 @@ function Next(props: ReviewPartProps) {
         const isMissed = missedSlotOf(state, room.rules) !== null;
         return (
           <>
+            {obstacles.length > 0 && (
+              <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
+                {obstacles[0].text} Once it is on its way, neither its title nor
+                a description can be changed any more.
+              </p>
+            )}
             <p>
               {turnOf(state, room)}{" "}
               {isMissed

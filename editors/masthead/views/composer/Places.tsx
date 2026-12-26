@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Problem } from "../../../../lib/compose.js";
-import type { PostDoc } from "../../lib/newsroom.js";
+import type { Delivery, PostDoc } from "../../lib/newsroom.js";
 import { placesOf } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
 import { useRoom } from "../../lib/use-newsroom.js";
@@ -43,6 +43,19 @@ const SHORT: Partial<Record<Problem["code"], string>> = {
   "alt-too-long": "Description too long",
 };
 
+/** Once it is on its way, that matters more than its length. */
+const OUT: Partial<
+  Record<Delivery["status"], { text: string; isBad?: boolean }>
+> = {
+  SENT: { text: "Posted" },
+  SENDING: { text: "Going out" },
+  SKIPPED: { text: "Left out" },
+  FAILED: { text: "Not posted", isBad: true },
+  UNCLEAR: { text: "Look if it is there", isBad: true },
+  NEEDS_ACTION: { text: "Waits for a person", isBad: true },
+  NEEDS_APPROVAL: { text: "Needs an approval", isBad: true },
+};
+
 function stateOf(found: readonly Problem[], length: Length | undefined) {
   const stop = found.find(({ level }) => level === "stop");
   const text = length ? lengthSays(length) : "";
@@ -76,7 +89,7 @@ export const Places = memo(function Places({
   const places = placesOf(post.state);
   const hasMain = places.some(({ role }) => role === "MAIN");
   const { status } = post.state;
-  const isApproved = status === "APPROVED" || status === "PUBLISHED";
+  const isApproved = status === "APPROVED";
 
   useEffect(() => {
     const tab = list.current?.querySelector('[aria-selected="true"]');
@@ -119,9 +132,16 @@ export const Places = memo(function Places({
             index > 0 &&
             before?.role !== "MAIN" &&
             before?.delayMinutes === delayMinutes;
-          const isTrouble = found.some(
-            (one) => one.level === "stop" && spotOf(one) === "place",
+          const delivery = post.state.deliveries.find(
+            (one) => one.channelId === channelId,
           );
+          const gone = delivery && OUT[delivery.status];
+          const isTrouble = delivery
+            ? gone?.isBad
+            : found.some(
+                (one) => one.level === "stop" && spotOf(one) === "place",
+              );
+          const isOn = delivery ? delivery.status === "SENT" : isApproved;
           return (
             <div key={channelId} role="presentation" className="contents">
               {index > 0 && (
@@ -148,12 +168,12 @@ export const Places = memo(function Places({
               >
                 <ChannelMark
                   moduleId={room.channel(channelId)?.moduleId ?? "gone"}
-                  state={isTrouble ? "trouble" : isApproved ? "on" : "off"}
+                  state={isTrouble ? "trouble" : isOn ? "on" : "off"}
                 />
                 <span>
                   <b>{room.channelName(channelId)}</b>
-                  <small data-bad={isBad || undefined}>
-                    {text || "\u00a0"}
+                  <small data-bad={(gone ? gone.isBad : isBad) || undefined}>
+                    {gone?.text ?? (text || "\u00a0")}
                   </small>
                 </span>
               </button>

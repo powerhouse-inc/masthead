@@ -5,9 +5,11 @@
  */
 import {
   memo,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   type ClipboardEvent,
   type DragEvent,
   type KeyboardEvent,
@@ -104,6 +106,8 @@ export function InkField({
     return linesOf(marksOf(value, options));
   }, [value, approved, isMarked, authors, saved, me, over, hasLink]);
 
+  const [drying, isDrying] = useDrying(value, approved, lines);
+
   // The field keeps its own text. It is only told of what wasn't typed in it,
   // and then the cursor stays with its words.
   useLayoutEffect(() => {
@@ -131,8 +135,12 @@ export function InkField({
       data-short={isShort || undefined}
       lang={lang}
     >
-      <div className="mh-mirror" aria-hidden="true">
-        {lines.map((line, index) => (
+      <div
+        className="mh-mirror"
+        aria-hidden="true"
+        data-inking={isDrying || undefined}
+      >
+        {drying.map((line, index) => (
           // Lines have no names of their own, and each is compared by itself.
           <Line key={index} marks={line} whose={whose} me={me} />
         ))}
@@ -185,6 +193,32 @@ export function InkField({
       />
     </div>
   );
+}
+
+/** So long the blue turns black, in ui/composer.css. */
+const DRY = 900;
+
+/** Right after an approval, the words that were blue once more, as they dry. */
+function useDrying(
+  value: string,
+  approved: string | null,
+  lines: readonly Mark[][],
+): [readonly Mark[][], boolean] {
+  const [last, setLast] = useState({ value, approved, lines });
+  const [wet, setWet] = useState<typeof last | null>(null);
+  if (last.approved !== approved || last.lines !== lines) {
+    setLast({ value, approved, lines });
+    const hasNew = (some: readonly Mark[][]) =>
+      some.some((line) => line.some(({ fresh }) => fresh));
+    const isApproval = last.approved !== approved && last.value === value;
+    if (isApproval && hasNew(last.lines) && !hasNew(lines)) setWet(last);
+  }
+  useEffect(() => {
+    if (!wet) return;
+    const timer = setTimeout(() => setWet(null), DRY);
+    return () => clearTimeout(timer);
+  }, [wet]);
+  return wet?.value === value ? [wet.lines, true] : [lines, false];
 }
 
 const caretIn = ({ value, selectionStart }: HTMLTextAreaElement) => ({

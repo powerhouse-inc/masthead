@@ -5,6 +5,7 @@
  */
 import {
   approvalState,
+  currentReviews,
   reviewsOfDestination,
   reviewsOfText,
   standingApprovals,
@@ -239,7 +240,20 @@ export function ledgerOf(
   rules: ReviewRules,
   channelId?: string,
 ): LedgerLine[] {
-  const matter = matterOf(state, channelId);
+  const now = matterOf(state, channelId);
+  // Once it is on its way, one place can get another text. That takes nothing
+  // back of what was approved, so the reviews of the post count as they did.
+  const matter =
+    channelId === undefined && state.publishingStartedAt != null
+      ? {
+          ...now,
+          reviews: currentReviews(state).map((review) => ({
+            ...review,
+            contentHash: HASH,
+            contentRevision: BLANK.contentRevision,
+          })),
+        }
+      : now;
   const standing = standingApprovals(matter.reviews).map(
     ({ reviewer }) => reviewer.id,
   );

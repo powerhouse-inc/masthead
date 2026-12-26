@@ -55,8 +55,9 @@
     &[data-boxed][data-wrong] {
       border-color: var(--mh-red);
     }
-    &[data-locked] textarea {
-      cursor: text;
+    &[data-boxed][data-locked] {
+      border-color: var(--mh-rule);
+      background: none;
     }
   }
   .mh-mirror {
