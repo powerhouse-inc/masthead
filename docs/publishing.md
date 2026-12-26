@@ -32,11 +32,12 @@ What everything else rests on:
   over" in the row, then call the engine. So whatever isn't noted as handed over
   certainly wasn't sent.
 - **Right before the engine starts,** in the channel's own line, which can take
-  many minutes: this process still publishes, the row still has its token, the
-  channel is still there and on, and the post isn't more than two hours late by
-  now. A repeat also needs the account of the try before. Otherwise nothing starts. So a channel that is switched off gets nothing
-  more, and of two processes that overlap, the one that has lost the row sends
-  nothing.
+  many minutes: this process still publishes, the channel is still there and on,
+  the post isn't more than two hours late by now, and a repeat goes to the account
+  of the try before. Then the account that it goes to is noted in the row, which
+  only whoever still has the row can do. Otherwise nothing starts. So a channel
+  that is switched off gets nothing more, and of two processes that overlap, the
+  one that has lost the row sends nothing.
 - **After a send:** write the result into the row, then into the post. So a result
   that is known is never lost, and never asked for twice.
 

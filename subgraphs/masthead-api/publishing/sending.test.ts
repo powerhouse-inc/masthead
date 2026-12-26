@@ -259,6 +259,30 @@ describe("the six rules", () => {
     },
   );
 
+  it("6: the account is the one that it really went to", async () => {
+    world.engine.accounts.set(x, "@ada");
+    const id = await world.post({ to: [[x, "POST"]] });
+    const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+    world.engine.turn = () => turn;
+    world.engine.fate = () => unclear(true);
+    world.clock("09:00");
+    await world.publisher.look(id);
+    await vi.waitFor(async () =>
+      expect((await world.row(id, x)).state).toBe("handed"),
+    );
+    // Somebody signs in as somebody else while it waits.
+    world.engine.accounts.set(x, "@bo");
+    isTurn();
+    await world.publisher.idle();
+    expect(world.deliveryOf(id, x).error).toMatch(/It was tried .*, as @bo\./);
+    world.engine.accounts.set(x, "@ada");
+    await world.says(id, x, "QUEUED");
+    await world.at(1, id);
+    // A repeat to the first account would be a second post there.
+    expect(world.engine.tries).toHaveLength(1);
+    expect(world.deliveryOf(id, x).error).toMatch(/went to @bo/);
+  });
+
   it("6: after 'unclear', the text says where to look, and when it was", async () => {
     world.engine.accounts.set(x, "@ada");
     const id = await sent(unclear(true));

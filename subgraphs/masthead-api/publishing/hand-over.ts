@@ -169,24 +169,21 @@ export function createHandOver(
     row: Row,
     due: number,
   ): Promise<Known | undefined> {
-    const { post_id, channel_id, delivery_id, token } = row;
+    const { channel_id } = row;
     if (!isOn()) return { kind: "not-sent", reason: STOPPING };
-    const rows = await ledger.rowsOf(post_id);
-    const isMine = rows.some(
-      (one) =>
-        one.channel_id === channel_id &&
-        one.delivery_id === delivery_id &&
-        one.state === "handed" &&
-        one.token === token,
-    );
-    // Then nobody notes this result either.
-    if (!isMine) return { kind: "not-sent", reason: STOPPING };
+    const now = await accountNow(channel_id);
     const reason =
       (await troubleNow(driveId, channel_id, due)) ??
-      (row.unsure
-        ? whyElsewhere(row, await accountNow(channel_id), true)
-        : undefined);
-    return reason === undefined ? undefined : { kind: "stopped", reason };
+      (row.unsure ? whyElsewhere(row, now, true) : undefined);
+    if (reason !== undefined) return { kind: "stopped", reason };
+    // It goes to whoever is signed in by now. Only whoever has the row can note
+    // that, and nobody else sends it.
+    const isMine = await ledger.change(row, {
+      ...now,
+      // Its name can be missing for a moment.
+      account: now.account ?? (row.unsure ? row.account : null),
+    });
+    return isMine ? undefined : { kind: "not-sent", reason: STOPPING };
   }
 
   /** Why it can't go to its channel, as an admin has set that by now. */
