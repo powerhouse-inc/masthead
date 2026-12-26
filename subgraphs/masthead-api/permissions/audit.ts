@@ -53,6 +53,9 @@ const OPEN =
 const CHANGED =
   "This post's history was changed afterwards, so nobody can tell which text was approved. Copy the text into a new post and have it reviewed.";
 
+const LOST =
+  "Something that somebody did to this post, such as an edit or a request for changes, was accepted and no longer counts. So nobody can tell whether it should go out like this. Copy its text into a new post and have it reviewed.";
+
 /**
  * Whether the post was made for this publication, and everything in its history
  * is what it says it is.
@@ -144,10 +147,19 @@ async function problemOf(
       detail: `${misdated.action.type} names two different dates`,
     };
   }
-  const moved = [document, auth, global].some((log) => !isInOrder(log));
-  return moved
-    ? { reason: CHANGED, detail: "something was put in before what was there" }
-    : undefined;
+  if ([document, auth, global].some((log) => !isInOrder(log))) {
+    return {
+      reason: CHANGED,
+      detail: "something was put in before what was there",
+    };
+  }
+  const lost = judgedAnew(global);
+  return (
+    lost && {
+      reason: LOST,
+      detail: `${lost.action.type} at ${lost.index} counted when it came and doesn't any more, or the other way round`,
+    }
+  );
 }
 
 type Plain = Pick<Action, "type" | "input">;
@@ -249,6 +261,31 @@ function standingRows(log: Operation[]): Operation[] {
 /** Those that have an effect. The reactor may refuse one, also later on. */
 const countingRows = (log: Operation[]): Operation[] =>
   standingRows(log).filter(({ deniedReason }) => !deniedReason);
+
+const hasEffect = ({ deniedReason, error }: Operation) =>
+  !deniedReason && !error;
+
+/**
+ * An action that had an effect when it came and has none now, or the other way
+ * round. The reactor judges by dates, so a change of roles that is dated before
+ * something can take it back, and others fall with it, such as the request for
+ * changes about it. The door doesn't let that happen (see `accepted.ts`): this
+ * is for when it does all the same.
+ */
+export function judgedAnew(log: Operation[]): Operation | undefined {
+  const now = new Set(
+    standingRows(log)
+      .filter(hasEffect)
+      .map(({ action }) => action.id),
+  );
+  const seen = new Set<string>();
+  return log.find((row) => {
+    const { id } = row.action;
+    const isFirst = !seen.has(id);
+    seen.add(id);
+    return isFirst && hasEffect(row) !== now.has(id);
+  });
+}
 
 /**
  * Whether the operations count in the order in which they arrived. The first

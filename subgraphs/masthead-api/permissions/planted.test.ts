@@ -10,10 +10,12 @@ import {
   groupDocumentType,
 } from "document-model";
 import type { MockInstance } from "vitest";
+import { Post } from "../../../document-models/post/index.js";
 import { start } from "../start.js";
 import { createTestApi, PEOPLE, refusal } from "../testing.js";
 import {
   createTestReactor,
+  signed,
   type Newsroom,
   type Person,
   type TestReactor,
@@ -269,6 +271,30 @@ describe("a stranger's document whose slug is one of our ids", () => {
     await expect(me(driveId, ada)).resolves.toMatchObject({
       member: { role: "ADMIN" },
     });
+  });
+
+  it("is in the way of the door, too, and only while it is there", async () => {
+    const author = PEOPLE.author;
+    const postId = await room.post(author);
+    const { signer } = await reactor.person(author);
+    const send = async (title: string, inBetween: () => Promise<string>) => {
+      const at = new Date().toISOString();
+      const edit = Post.actions.editContent({ title, by: { id: author }, at });
+      const steps = await reactor.made(postId, [edit]);
+      const actions = await signed(signer, postId, steps);
+      const blocker = await inBetween();
+      const args = { postId, actions };
+      const sent = reactor.run("mastheadSend", args, author);
+      return { blocker, sent };
+    };
+    const first = await send("One", () => claim(postId));
+    await expect(first.sent).rejects.toMatchObject(BLOCKED);
+    expect(logged()).toContainEqual(expect.stringContaining(first.blocker));
+    await remove(first.blocker);
+    const { sent } = await send("Two", () => claimAndLeave(postId));
+    await expect(sent).resolves.toMatchObject({ postId });
+    const { global } = (await reactor.readPost(postId)).state;
+    expect(global.title).toBe("Two");
   });
 
   it("is never named if the id isn't that of a document of ours", async () => {

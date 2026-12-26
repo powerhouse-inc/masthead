@@ -41,12 +41,21 @@ export type DriveId = Awaited<
 const TYPE = Publication.documentModel.global.id;
 
 /**
- * By the type alone. Until it is upgraded, a document from before a new version
- * of its model hasn't everything that the newest one looks for.
+ * Whether it has this type, and content that whoever reads it may see. Nothing
+ * more: until it is upgraded, a document from before a new version of its model
+ * hasn't everything that the newest one looks for.
  */
+const isOfType = ({ header, state }: PHDocument, type: string): boolean =>
+  header.documentType === type && "global" in state;
+
 export const isPublication = (
   document: PHDocument,
-): document is PublicationDocument => document.header.documentType === TYPE;
+): document is PublicationDocument => isOfType(document, TYPE);
+
+export type PostDocument = DocumentOf<typeof Post>;
+
+export const isPost = (document: PHDocument): document is PostDocument =>
+  isOfType(document, Post.documentModel.global.id);
 
 /** What `remember` notes for every publication, once it is finished. */
 const FINISHED = "publications";
@@ -211,10 +220,9 @@ export async function isPostOf(
 ): Promise<boolean> {
   const { id } = post.header;
   const driveId = driveOf(publication);
-  if (post.header.documentType !== Post.documentModel.global.id) return false;
-  const { global } = post.state as { global?: { publicationId?: string } };
   return (
-    global?.publicationId === publication.header.id &&
+    isPost(post) &&
+    post.state.global.publicationId === publication.header.id &&
     madeFor(post) === driveId &&
     (await isMarked(id)) &&
     (await hangsOnlyUnder(id, driveId))

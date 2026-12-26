@@ -157,6 +157,9 @@ describe("a new publication", () => {
     [{ language: "" }, "UNKNOWN_LANGUAGE", /language/],
     [{ name: "  " }, "BLANK_NAME", /name/],
     [{ me: { name: " " } }, "BLANK_NAME", /your name/i],
+    [{ name: "x".repeat(101) }, "TOO_MUCH", /Shorten it to 100/],
+    [{ me: { name: "x".repeat(101) } }, "TOO_MUCH", /Shorten it to 100/],
+    [{ me: { name: "A\0" } }, "INVALID", /Paste it again/],
     [{ origin: "too short" }, "INVALID_ORIGIN", /Reload the page/],
     [{ origin: "x".repeat(201) }, "INVALID_ORIGIN", /Reload the page/],
   ])("with %o is refused, and leaves nothing", async (args, code, message) => {

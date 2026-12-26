@@ -4,12 +4,13 @@
  */
 import { z } from "zod";
 import { gapsIn, quoteIn } from "./answers.js";
-import { ask } from "./ask.js";
+import { ask, prepare } from "./ask.js";
 import type { Asker, PostText } from "./deps.js";
 import type { Kit } from "./kit.js";
 import { MAX_PROMPT_LENGTH } from "./prices.js";
 import { linksOf, newLinks } from "./links.js";
 import { badInput, tooLong } from "./problems.js";
+import { usualPrice } from "./usual-price.js";
 
 export { teasers } from "./teasers.js";
 
@@ -215,23 +216,53 @@ export async function check(
   return { remarks: real(answer.remarks), notes };
 }
 
-/** A prompt for an image that fits the post. */
-export async function imagePrompt(
-  kit: Kit,
-  input: Asker & { post: PostText },
-): Promise<{ prompt: string; notes: string[] }> {
-  const { title, excerpt, text } = input.post;
+const PROMPT_TOKENS = 1_500;
+
+/** What is asked of the model for an image's prompt. */
+function promptTask({ title, excerpt, text }: PostText) {
   if (`${title}${text}`.trim() === "") {
     throw badInput("Write the post first, or describe the image yourself.");
   }
-  const { answer, notes } = await ask(kit, input, {
+  return {
     rules: [
       "You write a prompt for a model that makes images, for a picture to go with a post. Describe one scene in English, in up to 120 words: what is seen, the light, the mood and the style. No words, logos or real people in the picture, and nothing that would pass for a photo of an event that the post reports.",
     ],
     request: "Write the prompt for the post in the material.",
     form: '{"prompt": "…"}',
     material: { title, excerpt, text },
-    maxTokens: 1_500,
+  };
+}
+
+/** The most that drafting a prompt for this post can cost, and usually does. */
+export async function planImagePrompt(
+  kit: Kit,
+  { publication, post }: Asker & { post: PostText },
+) {
+  const { model, maxUsd, messages, optionsFor } = await prepare(
+    kit,
+    publication,
+    promptTask(post),
+    PROMPT_TOKENS,
+  );
+  const usualUsd = await usualPrice(
+    kit,
+    publication.id,
+    "text",
+    model,
+    optionsFor(messages),
+  );
+  return { model: model.id, maxUsd, usualUsd };
+}
+
+/** A prompt for an image that fits the post. */
+export async function imagePrompt(
+  kit: Kit,
+  input: Asker & { post: PostText; acceptedMaxUsd?: number },
+): Promise<{ prompt: string; notes: string[] }> {
+  const { answer, notes } = await ask(kit, input, {
+    ...promptTask(input.post),
+    maxTokens: PROMPT_TOKENS,
+    acceptedMaxUsd: input.acceptedMaxUsd,
     schema: z.object({ prompt: Words }),
   });
   return { prompt: answer.prompt.slice(0, MAX_PROMPT_LENGTH), notes };

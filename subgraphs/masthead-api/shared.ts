@@ -56,6 +56,17 @@ export const change = (
     return true;
   });
 
+// ── creating something once ───────────────────────────────────────────────
+
+/** Too short, and somebody could send the same one twice by chance. */
+export function checkedOrigin(origin: string): string {
+  if (origin.length >= 16 && origin.length <= 200) return origin;
+  throw problem(
+    "INVALID_ORIGIN",
+    "The app has to send something random with whatever is new, 16 to 200 characters long. Reload the page and try again.",
+  );
+}
+
 // ── checks on settings ────────────────────────────────────────────────────
 
 export function checkedTimezone(typed: string): string {

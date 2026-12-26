@@ -10,7 +10,7 @@ import { moduleById, modules } from "../../../integrations/registry.js";
 import { SEAL_KEY, sealOf, type Sealed } from "../../../pieces/shared/seal.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { logFailure, problem } from "../errors.js";
-import { withLock } from "../locks.js";
+import { withLock, withLongLock } from "../locks.js";
 import { enforcement } from "../permissions/enforcement.js";
 import { accountIn } from "./account.js";
 import {
@@ -462,7 +462,7 @@ export function createEngine(host: Host): Engine {
       for (const { state } of await allWorkflows()) {
         const { channelId } = state.global;
         try {
-          await withLock(lockOf(channelId), async () => {
+          await withLongLock(lockOf(channelId), async () => {
             const workflow = await findDocument("workflow", channelId);
             if (workflow) await bringUpToDate(workflow);
             const connection = await findDocument("connection", channelId);
@@ -581,7 +581,7 @@ export function createEngine(host: Host): Engine {
         // the delivery stays unclear.
         const before = input.repeat ? 1 : 0;
         await orAskLater(() => tries().expect(channelId, deliveryId, before));
-        return withLock(lockOf(channelId), () =>
+        return withLongLock(lockOf(channelId), () =>
           orAskLater(() => sendOnce(host, channelId, { ...input, deliveryId })),
         );
       });

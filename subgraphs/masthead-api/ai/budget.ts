@@ -178,6 +178,9 @@ export function createBudget({
     }));
   }
 
+  const room = (counted: number, allowed: number, max: number) =>
+    counted < allowed && counted + max <= allowed;
+
   /** Closes a reservation, unless its real cost is already known. */
   async function close(
     id: string,
@@ -271,10 +274,8 @@ export function createBudget({
           const month = monthOf(at);
           if (kind === "text") await assertBelowHourly(trx, actorId, at);
           await closeOld(trx, at);
-          const fits = (counted: number, allowed: number) =>
-            counted < allowed && counted + max <= allowed;
           const mine = await sums(trx, month, publicationId);
-          if (!fits(mine.all, limit)) {
+          if (!room(mine.all, limit, max)) {
             const failed = await failedVideos(trx, month, publicationId);
             const guessed = failed.filter((one) => one.correctedUsd === null);
             throw noPublicationBudget(formatUsd(fromMicros(limit)), {
@@ -284,7 +285,7 @@ export function createBudget({
               ),
             });
           }
-          if (!own && !fits((await sums(trx, month)).all, serverLimit)) {
+          if (!own && !room((await sums(trx, month)).all, serverLimit, max)) {
             throw noServerBudget();
           }
           await trx
@@ -310,6 +311,25 @@ export function createBudget({
             .execute();
         });
       return { ...open(id), maxUsd: fromMicros(max) };
+    },
+
+    /**
+     * Whether such a call would be let through now, as far as money goes. It
+     * reserves nothing, so another call can still be first.
+     */
+    async fits(
+      publicationId: string,
+      maxUsd: number,
+      own: boolean,
+    ): Promise<boolean> {
+      const at = now();
+      const month = monthOf(at);
+      await closeOld(db, at);
+      const max = toMicros(maxUsd);
+      const mine = await sums(db, month, publicationId);
+      const limit = await publicationLimit(publicationId);
+      if (!room(mine.all, limit, max)) return false;
+      return own || room((await sums(db, month)).all, serverLimit, max);
     },
 
     /**

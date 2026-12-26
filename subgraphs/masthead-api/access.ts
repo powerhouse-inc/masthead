@@ -14,7 +14,7 @@ import { NotSetUp } from "../../document-models/publication/v1/errors.js";
 import { can, type Action, type Role } from "../../lib/roles.js";
 import { walletAddress } from "../../lib/typed.js";
 import { isAnswer, problem, refusal } from "./errors.js";
-import { withLock } from "./locks.js";
+import { withLock, withShared } from "./locks.js";
 import { isMarked } from "./permissions/create.js";
 import { linkedProblem, stateOf } from "./permissions/drive.js";
 import {
@@ -192,6 +192,24 @@ export function requireRole(member: Member, action: Action, own = false) {
 
 /** The lock for everything that changes a drive's publication. */
 export const publicationLock = (driveId: DriveId) => `publication:${driveId}`;
+
+/**
+ * Looks once more, while nobody changes the publication, if the first look says
+ * that the caller isn't in it: in the middle of a change of their role they are
+ * in no group. Not for whoever holds the publication's lock already.
+ */
+export async function lookTwice<T>(
+  driveId: DriveId,
+  look: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await look();
+  } catch (error) {
+    const code = isAnswer(error) && error.extensions.code;
+    if (code !== "NOT_A_MEMBER" && code !== "POST_NOT_FOUND") throw error;
+  }
+  return withShared(publicationLock(driveId), look);
+}
 
 /**
  * Runs the task for a member while nobody else changes the publication. The

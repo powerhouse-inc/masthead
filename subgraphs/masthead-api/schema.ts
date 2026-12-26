@@ -24,6 +24,15 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
     workflowsMissing: ph.String({
       description: "Why not, and what whoever runs the Switchboard can do.",
     }),
+    ai: ph.Boolean({
+      required: true,
+      description:
+        "Whether the Switchboard has a key for AI. A publication may also have one of its own.",
+    }),
+    aiMissing: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "What whoever runs the Switchboard can still set for AI.",
+    }),
   },
 });
 
@@ -116,6 +125,228 @@ export const MastheadChannelUse = ph.object("MastheadChannelUse", {
   fields: {
     presets: ph.list(ph.ref(MastheadPresetUse, { required: true }), {
       required: true,
+    }),
+    postIds: ph.list(ph.OID({ required: true }), {
+      required: true,
+      description:
+        "The posts that go there and are neither published nor in the archive. They keep the channel, and can't go out with it.",
+    }),
+  },
+});
+
+export const MastheadPostStatus = ph.enum("MastheadPostStatus", {
+  values: [
+    "IDEA",
+    "DRAFT",
+    "IN_REVIEW",
+    "CHANGES_REQUESTED",
+    "APPROVED",
+    "PUBLISHING",
+    "PUBLISHED",
+    "ARCHIVED",
+  ],
+});
+
+export const MastheadPostChange = ph.object("MastheadPostChange", {
+  description: "What a post is like after a change.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    revision: ph.Int({
+      required: true,
+      description:
+        "`header.revision.global` on the Switchboard. A copy of the document can count more operations, so it doesn't tell what that holds.",
+    }),
+    changedAt: ph.DateTime({
+      required: true,
+      description:
+        "`header.lastModifiedAtUtcIso` of the document. Once a copy has got this far, it holds what the Switchboard has signed, such as the schedule. For what the caller has signed, look in the copy for the operation with the action's id, without `error` or `deniedReason`: a copy that hasn't got the publication's groups yet refuses it for a moment, and its date is the same.",
+    }),
+    madeOn: ph.Int({
+      required: true,
+      description:
+        "The `contentRevision` right before the change. If the caller had another one open, somebody has changed the text since, and theirs is still the one they have seen.",
+    }),
+    contentRevision: ph.Int({
+      required: true,
+      description:
+        "The one right after the change. Goes up only when something changes that gets published.",
+    }),
+    status: ph.ref(MastheadPostStatus, { required: true }),
+  },
+});
+
+export const MastheadSeenPlaceInput = ph.input("MastheadSeenPlaceInput", {
+  description:
+    "A place of a post as somebody has seen it. If anything that is given here isn't so any more, the answer is `CONFLICT`.",
+  fields: {
+    channelId: ph.OID({ required: true }),
+    delayMinutes: ph.Int(),
+    at: ph.DateTime({
+      description:
+        "The `at` of its delivery, once the post is going out. It changes with every change and every review that decides something.",
+    }),
+  },
+});
+
+export const MastheadFirstStatus = ph.enum("MastheadFirstStatus", {
+  values: ["IDEA", "DRAFT"],
+});
+
+export const MastheadSlotInput = ph.input("MastheadSlotInput", {
+  fields: {
+    slotAt: ph.DateTime({ required: true }),
+    slotId: ph.OID({ description: "The weekly slot that the time is from." }),
+  },
+});
+
+export const MastheadRefusal = ph.object("MastheadRefusal", {
+  fields: {
+    code: ph.String({ required: true }),
+    message: ph.String({ required: true }),
+  },
+});
+
+export const MastheadCreatedPost = ph.object("MastheadCreatedPost", {
+  fields: {
+    postId: ph.OID({ required: true }),
+    revision: ph.Int({ required: true }),
+    changedAt: ph.DateTime({ required: true }),
+    madeOn: ph.Int({ required: true, description: "As `contentRevision`." }),
+    contentRevision: ph.Int({
+      required: true,
+      description:
+        "What the post began with, also if somebody has written in it since. Saving on it then gives `CONFLICT`.",
+    }),
+    slotAt: ph.DateTime({ description: "The time that it has by now." }),
+    slotId: ph.OID(),
+    withoutSlot: ph.ref(MastheadRefusal, {
+      description:
+        "Why the post is there and didn't get its time, such as SLOT_TAKEN.",
+    }),
+  },
+});
+
+export const MastheadSeenTimesInput = ph.input("MastheadSeenTimesInput", {
+  description: "Null for a post without a time.",
+  fields: { a: ph.DateTime(), b: ph.DateTime() },
+});
+
+// ── the approved version of a post, named as in the document ──────────────
+
+export const MastheadMediaKind = ph.enum("MastheadMediaKind", {
+  values: ["IMAGE", "VIDEO"],
+});
+
+export const MastheadMedia = ph.object("MastheadMedia", {
+  fields: {
+    id: ph.OID({ required: true }),
+    ref: ph.AttachmentRef({ required: true }),
+    kind: ph.ref(MastheadMediaKind, { required: true }),
+    alt: ph.String({ required: true }),
+    mimeType: ph.String({ required: true }),
+    bytes: ph.Int({ required: true }),
+    width: ph.Int(),
+    height: ph.Int(),
+    seconds: ph.Float(),
+    aiGenerated: ph.Boolean({ required: true }),
+  },
+});
+
+export const MastheadDestination = ph.object("MastheadDestination", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    role: ph.ref(MastheadDestinationRole, { required: true }),
+    text: ph.String(),
+    mediaId: ph.OID(),
+    withoutMedia: ph.Boolean({
+      required: true,
+      description: "Whether it goes without the post's cover, too.",
+    }),
+    delayMinutes: ph.Int({ required: true }),
+  },
+});
+
+export const MastheadContributor = ph.object("MastheadContributor", {
+  fields: {
+    id: ph.OID({ required: true }),
+    approvedBy: ph.list(ph.OID({ required: true }), { required: true }),
+  },
+});
+
+export const MastheadVerdict = ph.enum("MastheadVerdict", {
+  values: ["APPROVE", "REQUEST_CHANGES"],
+});
+
+export const MastheadPerson = ph.object("MastheadPerson", {
+  fields: { id: ph.OID({ required: true }) },
+});
+
+const verdictFields = {
+  reviewer: ph.ref(MastheadPerson, { required: true }),
+  verdict: ph.ref(MastheadVerdict, { required: true }),
+  comment: ph.String(),
+  contentHash: ph.String({ required: true }),
+  at: ph.DateTime({ required: true }),
+};
+
+export const MastheadReview = ph.object("MastheadReview", {
+  fields: {
+    id: ph.OID({ required: true }),
+    contentRevision: ph.Int({ required: true }),
+    ...verdictFields,
+  },
+});
+
+export const MastheadPlaceReview = ph.object("MastheadPlaceReview", {
+  fields: verdictFields,
+});
+
+const contributors = ph.list(ph.ref(MastheadContributor, { required: true }), {
+  required: true,
+});
+
+export const MastheadApprovedPlace = ph.object("MastheadApprovedPlace", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    contentHash: ph.String({ required: true }),
+    approvedAt: ph.DateTime({ required: true }),
+    contributors,
+    reviews: ph.list(ph.ref(MastheadPlaceReview, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const MastheadApprovedVersion = ph.object("MastheadApprovedVersion", {
+  description:
+    "All that an approval covers, as it was when it was approved last, with who wrote and approved it.",
+  fields: {
+    title: ph.String({ required: true }),
+    slug: ph.String(),
+    excerpt: ph.String({ required: true }),
+    body: ph.String({ required: true }),
+    tags: ph.list(ph.String({ required: true }), { required: true }),
+    media: ph.list(ph.ref(MastheadMedia, { required: true }), {
+      required: true,
+    }),
+    coverId: ph.OID(),
+    destinations: ph.list(ph.ref(MastheadDestination, { required: true }), {
+      required: true,
+    }),
+    contentRevision: ph.Int({ required: true }),
+    contributors,
+    reviews: ph.list(ph.ref(MastheadReview, { required: true }), {
+      required: true,
+    }),
+    contentHash: ph.String({
+      required: true,
+      description: "The hash that the post's approvals name.",
+    }),
+    approvedAt: ph.DateTime({ required: true }),
+    changedPlaces: ph.list(ph.ref(MastheadApprovedPlace, { required: true }), {
+      required: true,
+      description:
+        "The places that were changed and approved after publishing had started. `destinations` has their text.",
     }),
   },
 });

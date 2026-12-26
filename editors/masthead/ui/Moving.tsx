@@ -14,19 +14,14 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { createMover, type Arrow, type MoveRules } from "../lib/moving.js";
+import { createMover, type MoveRules } from "../lib/moving.js";
 import { MoveBar } from "./MoveBar.js";
+import type { MoveChoice } from "./MoveChoices.js";
+import { keyboardAt, moveKey } from "./move-keys.js";
 import { MovingContext } from "./moving-context.js";
 import { useToaster } from "./Toasts.js";
 import { usePointing } from "./use-pointing.js";
 import { OPEN, useThingFocus } from "./use-thing-focus.js";
-
-const ARROWS: Partial<Record<string, Arrow>> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
-};
 
 export interface MovingProps {
   rules: MoveRules;
@@ -36,10 +31,22 @@ export interface MovingProps {
   keys: string;
   /** What to do with something under the pointer, as long as it is nowhere. */
   hint: string;
+  /**
+   * The places, for the bar to list them. Then one taps them there, and nothing
+   * scrolls to them.
+   */
+  places?: readonly MoveChoice[];
   children: ReactNode;
 }
 
-export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
+export function Moving({
+  rules,
+  onAim,
+  keys,
+  hint,
+  places,
+  children,
+}: MovingProps) {
   const { say } = useToaster();
   const [said, setSaid] = useState("");
   const [app, setApp] = useState<Element | null>(null);
@@ -102,14 +109,11 @@ export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
         (target instanceof Element && app?.contains(target));
       if (!isOurs || ctrlKey || metaKey || altKey) return;
       if (app?.querySelector(OPEN)) return;
-      const arrow = ARROWS[key];
-      const isButton =
-        target instanceof Element && target.closest("button") !== null;
-      if (key === "Escape") mover.cancel();
-      else if (!isChoosing) return;
-      else if (arrow) mover.step(arrow);
-      else if (key === "Enter" && !isButton) void mover.drop();
-      else return;
+      const meant = moveKey(key, keyboardAt(target), isChoosing);
+      if (meant === null) return;
+      if (meant === "cancel") mover.cancel();
+      else if (meant === "drop") void mover.drop();
+      else mover.step(meant);
       event.preventDefault();
       event.stopPropagation();
     }
@@ -122,7 +126,11 @@ export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
     area.current = element;
     setApp(element?.closest(".mh-app") ?? null);
   }, []);
-  const moving = useMemo(() => ({ mover, rules }), [mover, rules]);
+  const isListed = places !== undefined;
+  const moving = useMemo(
+    () => ({ mover, rules, isListed }),
+    [mover, rules, isListed],
+  );
   return (
     <MovingContext value={moving}>
       <div
@@ -145,6 +153,7 @@ export function Moving({ rules, onAim, keys, hint, children }: MovingProps) {
             rules={rules}
             keys={keys}
             hint={hint}
+            places={places}
           />,
           app,
         )}

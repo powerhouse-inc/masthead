@@ -32,6 +32,7 @@ import {
   driveDocumentType,
   type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
+import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import {
   createAction,
   decide,
@@ -50,6 +51,7 @@ import type * as GraphQL from "graphql";
 import { createRequire } from "node:module";
 import { documentModels } from "../../document-models/document-models.js";
 import type { Publication } from "../../document-models/publication/index.js";
+import { keepAcceptedIn } from "./accepted.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { madeFor } from "./permissions/create.js";
 import { testPermissions } from "./permissions/enforcement.js";
@@ -94,6 +96,19 @@ export interface Created {
 
 /** Pages are short, so code that reads only the first one fails its test. */
 const PAGE = 2;
+
+type Database = ReturnType<typeof createTestRelationalDb>;
+let database: Database | undefined;
+
+/**
+ * The Switchboard's database, for the API's own tables. All tests of a file
+ * share one, which starts once it is needed: each publication has rows of its
+ * own.
+ */
+export const testDatabase = {
+  createNamespace: (name: string) =>
+    (database ??= createTestRelationalDb()).createNamespace(name),
+} as unknown as Database;
 
 const MODELS = [
   driveDocumentModelModule,
@@ -505,6 +520,7 @@ export function createTestApi({
     graphqlManager,
     readClient: store.read,
     authorizationService: rules,
+    relationalDb: testDatabase,
     documentPermissionService:
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
   } as unknown as SubgraphArgs;
@@ -520,6 +536,7 @@ export function createTestApi({
   /** The last one that was created would count otherwise. */
   const introduceThis = () => {
     process.env.MASTHEAD_FOUNDERS = founders;
+    keepAcceptedIn(testDatabase);
     introduce({
       host,
       client,

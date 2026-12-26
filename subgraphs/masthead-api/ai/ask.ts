@@ -6,10 +6,17 @@
 import type { z } from "zod";
 import { readAnswer } from "./answers.js";
 import type { Message } from "./client.js";
-import type { Asker } from "./deps.js";
+import type { AiPublication, Asker } from "./deps.js";
 import type { Kit } from "./kit.js";
 import { highestPrice, meterOf } from "./meter.js";
-import { cutOff, SEARCHED, tooLong, unreadable } from "./problems.js";
+import { covers, formatUsd } from "./money.js";
+import {
+  cutOff,
+  priceNotAccepted,
+  SEARCHED,
+  tooLong,
+  unreadable,
+} from "./problems.js";
 import { messagesFor, type Again, type Task } from "./prompts.js";
 
 const MOST_MATERIAL = 200_000;
@@ -27,6 +34,8 @@ export interface Question<T> extends Task {
   review?: (answer: T) => Again | null;
   /** Puts the second answer together with the first. Else it replaces it. */
   merge?: (first: T, second: T) => T;
+  /** What the person agreed to pay, if they were asked. */
+  acceptedMaxUsd?: number;
 }
 
 const bytesOf = (messages: Message[]) =>
@@ -38,29 +47,50 @@ export interface Answered<T> {
   notes: string[];
 }
 
-export async function ask<T>(
-  kit: Kit,
-  { publication, actorId }: Asker,
-  { schema, review, merge, ...task }: Question<T>,
-): Promise<Answered<T>> {
-  const { client, models, budget } = kit;
+/** What a question would send, and the most that it can cost. */
+export async function prepare(
+  { models }: Kit,
+  publication: AiPublication,
+  task: Task,
+  mostTokens: number,
+) {
   const length = Object.values(task.material).join("").length;
   if (length + task.request.length > MOST_MATERIAL) throw tooLong();
 
-  const access = await client.access(publication.id);
   const model = await models.chosen("text", publication.id);
-  const maxTokens = Math.min(task.maxTokens, model.maxOutputTokens);
+  const maxTokens = Math.min(mostTokens, model.maxOutputTokens);
   const optionsFor = (messages: Message[], more = 0) => ({
     inputBytes: bytesOf(messages) + more,
     maxTokens,
   });
-
   const messages = messagesFor(publication, task);
+  // The call, and asking once more.
+  const maxUsd =
+    highestPrice("text", model, optionsFor(messages)) +
+    highestPrice("text", model, optionsFor(messages, AGAIN_BYTES));
+  return { model, maxTokens, messages, optionsFor, maxUsd };
+}
+
+export async function ask<T>(
+  kit: Kit,
+  { publication, actorId }: Asker,
+  { schema, review, merge, acceptedMaxUsd, ...task }: Question<T>,
+): Promise<Answered<T>> {
+  const { client, budget } = kit;
+  const access = await client.access(publication.id);
+  const { model, maxTokens, messages, optionsFor, maxUsd } = await prepare(
+    kit,
+    publication,
+    task,
+    task.maxTokens,
+  );
+  if (acceptedMaxUsd !== undefined && !covers(acceptedMaxUsd, maxUsd)) {
+    throw priceNotAccepted(formatUsd(maxUsd), "prompt");
+  }
   const reservation = await budget.reserve(
     publication.id,
     actorId,
-    highestPrice("text", model, optionsFor(messages)) +
-      highestPrice("text", model, optionsFor(messages, AGAIN_BYTES)),
+    maxUsd,
     access.own,
     { kind: "text", model: model.id },
   );

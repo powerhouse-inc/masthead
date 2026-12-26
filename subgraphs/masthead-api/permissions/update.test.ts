@@ -255,6 +255,11 @@ describe("after an update of the package", () => {
       PASSES,
     );
     await room.run("mastheadUpdateSettings", { tagline: "New" });
+    // Also through the door.
+    await reactor.act(postId, eli, [comment("0")]);
+    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+      PASSES,
+    );
     // Its slug is still its own.
     const next = await reactor.create(sam);
     const publication = await findPublication(next.driveId);
@@ -284,6 +289,7 @@ describe("after an update of the package", () => {
       PASSES,
     );
     await expect(say("2")).resolves.toBe("applied");
+    await reactor.act(postId, bo, [comment("3", bo)]);
     await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
       PASSES,
     );

@@ -61,10 +61,19 @@ describe("the settings", () => {
       moduleId: "substack",
       enabled: true,
       channelId: "blog",
+      title: "News",
+      status: "DRAFT",
+      actions: [],
+      slotAt: "2099-01-05T08:00:00.000Z",
+      postId: "1",
+      postA: "1",
+      postB: "2",
       fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);
-    for (const name of [...api.mutations, "mastheadChannelUse"]) {
+    // Those of the AI are tried in `ai-api`.
+    const others = api.mutations.filter((one) => !one.startsWith("mastheadAi"));
+    for (const name of [...others, "mastheadChannelUse", "mastheadApproved"]) {
       const args = Object.fromEntries(
         api.argumentsOf(name).map((key) => [key, values[key]]),
       );
