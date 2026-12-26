@@ -29,7 +29,7 @@ const shelfOf = (
 /** Noor's browser, in which posts can disappear and she can be signed out. */
 function browser() {
   const inside = sampleNewsroom({ delay: 20 });
-  const door = { isIn: true, gone: new Set<string>() };
+  const door = { isIn: true, gone: new Set<string>(), publicationId: "" };
   const listeners = new Set<() => void>();
   const newsroom: Newsroom = {
     snapshot() {
@@ -43,7 +43,12 @@ function browser() {
               error: { code: "REFUSED", message: "This post isn’t there." },
             })
           : now.actions.editPost(id, ...rest);
-      return { ...now, posts, actions: { ...now.actions, editPost } };
+      const id = door.publicationId || now.publication.id;
+      const publication = { ...now.publication, id };
+      return {
+        ...{ ...now, publication, posts },
+        actions: { ...now.actions, editPost },
+      };
     },
     subscribe(onChange) {
       listeners.add(onChange);
@@ -118,6 +123,24 @@ describe("words that somebody has left unsaved", () => {
     expect(await drafts.unsaved()).toMatchObject([
       { postId: "no-such-post", isGone: true },
     ]);
+  });
+
+  it("stay with their publication, though the same person goes to another", async () => {
+    const { change, items, open, post } = browser();
+    const drafts = open("a");
+    drafts.open("kettle");
+    const before = post().excerpt;
+    drafts.get("kettle")!.write("excerpt", "For the first one");
+    change({ publicationId: "another" });
+    await settled();
+    // Nothing goes to a post of another publication, and nothing is shown there.
+    expect(post().excerpt).toBe(before);
+    const others = open("b");
+    expect(await others.unsaved()).toEqual([]);
+    expect([...items.values()].join()).toContain("For the first one");
+    change({ publicationId: "" });
+    await settled();
+    expect(post().excerpt).toBe("For the first one");
   });
 
   it("are listed after a crash, also without opening the post", async () => {

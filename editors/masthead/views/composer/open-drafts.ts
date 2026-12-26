@@ -56,7 +56,7 @@ export interface Open {
 /** So long signing out waits for a server that doesn't answer. */
 const PATIENCE = 10_000;
 
-/** The drafts of one person. */
+/** The drafts of one person in one publication. */
 export function createDrafts({
   newsroom,
   storage,
@@ -85,8 +85,11 @@ export function createDrafts({
 
   const ready = () => {
     const next = readyIn(newsroom);
-    // After somebody else has signed in, these are no longer their drafts.
-    return next?.me.id === personId ? next : null;
+    // Somebody else has signed in, or the page shows another publication: these
+    // are no longer the drafts of what is there.
+    const isOwn =
+      next?.me.id === personId && next.publication.id === publicationId;
+    return isOwn ? next : null;
   };
   const postOf = (postId: string) =>
     ready()?.posts.find(({ id }) => id === postId);
