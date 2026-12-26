@@ -1,22 +1,38 @@
 /**
- * What the operations of a post take, as its document model says. The reactor
- * stores whatever else is in an action without a word, for good.
+ * What the operations of a document take, as its document model says.
  */
 import type { Action } from "document-model";
 import { Kind, parse, type TypeNode } from "graphql";
 import { Post } from "../../document-models/post/index.js";
 
-/** The fields of an input, and the name of what each of them takes. */
-type Fields = ReadonlyMap<string, string>;
+interface Field {
+  /** An input, an enum or a scalar, by its name. */
+  type: string;
+  isList: boolean;
+}
 
-const nameOf = (type: TypeNode): string =>
-  type.kind === Kind.NAMED_TYPE ? type.name.value : nameOf(type.type);
+function fieldOf(type: TypeNode, isList = false): Field {
+  if (type.kind === Kind.NAMED_TYPE) return { type: type.name.value, isList };
+  return fieldOf(type.type, isList || type.kind === Kind.LIST_TYPE);
+}
 
-/** Every input by its name, and the one of each operation. */
-function readModel() {
-  const inputs = new Map<string, Fields>();
+interface Model {
+  documentModel: {
+    global: {
+      specifications: {
+        modules: {
+          operations: { name: string | null; schema: string | null }[];
+        }[];
+      }[];
+    };
+  };
+}
+
+/** Every input by its name, with its fields, and the one of each operation. */
+export function inputsOf({ documentModel }: Model) {
+  const inputs = new Map<string, ReadonlyMap<string, Field>>();
   const inputOf = new Map<string, string>();
-  const { specifications } = Post.documentModel.global;
+  const { specifications } = documentModel.global;
   for (const { modules } of specifications.slice(-1)) {
     for (const { name, schema } of modules.flatMap((one) => one.operations)) {
       if (!name || !schema) continue;
@@ -27,7 +43,7 @@ function readModel() {
         const fields = definition.fields ?? [];
         inputs.set(
           definition.name.value,
-          new Map(fields.map((one) => [one.name.value, nameOf(one.type)])),
+          new Map(fields.map((one) => [one.name.value, fieldOf(one.type)])),
         );
       }
     }
@@ -35,7 +51,7 @@ function readModel() {
   return { inputs, inputOf };
 }
 
-const { inputs, inputOf } = readModel();
+const { inputs, inputOf } = inputsOf(Post);
 
 function fits(value: unknown, input: string, isInList = false): boolean {
   // Whether a plain value is right, the reducer finds out.
@@ -46,12 +62,15 @@ function fits(value: unknown, input: string, isInList = false): boolean {
   const fields = inputs.get(input);
   if (!fields) return false;
   return Object.entries(value).every(([key, inner]) => {
-    const type = fields.get(key);
-    return type !== undefined && fits(inner, type);
+    const field = fields.get(key);
+    return field !== undefined && fits(inner, field.type);
   });
 }
 
-/** Whether the action has no field that its operation doesn't take. */
+/**
+ * Whether the action has no field that its operation doesn't take. The reactor
+ * stores whatever else is in an action without a word, for good.
+ */
 export function hasOnlyItsFields({ type, input }: Action): boolean {
   const own = inputOf.get(type);
   return own !== undefined && fits(input, own);

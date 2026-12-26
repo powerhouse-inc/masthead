@@ -318,6 +318,42 @@ describe("how much gets in at once", () => {
     expect(answers[0]).toEqual(answers[1]);
   });
 
+  it("isn't more than an id, for whatever has no limit of its own", async () => {
+    const postId = await writtenPost();
+    const long = "x".repeat(LIMITS.plain + 1);
+    const image = actions.addMedia({
+      id: "m",
+      ref: `attachment://v1:${"0".repeat(64)}`,
+      kind: "IMAGE",
+      alt: "",
+      mimeType: `image/${long}`,
+      bytes: 1,
+      aiGenerated: false,
+      by: bo,
+      at,
+    });
+    const signer = await signerOf(bo);
+    const app = { ...signer.app, name: long };
+    const other = Object.create(signer, {
+      app: { value: app },
+    }) as typeof signer;
+    const [step] = await reactor.made(postId, [comment(bo)]);
+    for (const list of [
+      await signedBy(bo, postId, [comment(bo, long)]),
+      await signedBy(bo, postId, [image]),
+      await signed(other, postId, [step]),
+    ]) {
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list),
+        code,
+        /too long.*(Reload|Shorten)/,
+      );
+    }
+    const id = "x".repeat(LIMITS.plain);
+    await reactor.send(postId, bo.id, [comment(bo, id)]);
+  });
+
   it("isn't more than a post can hold", async () => {
     const postId = await newPost();
     const long = "x".repeat(LIMITS.body);

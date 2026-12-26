@@ -17,7 +17,7 @@ import type { ReviewRules } from "../../document-models/post/approval.js";
 import { LIMITS, tooLongIn, WHAT_TO_DO, type Limit } from "../../lib/limits.js";
 import { problem } from "./errors.js";
 import { DISCUSS, EDIT_POSTS, WRITE_POST } from "./permissions/policy.js";
-import { hasOnlyItsFields } from "./post-inputs.js";
+import { hasOnlyItsFields } from "./inputs.js";
 
 // ── how much ──────────────────────────────────────────────────────────────
 
@@ -49,12 +49,13 @@ export function requireFew(sent: readonly unknown[]): void {
   if (!takesAtMost(sent, LIMITS.bytes)) throw tooMuch("bytes");
 }
 
-/** Refuses texts and lists that a post has no room for. */
-export function requireRoom(
-  actions: readonly Pick<Action, "type" | "input">[],
-): void {
-  for (const { type, input } of actions) {
-    const what = tooLongIn(type, input);
+/**
+ * Refuses texts and lists that a document has no room for. In an action that
+ * goes for its id and its signer, too: the reactor stores them with it.
+ */
+export function requireRoom(actions: readonly Pick<Action, "type">[]): void {
+  for (const action of actions) {
+    const what = tooLongIn(action.type, action);
     if (what) throw tooMuch(what);
   }
 }

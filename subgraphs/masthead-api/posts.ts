@@ -170,7 +170,7 @@ const takeSlot = (asking: Asking, postId: string, slot: Time) =>
 
 function create(call: Asking & { args: NewPost }) {
   const { args, request, subgraph } = call;
-  requireRoom([{ type: "SET_UP", input: args }]);
+  requireRoom([{ type: "SET_UP", ...args }]);
   return withMember(subgraph, request, args.driveId, async (member) => {
     requireRole(member, "createPost");
     if (args.slot) requireRole(member, "schedule");

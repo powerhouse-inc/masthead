@@ -41,7 +41,14 @@ describe("what a post can hold", () => {
   });
 
   it("is so much in all", () => {
-    const none = { body: "", destinations: [], comments: [], media: [] };
+    const none = {
+      ...{ body: "", destinations: [], comments: [], media: [] },
+      ...{ reviews: [], deliveries: [] },
+    };
+    const ofPlaces = (more: number) => ({
+      reviews: list("reviews", -30),
+      deliveries: [{ reviews: list("reviews", more - 170) }],
+    });
     const texts = (more: number) => ({
       body: long("body"),
       destinations: [
@@ -58,6 +65,12 @@ describe("what a post can hold", () => {
         { comments: list("comments", 1) },
       ],
       ["media", { media: list("media") }, { media: list("media", 1) }],
+      [
+        "reviews",
+        { reviews: list("reviews") },
+        { reviews: list("reviews", 1) },
+      ],
+      ["reviews", ofPlaces(0), ofPlaces(1)],
       ["allTexts", texts(0), texts(1)],
     ] as const) {
       const [before, after] = [
@@ -69,6 +82,21 @@ describe("what a post can hold", () => {
       // One that has more already can still change otherwise.
       expect(tooMuchAfter(after, after)).toBeUndefined();
     }
+  });
+
+  it("goes for everything else, wherever it is", () => {
+    for (const input of [
+      { id: long("plain", 1) },
+      { rules: { reviewers: ["x", long("plain", 1)] } },
+      { something: [{ new: long("plain", 1) }] },
+      long("plain", 1),
+    ]) {
+      expect(tooLongIn("REVIEW", input)).toBe("plain");
+    }
+    const reviewers = Array.from({ length: LIMITS.items + 1 }, () => "x");
+    expect(tooLongIn("REVIEW", { rules: { reviewers } })).toBe("items");
+    // The name of a field that every object has isn't one of ours.
+    expect(tooLongIn("X", { constructor: long("plain", 1) })).toBe("plain");
   });
 
   it("isn't asked of what has another form", () => {
