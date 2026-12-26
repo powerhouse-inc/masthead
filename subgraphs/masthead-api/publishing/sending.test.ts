@@ -219,6 +219,46 @@ describe("the six rules", () => {
     });
   });
 
+  it.each([
+    ["to another account", { account: "@bo" }, "UNCLEAR"],
+    [
+      "to one without a name",
+      { account: undefined, connection: "2" },
+      "UNCLEAR",
+    ],
+    ["of the same one", { account: undefined }, "SENT"],
+  ])(
+    "5: also while a repeat waits for its turn: %s",
+    async (
+      _,
+      { account, connection }: Record<string, string | undefined>,
+      end,
+    ) => {
+      world.engine.accounts.set(x, "@ada");
+      world.engine.connections.set(x, "1");
+      const id = await sent(unclear(true), SENT);
+      await world.says(id, x, "QUEUED");
+      const { promise: turn, resolve: isTurn } = Promise.withResolvers<void>();
+      world.engine.turn = () => turn;
+      world.clock("09:05");
+      await world.publisher.look(id);
+      await vi.waitFor(async () =>
+        expect((await world.row(id, x)).state).toBe("handed"),
+      );
+      if (account) world.engine.accounts.set(x, account);
+      else world.engine.accounts.delete(x);
+      if (connection) world.engine.connections.set(x, connection);
+      const { checks } = world.engine;
+      isTurn();
+      await world.publisher.idle();
+      const isSent = end === "SENT";
+      expect(world.engine.tries).toHaveLength(isSent ? 2 : 1);
+      expect(status(id)).toBe(isSent ? "SENT" : "UNCLEAR");
+      // That would wait for the line in which this stands.
+      expect(world.engine.checks).toBe(checks);
+    },
+  );
+
   it("6: after 'unclear', the text says where to look, and when it was", async () => {
     world.engine.accounts.set(x, "@ada");
     const id = await sent(unclear(true));

@@ -34,7 +34,7 @@ What everything else rests on:
 - **Right before the engine starts,** in the channel's own line, which can take
   many minutes: this process still publishes, the row still has its token, the
   channel is still there and on, and the post isn't more than two hours late by
-  now. Otherwise nothing starts. So a channel that is switched off gets nothing
+  now. A repeat also needs the account of the try before. Otherwise nothing starts. So a channel that is switched off gets nothing
   more, and of two processes that overlap, the one that has lost the row sends
   nothing.
 - **After a send:** write the result into the row, then into the post. So a result

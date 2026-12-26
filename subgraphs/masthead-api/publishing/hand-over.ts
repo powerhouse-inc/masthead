@@ -36,6 +36,26 @@ const READY_LIMIT = 120 * SECOND;
 const isOnBlog = ({ moduleId }: Copy) =>
   moduleById(moduleId)?.delivery.kind === "blog";
 
+type Account = Pick<Row, "account" | "connection">;
+
+/** Why a repeat would go somewhere else than the try before, if it would. */
+function whyElsewhere(
+  before: Account,
+  now: Account,
+  /** Their names were compared a moment ago, and one can be missing since. */
+  isInLine = false,
+): string | undefined {
+  const isSame =
+    before.account === null || now.account === null
+      ? (before.account === null || isInLine) &&
+        before.connection === now.connection
+      : before.account === now.account;
+  if (isSame) return undefined;
+  return before.account === null || now.account === null
+    ? "Masthead can't tell whether this channel still posts to the same account, so it doesn't send the post again. Mark it as posted, or leave this place out."
+    : `The first try went to ${before.account}, and this channel posts to ${now.account} now. So Masthead doesn't send the post again. Mark it as posted, leave this place out, or connect the channel to ${before.account} again.`;
+}
+
 export function createHandOver(
   parts: PublisherParts,
   /** Whether this process still publishes. */
@@ -68,22 +88,25 @@ export function createHandOver(
     driveId: DriveId,
     claim: Row,
     { isBlog, due }: { isBlog: boolean; due: number },
-  ): Promise<Known | Pick<Row, "account" | "connection"> | undefined> {
+  ): Promise<Known | Account | undefined> {
     const { channel_id: channelId, unsure } = claim;
     // Somebody may have switched it off since.
     const trouble = await troubleNow(driveId, channelId, due);
     if (trouble) return { kind: "stopped", reason: trouble };
     // The blog knows what it has, and asking it twice changes nothing.
-    if (unsure && !isBlog) {
-      const before = await askFor(claim, claim.claimed_at);
-      if (before === undefined || before.kind === "sent") return before;
-      const other = await otherAccount(claim);
-      if (other) return { kind: "stopped", reason: other };
+    if (isBlog) return { account: null, connection: null };
+    if (!unsure) return accountNow(channelId);
+    const before = await askFor(claim, claim.claimed_at);
+    if (before === undefined || before.kind === "sent") return before;
+    let now = await accountNow(channelId);
+    if (now.account === null && claim.account !== null) {
+      // A name can be old or missing until the connection is tried.
+      await engine.check(channelId).catch(() => {});
+      now = await accountNow(channelId);
     }
-    return {
-      account: isBlog ? null : ((await engine.accountOf(channelId)) ?? null),
-      connection: (await parts.connectionOf(channelId)) ?? null,
-    };
+    const reason = whyElsewhere(claim, now);
+    // What was compared, and not what it may be a moment later.
+    return reason === undefined ? now : { kind: "stopped", reason };
   }
 
   /** Hands a claimed delivery over, once. True if its result is known then. */
@@ -143,21 +166,26 @@ export function createHandOver(
    */
   async function whyNot(
     driveId: DriveId,
-    { post_id, channel_id, delivery_id, token }: Row,
+    row: Row,
     due: number,
   ): Promise<Known | undefined> {
+    const { post_id, channel_id, delivery_id, token } = row;
     if (!isOn()) return { kind: "not-sent", reason: STOPPING };
     const rows = await ledger.rowsOf(post_id);
     const isMine = rows.some(
-      (row) =>
-        row.channel_id === channel_id &&
-        row.delivery_id === delivery_id &&
-        row.state === "handed" &&
-        row.token === token,
+      (one) =>
+        one.channel_id === channel_id &&
+        one.delivery_id === delivery_id &&
+        one.state === "handed" &&
+        one.token === token,
     );
     // Then nobody notes this result either.
     if (!isMine) return { kind: "not-sent", reason: STOPPING };
-    const reason = await troubleNow(driveId, channel_id, due);
+    const reason =
+      (await troubleNow(driveId, channel_id, due)) ??
+      (row.unsure
+        ? whyElsewhere(row, await accountNow(channel_id), true)
+        : undefined);
     return reason === undefined ? undefined : { kind: "stopped", reason };
   }
 
@@ -236,25 +264,11 @@ export function createHandOver(
     return know(row, { kind: "unclear", reason });
   }
 
-  /** Why a repeat would go somewhere else than the try before, if it would. */
-  async function otherAccount(row: Row): Promise<string | undefined> {
-    const { channel_id: channelId, account: before } = row;
-    const connection = (await parts.connectionOf(channelId)) ?? null;
-    let account = await engine.accountOf(channelId);
-    if (account === undefined && before !== null) {
-      // A name can be old or missing until the connection is tried.
-      await engine.check(channelId).catch(() => {});
-      account = await engine.accountOf(channelId);
-    }
-    const isSame =
-      before === null || account === undefined
-        ? before === null && row.connection === connection
-        : before === account;
-    if (isSame) return undefined;
-    return before === null || account === undefined
-      ? "Masthead can't tell whether this channel still posts to the same account, so it doesn't send the post again. Mark it as posted, or leave this place out."
-      : `The first try went to ${before}, and this channel posts to ${account} now. So Masthead doesn't send the post again. Mark it as posted, leave this place out, or connect the channel to ${before} again.`;
-  }
+  /** Whose account the channel posts to, and by which connection. */
+  const accountNow = async (channelId: string): Promise<Account> => ({
+    connection: (await parts.connectionOf(channelId)) ?? null,
+    account: (await engine.accountOf(channelId)) ?? null,
+  });
 
   return { handOver, ask };
 }
