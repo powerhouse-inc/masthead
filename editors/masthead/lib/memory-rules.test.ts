@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import type { Answer } from "./newsroom.js";
-import { revisionAfter } from "./revision.js";
+import { afterConflict, revisionAfter } from "./revision.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -272,6 +273,43 @@ describe("a new channel", () => {
 });
 
 describe("edits", () => {
+  it("end in a conflict with oneself, if an answer got lost", async () => {
+    const { actions, post } = atDesk(sampleNewsroom());
+    const was = post("kettle").state;
+    const change = { body: "Noor's new paragraph." };
+    const edit = () => actions.editPost("kettle", change, was.contentRevision);
+    // It arrives, but Noor never hears of it, and sends it again.
+    await value(edit());
+    const error = await refusal(edit());
+    if (!("newer" in error)) throw new Error("It should be a conflict.");
+    const whose = (sent: typeof change) =>
+      afterConflict(
+        fingerprint(was),
+        fingerprint({ ...was, ...sent }),
+        fingerprint(error.newer.state),
+      );
+    expect(whose(change)).toBe("arrived");
+    expect(whose({ body: "Other words." })).toBe("theirs");
+  });
+
+  it("take no place out that a colleague has just changed", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const mine = post("zip").state.contentRevision;
+    const text = "Dario's teaser: {link}";
+    const dario = atDesk(room, "dario");
+    await value(dario.actions.editDestination("zip", "x", { text }, mine));
+    atDesk(room);
+    const removed = await refusal(actions.removeDestination("zip", "x", mine));
+    expect(removed).toMatchObject({ code: "CONFLICT", newer: { id: "zip" } });
+    const places = () => post("zip").state.destinations;
+    expect(places()).toContainEqual(expect.objectContaining({ text }));
+    // Once Noor has seen it, it can go.
+    const now = post("zip").state.contentRevision;
+    expect(await value(actions.removeDestination("zip", "x", now))).toBe(now);
+    expect(places().map(({ channelId }) => channelId)).not.toContain("x");
+  });
+
   it("say what they were made on and what came out, media included", async () => {
     const { actions, post } = desk();
     const file = new File(["film"], "film.mp4", { type: "video/mp4" });
@@ -290,7 +328,6 @@ describe("edits", () => {
       () => actions.setCover("zip", mediaId),
       () => actions.setCover("zip", null),
       () => actions.removeMedia("zip", mediaId),
-      () => actions.removeDestination("zip", "x"),
     ]) {
       const madeOn = revision();
       const revised = await value(edit());

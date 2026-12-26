@@ -4,8 +4,14 @@
  */
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { upcoming } from "./runsheet.js";
-import { heldPlaces, whyHeld, whyRefused, whyStuck } from "./places.js";
+import { strandedPlaces, upcoming } from "./runsheet.js";
+import {
+  heldPlaces,
+  inSentence,
+  whyHeld,
+  whyRefused,
+  whyStuck,
+} from "./places.js";
 import { isApproved, missedSlotOf, slotOf, titleOf } from "./standing.js";
 import { waitsFor } from "./waiting.js";
 
@@ -68,6 +74,11 @@ function placeOf(
   room: Room,
   now: number,
 ): { isNow: boolean; says: string } {
+  if (strandedPlaces(post.state, room, now).includes(channelId)) {
+    const name = inSentence(channelId, room);
+    const says = `There is no link to the main post, so ${name} gets nothing. Leave ${name} out.`;
+    return { isNow: false, says };
+  }
   const why = whyStuck(post.state, channelId, room);
   if (why !== null) return { isNow: false, says: why };
   const place = upcoming(post, room).find((one) => one.channelId === channelId);

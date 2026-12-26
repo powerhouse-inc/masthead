@@ -188,10 +188,13 @@ export function writingActions(memory: Memory): WritingActions {
         };
         return edited(postId, step, contentRevision);
       }),
-    removeDestination: (postId, channelId) =>
-      edit(postId, ({ by, at }) =>
-        actions.removeDestination({ channelId, by, at }),
-      ),
+    removeDestination: (postId, channelId, contentRevision) =>
+      run(() => {
+        const step = ({ by, at }: Who) => [
+          actions.removeDestination({ channelId, by, at }),
+        ];
+        return edited(postId, step, contentRevision);
+      }),
     addMedia: (postId, file, about, options) =>
       run(async () => {
         await upload(memory, options);

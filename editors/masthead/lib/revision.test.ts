@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { roomFor } from "../dev/testing.js";
-import { revisionAfter } from "./revision.js";
+import { afterConflict, revisionAfter } from "./revision.js";
 
 const newest = roomFor("noor").post("zip");
 
@@ -20,5 +20,25 @@ describe("the revision to name in the next edit", () => {
       ok: false,
       error: { code: "CONFLICT", newer: newest },
     });
+  });
+});
+
+describe("a conflict", () => {
+  it("is with oneself, if the text is the one that the edit was made on", () => {
+    expect(afterConflict("Old words", "New words", "Old words")).toBe("again");
+  });
+
+  it("is with oneself, if the edit is in and its answer got lost", () => {
+    expect(afterConflict("Old words", "New words", "New words")).toBe(
+      "arrived",
+    );
+    // Nothing is left to send of an edit that changes nothing.
+    expect(afterConflict("Words", "Words", "Words")).toBe("arrived");
+  });
+
+  it("is with somebody else, if the text is any other", () => {
+    expect(afterConflict("Old words", "New words", "Their words")).toBe(
+      "theirs",
+    );
   });
 });

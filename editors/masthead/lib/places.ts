@@ -124,6 +124,32 @@ const CHANGES: Partial<Record<ProblemCode, string>> = {
   "media-length": "Change the file for",
 };
 
+/**
+ * What nobody can change any more once the post is on its way. A place that has
+ * refused it can still get another text or file, and nothing else.
+ */
+const FIXED: Partial<Record<ProblemCode, string>> = {
+  "title-missing": "It has no title",
+  "role-not-offered": "It has the wrong role there",
+  "main-without-link": "It has the wrong role there",
+  "alt-missing": "Its file has no description",
+  "alt-too-long": "The description of its file is too long",
+};
+
+/** What is in the way of a post on its way, and what can still be done. */
+function whyLocked({ code, message }: Problem, channelId: string, room: Room) {
+  const name = room.channelName(channelId);
+  const fixed = FIXED[code];
+  if (fixed === undefined) {
+    const what = code.startsWith("media-") ? "file" : "text";
+    return `${message} The ${what} is locked now, and can be changed once ${name} has refused it.`;
+  }
+  const other = code.startsWith("alt-")
+    ? `, or send it with another file once ${name} has refused it`
+    : "";
+  return `${fixed}, and that can’t be changed any more. Leave ${inSentence(channelId, room)} out${other}.`;
+}
+
 /** Why the place can't take an approved text, or null if it can. */
 export function whyUnfit(
   state: PostState,
@@ -132,12 +158,11 @@ export function whyUnfit(
 ): string | null {
   const trouble = textTroubles(state, room).get(channelId);
   if (trouble === undefined) return null;
-  const name = room.channelName(channelId);
-  const locked =
+  const why =
     state.status === "PUBLISHING"
-      ? ` The text is locked now, and can be changed once ${name} has refused it.`
-      : "";
-  return `${name} can’t get it like this. ${trouble.message}${locked}`;
+      ? whyLocked(trouble, channelId, room)
+      : trouble.message;
+  return `${room.channelName(channelId)} can’t get it like this. ${why}`;
 }
 
 function unfitTrouble(state: PostState, channelId: string, room: Room) {
