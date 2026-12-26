@@ -42,7 +42,7 @@ export function usePlaces(draft: Draft) {
         done: `Added ${room.channelName(choice.channelId)}.`,
         undo: () => without(choice.channelId),
       }),
-    remove(channelId: string) {
+    remove: (channelId: string) => {
       const { state } = draft.view().post;
       const place = state.destinations.find(
         (one) => one.channelId === channelId,

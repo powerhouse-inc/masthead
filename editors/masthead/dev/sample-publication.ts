@@ -14,6 +14,13 @@ export const PEOPLE = {
   wren: { name: "Wren Tisdale", role: "AUTHOR" },
 } as const;
 
+/** The same after a reload, as what the device keeps is per publication. */
+function emptyPublication(): PublicationDocument {
+  const document = utils.createDocument();
+  document.header.id = "putright";
+  return document;
+}
+
 const founded = (...more: Action[]): PublicationDocument =>
   [
     actions.setUp({
@@ -28,7 +35,7 @@ const founded = (...more: Action[]): PublicationDocument =>
     ...more,
   ].reduce(
     (document, action) => applied(reducer, document, action),
-    utils.createDocument(),
+    emptyPublication(),
   );
 
 /** The channel, connected. Its id is that of its module. */

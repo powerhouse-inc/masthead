@@ -70,7 +70,7 @@ function Both({
         </Button>
       </Version>
       <Version
-        name={theirName}
+        name={`${theirName}’s`}
         text={theirs}
         none={`${theirName} took it out.`}
       >

@@ -1,8 +1,10 @@
 /** The text of the open place, with its keys, its length and what is wrong. */
 import {
   memo,
+  useCallback,
   useId,
   useMemo,
+  useRef,
   type ClipboardEvent,
   type KeyboardEvent,
   type RefObject,
@@ -46,10 +48,24 @@ export interface TextPartProps {
 export const TextPart = memo(function TextPart(props: TextPartProps) {
   const { place, view } = props;
   const field = place ? fieldOf(place, view.words) : "body";
+  /** Somebody has asked for the field, and it is there a moment later. */
+  const isAwaited = useRef(false);
+  const onStart = useCallback((area: HTMLTextAreaElement) => {
+    if (!isAwaited.current) return;
+    isAwaited.current = false;
+    area.focus();
+    area.setSelectionRange(0, 0);
+  }, []);
   return field === null && place ? (
-    <FromTitle {...props} place={place} />
+    <FromTitle
+      {...props}
+      place={place}
+      onWrite={() => {
+        isAwaited.current = true;
+      }}
+    />
   ) : (
-    <Editor {...props} field={field ?? "body"} />
+    <Editor {...props} field={field ?? "body"} onStart={onStart} />
   );
 });
 
@@ -66,7 +82,11 @@ function Editor({
   onCaret,
   onFiles,
   input,
-}: TextPartProps & { field: Field }) {
+  onStart,
+}: TextPartProps & {
+  field: Field;
+  onStart: (area: HTMLTextAreaElement) => void;
+}) {
   const room = useRoom();
   const id = useId();
   const { typed, lengths, here } = advice;
@@ -106,6 +126,7 @@ function Editor({
       <InkField
         key={field}
         input={input}
+        onStart={onStart}
         draft={draft}
         field={field}
         coloring={coloring(field)}
@@ -357,8 +378,8 @@ function FromTitle({
   advice: { typed, lengths, here },
   place: { channelId },
   isLocked,
-  input,
-}: TextPartProps & { place: Destination }) {
+  onWrite,
+}: TextPartProps & { place: Destination; onWrite: () => void }) {
   const room = useRoom();
   const name = room.channelName(channelId);
   const module = room.moduleOf(channelId);
@@ -386,12 +407,8 @@ function FromTitle({
           <Button
             look="solid"
             onClick={() => {
+              onWrite();
               draft.write(`text:${channelId}`, text || "{link}");
-              // Once the field is there.
-              requestAnimationFrame(() => {
-                input.current?.focus();
-                input.current?.setSelectionRange(0, 0);
-              });
             }}
           >
             Write a text for {name}

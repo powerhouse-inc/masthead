@@ -20,6 +20,7 @@ import {
   createDraft,
   type Draft,
   type DraftView,
+  type Kept,
   type Shift,
 } from "./draft.js";
 import {
@@ -30,65 +31,76 @@ import {
   type Older,
 } from "./keeper.js";
 
-interface Drafts {
-  open(postId: string): Draft;
-  /** The screen is closed. Says why, if something couldn't be saved. */
-  leave(postId: string): Promise<string | null>;
-  older(postId: string): Promise<Older[]>;
-  forget: Keeper["forget"];
-  /** Saves what it can. True if something is still open. */
-  flushAll(): boolean;
-  dispose(): void;
-}
-
 const readyIn = (newsroom: Newsroom): Ready | null => {
   const now = newsroom.snapshot();
   return now.status === "ready" ? now : null;
 };
 
-function createDrafts(newsroom: Newsroom): Drafts {
-  const now = readyIn(newsroom);
-  const page = openSession();
-  const personId = now?.me.id ?? "";
-  const keeper = createKeeper({
-    storage: localStorage,
-    publicationId: now?.publication.id ?? "",
-    personId,
-    session: page.session,
-    isAlive: page.isAlive,
-  });
-  void forgetOthers(localStorage, personId, page.isAlive);
+type Drafts = ReturnType<typeof createDrafts>;
+
+/** The drafts of one person. It works from the first post that is opened. */
+function createDrafts(newsroom: Newsroom) {
+  const personId = readyIn(newsroom)?.me.id ?? "";
   const drafts = new Map<string, Draft>();
+  /** On how many screens each is. */
   const shown = new Map<string, number>();
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  let running: { keeper: Keeper; end: () => void } | null = null;
+
   const ready = () => {
     const next = readyIn(newsroom);
     // After somebody else has signed in, these are no longer their drafts.
     return next?.me.id === personId ? next : null;
   };
-  const unsubscribe = newsroom.subscribe(() => {
-    for (const draft of drafts.values()) draft.look();
-  });
+  function start() {
+    const page = openSession();
+    const keeper = createKeeper({
+      storage: localStorage,
+      publicationId: readyIn(newsroom)?.publication.id ?? "",
+      personId,
+      session: page.session,
+      isAlive: page.isAlive,
+    });
+    void forgetOthers(localStorage, personId, page.isAlive);
+    const unsubscribe = newsroom.subscribe(() => {
+      for (const draft of drafts.values()) draft.look();
+    });
+    const end = () => {
+      unsubscribe();
+      page.end();
+    };
+    return { keeper, end };
+  }
+  const run = () => (running ??= start());
+
   return {
-    open(postId) {
-      const draft =
-        drafts.get(postId) ??
-        createDraft({
-          postId,
-          ready,
-          keep: (kept) => void keeper.keep(postId, kept),
-        });
-      drafts.set(postId, draft);
-      shown.set(postId, (shown.get(postId) ?? 0) + 1);
-      draft.look();
-      return draft;
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
     },
-    async leave(postId) {
+    get: (postId: string): Draft | null => drafts.get(postId) ?? null,
+    open: (postId: string) => {
+      const { keeper } = run();
+      const isKnown = readyIn(newsroom)?.posts.some(({ id }) => id === postId);
+      shown.set(postId, (shown.get(postId) ?? 0) + 1);
+      if (!drafts.has(postId) && isKnown) {
+        const keep = (kept: Kept | null) => void keeper.keep(postId, kept);
+        drafts.set(postId, createDraft({ postId, ready, keep }));
+        changed();
+      }
+      drafts.get(postId)?.look();
+    },
+    /** The screen is closed. Says why, if something couldn't be saved. */
+    leave: async (postId: string): Promise<string | null> => {
       const draft = drafts.get(postId);
-      const left = (shown.get(postId) ?? 1) - 1;
-      shown.set(postId, left);
-      if (!draft || left > 0) return null;
+      const isOpen = () => (shown.get(postId) ?? 0) > 0;
+      shown.set(postId, Math.max(0, (shown.get(postId) ?? 1) - 1));
+      if (!draft || isOpen()) return null;
       const answer = await draft.flush();
-      if ((shown.get(postId) ?? 0) > 0) return null;
+      if (isOpen() || drafts.get(postId) !== draft) return null;
       if (draft.isSaved()) {
         draft.close();
         drafts.delete(postId);
@@ -97,18 +109,23 @@ function createDrafts(newsroom: Newsroom): Drafts {
       const why = answer.ok ? "" : ` ${answer.error.message}`;
       return `Not all of your words in “${titleOf(draft.view().post)}” are saved.${why} They are kept on this device.`;
     },
-    older: (postId) => keeper.older(postId),
-    forget: keeper.forget,
-    flushAll() {
+    older: (postId: string) => run().keeper.older(postId),
+    forget: (key: string) => run().keeper.forget(key),
+    /** Saves what it can. True if something is still open. */
+    flushAll: (): boolean => {
       const open = [...drafts.values()].filter((draft) => !draft.isSaved());
       for (const draft of open) void draft.flush();
       return open.length > 0;
     },
-    dispose() {
-      unsubscribe();
-      for (const draft of drafts.values()) draft.close();
+    /** The app is closed. What is on its way still ends. */
+    stop: () => {
+      const end = running?.end;
+      running = null;
+      const all = [...drafts.values()];
       drafts.clear();
-      page.end();
+      void Promise.all(
+        all.map((draft) => draft.flush().then(() => draft.close())),
+      ).then(end);
     },
   };
 }
@@ -123,54 +140,49 @@ export function DraftsProvider({
   newsroom: Newsroom;
   children: ReactNode;
 }) {
-  const [drafts, setDrafts] = useState<Drafts | null>(null);
+  const drafts = useMemo(() => createDrafts(newsroom), [newsroom]);
   useEffect(() => {
-    const next = createDrafts(newsroom);
-    setDrafts(next);
     const onHide = () => {
-      if (document.hidden) next.flushAll();
+      if (document.hidden) drafts.flushAll();
     };
     /** The words are on the device, but only there. */
     const onUnload = (event: BeforeUnloadEvent) => {
-      if (next.flushAll()) event.preventDefault();
+      if (drafts.flushAll()) event.preventDefault();
     };
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("beforeunload", onUnload);
     return () => {
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("beforeunload", onUnload);
-      next.dispose();
+      drafts.stop();
     };
-  }, [newsroom]);
-  return drafts && <DraftsContext value={drafts}>{children}</DraftsContext>;
+  }, [drafts]);
+  return <DraftsContext value={drafts}>{children}</DraftsContext>;
+}
+
+function useDrafts(): Drafts {
+  const drafts = useContext(DraftsContext);
+  if (!drafts) throw new Error("A draft needs a <DraftsProvider>.");
+  return drafts;
 }
 
 /** The draft of the post on the screen. Null for a moment, until it is open. */
 export function useDraft(postId: string): Draft | null {
-  const drafts = useContext(DraftsContext);
-  if (!drafts) throw new Error("useDraft needs a <DraftsProvider>.");
+  const drafts = useDrafts();
   const { say } = useToaster();
-  const [draft, setDraft] = useState<Draft | null>(null);
   useEffect(() => {
-    setDraft(drafts.open(postId));
+    drafts.open(postId);
     return () => {
       void drafts.leave(postId).then((trouble) => {
         if (trouble) say({ text: trouble, isRefusal: true });
       });
     };
   }, [drafts, postId, say]);
-  return draft?.postId === postId ? draft : null;
+  return useSyncExternalStore(drafts.subscribe, () => drafts.get(postId));
 }
 
-const NOTHING = () => () => {};
-
-export const useDraftView = <D extends Draft | null>(
-  draft: D,
-): D extends Draft ? DraftView : DraftView | null =>
-  useSyncExternalStore(
-    draft?.subscribe ?? NOTHING,
-    () => draft?.view() ?? null,
-  ) as D extends Draft ? DraftView : DraftView | null;
+export const useDraftView = (draft: Draft): DraftView =>
+  useSyncExternalStore(draft.subscribe, draft.view);
 
 /**
  * One text, for the field it is typed in. Only that field is drawn with every
@@ -199,11 +211,11 @@ export function useOlder(draft: Draft): {
   /** Ends in the way back. */
   forget: (one: Older) => () => void;
 } {
-  const drafts = useContext(DraftsContext);
+  const drafts = useDrafts();
   const [older, setOlder] = useState<readonly Older[]>([]);
   useEffect(() => {
     let isOpen = true;
-    void drafts?.older(draft.postId).then((found) => {
+    void drafts.older(draft.postId).then((found) => {
       if (!isOpen) return;
       const fresh = found.filter((one) => {
         if (draft.stillNew(one.kept).length > 0) return true;
@@ -218,10 +230,10 @@ export function useOlder(draft: Draft): {
   }, [drafts, draft]);
   return useMemo(() => {
     const forget = (one: Older) => {
-      const back = drafts?.forget(one.key);
+      const back = drafts.forget(one.key);
       setOlder((all) => all.filter(({ key }) => key !== one.key));
       return () => {
-        back?.();
+        back();
         setOlder((all) => [...all, one]);
       };
     };

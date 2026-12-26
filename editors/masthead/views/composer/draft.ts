@@ -244,13 +244,14 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
   }
 
   function keepNow() {
-    if (isClosed) return;
+    // Once somebody has signed out, nothing of theirs is written any more.
+    if (isClosed || !ready()) return;
     const open = unsaved();
     if (open.length === 0 && leftovers.length === 0) return keep(null);
     const only = (all: Record<string, string>): Words =>
       Object.fromEntries(open.map((field) => [field, at(all, field)]));
     keep({
-      at: Date.now(),
+      at: Date.now() + (ready()?.offset ?? 0),
       title: at(words, "title") || post.state.title,
       mine: only(words),
       base: only(base),
@@ -536,7 +537,7 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
   return {
     postId,
     view,
-    subscribe(listener: () => void) {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
@@ -655,7 +656,7 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     },
 
     /** One has seen what the others have changed. */
-    read() {
+    read: () => {
       if (news.length === 0) return;
       news = [];
       changed();
@@ -688,7 +689,7 @@ export function createDraft({ postId, ready, keep }: DraftOptions) {
     },
 
     /** Agrees that the change takes the approval back. */
-    consent() {
+    consent: () => {
       consentedTo = post.state.approvedAt ?? null;
       changed();
       void enqueue(() => saveAll(false));

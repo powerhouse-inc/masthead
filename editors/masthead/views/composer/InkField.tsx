@@ -55,6 +55,8 @@ export interface InkFieldProps {
   spellCheck?: boolean;
   lang?: string;
   input?: RefObject<HTMLTextAreaElement | null>;
+  /** Called with the field once it is there. */
+  onStart?: (area: HTMLTextAreaElement) => void;
   onType?: (text: string, before: string) => void;
   onEnter?: () => void;
   onCaret?: (at: number) => void;
@@ -83,6 +85,7 @@ export function InkField({
   spellCheck,
   lang,
   input,
+  onStart,
   onType,
   onEnter,
   onCaret,
@@ -114,6 +117,10 @@ export function InkField({
       element.setSelectionRange(moved(selectionStart), moved(selectionEnd));
     }
   }, [area, value, shift]);
+
+  useLayoutEffect(() => {
+    if (area.current) onStart?.(area.current);
+  }, [area, onStart]);
 
   return (
     <div

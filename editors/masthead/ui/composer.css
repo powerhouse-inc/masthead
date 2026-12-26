@@ -151,8 +151,12 @@
     font-size: 1.09375rem;
     line-height: 1.6;
 
-    &:focus-within {
-      box-shadow: -12px 0 0 -9px var(--mh-ink);
+    &:focus-within::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 -14px;
+      width: 3px;
+      background: var(--mh-ink);
     }
   }
   .mh-ed.mh-cx-body[data-short] {
@@ -390,7 +394,7 @@
   .mh-notice {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px 14px;
     padding: 10px 14px;
     border-left: 4px solid var(--mh-pencil-line);
