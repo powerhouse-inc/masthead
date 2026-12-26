@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
-import { value } from "../../dev/testing.js";
+import { done, value } from "../../dev/testing.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
 import { roomOf } from "../../lib/room.js";
 import { createDraft } from "./draft.js";
-import { changeMain, takeOut } from "./place-changes.js";
+import { addPlace, changeMain, takeOut } from "./place-changes.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -113,5 +113,55 @@ describe("another main place", () => {
     expect(main().channelId).toBe(other);
     await value(way!.go(noor.draft.approval()));
     expect(main().channelId).toBe(before);
+  });
+});
+
+describe("a place that was only just added", () => {
+  const add = async (newsroom: MemoryNewsroom) => {
+    const noor = writer(newsroom, "noor");
+    const { channels } = noor.room.publication;
+    const used = stored(newsroom).state.destinations.map((d) => d.channelId);
+    const { id } = channels.find(
+      (one) =>
+        !used.includes(one.id) &&
+        noor.room.moduleOf(one.id)?.content.roles.includes("COPY"),
+    )!;
+    return { noor, id, way: await value(addPlace(noor, id)) };
+  };
+
+  it("goes again, unless somebody has written for it since", async () => {
+    const newsroom = sampleNewsroom({ delay: 40 });
+    const { noor, id, way } = await add(newsroom);
+    noor.draft.write(`text:${id}`, "Since then {link}");
+    await settled();
+    expect(await done(way!.go(null))).toMatchObject({ ok: false });
+    expect(placeOf(newsroom, id)?.text).toBe("Since then {link}");
+    noor.draft.write(`text:${id}`, "");
+    await settled();
+    await value(way!.go(null));
+    expect(placeOf(newsroom, id)).toBeUndefined();
+  });
+
+  it("stays if the post was approved with it, unless somebody agrees", async () => {
+    const newsroom = sampleNewsroom({ delay: 40 });
+    const { noor, id, way } = await add(newsroom);
+    // A copy goes out with the text of the post, so it needs none of its own.
+    const copy = await done(
+      noor.draft.change((on, { state }) =>
+      noor.actions.setDestinations(
+        POST,
+        state.destinations.map(({ channelId, role }) => ({
+          ...{ channelId, delayMinutes: 0 },
+          role: channelId === id ? "COPY" : role,
+        })),
+        on,
+      ),
+    ));
+    expect(copy.ok).toBe(true);
+    await approve(newsroom);
+    expect(await done(way!.go(null))).toMatchObject({ ok: false });
+    expect(stored(newsroom).state.status).toBe("APPROVED");
+    await value(way!.go(noor.draft.approval()));
+    expect(placeOf(newsroom, id)).toBeUndefined();
   });
 });

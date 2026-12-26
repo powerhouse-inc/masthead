@@ -58,9 +58,9 @@ const endOf = (refusal: Refusal, attempt: Attempt, wasUnheard: boolean) =>
 export interface Outbox {
   /** Null if it is on its way already, or gone. */
   sendDraft(id: string): Promise<Answer<CreatedPost> | null>;
-  /** Ideas are saved one after another, so they keep their order. */
-  /** The one that is typed in the line. Null if there is none. */
+  /** Makes an idea of what is typed in the line. Null if there is nothing. */
   saveLine(): Promise<Answer<CreatedPost> | null>;
+  /** Ideas are saved one after another, so they keep their order. */
   saveIdea(title: string): Promise<Answer<CreatedPost> | null>;
   retryIdea(id: string): Promise<Answer<CreatedPost> | null>;
 }

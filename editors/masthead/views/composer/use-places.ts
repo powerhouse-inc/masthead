@@ -1,12 +1,11 @@
 /** Adding, changing and taking out places, each with what it says after. */
 import type { Answer, DestinationChoice, PostDoc } from "../../lib/newsroom.js";
-import { withPlace } from "../../lib/picking.js";
 import { delayText } from "../../lib/time.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useAskFirst, useIsAskable } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
-import { changeMain, takeOut, type WayBack } from "./place-changes.js";
-import { choiceOf, choicesOf } from "./placement.js";
+import { addPlace, changeMain, takeOut, type WayBack } from "./place-changes.js";
+import { choiceOf } from "./placement.js";
 import { refusal } from "./saver.js";
 
 export function usePlaces(draft: Draft) {
@@ -25,12 +24,6 @@ export function usePlaces(draft: Draft) {
     draft.change((revision, { state }) =>
       actions.setDestinations(postId, next(state.destinations), revision),
     );
-  /** Only with the text that is on the screen, never with a newer one. */
-  const without = (channelId: string, seen: string) =>
-    draft.change((on) => actions.removeDestination(postId, channelId, on), {
-      takesAway: `text:${channelId}`,
-      seen,
-    });
   /**
    * An Undo can take back an approval that has come in since. Then it asks, as
    * long as the post is on the screen. Later on, nothing takes that back.
@@ -53,21 +46,11 @@ export function usePlaces(draft: Draft) {
     isBusy,
     /** As what people mean by it: a teaser, a copy, or a post of its own. */
     add: (channelId: string) =>
-      act(
-        () =>
-          draft.change((on, { state }) =>
-            actions.setDestinations(
-              postId,
-              withPlace(choicesOf(state), channelId, room),
-              on,
-            ),
-          ),
-        {
-          done: `Added ${room.channelName(channelId)}.`,
-          // It has no text yet. One that somebody has written since stays.
-          undo: () => without(channelId, ""),
-        },
-      ),
+      act(() => addPlace(places, channelId), {
+        done: `Added ${room.channelName(channelId)}.`,
+        // It has no text yet. One that somebody has written since stays.
+        undo: back,
+      }),
     remove: (channelId: string) =>
       act(() => takeOut(places, channelId), {
         done: `Took ${room.channelName(channelId)} out.`,

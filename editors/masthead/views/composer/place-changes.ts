@@ -1,7 +1,8 @@
 /**
- * Taking a place out, or choosing another main one, and the way back from each.
- * An Undo may be pressed much later. So it goes by what was there when the
- * change was made, with the last words saved, and by what is there by then.
+ * Adding a place, taking one out, or choosing another main one, and the way back
+ * from each. An Undo may be pressed much later. So it goes by what was there
+ * when the change was made, with the last words saved, and by what is there by
+ * then.
  *
  * It knows no React. `use-places.ts` says what has happened, and asks.
  */
@@ -12,10 +13,17 @@ import type {
   Destination,
   PostState,
 } from "../../lib/newsroom.js";
+import { withPlace } from "../../lib/picking.js";
 import type { Room } from "../../lib/room.js";
 import type { Field } from "../../lib/words.js";
 import type { Draft } from "./draft.js";
-import { choiceOf, mainBack, wholeChoiceOf, withMain } from "./placement.js";
+import {
+  choiceOf,
+  choicesOf,
+  mainBack,
+  wholeChoiceOf,
+  withMain,
+} from "./placement.js";
 import { refusal } from "./saver.js";
 
 /** How to take a change of the places back. */
@@ -56,6 +64,30 @@ const wayBack = (
     },
   };
 };
+
+/** One more place. The way back is there only until somebody writes for it. */
+export async function addPlace(
+  places: PlacesOf,
+  channelId: string,
+): Promise<Changed> {
+  const { draft, actions, room } = places;
+  const { postId } = draft;
+  const answer = await draft.change((on, { state }) =>
+    actions.setDestinations(
+      postId,
+      withPlace(choicesOf(state), channelId, room),
+      on,
+    ),
+  );
+  if (!answer.ok) return answer;
+  const value = wayBack(places, undefined, (approval) =>
+    draft.change((on) => actions.removeDestination(postId, channelId, on), {
+      ...{ takesAway: textField(channelId), seen: "" },
+      approval,
+    }),
+  );
+  return { ok: true, value };
+}
 
 /** Only with the text that is on the screen, never with a newer one. */
 export async function takeOut(
