@@ -143,6 +143,23 @@ it("another time is brought into the post, and Open it keeps it", async () => {
   expect(tray.get().drafts).toEqual([]);
 });
 
+it("the next slot, chosen since, is given to a post without one", async () => {
+  arrive();
+  await press("hide");
+  type("Post C");
+  sheet.change({ when: { kind: "later" } });
+  newsroom.loseNextAnswer();
+  void sheet.send();
+  await pass(SLOW);
+  sheet.change({ when: { kind: "next" } });
+  arrive();
+  const post = () => latest().posts.at(-1)!.state;
+  expect(post().schedule).toBeNull();
+  await press("update");
+  expect(post().schedule).not.toBeNull();
+  expect(tray.get().drafts).toEqual([]);
+});
+
 describe("Start another", () => {
   it("keeps the row, and what is on the screen", async () => {
     arrive();
