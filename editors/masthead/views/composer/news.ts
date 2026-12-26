@@ -36,9 +36,9 @@ export function writersOf(
     while (at >= end && index < stretches.length - 1) {
       end += stretches[++index].length;
     }
-    const writer = stretches.at(index)?.by;
+    const writer = at < end ? stretches[index].by : null;
     // Only new words, each of which is one person's.
-    if (from < 0 && writer !== undefined) writers.add(writer);
+    if (from < 0 && writer !== null) writers.add(writer);
     at += word.length;
   }
   if (writers.size === 0 && post.changedBy) writers.add(post.changedBy);

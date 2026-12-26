@@ -6,9 +6,12 @@
 import { wordsFrom } from "./ink.js";
 import { fieldsOf, type Field, type Words } from "./words.js";
 
-/** So many characters in a row by the same person. */
+/**
+ * So many characters in a row by the same person. Null if nobody can tell,
+ * because the history isn't known that far back: such words stay unnamed.
+ */
 export interface Stretch {
-  by: string;
+  by: string | null;
   length: number;
 }
 
@@ -23,7 +26,7 @@ export function writtenBy(
   by: string,
 ): Stretch[] {
   const next: Stretch[] = [];
-  const add = (who: string, length: number) => {
+  const add = (who: string | null, length: number) => {
     const last = next.at(-1);
     if (last?.by === who) last.length += length;
     else if (length > 0) next.push({ by: who, length });
@@ -39,10 +42,11 @@ export function writtenBy(
       while (from + at >= end && index < stretches.length - 1) {
         end += stretches[++index].length;
       }
-      const isLast = index >= stretches.length - 1;
-      const length = isLast ? word.length - at : end - from - at;
-      const part = Math.min(length, word.length - at);
-      add(stretches.at(index)?.by ?? by, part);
+      // A word can have more space after it now than the whole text had.
+      const isKnown = from + at < end || from + at >= was.length;
+      const rest = word.length - at;
+      const part = from + at < end ? Math.min(end - from - at, rest) : rest;
+      add(isKnown ? (stretches.at(index)?.by ?? null) : null, part);
       at += part;
     }
   }

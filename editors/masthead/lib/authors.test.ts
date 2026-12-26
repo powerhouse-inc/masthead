@@ -57,6 +57,27 @@ describe("who wrote which words", () => {
     }
   });
 
+  it("leaves words unnamed whose history nobody knows", () => {
+    // Noor's words, but only Dario's screen is asked, and its history is empty.
+    expect(writtenBy([], "Noor’s words", "Noor’s words", "dario")).toEqual([
+      { by: null, length: 12 },
+    ]);
+    expect(
+      writtenBy([], "Noor’s words", "Noor’s words, mine", "dario"),
+    ).toEqual([
+      { by: null, length: 7 },
+      { by: "dario", length: 11 },
+    ]);
+    // The history begins too late for the end of the text.
+    const known = [{ by: "mika", length: 4 }];
+    expect(writtenBy(known, "One two three", "One two three", "dario")).toEqual(
+      [
+        { by: "mika", length: 4 },
+        { by: null, length: 9 },
+      ],
+    );
+  });
+
   it("goes field by field, and drops the places that are gone", () => {
     const first = authorsAfter({}, {}, { body: "A", "text:x": "B" }, "dario");
     const now = { body: "A", title: "C" };
