@@ -105,7 +105,6 @@ export class Room {
   private readonly made = new Set<string>();
   private loading?: Promise<void>;
   private running?: Promise<void>;
-  private next?: Promise<void>;
 
   constructor(readonly driveId: DriveId) {}
 
@@ -207,20 +206,15 @@ export class Room {
 
   /**
    * Reads what has changed until now. Those who ask at the same time wait for
-   * the same reading, and for one more if something has changed since it began.
+   * the same reading: that looks for more until the very moment it ends.
    */
   async catchUp(): Promise<void> {
     this.usedAt = Date.now();
     await this.load();
-    if (this.due().length === 0) return this.running;
-    if (!this.running) return this.read();
-    this.next ??= this.running
-      .catch(() => undefined)
-      .then(() => {
-        this.next = undefined;
-        return this.read();
-      });
-    return this.next;
+    if (!this.running && this.due().length > 0) {
+      this.running = this.take(this.publication.header.id);
+    }
+    await this.running;
   }
 
   /**
@@ -299,14 +293,6 @@ export class Room {
     this.isLoaded = true;
   }
 
-  private read(): Promise<void> {
-    const running = this.take(this.publication.header.id).finally(() => {
-      if (this.running === running) this.running = undefined;
-    });
-    this.running = running;
-    return running;
-  }
-
   /**
    * Reads what is due, and then puts all of it into the copy in one step.
    *
@@ -342,8 +328,11 @@ export class Room {
     } catch (error) {
       // The next one has to, then.
       for (const id of taken) this.stale.add(id);
+      this.running = undefined;
       throw error;
     }
+    // At once: whoever comes from here on has to begin another one.
+    this.running = undefined;
     taken.delete(publicationId);
     this.put(taken, posts, publication);
   }

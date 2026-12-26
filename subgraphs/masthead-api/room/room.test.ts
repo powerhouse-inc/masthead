@@ -13,7 +13,7 @@ import { withLock } from "../locks.js";
 import { findPublication } from "../permissions/find.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { postTables } from "../post-tables.js";
-import { PEOPLE, refusal, testDatabase } from "../testing.js";
+import { createNewsroom, PEOPLE, refusal, testDatabase } from "../testing.js";
 import {
   createTestReactor,
   type Newsroom,
@@ -39,6 +39,8 @@ beforeAll(async () => {
   reactor = await createTestReactor();
 }, 60_000);
 beforeEach(async () => {
+  // One test has another Switchboard, and the last one started counts.
+  reactor.activate();
   room = await reactor.newsroom();
 });
 afterEach(() => {
@@ -249,6 +251,29 @@ describe("mastheadRoom", () => {
     }
     isOver = true;
     expect(new Set((await asking).flat()).size).toBeGreaterThan(1);
+  });
+
+  it("knows who is in no group after a change of a role broke off", async () => {
+    const { api, driveId } = await createNewsroom();
+    const enter = () => api.run<RoomAnswer>("mastheadRoom", { driveId }, bo.id);
+    expect((await enter()).me.role).toBe("AUTHOR");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    // Out of one group, and not in the other. Nobody gets to the publication.
+    let writes = 0;
+    api.beforeEveryWrite(() => {
+      if (writes++ > 0) throw new Error("the database is gone");
+    });
+    const role = { driveId, id: bo.id, role: "EDITOR" };
+    await expect(
+      api.run("mastheadSetMemberRole", role, ada.id),
+    ).rejects.toMatchObject(refusal("INCOMPLETE", /try again/));
+    api.beforeEveryWrite(() => undefined);
+    // As every other call says.
+    await expect(enter()).rejects.toMatchObject(
+      refusal("NOT_A_MEMBER", /ask/i),
+    );
+    await api.run("mastheadSetMemberRole", role, ada.id);
+    expect((await enter()).me.role).toBe("EDITOR");
   });
 
   it("gives everything again for a mark that it doesn't know", async () => {
@@ -615,6 +640,20 @@ describe("mastheadLookAt", () => {
     await room.run("mastheadRemoveMember", { id: rae.id });
     expect((await ask(bo)).here).toEqual([]);
   });
+});
+
+it("begins another reading for what changes the moment one ends", async () => {
+  const postId = await post();
+  let copy = await first();
+  for (let round = 0; round < 20; round++) {
+    // Several who ask, while the changes come at any moment of a reading.
+    const change = reactor.act(postId, bo.id, [comment(bo)]);
+    const asking = Array.from({ length: 5 }, () => ask());
+    const { revision } = await change;
+    copy = await next(copy);
+    expect(copy.posts.get(postId)!.revision).toBeGreaterThanOrEqual(revision);
+    await Promise.all(asking);
+  }
 });
 
 it("waits for nobody who holds the publication", async () => {
