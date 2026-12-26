@@ -103,6 +103,7 @@
     z-index: 5;
     display: grid;
     justify-items: start;
+    gap: 8px;
     max-width: calc(100% - 2 * var(--mh-gutter));
   }
   @container mh (width <= 760px) {
@@ -116,6 +117,8 @@
     gap: 16px;
     max-width: 560px;
     padding: 11px 20px;
+    /* It can lie on something as black as itself, such as another one. */
+    border: 1.5px solid var(--mh-paper);
     border-radius: 22px;
     background: var(--mh-ink);
     color: var(--mh-on-ink);
