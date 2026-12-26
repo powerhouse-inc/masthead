@@ -39,12 +39,21 @@ describe("what the package ships of the app", () => {
   });
 
   it("is neither the sample nor the newsroom in memory", () => {
-    const sample = shipped.filter((file) => /\/dev\/|\/memory-/.test(file));
+    // Not DEV, whose module has a folder of that name.
+    const sample = shipped.filter((file) =>
+      /^editors\/.*(?:\/dev\/|\/memory-)/.test(file),
+    );
     expect(sample).toEqual([]);
   });
 
   it("is nothing that only a server can run", () => {
     const server = shipped.filter((file) => /^(pieces|subgraphs)\//.test(file));
     expect(server).toEqual([]);
+    // The previews share the steps of the pieces, which run on Node.
+    expect(shipped).toContain("lib/sent/mailchimp.ts");
+    const onNode = shipped.filter((file) =>
+      /from "node:|\bBuffer\b/.test(readFileSync(join(PROJECT, file), "utf8")),
+    );
+    expect(onNode).toEqual([]);
   });
 });
