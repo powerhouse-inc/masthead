@@ -393,4 +393,8 @@ it("whoever works in the app goes before the readers", async () => {
   await setSite();
   await site(author);
   expect(before).toHaveBeenCalledTimes(2);
+  // A stranger could hold up all readers that way.
+  await world.api.run("mastheadFeatures");
+  await world.api.run("mastheadTime");
+  expect(before).toHaveBeenCalledTimes(2);
 });

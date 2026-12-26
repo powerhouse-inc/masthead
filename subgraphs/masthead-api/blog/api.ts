@@ -1,6 +1,7 @@
 /** The site of one's own, as an admin sets it. */
 import type {
   BaseSubgraph,
+  Context,
   SchemaBuilder,
   SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
@@ -58,10 +59,15 @@ async function siteFor(
   };
 }
 
+/** Only for those who are signed in: a stranger could hold up readers by it. */
 const first =
-  <TCall, TResult>(resolve: (call: TCall) => TResult | Promise<TResult>) =>
-  (call: TCall): Promise<TResult> =>
-    publicGate().before(() => resolve(call));
+  <TCall extends { request: Context }, TResult>(
+    resolve: (call: TCall) => TResult | Promise<TResult>,
+  ) =>
+  async (call: TCall): Promise<TResult> =>
+    call.request.user
+      ? publicGate().before(() => resolve(call))
+      : resolve(call);
 
 /** The builders for the API's schema, whose calls go before those of readers. */
 export const beforeReaders = <TSubgraph extends BaseSubgraph>(
