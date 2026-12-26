@@ -24,7 +24,7 @@ import {
 } from "../permissions/find.js";
 import { peopleIn } from "../permissions/groups.js";
 import { switchboard } from "../permissions/switchboard.js";
-import { postsOf, type PostDocument } from "../post-access.js";
+import type { PostDocument } from "../post-access.js";
 import { writersOf } from "./history.js";
 import { outsideImagesOf, type OutsideImage } from "./outside.js";
 import { Presence } from "./presence.js";
@@ -62,8 +62,10 @@ export interface Actor {
 }
 
 const ROLES: Role[] = ["AUTHOR", "EDITOR", "ADMIN"];
-/** So many documents are read at once. */
+/** So many documents are read at once, */
 const PAGE = 100;
+/** and the history of so many, where that is needed. */
+const TOGETHER = 10;
 /** So many posts that rest are kept, and as many given at once. */
 export const MOST_RESTING = 500;
 
@@ -274,7 +276,7 @@ export class Room {
     const found = await findPublication(this.driveId);
     if (!found) throw new Error(`Drive ${this.driveId} has no publication`);
     const { id } = found.header;
-    for (const row of await rowsFor(found, () => postsOf(found))) {
+    for (const row of await rowsFor(found)) {
       this.entries.set(row.postId, {
         version: 1,
         revision: row.revision,
@@ -415,13 +417,16 @@ export class Room {
     const versions = await lastVersions(
       documents.map(({ header }) => header.id),
     );
-    const found: RoomPost[] = [];
-    for (const document of documents) {
+    const readOne = async (
+      document: PostDocument,
+    ): Promise<RoomPost | undefined> => {
       const { id, lastModifiedAtUtcIso } = document.header;
       const row = rows.find(({ post_id }) => post_id === id);
       const isKnown = row !== undefined && row.revision >= 0;
       // Until it is known once: what broke off while it was made can't be used.
-      if (!isKnown && !(await isPostOf(document, publication))) continue;
+      if (!isKnown && !(await isPostOf(document, publication))) {
+        return undefined;
+      }
       const { global: revision = 0 } = document.header.revision;
       const before = read.get(id) ?? this.entries.get(id)?.post;
       const { authors, changedBy } =
@@ -443,16 +448,20 @@ export class Room {
         row,
       );
       const last = versions.get(id);
-      found.push({
-        id,
-        revision,
-        changedAt: lastModifiedAtUtcIso,
+      return {
+        ...{ id, revision, changedAt: lastModifiedAtUtcIso },
         state: document.state.global,
         approved: approvedWith(document.state.global, last) ?? null,
-        authors,
-        changedBy,
+        ...{ authors, changedBy },
         outside: await outsideImagesOf(document, publication),
-      });
+      };
+    };
+    const found: RoomPost[] = [];
+    for (let at = 0; at < documents.length; at += TOGETHER) {
+      const some = documents.slice(at, at + TOGETHER);
+      for (const post of await Promise.all(some.map(readOne))) {
+        if (post) found.push(post);
+      }
     }
     return found;
   }

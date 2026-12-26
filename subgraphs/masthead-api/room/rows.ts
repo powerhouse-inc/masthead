@@ -7,11 +7,12 @@
  * post again. So that is taken back before each change of it, and noted again
  * only by somebody who has read it with nothing changed since.
  */
+import { Post } from "../../../document-models/post/index.js";
 import type { Authors } from "../../../lib/authors.js";
 import { keptTables } from "../accepted.js";
 import { withLock } from "../locks.js";
-import type { PublicationDocument } from "../permissions/find.js";
-import type { PostDocument } from "../post-access.js";
+import { driveOf, type PublicationDocument } from "../permissions/find.js";
+import { switchboard } from "../permissions/switchboard.js";
 import type { PostsDB } from "../post-tables.js";
 
 export interface Row {
@@ -49,6 +50,12 @@ export async function wakeRow(postId: string): Promise<void> {
   );
 }
 
+/** The row of a post of which nothing is known yet. */
+const begun = (publicationId: string, postId: string): Stored => ({
+  ...{ post_id: postId, publication_id: publicationId, revision: -1 },
+  ...{ rests_since: null, authors: "{}", changed_by: null },
+});
+
 /** Before a post is made. What comes of it, a room looks up. */
 export async function beginRow(
   publicationId: string,
@@ -57,10 +64,7 @@ export async function beginRow(
   const db = await keptTables();
   await db
     .insertInto("room")
-    .values({
-      ...{ post_id: postId, publication_id: publicationId, revision: -1 },
-      ...{ rests_since: null, authors: "{}", changed_by: null },
-    })
+    .values(begun(publicationId, postId))
     .onConflict((conflict) => conflict.doNothing())
     .execute();
 }
@@ -97,14 +101,43 @@ export async function saveRow(
   });
 }
 
+/** So many documents are looked at, or rows written, at once. */
+const PAGE = 100;
+
+/** The posts that hang in the publication's drive, without the table. */
+async function postIdsIn(publication: PublicationDocument): Promise<string[]> {
+  const { read } = switchboard().client;
+  const { id } = publication.header;
+  const found: string[] = [];
+  let cursor: string | undefined = "0";
+  while (cursor !== undefined) {
+    const page = await read.getOutgoingRelationshipEdges(
+      ...([driveOf(publication), "child", undefined] as const),
+      { cursor, limit: PAGE },
+    );
+    const documents = await read.getMany(
+      page.results.map(({ targetId }) => targetId),
+    );
+    for (const document of documents) {
+      const isPost = Post.utils.isDocumentOfType(document);
+      if (isPost && document.state.global.publicationId === id) {
+        found.push(document.header.id);
+      }
+    }
+    cursor = page.nextCursor;
+  }
+  return found;
+}
+
 /**
- * All posts of a publication. `posts` finds them without the table, for a
- * publication from before there was one, and for a database that was put back.
+ * All posts of a publication. The table is filled once, for a publication from
+ * before there was one. Whether they are really ours is checked when they are
+ * read.
  */
 export async function rowsFor(
-  { header: { id } }: PublicationDocument,
-  posts: () => Promise<PostDocument[]>,
+  publication: PublicationDocument,
 ): Promise<Listed[]> {
+  const { id } = publication.header;
   const db = await keptTables();
   const filled = await db
     .selectFrom("room_filled")
@@ -112,7 +145,14 @@ export async function rowsFor(
     .where("publication_id", "=", id)
     .executeTakeFirst();
   if (!filled) {
-    for (const { header } of await posts()) await beginRow(id, header.id);
+    const ids = await postIdsIn(publication);
+    for (let at = 0; at < ids.length; at += PAGE) {
+      await db
+        .insertInto("room")
+        .values(ids.slice(at, at + PAGE).map((postId) => begun(id, postId)))
+        .onConflict((conflict) => conflict.doNothing())
+        .execute();
+    }
     await db
       .insertInto("room_filled")
       .values({ publication_id: id })

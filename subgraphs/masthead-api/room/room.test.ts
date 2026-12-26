@@ -253,6 +253,28 @@ describe("mastheadRoom", () => {
     expect(new Set((await asking).flat()).size).toBeGreaterThan(1);
   });
 
+  it("waits for the end if it looks right between two groups", async () => {
+    const { api, driveId } = await createNewsroom();
+    const enter = () => api.run<RoomAnswer>("mastheadRoom", { driveId }, bo.id);
+    await enter();
+    // Something that the next question has to read.
+    const run = (name: string, args: object) =>
+      api.run(name, { driveId, ...args }, ada.id);
+    await run("mastheadUpdateSettings", { tagline: "New" });
+    let writes = 0;
+    let asking: Promise<RoomAnswer> | undefined;
+    api.beforeEveryWrite(async () => {
+      if (writes++ !== 1) return;
+      // Out of one group, and not in the other yet.
+      asking = enter();
+      asking.catch(() => undefined);
+      await new Promise((go) => setTimeout(go, 100));
+    });
+    await run("mastheadSetMemberRole", { id: bo.id, role: "EDITOR" });
+    api.beforeEveryWrite(() => undefined);
+    expect((await asking)?.me.role).toBe("EDITOR");
+  });
+
   it("knows who is in no group after a change of a role broke off", async () => {
     const { api, driveId } = await createNewsroom();
     const enter = () => api.run<RoomAnswer>("mastheadRoom", { driveId }, bo.id);
