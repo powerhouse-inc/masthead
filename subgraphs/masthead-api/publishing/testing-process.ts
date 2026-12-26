@@ -41,16 +41,15 @@ export class Life {
         this.kill();
         return never();
       }
-      const { fault } = this;
-      const fails = this.steps === fault?.step;
-      if (fails) {
+      const fault = this.fault?.step === this.steps ? this.fault : undefined;
+      if (fault) {
         this.fault = undefined;
         this.failedAt = Date.now();
         this.failures++;
       }
       // Made here, so that it says who has asked.
-      const failure = fails && new StepFailed(`Step ${this.steps}`);
-      if (failure && !fault?.isDone) return Promise.reject(failure);
+      const failure = fault && new StepFailed(`Step ${this.steps}`);
+      if (fault?.isDone === false) return Promise.reject(failure!);
       this.open++;
       const task = run(...args)
         .then((result) => {

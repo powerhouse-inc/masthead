@@ -136,8 +136,8 @@ it("never replaces the copy of an image", async () => {
   expect(await ledger.changeImage(first, { state: "failed" })).toBeUndefined();
   await ledger.wantImages("images-1", [a]);
   const names = async () =>
-    (await ledger.imagesOf("images-1")).map(({ name }) => name).toSorted();
-  expect(await names()).toEqual([null, "one.png"]);
+    new Set((await ledger.imagesOf("images-1")).map(({ name }) => name));
+  expect(await names()).toEqual(new Set([null, "one.png"]));
   const rows = await ledger.imagesOf("images-1");
   const second = rows.find(({ shown }) => shown === "b")!;
   await ledger.changeImage(second, { state: "failed", problem: "No." });

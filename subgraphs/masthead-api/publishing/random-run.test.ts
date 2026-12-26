@@ -531,7 +531,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     isOff = off;
     vi.stubEnv("MASTHEAD_PUBLISHING", off ? "off" : "on");
   };
-  const round = async () => {
+  const round = async (isIndexed = false) => {
+    if (isIndexed) refresh();
     await copier.sweep();
     if (!isOff) await scheduler.round();
   };
@@ -1001,7 +1002,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       what < 38
         ? somebody()
         : what < 60
-          ? (chance(80) && refresh(), round())
+          ? round(chance(80))
           : what < 78
             ? somethingEnds()
             : what < 95

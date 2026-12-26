@@ -163,7 +163,7 @@ describe("a copy", () => {
       const channels = [{ ...channel(module.id), id: own.channelId }];
       const sealed = copyOf(
         state,
-        { ...publication, channels } as unknown as PublicationState,
+        { ...publication, channels },
         own.channelId,
         APPROVED,
       );

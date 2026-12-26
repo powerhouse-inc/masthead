@@ -243,13 +243,14 @@ export function createCopier({ ledger, fetchImage, sleep }: CopierParts) {
       return busy.task;
     }
     const mine = { task: Promise.resolve(), hasNews: false };
+    const goesOn = () => mine.hasNews && !isStopped;
     working.set(postId, mine);
     mine.task = (async () => {
       try {
         do {
           mine.hasNews = false;
           await work(postId);
-        } while (mine.hasNews && !isStopped);
+        } while (goesOn());
       } catch (error) {
         logFailure(`The images of post ${postId} are copied later`, error);
       } finally {

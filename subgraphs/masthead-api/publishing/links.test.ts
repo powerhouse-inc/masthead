@@ -9,8 +9,11 @@ const letter = {
 const hook = { name: "Hook", settings: [] };
 const LINK = "https://daily.substack.com/p/our-day?utm_source=a&b=2#top";
 
+type Fetch = NonNullable<Parameters<typeof checkedLink>[3]>;
 const page = (status = 200, url = LINK) =>
-  vi.fn(() => Promise.resolve({ answer: new Response(null, { status }), url }));
+  vi.fn<Fetch>(() =>
+    Promise.resolve({ answer: new Response(null, { status }), url }),
+  );
 let ids = 0;
 /** Somebody else each time, whom nobody has asked anything yet. */
 const newKey = () => `person-${++ids}`;
@@ -18,7 +21,7 @@ const check = (
   link: string,
   {
     channel = letter,
-    fetchPage = page(200, link.trim()) as Parameters<typeof checkedLink>[3],
+    fetchPage = page(200, link.trim()),
     hasOpened = false,
     key = newKey(),
   } = {},
@@ -112,7 +115,7 @@ describe("a pasted link", () => {
   });
 
   it("can be a person's word where the server lets nobody look", async () => {
-    const closed = vi.fn(() => Promise.reject(new Error("reset")));
+    const closed = vi.fn<Fetch>(() => Promise.reject(new Error("reset")));
     for (const fetchPage of [page(403), page(429), page(503), closed]) {
       const all = { fetchPage, key: newKey() };
       // The first time, nobody was asked, whatever the app says.
@@ -130,7 +133,7 @@ describe("a pasted link", () => {
 
   it("can't lead into the Switchboard's own network", async () => {
     const error = new UnsafeAddress("This address isn't public.");
-    const fetchPage = vi.fn(() => Promise.reject(error));
+    const fetchPage = vi.fn<Fetch>(() => Promise.reject(error));
     await expect(
       check(LINK, { fetchPage, hasOpened: true }),
     ).rejects.toMatchObject(refusal("LINK", /isn't public/));

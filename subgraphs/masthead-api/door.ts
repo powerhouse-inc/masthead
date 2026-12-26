@@ -88,7 +88,7 @@ async function send(call: Sending) {
   if (seenPlaces.length > LIMITS.places) throw tooMuch("places");
   const alone = args.actions.some(dependsOnOthers) ? "publication" : "posts";
   const ledger = ledgerOf(subgraph);
-  let hasImages = false;
+  const images = { areWanted: false };
   const answer = await withPosts(call, [postId], alone, async ([at]) => {
     const actions = requireActions(args.actions);
     await requireSignatures(actions, at.actor.id, postId);
@@ -119,7 +119,8 @@ async function send(call: Sending) {
     const { contentRevision } = latest;
     // Before the text is in, so that a crash can't forget them.
     const { global: publication } = at.publication.state;
-    hasImages = await wantForReview(ledger, postId, latest, publication);
+    const wanted = [ledger, postId, latest, publication] as const;
+    images.areWanted = await wantForReview(...wanted);
     await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
     await keepApproved(db, postId, [state.global]);
@@ -137,7 +138,7 @@ async function send(call: Sending) {
   // An approved change to a place goes out at once, and nobody has to be told any
   // more what holds back a post that was put away.
   if (["PUBLISHING", "ARCHIVED"].includes(answer.status)) wake(postId);
-  if (hasImages) copyImages(postId);
+  if (images.areWanted) copyImages(postId);
   return answer;
 }
 
