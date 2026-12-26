@@ -97,7 +97,7 @@ describe("the next step of a post", () => {
     expect(look("bulb", "OUT")).toMatchObject({
       kind: "schedule",
       verb: "Give it a slot",
-      says: "It gets the next free one, and goes out on Sun 17 Jan at 10:00.",
+      says: "It gets the next free one, and goes out on Sun 17 Jan at 10:00. It stays in Approved until then.",
     });
     expect(look("solder", "OUT")).toMatchObject({ kind: "schedule" });
     expect(look("hinge", "ARCHIVED")).toMatchObject({
@@ -131,6 +131,31 @@ describe("the next step of a post", () => {
     newsroom.become("dario");
     expect(boardAt(newsroom).target("battery", "APPROVED")?.says).toBe(
       "Its text opens first, and you approve it there. Somebody else has to approve it, too.",
+    );
+  });
+});
+
+describe("a post that comes back to what went out long ago", () => {
+  it("says so before and after", async () => {
+    const newsroom = sampleNewsroom();
+    const { target, moveTo, room, now } = boardAt(newsroom);
+    expect(target("holiday", "OUT")?.says).toBe(
+      "It is out again, among the older posts.",
+    );
+    const move = moveTo("holiday", "OUT")!;
+    await value(newsroom.snapshot().actions.restore("holiday"));
+    const back = postIn(newsroom, "holiday");
+    expect(movedSays(move, back, room, now)).toBe(
+      "“Closed over the holidays” is back in Out, among the older posts.",
+    );
+    // This one went out last week.
+    await value(newsroom.snapshot().actions.archive("hinge"));
+    expect(boardAt(newsroom).target("hinge", "OUT")?.says).toBe(
+      "It is out again.",
+    );
+    await value(newsroom.snapshot().actions.restore("hinge"));
+    expect(movedSays(move, postIn(newsroom, "hinge"), room, now)).toBe(
+      "“A hinge is a small machine” is back in Out.",
     );
   });
 });
@@ -461,7 +486,12 @@ describe("what the board offers is what the newsroom does", () => {
         const answer = await done(carryOut(newsroom, post, move));
         expect(answer.ok, `${where}: ${JSON.stringify(answer)}`).toBe(true);
         const after = postIn(newsroom, id);
-        const said = movedSays(move, after, roomOf(newsroom.snapshot()));
+        const said = movedSays(
+          move,
+          after,
+          roomOf(newsroom.snapshot()),
+          board.now,
+        );
 
         if (move.kind === "schedule") {
           expect(slotOf(after.state), where).toBe(move.at);

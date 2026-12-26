@@ -8,7 +8,7 @@ import {
   type WayBack,
 } from "../../lib/board-after.js";
 import { boardRules, type BoardMove } from "../../lib/board-moves.js";
-import type { Column } from "../../lib/board.js";
+import { columnOf, type Column } from "../../lib/board.js";
 import type { MoveRules } from "../../lib/moving.js";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { titleOf } from "../../lib/standing.js";
@@ -28,6 +28,12 @@ export type Opened =
   /** A question, because something would be lost for good. */
   | { kind: "sure"; postId: string; to: Column };
 
+/** What has just been moved, and where to. */
+export interface Moved {
+  postId: string;
+  to: Column;
+}
+
 export function useBoardMoves(perRow: number) {
   const { posts, online, actions } = useReady();
   const room = useRoom();
@@ -36,6 +42,7 @@ export function useBoardMoves(perRow: number) {
   const { act } = useAct();
   const { moveTo: plan } = usePlan();
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [moved, setMoved] = useState<Moved | null>(null);
 
   /** Undo is for what the move has done, and not for what others did since. */
   const takeBack = useCallback(
@@ -80,12 +87,13 @@ export function useBoardMoves(perRow: number) {
       const back = wayBack(post, move, room);
       let left = post;
       const answer = await act(task, {
-        done(_, ready) {
+        done(_, ready, moment) {
           left = ready.posts.find((one) => one.id === id) ?? post;
-          return movedSays(move, left, room);
+          return movedSays(move, left, room, moment);
         },
         undo: back === null ? undefined : () => takeBack(back, left),
       });
+      if (answer.ok) setMoved({ postId: id, to: columnOf(left.state) });
       return answer.ok;
     },
     [act, actions, plan, room, takeBack],
@@ -112,7 +120,7 @@ export function useBoardMoves(perRow: number) {
   }, [posts, room, now, online, perRow, carryOut]);
 
   const close = useCallback(() => setOpened(null), []);
-  return { rules, opened, close, carryOut };
+  return { rules, opened, moved, close, carryOut };
 }
 
 export type BoardMoves = ReturnType<typeof useBoardMoves>;

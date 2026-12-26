@@ -1,6 +1,6 @@
 /** Before and after a move on the board: what gets lost, and the way back. */
 import type { BoardMove } from "./board-moves.js";
-import { COLUMN_NAMES, columnOf } from "./board.js";
+import { COLUMN_NAMES, columnOf, isOlder } from "./board.js";
 import { quoted, whoReads, whyNotReady } from "./board-why.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
@@ -107,7 +107,12 @@ export function sureOf(
 }
 
 /** What to say once it is done. `post` is the one after the move. */
-export function movedSays(move: BoardMove, post: PostDoc, room: Room): string {
+export function movedSays(
+  move: BoardMove,
+  post: PostDoc,
+  room: Room,
+  now: number,
+): string {
   const title = quoted(post);
   switch (move.kind) {
     case "submit":
@@ -117,8 +122,13 @@ export function movedSays(move: BoardMove, post: PostDoc, room: Room): string {
       return `${title} is a draft again.`;
     case "archive":
       return `${title} is in the archive.`;
-    case "restore":
-      return `${title} is back in ${COLUMN_NAMES[columnOf(post.state)]}.`;
+    case "restore": {
+      const place = COLUMN_NAMES[columnOf(post.state)];
+      const where = isOlder(post.state, room, now)
+        ? ", among the older posts"
+        : "";
+      return `${title} is back in ${place}${where}.`;
+    }
     default:
       return "";
   }

@@ -100,7 +100,9 @@ export const BoardColumn = memo(function BoardColumn({
     >
       <div className="mh-col-head">
         <h2 id={heading}>
-          <StatusMark status={statusOf(step)} bare />
+          <span aria-hidden="true">
+            <StatusMark status={statusOf(step)} bare />
+          </span>
           <span>
             {COLUMN_NAMES[step]}
             {note && <small>{note}</small>}

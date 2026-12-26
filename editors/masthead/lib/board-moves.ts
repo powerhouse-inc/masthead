@@ -12,7 +12,13 @@ import {
   whyNotReady,
   whyStays,
 } from "./board-why.js";
-import { COLUMN_NAMES, columnOf, STEPS, type Column } from "./board.js";
+import {
+  COLUMN_NAMES,
+  columnOf,
+  isOlder,
+  STEPS,
+  type Column,
+} from "./board.js";
 import { freeSlots } from "./gaps.js";
 import type { Arrow, MoveRules, Target } from "./moving.js";
 import { OFFLINE } from "./moving-slots.js";
@@ -192,15 +198,17 @@ export function boardRules(
         const when = times.whenAt(move.at, now);
         const held = whyHeld(state, room);
         return held.length === 0
-          ? `It gets the next free one, and goes out ${when}.`
+          ? `It gets the next free one, and goes out ${when}. It stays in Approved until then.`
           : [`It gets the next free one, ${when}.`, ...held].join(" ");
       }
       case "archive":
         return archiveSays(state, room, now);
       case "restore":
-        return backTo(state) === "OUT"
-          ? "It stands with what is out again."
-          : "It is a draft again.";
+        return backTo(state) === "DRAFT"
+          ? "It is a draft again."
+          : isOlder(state, room, now)
+            ? "It is out again, among the older posts."
+            : "It is out again.";
     }
   }
 

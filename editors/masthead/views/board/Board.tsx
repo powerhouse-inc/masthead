@@ -2,7 +2,6 @@
 import {
   useCallback,
   useDeferredValue,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -39,6 +38,7 @@ import { focusCard, onCardKey } from "./card-keys.js";
 import { Glide } from "./Glide.js";
 import { ReadPanel } from "../ReadPanel.js";
 import { SureDialog } from "./SureDialog.js";
+import { useBoardFocus } from "./use-board-focus.js";
 import { useBoardMoves } from "./use-board-moves.js";
 import { useBoardView } from "./use-board-view.js";
 import { spotFor, useComeBack } from "./use-come-back.js";
@@ -78,6 +78,7 @@ function OutFoot({
       {(showsOlder || count !== 0) && (
         <a
           className="mh-link"
+          data-way={"OUT" satisfies Column}
           href={hrefOfBoard({ ...view, showsOlder: !showsOlder })}
         >
           {showsOlder
@@ -130,17 +131,7 @@ export function Board({ place }: { place: Place }) {
     if (card instanceof HTMLElement) setTouched(card.dataset.movable ?? null);
   }
 
-  /** The browser gives the focus back, unless the card has moved on. */
-  const asked = useRef<string | null>(null);
-  useEffect(() => {
-    const id = asked.current;
-    asked.current = opened?.postId ?? null;
-    if (opened || id === null || document.activeElement !== document.body) {
-      return;
-    }
-    const card = `[data-movable="${CSS.escape(id)}"]`;
-    focusCard(area.current?.querySelector(card));
-  }, [opened]);
+  useBoardFocus(area, moves);
 
   const post = opened && posts.find(({ id }) => id === opened.postId);
   const limit = perRow === 6 ? 25 : 8;

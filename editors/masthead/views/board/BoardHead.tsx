@@ -1,7 +1,12 @@
 /** The name of the page, looking for a post, and the archive. */
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import { can } from "../../../../lib/roles.js";
-import { choicesOf, isFiltering, type BoardPage } from "../../lib/board.js";
+import {
+  choicesOf,
+  isFiltering,
+  type BoardPage,
+  type Column,
+} from "../../lib/board.js";
 import { PLAIN_VIEW } from "../../lib/board-view.js";
 import { hasLetters, useLetters } from "../../lib/use-letters.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
@@ -182,6 +187,7 @@ function ArchiveButton({
       type="button"
       className="mh-btn"
       data-look="quiet"
+      data-way={"ARCHIVED" satisfies Column}
       aria-expanded={isShown}
       onClick={onToggle}
     >
