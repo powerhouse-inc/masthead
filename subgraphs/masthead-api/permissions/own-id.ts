@@ -1,66 +1,77 @@
 /**
- * What to do when somebody else's document claims one of our ids. Anybody can
- * give a document of theirs any slug: `executeBatch` (6.3.9) doesn't look. The
- * id then names two documents, and whatever takes an id or a slug refuses it.
- * What `by-id.ts` reads goes by ids only. For what hangs under what, for a log
- * and for every write there is nothing like that.
+ * Our ids are ours, also as slugs. Anybody can give a document of theirs any
+ * slug: `executeBatch` (6.3.9) doesn't look. If that is the id of one of our
+ * documents, the id names two, and whatever takes an id or a slug refuses it.
+ *
+ * What we read goes by ids only, and doesn't notice: `by-id.ts`, `parents.ts`.
+ * It gets in the way of writes, of reading a log, and of others: Connect finds
+ * documents by id or slug. So Masthead takes the slug away from the document.
+ * An id is random, and nobody has an honest use for ours.
  */
-import { creationActions, groupDocumentType } from "document-model";
-import { isAnswer, problem } from "../errors.js";
+import {
+  createAction,
+  creationActions,
+  groupDocumentType,
+} from "document-model";
+import { isAnswer, logFailure, problem } from "../errors.js";
 import { withLock } from "../locks.js";
-import { byId, erase, isDeleted, logOnce } from "./by-id.js";
+import { isMarked } from "./marks.js";
 import { switchboard } from "./switchboard.js";
+
+/** An id that names two documents, and the one that has it as its slug. */
+interface Claim {
+  id: string;
+  by: string;
+}
 
 const AMBIGUOUS =
   /^Ambiguous identifier "(.+?)": .*slug for document ID "(.+?)"/;
 
-/** The id that names two documents, and the one that has it as its slug. */
-function claimIn(error: unknown): { id: string; by: string } | undefined {
+/**
+ * The claim that made the reactor refuse an id, if the id is that of a document
+ * of ours. Any other slug is its owner's, also one that is the id of somebody
+ * else's document.
+ */
+async function claimIn(error: unknown): Promise<Claim | undefined> {
   const message = error instanceof Error ? error.message : "";
   const [, id, by] = AMBIGUOUS.exec(message) ?? [];
-  return id && by ? { id, by } : undefined;
+  return id && by && (await isMarked(id)) ? { id, by } : undefined;
 }
 
-/** Whether the reactor refused an id because it names two documents. */
-export const isClaimed = (error: unknown): boolean =>
-  claimIn(error) !== undefined;
+/** Somebody has to be very quick to claim an id again that often in between. */
+const TRIES = 5;
 
 /**
- * Runs a read that takes an id or a slug, with an id of ours. If somebody's
- * document has claimed it, this says so, and the log names that document, once.
- * So never use this with an id that may not be ours: anybody could have an
- * administrator delete whatever they like.
+ * Does something that takes an id or a slug, with an id of ours: a read, or a
+ * write up to the point where the reactor has accepted it. If somebody claims
+ * the id, it is freed, and this is done again.
  */
-export async function withOwnId<T>(read: () => Promise<T>): Promise<T> {
+export async function withOwnId<T>(task: () => Promise<T>): Promise<T> {
   try {
-    return await read();
+    return await task();
   } catch (error) {
-    const claim = claimIn(error);
+    const claim = await claimIn(error);
     if (!claim) throw error;
-    // One after another: what frees an id claims it, too, for a moment.
-    return withLock(`own-id:${claim.id}`, () => settled(read));
+    // The others that wait for the same find it done.
+    return withLock(`own-id:${claim.id}`, () => insist(task));
   }
 }
 
-/** The read, once nobody claims the id any more, or why that can't be. */
-async function settled<T>(read: () => Promise<T>): Promise<T> {
-  try {
-    return await read();
-  } catch (error) {
-    const claim = claimIn(error);
-    if (!claim) throw error;
-    if (await isLeftOver(claim.by)) {
-      await free(claim.id);
-      return read();
+async function insist<T>(task: () => Promise<T>): Promise<T> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await task();
+    } catch (error) {
+      const claim = await claimIn(error);
+      if (!claim) throw error;
+      if (tries === TRIES) {
+        throw problem(
+          "BLOCKED",
+          "Somebody on this Switchboard keeps taking the id of a part of this publication, so this couldn't be done. Try again in a moment. If that doesn't help, ask whoever runs this Switchboard: its log says which document does it.",
+        );
+      }
+      await free(claim);
     }
-    logOnce(
-      `Document ${claim.id}`,
-      `another document has its id as a slug, so Masthead can't work with it. An administrator of the Switchboard can delete ${claim.by}`,
-    );
-    throw problem(
-      "BLOCKED",
-      "Another document on this Switchboard has taken the id of a part of this publication, so nothing in it can be changed or published. Try again in a moment. If that doesn't help, ask whoever runs this Switchboard: its log says which document to delete.",
-    );
   }
 }
 
@@ -68,40 +79,91 @@ async function settled<T>(read: () => Promise<T>): Promise<T> {
 export const isBlocked = (error: unknown): error is Error =>
   isAnswer(error) && error.extensions.code === "BLOCKED";
 
-const NAME = "Masthead frees an id";
-
 /**
- * Whether nobody needs the document that claims an id. A deleted one can keep
- * its slug, and no administrator can delete it again. Or it is one of `free`'s
- * that a crash has left behind. Anybody can give theirs that name, and only
- * loses the slug by it.
+ * Takes a slug away from the document that has it, and changes nothing else
+ * there. The last document to claim a slug has it, so a new one does that, and
+ * gives it back when it is deleted. Both are one job: nobody sees it in between,
+ * a crash leaves nothing behind, and two of them at once do no harm.
  */
-async function isLeftOver(id: string): Promise<boolean> {
-  const document = await byId(id, { scopes: ["document"] });
-  return document ? document.header.name === NAME : isDeleted(id);
+async function free({ id, by }: Claim): Promise<void> {
+  const { read, write } = switchboard().client;
+  const document = await read.newDocument(groupDocumentType);
+  const { header } = document;
+  header.slug = id;
+  const [creation] = creationActions(document, header.protocolVersions ?? {});
+  const deletion = createAction(
+    "DELETE_DOCUMENT",
+    { documentId: header.id },
+    undefined,
+    undefined,
+    "document",
+  );
+  const actions = [creation, deletion];
+  await (
+    await write.execute(header.id, "main", actions)
+  ).readable;
+  tell({ id, by });
+  lookAgainLater(id);
+}
+
+// ── for Connect ───────────────────────────────────────────────────────────
+
+const REST_MS = 10_000;
+
+/** The ids that were freed just now, each with the time to look again. */
+const resting = new Map<string, NodeJS.Timeout>();
+
+/** Until the id has stayed free for that long, whether anybody asks or not. */
+function lookAgainLater(id: string): void {
+  clearTimeout(resting.get(id));
+  const timer = setTimeout(() => {
+    resting.delete(id);
+    void keepFree(id);
+  }, REST_MS);
+  timer.unref();
+  resting.set(id, timer);
 }
 
 /**
- * Takes the slug from whatever has it. The last document to claim one gets it,
- * so a new one does that, and gives it back when it is deleted.
+ * Frees an id of ours for others than us, if somebody claims it. Any change of
+ * the document that did claims it again, and costs its maker less than this
+ * costs us. So it happens once in ten seconds at most, however often they do it.
+ * Never fails, and nothing of ours has to wait for it.
  */
-async function free(slug: string): Promise<void> {
-  const { read, write } = switchboard().client;
-  const document = await read.newDocument(groupDocumentType, { name: NAME });
-  const { header } = document;
-  header.slug = slug;
-  const batch = await write.executeBatch({
-    jobs: [
-      {
-        key: "0",
-        documentId: header.id,
-        scope: "document",
-        branch: "main",
-        actions: creationActions(document, header.protocolVersions ?? {}),
-        dependsOn: [],
-      },
-    ],
-  });
-  await batch.readable;
-  await erase(header.id);
+export async function keepFree(id: string): Promise<void> {
+  if (resting.has(id)) return;
+  try {
+    await switchboard().client.read.resolveIdOrSlug(id);
+  } catch (error) {
+    try {
+      const claim = await claimIn(error);
+      if (claim && !resting.has(id)) await free(claim);
+    } catch (another) {
+      logFailure(`Document ${id} couldn't be freed from a slug`, another);
+    }
+  }
+}
+
+// ── the log ───────────────────────────────────────────────────────────────
+
+/** Of so many documents that claim one id, the log has the names. */
+const NAMED = 3;
+
+/** How often each id was freed, and from which documents, as far as named. */
+const freed = new Map<string, { times: number; from: Set<string> }>();
+
+/** Names each document once, but writes a few lines at most in a loop. */
+function tell({ id, by }: Claim): void {
+  const seen = freed.get(id) ?? { times: 0, from: new Set<string>() };
+  freed.set(id, seen);
+  seen.times++;
+  const isNew = !seen.from.has(by) && seen.from.size < NAMED;
+  // The 10th time, the 100th, and so on.
+  if (!isNew && !/^10+$/.test(String(seen.times))) return;
+  if (isNew) seen.from.add(by);
+  const times = seen.times > 1 ? ` This was time number ${seen.times}.` : "";
+  logFailure(
+    `Document ${id}`,
+    `document ${by} had its id as a slug, so that nobody could tell the two apart. Masthead has taken the slug away from it, and changed nothing else there.${times}`,
+  );
 }

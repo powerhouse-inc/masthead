@@ -1,20 +1,20 @@
 /**
  * Reading documents whose ids we already hold. Most of the reactor's methods
  * take an id or a slug, and anybody can give a document of their own one of our
- * ids as its slug. The id then names two documents, and those methods refuse
- * it. `getMany`, and `find` with `ids`, know no slugs. For what only the others
- * can do, see `own-id.ts`.
+ * ids as its slug: see `own-id.ts`. The id then names two documents, and those
+ * methods refuse it. `getMany`, and `find` with `ids`, know no slugs.
  */
 import type { ViewFilter } from "@powerhousedao/reactor";
 import { createAction, type PHDocument } from "document-model";
 import { logFailure } from "../errors.js";
+import { withOwnId } from "./own-id.js";
 import { switchboard } from "./switchboard.js";
 
 /** What is in the log already. */
 const logged = new Set<string>();
 
 /** For what is wrong with a document, and comes up again with every look. */
-export function logOnce(what: string, error: unknown) {
+function logOnce(what: string, error: unknown) {
   const about = `${what} ${String(error)}`;
   if (logged.has(about)) return;
   logged.add(about);
@@ -73,9 +73,10 @@ export async function erase(documentId: string): Promise<void> {
     undefined,
     "document",
   );
-  await (
-    await write.execute(documentId, "main", [action])
-  ).readable;
+  const erased = await withOwnId(() =>
+    write.execute(documentId, "main", [action]),
+  );
+  await erased.readable;
 }
 
 /** How many documents are in memory at once, at most. */

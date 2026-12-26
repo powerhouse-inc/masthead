@@ -55,7 +55,7 @@ import { keepAcceptedIn } from "./accepted.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { madeFor } from "./permissions/create.js";
 import { testPermissions } from "./permissions/enforcement.js";
-import { introduce } from "./permissions/switchboard.js";
+import { introduce, type Switchboard } from "./permissions/switchboard.js";
 import {
   authorization,
   doorsOf,
@@ -222,10 +222,31 @@ class Store {
         options: { cursor: "0", limit: parents.length },
       };
     },
-    getOutgoingRelationshipEdges: async (
+    /** Nobody signs anything here, so there is nothing to tell from a log. */
+    getOperations: async () => {
+      await moment();
+      return { results: [] };
+    },
+    newDocument: async (type: string, options?: { name?: string }) => {
+      await moment();
+      return headNewDocument(modelFor(type), options, "v2-required", {
+        "base-reducer": 3,
+      });
+    },
+  };
+
+  /** The index of what hangs under what. */
+  readonly relations = {
+    getIncoming: async (id: string) => {
+      await moment();
+      const parents = [...(this.parents.get(id) ?? [])];
+      return {
+        results: parents.map((sourceId) => ({ sourceId, targetId: id })),
+      };
+    },
+    getOutgoing: async (
       id: string,
-      _type: string,
-      _view: unknown,
+      _types: string[],
       { cursor }: { cursor: string },
     ) => {
       await moment();
@@ -237,17 +258,6 @@ class Store {
           .map((targetId) => ({ sourceId: id, targetId })),
         ...(from + PAGE < all.length && { nextCursor: String(from + PAGE) }),
       };
-    },
-    /** Nobody signs anything here, so there is nothing to tell from a log. */
-    getOperations: async () => {
-      await moment();
-      return { results: [] };
-    },
-    newDocument: async (type: string, options?: { name?: string }) => {
-      await moment();
-      return headNewDocument(modelFor(type), options, "v2-required", {
-        "base-reducer": 3,
-      });
     },
   };
 
@@ -540,6 +550,7 @@ export function createTestApi({
     introduce({
       host,
       client,
+      relations: store.relations as unknown as Switchboard["relations"],
       authorization: rules,
       permissions: args.documentPermissionService,
     });

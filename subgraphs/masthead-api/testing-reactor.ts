@@ -280,6 +280,7 @@ export async function createTestReactor({
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,
+      relations: documentIndexer,
       authorization: rules,
       permissions,
     });
@@ -388,7 +389,8 @@ export async function createTestReactor({
 
   /** The post, as the Switchboard sees it. */
   async function readPost(postId: string): Promise<DocumentOf<typeof Post>> {
-    const post = await client.read.get(postId);
+    // By its id only, whoever has that as a slug.
+    const [post] = await client.read.getMany([postId]);
     if (Post.utils.isDocumentOfType(post)) return post;
     throw new Error(`${postId} is no post`);
   }

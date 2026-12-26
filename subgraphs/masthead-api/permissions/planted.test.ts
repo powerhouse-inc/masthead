@@ -3,7 +3,10 @@
  * of its documents, and documents that claim one of its ids as their slug.
  */
 import { PGlite } from "@electric-sql/pglite";
-import { driveDocumentType } from "@powerhousedao/shared/document-drive";
+import {
+  driveDocumentType,
+  setDriveName,
+} from "@powerhousedao/shared/document-drive";
 import {
   createAction,
   creationActions,
@@ -11,8 +14,9 @@ import {
 } from "document-model";
 import type { MockInstance } from "vitest";
 import { Post } from "../../../document-models/post/index.js";
+import { Publication } from "../../../document-models/publication/index.js";
 import { start } from "../start.js";
-import { createTestApi, PEOPLE, refusal } from "../testing.js";
+import { createTestApi, PEOPLE } from "../testing.js";
 import {
   createTestReactor,
   signed,
@@ -27,6 +31,7 @@ import {
   findPublications,
   type PublicationDocument,
 } from "./find.js";
+import { withOwnId } from "./own-id.js";
 import { introduce, introduced } from "./switchboard.js";
 
 const { admin: ada, stranger } = PEOPLE;
@@ -100,6 +105,8 @@ describe("a stranger's copies of a publication", () => {
 });
 
 describe("a stranger's document whose slug is one of our ids", () => {
+  const author = PEOPLE.author;
+
   /** `createDocument` refuses this, and `executeBatch` doesn't look. */
   async function claim(id: string): Promise<string> {
     const { read, write } = sam.client;
@@ -119,9 +126,16 @@ describe("a stranger's document whose slug is one of our ids", () => {
       ],
     });
     await batch.readable;
-    await expect(reactor.client.read.get(id)).rejects.toThrow(/Ambiguous/);
     return header.id;
   }
+  const isClaimed = (id: string) =>
+    reactor.client.read.resolveIdOrSlug(id).then(
+      (found) => found !== id,
+      () => true,
+    );
+  /** Any change of it claims the slug again, for all that reads. */
+  const change = (documentId: string, name = "Again") =>
+    sam.attempt(documentId, [setDriveName({ name })]);
   /** The same, and then deletes the document and keeps the slug. */
   async function claimAndLeave(id: string): Promise<string> {
     const blocker = await claim(id);
@@ -136,28 +150,103 @@ describe("a stranger's document whose slug is one of our ids", () => {
     await expect(sam.attempt(blocker, [erase])).resolves.toBe("applied");
     return blocker;
   }
-  /** What an administrator of the Switchboard does about it. */
-  const remove = async (id: string) =>
-    (await reactor.client.write.deleteDocument(id)).readable;
+  /** All that there is to know about a document. */
+  const everythingOf = async (id: string) =>
+    structuredClone([
+      await reactor.client.read.getMany([id]),
+      await reactor.operations(id, "document"),
+      await reactor.operations(id),
+    ]);
 
   const me = (driveId: string, person: string) =>
     reactor.run<{ reason: string | null }>("mastheadMe", { driveId }, person);
-  const BLOCKED = refusal(
-    "BLOCKED",
-    /Try again.*its log says which document to delete/,
-  );
   const CANT_OPEN = {
     reason: expect.stringMatching(/^You can't open this drive/) as string,
   };
-  const logged = () => log.mock.calls.map(([line]) => String(line));
+  const logged = () =>
+    log.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes("[masthead]"));
 
-  it("stops nobody else's publication, nor the start", async () => {
-    const { publicationId, groups, driveId } = await reactor.newsroom();
-    const blockers = {
-      publication: await claim(publicationId),
-      group: await claim(groups.admins),
-      drive: await claim(driveId),
+  /** A publication with a post, and everything that people do there. */
+  async function atWork() {
+    const mine = await reactor.newsroom();
+    const { driveId, publicationId, groups } = mine;
+    const postId = await mine.post(author);
+    const ids = {
+      drive: driveId,
+      publication: publicationId,
+      group: groups.editors,
+      post: postId,
     };
+    let count = 0;
+    const work = async () => {
+      const name = `No. ${++count}`;
+      const at = new Date().toISOString();
+      const edit = Post.actions.editContent({
+        title: name,
+        by: { id: author },
+        at,
+      });
+      await expect(me(driveId, ada)).resolves.toMatchObject({
+        member: { role: "ADMIN" },
+      });
+      await mine.run("mastheadUpdateSettings", { name });
+      const role = count % 2 ? "AUTHOR" : "EDITOR";
+      await mine.run("mastheadSetMemberRole", { id: PEOPLE.editor, role });
+      const { signer } = await reactor.person(author);
+      const steps = await reactor.made(postId, [edit]);
+      const actions = await signed(signer, postId, steps);
+      await reactor.run("mastheadSend", { postId, actions }, author);
+      await expect(checkHistory(postId, publicationId)).resolves.toEqual({
+        ok: true,
+      });
+    };
+    return { ...mine, postId, ids, work };
+  }
+
+  it.each(["drive", "publication", "group", "post"] as const)(
+    "is in nobody's way, and only loses the slug, if it is that of the %s",
+    async (what) => {
+      const { driveId, ids, work } = await atWork();
+      const blocker = await claim(ids[what]);
+      await expect(isClaimed(ids[what])).resolves.toBe(true);
+      const before = await everythingOf(blocker);
+      await work();
+      await vi.waitFor(async () =>
+        expect(await isClaimed(ids[what])).toBe(false),
+      );
+      await expect(everythingOf(blocker)).resolves.toEqual(before);
+      expect(logged()).toEqual([
+        expect.stringMatching(
+          new RegExp(`${ids[what]}.*${blocker}.*taken .*nothing else`),
+        ),
+      ]);
+      // Whoever may not open the drive learns nothing, not even now.
+      await expect(me(driveId, stranger)).resolves.toMatchObject(CANT_OPEN);
+      await work();
+    },
+  );
+
+  it.each(["drive", "publication", "group", "post"] as const)(
+    "isn't either once it is deleted, though its slug was kept (%s)",
+    async (what) => {
+      const { ids, work } = await atWork();
+      await claimAndLeave(ids[what]);
+      await work();
+      await vi.waitFor(async () =>
+        expect(await isClaimed(ids[what])).toBe(false),
+      );
+    },
+  );
+
+  it("is noticed at the start, too, and stops nobody else's publication", async () => {
+    const { ids, publicationId } = await atWork();
+    const blockers = [
+      await claim(ids.drive),
+      await claim(publicationId),
+      await claim(ids.group),
+    ];
     const other = await reactor.create(ada, { name: "Other" });
     await expect(me(other.driveId, ada)).resolves.toMatchObject({
       member: { role: "ADMIN" },
@@ -165,145 +254,185 @@ describe("a stranger's document whose slug is one of our ids", () => {
     await expect(
       room.run("mastheadUpdateSettings", { slug: "own" }),
     ).resolves.toBe(true);
-    // It is still there, so nobody else gets its slug.
     expect(idsOf(await found())).toContain(publicationId);
-
     await start();
-    await start();
-    expect(logged()).toEqual([
-      expect.stringMatching(
-        new RegExp(`${driveId}.*administrator.*delete ${blockers.drive}`),
-      ),
-    ]);
-    for (const blocker of Object.values(blockers)) await remove(blocker);
-  });
-
-  it.each(["drive", "publication", "group"] as const)(
-    "says to the members what to do if it is the id of their %s",
-    async (what) => {
-      const mine = await reactor.newsroom();
-      const { driveId, publicationId, groups } = mine;
-      const postId = await mine.post(PEOPLE.author);
-      const blocker = await claim(
-        { drive: driveId, publication: publicationId, group: groups.editors }[
-          what
-        ],
-      );
-      const rename = () => mine.run("mastheadUpdateSettings", { name: "New" });
-      const check = () => checkHistory(postId, publicationId);
-      await expect(rename()).rejects.toMatchObject(BLOCKED);
-      await expect(me(driveId, ada)).resolves.toMatchObject({
-        member: null,
-        reason: BLOCKED.message,
-      });
-      await expect(check()).resolves.toEqual({
-        ok: false,
-        reason: BLOCKED.message,
-      });
+    await expect(isClaimed(ids.drive)).resolves.toBe(false);
+    await expect(isClaimed(publicationId)).resolves.toBe(false);
+    for (const blocker of blockers.slice(0, 2)) {
       expect(logged()).toContainEqual(expect.stringContaining(blocker));
-      // Whoever may not open the drive doesn't even learn that it is there.
-      await expect(me(driveId, stranger)).resolves.toMatchObject(CANT_OPEN);
-
-      await remove(blocker);
-      await expect(rename()).resolves.toBe(true);
-      await expect(check()).resolves.toEqual({ ok: true });
-    },
-  );
-
-  it("keeps a post from being published, and says why", async () => {
-    const postId = await room.post(PEOPLE.author);
-    const blocker = await claim(postId);
-    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual({
-      ok: false,
-      reason: BLOCKED.message,
-    });
-    expect(logged()).toContainEqual(expect.stringContaining(blocker));
-    await remove(blocker);
+    }
   });
 
-  it.each(["drive", "publication", "group", "post"] as const)(
-    "is in nobody's way once it is deleted, though its slug was kept (%s)",
-    async (what) => {
-      const mine = await reactor.newsroom();
-      const { driveId, publicationId, groups } = mine;
-      const postId = await mine.post(PEOPLE.author);
-      const ids = {
-        drive: driveId,
-        publication: publicationId,
-        group: groups.editors,
-        post: postId,
-      };
-      const blocker = await claimAndLeave(ids[what]);
-      // An administrator can't help here any more.
-      await expect(remove(blocker)).rejects.toThrow(/was deleted/);
-      log.mockClear();
-      const before = (await reactor.findAll(groupDocumentType)).length;
-
-      const results = await Promise.all([
-        mine.run("mastheadUpdateSettings", { name: "New" }),
-        me(driveId, ada),
-        checkHistory(postId, publicationId),
-      ]);
-      expect(results).toMatchObject([
-        true,
-        { member: { role: "ADMIN" } },
-        { ok: true },
-      ]);
-      await expect(me(driveId, stranger)).resolves.toMatchObject(CANT_OPEN);
-      await expect(reactor.client.read.get(ids[what])).resolves.toBeDefined();
-      expect(await reactor.findAll(groupDocumentType)).toHaveLength(before);
-      expect(logged().filter((line) => line.includes("[masthead]"))).toEqual(
-        [],
-      );
-    },
-  );
-
-  it("isn't replaced by one of Masthead's own if that breaks off", async () => {
-    const { driveId } = await reactor.newsroom();
-    await claimAndLeave(driveId);
-    const { write } = reactor.client;
-    const gone = () => Promise.reject(new Error("the process is gone"));
-    vi.spyOn(write, "execute").mockImplementation(gone);
-    await expect(me(driveId, ada)).rejects.toThrow(/Something went wrong/);
-    vi.restoreAllMocks();
-    // Now one of Masthead's has the slug.
-    await expect(reactor.client.read.get(driveId)).rejects.toThrow(/Ambiguous/);
-    await expect(me(driveId, ada)).resolves.toMatchObject({
-      member: { role: "ADMIN" },
-    });
-  });
-
-  it("is in the way of the door, too, and only while it is there", async () => {
-    const author = PEOPLE.author;
-    const postId = await room.post(author);
-    const { signer } = await reactor.person(author);
-    const send = async (title: string, inBetween: () => Promise<string>) => {
-      const at = new Date().toISOString();
-      const edit = Post.actions.editContent({ title, by: { id: author }, at });
-      const steps = await reactor.made(postId, [edit]);
-      const actions = await signed(signer, postId, steps);
-      const blocker = await inBetween();
-      const args = { postId, actions };
-      const sent = reactor.run("mastheadSend", args, author);
-      return { blocker, sent };
-    };
-    const first = await send("One", () => claim(postId));
-    await expect(first.sent).rejects.toMatchObject(BLOCKED);
-    expect(logged()).toContainEqual(expect.stringContaining(first.blocker));
-    await remove(first.blocker);
-    const { sent } = await send("Two", () => claimAndLeave(postId));
-    await expect(sent).resolves.toMatchObject({ postId });
-    const { global } = (await reactor.readPost(postId)).state;
-    expect(global.title).toBe("Two");
-  });
-
-  it("is never named if the id isn't that of a document of ours", async () => {
-    // Else anybody could have an administrator delete whatever they like.
+  it("keeps whatever isn't the id of a document of ours", async () => {
+    // Somebody's own document, and a word that a publication has as its slug.
     const theirs = await reactor.addDrive(ada);
-    const blocker = await claim(theirs);
+    const slugs = [theirs, "the-daily"];
+    const blockers = [await claim(theirs), await claim("the-daily")];
+    const { work } = await atWork();
+    await work();
     await expect(me(theirs, ada)).resolves.toMatchObject(CANT_OPEN);
-    expect(log).not.toHaveBeenCalled();
-    await remove(blocker);
+    await me("the-daily", ada);
+    await start();
+    expect(logged()).toEqual([]);
+    const { read } = reactor.client;
+    await expect(read.resolveIdOrSlug(slugs[0])).rejects.toThrow(/Ambiguous/);
+    await expect(read.resolveIdOrSlug(slugs[1])).resolves.toBe(blockers[1]);
+  });
+
+  it("is in the way of a write for as long as it takes to free the id", async () => {
+    const { publicationId, run } = await atWork();
+    const time = async (task: () => Promise<unknown>) => {
+      const start = performance.now();
+      await task();
+      return performance.now() - start;
+    };
+    const rename = () => run("mastheadUpdateSettings", { tagline: "New" });
+    await rename();
+    const usual = await time(rename);
+    await claim(publicationId);
+    // About 20 ms by itself, and more on a busy computer.
+    expect(await time(rename)).toBeLessThan(usual + 1500);
+  });
+
+  /** Counts what Masthead does to free ids, by the jobs it sends. */
+  function countFrees() {
+    const execute = vi.spyOn(reactor.client.write, "execute");
+    return () =>
+      execute.mock.calls.filter(([, , [action]]) => /^CREATE/.test(action.type))
+        .length;
+  }
+
+  it("costs its maker more than us if it claims the id in a loop", async () => {
+    const { ids, work } = await atWork();
+    const blocker = await claim(ids.drive);
+    const frees = countFrees();
+    let claims = 0;
+    let isOver = false;
+    const loop = async () => {
+      while (!isOver) {
+        await change(blocker, `No. ${++claims}`);
+      }
+    };
+    const looping = loop();
+    const until = Date.now() + 4000;
+    // Nothing fails meanwhile.
+    while (Date.now() < until) await work();
+    isOver = true;
+    await looping;
+    expect(claims).toBeGreaterThan(20);
+    // Only what writes to the drive itself has to free it at once.
+    expect(frees()).toBeLessThan(claims / 5);
+    expect(logged().length).toBeLessThan(4);
+
+    // And then it ends by itself, without anybody's doing.
+    await vi.waitFor(
+      async () => expect(await isClaimed(ids.drive)).toBe(false),
+      { timeout: 15_000, interval: 500 },
+    );
+  }, 60_000);
+
+  it("isn't more of a hindrance if it is always a new one", async () => {
+    const { publicationId, work } = await atWork();
+    const frees = countFrees();
+    let claims = 0;
+    let isOver = false;
+    const loop = async () => {
+      while (!isOver) {
+        await claim(publicationId);
+        claims++;
+      }
+    };
+    const looping = loop();
+    const until = Date.now() + 4000;
+    while (Date.now() < until) await work();
+    isOver = true;
+    await looping;
+    expect(claims).toBeGreaterThan(20);
+    expect(frees()).toBeLessThanOrEqual(claims);
+    // Each document is named at first, and then only how often it was.
+    expect(logged().length).toBeLessThan(10);
+  }, 60_000);
+
+  it("is dealt with once, however many notice it, also in two processes", async () => {
+    const { publicationId, run } = await atWork();
+    await claim(publicationId);
+    const frees = countFrees();
+    const write = (tagline: string) =>
+      withOwnId(() =>
+        reactor.client.write.execute(publicationId, "main", [
+          Publication.actions.updateSettings({ tagline }),
+        ]),
+      );
+    await Promise.all(["1", "2", "3", "4"].map(write));
+    expect(frees()).toBe(1);
+    // Another process knows nothing of the locks of this one.
+    await claim(publicationId);
+    const lines = Symbol.for("masthead.lines");
+    const locks = (globalThis as Record<symbol, unknown>)[lines] as Map<
+      string,
+      unknown
+    >;
+    const get = vi.spyOn(locks, "get").mockReturnValue(undefined);
+    await Promise.all(["5", "6", "7", "8"].map(write));
+    get.mockRestore();
+    await expect(isClaimed(publicationId)).resolves.toBe(false);
+    await run("mastheadUpdateSettings", { tagline: "Last" });
+  });
+
+  it("is still there if freeing the id breaks off, and nothing else is", async () => {
+    const { publicationId, run } = await atWork();
+    await claim(publicationId);
+    const { write } = reactor.client;
+    const count = async () => (await reactor.findAll(groupDocumentType)).length;
+    const before = await count();
+    const rename = () => run("mastheadUpdateSettings", { tagline: "New" });
+    const execute = write.execute.bind(write);
+    const spy = vi
+      .spyOn(write, "execute")
+      .mockImplementation((id, branch, actions, ...rest) =>
+        /^CREATE/.test(actions[0].type)
+          ? Promise.reject(new Error("the process is gone"))
+          : execute(id, branch, actions, ...rest),
+      );
+    await expect(rename()).rejects.toThrow(/Something went wrong/);
+    spy.mockRestore();
+    await expect(count()).resolves.toBe(before);
+    await expect(rename()).resolves.toBe(true);
+    await expect(count()).resolves.toBe(before);
+  });
+
+  it("is named if its maker is always quicker, and the call ends", async () => {
+    const { publicationId, postId, run } = await atWork();
+    const by = await claim(publicationId);
+    const { read, write } = reactor.client;
+    const execute = write.execute.bind(write);
+    const frees = countFrees();
+    // However often Masthead frees it, it is claimed again before it goes on.
+    const ambiguous = (id: string) =>
+      new Error(
+        `Ambiguous identifier "${id}": matches both document ID "${id}" and slug for document ID "${by}". Please use get()`,
+      );
+    vi.spyOn(write, "execute").mockImplementation((id, ...rest) =>
+      id === publicationId
+        ? Promise.reject(ambiguous(id))
+        : execute(id, ...rest),
+    );
+    vi.spyOn(read, "getOperations").mockImplementation((id) =>
+      Promise.reject(ambiguous(id)),
+    );
+    const message = expect.stringMatching(
+      /Try again.*its log says which/,
+    ) as string;
+    await expect(
+      run("mastheadUpdateSettings", { tagline: "New" }),
+    ).rejects.toMatchObject({ extensions: { code: "BLOCKED" }, message });
+    expect(frees()).toBeLessThan(8);
+    await expect(checkHistory(postId, publicationId)).resolves.toEqual({
+      ok: false,
+      reason: message,
+    });
+    expect(logged()).toContainEqual(expect.stringContaining(by));
+    expect(logged().length).toBeLessThan(6);
   });
 
   it("doesn't keep Masthead from testing the permissions", async () => {
@@ -311,16 +440,14 @@ describe("a stranger's document whose slug is one of our ids", () => {
       [...reactor.permissions.grants].flatMap(([id, grants]) =>
         grants.has("masthead:probe") ? [id] : [],
       );
-    const [before] = probe();
-    const blocker = await claim(before);
+    const before = probe();
+    await claim(before[0]);
     // The same Switchboard, started again.
     const { read, write } = reactor.client;
     introduce({ client: { read, write } });
     await testPermissions();
     await expect(enforcement()).resolves.toEqual({ ok: true });
-    expect(probe()).toHaveLength(1);
-    expect(probe()).not.toContain(before);
-    await remove(blocker);
+    expect(probe()).toEqual(before);
     reactor.activate();
   });
 });

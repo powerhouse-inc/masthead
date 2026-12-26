@@ -205,7 +205,7 @@ async function make(
  * nothing may be deleted, whatever else looks wrong.
  */
 async function isPlaced(id: string): Promise<boolean> {
-  return (await byId(id)) !== undefined && (await parentsOf(id)).count > 0;
+  return (await byId(id)) !== undefined && (await parentsOf(id)).length > 0;
 }
 
 // ── what can't be finished ────────────────────────────────────────────────

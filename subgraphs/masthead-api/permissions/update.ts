@@ -15,8 +15,7 @@ import {
   reserve,
 } from "./create.js";
 import type { DriveId } from "./find.js";
-import { isBlocked } from "./own-id.js";
-import { parentsOf } from "./parents.js";
+import { withOwnId } from "./own-id.js";
 import {
   grantsFrom,
   groupsOf,
@@ -48,8 +47,6 @@ export async function updatePolicies(): Promise<void> {
       await update(id);
     } catch (error) {
       isComplete = false;
-      // The log says already which document is in the way.
-      if (isBlocked(error)) continue;
       logFailure(`Document ${id} keeps its earlier policy for now`, error);
     }
   }
@@ -88,14 +85,11 @@ async function update(id: string): Promise<void> {
     const document = await existing(id);
     const found = earlierPolicyOf(document);
     if (!found || !(await isOurs(document, found.today, driveId))) return;
-    // Also makes sure that the id can be written to.
-    await parentsOf(id);
     // Before the reactor allows it: what the Switchboard may do is for its key.
     await reserve(id, found.today);
-    const handle = await switchboard().client.write.execute(
-      id,
-      "main",
-      datedAfter(document, grantsFrom(found.policy, found.today)),
+    const actions = datedAfter(document, grantsFrom(found.policy, found.today));
+    const handle = await withOwnId(() =>
+      switchboard().client.write.execute(id, "main", actions),
     );
     const { job } = await handle.readable;
     if (!job.result?.allApplied) throw new Error("The reactor refused it");

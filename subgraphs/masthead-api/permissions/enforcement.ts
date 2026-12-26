@@ -10,9 +10,9 @@ import {
 import { groupDocumentType } from "@powerhousedao/shared/document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
-import { forget, makeDocument, remember, remembered } from "./create.js";
+import { makeDocument, remember, remembered } from "./create.js";
 import { formerKeys } from "./find.js";
-import { isClaimed } from "./own-id.js";
+import { withOwnId } from "./own-id.js";
 import { policyOf } from "./policy.js";
 import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
@@ -143,22 +143,15 @@ async function probe(): Promise<string | undefined> {
     // Before anything is made with a key that is there by mistake.
     const former = await missingKeys();
     if (former.length > 0) return otherKey(former.join(","));
-    const ask = (probeId: string) =>
+    const ask = (id: string) =>
       switchboard().client.write.evaluateActions(
-        probeId,
+        id,
         "main",
         [comment(MEMBER), comment(SOMEBODY_ELSE)],
         { address: MEMBER, key: "did:key:probe" },
       );
-    const known = await remembered(PROBE);
-    const { evaluations } = await ask(known ?? (await createProbe())).catch(
-      async (error: unknown) => {
-        if (!known || !isClaimed(error)) throw error;
-        // Somebody has taken its id. There is no harm in having another one.
-        await forget(known, PROBE);
-        return ask(await createProbe());
-      },
-    );
+    const probeId = (await remembered(PROBE)) ?? (await createProbe());
+    const { evaluations } = await withOwnId(() => ask(probeId));
     const [own, forged] = evaluations.map(({ decision }) => decision);
     return own === "allow" && forged === "deny" ? undefined : FLAGS;
   } catch (error) {
@@ -192,7 +185,7 @@ async function isEnforcing(): Promise<boolean> {
   return true;
 }
 
-/** Made once for all starts, unless somebody claims its id. */
+/** Made once for all starts, whatever its policy says today. */
 const PROBE = "probe";
 
 async function createProbe(): Promise<string> {

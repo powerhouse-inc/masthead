@@ -22,6 +22,7 @@ import {
 } from "../permissions/create.js";
 import { byId, existing } from "../permissions/by-id.js";
 import { documentsIn } from "../permissions/find.js";
+import { withOwnId } from "../permissions/own-id.js";
 import { hangsOnlyUnder } from "../permissions/parents.js";
 import {
   groupPolicy,
@@ -183,7 +184,7 @@ export async function apply(id: string, actions: Action[]): Promise<void> {
   const { client } = switchboard();
   const document = await existing(id);
   const dated = datedAfter(document, actions);
-  const handle = await client.write.execute(id, "main", dated);
+  const handle = await withOwnId(() => client.write.execute(id, "main", dated));
   const { job } = await handle.readable;
   if (job.result?.allApplied) return;
   throw new Error(`A change of a ${document.header.documentType} was refused`);
@@ -201,7 +202,8 @@ export async function deleteDocument(
   if (await byId(id)) {
     await before(id);
     await unmark(id);
-    const deleted = await switchboard().client.write.deleteDocument(id);
+    const { write } = switchboard().client;
+    const deleted = await withOwnId(() => write.deleteDocument(id));
     await deleted.readable;
   }
   // Last, or a crash before it would leave the document behind for good.

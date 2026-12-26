@@ -29,6 +29,7 @@ import {
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
+import { withOwnId } from "./own-id.js";
 import { GROUP_OF, policyOf, type GroupName, type Groups } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
@@ -98,10 +99,9 @@ async function moveTo(
   const change = async (of: Role, type: "ADD_MEMBER" | "REMOVE_MEMBER") => {
     const from = await afterAccepted(groups);
     const group = await readGroup(groups, of);
-    const handle = await switchboard().client.write.execute(
-      group.header.id,
-      "main",
-      datedAfter(group, [changeGroup(type, person)], from),
+    const actions = datedAfter(group, [changeGroup(type, person)], from);
+    const handle = await withOwnId(() =>
+      switchboard().client.write.execute(group.header.id, "main", actions),
     );
     const { job } = await handle.readable;
     if (!job.result?.allApplied) throw new Error(`${type} was refused`);

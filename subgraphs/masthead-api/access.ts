@@ -25,7 +25,7 @@ import {
   type PublicationDocument,
 } from "./permissions/find.js";
 import { peopleIn } from "./permissions/groups.js";
-import { withOwnId } from "./permissions/own-id.js";
+import { keepFree } from "./permissions/own-id.js";
 import { switchboard } from "./permissions/switchboard.js";
 
 /** A person at work on a publication. */
@@ -107,12 +107,13 @@ export async function requireDrive(
     subgraph.resolveCanonicalDocumentId(named, request),
     message,
   ).catch(async (error: unknown) => {
-    // Somebody may have claimed its id. Nobody else learns that it is there.
+    // Somebody may have claimed its id. With our mark, it is an id for sure.
     if (!(await isOpenTo(named, request))) throw error;
-    const { read } = switchboard().client;
-    return (await withOwnId(() => read.resolveIdOrSlug(named))) as DriveId;
+    return named as DriveId;
   });
-  await allowed(subgraph.assertCanRead(driveId, request), message);
+  if (!(await subgraph.canReadDocument(driveId, request))) {
+    throw problem("FORBIDDEN", message);
+  }
   return driveId;
 }
 
@@ -161,6 +162,9 @@ export async function requireMember(
   const id = requireCaller(request, "work on this publication");
   const drive = { id: await requireDrive(subgraph, request, driveId) };
   const found = await requirePublication(drive.id, id);
+  // For Connect, which finds them by id or slug.
+  void keepFree(drive.id);
+  void keepFree(found.header.id);
   const publication = await readFor(request, Publication, found.header.id);
   const actor = publication?.state.global.members.find((one) => one.id === id);
   if (!publication || !actor) {

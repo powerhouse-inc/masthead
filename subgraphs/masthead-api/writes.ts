@@ -10,6 +10,7 @@ import { Post } from "../../document-models/post/index.js";
 import { Publication } from "../../document-models/publication/index.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
 import { problem, refusal, type Words } from "./errors.js";
+import { withOwnId } from "./permissions/own-id.js";
 import { POST_WORDS } from "./post-errors.js";
 
 /** Both kinds of documents have errors of the same name. */
@@ -77,7 +78,9 @@ export async function apply(
   documentId: string,
   actions: Action[],
 ) {
-  const handle = await write.execute(documentId, "main", actions);
+  const handle = await withOwnId(() =>
+    write.execute(documentId, "main", actions),
+  );
   const { job } = await handle.readable;
   return job.result;
 }

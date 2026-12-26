@@ -14,7 +14,7 @@ import {
 } from "./permissions/find.js";
 import { reconcileMembers } from "./permissions/groups.js";
 import { discardWithDrive } from "./permissions/new-publication.js";
-import { isBlocked } from "./permissions/own-id.js";
+import { keepFree } from "./permissions/own-id.js";
 import {
   introduced,
   isIntroduced,
@@ -53,8 +53,6 @@ export async function start(): Promise<void> {
     try {
       await check(publication);
     } catch (error) {
-      // The log says already which document is in the way.
-      if (isBlocked(error)) continue;
       logFailure(
         `Publication ${publication.header.id} couldn't be checked`,
         error,
@@ -87,6 +85,8 @@ async function check(publication: PublicationDocument): Promise<void> {
     );
     return;
   }
+  await keepFree(driveId);
+  await keepFree(publication.header.id);
   const state = await stateOf(driveId);
   if (state === "open") {
     logFailure(drive, "it isn't protected, so its publication can't be used");

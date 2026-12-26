@@ -21,7 +21,6 @@ import {
   remembered,
   rememberedByOtherKeys,
 } from "./create.js";
-import { withOwnId } from "./own-id.js";
 import { hangsOnlyUnder } from "./parents.js";
 import {
   groupPolicy,
@@ -144,16 +143,14 @@ export async function* documentsIn(
   driveId: DriveId,
   type: string,
 ): AsyncGenerator<PHDocument> {
-  const { read } = switchboard().client;
+  const { relations } = switchboard();
   const ids: string[] = [];
   // `find` with a parent looks at the first hundred only, and doesn't say so.
   let cursor: string | undefined = "0";
   while (cursor !== undefined) {
     const paging = { cursor, limit: 100 };
-    const page: Awaited<ReturnType<typeof read.getOutgoingRelationshipEdges>> =
-      await withOwnId(() =>
-        read.getOutgoingRelationshipEdges(driveId, "child", undefined, paging),
-      );
+    const page: Awaited<ReturnType<typeof relations.getOutgoing>> =
+      await relations.getOutgoing(driveId, ["child"], paging);
     ids.push(...page.results.map(({ targetId }) => targetId));
     cursor = page.nextCursor;
   }

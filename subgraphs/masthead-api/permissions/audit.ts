@@ -26,7 +26,7 @@ import {
   isPostOf,
   type DriveId,
 } from "./find.js";
-import { isBlocked } from "./own-id.js";
+import { isBlocked, withOwnId } from "./own-id.js";
 import {
   DISCUSS,
   EDIT_POSTS,
@@ -352,12 +352,10 @@ async function operationsOf(
   let cursor: string | undefined = "";
   while (cursor !== undefined) {
     const paging = { cursor, limit: 200 };
-    const page = await read.getOperations(
-      documentId,
-      { scopes: [scope] },
-      undefined,
-      paging,
-    );
+    const page: Awaited<ReturnType<typeof read.getOperations>> =
+      await withOwnId(() =>
+        read.getOperations(documentId, { scopes: [scope] }, undefined, paging),
+      );
     found.push(...page.results);
     cursor = page.nextCursor;
   }

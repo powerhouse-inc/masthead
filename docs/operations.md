@@ -15,3 +15,20 @@ Restore the Switchboard's databases, all of them. Never rebuild a Switchboard of
 ## The clock
 
 Keep it right, with NTP. If it was ahead and is put back, posts that were changed meanwhile can't change again until it has caught up. If somebody is added, removed or gets another role by then, that goes for all posts of the publication. Masthead says until when, and nothing is lost.
+
+## A new key of the Switchboard
+
+All publications belong to the Switchboard's key. It has a new one if `.ph/` was lost or left behind, for example when a container starts without its volume, and nobody set `PH_RENOWN_PRIVATE_KEY`. Masthead notices this at the start. It then refuses to work, makes nothing with the new key, and names the old one, in the log and in `mastheadFeatures`.
+
+- **Put the old key back** and restart. Everything is as before.
+- **If it is lost,** nobody can work on the old publications again. To go on without them, set `MASTHEAD_LOST_KEYS` to the key that the message names, or to several with commas between them, and restart. Their slugs are free then. Their documents stay, since only the old key could delete them.
+
+## Somebody who claims Masthead's ids
+
+Powerhouse 6.3.9 lets everybody who is signed in give a document of theirs any slug, also the id of one of Masthead's documents. The id then names two documents. Masthead takes such a slug away again and changes nothing else of that document. The log says so, and names the document:
+
+```
+[masthead] Document … : document … had its id as a slug, so that nobody could tell the two apart. Masthead has taken the slug away from it, and changed nothing else there.
+```
+
+Once is nothing to worry about. If somebody does it in a loop, the log says so the 10th time, the 100th, and so on. People go on working in Masthead meanwhile. Connect may not find the drive by its address until ten seconds after the loop has ended. To end it, find out whose document it is and take away their access to the Switchboard.

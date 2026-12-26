@@ -77,6 +77,25 @@ describe("a drive that somebody has deleted", () => {
     expect(logged()).toEqual([]);
   });
 
+  it("is no place to work, though its publication is still there", async () => {
+    const { driveId, publicationId, postId } = await deleted();
+    await expect(isThere(publicationId)).resolves.toBe(true);
+    for (const [name, args] of [
+      ["mastheadUpdateSettings", { name: "New" }],
+      ["mastheadAddMember", { id: sam, name: "Sam", role: "ADMIN" }],
+    ] as const) {
+      await expect(
+        reactor.run(name, { driveId, ...args }, ada),
+      ).rejects.toMatchObject(refusal("DRIVE_LINKED", /changed past Masthead/));
+    }
+    await expect(
+      reactor.run("mastheadMe", { driveId }, ada),
+    ).resolves.toMatchObject({ member: null });
+    await expect(checkHistory(postId, publicationId)).resolves.toMatchObject({
+      ok: false,
+    });
+  });
+
   it("keeps its slug from nobody", async () => {
     await deleted();
     const other = await reactor.create(sam);

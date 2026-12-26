@@ -20,6 +20,8 @@ import {
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { byId, existing } from "./by-id.js";
+import { isMarked, mark } from "./marks.js";
+import { withOwnId } from "./own-id.js";
 import { parentsOf } from "./parents.js";
 import {
   groupsOf,
@@ -29,6 +31,8 @@ import {
   type Policy,
 } from "./policy.js";
 import { publicKeyOf, switchboard } from "./switchboard.js";
+
+export { allMarked, isMarked, mark, unmark } from "./marks.js";
 
 /**
  * The names of our documents. Whoever reaches a document sees its name, also
@@ -175,8 +179,10 @@ export async function place(
   listed: boolean,
 ): Promise<void> {
   const { write } = switchboard().client;
-  if (!(await parentsOf(id)).ids.includes(driveId)) {
-    const linked = await write.addRelationship(driveId, id, "child");
+  if (!(await parentsOf(id)).includes(driveId)) {
+    const linked = await withOwnId(() =>
+      write.addRelationship(driveId, id, "child"),
+    );
     applied(await linked.readable);
   }
   if (!listed) return;
@@ -184,7 +190,8 @@ export async function place(
     .global;
   if (nodes.some((node) => node.id === id)) return;
   const file = addFile({ id, name: NAMES[type], documentType: type });
-  applied(await (await write.execute(driveId, "main", [file])).readable);
+  const added = await withOwnId(() => write.execute(driveId, "main", [file]));
+  applied(await added.readable);
 }
 
 /** A job counts as done although a reducer refused its actions. */
@@ -259,50 +266,6 @@ export async function reserve(
         host.key,
       ),
     ),
-  );
-}
-
-/**
- * Notes that the API has made the document, once it has. Whoever can create one
- * can copy any field of ours, even with the Switchboard's signature, protect it
- * and give it away to any address. But the tables say who gave each right, and
- * nobody else can give one as the Switchboard's key.
- */
-export async function mark(documentId: string): Promise<void> {
-  const { permissions, host } = switchboard();
-  await permissions.grantPermission(documentId, host.key, "READ", host.key);
-}
-
-/** The ids of all documents with the mark, whatever has become of them. */
-export async function allMarked(): Promise<string[]> {
-  const { permissions, host } = switchboard();
-  const own = host.key.toLowerCase();
-  const rights = await permissions.getUserDocuments(own);
-  return rights
-    .filter(({ grantedBy }) => grantedBy === own)
-    .map(({ documentId }) => documentId);
-}
-
-/** Takes the mark back, from a document that will be deleted. */
-export async function unmark(documentId: string): Promise<void> {
-  const { permissions, host } = switchboard();
-  await permissions.revokePermission(documentId, host.key);
-}
-
-/** Whether the API has made the document, and nobody else has got it since. */
-export async function isMarked(documentId: string): Promise<boolean> {
-  const { permissions, host } = switchboard();
-  const own = host.key.toLowerCase();
-  const [access, grants] = await Promise.all([
-    permissions.getDocumentProtection(documentId),
-    permissions.getDocumentPermissions(documentId),
-  ]);
-  return (
-    access.protected &&
-    access.ownerAddress === own &&
-    grants.some(
-      ({ userAddress, grantedBy }) => userAddress === own && grantedBy === own,
-    )
   );
 }
 

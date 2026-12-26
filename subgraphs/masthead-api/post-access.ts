@@ -28,6 +28,8 @@ import {
   type PublicationDocument,
 } from "./permissions/find.js";
 
+import { keepFree } from "./permissions/own-id.js";
+
 export type { PostDocument };
 
 /** Who is asking, and with what. */
@@ -111,6 +113,7 @@ export async function requirePost(
   const member = await orNotFound(requireMember(subgraph, request, driveId));
   const post = await readFor(request, Post, postId);
   if (!post || !(await isPostOf(post, member.publication))) throw notFound();
+  void keepFree(postId);
   return { ...member, post };
 }
 
