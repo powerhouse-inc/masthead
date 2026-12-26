@@ -3,7 +3,7 @@ import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
 import { atDesk, done, refusal, value } from "../dev/testing.js";
 import type { Answer } from "./newsroom.js";
-import { afterConflict, revisionAfter } from "./revision.js";
+import { afterConflict, isReviewSince, revisionAfter } from "./revision.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -154,11 +154,49 @@ describe("asking for a review again", () => {
         allowSelfApproval: false,
       }),
     );
-    await value(atDesk(room).actions.resubmit("bulb"));
+    await value(atDesk(room).actions.resubmit("bulb", 1));
     const { actions, post } = atDesk(room, "dario");
     expect(post("bulb").state.status).toBe("IN_REVIEW");
     // Noor had approved it, and that still counts for the same text.
     expect(await value(actions.approve(post("bulb")))).toBe("approved");
+  });
+});
+
+describe("a review that somebody hasn't seen", () => {
+  const film = () => new File(["film"], "film.mp4", { type: "video/mp4" });
+  const about = { alt: "A kettle", aiGenerated: false };
+
+  it("stops every change that would take it back", async () => {
+    const room = sampleNewsroom();
+    const { actions, post } = atDesk(room);
+    const { contentRevision, reviews } = post("kettle").state;
+    const on = { contentRevision, seenReviews: reviews.length };
+    const dario = atDesk(room, "dario");
+    await value(dario.actions.approve(post("kettle")));
+    atDesk(room);
+    const { seenReviews } = on;
+    for (const change of [
+      () => actions.editPost("kettle", { title: "Mine" }, on),
+      () => actions.setDestinations("kettle", [], on),
+      () => actions.editDestination("kettle", "x", { text: "Mine" }, on),
+      () => actions.removeDestination("kettle", "x", on),
+      () => actions.describeMedia("kettle", "kettle-cover", "Mine", on),
+      () => actions.removeMedia("kettle", "kettle-cover", on),
+      () => actions.setCover("kettle", null, seenReviews),
+      () => actions.addMedia("kettle", film(), about, { seenReviews }),
+      () => actions.withdraw("kettle", seenReviews),
+      () => actions.resubmit("kettle", seenReviews),
+    ]) {
+      const refused = await refusal(change());
+      expect(refused).toMatchObject({ code: "CONFLICT" });
+      if (!("newer" in refused)) throw new Error("It has no newer post.");
+      expect(isReviewSince(on, refused.newer)).toBe(true);
+    }
+    expect(post("kettle").state.status).toBe("APPROVED");
+    const now = { ...on, seenReviews: seenReviews + 1 };
+    expect(isReviewSince(now, post("kettle"))).toBe(false);
+    await value(actions.editPost("kettle", { title: "Mine" }, now));
+    expect(post("kettle").state.status).toBe("IN_REVIEW");
   });
 });
 
@@ -326,12 +364,13 @@ describe("edits", () => {
     for (const edit of [
       () => actions.setCover("zip", mediaId),
       () => actions.setCover("zip", null),
-      () => actions.removeMedia("zip", mediaId),
     ]) {
       const madeOn = revision();
       const revised = await value(edit());
       expect(revised).toEqual({ madeOn, contentRevision: revision() });
     }
+    const removing = () => actions.removeMedia("zip", mediaId, revision());
+    expect(await value(removing())).toBe(revision());
   });
 
   it("never lose what a colleague has written meanwhile", async () => {

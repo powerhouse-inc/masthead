@@ -48,9 +48,12 @@ export function Reapprove({ post }: { post: PostDoc }) {
           busy={isBusy}
           busyLabel="Sending"
           onClick={() =>
-            void act(() => actions.resubmit(post.id), {
-              done: `“${titleOf(post)}” is in review again.`,
-            })
+            void act(
+              () => actions.resubmit(post.id, post.state.reviews.length),
+              {
+                done: `“${titleOf(post)}” is in review again.`,
+              },
+            )
           }
         >
           Send it to review again

@@ -85,6 +85,16 @@ export interface UploadOptions {
   onProgress?: (part: number) => void;
   /** Aborted, the upload ends in `CANCELLED`. */
   signal?: AbortSignal;
+  /** How many reviews the post had when somebody sent the file. */
+  seenReviews?: number;
+}
+
+/** What somebody had before them when they changed a post. */
+export interface Seen {
+  /** The text. */
+  contentRevision: number;
+  /** How many reviews there were, of whatever kind. */
+  seenReviews: number;
 }
 
 /** What a change was applied to, and what came out: two `contentRevision`s. */
@@ -95,19 +105,27 @@ export interface Revised {
 }
 
 /**
- * `editPost`, `setDestinations`, `editDestination`, `removeDestination` and
- * `describeMedia` name the `contentRevision` they were made on and end in the
- * new one, for the next edit to name. If the text has changed since, they end in
- * `CONFLICT`, and no teaser disappears that a colleague has just changed.
+ * `editPost`, `setDestinations`, `editDestination`, `removeDestination`,
+ * `describeMedia` and `removeMedia` name the `contentRevision` they were made on
+ * and end in the new one, for the next edit to name. If the text has changed
+ * since, they end in `CONFLICT`, and no teaser disappears that a colleague has
+ * just changed.
  * Anything else that happened to the post, such as a colleague's comment,
  * doesn't stop them: the newsroom sends them again by itself as long as the text
  * is the same.
  *
+ * A change takes an approval back, and nobody may do that without knowing. So
+ * whoever changes a post in review, or an approved one, names `seenReviews` as
+ * well. If another review has come in since, it is a `CONFLICT`, too, and
+ * nothing has happened, although the text is the same: `isReviewSince` in
+ * `revision.ts` tells the two apart. Then the page asks first, if the post is
+ * approved now. An upload names them because it takes its time.
+ *
  * A brief is no part of that text. So `editBrief` names the brief that it was
  * made from, and ends in `CONFLICT` if there is another by now.
  *
- * `addMedia`, `removeMedia` and `setCover` name none, and go through whatever
- * others have written meanwhile. So they end in `Revised`. Name the new revision
+ * `addMedia` and `setCover` name no text, and go through whatever others have
+ * written meanwhile. So they end in `Revised`. Name the new revision
  * in your next edit only if `madeOn` is the one you had. Otherwise somebody else
  * has changed the text, and it is a conflict like any other. `revisionAfter` in
  * `revision.ts` decides that.
@@ -121,25 +139,25 @@ export interface WritingActions {
   editPost(
     postId: string,
     change: Typed<ActionInput<"editContent">>,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
   editBrief(postId: string, brief: string, was: string): Answering;
   /** Each names a channel that exists, with a role that its module offers. */
   setDestinations(
     postId: string,
     destinations: readonly DestinationChoice[],
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
   editDestination(
     postId: string,
     channelId: string,
     change: Typed<ActionInput<"editDestination">>,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
   removeDestination(
     postId: string,
     channelId: string,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
   addMedia(
     postId: string,
@@ -151,14 +169,25 @@ export interface WritingActions {
     postId: string,
     mediaId: string,
     alt: string,
-    contentRevision: number,
+    on: number | Seen,
   ): Answering<number>;
-  removeMedia(postId: string, mediaId: string): Answering<Revised>;
-  setCover(postId: string, mediaId: string | null): Answering<Revised>;
+  removeMedia(
+    postId: string,
+    mediaId: string,
+    on: number | Seen,
+  ): Answering<number>;
+  setCover(
+    postId: string,
+    mediaId: string | null,
+    seenReviews?: number,
+  ): Answering<Revised>;
   submit(postId: string): Answering;
-  withdraw(postId: string): Answering;
-  /** Takes an approved post back and asks for a review at once. */
-  resubmit(postId: string): Answering;
+  withdraw(postId: string, seenReviews?: number): Answering;
+  /**
+   * Takes an approved post back and asks for a review at once. Pressed twice, or
+   * after somebody has approved it again, the second one has to change nothing.
+   */
+  resubmit(postId: string, seenReviews: number): Answering;
   archive(postId: string): Answering;
   restore(postId: string): Answering;
   comment(postId: string, text: string): Answering;

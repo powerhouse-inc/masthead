@@ -14,7 +14,9 @@ export function useSteps(draft: Draft) {
   const latest = (posts: readonly PostDoc[]) =>
     posts.find(({ id }) => id === postId) ?? draft.view().post;
 
-  const { status, schedule } = draft.view().post.state;
+  const { status, schedule, reviews } = draft.view().post.state;
+  /** So that nobody takes back an approval that isn't on their screen. */
+  const seenReviews = reviews.length;
   const wasApproved = status === "APPROVED";
   /** Whether restoring it brings all of it back. */
   const losesNothing =
@@ -28,13 +30,13 @@ export function useSteps(draft: Draft) {
         done: "It is in review now.",
       }),
     withdraw: () =>
-      act(() => draft.step(() => actions.withdraw(postId)), {
+      act(() => draft.step(() => actions.withdraw(postId, seenReviews)), {
         done: "Back in draft.",
         // Its approval doesn't come back with it.
         undo: wasApproved ? undefined : () => actions.submit(postId),
       }),
     resubmit: () =>
-      act(() => draft.step(() => actions.resubmit(postId)), {
+      act(() => draft.step(() => actions.resubmit(postId, seenReviews)), {
         done: "It is in review again.",
       }),
     approve: () =>

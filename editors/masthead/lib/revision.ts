@@ -1,5 +1,5 @@
 /** Which `contentRevision` an editor may name next. */
-import type { Answer, PostDoc, Refusal, Revised } from "./newsroom.js";
+import type { Answer, PostDoc, Refusal, Revised, Seen } from "./newsroom.js";
 
 /** What every newsroom answers if the text isn't any more what was changed. */
 export const conflictWith = (newer: PostDoc): Refusal => ({
@@ -9,7 +9,7 @@ export const conflictWith = (newer: PostDoc): Refusal => ({
 });
 
 /**
- * Call this after `addMedia`, `removeMedia` and `setCover`, which go through
+ * Call this after `addMedia` and `setCover`, which go through
  * whatever somebody else has changed meanwhile. `mine` is the revision of the
  * text on the screen, and `newest` the post as the snapshot has it now.
  *
@@ -25,6 +25,18 @@ export const revisionAfter = (
   madeOn === mine
     ? { ok: true, value: contentRevision }
     : { ok: false, error: conflictWith(newest) };
+
+/**
+ * Whether a `CONFLICT` is only about a review that has come in since. The text
+ * is the same, and so is what one wanted to do with it. But the post may be
+ * approved by now, and then it is a question.
+ */
+export const isReviewSince = (
+  { contentRevision, seenReviews }: Seen,
+  { state }: PostDoc,
+): boolean =>
+  state.contentRevision === contentRevision &&
+  state.reviews.length !== seenReviews;
 
 /**
  * With whom a `CONFLICT` is. It can be with oneself: another change of one's own

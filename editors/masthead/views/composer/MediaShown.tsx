@@ -71,8 +71,11 @@ export function Shown({
                   () =>
                     void act(
                       () =>
-                        draft.change(() =>
-                          actions.removeMedia(draft.postId, media.id),
+                        draft.change(
+                          (on) =>
+                            actions.removeMedia(draft.postId, media.id, on),
+                          // Its description goes with it.
+                          { takesAway: field },
                         ),
                       { done: `Took the ${noun} out of the post.` },
                     ),

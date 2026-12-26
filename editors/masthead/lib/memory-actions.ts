@@ -23,6 +23,7 @@ import type {
   RefusalCode,
   Revised,
   ReviewActions,
+  Seen,
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
@@ -66,15 +67,15 @@ export async function answer<T>(
 }
 
 /**
- * Finds the post, checks who is asking, and applies the steps. An edit names
- * the `contentRevision` it was made on.
+ * Finds the post, checks who is asking, and applies the steps. A change names
+ * what it was made on: the text, the reviews, or both.
  */
 export function change(
   memory: Memory,
   postId: string,
   doing: Doing,
   steps: (who: { by: { id: string }; at: string; post: PostDoc }) => PostStep[],
-  contentRevision?: number,
+  on: number | Partial<Seen> = {},
 ): PostDoc {
   const post = memory.post(postId);
   const me = memory.me();
@@ -85,10 +86,12 @@ export function change(
         : "Only editors and admins can do that.";
     throw fail("FORBIDDEN", message);
   }
-  if (
-    contentRevision !== undefined &&
-    contentRevision !== post.state.contentRevision
-  ) {
+  const { contentRevision, reviews } = post.state;
+  const seen: Partial<Seen> =
+    typeof on === "number" ? { contentRevision: on } : on;
+  const { contentRevision: text = contentRevision } = seen;
+  const { seenReviews = reviews.length } = seen;
+  if (text !== contentRevision || seenReviews !== reviews.length) {
     throw new Failed(conflictWith(post));
   }
   const who = { by: { id: me.id }, at: memory.iso(), post };
@@ -98,21 +101,23 @@ export function change(
 export function writingActions(memory: Memory): WritingActions {
   const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
   /** Whatever the text is by now, which is why it says what it was. */
-  const revised = (postId: string, step: (who: Who) => PostStep): Revised => {
+  const revised = (
+    postId: string,
+    step: (who: Who) => PostStep,
+    seenReviews?: number,
+  ): Revised => {
     const madeOn = memory.post(postId).state.contentRevision;
-    const { state } = change(memory, postId, "editPost", (who) => [step(who)]);
+    const steps = (who: Who) => [step(who)];
+    const on = { seenReviews };
+    const { state } = change(memory, postId, "editPost", steps, on);
     return { madeOn, contentRevision: state.contentRevision };
   };
-  const edit = (postId: string, step: (who: Who) => PostStep) =>
-    run(() => revised(postId, step));
   type Who = Parameters<Parameters<typeof change>[3]>[0];
   const edited = (
     postId: string,
     steps: (who: Who) => PostStep[],
-    contentRevision: number,
-  ) =>
-    change(memory, postId, "editPost", steps, contentRevision).state
-      .contentRevision;
+    on: number | Seen,
+  ) => change(memory, postId, "editPost", steps, on).state.contentRevision;
 
   return {
     createPost: ({ title, brief, status, destinations, slot }) =>
@@ -147,13 +152,13 @@ export function writingActions(memory: Memory): WritingActions {
         );
         return { postId, withoutSlot };
       }),
-    editPost: (postId, input, contentRevision) =>
+    editPost: (postId, input, on) =>
       run(() => {
         assertSlugIsFree(memory, input.slug, postId);
         const step = ({ by, at }: Who) => [
           actions.editContent({ ...input, by, at }),
         ];
-        return edited(postId, step, contentRevision);
+        return edited(postId, step, on);
       }),
     editBrief: (postId, brief, was) =>
       run(() => {
@@ -163,7 +168,7 @@ export function writingActions(memory: Memory): WritingActions {
           actions.editBrief({ brief, by, at }),
         ]);
       }),
-    setDestinations: (postId, destinations, contentRevision) =>
+    setDestinations: (postId, destinations, on) =>
       run(() => {
         const step = ({ by, at, post }: Who) => {
           assertPlaces(memory, post.state, destinations);
@@ -175,22 +180,22 @@ export function writingActions(memory: Memory): WritingActions {
             }),
           ];
         };
-        return edited(postId, step, contentRevision);
+        return edited(postId, step, on);
       }),
-    editDestination: (postId, channelId, input, contentRevision) =>
+    editDestination: (postId, channelId, input, on) =>
       run(() => {
         const step = ({ by, at, post }: Who) => {
           assertPlace(memory, post.state, channelId);
           return [actions.editDestination({ channelId, ...input, by, at })];
         };
-        return edited(postId, step, contentRevision);
+        return edited(postId, step, on);
       }),
-    removeDestination: (postId, channelId, contentRevision) =>
+    removeDestination: (postId, channelId, on) =>
       run(() => {
         const step = ({ by, at }: Who) => [
           actions.removeDestination({ channelId, by, at }),
         ];
-        return edited(postId, step, contentRevision);
+        return edited(postId, step, on);
       }),
     addMedia: (postId, file, about, options) =>
       run(async () => {
@@ -198,23 +203,31 @@ export function writingActions(memory: Memory): WritingActions {
         const id = generateId();
         const ref = `attachment://v1:${id}` as const;
         const media = { id, ref, ...(await factsOf(file)), ...about };
-        const done = revised(postId, ({ by, at }) =>
-          actions.addMedia({ ...media, by, at }),
+        const done = revised(
+          postId,
+          ({ by, at }) => actions.addMedia({ ...media, by, at }),
+          options?.seenReviews,
         );
         memory.keepFile(ref, file);
         return { mediaId: id, ...done };
       }),
-    describeMedia: (postId, id, alt, contentRevision) =>
+    describeMedia: (postId, id, alt, on) =>
       run(() => {
         const step = ({ by, at }: Who) => [
           actions.updateMedia({ id, alt, by, at }),
         ];
-        return edited(postId, step, contentRevision);
+        return edited(postId, step, on);
       }),
-    removeMedia: (postId, id) =>
-      edit(postId, ({ by, at }) => actions.removeMedia({ id, by, at })),
-    setCover: (postId, mediaId) =>
-      edit(postId, ({ by, at }) => actions.setCover({ mediaId, by, at })),
+    removeMedia: (postId, id, on) =>
+      run(() => {
+        const step = ({ by, at }: Who) => [actions.removeMedia({ id, by, at })];
+        return edited(postId, step, on);
+      }),
+    setCover: (postId, mediaId, seenReviews) =>
+      run(() => {
+        const step = ({ by, at }: Who) => actions.setCover({ mediaId, by, at });
+        return revised(postId, step, seenReviews);
+      }),
     submit: (postId) =>
       run(() => {
         change(memory, postId, "submitPost", ({ by, at, post }) => {
@@ -222,18 +235,18 @@ export function writingActions(memory: Memory): WritingActions {
           return [actions.submit({ by, at })];
         });
       }),
-    resubmit: (postId) =>
+    resubmit: (postId, seenReviews) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at, post }) => {
+        const steps = ({ by, at, post }: Who) => {
           assertReady(memory, post);
           return [actions.withdraw({ by, at }), actions.submit({ by, at })];
-        });
+        };
+        change(memory, postId, "submitPost", steps, { seenReviews });
       }),
-    withdraw: (postId) =>
+    withdraw: (postId, seenReviews) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at }) => [
-          actions.withdraw({ by, at }),
-        ]);
+        const steps = ({ by, at }: Who) => [actions.withdraw({ by, at })];
+        change(memory, postId, "submitPost", steps, { seenReviews });
       }),
     archive: (postId) =>
       run(() => {
