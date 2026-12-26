@@ -31,7 +31,7 @@ export function Choice({
   children: ReactNode;
 }) {
   return (
-    <label className="mh-choice" data-off={why !== null || undefined}>
+    <label className="mh-radio" data-off={why !== null || undefined}>
       <input
         type="radio"
         name={name}

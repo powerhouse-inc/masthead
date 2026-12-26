@@ -58,13 +58,29 @@ type SettingInput<K extends keyof typeof Publication.actions> = Parameters<
 export type DestinationChoice =
   ActionInput<"setDestinations">["destinations"][number];
 
+/** One place, without a text or an image of its own. */
+export type PlaceChoice = Pick<
+  DestinationChoice,
+  "channelId" | "role" | "delayMinutes"
+>;
+
 export interface NewPost {
   title: string;
   brief?: string;
   status: "IDEA" | "DRAFT";
-  destinations: readonly DestinationChoice[];
+  /** Texts and images of their own come later, with a signature. */
+  destinations: readonly PlaceChoice[];
   /** Only editors may choose one. */
   slot?: SlotChoice;
+  /**
+   * 16 to 200 random characters that stand for this one post. Sent again with
+   * the same ones, it ends in the post that is there already, as it is, and never
+   * makes a second. Only its slot is asked for again if it has none. As with
+   * every answer, the snapshot has to hold the post by then. Keep them with what
+   * the person has chosen until the answer is there: `createOnce` in
+   * `create-once.ts` does all of that.
+   */
+  origin?: string;
 }
 
 /** When a post goes out, and the slot that time comes from, if any. */
@@ -81,6 +97,10 @@ export interface SeenSlots {
 
 export interface CreatedPost {
   postId: string;
+  /** The `contentRevision` that it started with, however often it was asked for. */
+  madeOn: number;
+  /** The time that it really has. */
+  slot: SlotChoice | null;
   /** Why the post is there and has no slot, for example because it was taken. */
   withoutSlot: Refusal | null;
 }

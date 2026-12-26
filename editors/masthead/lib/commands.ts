@@ -17,6 +17,8 @@ export interface Command {
   /** Where it leads, or what it does. */
   href?: string;
   run?: () => void;
+  /** What it puts into the palette's line, to go on from there. */
+  fill?: string;
   /** Found by its name only, not listed from the start. */
   isExtra?: boolean;
 }
@@ -181,19 +183,62 @@ export function findCommands(
     .slice(0, MOST);
 }
 
+/** What starts a line in the palette that is meant as an idea. */
+export const IDEA = "idea: ";
+/** Shorter, it is still the start of a search. */
+const SHORTEST = 3;
+
+/** The idea in what somebody has typed, and whether they said that it is one. */
+export function ideaIn(
+  query: string,
+): { title: string; isMeant: boolean } | null {
+  const meant = /^\s*idea(?::|\s)\s*(.*)$/i.exec(query)?.at(1);
+  const title = (meant ?? query).trim();
+  if (meant !== undefined)
+    return title === "" ? null : { title, isMeant: true };
+  return title.length < SHORTEST ? null : { title, isMeant: false };
+}
+
 type Pressed = Pick<
   KeyboardEvent,
   "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
->;
+> & { code?: string; getModifierState?: (name: string) => boolean };
+
+/** It writes other signs, and Linux tells it as neither Ctrl nor Alt. */
+export const hasAltGr = (pressed: Pick<Pressed, "getModifierState">) =>
+  pressed.getModifierState?.("AltGraph") ?? false;
+
+/** The letter, or on a keyboard without Latin ones the letter of its place. */
+export function letterOf({
+  key,
+  code = "",
+}: Pick<Pressed, "key" | "code">): string {
+  const letter = key.toLowerCase();
+  const isOther = /^\p{L}$/u.test(letter) && !/^[a-z]$/.test(letter);
+  return (isOther && /^Key([A-Z])$/.exec(code)?.at(1)?.toLowerCase()) || letter;
+}
+
+/** 1 to 9, also where numbers need Shift. */
+export function digitOf(
+  pressed: Pick<Pressed, "key" | "code" | "shiftKey" | "getModifierState">,
+): number | null {
+  if (hasAltGr(pressed)) return null;
+  const { key, code = "", shiftKey } = pressed;
+  const typed = /^[1-9]$/.exec(key)?.at(0);
+  const placed = shiftKey ? undefined : /^Digit([1-9])$/.exec(code)?.at(1);
+  return Number(typed ?? placed) || null;
+}
 
 /** What the keys mean, or null if they aren't the app's. */
 export function shortcutOf(
-  { key, ctrlKey, metaKey, altKey, shiftKey }: Pressed,
+  pressed: Pressed,
   isTyping: boolean,
   /** Whether single letters count at all. */
   hasLetters = true,
 ): View | "palette" | "undo" | null {
-  const letter = key.toLowerCase();
+  if (hasAltGr(pressed)) return null;
+  const { ctrlKey, metaKey, altKey, shiftKey } = pressed;
+  const letter = letterOf(pressed);
   if (altKey) return null;
   if (ctrlKey || metaKey) {
     if (letter === "k") return "palette";

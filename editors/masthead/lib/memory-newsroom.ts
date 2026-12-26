@@ -61,6 +61,8 @@ export interface MemoryOptions {
 /** What the files beside this one work with. */
 export interface Memory {
   me(): Me;
+  /** Does it as this person, whoever is at the desk by now. */
+  as<T>(personId: string, task: () => T): T;
   now(): number;
   iso(): string;
   wait(): Promise<void>;
@@ -79,6 +81,10 @@ export interface Memory {
   create(...steps: Action[]): string;
   save(postId: string, update: (stored: StoredPost) => StoredPost): PostDoc;
   changePublication(...steps: Action[]): void;
+  /** The posts that were made with an origin, by it. */
+  origins: Map<string, { postId: string; madeOn: number }>;
+  /** Whether what was done just now is done, and nobody hears of it. */
+  losesAnswer(): boolean;
   keepFile(ref: string, file: File): void;
   ideas(): readonly string[];
 }
@@ -96,6 +102,8 @@ export interface MemoryNewsroom extends Newsroom {
   become(memberId: string): void;
   setOnline(online: boolean): void;
   setAi(hasAi: boolean): void;
+  /** The next action is done, but its answer gets lost on the way. */
+  loseNextAnswer(): void;
 }
 
 /** What an action broke on is for developers, and people get an answer. */
@@ -156,7 +164,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     return post;
   };
 
-  const shared: Omit<Memory, "me" | "isOnline"> = {
+  const shared: Omit<Memory, "me" | "as" | "isOnline" | "losesAnswer"> = {
     now: () => Math.round(start + performance.now()),
     iso: () => new Date(shared.now()).toISOString(),
     wait: () => new Promise((resolve) => setTimeout(resolve, delay)),
@@ -205,6 +213,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       );
       changed();
     },
+    origins: new Map(),
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
   };
@@ -214,15 +223,33 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     let online = true;
     let current: { version: number; ready: Ready } | null = null;
     const desk = {};
+    /** Who asked for what is being done, if they aren't at the desk any more. */
+    let asking: string | null = null;
+    let isLosing = false;
 
     const memory: Memory = {
       ...shared,
       me() {
-        const member = state().members.find(({ id }) => id === myId);
-        if (!member) throw new Error(`${myId} isn't a member.`);
+        const who = asking ?? myId;
+        const member = state().members.find(({ id }) => id === who);
+        if (!member) throw new Error(`${who} isn't a member.`);
         return { id: member.id, name: member.name, role: member.role };
       },
+      as(personId, task) {
+        const before = asking;
+        asking = personId;
+        try {
+          return task();
+        } finally {
+          asking = before;
+        }
+      },
       isOnline: () => online,
+      losesAnswer() {
+        const loses = isLosing;
+        isLosing = false;
+        return loses;
+      },
     };
     const actions = neverThrowing({
       ...writingActions(memory),
@@ -260,7 +287,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       status: "ready",
       publication: { id: publication.header.id, state: state() },
       posts: memory.posts(),
-      me: memory.me(),
+      // Not of whoever asked for the action that is being done.
+      me: memory.as(myId, () => memory.me()),
       rules: memory.rules(),
       offset,
       online,
@@ -311,6 +339,9 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       setAi(next) {
         hasAi = next;
         changed();
+      },
+      loseNextAnswer() {
+        isLosing = true;
       },
     };
   }

@@ -12,13 +12,16 @@ export interface Origin {
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-function newOrigin(): Origin {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  const nonce = [...bytes]
+/** 32 random characters. */
+export const newNonce = (): string =>
+  [...crypto.getRandomValues(new Uint8Array(16))]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
-  return { nonce, createdAtUtcIso: new Date().toISOString() };
-}
+
+const newOrigin = (): Origin => ({
+  nonce: newNonce(),
+  createdAtUtcIso: new Date().toISOString(),
+});
 
 function stored(store: Store, key: string): Origin | null {
   try {

@@ -35,22 +35,6 @@ const Soon = ({ children }: { children: ReactNode }) => (
   </EmptyState>
 );
 
-export function NewPost({ place: { id } }: { place: Place }) {
-  const { times } = useRoom();
-  const now = useMinute();
-  const at = id === null ? NaN : Date.parse(id);
-  return (
-    <Page title="Where does it go?">
-      <Soon>
-        You will choose the main place and its teasers first, then start blank,
-        from a brief or with a draft.
-        {!Number.isNaN(at) &&
-          ` This one would go out ${times.whenAt(at, now)}.`}
-      </Soon>
-    </Page>
-  );
-}
-
 export const Settings = () => (
   <Page title="Settings">
     <Soon>

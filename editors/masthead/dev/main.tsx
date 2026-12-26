@@ -19,6 +19,7 @@ import { newsroomFor, STATES, type State } from "./states.js";
 
 const asked = new URLSearchParams(window.location.search);
 const askedState = STATES.find((state) => state === asked.get("state"));
+const askedDelay = Number(asked.get("delay")) || undefined;
 const people = Object.keys(PEOPLE) as (keyof typeof PEOPLE)[];
 const askedPerson = people.find((id) => id === asked.get("as")) ?? "noor";
 
@@ -92,6 +93,13 @@ function toolsFor(newsroom: Newsroom, show: (state: State) => void): Command[] {
       run: () => newsroom.setOnline(!newsroom.snapshot().online),
     },
     {
+      key: "lose",
+      label: "Lose the next answer, though the action is done",
+      hint: "Dev page",
+      isExtra: true,
+      run: () => newsroom.loseNextAnswer(),
+    },
+    {
       key: "ai",
       label: "Take the AI’s key away, or give it back",
       hint: "Dev page",
@@ -106,7 +114,7 @@ function DevPage() {
   initTheme();
   const { theme, setTheme } = useTheme();
   const [newsroom, setNewsroom] = useState(() =>
-    newsroomFor(askedState ?? "sample", askedPerson),
+    newsroomFor(askedState ?? "sample", askedPerson, askedDelay),
   );
   useEffect(() => {
     if (!inMemory(newsroom)) return;
@@ -115,7 +123,8 @@ function DevPage() {
   }, [newsroom]);
   const door = useMemo(() => withDoor(newsroom), [newsroom]);
   const host = useMemo<Host>(() => {
-    const show = (state: State) => setNewsroom(newsroomFor(state, askedPerson));
+    const show = (state: State) =>
+      setNewsroom(newsroomFor(state, askedPerson, askedDelay));
     return {
       isDark: theme === "dark",
       setDark: (isDark) => setTheme(isDark ? "dark" : "light"),

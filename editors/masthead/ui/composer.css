@@ -409,29 +409,15 @@
       background-color: var(--mh-wash-strong);
     }
   }
-  .mh {
-    --mh-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%232793c7' stroke-width='2'/%3E%3C/svg%3E");
-  }
 
-  /* A choice in a line of text. */
-  .mh-pick {
+  /* The pills of `picker.css`, smaller beside a text. */
+  .mh-cx-text .mh-pick {
     min-height: 1.875rem;
     padding: 2px 28px 2px 12px;
-    border: 1.5px solid var(--mh-pencil-line);
-    border-radius: 999px;
-    background: var(--mh-paper) var(--mh-chevron) no-repeat right 11px center;
-    color: var(--mh-ink);
-    font: inherit;
-    font-weight: 600;
-    text-overflow: ellipsis;
-    appearance: none;
-
-    &:hover {
-      background-color: var(--mh-wash);
-    }
+    background-position: right 11px center;
   }
   @container mh (width <= 760px) {
-    .mh-pick {
+    .mh-cx-page .mh-pick {
       min-height: 2.625rem;
     }
   }
@@ -847,7 +833,7 @@
     overflow-y: auto;
     overflow-wrap: anywhere;
   }
-  .mh-choice {
+  .mh-radio {
     display: flex;
     align-items: flex-start;
     gap: 10px;

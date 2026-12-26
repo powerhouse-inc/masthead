@@ -50,6 +50,15 @@ export function assertFree(
   }
 }
 
+/** The time that the post has, with the slot that falls on it now. */
+export function slotOf(memory: Memory, postId: string): SlotChoice | null {
+  const { schedule: planned } = memory.post(postId).state;
+  if (!planned) return null;
+  const at = new Date(planned.slotAt);
+  const { slots, timezone } = memory.publication().state;
+  return { at, slotId: slotAt(slots, timezone ?? "UTC", at) };
+}
+
 function assertStillAt(
   memory: Memory,
   postId: string,
@@ -71,13 +80,6 @@ export function planActions(memory: Memory): PlanActions {
       scheduled(slot, by, at),
     ]);
   };
-  const slotOf = (postId: string): SlotChoice | null => {
-    const { schedule: planned } = memory.post(postId).state;
-    if (!planned) return null;
-    const at = new Date(planned.slotAt);
-    const { slots, timezone } = memory.publication().state;
-    return { at, slotId: slotAt(slots, timezone ?? "UTC", at) };
-  };
   const unschedule = (postId: string) =>
     change(memory, postId, "schedule", ({ by, at }) => [
       actions.unschedule({ by, at }),
@@ -88,7 +90,10 @@ export function planActions(memory: Memory): PlanActions {
     swapSlots: (postId, otherId, seen) =>
       answer(memory, () => {
         // Both times are checked before anything is changed.
-        const [mine, theirs] = [slotOf(postId), slotOf(otherId)];
+        const [mine, theirs] = [
+          slotOf(memory, postId),
+          slotOf(memory, otherId),
+        ];
         if (seen) {
           assertStillAt(memory, postId, mine, seen.at);
           assertStillAt(memory, otherId, theirs, seen.otherAt);

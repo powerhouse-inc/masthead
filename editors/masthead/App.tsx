@@ -44,7 +44,7 @@ export function App({ newsroom, host }: AppProps) {
       <div className="mh-app">
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
-            <ToastProvider>
+            <ToastProvider person={here}>
               <DraftsProvider key={person} newsroom={newsroom}>
                 {snapshot.status === "ready" ? (
                   <PlaceProvider>
