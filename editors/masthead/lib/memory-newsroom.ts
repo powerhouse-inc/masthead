@@ -254,7 +254,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         status: "ready",
         publication: { id: publication.header.id, state: state() },
         posts: memory.posts(),
-        me: memory.me(),
+        // Not of whoever asked for the action that is being done.
+        me: memory.as(myId, () => memory.me()),
         rules: memory.rules(),
         offset,
         online,

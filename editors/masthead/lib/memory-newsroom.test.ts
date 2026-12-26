@@ -353,3 +353,21 @@ describe("creating a post with an origin", () => {
     expect(late.slot).toBeNull();
   });
 });
+
+it("stays with whoever is there while an action of somebody else ends", async () => {
+  vi.useFakeTimers({ now: SAMPLE_NOW });
+  const newsroom = sampleNewsroom({ delay: 1000 });
+  const seen: string[] = [];
+  // As a screen does: it reads the snapshot during the change.
+  newsroom.subscribe(() => seen.push(newsroom.snapshot().me.id));
+  const { actions } = newsroom.snapshot();
+  const post = { title: "Zips", status: "IDEA", destinations: [] } as const;
+  const made = actions.createPost(post);
+  await vi.advanceTimersByTimeAsync(100);
+  newsroom.become("dario");
+  const { postId } = await value(made);
+  expect(new Set(seen)).toEqual(new Set(["dario"]));
+  expect(newsroom.snapshot().me.id).toBe("dario");
+  const zips = newsroom.snapshot().posts.find(({ id }) => id === postId);
+  expect(zips?.state.author?.id).toBe("noor");
+});
