@@ -1,11 +1,19 @@
 /** What the start does for documents from before an update of the package. */
-import type { PHDocument } from "document-model";
+import { canonicalJson, type PHDocument } from "document-model";
+import { createHash } from "node:crypto";
 import { publicationLock } from "../access.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
 import { datedAfter } from "../writes.js";
 import { existing, inPages } from "./by-id.js";
-import { allMarked, isOurs, madeFor, reserve } from "./create.js";
+import {
+  allMarked,
+  isOurs,
+  madeFor,
+  remember,
+  remembered,
+  reserve,
+} from "./create.js";
 import type { DriveId } from "./find.js";
 import { isBlocked } from "./own-id.js";
 import { parentsOf } from "./parents.js";
@@ -13,10 +21,13 @@ import {
   grantsFrom,
   groupsOf,
   hasEarlierPolicies,
+  POLICIES,
   policiesOf,
+  policyOf,
   sameGrants,
 } from "./policy.js";
 import { switchboard } from "./switchboard.js";
+import { systemDrive } from "./system-drive.js";
 
 /**
  * Gives every document of ours that has an earlier policy today's, one after the
@@ -25,6 +36,9 @@ import { switchboard } from "./switchboard.js";
  */
 export async function updatePolicies(): Promise<void> {
   if (!hasEarlierPolicies()) return;
+  const done = `policies:${fingerprint()}`;
+  if (await remembered(done)) return;
+  let isComplete = true;
   // Without the content, which can be long, and there may be many.
   const ids = await allMarked();
   for await (const document of inPages(ids, { scopes: ["auth"] })) {
@@ -33,11 +47,25 @@ export async function updatePolicies(): Promise<void> {
     try {
       await update(id);
     } catch (error) {
+      isComplete = false;
       // The log says already which document is in the way.
       if (isBlocked(error)) continue;
       logFailure(`Document ${id} keeps its earlier policy for now`, error);
     }
   }
+  // Whatever is new gets today's anyway, so no start has to look again.
+  if (isComplete) await remember(await systemDrive(), done);
+}
+
+/** Tells today's policies from those of any other version of the package. */
+function fingerprint(): string {
+  const { key } = switchboard().host;
+  const groups = { admins: "admins", editors: "editors", authors: "authors" };
+  const today = Object.keys(POLICIES).map((type) => [
+    type,
+    policyOf(type, key, groups),
+  ]);
+  return createHash("sha256").update(canonicalJson(today)).digest("hex");
 }
 
 /** The earlier policy that a document has, and today's for it. */

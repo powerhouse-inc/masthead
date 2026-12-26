@@ -312,7 +312,10 @@ describe("after an update of the package", () => {
         )
       ).flat().length;
     const count = await rows();
+    // From now on, no start has to look at every document again.
+    const look = vi.spyOn(permissions, "getUserDocuments");
     await start();
+    expect(look).not.toHaveBeenCalledWith(key.toLowerCase());
     expect(await rows()).toBe(count);
     expect(logged()).toEqual([]);
   });
