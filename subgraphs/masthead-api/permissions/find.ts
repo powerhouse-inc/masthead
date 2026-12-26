@@ -6,6 +6,10 @@ import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import type { DocumentOf, PHDocument } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
+import {
+  publicationOfDrive,
+  sharedIndex,
+} from "../../../processors/post-index/queries.js";
 import { isMarked, isOurs, madeFor } from "./create.js";
 import { hangsOnlyUnder, parentsOf } from "./parents.js";
 import {
@@ -61,19 +65,49 @@ const FIRST = { cursor: "0", limit: 4 };
 export async function findPublication(
   driveId: DriveId,
 ): Promise<PublicationDocument | undefined> {
+  const indexed = await fromIndex(driveId);
+  if (indexed) return indexed;
   const { read } = switchboard().client;
   const search = { type: TYPE, parentId: driveId };
   const { results } = await read.find(search, undefined, FIRST);
   for (const document of results) {
     if (
       Publication.utils.isDocumentOfType(document) &&
-      madeFor(document) === driveId &&
-      (await isInPlace(document))
+      (await isPublicationOf(document, driveId))
     ) {
       return document;
     }
   }
   return undefined;
+}
+
+/**
+ * The same without a search, if the index names it. A row is only a hint, so
+ * whatever doesn't hold up, or can't be read, is left to the search.
+ */
+async function fromIndex(
+  driveId: DriveId,
+): Promise<PublicationDocument | undefined> {
+  try {
+    const index = sharedIndex();
+    const id = index && (await publicationOfDrive(index, driveId));
+    if (!id) return undefined;
+    const document = await switchboard().client.read.get(id);
+    return Publication.utils.isDocumentOfType(document) &&
+      (await isPublicationOf(document, driveId))
+      ? document
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether it was made for this drive, and is finished. */
+async function isPublicationOf(
+  publication: PublicationDocument,
+  driveId: DriveId,
+): Promise<boolean> {
+  return madeFor(publication) === driveId && (await isInPlace(publication));
 }
 
 async function isInPlace(publication: PublicationDocument): Promise<boolean> {
