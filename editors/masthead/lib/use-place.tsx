@@ -17,9 +17,19 @@ export function usePlace(): Place {
   return place;
 }
 
-/** For what isn't a link, such as the end of a form. Links use `hrefOf`. */
-export function goTo(href: string) {
-  window.location.hash = href;
+/**
+ * For what isn't a link, such as the end of a form. Links use `hrefOf`. With
+ * `isInstead`, Back doesn't lead to the screen that one leaves.
+ */
+export function goTo(href: string, isInstead = false) {
+  if (!isInstead) {
+    window.location.hash = href;
+    return;
+  }
+  // By itself, `replace` would start from a `<base>` that the page may have.
+  const next = new URL(window.location.href);
+  next.hash = href;
+  window.location.replace(next);
 }
 
 export const isCalm = () =>
@@ -33,9 +43,12 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
     function onChange() {
       // Connect's router can announce the same address again.
       if (window.location.hash === shown) return;
+      const isSameScreen =
+        placeIn(shown).view === placeIn(window.location.hash).view;
       shown = window.location.hash;
       const next = () => setPlace(placeIn(shown));
-      if (isCalm() || document.hidden || !("startViewTransition" in document)) {
+      const canGlide = "startViewTransition" in document;
+      if (isSameScreen || isCalm() || document.hidden || !canGlide) {
         return next();
       }
       // The clock glides from the Desk's band to the strip and back.
