@@ -1,0 +1,90 @@
+/**
+ * What the API itself refuses around AI, each with what to do next. What the AI
+ * functions refuse is in `../ai/problems.ts`.
+ */
+import { problem } from "../errors.js";
+
+const OPERATOR = "whoever runs the Switchboard";
+
+export const MASTER_KEY = "PH_WORKFLOWS_SECRETS_MASTER_KEY";
+
+export const noMasterKey = () =>
+  problem(
+    "AI_NO_MASTER_KEY",
+    `A key of the publication's own can't be stored or read here. Ask ${OPERATOR} to set ${MASTER_KEY}.`,
+  );
+
+export const keyUnreadable = () =>
+  problem(
+    "AI_KEY_UNREADABLE",
+    "The publication's AI key can't be read any more, because the Switchboard's master key has changed. An admin has to enter the key again in settings, or remove it.",
+  );
+
+export const keyMalformed = () =>
+  problem(
+    "AI_BAD_INPUT",
+    "This isn't a key. Copy the whole key from openrouter.ai, without spaces or line breaks.",
+  );
+
+export const ownKeyUnused = () =>
+  problem(
+    "AI_OWN_KEY_UNUSED",
+    `This Switchboard sends AI calls to another service than OpenRouter, so a publication's own OpenRouter key isn't used. Ask ${OPERATOR} about it.`,
+  );
+
+export const notReady = () =>
+  problem(
+    "AI_NOT_READY",
+    `AI can't make images or videos yet, because Masthead has no place for files. Ask ${OPERATOR} to look for post-index in the Switchboard's log, and restart it.`,
+  );
+
+export const badSetting = (message: string) =>
+  problem("AI_NOT_READY", `AI can't start. ${message} Ask ${OPERATOR}.`);
+
+export const badRequestId = () =>
+  problem(
+    "AI_BAD_INPUT",
+    "`request` has to be 16 to 200 letters, digits, hyphens or underscores, chosen at random for each new call.",
+  );
+
+export const requestReused = () =>
+  problem(
+    "AI_REQUEST_REUSED",
+    "This `request` id was used for something else. Send the call with a new one.",
+  );
+
+export const requestLost = () =>
+  problem(
+    "AI_LOST",
+    "The Switchboard restarted while this was made, so the result is lost. It may have been charged. Look whether you need it again, and start it with a new request.",
+  );
+
+export const answerGone = () =>
+  problem(
+    "AI_ANSWER_GONE",
+    "This answer was kept for a day and is gone. Start the call again with a new request.",
+  );
+
+export const videoRunning = () =>
+  problem(
+    "AI_VIDEO_RUNNING",
+    "A video of yours is still being made for this publication. Wait until it is done, then start the next one.",
+  );
+
+export const postNotFound = () =>
+  problem(
+    "POST_NOT_FOUND",
+    "This post isn't here, or you can't open it. Reload the page.",
+  );
+
+export const fileNotFound = () =>
+  problem(
+    "AI_FILE_NOT_FOUND",
+    "There is no such file of yours here. Only whoever asked for an image or video can open it before it is in a post.",
+  );
+
+export const fileUnavailable = () =>
+  problem(
+    "AI_FILE_UNAVAILABLE",
+    `The file can't be read right now. Try again in a moment, and if it stays like this, ask ${OPERATOR} to check its storage.`,
+  );
