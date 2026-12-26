@@ -3,6 +3,7 @@
  * computer, and what the real piece sends it. Never import this from a piece.
  * What the platforms answer is what the tests of each piece have them answer.
  */
+import https from "node:https";
 import { vi } from "vitest";
 import type { PublishInput } from "../../integrations/types.js";
 import { renderMarkdown } from "../../lib/markdown.js";
@@ -439,6 +440,15 @@ export const PLATFORMS: Record<string, Platform> = {
   },
 };
 
+/** Between two questions about a video, some pieces wait a second or two. */
+function skipPauses() {
+  const { setTimeout: later } = globalThis;
+  return vi
+    .spyOn(globalThis, "setTimeout")
+    .mockImplementation(((run: () => void, ms: number) =>
+      later(run, ms <= 2000 ? 0 : ms)) as typeof setTimeout);
+}
+
 export interface Given {
   /** The requests that hold the post, in their order. */
   posts: Received[];
@@ -465,6 +475,7 @@ export async function sendTo(
   });
   // Whatever a piece asks over https comes here, so nothing leaves the computer.
   redirectHttps(server.address);
+  const pauses = skipPauses();
   const base = isPublic ? PUBLIC : `${server.address}${FILE}`;
   const input = {
     ...given,
@@ -475,7 +486,9 @@ export async function sendTo(
     })),
   };
   const [result] = await Promise.allSettled([run(server.address, input)]);
-  vi.restoreAllMocks();
+  // Only these two, as a test may have others.
+  pauses.mockRestore();
+  vi.mocked(https.request).mockRestore();
   const requests = server.requests.filter(({ path }) => !path.startsWith(FILE));
   return {
     posts: requests.filter(isPost),

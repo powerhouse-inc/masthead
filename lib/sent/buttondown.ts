@@ -140,9 +140,18 @@ export const inboxOf = ({
   preview: excerpt.trim(),
 });
 
-/** The same Markdown once Buttondown has filled in its templates. */
-export const filledIn = (markdown: string): string =>
-  Object.entries(TEMPLATE_TAGS).reduce(
-    (text, [open, tag]) => text.replaceAll(tag, open),
-    markdown,
+const reader = markdownit({ linkify: true });
+// Else a `&lt;` right behind an address is taken as part of it.
+reader.inline.ruler.disable("linkify");
+
+/**
+ * What readers see of that Markdown, once Buttondown has filled in its
+ * templates. Safe to put in a page: HTML in it is escaped, and images are gone.
+ */
+export const htmlOf = (markdown: string): string =>
+  reader.render(
+    Object.entries(TEMPLATE_TAGS).reduce(
+      (text, [open, tag]) => text.replaceAll(tag, open),
+      markdown,
+    ),
   );

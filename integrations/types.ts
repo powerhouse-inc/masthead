@@ -116,6 +116,8 @@ export interface IntegrationModule {
     audience?: true;
     image: MediaRule;
     video: MediaRule;
+    /** It is told which images and videos were made with AI, to say so. */
+    marksAi?: true;
   };
   delivery:
     | { kind: "blog" }

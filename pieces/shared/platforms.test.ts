@@ -9,20 +9,21 @@ const sending = modules
 
 /** Where the pieces have connected to. */
 const hosts = new Set<string>();
-const connect = net.Socket.prototype.connect;
 
 beforeAll(() => {
-  net.Socket.prototype.connect = function (
+  const { prototype } = net.Socket;
+  const connect = Reflect.get(prototype, "connect") as () => net.Socket;
+  vi.spyOn(prototype, "connect").mockImplementation(function (
     this: net.Socket,
     ...args: unknown[]
   ) {
     const [given] = [args].flat(2) as { host?: string }[];
     hosts.add(String(given.host));
     return Reflect.apply(connect, this, args) as net.Socket;
-  } as typeof connect;
+  });
 });
 afterAll(() => {
-  net.Socket.prototype.connect = connect;
+  expect(hosts.size).toBeGreaterThan(0);
   // Not one request has left this computer, whatever address a piece has.
   expect([...hosts]).toEqual(["127.0.0.1"]);
 });

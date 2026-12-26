@@ -27,6 +27,7 @@ export const x: IntegrationModule = {
     canonical: false,
     image: { use: "optional", ...IMAGE },
     video: { use: "optional", ...VIDEO },
+    marksAi: true,
   },
   delivery: ourPiece("x"),
   notes: [
