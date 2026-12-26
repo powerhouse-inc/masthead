@@ -156,6 +156,20 @@ describe("withImages", () => {
     }
   });
 
+  it("takes no time for many", () => {
+    const image = (n: number) => `![x](https://a.example/${"n".repeat(n)}.png)`;
+    const lines = Array.from(
+      { length: 800 },
+      (_, n) => `${n}: \`${image(n)}\` and ${image(n)}, again ${image(n)}`,
+    );
+    const start = performance.now();
+    const { markdown, left } = swap(lines.join("\n\n"));
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(left).toEqual([]);
+    expect(imagesIn(markdown)).toHaveLength(800);
+    expect(markdown.match(/a\.example/g)).toHaveLength(800);
+  });
+
   it("leaves what only looks like one, such as in a code block", () => {
     const image = `![x](${PHOTO})`;
     const text = `\`${image}\`\n\n    ${image}\n\n${image}\n\n\`\`\`\n${image}\n\`\`\``;
