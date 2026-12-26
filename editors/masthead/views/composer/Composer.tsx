@@ -15,13 +15,16 @@ import { placesOf } from "../../lib/places.js";
 import { slugFor } from "../../lib/slug.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { idIn, isPlace, type Field } from "../../lib/words.js";
-import { EmptyState, LinkButton, Tabs } from "../../ui/index.js";
+import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
+import { AskFirst } from "./AskFirst.js";
 import { Clashes } from "./Clashes.js";
 import { Details } from "./Details.js";
 import { isLocked, type Draft } from "./draft.js";
-import { useDraft, useDraftView } from "./drafts.js";
+import { useDraft, useDraftView, useUploads } from "./drafts.js";
 import { Head } from "./Head.js";
 import { InkField } from "./InkField.js";
+import { MediaPart } from "./MediaPart.js";
+import { whyNotFile } from "./takes.js";
 import { Notices } from "./Notices.js";
 import { AddPlace, PlaceLine } from "./PlaceLine.js";
 import { Places, tabId } from "./Places.js";
@@ -84,8 +87,6 @@ function useTab(post: PostDoc, asked: string | null) {
   return [open ?? null, choose] as const;
 }
 
-const noFiles = () => false;
-
 type View = "text" | "preview" | "review";
 const PHONE_VIEWS = [
   { id: "text", label: "Text" },
@@ -137,93 +138,121 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     [draft, choose, me, openId],
   );
 
+  const [, uploads] = useUploads(post.id);
+  const { say } = useToaster();
+  const isOwn =
+    place !== null &&
+    (place.role !== "MAIN" || place.mediaId !== null || place.withoutMedia);
+  const target = isOwn ? place.channelId : null;
+  const onFiles = useCallback(
+    (files: readonly File[]) => {
+      const why = files.map(whyNotFile).find((one) => one !== null);
+      if (why) say({ text: why, isRefusal: true });
+      const fit = files.filter((file) => whyNotFile(file) === null);
+      if (fit.length > 0) uploads.add(fit, target);
+      return files.length > 0;
+    },
+    [uploads, target, say],
+  );
+
   const addPlace = useMemo(
     () => !locked && <AddPlace draft={draft} post={post} />,
     [locked, draft, post],
   );
 
   return (
-    <div className="px-(--mh-gutter) pt-4 pb-20">
-      <Head draft={draft} post={post} saving={view.saving}>
-        {null}
-      </Head>
-      <Notices draft={draft} view={view} onShow={show} />
-      <Title
-        draft={draft}
-        view={view}
-        coloring={coloring("title")}
-        isLocked={locked}
-        whose={whose}
-        next={input}
-      />
-      <Problems found={advice.all} spot="title" />
-      <Places
-        post={advice.typed}
-        selected={openId}
-        onSelect={choose}
-        problems={advice.all}
-        lengths={advice.lengths}
-      >
-        {addPlace}
-      </Places>
-      <div className="mh-views">
-        <Tabs
-          label="Show"
-          name="mh-cx-view"
-          tabs={PHONE_VIEWS}
-          selected={shown}
-          onSelect={setShown}
+    <AskFirst post={post}>
+      <div className="px-(--mh-gutter) pt-4 pb-20">
+        <Head draft={draft} post={post} saving={view.saving}>
+          {null}
+        </Head>
+        <Notices draft={draft} view={view} onShow={show} />
+        <Title
+          draft={draft}
+          view={view}
+          coloring={coloring("title")}
+          isLocked={locked}
+          whose={whose}
+          next={input}
         />
-      </div>
-      <div
-        className="mh-cols"
-        data-view={shown}
-        id="mh-cx-panel"
-        role="tabpanel"
-        aria-labelledby={place ? tabId(place.channelId) : undefined}
-      >
-        <section className="mh-cx-text min-w-0" aria-label="Text">
-          {place && (
-            <div className="mb-4 grid gap-2">
-              <PlaceLine
-                draft={draft}
-                post={post}
-                place={place}
-                mayEdit={!locked}
-              />
-              <Problems found={advice.here} spot="place" />
-            </div>
-          )}
-          {locked && <Locked post={post} mayEdit={mayEdit} />}
-          <TextPart
-            draft={draft}
-            view={view}
-            advice={advice}
-            place={place}
-            coloring={coloring}
-            isLocked={locked}
-            whose={whose}
-            onWhose={setWhose}
-            onCaret={setCaret}
-            onFiles={noFiles}
-            input={input}
+        <Problems found={advice.all} spot="title" />
+        <Places
+          post={advice.typed}
+          selected={openId}
+          onSelect={choose}
+          problems={advice.all}
+          lengths={advice.lengths}
+        >
+          {addPlace}
+        </Places>
+        <div className="mh-views">
+          <Tabs
+            label="Show"
+            name="mh-cx-view"
+            tabs={PHONE_VIEWS}
+            selected={shown}
+            onSelect={setShown}
           />
-          {isFirst && (
-            <Details
+        </div>
+        <div
+          className="mh-cols"
+          data-view={shown}
+          id="mh-cx-panel"
+          role="tabpanel"
+          aria-labelledby={place ? tabId(place.channelId) : undefined}
+        >
+          <section className="mh-cx-text min-w-0" aria-label="Text">
+            {place && (
+              <div className="mb-4 grid gap-2">
+                <PlaceLine
+                  draft={draft}
+                  post={post}
+                  place={place}
+                  mayEdit={!locked}
+                />
+                <Problems found={advice.here} spot="place" />
+              </div>
+            )}
+            {locked && <Locked post={post} mayEdit={mayEdit} />}
+            <TextPart
               draft={draft}
               view={view}
+              advice={advice}
+              place={place}
               coloring={coloring}
               isLocked={locked}
-              problems={advice.all}
+              whose={whose}
+              onWhose={setWhose}
+              onCaret={setCaret}
+              onFiles={onFiles}
+              input={input}
             />
-          )}
-        </section>
-        <div className="mh-side">
-          <section className="mh-cx-preview" aria-label="Preview" />
-          <aside className="mh-cx-review" aria-label="Review" />
+            <MediaPart
+              draft={draft}
+              view={view}
+              advice={advice}
+              place={place}
+              coloring={coloring}
+              isLocked={locked}
+              onFiles={onFiles}
+            />
+            {isFirst && (
+              <Details
+                draft={draft}
+                view={view}
+                coloring={coloring}
+                isLocked={locked}
+                problems={advice.all}
+              />
+            )}
+          </section>
+          <div className="mh-side">
+            <section className="mh-cx-preview" aria-label="Preview" />
+            <aside className="mh-cx-review" aria-label="Review" />
+          </div>
         </div>
       </div>
-    </div>
+    </AskFirst>
   );
 }
 

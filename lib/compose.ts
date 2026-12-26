@@ -137,7 +137,7 @@ function textOf(
 
 const nounOf = ({ kind }: Media) => (kind === "IMAGE" ? "image" : "video");
 
-type Used = Exclude<MediaRule, { use: "none" }>;
+export type Used = Exclude<MediaRule, { use: "none" }>;
 
 function hasShape({ width, height }: Media, { aspectRatio }: Used) {
   if (!aspectRatio) return true;
@@ -155,7 +155,7 @@ function hasLength({ kind, seconds }: Media, rule: Used) {
 }
 
 /** `3 to 90 seconds`, or with one end open. */
-const secondsOf = ({ minSeconds, maxSeconds }: Used) => {
+export const secondsOf = ({ minSeconds, maxSeconds }: Used) => {
   if (maxSeconds === undefined) return `at least ${minSeconds} seconds`;
   if (minSeconds === undefined) return `up to ${maxSeconds} seconds`;
   return `${minSeconds} to ${maxSeconds} seconds`;
@@ -168,7 +168,7 @@ const TYPE_NAMES: Record<string, string> = {
 };
 
 /** `image/jpeg` as `JPEG`. */
-const typeName = (type: string) =>
+export const typeName = (type: string) =>
   TYPE_NAMES[type] ?? type.slice(type.indexOf("/") + 1).toUpperCase();
 
 const OR = new Intl.ListFormat("en-GB", { type: "disjunction" });
@@ -182,7 +182,7 @@ const UNITS = [
  * A size such as `3.2 MB`. A file is rounded up and a limit down, so that a
  * file over its limit never reads as equal to it.
  */
-function sizeOf(bytes: number, round: (value: number) => number) {
+export function sizeOf(bytes: number, round: (value: number) => number) {
   const unit = UNITS.find(([, size]) => bytes >= size);
   if (!unit) return `${bytes} bytes`;
   const [name, size] = unit;

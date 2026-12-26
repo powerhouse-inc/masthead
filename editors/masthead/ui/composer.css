@@ -462,3 +462,82 @@
     background: var(--mh-pencil-line);
   }
 }
+@layer external-packages {
+  /* ── images and videos ───────────────────────────────────────────────── */
+
+  .mh-pic {
+    display: grid;
+    grid-template-columns: 180px minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+  .mh-tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    width: 104px;
+    min-height: 74px;
+    padding: 4px;
+    border: 1.5px solid var(--mh-pencil-line);
+    border-radius: 3px;
+    background: var(--mh-paper);
+    text-align: left;
+
+    & > span {
+      height: 58px;
+      margin-bottom: auto;
+      overflow: hidden;
+    }
+    & .mh-media {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      pointer-events: none;
+    }
+    & b {
+      display: block;
+      padding: 4px 3px 1px;
+      overflow: hidden;
+      font-weight: 600;
+      font-size: 0.78125rem;
+      line-height: 1.2;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &:not(:has(> span)) b {
+      white-space: normal;
+    }
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &[aria-pressed="true"] {
+      border-color: var(--mh-ink);
+      background: var(--mh-ink);
+      color: var(--mh-on-ink);
+    }
+  }
+  .mh-progress {
+    flex: 1;
+    height: 8px;
+    border: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: var(--mh-wash-strong);
+    appearance: none;
+
+    &::-webkit-progress-bar {
+      background: var(--mh-wash-strong);
+    }
+    &::-webkit-progress-value {
+      background: var(--mh-ink);
+    }
+    &::-moz-progress-bar {
+      background: var(--mh-ink);
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-pic {
+      grid-template-columns: 110px minmax(0, 1fr);
+    }
+  }
+}

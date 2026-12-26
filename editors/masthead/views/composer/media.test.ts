@@ -1,0 +1,110 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { sampleModuleOf, sampleNewsroom } from "../../dev/sample.js";
+import { createDraft } from "./draft.js";
+import { takesSays, whyNotFile } from "./takes.js";
+import { createUploads } from "./uploads.js";
+
+beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
+afterEach(() => vi.useRealTimers());
+
+const film = (size = 4) =>
+  new File(["x".repeat(size)], "film.mp4", { type: "video/mp4" });
+
+function desk(postId = "zip") {
+  const newsroom = sampleNewsroom({ delay: 50 });
+  const draft = createDraft({
+    postId,
+    ready: () => newsroom.snapshot(),
+    keep: () => undefined,
+  });
+  newsroom.subscribe(() => draft.look());
+  const uploads = createUploads({
+    draft: () => draft,
+    actions: () => newsroom.snapshot().actions,
+    addressOf: () => "blob:it",
+    forget: () => undefined,
+  });
+  const state = () =>
+    newsroom.snapshot().posts.find(({ id }) => id === postId)!.state;
+  return { newsroom, draft, uploads, state };
+}
+const settled = () => vi.advanceTimersByTimeAsync(5000);
+
+describe("a file for a post", () => {
+  it("is described before it goes, and becomes the cover if there is none", async () => {
+    const { uploads, state, draft } = desk();
+    uploads.add([film()], null);
+    const [{ id }] = uploads.view();
+    uploads.describe(id, { alt: "A zip", isAi: true });
+    void uploads.send(id);
+    await vi.advanceTimersByTimeAsync(260);
+    expect(uploads.view()[0]).toMatchObject({ state: "sending" });
+    expect(uploads.view()[0].part).toBeGreaterThan(0.2);
+    // Typing goes on, and is saved meanwhile.
+    draft.write("title", "While it goes up");
+    uploads.describe(id, { alt: "A zip, closed" });
+    await settled();
+    expect(uploads.view()).toEqual([]);
+    const [file] = state().media;
+    expect(file).toMatchObject({ alt: "A zip, closed", aiGenerated: true });
+    expect(state().coverId).toBe(file.id);
+    expect(state().title).toBe("While it goes up");
+    expect(draft.view()).toMatchObject({ news: [], saving: { is: "saved" } });
+  });
+
+  it("goes to the place that it was chosen for", async () => {
+    const { uploads, state } = desk();
+    const [{ channelId }] = state().destinations;
+    uploads.add([film()], channelId);
+    void uploads.send(uploads.view()[0].id);
+    await settled();
+    expect(state().destinations[0].mediaId).toBe(state().media[0].id);
+    expect(state().coverId ?? null).toBeNull();
+  });
+
+  it("can be stopped, and is tried again after a failure", async () => {
+    const { newsroom, uploads, state } = desk();
+    uploads.add([film()], null);
+    const [{ id }] = uploads.view();
+    uploads.describe(id, { alt: "A zip" });
+    void uploads.send(id);
+    await vi.advanceTimersByTimeAsync(120);
+    uploads.cancel(id);
+    await settled();
+    expect(state().media).toEqual([]);
+    expect(uploads.view()).toMatchObject([
+      { alt: "A zip", state: "asking", why: null },
+    ]);
+    newsroom.setOnline(false);
+    void uploads.send(id);
+    await settled();
+    expect(uploads.view()).toMatchObject([
+      { alt: "A zip", why: { code: "OFFLINE" } },
+    ]);
+    newsroom.setOnline(true);
+    void uploads.send(id);
+    await settled();
+    expect(state().media).toHaveLength(1);
+    uploads.add([film()], null);
+    uploads.cancel(uploads.view()[0].id);
+    expect(uploads.view()).toEqual([]);
+  });
+
+  it("is one that a post can have", () => {
+    expect(whyNotFile(film())).toBeNull();
+    const text = new File(["x"], "notes.txt", { type: "text/plain" });
+    expect(whyNotFile(text)).toMatch(/^“notes.txt” is neither/);
+    const large = film();
+    Object.defineProperty(large, "size", { value: 200 * 1024 * 1024 });
+    expect(whyNotFile(large)).toMatch(
+      /is 200 MB, and a post takes up to 100 MB/,
+    );
+  });
+
+  it("is told what each place takes", () => {
+    expect(takesSays(sampleModuleOf("x")!)).toBe(
+      "X takes JPEG, PNG, WebP and GIF images up to 5 MB, and MP4 videos up to 100 MB, with a width of 0.33 to 3.00 times the height, of 0.5 to 1200 seconds.",
+    );
+    expect(takesSays(sampleModuleOf("substack")!)).not.toMatch(/video/);
+  });
+});

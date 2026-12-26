@@ -69,7 +69,7 @@ export function withLink(text: string, at: number): Typed {
   const before = text.slice(0, at);
   const isNew = before === "" || /\s$/.test(before);
   const start = isNew ? "" : at === text.length ? "\n\n" : " ";
-  const end = text[at] !== undefined && !/\s/.test(text[at]) ? " " : "";
+  const end = at < text.length && !/\s/.test(text[at]) ? " " : "";
   const link = `${start}{link}${end}`;
   return { from: at, to: at, text: link, select: [link.length, link.length] };
 }

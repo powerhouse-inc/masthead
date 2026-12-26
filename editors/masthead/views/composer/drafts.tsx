@@ -30,6 +30,7 @@ import {
   type Keeper,
   type Older,
 } from "./keeper.js";
+import { createUploads, type Upload, type Uploads } from "./uploads.js";
 
 const readyIn = (newsroom: Newsroom): Ready | null => {
   const now = newsroom.snapshot();
@@ -42,6 +43,8 @@ type Drafts = ReturnType<typeof createDrafts>;
 function createDrafts(newsroom: Newsroom) {
   const personId = readyIn(newsroom)?.me.id ?? "";
   const drafts = new Map<string, Draft>();
+  /** Files on their way, also after the screen is closed. */
+  const uploads = new Map<string, Uploads>();
   /** On how many screens each is. */
   const shown = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -82,6 +85,16 @@ function createDrafts(newsroom: Newsroom) {
       return () => void listeners.delete(listener);
     },
     get: (postId: string): Draft | null => drafts.get(postId) ?? null,
+    uploads: (postId: string): Uploads => {
+      const known =
+        uploads.get(postId) ??
+        createUploads({
+          draft: () => drafts.get(postId) ?? null,
+          actions: () => ready()?.actions ?? null,
+        });
+      uploads.set(postId, known);
+      return known;
+    },
     open: (postId: string) => {
       const { keeper } = run();
       const isKnown = readyIn(newsroom)?.posts.some(({ id }) => id === postId);
@@ -99,6 +112,7 @@ function createDrafts(newsroom: Newsroom) {
       const isOpen = () => (shown.get(postId) ?? 0) > 0;
       shown.set(postId, Math.max(0, (shown.get(postId) ?? 1) - 1));
       if (!draft || isOpen()) return null;
+      await uploads.get(postId)?.idle();
       const answer = await draft.flush();
       if (isOpen() || drafts.get(postId) !== draft) return null;
       if (draft.isSaved()) {
@@ -115,7 +129,8 @@ function createDrafts(newsroom: Newsroom) {
     flushAll: (): boolean => {
       const open = [...drafts.values()].filter((draft) => !draft.isSaved());
       for (const draft of open) void draft.flush();
-      return open.length > 0;
+      const files = [...uploads.values()].some((one) => one.view().length > 0);
+      return open.length > 0 || files;
     },
     /** The app is closed. What is on its way still ends. */
     stop: () => {
@@ -183,6 +198,12 @@ export function useDraft(postId: string): Draft | null {
 
 export const useDraftView = (draft: Draft): DraftView =>
   useSyncExternalStore(draft.subscribe, draft.view);
+
+/** The files that somebody is adding to the post. */
+export function useUploads(postId: string): [readonly Upload[], Uploads] {
+  const uploads = useDrafts().uploads(postId);
+  return [useSyncExternalStore(uploads.subscribe, uploads.view), uploads];
+}
 
 /**
  * One text, for the field it is typed in. Only that field is drawn with every

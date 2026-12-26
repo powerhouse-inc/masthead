@@ -10,6 +10,7 @@ import {
   Menu,
   type MenuItem,
 } from "../../ui/index.js";
+import { useAskFirst } from "./AskFirst.js";
 import type { Draft } from "./draft.js";
 import {
   addable,
@@ -37,6 +38,7 @@ export function PlaceLine({
 }) {
   const room = useRoom();
   const { setRole, setDelay, remove, isBusy } = usePlaces(draft);
+  const ask = useAskFirst();
   const { channelId, role, delayMinutes } = place;
   const name = room.channelName(channelId);
   const says = placeSays(post.state, place, room);
@@ -54,7 +56,7 @@ export function PlaceLine({
       isChecked: other === role,
       isOff: why !== null,
       onSelect: () => {
-        if (other !== role) void setRole(channelId, other);
+        if (other !== role) ask(() => void setRole(channelId, other));
       },
     }),
   );
@@ -107,6 +109,7 @@ export function PlaceLine({
 export function AddPlace({ draft, post }: { draft: Draft; post: PostDoc }) {
   const room = useRoom();
   const { add } = usePlaces(draft);
+  const ask = useAskFirst();
   const offered = addable(post.state, room);
   const items = offered.map(
     ({ channelId, moduleId, name, choice, says }): MenuItem => ({
@@ -116,7 +119,7 @@ export function AddPlace({ draft, post }: { draft: Draft; post: PostDoc }) {
       start: <ChannelMark moduleId={moduleId} size="s" />,
       isOff: choice === null,
       onSelect: () => {
-        if (choice) void add(choice);
+        if (choice) ask(() => void add(choice));
       },
     }),
   );
