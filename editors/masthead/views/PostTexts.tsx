@@ -51,7 +51,7 @@ export function PostTexts({
             Title, which none of these places shows
           </span>
           <br />
-          <InkText {...title} post={post} />
+          <InkText name="title" {...title} post={post} />
         </p>
       )}
       {places.map((place) => (
@@ -72,18 +72,24 @@ export function PostTexts({
             </span>
           </h4>
           <p className="max-w-[68ch] text-mh-sm wrap-anywhere whitespace-pre-line">
-            <InkText {...body} post={post} />
+            <InkText name="body" {...body} post={post} />
           </p>
         </section>
       )}
       {isWhole && hasNews(coverage) && !seesNews(coverage) && (
-        <p data-see className="col-span-full border-l-4 border-mh-red pl-3">
+        <p
+          data-see={`space ${post.state.contentRevision}`}
+          className="col-span-full border-l-4 border-mh-red pl-3"
+        >
           Something has changed since it was approved, but only the space
           between words.
         </p>
       )}
       {isWhole && gone.length > 0 && (
-        <p data-see className="col-span-full border-l-4 border-mh-red pl-3">
+        <p
+          data-see={`gone ${joined(gone)}`}
+          className="col-span-full border-l-4 border-mh-red pl-3"
+        >
           Taken out since it was approved: {joined(gone)}.
         </p>
       )}
@@ -97,7 +103,7 @@ export function PostTexts({
           {media.map((file) => (
             <li
               key={file.id}
-              data-see={isNewFile(file.id) || undefined}
+              data-see={isNewFile(file.id) ? `file ${file.ref}` : undefined}
               className="w-60 max-w-full"
             >
               <MediaView media={file} />
@@ -139,7 +145,7 @@ const Key = ({ hasApproved }: { hasApproved: boolean }) => {
 };
 
 function Place({
-  place: { moduleId, name, role, text, approved, isLong },
+  place: { channelId, moduleId, name, role, text, approved, isLong },
   title,
   post,
   hasApproved,
@@ -158,14 +164,14 @@ function Place({
         <ChannelMark moduleId={moduleId ?? "gone"} size="s" />
         {capital(name)}
         <span className="font-normal text-mh-ink-soft">
-          <InkText {...role} post={post} />
+          <InkText name={`role:${channelId}`} {...role} post={post} />
           {isNew && ", new place"}
         </span>
       </h4>
       {title && (
         <p dir="auto" className="mh-hl mb-2 text-mh-h-md wrap-anywhere">
           {title.text.trim() || title.approved ? (
-            <InkText {...title} post={post} />
+            <InkText name="title" {...title} post={post} />
           ) : (
             "Untitled post"
           )}
@@ -175,7 +181,12 @@ function Place({
         className={`max-w-[68ch] wrap-anywhere whitespace-pre-line ${isLong ? "" : "text-mh-sm"}`}
       >
         {text.trim() || approved ? (
-          <InkText text={text} approved={approved} post={post} />
+          <InkText
+            name={`text:${channelId}`}
+            text={text}
+            approved={approved}
+            post={post}
+          />
         ) : (
           <span className="text-mh-ink-soft">Nothing written yet</span>
         )}
@@ -196,7 +207,12 @@ const Details = ({
       <div key={key} className="contents">
         <dt className="text-mh-ink-soft">{name}</dt>
         <dd>
-          <InkText text={text} approved={approved} post={post} />
+          <InkText
+            name={`detail:${key}`}
+            text={text}
+            approved={approved}
+            post={post}
+          />
         </dd>
       </div>
     ))}

@@ -23,7 +23,7 @@ export function OutsideImages({ post }: { post: PostDoc }) {
             // For the Composer, and for the Desk and the Board.
             data-read="outside"
             data-part={`outside:${image.url}`}
-            data-see
+            data-see={`outside ${image.url}`}
             tabIndex={-1}
             role="group"
             aria-label={alts.get(image.url) || "Without a description"}
