@@ -1,6 +1,6 @@
 /**
  * The blog, as the publisher sees it: one more place, only that nothing is sent
- * anywhere. Task 8b sets the real one with `setBlogPlace`.
+ * anywhere. `../blog/runtime.ts` sets the real one with `setBlogPlace`.
  */
 import type { SendResult } from "../engine/results.js";
 import type { Copy } from "./copies.js";

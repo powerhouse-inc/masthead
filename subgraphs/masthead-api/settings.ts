@@ -6,6 +6,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
+import { tellSiteOfBlog } from "./blog/runtime.js";
 import { problem } from "./errors.js";
 import { withLock } from "./locks.js";
 import { renameDrive } from "./permissions/drive.js";
@@ -54,6 +55,10 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
         });
         const save = async () => {
           await write(request, Publication, publication, [update]);
+          const { slug } = publication.state.global;
+          if (args.slug != null && args.slug !== slug) {
+            tellSiteOfBlog(publication.header.id);
+          }
           if (args.name != null) await renameDrive(drive.id, args.name.trim());
           return true;
         };

@@ -440,6 +440,50 @@ export const MastheadFieldInput = ph.input("MastheadFieldInput", {
 
 // ── what goes out ─────────────────────────────────────────────────────────
 
+export const MastheadSiteCall = ph.object("MastheadSiteCall", {
+  description: "What became of the last call to a site of one's own.",
+  fields: {
+    event: ph.String({
+      required: true,
+      description:
+        "article.published, article.changed, article.removed or blog.changed.",
+    }),
+    at: ph.DateTime({ required: true }),
+    tries: ph.Int({ required: true }),
+    ok: ph.Boolean({
+      description: "Whether the site has taken it. Null while it is tried.",
+    }),
+    problem: ph.String({ description: "Why the last try failed." }),
+  },
+});
+
+export const MastheadSite = ph.object("MastheadSite", {
+  description: "Where a publication's articles live.",
+  fields: {
+    blogAddress: ph.String({
+      required: true,
+      description:
+        "The built-in blog. Nobody finds anything there before the first article is out.",
+    }),
+    feedAddress: ph.String({ required: true }),
+    address: ph.String({
+      description:
+        "Where articles live on a site of one's own, with {slug}. Null for the built-in pages.",
+    }),
+    refreshUrl: ph.String({
+      description: "For admins: what Masthead calls after a change.",
+    }),
+    hasSecret: ph.Boolean({
+      description: "For admins: whether the calls are signed with a secret.",
+    }),
+    secret: ph.String({
+      description:
+        "Only in the answer that has made it. It is never shown again.",
+    }),
+    lastCall: ph.ref(MastheadSiteCall, { description: "For admins." }),
+  },
+});
+
 export const MastheadHeld = ph.object("MastheadHeld", {
   description: "A post that isn't published although it is due.",
   fields: {

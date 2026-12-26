@@ -29,6 +29,8 @@ import {
   requireMember,
   requireRole,
 } from "../access.js";
+import { forReaders } from "../blog/files.js";
+import { addressOnBlog, tellSite } from "../blog/runtime.js";
 import { problem, refusal } from "../errors.js";
 import {
   changed,
@@ -54,6 +56,7 @@ import type { Known } from "./results.js";
 import { ledgerOf, mediaBaseOf, requireTurnedOn, wake } from "./runtime.js";
 
 const { actions } = Post;
+const BLOG = "blog";
 type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
 
 interface Deciding extends Asking {
@@ -207,6 +210,14 @@ async function linkFrom(call: Deciding): Promise<string | null> {
   const at = await requirePostToRead(call, postId);
   requireRole(at, "handleDelivery");
   deliveryIn(at, channelId);
+  if (channelId === BLOG) {
+    // Masthead knows where it is, and the person only that it is there.
+    const own = await addressOnBlog(call.subgraph, postId);
+    if (own === undefined) return null;
+    const address = { key: "address", value: new URL(own).origin };
+    const place = { name: "the blog", settings: [address] };
+    return checkedLink(url?.trim() || own, place, hasOpened ?? false);
+  }
   if (url == null || url.trim() === "") return null;
   const { channels } = at.publication.state.global;
   const channel = channels.find(({ id }) => id === channelId);
@@ -219,7 +230,7 @@ async function confirm(call: Deciding) {
   return decide(call, async (found, ledger) => {
     const { at, delivery, row, kind } = found;
     const { status, channelId } = delivery;
-    if (kind === "blog") {
+    if (kind === "blog" && url === null) {
       throw problem(
         "INVALID",
         "Masthead puts articles on the blog itself. Send it again, or leave it out.",
@@ -251,7 +262,7 @@ async function confirm(call: Deciding) {
 const skip = (call: Deciding) =>
   decide(
     call,
-    async (found) => {
+    async (found, ledger) => {
       const { at, delivery, isOut } = found;
       const settings = at.publication.state.global;
       if (
@@ -263,10 +274,19 @@ const skip = (call: Deciding) =>
           "This is out already. Paste its link. Leave out the places that wait for it, if there is none.",
         );
       }
+      const { row } = found;
+      if (delivery.channelId === BLOG && row) {
+        // Readers may have it, if only its site doesn't show it. As below.
+        const off = { off_at: now(), off_by: at.actor.id };
+        await ledger.change(row, off);
+      }
       await record(call, found, "SKIPPED");
     },
     ({ status }) => status === "SKIPPED",
-  );
+  ).then((answer) => {
+    tellSite(call.args.postId);
+    return answer;
+  });
 
 /**
  * The row comes first: readers' pages go by it, so the article is gone whatever
@@ -288,7 +308,7 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
       rehearse(Post, at.post, steps);
       const rows = await ledger.rowsOf(postId);
       const row = rows.find(
-        (one) => one.channel_id === "blog" && one.round === publishRound,
+        (one) => one.channel_id === BLOG && one.round === publishRound,
       );
       if (row) {
         const off = { off_at: who.at, off_by: at.actor.id, noted: false };
@@ -299,6 +319,7 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
     },
   );
   wake(postId);
+  tellSite(postId);
   return answer;
 }
 
@@ -324,12 +345,14 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
     ({ channelId }) => channelId === main?.channelId,
   )?.url;
   const held = await ledger.held(postId);
+  const onBlog = await addressOnBlog(call.subgraph, postId);
 
   /** The text as it goes out, to copy it or to recognise it there. */
   const textOf = (channelId: string, role: string | undefined) => {
     const sealed = copies.find(({ channel_id }) => channel_id === channelId);
-    const copy = sealed && (JSON.parse(sealed.copy) as Copy);
-    if (!copy || !isComplete(copy)) return null;
+    const whole = sealed && (JSON.parse(sealed.copy) as Copy);
+    if (!whole || !isComplete(whole)) return null;
+    const copy = channelId === BLOG ? forReaders(whole) : whole;
     try {
       const to = role && pointsToMain(role) ? (link ?? undefined) : undefined;
       const input = inputOf(copy, to, mediaBaseOf(call.subgraph));
@@ -382,10 +405,12 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         isOverdue: overdue.includes(channelId),
         canRetry:
           (status === "UNCLEAR" || status === "FAILED") && approved && !isOff,
-        canConfirm: isAsked && approved && channelId !== "blog",
+        canConfirm:
+          isAsked && approved && (channelId !== BLOG || onBlog !== undefined),
         needsLink: isAsked && awaited,
         canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
         where:
+          (channelId === BLOG ? onBlog : undefined) ??
           channel?.settings.find(({ key }) => key === "address")?.value ??
           byHand?.openUrl ??
           null,

@@ -16,7 +16,11 @@ export function safeUrl(url: string | null | undefined): string | null {
 }
 
 /** The one place that makes an article's link. */
-export function articleUrl(blog: Blog, slug: string, base: string): string {
+export function articleUrl(
+  blog: Pick<Blog, "slug" | "siteAddress">,
+  slug: string,
+  base: string,
+): string {
   const own = blog.siteAddress?.includes("{slug}")
     ? safeUrl(blog.siteAddress.replaceAll("{slug}", () => part(slug)))
     : null;
@@ -35,7 +39,11 @@ function withQuery(address: string, query: Record<string, string | undefined>) {
 }
 
 /** The built-in index, from the newest article or after a cursor. */
-export const blogUrl = (blog: Blog, base: string, after?: string): string =>
+export const blogUrl = (
+  blog: Pick<Blog, "slug">,
+  base: string,
+  after?: string,
+): string =>
   withQuery(`${base}/${part(blog.slug)}`, { after });
 
 /** The built-in page of a tag. A query, as a tag may have any character. */
@@ -47,7 +55,7 @@ export const tagUrl = (
 ): string => withQuery(`${base}/${part(blog.slug)}`, { tag, after });
 
 export const feedUrl = (
-  blog: Blog,
+  blog: Pick<Blog, "slug">,
   file: "feed.xml" | "feed.json" | "sitemap.xml",
   base: string,
 ): string => `${base}/${part(blog.slug)}/${file}`;

@@ -64,9 +64,13 @@ const ALL = ["the-daily", ...FEEDS, "the-daily/sitemap.xml"];
 describe("a reader", () => {
   it("gets the index, the article and the feeds", async () => {
     await out("hello");
-    expect(links(await page("the-daily"))).toContain(`${BLOGS}/the-daily/hello`);
+    expect(links(await page("the-daily"))).toContain(
+      `${BLOGS}/the-daily/hello`,
+    );
     const article = await page("the-daily/hello");
-    expect(article.find(({ tag }) => tag === "h1")?.text).toBe("Title of hello");
+    expect(article.find(({ tag }) => tag === "h1")?.text).toBe(
+      "Title of hello",
+    );
     for (const [feed, type] of [
       ["feed.xml", "application/rss+xml"],
       ["feed.json", "application/feed+json"],

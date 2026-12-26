@@ -118,6 +118,24 @@ export function createShelf(relationalDb: IRelationalDb) {
   return {
     ofPost,
 
+    /** Everything of a publication that was ever out, and whether it still is. */
+    async everOut(
+      publicationId: string,
+    ): Promise<{ placed: Placed; isOut: boolean }[]> {
+      const found: { placed: Placed; isOut: boolean }[] = [];
+      let spot: Spot | undefined;
+      for (;;) {
+        const chunk = await after(publicationId, CHUNK, spot);
+        const out = new Set(await outOf(chunk));
+        found.push(
+          ...chunk.map((placed) => ({ placed, isOut: out.has(placed) })),
+        );
+        const last = chunk.at(-1);
+        if (!last || chunk.length < CHUNK) return found;
+        spot = { outAt: last.out_at, slug: last.slug };
+      }
+    },
+
     /** The post's article, if readers see it. */
     async outOfPost(postId: string): Promise<Placed | undefined> {
       const placed = await ofPost(postId);

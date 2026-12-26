@@ -76,14 +76,18 @@ export function pageRoutes({ articles, base }: PagesParts): Route[] {
         const blog = await articles.blog(slug);
         if (!blog) return nothing(null);
         if (blog.slug === slug) return await show(blog, request, call);
-        const last = article ?? path.split("/").slice(2).join("/");
-        const to = [base(), blog.slug, ...(last ? [last] : [])]
-          .map((part, i) => (i === 0 ? part : encodeURIComponent(part)))
-          .join("/");
+        const rest = path
+          .split("/")
+          .slice(2)
+          .map((part) => (part === ":article" ? article : part));
+        const to = [base(), ...[blog.slug, ...rest].map(encodeURIComponent)];
         return new Response(null, {
           status: 301,
           // Another publication may have the old address one day.
-          headers: { location: to, "cache-control": "public, max-age=300" },
+          headers: {
+            location: to.join("/"),
+            "cache-control": "public, max-age=300",
+          },
         });
       } catch (error) {
         logFailure("The blog can't be shown", error);
@@ -150,8 +154,7 @@ export function pageRoutes({ articles, base }: PagesParts): Route[] {
       const { searchParams } = new URL(request.url);
       const tag = searchParams.get("tag") ?? undefined;
       const sealed = searchParams.get("after") ?? undefined;
-      const after =
-        sealed === undefined ? undefined : openCursor(blog, sealed);
+      const after = sealed === undefined ? undefined : openCursor(blog, sealed);
       if (after === null) return nothing(blog);
       const page = await articles.list(blog, { first: PAGE_SIZE, after, tag });
       const isWhole = tag === undefined && after === undefined;

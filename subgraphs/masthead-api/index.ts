@@ -8,6 +8,8 @@ import {
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { keepAcceptedIn } from "./accepted.js";
+import { siteEntries } from "./blog/api.js";
+import { settleSites, startBlog, stopBlog } from "./blog/runtime.js";
 import { channelEntries } from "./channels.js";
 import { doorEntries } from "./door.js";
 import { connectionEntries, prepareChannels } from "./engine/connections.js";
@@ -20,7 +22,11 @@ import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
 import { deliveryEntries } from "./publishing/people.js";
-import { beginPublishing, stopPublishing } from "./publishing/runtime.js";
+import {
+  beginPublishing,
+  isTurnedOff,
+  stopPublishing,
+} from "./publishing/runtime.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -47,10 +53,11 @@ export class MastheadApiSubgraph extends Subgraph {
       ...scheduleEntries(schema),
       ...connectionEntries(schema),
       ...deliveryEntries(schema),
+      ...siteEntries(schema),
     ];
   }
 
-  override onSetup(): Promise<void> {
+  override async onSetup(): Promise<void> {
     introduce({
       authorization: this.authorizationService,
       permissions: this.documentPermissionService,
@@ -59,16 +66,20 @@ export class MastheadApiSubgraph extends Subgraph {
     // Each channel's seal key and what was sent, in the API's own database.
     setSealKeys(relationalSealKeys(this.relationalDb));
     setTries(relationalTries(this.relationalDb));
+    // What is out stays out, also if nothing new may go.
+    await startBlog(this);
     // Not waited for: the Switchboard serves other things, too.
     start()
       .then(async () => {
         // Nothing goes out where the roles aren't enforced.
         const isReady = (await enforcement()).ok;
-        if (isReady && !this.isOver) await beginPublishing(this);
+        if (isReady && !this.isOver) {
+          await beginPublishing(this);
+          if (!isTurnedOff()) settleSites();
+        }
         await prepareChannels(this);
       })
       .catch((error: unknown) => logFailure("The start failed", error));
-    return Promise.resolve();
   }
 
   private isOver = false;
@@ -76,5 +87,6 @@ export class MastheadApiSubgraph extends Subgraph {
   override async onDisconnect(): Promise<void> {
     this.isOver = true;
     await stopPublishing();
+    await stopBlog();
   }
 }

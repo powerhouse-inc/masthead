@@ -1,0 +1,365 @@
+import { articlesSource } from "../../../lib/blog/source.js";
+import { blogPlace } from "../publishing/blog.js";
+import {
+  startPublishing,
+  stopPublishing,
+  type Host,
+} from "../publishing/runtime.js";
+import type { Scheduler } from "../publishing/scheduler.js";
+import { day, type Place } from "../publishing/testing.js";
+import { PEOPLE, refusal, testDatabase } from "../testing.js";
+import { startBlog, stopBlog } from "./runtime.js";
+import {
+  BLOGS,
+  createBlogWorld,
+  SWITCHBOARD,
+  type BlogWorld,
+} from "./testing.js";
+
+const { fetchPublic } = vi.hoisted(() => ({ fetchPublic: vi.fn() }));
+vi.mock("../publishing/files.js", async (original) => ({
+  ...(await original()),
+  fetchPublic,
+}));
+
+const { admin, editor, author, reader, stranger } = PEOPLE;
+const ADDRESS = "https://blog.example.com/{slug}";
+const REFRESH = "https://blog.example.com/api/masthead";
+
+let world: BlogWorld;
+let x: string;
+let scheduler: Scheduler;
+let told: { event: string; slug?: string; blog: string }[];
+let trouble: string | undefined;
+/** What was registered with the Switchboard, by method and path. */
+let routes: Map<string, { auth?: unknown }>;
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(day("08:00")) });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  world = await createBlogWorld();
+  x = await world.channel("x");
+  told = [];
+  trouble = undefined;
+  routes = new Map();
+  fetchPublic.mockImplementation((url: string) =>
+    Promise.resolve({ answer: new Response("ok"), url }),
+  );
+  const register = (spec: {
+    method: string[];
+    path: string;
+    auth?: unknown;
+  }) => {
+    const key = `${spec.method.join()} ${spec.path}`;
+    if (routes.has(key)) throw new Error(`${key} is there already`);
+    routes.set(key, spec);
+    return { dispose: () => routes.delete(key) };
+  };
+  const host = {
+    relationalDb: testDatabase,
+    http: { baseUrl: SWITCHBOARD, route: register, nodeRoute: register },
+  } as unknown as Host;
+  await startBlog(host, {
+    send: (_url, body) => {
+      told.push(JSON.parse(body) as (typeof told)[number]);
+      return Promise.resolve(200);
+    },
+    look: () => Promise.resolve(trouble),
+  });
+  world.parts.blog = blogPlace;
+  scheduler = await startPublishing(host, world.parts);
+});
+afterEach(async () => {
+  await stopPublishing();
+  await stopBlog();
+  expect(routes.size).toBe(0);
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const run = async <T>(name: string, args: object, person: string = editor) => {
+  const result = await world.api.run<T>(name, { ...args }, person);
+  await scheduler.idle();
+  return result;
+};
+interface Site {
+  blogAddress: string;
+  feedAddress: string;
+  address: string | null;
+  refreshUrl: string | null;
+  hasSecret: boolean | null;
+  secret: string | null;
+  lastCall: {
+    event: string;
+    ok: boolean | null;
+    problem: string | null;
+  } | null;
+}
+const setSite = (args: object = {}, person: string = admin) =>
+  run<Site>(
+    "mastheadSetSite",
+    { driveId: world.driveId, address: ADDRESS, refreshUrl: REFRESH, ...args },
+    person,
+  );
+const site = (person: string = admin) =>
+  run<Site>("mastheadSite", { driveId: world.driveId }, person);
+
+async function out(to: Place[] = [["blog", "MAIN"]], slug = "hello") {
+  world.clock("08:00");
+  const id = await world.post({ to, slug });
+  await look(id, "09:00");
+  return id;
+}
+async function look(id: string, time: string) {
+  world.clock(time);
+  await scheduler.wake(id);
+  await scheduler.idle();
+}
+const status = (id: string, channel = "blog") =>
+  world.deliveryOf(id, channel).status;
+const seen = (postId: string) => ({
+  ...{ postId, channelId: "blog" },
+  seenAt: world.deliveryOf(postId, "blog").at,
+});
+const read = async (slug = "hello") => {
+  const blog = await articlesSource().blog("the-daily");
+  return blog && articlesSource().one(blog, slug);
+};
+
+it("serves the blog to everybody, and takes its routes away again", () => {
+  expect([...routes].map(([key, { auth }]) => [key, auth])).toEqual([
+    ["GET,HEAD media/:name", "public"],
+    ["GET,HEAD blog/:blog/feed.xml", "public"],
+    ["GET,HEAD blog/:blog/feed.json", "public"],
+    ["GET,HEAD blog/:blog/sitemap.xml", "public"],
+    ["GET,HEAD blog/:blog/:article", "public"],
+    ["GET,HEAD blog/:blog", "public"],
+  ]);
+});
+
+describe("the site's address", () => {
+  it("is set by an admin, who sees the secret once", async () => {
+    const set = await setSite();
+    expect(set).toMatchObject({
+      ...{ address: ADDRESS, refreshUrl: REFRESH, hasSecret: true },
+      secret: expect.stringMatching(/^[\w-]{43}$/) as string,
+      blogAddress: `${BLOGS}/the-daily`,
+      feedAddress: `${BLOGS}/the-daily/feed.xml`,
+    });
+    expect((await site()).secret).toBeNull();
+    // Another address keeps it.
+    expect(
+      await setSite({ address: "https://b.example/{slug}" }),
+    ).toMatchObject({ secret: null, hasSecret: true });
+    const renewed = await setSite({ newSecret: true });
+    expect(renewed.secret).toMatch(/^[\w-]{43}$/);
+    expect(renewed.secret).not.toBe(set.secret);
+    expect(await setSite({ address: "", refreshUrl: null })).toMatchObject({
+      ...{ address: null, refreshUrl: null, hasSecret: false, secret: null },
+    });
+  });
+
+  it("is an admin's to set, and what it is called with an admin's to see", async () => {
+    for (const person of [editor, author, reader, stranger]) {
+      await expect(setSite({}, person)).rejects.toMatchObject({
+        extensions: {
+          code: expect.stringMatching(/^(?:FORBIDDEN|NOT_A_MEMBER)$/) as string,
+        },
+      });
+    }
+    await setSite();
+    for (const person of [reader, stranger]) {
+      await expect(site(person)).rejects.toThrow();
+    }
+    expect(await site(author)).toMatchObject({
+      ...{ address: ADDRESS, refreshUrl: null, hasSecret: null },
+      ...{ secret: null, lastCall: null },
+    });
+  });
+
+  it.each([
+    ["http://blog.example.com/{slug}", /https/],
+    ["https://blog.example.com/", /\{slug\}/],
+    ["https://blog.example.com/{slug}/{slug}", /once/],
+    ["https://{slug}.example.com/", /after the site's name/],
+    ["https://ada:pw@blog.example.com/{slug}", /password/],
+    ["https://blog.example.com/#{slug}", /#/],
+    ["javascript:alert(1)//{slug}", /https/],
+    [`https://blog.example.com/${"a".repeat(600)}/{slug}`, /longer/],
+    ["{slug}", /https/],
+  ])("is refused with a reason: %s", async (address, reason) => {
+    await expect(setSite({ address })).rejects.toMatchObject(
+      refusal("SITE_ADDRESS", reason),
+    );
+    expect((await site()).address).toBeNull();
+  });
+
+  it("and the one to call have to be public", async () => {
+    await expect(
+      setSite({ refreshUrl: "http://blog.example.com/x" }),
+    ).rejects.toMatchObject(refusal("REFRESH_URL", /https/));
+    await expect(
+      setSite({ refreshUrl: "https://127.0.0.1/x" }),
+    ).rejects.toMatchObject(refusal("REFRESH_URL", /private/));
+    await expect(
+      setSite({ address: "https://10.0.0.1/{slug}" }),
+    ).rejects.toMatchObject(refusal("SITE_ADDRESS", /private/));
+  });
+});
+
+describe("the site hears", () => {
+  it("of an article that goes out and is taken down", async () => {
+    await setSite();
+    const id = await out();
+    expect(await read()).not.toBeNull();
+    await run("mastheadTakeOffBlog", { postId: id });
+    expect(await read()).toBeNull();
+    await vi.waitFor(() => expect(told).toHaveLength(2));
+    expect(told.map(({ event, slug }) => [event, slug])).toEqual([
+      ["article.published", "hello"],
+      ["article.removed", "hello"],
+    ]);
+    expect((await site()).lastCall).toMatchObject({
+      ...{ event: "article.removed", ok: true, problem: null },
+    });
+  });
+
+  it("that the blog has another address, or is switched off and on", async () => {
+    await out();
+    await setSite();
+    await vi.waitFor(() => expect(told).toHaveLength(1));
+    const { driveId } = world;
+    const settings = { driveId, slug: "the-nightly", name: "The Nightly" };
+    await run("mastheadUpdateSettings", settings, admin);
+    await vi.waitFor(() => expect(told).toHaveLength(2));
+    expect(told.at(-1)).toMatchObject({
+      ...{ event: "blog.changed", blog: "the-nightly" },
+    });
+    for (const [i, enabled] of [false, true].entries()) {
+      const args = { driveId, id: "blog", enabled };
+      await run("mastheadSetChannelEnabled", args, admin);
+      await vi.waitFor(() => expect(told).toHaveLength(3 + i));
+    }
+    // Nobody outside sees what these change.
+    await run(
+      "mastheadSetChannelEnabled",
+      { driveId, id: x, enabled: false },
+      admin,
+    );
+    await run("mastheadUpdateSettings", { driveId, tagline: "New" }, admin);
+    expect(new Set(told.map(({ event }) => event))).toEqual(
+      new Set(["blog.changed"]),
+    );
+    expect(told).toHaveLength(4);
+  });
+
+  it("nothing of a publication that has published nothing", async () => {
+    await setSite();
+    expect(told).toEqual([]);
+  });
+});
+
+describe("an article that the site doesn't show", () => {
+  const stuck = async () => {
+    await setSite();
+    trouble = "It answers with status 403.";
+    const id = await out([
+      ["blog", "MAIN"],
+      [x, "TEASER"],
+    ]);
+    await look(id, "09:10");
+    expect([status(id), status(id, x)]).toEqual(["UNCLEAR", "WAITING"]);
+    return id;
+  };
+  const actionsFor = async (postId: string) => {
+    const { deliveries } = await run<{
+      deliveries: Record<string, unknown>[];
+    }>("mastheadDeliveries", { postId });
+    return deliveries.find(({ channelId }) => channelId === "blog");
+  };
+
+  it("can be there all the same: a person says so, and the teaser goes", async () => {
+    const id = await stuck();
+    expect(await actionsFor(id)).toMatchObject({
+      ...{ canRetry: true, canConfirm: true, canSkip: true, needsLink: true },
+      where: "https://blog.example.com/hello",
+    });
+    // The site lets only browsers in.
+    fetchPublic.mockImplementation((url: string) =>
+      Promise.resolve({ answer: new Response("", { status: 403 }), url }),
+    );
+    await expect(
+      run("mastheadConfirmDelivery", seen(id)),
+    ).rejects.toMatchObject(refusal("LINK_UNSURE", /private window/));
+    await run("mastheadConfirmDelivery", { ...seen(id), hasOpened: true });
+    await look(id, "09:12");
+    expect(world.deliveryOf(id, "blog")).toMatchObject({
+      ...{ status: "SENT", url: "https://blog.example.com/hello" },
+    });
+    expect(status(id, x)).toBe("SENT");
+    expect(world.engine.arrived[0].input.text).toBe(
+      "Read https://blog.example.com/hello",
+    );
+    expect(await read()).not.toBeNull();
+  });
+
+  it("gets no other link than one on the site", async () => {
+    const id = await stuck();
+    const url = "https://elsewhere.example/hello";
+    await expect(
+      run("mastheadSaveLink", { ...seen(id), url }),
+    ).rejects.toMatchObject(refusal("LINK", /isn't on/));
+    const moved = "https://blog.example.com/2099/hello";
+    await run("mastheadSaveLink", { ...seen(id), url: moved });
+    expect(world.deliveryOf(id, "blog")).toMatchObject({
+      ...{ status: "SENT", url: moved },
+    });
+  });
+
+  it("is sent once more when the site is back", async () => {
+    const id = await stuck();
+    trouble = undefined;
+    await run("mastheadRetryDelivery", seen(id));
+    await look(id, "09:13");
+    expect([status(id), status(id, x)]).toEqual(["SENT", "SENT"]);
+  });
+
+  it("is gone for everybody once somebody leaves it out", async () => {
+    const id = await stuck();
+    expect(await read()).not.toBeNull();
+    await run("mastheadSkipDelivery", seen(id));
+    // With nothing left, it is a draft again.
+    expect(world.stateOf(id)).toMatchObject({
+      status: "DRAFT",
+      deliveries: [],
+    });
+    expect(await read()).toBeNull();
+    await vi.waitFor(() =>
+      expect(told.at(-1)).toMatchObject({ event: "article.removed" }),
+    );
+  });
+
+  it("is gone before the post says so, also after a crash", async () => {
+    const id = await stuck();
+    world.api.beforeNextWrite(() => {
+      throw new Error("the process is gone");
+    });
+    await expect(run("mastheadSkipDelivery", seen(id))).rejects.toThrow();
+    expect(status(id)).toBe("UNCLEAR");
+    expect(await read()).toBeNull();
+  });
+});
+
+it("nobody can say that an article is there that isn't", async () => {
+  await world.enable("blog", false);
+  const id = await out();
+  expect(status(id)).toBe("FAILED");
+  await expect(run("mastheadConfirmDelivery", seen(id))).rejects.toMatchObject(
+    refusal("INVALID", /Send it again/),
+  );
+  const { deliveries } = await run<{ deliveries: { canConfirm: boolean }[] }>(
+    "mastheadDeliveries",
+    { postId: id },
+  );
+  expect(deliveries[0].canConfirm).toBe(false);
+});

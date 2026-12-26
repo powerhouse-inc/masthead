@@ -35,7 +35,7 @@ export const ledgerOf = ({
 }: Pick<Host, "relationalDb">): Ledger =>
   relationalLedger(() => publishingTables(relationalDb));
 
-/** Where the files of sealed copies are served. Task 8b adds the route. */
+/** Where the files of sealed copies are served: see `../blog/media.ts`. */
 export const mediaBaseOf = ({ http }: Pick<Host, "http">): string =>
   `${http.baseUrl}/media`;
 
