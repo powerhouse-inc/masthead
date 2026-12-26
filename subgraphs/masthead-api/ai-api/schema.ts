@@ -21,6 +21,11 @@ export const MastheadAiModel = ph.object("MastheadAiModel", {
     privacySource: ph.String(),
     providerMayKeep: ph.Boolean(),
     problem: ph.String(),
+    aspectRatios: ph.list(text()),
+    resolutions: ph.list(text()),
+    seconds: ph.list(whole()),
+    audioChoice: ph.Boolean(),
+    takesImage: ph.Boolean(),
   },
 });
 
@@ -34,7 +39,13 @@ export const MastheadAi = ph.object("MastheadAi", {
     text: ph.ref(MastheadAiModel),
     image: ph.ref(MastheadAiModel),
     video: ph.ref(MastheadAiModel),
+    videosLostOnNewKey: ph.Int(),
+    videosLostOnKeyRemoval: ph.Int(),
   },
+});
+
+export const MastheadAiImagePrompt = ph.object("MastheadAiImagePrompt", {
+  fields: { prompt: text(), notes: texts() },
 });
 
 export const MastheadAiIdea = ph.object("MastheadAiIdea", {
@@ -145,6 +156,7 @@ export const MastheadAiAnswer = ph.object("MastheadAiAnswer", {
     rewrite: ph.ref(MastheadAiRewrite),
     teasers: ph.ref(MastheadAiTeasers),
     check: ph.ref(MastheadAiCheck),
+    imagePrompt: ph.ref(MastheadAiImagePrompt),
     images: ph.ref(MastheadAiImages),
     video: ph.ref(MastheadAiVideo),
   },
@@ -168,6 +180,8 @@ export const MastheadAiPlan = ph.object("MastheadAiPlan", {
     limitUsd: amount(),
     leftUsd: amount(),
     serverLimitReached: flag(),
+    fits: flag(),
+    characters: ph.Int(),
     aspectRatio: ph.String(),
     resolution: ph.String(),
     seconds: ph.Int(),

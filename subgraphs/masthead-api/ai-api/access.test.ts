@@ -1,5 +1,6 @@
 /** Every role against every call of the AI. */
 import { createTestApi, PEOPLE, refusal } from "../testing.js";
+import { aiEntries } from "./index.js";
 import { createTestAiApi, request } from "./testing.js";
 
 const test = await createTestAiApi();
@@ -17,6 +18,8 @@ const TEXT_AND_IMAGES = [
   "mastheadAiCheck",
   "mastheadAiImages",
   "mastheadAiPlanImages",
+  "mastheadAiImagePrompt",
+  "mastheadAiPlanImagePrompt",
   "mastheadAiFile",
 ] as const;
 const VIDEO = [
@@ -50,7 +53,14 @@ const argsOf = (): Record<(typeof ALL)[number], object> => ({
   },
   mastheadAiTeasers: { request: request(), ...post, channelIds: ["blog"] },
   mastheadAiCheck: { request: request(), ...post },
-  mastheadAiImages: { request: request(), count: 1, prompt: "A harbour" },
+  mastheadAiImages: {
+    request: request(),
+    count: 1,
+    prompt: "A harbour",
+    acceptedMaxUsd: 1,
+  },
+  mastheadAiImagePrompt: { request: request(), ...post, acceptedMaxUsd: 1 },
+  mastheadAiPlanImagePrompt: post,
   mastheadAiPlanImages: { count: 1 },
   mastheadAiFile: { ref: "attachment://v1:guess", offset: 0 },
   mastheadAiVideo: {
@@ -127,9 +137,14 @@ describe.each([
   });
 });
 
-it("covers every call of the AI", () => {
-  const all = test.api.mutations.filter((one) => one.startsWith("mastheadAi"));
-  expect(ALL).toEqual(expect.arrayContaining(all));
+it("covers every call of the AI, queries too", () => {
+  const all: string[] = [];
+  const name = (one: string) => void all.push(one);
+  aiEntries({ query: name, mutation: name } as unknown as Parameters<
+    typeof aiEntries
+  >[0]);
+  expect(all.length).toBeGreaterThan(15);
+  expect([...ALL].sort()).toEqual(all.sort());
 });
 
 it("refuses every call where the permissions aren't enforced", async () => {

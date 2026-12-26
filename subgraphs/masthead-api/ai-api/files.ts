@@ -42,7 +42,7 @@ export async function requirePost(
 
 /** Whether the member asked for this file, and as what. */
 async function ownKind(
-  { db, kit }: Runtime,
+  { db, kit, unnoted }: Runtime,
   { publication, actor }: Member,
   ref: string,
 ): Promise<"image" | "video" | null> {
@@ -52,8 +52,11 @@ async function ownKind(
     .where("publication_id", "=", publication.header.id)
     .where("actor_id", "=", actor.id)
     .where("ref", "=", ref)
-    .executeTakeFirst();
-  if (image) return "image";
+    .executeTakeFirst()
+    // What couldn't be written may not be readable either.
+    .catch(() => undefined);
+  const own = [publication.header.id, actor.id, ref].join("\n");
+  if (image || unnoted.has(own)) return "image";
   const video = await kit.db
     .selectFrom("jobs")
     .select("id")

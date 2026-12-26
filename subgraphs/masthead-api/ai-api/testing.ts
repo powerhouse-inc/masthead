@@ -56,16 +56,19 @@ function memoryFiles() {
       kept.set(ref, file);
       return { ref };
     },
-    download({ ref }) {
+    async download({ ref }) {
       const file = kept.get(ref);
-      if (!file) return Promise.reject(new Error("no such file"));
-      return Promise.resolve({
+      if (!file) throw new Error("no such file");
+      await store.held;
+      return {
         header: { sizeBytes: file.size, mimeType: file.type },
         body: file.stream(),
-      });
+      };
     },
   };
-  return { files, kept };
+  /** Downloads wait for this. */
+  const store = { files, kept, held: Promise.resolve() };
+  return store;
 }
 
 export async function createTestAiApi() {
@@ -108,6 +111,12 @@ export async function createTestAiApi() {
     env,
     lines,
     kept: store.kept,
+    /** Lets no download go on until the result is called. */
+    holdDownloads() {
+      let release = () => {};
+      store.held = new Promise<void>((done) => (release = done));
+      return () => release();
+    },
     get api() {
       return room.api;
     },

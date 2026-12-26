@@ -204,6 +204,7 @@ it("lets no key and no text into a log line, an error or a document", async () =
     request: request(),
     count: 1,
     prompt: secret,
+    acceptedMaxUsd: 1,
   });
   const snapshot = test.api.snapshot();
   lines.mockRestore();

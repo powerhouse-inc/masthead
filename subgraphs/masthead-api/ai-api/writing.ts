@@ -15,7 +15,15 @@ import type { TeaserChannel } from "../ai/teasers.js";
 import { check, draft, ideas, rewrite, teasers } from "../ai/text.js";
 import type { PublicationDocument } from "../permissions/find.js";
 import { refusal } from "../errors.js";
-import { asked, askerOf, atMost, LENGTHS, paid, PAID } from "./common.js";
+import {
+  asked,
+  askerOf,
+  atMost,
+  LENGTHS,
+  paid,
+  PAID,
+  postOf,
+} from "./common.js";
 import {
   MastheadAiCheck,
   MastheadAiDraft,
@@ -27,14 +35,6 @@ import {
 const required = () => ph.String({ required: true });
 const list = () => ph.list(required(), { required: true });
 const POST = { title: required(), excerpt: required(), text: required() };
-
-function postOf(args: { title: string; excerpt: string; text: string }) {
-  const { title, excerpt, text } = args;
-  atMost(LENGTHS.title, title);
-  atMost(LENGTHS.excerpt, excerpt);
-  atMost(LENGTHS.text, text);
-  return { title, excerpt, text };
-}
 
 /** The channel's module, with the limit that this connection has. */
 function teaserChannel(

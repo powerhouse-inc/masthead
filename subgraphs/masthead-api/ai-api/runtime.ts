@@ -12,6 +12,7 @@ import type { AiSettings, Environment } from "../ai/deps.js";
 import { POLL_MS, tick } from "../ai/jobs.js";
 import { startAi, type Kit } from "../ai/kit.js";
 import { AI_NAMESPACE, type AiDB } from "../ai/tables.js";
+import { createSlots } from "./limits.js";
 import { badSetting } from "./problems.js";
 import { open } from "./secrets.js";
 import { expireAnswers } from "./requests.js";
@@ -49,6 +50,10 @@ export interface Runtime extends Pick<AiParts, "now" | "env" | "files"> {
   fetch: typeof fetch;
   /** The calls that are being made now, by publication, person and request. */
   running: Map<string, { hash: string; answer: Promise<unknown> }>;
+  /** Limits what happens at once. */
+  slots: ReturnType<typeof createSlots>;
+  /** Images whose maker couldn't be stored, so that they can be opened. */
+  unnoted: Set<string>;
   stop: () => Promise<void>;
 }
 
@@ -57,6 +62,8 @@ interface Holder {
   given?: Partial<AiParts>;
   started?: Promise<Runtime>;
 }
+
+const STOP_MS = 5_000;
 
 /** Kept on `globalThis`: processors and subgraphs may be separate bundles. */
 const KEY = Symbol.for("masthead.ai");
@@ -137,14 +144,24 @@ async function start(subgraph?: BaseSubgraph): Promise<Runtime> {
     env,
     files,
     running: new Map(),
+    slots: createSlots(),
+    unnoted: new Set(),
     async stop() {
       clearInterval(timer);
-      await moving;
+      // Not for long: a stalled download takes minutes to give up.
+      await Promise.race([
+        Promise.all(rounds),
+        new Promise((done) => setTimeout(done, STOP_MS).unref()),
+      ]);
     },
   };
-  let moving = Promise.resolve();
+  // A round doesn't wait for the one before it: one stalled download mustn't
+  // hold up everybody's videos.
+  const rounds = new Set<Promise<void>>();
   const move = () => {
-    moving = moving.then(() => advance(runtime));
+    const round = advance(runtime);
+    rounds.add(round);
+    void round.finally(() => rounds.delete(round));
   };
   const timer = setInterval(move, POLL_MS);
   timer.unref();

@@ -18,6 +18,7 @@ import type { Kind } from "../ai/tables.js";
 import { isAnswer } from "../errors.js";
 import { CALL, DONE } from "../shared.js";
 import { asked, checkedIds, ownerOf, type Asked } from "./common.js";
+import { changeKey, videosAtStake } from "./keys.js";
 import { leftOf, videoById } from "./media.js";
 import { keyMalformed, MASTER_KEY, ownKeyUnused } from "./problems.js";
 import { keptAnswer } from "./requests.js";
@@ -44,6 +45,31 @@ const chosenId = ({ member, env }: Asked, kind: Kind) =>
   member.publication.state.global[`${kind}Model`]?.trim() ||
   defaultFor(kind, env);
 
+const NO_CHOICES = {
+  aspectRatios: null,
+  resolutions: null,
+  seconds: null,
+  audioChoice: null,
+  takesImage: null,
+};
+
+/** What the page can offer to choose with this model. */
+function choicesOf(model: ModelOf<Kind>) {
+  if (model.kind === "text") return NO_CHOICES;
+  const shapes = {
+    aspectRatios: [...model.aspectRatios],
+    resolutions: [...model.resolutions],
+  };
+  return model.kind === "image"
+    ? { ...NO_CHOICES, ...shapes, takesImage: model.takesImage }
+    : {
+        ...shapes,
+        seconds: [...model.seconds],
+        audioChoice: model.hasAudioChoice,
+        takesImage: model.takesFirstFrame,
+      };
+}
+
 /** The model that a publication uses, and what to say about privacy. */
 async function modelFor(to: Asked, kind: Kind) {
   try {
@@ -55,6 +81,7 @@ async function modelFor(to: Asked, kind: Kind) {
       privacySource: note.source,
       providerMayKeep: model.providerMayKeep,
       problem: null,
+      ...choicesOf(model),
     };
   } catch (error) {
     if (!isAnswer(error)) throw error;
@@ -64,6 +91,7 @@ async function modelFor(to: Asked, kind: Kind) {
       privacySource: null,
       providerMayKeep: null,
       problem: error.message,
+      ...NO_CHOICES,
     };
   }
 }
@@ -119,6 +147,9 @@ async function whatThereIs(to: Asked) {
     text,
     image,
     video,
+    ...(can(member.actor.role, "manageSettings", false)
+      ? await videosAtStake(to, ownerOf(to).publicationId, isOpenRouter)
+      : { videosLostOnNewKey: null, videosLostOnKeyRemoval: null }),
   };
 }
 
@@ -215,6 +246,7 @@ export const adminEntries = <TSubgraph extends BaseSubgraph>(
         rewrite: null,
         teasers: null,
         check: null,
+        imagePrompt: null,
         images: null,
         video: null,
       };
@@ -223,7 +255,7 @@ export const adminEntries = <TSubgraph extends BaseSubgraph>(
       const needs =
         action === "video"
           ? "useVideoAi"
-          : action === "images"
+          : action === "images" || action === "imagePrompt"
             ? "useImageAi"
             : "useTextAi";
       if (!can(to.member.actor.role, needs, false)) {
@@ -322,13 +354,15 @@ export const adminEntries = <TSubgraph extends BaseSubgraph>(
         set_by: actorId,
         set_at: to.now().toISOString(),
       };
-      await to.db
-        .insertInto("keys")
-        .values({ publication_id: publicationId, ...row })
-        .onConflict((conflict) =>
-          conflict.column("publication_id").doUpdateSet(row),
-        )
-        .execute();
+      await changeKey(to, publicationId, key, () =>
+        to.db
+          .insertInto("keys")
+          .values({ publication_id: publicationId, ...row })
+          .onConflict((conflict) =>
+            conflict.column("publication_id").doUpdateSet(row),
+          )
+          .execute(),
+      );
       return true;
     },
   }),
@@ -339,10 +373,13 @@ export const adminEntries = <TSubgraph extends BaseSubgraph>(
     type: DONE,
     resolve: async (call) => {
       const to = await asked(call, "manageSettings");
-      await to.db
-        .deleteFrom("keys")
-        .where("publication_id", "=", ownerOf(to).publicationId)
-        .execute();
+      const { publicationId } = ownerOf(to);
+      await changeKey(to, publicationId, null, () =>
+        to.db
+          .deleteFrom("keys")
+          .where("publication_id", "=", publicationId)
+          .execute(),
+      );
       return true;
     },
   }),

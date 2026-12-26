@@ -2,6 +2,7 @@
  * What the API itself refuses around AI, each with what to do next. What the AI
  * functions refuse is in `../ai/problems.ts`.
  */
+import { GraphQLError } from "graphql";
 import { problem } from "../errors.js";
 
 const OPERATOR = "whoever runs the Switchboard";
@@ -65,10 +66,17 @@ export const answerGone = () =>
     "This answer was kept for a day and is gone. Start the call again with a new request.",
   );
 
-export const videoRunning = () =>
-  problem(
-    "AI_VIDEO_RUNNING",
+/** `postId` says where the one that is being made is. */
+export const videoRunning = (postId: string) =>
+  new GraphQLError(
     "A video of yours is still being made for this publication. Wait until it is done, then start the next one.",
+    { extensions: { code: "AI_VIDEO_RUNNING", postId } },
+  );
+
+export const tooManyAtOnce = () =>
+  problem(
+    "AI_TOO_MANY_AT_ONCE",
+    "Too many images or files are being worked on right now. Wait until one is done, then try again.",
   );
 
 export const postNotFound = () =>

@@ -9,7 +9,6 @@ import {
   MP4,
   PNG,
   request,
-  says,
   started,
 } from "./testing.js";
 import { tickNow } from "./runtime.js";
@@ -32,7 +31,13 @@ interface Job {
 const makeImages = (more: object = {}, person = author) =>
   test.run<Images>(
     "mastheadAiImages",
-    { request: request(), count: 1, prompt: "A harbour", ...more },
+    {
+      request: request(),
+      count: 1,
+      prompt: "A harbour",
+      acceptedMaxUsd: 1,
+      ...more,
+    },
     person,
   );
 const open = (ref: string, person: string, offset = 0) =>
@@ -114,13 +119,6 @@ describe("images", () => {
       test.run("mastheadAiAnswer", { request: id }, author),
     ).resolves.toMatchObject({ state: "DONE", images: made });
     expect(test.service.sent).toHaveLength(1);
-  });
-
-  it("are drafted a prompt from the post", async () => {
-    test.service.answer(says({ prompt: "Gulls at dawn" }), image());
-    await expect(
-      makeImages({ prompt: null, title: "Gulls", text: "Gulls." }),
-    ).resolves.toMatchObject({ prompt: "Gulls at dawn" });
   });
 
   it("can start from one of the person's own, or from a post's", async () => {

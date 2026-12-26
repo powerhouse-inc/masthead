@@ -86,3 +86,12 @@ export function checkedIds(...ids: (string | null | undefined)[]): void {
     throw badInput("An id is too long. Reload the page.");
   }
 }
+
+/** A post as the page has it, within the limits. */
+export function postOf(args: { title: string; excerpt: string; text: string }) {
+  const { title, excerpt, text } = args;
+  atMost(LENGTHS.title, title);
+  atMost(LENGTHS.excerpt, excerpt);
+  atMost(LENGTHS.text, text);
+  return { title, excerpt, text };
+}
