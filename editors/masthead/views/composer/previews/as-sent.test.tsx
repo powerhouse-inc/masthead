@@ -11,8 +11,11 @@ import type { IntegrationModule } from "../../../../../integrations/types.js";
 import { blocking, compose, problems } from "../../../../../lib/compose.js";
 import { publishInput } from "../../../../../lib/publish-input.js";
 import { notesFor } from "../../../../../lib/sent/notes.js";
-import { sendTo } from "../../../../../pieces/shared/platforms-testing.js";
-import { readAt, readHtml } from "../../../dev/as-sent.js";
+import {
+  FILES,
+  sendTo,
+} from "../../../../../pieces/shared/platforms-testing.js";
+import { fileIn, readAt, readHtml } from "../../../dev/as-sent.js";
 import { MAIN_LINK, randomPost } from "../../../dev/random-post.js";
 import { sampleNewsroom } from "../../../dev/sample.js";
 import { ReadyProvider } from "../../../lib/use-newsroom.js";
@@ -64,7 +67,7 @@ const close = (text: string) => text.replace(/[\s\u200b]+/g, "");
 const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function show(module: IntegrationModule, seed: number) {
-  const { state } = randomPost(seed, module);
+  const { state, place } = randomPost(seed, module);
   const fine = () => ({
     enabled: true,
     connected: true,
@@ -101,7 +104,8 @@ function show(module: IntegrationModule, seed: number) {
       {preview}
     </ReadyProvider>,
   );
-  return { input, media, markup };
+  const isWithout = state.coverId !== null && place.withoutMedia;
+  return { input, media, markup, isWithout };
 }
 
 describe.each(sending.map((module) => [module.id, module] as const))(
@@ -109,17 +113,33 @@ describe.each(sending.map((module) => [module.id, module] as const))(
   (id, module) => {
     it(`says what the piece sends, in ${POSTS} random posts`, async () => {
       let count = 0;
+      const met = { files: 0, without: 0, long: 0 };
       for (let seed = 1; count < POSTS; seed++) {
         const shown = show(module, seed);
         if (!shown) continue;
         count++;
-        const { input, media, markup } = shown;
+        const { input, media, markup, isWithout } = shown;
         const given = await sendTo(id, input);
         expect(given.error, `seed ${seed}`).toBeNull();
         const sent = await readAt(id, given.posts, given.requests, input);
         const parts = partsOf(markup);
         const isFolded = markup.includes("mh-pv-more");
         const about = `seed ${seed}\n${input.markdown}`;
+
+        // The file that goes along, and the words about it. A page that is read
+        // out names it by them.
+        const file = fileIn(given.requests, input, FILES);
+        const shownFile =
+          /class="mh-media" role="img" aria-label="([^"]*)" data-kind="(\w+)"/.exec(
+            markup,
+          );
+        expect(shownFile?.[2] ?? null, about).toBe(file?.kind ?? null);
+        if (file?.isDescribed) {
+          expect(readHtml(shownFile![1]).text, about).toBe(media?.alt);
+        }
+        if (file) met.files++;
+        if (isWithout) met.without++;
+        if (isFolded) met.long++;
 
         // No place is told who wrote it: it shows whose account it is.
         expect(markup, about).not.toContain("Somebody Else");
@@ -180,6 +200,13 @@ describe.each(sending.map((module) => [module.id, module] as const))(
           Boolean(media?.aiGenerated) && !sent.saysAi,
         );
       }
+      // What is compared has to be there, or nothing would be noticed.
+      const { image, video } = module.content;
+      if (image.use !== "none" || video.use !== "none") {
+        expect(met.files).toBeGreaterThan(9);
+        expect(met.without).toBeGreaterThan(0);
+      }
+      if (id === "x") expect(met.long).toBeGreaterThan(9);
     }, 60_000);
   },
 );

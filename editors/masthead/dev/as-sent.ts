@@ -25,6 +25,51 @@ export interface AsRead {
   saysAi: boolean;
 }
 
+/** The file that a platform got, and whether it was told what it shows. */
+export interface SentFile {
+  kind: "IMAGE" | "VIDEO";
+  isDescribed: boolean;
+}
+
+/** In the forms in which a request can hold a text. */
+const formsOf = (text: string) => {
+  const json = JSON.stringify(text).slice(1, -1);
+  const html = text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+  const url = new URLSearchParams({ text }).toString().slice("text=".length);
+  return [text, json, html, JSON.stringify(html).slice(1, -1), url];
+};
+
+/**
+ * Looks through all that was sent, whatever its form: the file itself, or its
+ * address for a platform that loads it from there.
+ */
+export function fileIn(
+  all: readonly Received[],
+  { media }: PublishInput,
+  files: Record<string, Buffer>,
+): SentFile | null {
+  const [file] = media;
+  if (!file) return null;
+  const address = encodeURIComponent(file.mimeType);
+  const isSent = all.some(
+    ({ body, path }) =>
+      body.includes(files[file.mimeType]) ||
+      body.includes(address) ||
+      body.includes(encodeURIComponent(address)) ||
+      path.includes(address),
+  );
+  const isDescribed = all.some(({ body, path }) =>
+    formsOf(file.alt).some(
+      (form) => body.includes(form) || path.includes(form),
+    ),
+  );
+  return isSent ? { kind: file.kind, isDescribed } : null;
+}
+
 type Json = Record<string, unknown>;
 const textOf = (value: unknown) => (typeof value === "string" ? value : "");
 const jsonOf = ({ body }: Received) => JSON.parse(body.toString()) as Json;
