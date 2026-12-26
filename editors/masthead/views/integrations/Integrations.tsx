@@ -4,6 +4,7 @@ import { can } from "../../../../lib/roles.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { adminsOf } from "../../lib/room.js";
 import { joined } from "../../lib/time.js";
+import { turnTo } from "../../lib/use-place.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, EmptyState, Field, Icon } from "../../ui/index.js";
 import { CellRow } from "./CellRow.js";
@@ -41,7 +42,7 @@ export function Integrations({ place: { id, detail } }: { place: Place }) {
   const follow = useCallback((channelId: string) => {
     setMade(`${channelId} null`);
     // In place of the old address: going back there would make another one.
-    window.location.replace(hrefOf("integrations", channelId));
+    turnTo(hrefOf("integrations", channelId));
   }, []);
   return (
     <div className="px-(--mh-gutter) pt-6 pb-20">
