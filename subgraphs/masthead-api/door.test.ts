@@ -834,12 +834,17 @@ describe("the date of an action", () => {
   });
 
   it("gets somebody through right after one whose clock is fast", async () => {
-    const postId = await newPost();
-    const from = Date.now() + 450;
-    await reactor.send(postId, eli.id, [comment(eli)], { from });
-    await expect(
-      reactor.act(postId, bo.id, [comment(bo)], { from: Date.now() }),
-    ).resolves.toMatchObject({ tries: 2 });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const postId = await newPost();
+      const from = Date.now() + 450;
+      await reactor.send(postId, eli.id, [comment(eli)], { from });
+      await expect(
+        reactor.act(postId, bo.id, [comment(bo)], { from: Date.now() }),
+      ).resolves.toMatchObject({ tries: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
