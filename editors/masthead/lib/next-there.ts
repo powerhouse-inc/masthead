@@ -40,3 +40,24 @@ export function nextThere(
   found.held.sort(byTime);
   return found;
 }
+
+const posts = (count: number) => `${count} ${count === 1 ? "post" : "posts"}`;
+
+/**
+ * What a channel gets between the press that drops its old keys and new ones
+ * that work: `lost` posts lose it then, `held` ones get nothing there already.
+ */
+export function untilNewKeys(
+  serviceName: string,
+  { lost, held, isOn }: { lost: number; held: number; isOn: boolean },
+): string {
+  const gets = `Until the new ones work, ${serviceName} gets nothing`;
+  if (lost > 0) {
+    return `${gets}, and ${posts(lost)} ${lost === 1 ? "loses" : "lose"} it:`;
+  }
+  if (held === 0) return `${gets}. No post is planned for it.`;
+  const wait = `${posts(held)} ${held === 1 ? "waits" : "wait"} for it`;
+  return isOn
+    ? `${gets}. ${wait} already.`
+    : `It gets nothing now anyway, and ${wait}.`;
+}

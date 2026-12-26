@@ -2,9 +2,11 @@
 import { useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import type { IntegrationModule } from "../../../../integrations/types.js";
+import { nextThere, untilNewKeys } from "../../lib/next-there.js";
 import type { Channel, ConnectForm } from "../../lib/newsroom.js";
+import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Field } from "../../ui/index.js";
-import { Affected, postCount } from "../Affected.js";
+import { Affected } from "../Affected.js";
 import { guideOf, linked } from "./guide.js";
 import { KeyFields } from "./KeyFields.js";
 import { useLeaving } from "./LeaveDialog.js";
@@ -117,13 +119,16 @@ export function KeysForm({
 
 /** What new keys do to a channel that works. */
 function OldKeys({
-  channel: { id },
+  channel: { id, enabled },
   serviceName,
 }: {
   channel: Channel;
   serviceName: string;
 }) {
   const { lines } = useLeaving(id, "rekey");
+  const { posts, workflowsMissing } = useReady();
+  const room = useRoom();
+  const { held } = nextThere(id, posts, room, workflowsMissing === null);
   return (
     <div className="mh-notes" data-look="red">
       <p className="font-semibold">
@@ -131,10 +136,11 @@ function OldKeys({
         ones turn out wrong. Nobody can bring them back.
       </p>
       <p>
-        Until the new ones work, {serviceName} gets nothing
-        {lines.length === 0
-          ? ". No post is planned for it."
-          : `, and ${postCount(lines.length)} ${lines.length === 1 ? "loses" : "lose"} it:`}
+        {untilNewKeys(serviceName, {
+          lost: lines.length,
+          held: held.length,
+          isOn: enabled,
+        })}
       </p>
       <Affected lines={lines} />
     </div>
