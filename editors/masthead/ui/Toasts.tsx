@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,8 +12,9 @@ import {
 import { useHold } from "./use-hold.js";
 import {
   lastUndo,
+  letIn,
   nextUndo,
-  withToast,
+  type Said,
   type Shown,
   type Toast,
 } from "./toast-list.js";
@@ -21,7 +23,7 @@ export type { Toast };
 
 interface Toaster {
   say: (toast: Toast) => void;
-  /** Does what the visible toast's Undo does. False if there is none. */
+  /** Does what the last toast's Undo does. False if there is none. */
   undoLast: () => boolean;
 }
 
@@ -37,25 +39,43 @@ const SHOWN_FOR = 8000;
 
 /** Says what has just happened, the latest at the bottom, at the bottom left. */
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [shown, setShown] = useState<readonly Shown[]>([]);
+  const [said, setSaid] = useState<Said>({ shown: [], waiting: [] });
+  const { shown } = said;
   /** Also between two drawings, for two things said at once. */
-  const current = useRef(shown);
+  const current = useRef(said);
   const count = useRef(0);
 
   const { isHeld, box, on, passFocus } = useHold(shown);
 
-  const show = useCallback((next: readonly Shown[]) => {
+  const show = useCallback((next: Said) => {
     current.current = next;
-    setShown(next);
+    setSaid(next);
   }, []);
+  // A new one would move the others away from under the pointer or the focus,
+  // so it comes in once they are free.
+  useLayoutEffect(() => {
+    const before = current.current;
+    if (isHeld || before.waiting.length === 0) return;
+    const next = letIn(before);
+    const isSame =
+      next.shown === before.shown &&
+      next.waiting.length === before.waiting.length;
+    if (!isSame) show(next);
+  }, [said, isHeld, show]);
   const say = useCallback(
-    (toast: Toast) => show(withToast(current.current, toast, ++count.current)),
+    (toast: Toast) => {
+      const { shown, waiting } = current.current;
+      const next = { ...toast, id: ++count.current };
+      show({ shown, waiting: [...waiting, next] });
+    },
     [show],
   );
   const close = useCallback(
     (id: number) => {
-      passFocus(id, nextUndo(current.current, id));
-      show(current.current.filter((toast) => toast.id !== id));
+      const { shown, waiting } = current.current;
+      passFocus(id, nextUndo(shown, id));
+      const others = (toast: Shown) => toast.id !== id;
+      show({ shown: shown.filter(others), waiting: waiting.filter(others) });
     },
     [show, passFocus],
   );
@@ -67,7 +87,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [close],
   );
   const undoLast = useCallback(() => {
-    const last = lastUndo(current.current);
+    // Also what still waits: it is what was done last.
+    const { shown, waiting } = current.current;
+    const last = lastUndo([...shown, ...waiting]);
     if (last) takeBack(last);
     return last !== null;
   }, [takeBack]);

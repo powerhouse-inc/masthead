@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   lastUndo,
+  letIn,
   MOST,
   nextUndo,
   withToast,
@@ -52,6 +53,25 @@ describe("what was said", () => {
     // Among themselves the oldest goes first.
     all = say(all, "Or that.", { isRefusal: true });
     expect(texts(all)).toEqual(["Nor that.", "And not that.", "Or that."]);
+  });
+  it("comes in as far as there is room for it", () => {
+    const toast = (id: number, more = {}) => ({ id, text: `${id}`, ...more });
+    const come = letIn({
+      shown: [toast(1, { undo })],
+      waiting: [toast(2), toast(3, { undo })],
+    });
+    expect(texts(come.shown)).toEqual(["1", "3"]);
+    expect(come.waiting).toEqual([]);
+    const refusals = [1, 2, 3].map((id) => toast(id, { isRefusal: true }));
+    const full = letIn({
+      shown: refusals,
+      waiting: [toast(4, { undo }), toast(5)],
+    });
+    expect(full.shown).toEqual(refusals);
+    // What can be pressed waits for room, and what only says something doesn't.
+    expect(texts(full.waiting)).toEqual(["4"]);
+    const freed = letIn({ ...full, shown: refusals.slice(1) });
+    expect(texts(freed.shown)).toEqual(["2", "3", "4"]);
   });
   it("is taken back by the keys from the last one on", () => {
     let all = say([], "One is gone.", { undo });

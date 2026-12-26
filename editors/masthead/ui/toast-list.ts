@@ -37,6 +37,27 @@ export function withToast(
   return all;
 }
 
+export interface Said {
+  shown: readonly Shown[];
+  /** Said, and not on the screen yet. */
+  waiting: readonly Shown[];
+}
+
+/**
+ * Puts what waits on the screen. What one can press goes on waiting while only
+ * refusals are there.
+ */
+export function letIn({ shown, waiting }: Said): Said {
+  let all = shown;
+  const left: Shown[] = [];
+  for (const toast of waiting) {
+    const next = withToast(all, toast, toast.id);
+    if (next.some(({ id }) => id === toast.id)) all = next;
+    else if (hasButton(toast)) left.push(toast);
+  }
+  return { shown: all, waiting: left };
+}
+
 /** What Ctrl+Z takes back: the last thing first. */
 export const lastUndo = (shown: readonly Shown[]): Shown | null =>
   shown.findLast(({ undo }) => undo !== undefined) ?? null;
