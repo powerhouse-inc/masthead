@@ -1,4 +1,4 @@
-import { withLock, withShared, withSlowLock } from "./locks.js";
+import { withLock, withLongLock, withShared } from "./locks.js";
 import { refusal } from "./testing.js";
 
 const later = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -138,24 +138,27 @@ describe("a task that doesn't end", () => {
     await over;
   });
 
+  it("isn't meant where it is known to take long, such as a post on its way", async () => {
+    const seen: string[] = [];
+    const long = (name: string) =>
+      withLongLock("channel", async () => {
+        seen.push(name);
+        await new Promise((go) => setTimeout(go, 600_000));
+      });
+    const both = [long("first"), long("second")];
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(seen).toEqual(["first"]);
+    await vi.advanceTimersByTimeAsync(601_000);
+    await Promise.all(both);
+    expect(seen).toEqual(["first", "second"]);
+    expect(log).not.toHaveBeenCalled();
+  });
+
   it("isn't meant if many wait for each other, and each is quick", async () => {
     const quick = () => new Promise<void>((go) => setTimeout(go, 1000));
     const all = Array.from({ length: 50 }, () => withLock("busy", quick));
     await vi.advanceTimersByTimeAsync(50_000);
     await Promise.all(all);
-    expect(log).not.toHaveBeenCalled();
-  });
-
-  it("may take long if it waits for servers elsewhere", async () => {
-    const minutes = () => new Promise<void>((go) => setTimeout(go, 600_000));
-    const seen: string[] = [];
-    const first = withSlowLock("channel", minutes);
-    const next = withSlowLock("channel", async () => void seen.push("next"));
-    await vi.advanceTimersByTimeAsync(599_000);
-    expect(seen).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1000);
-    await Promise.all([first, next]);
-    expect(seen).toEqual(["next"]);
     expect(log).not.toHaveBeenCalled();
   });
 });

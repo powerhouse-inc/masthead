@@ -46,15 +46,7 @@ type Task<T> = () => Promise<T>;
  * for a key while holding it: that waits forever.
  */
 export const withLock = <T>(key: string, task: Task<T>): Promise<T> =>
-  inLine(key, task, { shares: false });
-
-/**
- * The same for work that waits for servers elsewhere, such as sending to a
- * channel. That can take many minutes and nothing is wrong then, so whoever is
- * next waits as long as it takes.
- */
-export const withSlowLock = <T>(key: string, task: Task<T>): Promise<T> =>
-  inLine(key, task, { shares: false, isSlow: true });
+  inLine(key, task, false);
 
 /**
  * Runs the task beside others that share the key, but never beside one that has
@@ -62,31 +54,38 @@ export const withSlowLock = <T>(key: string, task: Task<T>): Promise<T> =>
  * only.
  */
 export const withShared = <T>(key: string, task: Task<T>): Promise<T> =>
-  inLine(key, task, { shares: true });
+  inLine(key, task, true);
+
+/**
+ * The same as `withLock` for a task that may honestly take many minutes, such as
+ * sending a post. It waits as long for others like it, and nobody is told that
+ * something is wrong.
+ */
+export const withLongLock = <T>(key: string, task: Task<T>): Promise<T> =>
+  inLine(key, task, false, true);
 
 async function inLine<T>(
   key: string,
   task: Task<T>,
-  { shares, isSlow = false }: { shares: boolean; isSlow?: boolean },
+  shares: boolean,
+  isLong = false,
 ): Promise<T> {
   const start = Promise.resolve();
   const line = lines.get(key) ?? { alone: start, all: start, length: 0 };
   lines.set(key, line);
   const { promise: gone, reject: go } = Promise.withResolvers<never>();
   let hasGone = false;
-  const patience = isSlow
-    ? undefined
-    : setTimeout(() => {
-        hasGone = true;
-        go(busy());
-      }, PATIENCE_MS);
+  const giveUp = () => {
+    hasGone = true;
+    go(busy());
+  };
+  const patience = isLong ? undefined : setTimeout(giveUp, PATIENCE_MS);
   const run = (shares ? line.alone : line.all).then(async () => {
     clearTimeout(patience);
     // Its caller has the answer already that nothing was changed.
     if (hasGone) return gone;
-    const watch = isSlow
-      ? undefined
-      : setTimeout(() => logFailure(key, STUCK), LONGEST_MS);
+    const tell = () => logFailure(key, STUCK);
+    const watch = isLong ? undefined : setTimeout(tell, LONGEST_MS);
     try {
       return await task();
     } finally {
@@ -100,7 +99,7 @@ async function inLine<T>(
   line.length++;
   // Not when the caller goes: the key is held until the task is over.
   void over.then(() => {
-    if (--line.length === 0) lines.delete(key);
+    if (--line.length === 0 && lines.get(key) === line) lines.delete(key);
   });
   return Promise.race([run, gone]);
 }

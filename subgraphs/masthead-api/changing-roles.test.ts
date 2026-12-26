@@ -144,7 +144,7 @@ describe("what somebody did right after they got another role", () => {
     // His clock is fast, and the reactor judges again what is later than a
     // change of members.
     await reactor.act(postId, bo.id, [comment(bo)], {
-      from: Date.now() + 400,
+      from: Date.now() + 90,
     });
     await room.run("mastheadAddMember", {
       id: `0x${"77".repeat(20)}`,
@@ -190,7 +190,7 @@ describe("if the door went by the dates of the post alone", () => {
         status: "CHANGES_REQUESTED",
       });
       vi.useFakeTimers({ toFake: ["Date"] });
-      const from = Date.now() + 400;
+      const from = Date.now() + 90;
       await reactor.act(postId, bo.id, [comment(bo)], { from });
       const gus = { id: `0x${"77".repeat(20)}`, name: "Gus", role: "AUTHOR" };
       await room.run("mastheadAddMember", gus);
@@ -216,7 +216,7 @@ describe("what somebody did right before they got another role", () => {
   it("stays, though their clock is fast", async () => {
     const postId = await room.post(bo.id);
     await reactor.act(postId, cy.id, [write(cy, "Cy's text")], {
-      from: Date.now() + 400,
+      from: Date.now() + 90,
     });
     const other = await room.post(bo.id);
     await setRole(cy, "AUTHOR");
@@ -230,12 +230,53 @@ describe("what somebody did right before they got another role", () => {
   it("stays, too, if they have to leave", async () => {
     const postId = await room.post(bo.id);
     await reactor.act(postId, cy.id, [write(cy, "Cy's text")], {
-      from: Date.now() + 400,
+      from: Date.now() + 90,
     });
     await room.run("mastheadRemoveMember", cy);
     await reactor.quiet();
     await expect(stateOf(postId)).resolves.toMatchObject({ body: "Cy's text" });
     await expectAgreement(postId);
+  });
+});
+
+describe("a copy that has got a post before its groups", () => {
+  it("has the date of a change that it doesn't hold yet, but not its operation", async () => {
+    const postId = await room.post(bo.id);
+    await setRole(rae, "EDITOR");
+    const { changedAt } = await reactor.act(postId, rae.id, [
+      write(rae, "Rae's text"),
+    ]);
+    const own = (await reactor.operations(postId)).at(-1)?.action.id;
+    const subject = { address: PEOPLE.admin };
+    /** What the app of whoever has written it can tell. */
+    const look = async () => {
+      const { header, state } = await replica.client.read.get(postId, {
+        subject,
+      });
+      const rows = await replica.operations(postId);
+      return {
+        body: (state as { global?: { body: string } }).global?.body,
+        hasDate: header.lastModifiedAtUtcIso >= changedAt,
+        hasOwn: rows.some(
+          ({ action, error, deniedReason }) =>
+            action.id === own && !error && !deniedReason,
+        ),
+      };
+    };
+    // Rae isn't in it yet.
+    const { admins, editors, authors } = room.groups;
+    await copy(postId, admins, authors);
+    await expect(look()).resolves.toEqual({
+      body: "",
+      hasDate: true,
+      hasOwn: false,
+    });
+    await copy(editors);
+    await expect(look()).resolves.toEqual({
+      body: "Rae's text",
+      hasDate: true,
+      hasOwn: true,
+    });
   });
 });
 

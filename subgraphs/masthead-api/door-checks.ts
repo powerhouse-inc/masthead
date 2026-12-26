@@ -17,7 +17,7 @@ import type { ReviewRules } from "../../document-models/post/approval.js";
 import { LIMITS, tooLongIn, WHAT_TO_DO, type Limit } from "../../lib/limits.js";
 import { problem } from "./errors.js";
 import { DISCUSS, EDIT_POSTS, WRITE_POST } from "./permissions/policy.js";
-import { hasOnlyItsFields } from "./post-inputs.js";
+import { hasOnlyItsFields } from "./inputs.js";
 
 // ── how much ──────────────────────────────────────────────────────────────
 
@@ -49,12 +49,13 @@ export function requireFew(sent: readonly unknown[]): void {
   if (!takesAtMost(sent, LIMITS.bytes)) throw tooMuch("bytes");
 }
 
-/** Refuses texts and lists that a post has no room for. */
-export function requireRoom(
-  actions: readonly Pick<Action, "type" | "input">[],
-): void {
-  for (const { type, input } of actions) {
-    const what = tooLongIn(type, input);
+/**
+ * Refuses texts and lists that a document has no room for. In an action that
+ * goes for its id and its signer, too: the reactor stores them with it.
+ */
+export function requireRoom(actions: readonly Pick<Action, "type">[]): void {
+  for (const action of actions) {
+    const what = tooLongIn(action.type, action);
     if (what) throw tooMuch(what);
   }
 }
@@ -193,8 +194,14 @@ export function requirePeoplesActions(actions: readonly Action[]): void {
 // ── date ──────────────────────────────────────────────────────────────────
 
 const BEHIND_MS = 60_000;
-/** The app dates by the server's clock, so it is never off by much. */
-export const AHEAD_MS = 500;
+/**
+ * The app dates by the server's clock, and a little behind it. Whoever is ahead
+ * makes all others wait until then, so with more than this, one person could
+ * keep them out of a post.
+ */
+export const AHEAD_MS = 100;
+/** Nothing but a clock that was put back gets a post this far ahead. */
+const PUT_BACK_MS = 2000;
 
 export interface Moment {
   /** The server's time. */
@@ -248,7 +255,7 @@ export function isCurrent(
 export const clockProblem = ({ now, after }: Moment, contentRevision: number) =>
   problem(
     "CLOCK",
-    Date.parse(after) >= now + AHEAD_MS
+    Date.parse(after) > now + PUT_BACK_MS
       ? `The Switchboard's clock was put back, so nothing can change here before ${after}. Try again then.`
       : "Somebody was faster, or this device's clock is off. Try again. If that doesn't help, set the clock.",
     { time: new Date(now).toISOString(), after, contentRevision },

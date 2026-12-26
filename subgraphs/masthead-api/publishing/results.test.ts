@@ -1,4 +1,4 @@
-import { meaningOf, type Known } from "./results.js";
+import { meaningOf, shortened, type Known } from "./results.js";
 
 const AT = "2026-01-05T09:00:00.000Z";
 const LOOK = "Look at @ada.";
@@ -74,5 +74,22 @@ describe("what a result means", () => {
       expect(error).toContain(LOOK);
     }
     expect(mean({ kind: "sent" }, { unsure: true }).status).toBe("SENT");
+  });
+
+  it("is told in few words, with what to do about it", () => {
+    const page = `Bad gateway 👋 ${"<p>x</p>".repeat(5000)} Look at the channel before you send it again.`;
+    for (const unsure of [false, true]) {
+      const { error = "" } = mean(
+        { kind: "unclear", reason: page },
+        { unsure },
+      );
+      expect([...error].length).toBeLessThanOrEqual(500);
+      expect(error).toMatch(
+        /^Bad gateway 👋 .* … .* before you send it again\. /,
+      );
+      expect(error.endsWith(LOOK)).toBe(true);
+    }
+    expect(shortened("👋".repeat(20), 9)).toBe("👋👋👋 … 👋👋👋");
+    expect(shortened("Short.")).toBe("Short.");
   });
 });

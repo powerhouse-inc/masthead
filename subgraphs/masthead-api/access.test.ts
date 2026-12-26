@@ -35,10 +35,12 @@ async function withChannel(moduleId: string, names: string[]) {
   await run("mastheadConnect", { channelId, fields });
   return { ...room, channelId };
 }
+const withoutEngine = () => furnished();
 const withWebhook = () => withChannel("webhook", ["address", "secret"]);
 const withX = () => withChannel("x", ["client_id", "client_secret"]);
 
 describe("who may do what", () => {
+  afterEach(() => void vi.useRealTimers());
   type Ids = Omit<Awaited<ReturnType<typeof room>>, "api" | "driveId">;
   const ALL = [admin, editor, author, reader, stranger];
   const slotAt = "2099-01-05T08:00:00.000Z";
@@ -46,8 +48,8 @@ describe("who may do what", () => {
   const at = new Date(0).toISOString();
 
   /** The furnished newsroom, with a draft and a post that is approved. */
-  async function room(base: typeof withWebhook = furnished) {
-    const { api, driveId, ...ids } = await base();
+  async function room(start = withoutEngine) {
+    const { api, driveId, ...ids } = await start();
     const newPost = async () => {
       const args = { driveId, title: "News", status: "DRAFT" };
       const origin = crypto.randomUUID();
@@ -131,7 +133,14 @@ describe("who may do what", () => {
       record(hookId, "UNCLEAR"),
     );
     const open = { postId: openId, channelId: hookId, seenAt: past };
-    return { api, driveId, ...ids, postId, approvedId, open };
+    /** When something has happened in the newsroom last, at the latest. */
+    const last = Math.max(
+      Date.now(),
+      ...api
+        .documents("masthead/post", driveId)
+        .map(({ header }) => Date.parse(header.lastModifiedAtUtcIso)),
+    );
+    return { api, driveId, ...ids, postId, approvedId, last, open };
   }
 
   /** For each mutation, whom it lets through, and with which arguments. */
@@ -143,7 +152,8 @@ describe("who may do what", () => {
         ids: Ids,
         person: string,
       ) => Record<string, unknown> | Promise<Record<string, unknown>>;
-      base?: typeof withWebhook;
+      /** Another newsroom to start from. */
+      room?: typeof withWebhook;
     }
   > = {
     // Whom MASTHEAD_FOUNDERS names, and here that is everyone.
@@ -223,10 +233,11 @@ describe("who may do what", () => {
     // Whom the reactor lets do what is in `door.test.ts`.
     mastheadSend: {
       may: [admin, editor, author],
-      args: async ({ postId }, person) => {
+      args: async ({ postId, last }, person) => {
         const input = { id: "1", text: "Hm", by: { id: person }, at };
         // The dates of new policies run ahead when many are made in a row.
-        const comment = dated(Post.actions.addComment(input), Date.now() + 400);
+        vi.useFakeTimers({ toFake: ["Date"], now: last + 50 });
+        const comment = dated(Post.actions.addComment(input), last + 50);
         const signer = await newSigner(person);
         return { postId, actions: await signed(signer, postId, [comment]) };
       },
@@ -264,22 +275,22 @@ describe("who may do what", () => {
         channelId,
         fields: ["address", "secret"].map((name) => ({ name, value: "y" })),
       }),
-      base: withWebhook,
+      room: withWebhook,
     },
     mastheadStartSignIn: {
       may: [admin],
       args: ({ channelId }) => ({ channelId }),
-      base: withX,
+      room: withX,
     },
     mastheadCheckChannel: {
       may: [admin],
       args: ({ channelId }) => ({ channelId }),
-      base: withWebhook,
+      room: withWebhook,
     },
     mastheadDisconnect: {
       may: [admin],
       args: ({ channelId }) => ({ channelId }),
-      base: withWebhook,
+      room: withWebhook,
     },
   };
 
@@ -290,11 +301,11 @@ describe("who may do what", () => {
   });
 
   describe.each(Object.entries(TABLE))("%s", (name, row) => {
-    const { may, args, base } = row;
+    const { may, args, room: start } = row;
     if (may.length > 0) {
       it("lets in who may", async () => {
         for (const person of may) {
-          const { api, driveId, ...ids } = await room(base);
+          const { api, driveId, ...ids } = await room(start);
           const more = await args?.(ids, person);
           await expect(
             api.run(name, { driveId, ...more }, person),
@@ -304,7 +315,7 @@ describe("who may do what", () => {
     }
 
     it("refuses everyone else, and leaves everything as it was", async () => {
-      const { api, driveId, ...ids } = await room(base);
+      const { api, driveId, ...ids } = await room(start);
       const before = api.snapshot();
       for (const person of ALL.filter((one) => !may.includes(one))) {
         const more = await args?.(ids, person);
@@ -321,7 +332,7 @@ describe("who may do what", () => {
     });
 
     it("asks who isn't signed in to sign in", async () => {
-      const { api, driveId, ...ids } = await room(base);
+      const { api, driveId, ...ids } = await room(start);
       const before = api.snapshot();
       const more = await args?.(ids, author);
       const call = api.run(name, { driveId, ...more });

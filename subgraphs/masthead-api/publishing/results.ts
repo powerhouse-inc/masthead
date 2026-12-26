@@ -2,6 +2,7 @@
  * What a result means for a delivery: what people see of it, and whether it is
  * tried again. Pure, so that it means the same after a crash.
  */
+import { cleanText } from "../../../lib/blog/escape.js";
 import { GRACE } from "../../../lib/deliveries.js";
 import type { SendResult } from "../engine/results.js";
 import type { Row } from "./ledger.js";
@@ -42,6 +43,22 @@ const linkOf = (url: string | undefined) =>
     ? url
     : undefined;
 
+/** People read it in a list, and a platform can answer with a whole page. */
+const LONGEST = 500;
+const LONGEST_REASON = 300;
+
+/**
+ * A text that is short enough. The middle goes: what happened is at the
+ * beginning, and what to do about it at the end.
+ */
+export function shortened(text: string, most = LONGEST): string {
+  const signs = [...cleanText(text)];
+  if (signs.length <= most) return signs.join("");
+  const last = Math.floor(most / 3);
+  const beginning = signs.slice(0, most - last - 3).join("");
+  return `${beginning.trimEnd()} … ${signs.slice(-last).join("").trimStart()}`;
+}
+
 /** Whether nobody can be sure from now on, under this delivery id. */
 export const isUnsure = ({ unsure }: Pick<Row, "unsure">, result: Known) =>
   unsure || result.kind === "unclear";
@@ -60,7 +77,7 @@ export function meaningOf(
     const error = `The post is out, and ${channel} gave no link back. Other places wait for it: copy the post's link there and paste it here.`;
     return { status: "NEEDS_ACTION", error };
   }
-  const { reason } = result;
+  const reason = shortened(result.reason, LONGEST_REASON);
   if (isUnsure(row, result)) {
     const isNew = result.kind === "unclear";
     const why = isNew

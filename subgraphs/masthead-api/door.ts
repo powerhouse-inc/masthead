@@ -100,10 +100,8 @@ async function send(call: Sending) {
     await noteSent(db, postId, actions, { madeOn, contentRevision });
     // Before it changes, in case that failed the last time.
     await keepApproved(db, postId, [state.global]);
-    noteAccepted(
-      groups,
-      Date.parse(actions[actions.length - 1].timestampUtcMs),
-    );
+    const { timestampUtcMs: last } = actions[actions.length - 1];
+    await noteAccepted(groups, Date.parse(last));
     await passOn(request.clients, postId, actions);
     try {
       await keepApproved(db, postId, states);
@@ -144,10 +142,11 @@ function requireSeen(
   { expectedRevision, seenReviews }: Sending["args"],
 ): void {
   const { contentRevision, reviews } = post.state.global;
-  const takesBack = actions.some(({ type }) => type === "WITHDRAW");
-  if (takesBack && (expectedRevision == null || seenReviews == null)) {
-    throw badAction();
-  }
+  const has = (wanted: string) => actions.some(({ type }) => type === wanted);
+  const saysNothing = expectedRevision == null || seenReviews == null;
+  if (has("WITHDRAW") && saysNothing) throw badAction();
+  // Nobody needs both at once, and it would take the post back, too.
+  if (has("ARCHIVE") && has("RESTORE")) throw badAction();
   const now = { contentRevision, reviews: reviews.length };
   if (expectedRevision != null && expectedRevision !== contentRevision) {
     throw problem(
@@ -298,7 +297,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadSend", {
     description:
-      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
+      "Passes on what the caller has signed for a post, all of it or nothing. The same call sent twice counts once, and gets the first answer. A post that can't go out can't be submitted or approved: `PROBLEMS` comes with the `problems`. `CLOCK` comes with the server's `time`, the date `after` which an action has to be, and the current `contentRevision`: date and sign them again then, by the server's clock and a little behind it, but later than `after`. A review keeps the hash of the text that the person has read, or they would approve one that they haven't.",
     args: {
       postId: POST_ID,
       actions: ph.list(hostScalars.JSONObject({ required: true }), {
@@ -312,7 +311,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       }),
       seenReviews: ph.Int({
         description:
-          "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. `WITHDRAW` needs this and `expectedRevision`: it takes back an approval.",
+          "How many `reviews` the post had when the change was made. If one has come in since, the answer is `CONFLICT`, too. Name it with every change to a post that is in review or approved, or the change takes back an approval that nobody has seen. `WITHDRAW` isn't taken without this and `expectedRevision`.",
       }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),

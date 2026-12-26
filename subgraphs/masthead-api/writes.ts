@@ -8,6 +8,8 @@ import type {
 } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import { lookAgain } from "../../processors/post-index/queries.js";
+import { Publication } from "../../document-models/publication/index.js";
+import { requireRoom, requireStorable } from "./door-checks.js";
 import { problem, refusal, type Words } from "./errors.js";
 import { POST_WORDS } from "./post-errors.js";
 
@@ -92,6 +94,12 @@ export async function write<TState extends PHBaseState>(
   document: PHDocument<TState>,
   actions: Action[],
 ): Promise<void> {
+  // What a publication holds is typed by people. Posts get their words through
+  // the door, and what the Switchboard notes there must not be lost.
+  if (model.documentModel.global.id === Publication.documentModel.global.id) {
+    requireStorable(actions);
+    requireRoom(actions);
+  }
   rehearse(model, document, actions);
   const result = await apply(
     clients,

@@ -10,33 +10,48 @@
  * - A change of a group is dated after everything that the door has let in, by
  *   whomever: `afterAccepted`.
  *
- * It is in memory, like the locks, and only counts while those are held: the
- * door shares the publication's, and a change of a group has it alone.
+ * It is in the API's own table, so it holds after a restart as well, also if
+ * the clock was put back meanwhile. It only counts while the publication's lock
+ * is held: the door shares it, and a change of a group has it alone.
  */
+import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { AHEAD_MS } from "./door-checks.js";
 import type { Groups } from "./permissions/policy.js";
-
-const KEY = Symbol.for("masthead.accepted");
-
-interface Accepted {
-  /** What was let in before a restart may be dated ahead. */
-  before: number;
-  /** By the id of the admins' group, since it is about the groups. */
-  latest: Map<string, number>;
-}
+import { postTables, type PostTables } from "./post-tables.js";
 
 /** Kept on `globalThis`, like the locks. */
-const holder = globalThis as { [KEY]?: Accepted };
-const { before, latest } = (holder[KEY] ??= {
-  before: Date.now() + AHEAD_MS,
-  latest: new Map<string, number>(),
-});
+const KEY = Symbol.for("masthead.accepted");
+const holder = globalThis as { [KEY]?: IRelationalDb };
 
-const latestOf = ({ admins }: Groups) => latest.get(admins) ?? before;
+/** Says where the dates are kept. For the start, before anything changes. */
+export function keepAcceptedIn(database: IRelationalDb): void {
+  holder[KEY] = database;
+}
+
+async function tables(): Promise<PostTables> {
+  const relationalDb = holder[KEY];
+  // A guess would let something be refused later that was let in.
+  if (!relationalDb) throw new Error("Nobody has said where dates are kept");
+  return postTables({ relationalDb });
+}
 
 /** Notes the date of something before the reactor gets it. */
-export function noteAccepted(groups: Groups, date: number): void {
-  latest.set(groups.admins, Math.max(latestOf(groups), date));
+export async function noteAccepted(
+  { admins }: Groups,
+  date: number,
+): Promise<void> {
+  const db = await tables();
+  const latest = new Date(date).toISOString();
+  await db
+    .insertInto("accepted")
+    .values({ group_id: admins, latest })
+    .onConflict((conflict) =>
+      conflict
+        .column("group_id")
+        .doUpdateSet({ latest })
+        .where("accepted.latest", "<", latest),
+    )
+    .execute();
 }
 
 /**
@@ -44,8 +59,15 @@ export function noteAccepted(groups: Groups, date: number): void {
  * is dated ahead would make everybody wait. Only if the server's clock was put
  * back does it still lie ahead.
  */
-export async function afterAccepted(groups: Groups): Promise<number> {
-  const first = latestOf(groups) + 1;
+export async function afterAccepted({ admins }: Groups): Promise<number> {
+  const db = await tables();
+  const row = await db
+    .selectFrom("accepted")
+    .select("latest")
+    .where("group_id", "=", admins)
+    .executeTakeFirst();
+  if (!row) return 0;
+  const first = Date.parse(row.latest) + 1;
   const left = Math.min(first - Date.now(), AHEAD_MS);
   if (left > 0) await new Promise((go) => setTimeout(go, left));
   return first;

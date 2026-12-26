@@ -17,7 +17,6 @@ import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
 import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { moduleById } from "../../../integrations/registry.js";
-import { cleanText } from "../../../lib/blog/escape.js";
 import { blocking, problems, type ProblemCode } from "../../../lib/compose.js";
 import {
   firstDeliveries,
@@ -59,7 +58,13 @@ import {
 } from "./copies.js";
 import type { Wanted } from "./files.js";
 import type { FileRow, Ledger, NewRow, Row, SealedRow } from "./ledger.js";
-import { isUnsure, meaningOf, type Known, type Meaning } from "./results.js";
+import {
+  isUnsure,
+  meaningOf,
+  shortened,
+  type Known,
+  type Meaning,
+} from "./results.js";
 
 const { actions } = Post;
 type PostAction = ActionOf<typeof Post>;
@@ -240,10 +245,8 @@ const record = (
     ...{ channelId, status, attempts: sends, at: iso() },
     url: url ?? null,
     // It can hold what a platform has answered.
-    error: error == null ? null : cleanText(error).slice(0, LONGEST_ERROR),
+    error: error == null ? null : shortened(error),
   });
-
-const LONGEST_ERROR = 2000;
 
 /** Whether teasers or copies wait for this place's link. */
 export const isAwaited = (

@@ -1,6 +1,6 @@
 /**
  * Many people at once, honest and not, whose roles change all the time and
- * whose clocks are off. Whatever happens:
+ * whose clocks are off, as the Switchboard's is now and then. Whatever happens:
  *
  * - what the door has let in counts for good, and what it refused is nowhere;
  * - another reactor that gets the same operations in another order agrees.
@@ -61,7 +61,7 @@ it(
       vi.spyOn(console, "warn").mockImplementation(() => {}),
       vi.spyOn(console, "error").mockImplementation(() => {}),
     ];
-    // The clock runs, and can be put forward.
+    // The clock runs, and can be put forward and back.
     vi.useFakeTimers({
       toFake: ["Date"],
       now: Date.now(),
@@ -190,12 +190,15 @@ it(
       /** Dates and signs once more if the clock was wrong, as the app does. */
       async function honest(
         id = pick(people),
-        off = pick([-59_000, -30_000, -3000, -200, 0, 0, 200, 480]),
+        off = pick([-59_000, -30_000, -3000, -200, 0, 0, 40, 90]),
       ) {
         const postId = pick(posts);
         let from: number | undefined = Date.now() + off;
         for (let tries = 0; from !== undefined && tries < 5; tries++) {
           from = await send(id, postId, await make(id, postId, from));
+          // The server's clock was put back, and has to catch up first.
+          const early = (from ?? 0) - Date.now();
+          if (early > 0) await new Promise((go) => setTimeout(go, early));
         }
       }
 
@@ -208,7 +211,7 @@ it(
           return;
         }
         const from =
-          Date.now() + pick([-90_000, -20_000, -50, 499, 1500, 60_000]);
+          Date.now() + pick([-90_000, -20_000, -50, 99, 500, 60_000]);
         await send(id, postId, await make(id, postId, from));
       }
 
@@ -234,7 +237,7 @@ it(
       /** Somebody whose clock is fast loses the role that they have just used. */
       async function end() {
         const id = pick(people);
-        const off = 499 - upTo(100);
+        const off = 99 - upTo(60);
         await Promise.all([honest(id, off), honest(id, off), honest(id, off)]);
         await changeRole(id);
       }
@@ -310,6 +313,11 @@ it(
         );
         await Promise.all(calling);
         if (upTo(3) === 0) vi.setSystemTime(Date.now() + upTo(55_000));
+        // Nor does it always go forward.
+        else if (upTo(2) === 0) {
+          vi.setSystemTime(Date.now() - 300 - upTo(700));
+          await changeRole();
+        }
         if (round % 7 === 0 || round === ROUNDS) await check();
       }
       const count = calls.filter(({ isIn }) => isIn).length;

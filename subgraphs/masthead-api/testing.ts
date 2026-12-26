@@ -50,6 +50,7 @@ import type * as GraphQL from "graphql";
 import { createRequire } from "node:module";
 import { documentModels } from "../../document-models/document-models.js";
 import type { Publication } from "../../document-models/publication/index.js";
+import { keepAcceptedIn } from "./accepted.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { madeFor } from "./permissions/create.js";
 import { testPermissions } from "./permissions/enforcement.js";
@@ -502,6 +503,7 @@ export function createTestApi({
   /** The last one that was created would count otherwise. */
   const introduceThis = () => {
     process.env.MASTHEAD_FOUNDERS = founders;
+    keepAcceptedIn(testDatabase);
     introduce({
       host,
       client,

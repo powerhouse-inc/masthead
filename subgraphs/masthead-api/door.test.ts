@@ -13,6 +13,7 @@ import { LIMITS } from "../../lib/limits.js";
 import { rulesOf } from "../../lib/publication.js";
 import * as approved from "./approved.js";
 import type { ApprovedVersion } from "./approved.js";
+import { AHEAD_MS } from "./door-checks.js";
 import { withLock } from "./locks.js";
 import { checkHistory } from "./permissions/audit.js";
 import { findPublication } from "./permissions/find.js";
@@ -316,6 +317,42 @@ describe("how much gets in at once", () => {
     );
     expect(answers[0]).toMatchObject(refusal(code, /in parts/));
     expect(answers[0]).toEqual(answers[1]);
+  });
+
+  it("isn't more than an id, for whatever has no limit of its own", async () => {
+    const postId = await writtenPost();
+    const long = "x".repeat(LIMITS.plain + 1);
+    const image = actions.addMedia({
+      id: "m",
+      ref: `attachment://v1:${"0".repeat(64)}`,
+      kind: "IMAGE",
+      alt: "",
+      mimeType: `image/${long}`,
+      bytes: 1,
+      aiGenerated: false,
+      by: bo,
+      at,
+    });
+    const signer = await signerOf(bo);
+    const app = { ...signer.app, name: long };
+    const other = Object.create(signer, {
+      app: { value: app },
+    }) as typeof signer;
+    const [step] = await reactor.made(postId, [comment(bo)]);
+    for (const list of [
+      await signedBy(bo, postId, [comment(bo, long)]),
+      await signedBy(bo, postId, [image]),
+      await signed(other, postId, [step]),
+    ]) {
+      await expectRefused(
+        postId,
+        () => send(postId, bo, list),
+        code,
+        /too long.*(Reload|Shorten)/,
+      );
+    }
+    const id = "x".repeat(LIMITS.plain);
+    await reactor.send(postId, bo.id, [comment(bo, id)]);
   });
 
   it("isn't more than a post can hold", async () => {
@@ -768,12 +805,12 @@ describe("the date of an action", () => {
     await expectRefused(postId, () => send(postId, bo, now), "CLOCK", wait);
   });
 
-  it("can't be more than half a second ahead", async () => {
+  it("can't be more than a tenth of a second ahead", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      await expectStale(() => Date.now() + 501);
+      await expectStale(() => Date.now() + 101);
       const postId = await newPost();
-      const from = Date.now() + 500;
+      const from = Date.now() + 100;
       await reactor.send(postId, bo.id, [comment(bo)], { from });
     } finally {
       vi.useRealTimers();
@@ -833,11 +870,32 @@ describe("the date of an action", () => {
     }
   });
 
+  it("lets nobody keep the others out by being ahead all the time", async () => {
+    const postId = await newPost();
+    let isOver = false;
+    const loop = async () => {
+      while (!isOver) {
+        const from = Date.now() + AHEAD_MS - 10;
+        await reactor.act(postId, bo.id, [comment(bo)], { from });
+      }
+    };
+    const loops = [loop(), loop()];
+    try {
+      for (let n = 0; n < 4; n++) {
+        const from = Date.now();
+        await reactor.act(postId, eli.id, [comment(eli)], { from });
+      }
+    } finally {
+      isOver = true;
+      await Promise.allSettled(loops);
+    }
+  });
+
   it("gets somebody through right after one whose clock is fast", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       const postId = await newPost();
-      const from = Date.now() + 450;
+      const from = Date.now() + 90;
       await reactor.send(postId, eli.id, [comment(eli)], { from });
       await expect(
         reactor.act(postId, bo.id, [comment(bo)], { from: Date.now() }),
@@ -872,7 +930,7 @@ describe("the date of an approval, and the post's time", () => {
 
   it("comes before a post that is published right after it", async () => {
     const postId = await submittedPost();
-    const from = Date.now() + 450;
+    const from = Date.now() + 90;
     await reactor.send(postId, eli.id, [review(eli)], { from });
     await reactor.run("mastheadPublishNow", { postId }, eli.id);
     const { approvedAt, schedule } = await stateOf(postId);
@@ -883,8 +941,8 @@ describe("the date of an approval, and the post's time", () => {
   it("isn't counted as late because a device's clock is fast", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
-      const { postId, slotAt } = await planned(300);
-      const from = slotAt + 100;
+      const { postId, slotAt } = await planned(60);
+      const from = slotAt + 20;
       await expect(
         reactor.act(postId, eli.id, [review(eli)], { from }),
       ).resolves.toMatchObject({ tries: 2, status: "APPROVED" });
@@ -1100,6 +1158,57 @@ describe("whoever takes a post back", () => {
       madeOn: once.madeOn,
       status: "APPROVED",
     });
+  });
+
+  it("can't do it in a roundabout way that asks nothing", async () => {
+    const postId = await approvedPost();
+    const [archive, restore] = [
+      actions.archive({ by: eli, at }),
+      actions.restore({ by: eli, at }),
+    ];
+    for (const steps of [
+      [archive, restore, submit(eli)],
+      [archive, comment(eli), restore],
+      [restore, archive],
+    ]) {
+      const list = await signedBy(eli, postId, steps);
+      await expectRefused(
+        postId,
+        () => send(postId, eli, list),
+        "BAD_ACTION",
+        /Reload the page/,
+      );
+    }
+    await reactor.send(postId, eli.id, [archive]);
+    await reactor.send(postId, eli.id, [restore, submit(eli)]);
+  });
+
+  it("can say with any other change what they have seen, too", async () => {
+    const steps = [
+      edit(bo, { body: "New" }),
+      goTo(bo, { delayMinutes: 5 }),
+      actions.archive({ by: eli, at }),
+      actions.addMedia({
+        ...{ id: "m", ref: `attachment://v1:${"0".repeat(64)}`, kind: "IMAGE" },
+        ...{ alt: "", mimeType: "image/png", bytes: 1, aiGenerated: false },
+        ...{ by: bo, at },
+      }),
+    ];
+    for (const step of steps) {
+      const { by } = step.input;
+      const postId = await submittedPost();
+      await reactor.send(postId, eli.id, [review(eli)]);
+      const list = await signedBy(by, postId, [step]);
+      const { contentRevision, reviews } = await expectRefused(
+        postId,
+        () => send(postId, by, list, { seenReviews: 0 }),
+        "CONFLICT",
+        /Read the review/,
+      );
+      expect(reviews).toBe(1);
+      const seen = { seenReviews: 1, expectedRevision: contentRevision };
+      await send(postId, by, list, seen);
+    }
   });
 
   it("has to say what they have seen", async () => {
@@ -1523,11 +1632,16 @@ describe("whoever comes in between", () => {
       ).readable;
       return execute(...args);
     });
-    const from = Date.now() + 450;
-    await expect(
-      reactor.send(postId, bo.id, [submit(bo)], { from }),
-    ).rejects.toMatchObject(refusal("REFUSED", /same moment\. Reload/));
-    spy.mockRestore();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const from = Date.now() + 90;
+      await expect(
+        reactor.send(postId, bo.id, [submit(bo)], { from }),
+      ).rejects.toMatchObject(refusal("REFUSED", /same moment\. Reload/));
+    } finally {
+      vi.useRealTimers();
+      spy.mockRestore();
+    }
   });
 
   it("without any business here can't make others wait", async () => {
@@ -1730,7 +1844,7 @@ describe("two people at the same moment", () => {
     const postId = await submittedPost();
     const { contentRevision: read } = await stateOf(postId);
     const list = await signedBy(eli, postId, [review(eli)]);
-    const from = Date.now() + 500;
+    const from = Date.now() + 90;
     await reactor.send(postId, bo.id, [edit(bo, { body: "Unread" })], { from });
     const { contentRevision } = await expectRefused(
       postId,
