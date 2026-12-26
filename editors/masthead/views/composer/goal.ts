@@ -67,6 +67,8 @@ export function focusAt(
   page: HTMLElement,
   part: GoalPart,
   channelId: string | null,
+  /** Called with the element that has it, or null if there is none. */
+  onEnd?: (element: HTMLElement | null) => void,
 ) {
   let left = PATIENCE;
   const look = () => {
@@ -76,9 +78,11 @@ export function focusAt(
       !frame || channelId === null || frame.dataset.channel === channelId;
     if (element && isOpen && element.getClientRects().length > 0) {
       element.scrollIntoView({ block: "center" });
-      return element.focus({ preventScroll: true });
+      element.focus({ preventScroll: true });
+      return onEnd?.(element);
     }
     if (left-- > 0) requestAnimationFrame(look);
+    else onEnd?.(null);
   };
   requestAnimationFrame(look);
 }

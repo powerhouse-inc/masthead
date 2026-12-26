@@ -39,6 +39,7 @@ import { Title } from "./Title.js";
 import { useAdvice } from "./use-advice.js";
 import { useColoring } from "./use-coloring.js";
 import { usePresence } from "./use-presence.js";
+import { useFirstWords } from "./use-first-words.js";
 import { useReading } from "./use-reading.js";
 import { useTab, useWays } from "./use-ways.js";
 
@@ -107,6 +108,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     post.state.status === "PUBLISHING" || post.state.status === "PUBLISHED";
 
   const page = useRef<HTMLDivElement>(null);
+  useFirstWords(draft, page);
   const nextStep = useRef<HTMLSpanElement>(null);
   const openPart = useCallback(
     ({ channelId, isHidden }: NewPart) => {
