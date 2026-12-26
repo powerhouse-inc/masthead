@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import http from "node:http";
+import { connect } from "node:net";
 import { Post } from "../../../document-models/post/index.js";
+import { createGate } from "../../../lib/blog/gate.js";
 import { PEOPLE } from "../testing.js";
 import type { Copy } from "../publishing/copies.js";
 import { introduceAttachments } from "../publishing/files.js";
@@ -495,5 +497,137 @@ describe("a large video", () => {
     expect(length).toBe(MB);
     expect(pulled).toBe(SIZE);
     expect(most).toBeLessThan(60 * MB);
+  });
+});
+
+describe("many readers at once", () => {
+  const MB = 1024 * 1024;
+  const PATIENT = { most: 300, stalled: 60_000, idle: 4000 };
+
+  /** An article with a picture that was copied from another server. */
+  async function copied(size: number): Promise<string> {
+    const bytes = randomBytes(size);
+    const { getFile } = world.parts;
+    world.parts.getFile = async (...args) => ({
+      ...(await getFile(...args)),
+      name: `${randomBytes(18).toString("base64url")}.png`,
+      ...{ bytes: size, data: bytes.toString("base64") },
+    });
+    const id = await world.post({
+      ...{ to: [["blog", "MAIN"]], slug: "large" },
+      body: "![cat](https://a.example/cat.png)",
+    });
+    await world.at("09:00", id);
+    const article = await world.articles.one((await world.blog())!, "large");
+    return /[\w-]{24}\.png/.exec(article!.html)![0];
+  }
+  /** Asks for the file and reads nothing. */
+  function deaf(name: string) {
+    const socket = connect(server.port, "127.0.0.1");
+    let status = "";
+    socket.on("error", () => {});
+    socket.once("readable", () => {
+      status = String(socket.read(12) ?? "").slice(9);
+    });
+    socket.write(`GET /${name} HTTP/1.0\r\nHost: x\r\n\r\n`);
+    return { socket, status: () => status };
+  }
+
+  it("who read nothing hold one picture in memory, and are let go in time", async () => {
+    await server.stop();
+    server = await serve(mediaHandler(world, { answers: PATIENT }));
+    const name = await copied(8 * MB);
+    const held = () => {
+      const { external, arrayBuffers } = process.memoryUsage();
+      return Math.max(external, arrayBuffers);
+    };
+    const before = held();
+    const from = performance.now();
+    const all = Array.from({ length: 500 }, () => deaf(name));
+    await vi.waitFor(
+      () => expect(all.every((one) => one.status() !== "")).toBe(true),
+      { timeout: 10_000 },
+    );
+    const answered = performance.now() - from;
+    // One picture, and what the connections have on their way.
+    expect(held() - before).toBeLessThan(120 * MB);
+    const statuses = all.map((one) => one.status());
+    expect(statuses.filter((one) => one === "200")).toHaveLength(300);
+    expect(statuses.filter((one) => one === "503")).toHaveLength(200);
+    await vi.waitFor(async () => expect(await server.connected()).toBe(0), {
+      timeout: 10_000,
+    });
+    expect(performance.now() - from).toBeLessThan(answered + 4000 + 1000);
+    for (const { socket } of all) socket.destroy();
+    // Whoever reads gets it, and the time limit doesn't count for them.
+    const answer = await server.get(name);
+    expect((await answer.arrayBuffer()).byteLength).toBe(8 * MB);
+  }, 40_000);
+
+  it("don't keep others from a file while they stand still", async () => {
+    await server.stop();
+    const answers = { most: 5, stalled: 100, idle: 60_000 };
+    server = await serve(mediaHandler(world, { answers }));
+    const name = await copied(8 * MB);
+    const all = Array.from({ length: 5 }, () => deaf(name));
+    await vi.waitFor(() =>
+      expect(all.every((one) => one.status() === "200")).toBe(true),
+    );
+    const early = await server.get(name);
+    expect(early.status).toBe(503);
+    expect(early.headers.get("retry-after")).toBe("5");
+    await new Promise((go) => setTimeout(go, 150));
+    const answer = await server.get(name);
+    expect((await answer.arrayBuffer()).byteLength).toBe(8 * MB);
+    for (const { socket } of all) socket.destroy();
+  });
+
+  it("leave nothing behind if they are gone before the answer, or it is too late", async () => {
+    await server.stop();
+    const gate = createGate({ atOnce: 1, waiting: 5, limit: 60 });
+    const answers = { most: 1, stalled: 60_000, idle: 60_000 };
+    server = await serve(mediaHandler(world, { gate, answers }));
+    await posted("hello");
+    const url = await coverOf("hello");
+    const open = stored.get(REF)!;
+    let cancelled = 0;
+    stored.set(REF, () => {
+      return new ReadableStream({
+        async pull(controller) {
+          await new Promise((go) => setTimeout(go, 120));
+          controller.enqueue(PICTURE);
+        },
+        cancel: () => void cancelled++,
+      });
+    });
+    expect(await status(url)).toBe(503);
+    await vi.waitFor(() => expect(cancelled).toBe(1));
+    // Its place is free again.
+    stored.set(REF, open);
+    expect(await status(url)).toBe(200);
+    const name = `/${url.split("/").at(-1)}`;
+    const request = http.get({
+      ...{ host: "127.0.0.1", port: server.port, path: name },
+    });
+    request.on("error", () => {});
+    request.on("socket", (socket) => setTimeout(() => socket.destroy(), 1));
+    await new Promise((go) => setTimeout(go, 100));
+    expect(await status(url)).toBe(200);
+  });
+
+  it("wait at the gate for the search, and are turned away if it is full", async () => {
+    await server.stop();
+    const gate = createGate({ atOnce: 1, waiting: 0 });
+    server = await serve(mediaHandler(world, { gate }));
+    await posted("hello");
+    const url = await coverOf("hello");
+    let go = () => {};
+    const busy = gate.run(() => new Promise<void>((resolve) => (go = resolve)));
+    const answer = await server.get(url);
+    expect(answer.status).toBe(503);
+    expect(answer.headers.get("retry-after")).toBe("5");
+    go();
+    await busy;
+    expect(await status(url)).toBe(200);
   });
 });

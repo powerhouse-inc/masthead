@@ -116,6 +116,11 @@ export async function serve(
   return {
     port,
     failures,
+    /** How many are connected. */
+    connected: () =>
+      new Promise<number>((go) => {
+        server.getConnections((_, count) => go(count));
+      }),
     /** What a stranger gets for the public address. */
     get: (address: string, options: RequestInit = {}) =>
       fetch(
