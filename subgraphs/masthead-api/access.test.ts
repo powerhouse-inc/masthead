@@ -90,9 +90,11 @@ describe("who may do what", () => {
   };
 
   it("has a row for every mutation", () => {
-    expect(Object.keys(TABLE).sort()).toEqual(
-      createTestApi().mutations.toSorted(),
+    // Those of the AI have a table of their own, in `ai-api`.
+    const mutations = createTestApi().mutations.filter(
+      (name) => !name.startsWith("mastheadAi"),
     );
+    expect(Object.keys(TABLE).sort()).toEqual(mutations.sort());
   });
 
   describe.each(Object.entries(TABLE))("%s", (name, { may, args }) => {

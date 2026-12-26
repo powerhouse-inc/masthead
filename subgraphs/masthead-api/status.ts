@@ -5,6 +5,7 @@ import type {
   SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
+import { aiFeatures } from "./ai-api/features.js";
 import {
   mayProtect,
   requireCaller,
@@ -79,7 +80,11 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
     type: ph.ref(MastheadFeatures, { required: true }),
     resolve: async () => {
       const state = await enforcement();
-      return { ready: state.ok, missing: state.ok ? [] : state.missing };
+      return {
+        ready: state.ok,
+        missing: state.ok ? [] : state.missing,
+        ...aiFeatures(),
+      };
     },
   }),
 

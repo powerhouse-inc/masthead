@@ -7,6 +7,7 @@ import {
   type SchemaBuilder,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
+import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
 import { channelEntries } from "./channels.js";
 import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
@@ -33,6 +34,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...settingsEntries(schema),
       ...slotEntries(schema),
       ...channelEntries(schema),
+      ...aiEntries(schema),
     ];
   }
 
@@ -43,6 +45,11 @@ export class MastheadApiSubgraph extends Subgraph {
     });
     // Not waited for: the Switchboard serves other things, too.
     start().catch((error: unknown) => logFailure("The start failed", error));
+    startAiApi(this);
     return Promise.resolve();
+  }
+
+  override onDisconnect(): Promise<void> {
+    return stopAiApi();
   }
 }
