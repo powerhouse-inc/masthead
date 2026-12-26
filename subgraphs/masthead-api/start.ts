@@ -1,15 +1,17 @@
 /** What the API does once when the Switchboard starts. */
 import { publicationLock } from "./access.js";
+import { enterMissing, settleAddress } from "./addresses.js";
 import { logFailure } from "./errors.js";
 import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
-import { isDeleted } from "./permissions/by-id.js";
+import { ifNotGone, isDeleted } from "./permissions/by-id.js";
 import { enforcement, testPermissions } from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
 import {
   driveOf,
   findPublications,
   isIntact,
+  isPublication,
   withoutNote,
   type PublicationDocument,
 } from "./permissions/find.js";
@@ -25,7 +27,7 @@ import {
   whatIsAbsent,
 } from "./permissions/switchboard.js";
 import { updatePolicies } from "./permissions/update.js";
-import { SLUGS } from "./shared.js";
+import { CREATIONS } from "./shared.js";
 
 /**
  * Says what the Switchboard lacks to run Masthead, or finishes the changes of
@@ -51,6 +53,7 @@ export async function start(): Promise<void> {
   if (useless > 0) {
     logFailure(FOUNDERS, `${useless} of its entries aren't wallet addresses`);
   }
+  await enterMissing();
   for await (const publication of findPublications()) {
     try {
       await check(publication);
@@ -86,7 +89,7 @@ async function check(publication: PublicationDocument): Promise<void> {
   const drive = `Drive ${driveId}`;
   if (await isDeleted(driveId)) {
     // Not while the same publication is being made again.
-    await withLock(SLUGS, () => discardWithDrive(publication));
+    await withLock(CREATIONS, () => discardWithDrive(publication));
     logFailure(
       drive,
       "it was deleted, so its publication and groups are deleted now as well. Its posts are still in the database",
@@ -106,7 +109,10 @@ async function check(publication: PublicationDocument): Promise<void> {
   if ((await writersOf(driveId)).length > 0) {
     logFailure(drive, "somebody other than the Switchboard may write to it");
   }
-  await withLock(publicationLock(driveId), () =>
-    reconcileMembers(publication.header.id),
-  );
+  await withLock(publicationLock(driveId), async () => {
+    const { id } = publication.header;
+    const now = await ifNotGone(id);
+    if (now && isPublication(now)) await settleAddress(now);
+    await reconcileMembers(id);
+  });
 }

@@ -7,6 +7,7 @@ import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import { groupDocumentType } from "document-model";
 import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
+import { firstFree, giveUpAll } from "../addresses.js";
 import { logFailure, problem } from "../errors.js";
 import { write } from "../writes.js";
 import { byId, erase, existing, isDeleted } from "./by-id.js";
@@ -44,10 +45,14 @@ export interface NewPublication {
   founder: string;
   /** Random, from the caller. The same one never makes a second publication. */
   origin: string;
-  /** The publication's first state, once its drive is known. */
-  setUp: (driveId: string) => PublicationDocument["state"]["global"];
-  /** Its slug, or another one if somebody has got that in the meantime. */
-  slugFor: (name: string, slug: string) => string;
+  name: string;
+  /** The publication's first state, once its drive and address are known. */
+  setUp: (
+    driveId: string,
+    slug: string,
+  ) => PublicationDocument["state"]["global"];
+  /** All addresses that go with a name, the best one first. */
+  slugsFor: (name: string) => Iterable<string>;
 }
 
 /** The ids of a publication, all known from the start. */
@@ -160,7 +165,7 @@ async function begin(note: string): Promise<string> {
 /** Each step does nothing if it is done already. */
 async function make(
   plan: Plan,
-  { founder, setUp, slugFor }: NewPublication,
+  { founder, name: newName, setUp, slugsFor }: NewPublication,
 ): Promise<Plan> {
   const { client, host, permissions } = switchboard();
   const { seed, driveId, publicationId, groups, origins } = plan;
@@ -168,7 +173,12 @@ async function make(
   const known = (await isMarked(publicationId))
     ? await byId<PublicationDocument>(publicationId)
     : undefined;
-  const global = known?.state.global ?? setUp(driveId);
+  const name = known?.state.global.name ?? newName;
+  // Until it is finished, its address is anybody's, so that may be gone by now.
+  const free = (now?: string | null) =>
+    firstFree(plan, now ? before(now, slugsFor(name)) : slugsFor(name));
+  const slug = await free(known?.state.global.slug);
+  const global = known?.state.global ?? setUp(driveId, slug);
   await makeDocuments([
     newGroup("admins", driveId, origins.admins, [founder]),
     newGroup("editors", driveId, origins.editors),
@@ -189,25 +199,36 @@ async function make(
       driveId,
     },
   ]);
-  const publication = await existing<PublicationDocument>(publicationId);
-  const { name, slug, members } = publication.state.global;
-  // Until it is finished, its slug is anybody's.
-  const free = slugFor(name ?? "", slug ?? "");
-  if (free !== slug) {
-    const update = Publication.actions.updateSettings({ slug: free });
-    await write({ clients: client }, Publication, publication, [update]);
-  }
+  await writeSlug(publicationId, slug);
   for (const id of Object.values(groups)) {
     await place(id, groupDocumentType, driveId, false);
   }
   await place(publicationId, PUBLICATION, driveId, true);
   // Not if they have left it: it was finished then, and has lost its note.
+  const { members } = (await existing<PublicationDocument>(publicationId)).state
+    .global;
   if (members.some(({ id }) => id === founder)) {
     await permissions.grantPermission(driveId, founder, "READ", host.key);
   }
   await requireGrants(partsOf(plan));
   await finish(publicationId, driveId, () => forget(seed, NOT_IN_USE));
+  // Up to the last step, somebody could still take it.
+  await writeSlug(publicationId, await free(slug));
   return plan;
+}
+
+function* before(first: string, rest: Iterable<string>) {
+  yield first;
+  yield* rest;
+}
+
+/** Writes an address into the publication, unless it has that already. */
+async function writeSlug(publicationId: string, slug: string): Promise<void> {
+  const publication = await existing<PublicationDocument>(publicationId);
+  if (publication.state.global.slug === slug) return;
+  const { client } = switchboard();
+  const update = Publication.actions.updateSettings({ slug });
+  await write({ clients: client }, Publication, publication, [update]);
 }
 
 // ── what can't be finished ────────────────────────────────────────────────
@@ -219,6 +240,7 @@ async function make(
  */
 async function discard(plan: Plan, note: string): Promise<void> {
   for (const id of partsOf(plan)) await discardDocument(id);
+  await giveUpAll(plan.publicationId);
   // It leads to them, so it goes last.
   await forget(plan.seed, note);
   await forget(plan.seed, NOT_IN_USE);
@@ -247,4 +269,5 @@ export async function discardWithDrive(
 ): Promise<void> {
   const groups = Object.values(groupsIn(publication));
   for (const id of [...groups, publication.header.id]) await erase(id);
+  await giveUpAll(publication.header.id);
 }

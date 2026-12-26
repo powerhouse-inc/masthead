@@ -82,13 +82,21 @@ export async function finish(
 export const isFinished = (publicationId: string): Promise<boolean> =>
   isRemembered(publicationId, FINISHED);
 
+/** The ids of all finished publications, also of those that can't be found. */
+export const finishedIds = (): Promise<string[]> => allRemembered(FINISHED);
+
+/** Whether it was finished by this Switchboard, now or with an earlier key. */
+export const isKnown = async (publicationId: string): Promise<boolean> =>
+  (await isFinished(publicationId)) ||
+  (await rememberedByOtherKeys(FINISHED)).includes(publicationId);
+
 /**
  * All publications on this Switchboard, a few at a time. The permission tables
  * name them, and not a search: anybody can create any number of documents that
  * look like one, of any size, and those are never loaded.
  */
 export async function* findPublications(): AsyncGenerator<PublicationDocument> {
-  for await (const document of inPages(await allRemembered(FINISHED))) {
+  for await (const document of inPages(await finishedIds())) {
     if (isPublication(document) && (await isInPlace(document))) yield document;
   }
 }

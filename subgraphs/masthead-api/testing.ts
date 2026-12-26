@@ -110,6 +110,26 @@ export const testDatabase = {
     (database ??= createTestRelationalDb()).createNamespace(name),
 } as unknown as Database;
 
+const databases = new WeakMap<object, Database>();
+let count = 0;
+
+/**
+ * The same, but with tables that only this Switchboard has. Two in one file
+ * would share the addresses otherwise. One that starts again has the same
+ * permission tables, and goes on with these.
+ */
+export function databaseOf(permissions: Permissions): Database {
+  const known = databases.get(permissions);
+  if (known) return known;
+  const suffix = `_${++count}`;
+  const own = {
+    createNamespace: (name: string) =>
+      testDatabase.createNamespace(`${name}${suffix}`),
+  } as unknown as Database;
+  databases.set(permissions, own);
+  return own;
+}
+
 const MODELS = [
   driveDocumentModelModule,
   ...groupModels,
@@ -225,9 +245,16 @@ class Store {
       };
     },
     /** Nobody signs anything here, so there is nothing to tell from a log. */
-    getOperations: async () => {
+    getOperations: async (
+      id: string,
+      { scopes: [scope] = [] }: { scopes?: string[] } = {},
+      { sinceRevision }: { sinceRevision?: number } = {},
+    ) => {
       await moment();
-      return { results: [] };
+      const written = this.revisions.get(id)?.[scope] ?? 0;
+      // But it does say whether there is more.
+      const isLate = sinceRevision !== undefined && written > sinceRevision;
+      return { results: isLate ? [{}] : [] };
     },
     newDocument: async (type: string, options?: { name?: string }) => {
       await moment();
@@ -541,7 +568,7 @@ export function createTestApi({
     graphqlManager,
     readClient: store.read,
     authorizationService: rules,
-    relationalDb: testDatabase,
+    relationalDb: databaseOf(permissions),
     documentPermissionService:
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
   } as unknown as SubgraphArgs;
@@ -557,7 +584,7 @@ export function createTestApi({
   /** The last one that was created would count otherwise. */
   const introduceThis = () => {
     process.env.MASTHEAD_FOUNDERS = founders;
-    keepAcceptedIn(testDatabase);
+    keepAcceptedIn(databaseOf(permissions));
     introduce({
       host,
       client,

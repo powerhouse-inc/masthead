@@ -28,10 +28,12 @@ export function keepAcceptedIn(database: IRelationalDb): void {
   holder[KEY] = database;
 }
 
-async function tables(): Promise<PostTables> {
+/** The API's own tables, for whatever has no request to get them from. */
+export async function ownTables(): Promise<PostTables> {
   const relationalDb = holder[KEY];
   // A guess would let something be refused later that was let in.
-  if (!relationalDb) throw new Error("Nobody has said where dates are kept");
+  if (!relationalDb)
+    throw new Error("Nobody has said where the API keeps its tables");
   return postTables({ relationalDb });
 }
 
@@ -40,7 +42,7 @@ export async function noteAccepted(
   { admins }: Groups,
   date: number,
 ): Promise<void> {
-  const db = await tables();
+  const db = await ownTables();
   const latest = new Date(date).toISOString();
   await db
     .insertInto("accepted")
@@ -60,7 +62,7 @@ export async function noteAccepted(
  * back does it still lie ahead.
  */
 export async function afterAccepted({ admins }: Groups): Promise<number> {
-  const db = await tables();
+  const db = await ownTables();
   const row = await db
     .selectFrom("accepted")
     .select("latest")

@@ -6,8 +6,8 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
-import { problem } from "./errors.js";
-import { withLock } from "./locks.js";
+import { moveTo } from "./addresses.js";
+import { requireStorable } from "./door-checks.js";
 import { renameDrive } from "./permissions/drive.js";
 import {
   actions,
@@ -17,10 +17,8 @@ import {
   checkedLanguage,
   checkedTimezone,
   DONE,
-  SLUGS,
-  slugsById,
 } from "./shared.js";
-import { write } from "./writes.js";
+import { rehearse, write } from "./writes.js";
 
 export const settingsEntries = <TSubgraph extends BaseSubgraph>(
   schema: SchemaBuilder<TSubgraph>,
@@ -52,21 +50,16 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
             args.timezone == null ? null : checkedTimezone(args.timezone),
           styleGuide: args.styleGuide,
         });
-        const save = async () => {
-          await write(request, Publication, publication, [update]);
-          if (args.name != null) await renameDrive(drive.id, args.name.trim());
-          return true;
-        };
-        if (args.slug == null) return save();
-        return withLock(SLUGS, async () => {
-          const slugs = await slugsById();
-          slugs.delete(publication.header.id);
-          if (![...slugs.values()].includes(args.slug ?? "")) return save();
-          throw problem(
-            "SLUG_TAKEN",
-            "This address is taken on this Switchboard. Choose another one.",
-          );
-        });
+        const save = () => write(request, Publication, publication, [update]);
+        if (args.slug == null) await save();
+        else {
+          // Refused input must not get as far as the table.
+          requireStorable([update]);
+          rehearse(Publication, publication, [update]);
+          await moveTo(publication, args.slug, save);
+        }
+        if (args.name != null) await renameDrive(drive.id, args.name.trim());
+        return true;
       }),
   }),
 

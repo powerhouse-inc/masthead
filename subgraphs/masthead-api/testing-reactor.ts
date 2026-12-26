@@ -54,13 +54,7 @@ import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
 import { policyOf, SERVER_ONLY, type Groups } from "./permissions/policy.js";
 import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
-import {
-  callerOf,
-  NEW,
-  PEOPLE,
-  testDatabase,
-  type Created,
-} from "./testing.js";
+import { callerOf, NEW, PEOPLE, databaseOf, type Created } from "./testing.js";
 import { authorization, doorsOf, Permissions } from "./testing-permissions.js";
 
 export const ALL_FLAGS = {
@@ -309,12 +303,12 @@ export async function createTestReactor({
     reactorClient: client,
     authorizationService: rules,
     documentPermissionService: permissions,
-    relationalDb: testDatabase,
+    relationalDb: databaseOf(permissions),
   } as unknown as SubgraphArgs;
   /** Makes the API work on this reactor. The last one started counts. */
   const activate = () => {
     process.env.MASTHEAD_FOUNDERS = "*";
-    keepAcceptedIn(testDatabase);
+    keepAcceptedIn(databaseOf(permissions));
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,

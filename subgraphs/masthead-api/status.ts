@@ -13,12 +13,17 @@ import {
   requireDrive,
   requireMember,
 } from "./access.js";
+import { sharedWarning } from "./addresses.js";
 import { available } from "./engine/runtime.js";
 import { isAnswer } from "./errors.js";
 import { askToFound, mayFound } from "./founders.js";
 import { stateOf } from "./permissions/drive.js";
 import { enforcement, requireEnforcement } from "./permissions/enforcement.js";
-import { findPublication } from "./permissions/find.js";
+import {
+  driveOf,
+  findPublication,
+  type PublicationDocument,
+} from "./permissions/find.js";
 import { MastheadFeatures, MastheadMe } from "./schema.js";
 import { writersWarning } from "./publications.js";
 import type { Call } from "./shared.js";
@@ -31,6 +36,17 @@ const NOTHING = {
   reason: null,
   warning: null,
 };
+
+/** What only an admin can do something about. */
+async function warningFor(
+  publication: PublicationDocument,
+): Promise<string | null> {
+  const warnings = [
+    await writersWarning(driveOf(publication)),
+    await sharedWarning(publication),
+  ].filter((one) => one !== null);
+  return warnings.length > 0 ? warnings.join(" ") : null;
+}
 
 /** Who the caller is here, or what they can do instead, and whom to ask. */
 async function whoAmI({
@@ -61,7 +77,7 @@ async function whoAmI({
       ...answer,
       member: { id: actor.id, name: actor.name, role: actor.role },
       publicationId: publication.header.id,
-      warning: actor.role === "ADMIN" ? await writersWarning(driveId) : null,
+      warning: actor.role === "ADMIN" ? await warningFor(publication) : null,
     };
   } catch (error) {
     if (!isAnswer(error)) throw error;
