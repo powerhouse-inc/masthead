@@ -1,5 +1,6 @@
 /** The bar on top, and the same places at the bottom of a phone. */
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, type ReactNode } from "react";
+import { needsSay } from "../lib/drive-badge.js";
 import { needsOf } from "../lib/needs.js";
 import { hrefOf, type View } from "../lib/place.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
@@ -23,6 +24,14 @@ function useNeedCount(): number {
   return useMemo(() => needsOf(posts, room, now).length, [posts, room, now]);
 }
 
+/** The same number for Connect, on the publication's drive. */
+export function TellNeeds() {
+  const count = useNeedCount();
+  const { tellNeeds } = useHost();
+  useEffect(() => tellNeeds?.(count), [count, tellNeeds]);
+  return null;
+}
+
 function PlaceLinks({ children }: { children: (place: Link) => ReactNode }) {
   const { view } = usePlace();
   const count = useNeedCount();
@@ -39,9 +48,7 @@ type Link = (typeof PLACES)[number] & { isHere: boolean; count: number | null };
 const Count = ({ count }: { count: number }) => (
   <span className="mh-count">
     <span aria-hidden="true">{count}</span>
-    <span className="sr-only">
-      {count === 1 ? "1 thing needs you" : `${count} things need you`}
-    </span>
+    <span className="sr-only">{needsSay(count)}</span>
   </span>
 );
 

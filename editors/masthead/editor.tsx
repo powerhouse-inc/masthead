@@ -12,17 +12,27 @@ import { useMemo } from "react";
 import { App } from "./App.js";
 import { editorConfig } from "./config.js";
 import { useConnectNewsroom } from "./lib/connect-newsroom.js";
+import { needCounts } from "./lib/drive-badge.js";
 import { openDrive } from "./lib/open-drive.js";
 import { useDark } from "./lib/use-dark.js";
 import type { Host } from "./shell/host.js";
 
-export default function Editor(_props: EditorProps) {
+export default function Editor({ document }: EditorProps) {
   useSetPHAppConfig(editorConfig);
   const newsroom = useConnectNewsroom();
   const { isDark, setDark, listener } = useDark();
+  const id = document?.header.id;
   const host = useMemo<Host>(
-    () => ({ isDark, setDark, openDrive, signOut: logout }),
-    [isDark, setDark],
+    () => ({
+      isDark,
+      setDark,
+      openDrive,
+      signOut: logout,
+      tellNeeds: (count) => {
+        if (id !== undefined) needCounts.set(id, count);
+      },
+    }),
+    [isDark, setDark, id],
   );
   return (
     <>

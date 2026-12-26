@@ -18,7 +18,7 @@ import { useRun } from "../lib/use-run.js";
 import { useShortcuts } from "../lib/use-shortcuts.js";
 import { useToaster } from "../ui/index.js";
 import { VIEWS } from "../views/views.js";
-import { Bar, TabBar } from "./Bar.js";
+import { Bar, TabBar, TellNeeds } from "./Bar.js";
 import { HeroShownContext } from "./hero-shown.js";
 import { Offline } from "./Offline.js";
 import { Palette } from "./Palette.js";
@@ -47,6 +47,7 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
   return (
     <>
       <Moment root={root} />
+      <TellNeeds />
       <a
         className="mh-skip"
         href="#main"

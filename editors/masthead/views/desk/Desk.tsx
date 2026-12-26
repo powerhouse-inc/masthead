@@ -2,6 +2,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { holding, letGo, rowsOf, type Held } from "../../lib/held.js";
 import { askSays } from "../../lib/asks.js";
+import { needsSay } from "../../lib/drive-badge.js";
 import { asksOf, needsOf, othersWait, type Need } from "../../lib/needs.js";
 import { hrefOf } from "../../lib/place.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
@@ -49,9 +50,7 @@ function Needs() {
         tabIndex={-1}
         className="mh-hl text-mh-h-lg outline-none"
       >
-        {count === 0
-          ? "Nothing needs you"
-          : `${count} ${count === 1 ? "thing needs" : "things need"} you`}
+        {count === 0 ? "Nothing needs you" : needsSay(count)}
       </h1>
       {rows.length === 0 ? (
         <div className="mt-3">
