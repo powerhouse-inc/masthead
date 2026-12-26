@@ -3,7 +3,13 @@
  * changing and deleting them. Their ids are nobody's business. They aren't in
  * the publication, no answer has them, and a guess finds nothing.
  */
-import type { Action, Grant, PHDocument } from "document-model";
+import {
+  canonicalJson,
+  setGrant,
+  type Action,
+  type Grant,
+  type PHDocument,
+} from "document-model";
 import { datedAfter } from "../writes.js";
 import {
   createDocument,
@@ -16,7 +22,11 @@ import {
 } from "../permissions/create.js";
 import { findAll } from "../permissions/find.js";
 import { hangsOnlyUnder } from "../permissions/parents.js";
-import { groupPolicy, type Policy } from "../permissions/policy.js";
+import {
+  groupPolicy,
+  serverOperations,
+  type Policy,
+} from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { knownDrive, lockedDrive } from "./drive.js";
 import { SYSTEM } from "./runtime.js";
@@ -39,9 +49,8 @@ const KINDS = Object.keys(TYPES) as Kind[];
  * kind. Masthead reads it: the engine asks the reactor, too, whether whoever
  * starts a workflow may read it. So not even an admin of the Switchboard can.
  */
-function policyOf(kind: Kind): Policy {
+function policyOf(operation: string[]): Policy {
   const { version, grants } = groupPolicy(switchboard().host.key);
-  const operation = [...OPERATIONS[kind]];
   return {
     version,
     grants: [
@@ -64,6 +73,43 @@ function policyOf(kind: Kind): Policy {
   };
 }
 
+/**
+ * The operations that the document's policy allows the Switchboard. An earlier
+ * version of Masthead may have used others. That says nothing against it: they
+ * are allowed to nobody else.
+ */
+function operationsIn({ state }: PHDocument): string[] {
+  try {
+    return serverOperations({ version: 1, grants: state.auth.grants });
+  } catch {
+    return [];
+  }
+}
+
+/** Allows the operations of this version on a document of an earlier one. */
+export async function allowOperations(
+  kind: Kind,
+  document: PHDocument,
+): Promise<void> {
+  const operations = [...OPERATIONS[kind]];
+  if (canonicalJson(operationsIn(document)) === canonicalJson(operations)) {
+    return;
+  }
+  const { permissions, host } = switchboard();
+  const { id } = document.header;
+  // Kept for the Switchboard first, as when the document was made.
+  for (const operation of operations) {
+    await permissions.grantOperationPermission(
+      id,
+      operation,
+      host.key,
+      host.key,
+    );
+  }
+  const grant = policyOf(operations).grants.find((one) => one.id === "server");
+  if (grant) await apply(id, [setGrant({ grant })]);
+}
+
 const noteFor = (kind: Kind, channelId: string) => `${kind}:${channelId}`;
 
 /** Whether the document is as we made it, and hangs in the locked drive only. */
@@ -74,7 +120,7 @@ async function isSound(
 ): Promise<boolean> {
   return (
     document.header.documentType === TYPES[kind] &&
-    (await isOurs(document, policyOf(kind), driveId)) &&
+    (await isOurs(document, policyOf(operationsIn(document)), driveId)) &&
     (await hangsOnlyUnder(document.header.id, driveId))
   );
 }
@@ -109,7 +155,10 @@ export async function needDocument(
 ): Promise<string> {
   const driveId = await lockedDrive();
   const found = await findDocument(kind, channelId);
-  if (found) return found.header.id;
+  if (found) {
+    await allowOperations(kind, found);
+    return found.header.id;
+  }
   await deleteDocument(kind, channelId, beforeDeleting);
 
   const type = TYPES[kind];
@@ -125,7 +174,7 @@ export async function needDocument(
   await createDocument({
     origin,
     type,
-    policy: policyOf(kind),
+    policy: policyOf([...OPERATIONS[kind]]),
     global: { ...global, driveId, channelId },
     driveId,
     listed: false,

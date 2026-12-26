@@ -14,6 +14,7 @@ import { withLock } from "../locks.js";
 import { enforcement } from "../permissions/enforcement.js";
 import { accountIn } from "./account.js";
 import {
+  allowOperations,
   allWorkflows,
   apply,
   channelsWithDocuments,
@@ -218,6 +219,7 @@ async function bringUpToDate(workflow: Workflow): Promise<string | undefined> {
   if (!step?.connectionId) return UNFINISHED;
   const piece = currentPiece(step.pieceName);
   if (!piece) return "Masthead doesn't post to this service any more.";
+  await allowOperations("workflow", workflow);
   if (!isUpToDate(global, piece, step.connectionId)) {
     await apply(
       workflow.header.id,
@@ -458,6 +460,8 @@ export function createEngine(host: Host): Engine {
           await withLock(lockOf(channelId), async () => {
             const workflow = await findDocument("workflow", channelId);
             if (workflow) await bringUpToDate(workflow);
+            const connection = await findDocument("connection", channelId);
+            if (connection) await allowOperations("connection", connection);
           });
         } catch (error) {
           // Each send tries it again.

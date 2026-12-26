@@ -7,6 +7,7 @@ import {
   RateLimited,
   Unclear,
 } from "../../../pieces/shared/errors.js";
+import { serverOperations, type Policy } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { createNewsroom, PEOPLE } from "../testing.js";
 import { createEngine, pieceOf, type Engine } from "./engine.js";
@@ -23,6 +24,7 @@ import { setTries, tries, triesInMemory } from "./tries.js";
 import {
   act,
   definitionActions,
+  OPERATIONS,
   RUN_LIMIT_SECONDS,
   type Workflow,
 } from "./workflows.js";
@@ -1102,6 +1104,76 @@ describe("the start", () => {
     const result = await engine.send(channelId, newId("delivery"), POST);
     expect(result.kind).toBe("sent");
     expect(double.sent[0].pieceVersion).toBe(manifest.version);
+  });
+
+  describe("after a version of Masthead that used other operations", () => {
+    /** Makes the documents as that version would have. */
+    const asBefore = async <T>(task: () => Promise<T>): Promise<T> => {
+      const lists: Record<string, string[]> = OPERATIONS;
+      const now = structuredClone(lists);
+      // One that it lacked, one that it had besides, and in another order.
+      lists.workflow.reverse().push("SET_WORKFLOW_DESCRIPTION");
+      lists.connection.reverse().push("SET_CONNECTION_OWNER");
+      lists.connection.splice(lists.connection.indexOf("SET_CONFIG_VALUE"), 1);
+      try {
+        return await task();
+      } finally {
+        for (const [kind, list] of Object.entries(now)) {
+          lists[kind].splice(0, Infinity, ...list);
+        }
+      }
+    };
+    const allowed = (id: string) =>
+      serverOperations(
+        [...connections(), ...workflows()].find(
+          ({ header }) => header.id === id,
+        )!.state.auth as unknown as Policy,
+      );
+
+    it("a channel stays connected, and may do what this one does", async () => {
+      const { channelId, connectionId, workflowId } = await asBefore(connected);
+      expect(allowed(workflowId)).not.toEqual(OPERATIONS.workflow);
+      const send = () => engine.send(channelId, newId("delivery"), POST);
+      expect(await send()).toMatchObject({ kind: "sent" });
+
+      await engine.prepare();
+      expect(allowed(workflowId)).toEqual(OPERATIONS.workflow);
+      expect(allowed(connectionId)).toEqual(OPERATIONS.connection);
+      const { operations } = api.permissions;
+      for (const [id, kind] of [
+        [workflowId, "workflow"],
+        [connectionId, "connection"],
+      ] as const) {
+        for (const operation of OPERATIONS[kind]) {
+          expect(operations.get(id)?.has(operation)).toBe(true);
+        }
+      }
+      expect(await send()).toMatchObject({ kind: "sent" });
+      expect(await engine.check(channelId)).toMatchObject({ ok: true });
+      const before = api.snapshot();
+      await engine.prepare();
+      expect(api.snapshot()).toEqual(before);
+    });
+
+    it("the same documents are used to connect again", async () => {
+      const { channel, ...ids } = await asBefore(connected);
+      expect(await engine.connect(channel, FIELDS)).toEqual({
+        connectionId: ids.connectionId,
+        workflowId: ids.workflowId,
+      });
+      expect(allowed(ids.connectionId)).toEqual(OPERATIONS.connection);
+    });
+
+    it("a policy that lets in anybody else still isn't ours", async () => {
+      const { channelId, workflowId } = await connected();
+      const { grants } = workflow(workflowId).state.auth;
+      const theirs = { ...grants[1], id: "theirs" };
+      grants.push(theirs);
+      expect(
+        await engine.send(channelId, newId("delivery"), POST),
+      ).toMatchObject({ kind: "not-sent" });
+      expect(double.sent).toEqual([]);
+    });
   });
 
   it("shuts the drive again if somebody has opened it", async () => {
