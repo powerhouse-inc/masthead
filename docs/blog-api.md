@@ -157,7 +157,7 @@ query {
 - `canonicalUrl` is the address to name as canonical. It is the main place's when the blog has a copy, and otherwise the article's own page: on your site, once the site's address is set.
 - `author` and `cover` can be `null`.
 - **A cover can be a video.** Then its `mimeType` starts with `video/`, and it belongs in a `<video>`.
-- Pictures and videos, also those in `html`, come from the Switchboard. Their addresses never change what they show, so a site can keep a copy. Once the article is taken down, they answer with 404.
+- Pictures and videos, also those in `html`, come from the Switchboard. Their addresses never change what they show. Once the article is taken down, they answer with 404, so a site that keeps copies should ask again now and then.
 - If the publication gets another slug, the old one still answers, with the new one in `slug`, until another publication takes it.
 
 ## Tags

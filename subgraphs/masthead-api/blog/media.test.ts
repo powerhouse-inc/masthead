@@ -117,7 +117,7 @@ const takeOff = (postId: string) =>
 const status = async (address: string) => (await server.get(address)).status;
 
 describe("a file of an article", () => {
-  it("comes as what it is, to keep for good, and can run nothing", async () => {
+  it("comes as what it is, to keep for a while, and can run nothing", async () => {
     await posted("hello");
     const url = await coverOf("hello");
     expect(url).toMatch(/\/media\/[\w-]{24}\.png$/);
@@ -129,7 +129,8 @@ describe("a file of an article", () => {
       "accept-ranges": "bytes",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
-      "cache-control": "public, max-age=31536000, immutable",
+      // A reader keeps it for a day. Whatever serves many asks every minute.
+      "cache-control": "public, max-age=86400, s-maxage=60",
       "cross-origin-resource-policy": "cross-origin",
     });
     expect(Buffer.from(await answer.arrayBuffer())).toEqual(PICTURE);
@@ -253,6 +254,11 @@ describe("a file that is used twice", () => {
     await takeOff(id);
     expect(await status(readers)).toBe(404);
     expect(await status(channels)).toBe(200);
+    // It stays there for good, and nobody has to ask again.
+    const { headers } = await server.get(channels);
+    expect(headers.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable",
+    );
   });
 
   it("goes to a channel only once that is handed the post", async () => {

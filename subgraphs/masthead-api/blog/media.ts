@@ -29,7 +29,10 @@ export interface MediaParts {
 /** As the publisher makes them. Nothing else is even looked up. */
 const NAME = /^[\w-]{20,40}\.(?:jpg|png|gif|webp|mp4|mov)$/;
 
-type File = Omit<FileRow, "data">;
+interface File extends Omit<FileRow, "data"> {
+  /** Whether the address ends with the article, or stays for a channel. */
+  isForReaders: boolean;
+}
 
 /** The file that an address leads to, if whoever asks may have it. */
 export async function fileAt(
@@ -43,7 +46,10 @@ export async function fileAt(
     : await ofChannel(ledger, shelf, name);
   if (file === undefined) return undefined;
   const files = await ledger.filesOf(file.post_id);
-  return files.find((one) => one.name === file.name && one.problem === null);
+  const found = files.find(
+    (one) => one.name === file.name && one.problem === null,
+  );
+  return found && { ...found, isForReaders: forReaders !== undefined };
 }
 
 /** As long as readers see the article, in the version that has the file. */
@@ -155,7 +161,13 @@ async function* part(
 
 // ── the answer ────────────────────────────────────────────────────────────
 
-const YEAR = 365 * 24 * 3600;
+const DAY = 24 * 3600;
+/**
+ * What it shows never changes, but it can end: an article's files go with it. So
+ * whatever serves many readers asks again every minute, and gets 304 or 404.
+ */
+const KEPT_BY_READERS = `public, max-age=${DAY}, s-maxage=60`;
+const KEPT_FOR_GOOD = `public, max-age=${365 * DAY}, immutable`;
 /** How long a connection is kept on which nothing moves. */
 const IDLE_MS = 60_000;
 
@@ -212,7 +224,7 @@ export const mediaHandler =
     const headers = {
       ...ALWAYS,
       "content-type": mime_type,
-      "cache-control": `public, max-age=${YEAR}, immutable`,
+      "cache-control": file.isForReaders ? KEPT_BY_READERS : KEPT_FOR_GOOD,
       "accept-ranges": "bytes",
       etag,
     };

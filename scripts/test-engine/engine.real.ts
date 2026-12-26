@@ -1002,7 +1002,7 @@ describe("a post", () => {
       expect(image.status).toBe(200);
       expect(Object.fromEntries(image.headers)).toMatchObject({
         ...{ "content-type": "image/png", "x-content-type-options": "nosniff" },
-        "cache-control": "public, max-age=31536000, immutable",
+        "cache-control": "public, max-age=86400, s-maxage=60",
         "content-length": String(picture.length),
       });
       expect(image.bytes.equals(picture)).toBe(true);

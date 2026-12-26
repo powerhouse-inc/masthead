@@ -254,8 +254,9 @@ names, and neither leads to the other:
   (`nameForReaders`). It works exactly as long as the article is out.
 
 So taking an article down ends its pictures, and no other post or channel loses
-one. A file's address can be kept for a year, since its content never changes. A
-cache outside may therefore still have a picture of an article that is gone.
+one. A browser keeps a picture of the blog for a day, and a cache that serves many
+for a minute (`s-maxage=60`), before it asks again and gets 304 or 404. What goes to
+a channel stays, so its address can be kept for good.
 
 ### A site of one's own
 

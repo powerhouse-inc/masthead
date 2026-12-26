@@ -24,7 +24,7 @@ After a restore, Masthead has forgotten what went out since the backup, and nobo
 
 - **`PUBLIC_URL` has to be the Switchboard's public address, with https.** Every link to the blog, its pictures and those of channels starts with it. Without it they start with `http://localhost`: articles are out, but teasers don't link to them, and channels can't load a picture.
 - **Readers need these paths**, below `/api/@froid1911/masthead`: `blog/` and `media/`. A site of one's own needs `/graphql/masthead-blog`. See [`blog-api.md`](blog-api.md) for a Switchboard that refuses strangers.
-- **A cache in front** may keep pages for a minute and files for a year, as their headers say. Whoever takes an article down and needs its pictures gone from such a cache has to empty it.
+- **A cache in front** that goes by the headers keeps pages, and the pictures and videos on the blog, for a minute. Then it asks again, and what was taken down is gone. What remains: a browser that has loaded a picture keeps it for up to a day, and files that went to other channels stay at their own addresses for good, since the posts there show them. A cache that is told to keep things longer has to be emptied by hand.
 
 ## The clock
 
