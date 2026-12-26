@@ -135,7 +135,7 @@ function Sheet({ place }: { place: Place }) {
     </div>
   );
   return (
-    <div ref={part} className="px-(--mh-gutter) pt-6 pb-10">
+    <div ref={part} className="px-(--mh-gutter) pt-6 pb-10 mh-phone:pb-0!">
       <header className="mb-7 flex flex-wrap items-start justify-between gap-x-8 gap-y-4 mh-phone:mb-6!">
         <h1 className="font-mh-head text-mh-h-xl leading-none">
           Where does it go?
