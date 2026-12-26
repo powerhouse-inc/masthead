@@ -29,6 +29,9 @@ import { Notices } from "./Notices.js";
 import { AddPlace, PlaceLine } from "./PlaceLine.js";
 import { Places, tabId } from "./Places.js";
 import { PreviewPart, type Caret } from "./PreviewPart.js";
+import { NextStep } from "./NextStep.js";
+import { Plan, SlotButton } from "./Plan.js";
+import { ReviewPart } from "./ReviewPart.js";
 import { Problems } from "./Problems.js";
 import { TextPart } from "./TextPart.js";
 import { fieldOf } from "./typed.js";
@@ -156,6 +159,23 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     [uploads, target, say],
   );
 
+  const [isPlanning, setPlanning] = useState(false);
+  const openPlan = useCallback(() => setPlanning(true), []);
+  /** To what stands in the way, on a phone in another view. */
+  const goTo = useCallback(
+    (channelId: string | null) => {
+      if (channelId !== null) choose(channelId);
+      setShown("text");
+      const field = channelId === null ? "mh-cx-title" : tabId(channelId);
+      requestAnimationFrame(() => {
+        const element = document.getElementById(field);
+        element?.scrollIntoView({ block: "center" });
+        (element?.querySelector("textarea") ?? element)?.focus();
+      });
+    },
+    [choose],
+  );
+
   const addPlace = useMemo(
     () => !locked && <AddPlace draft={draft} post={post} />,
     [locked, draft, post],
@@ -165,7 +185,13 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     <AskFirst post={post}>
       <div className="px-(--mh-gutter) pt-4 pb-20">
         <Head draft={draft} post={post} saving={view.saving}>
-          {null}
+          <NextStep
+            draft={draft}
+            view={view}
+            typed={advice.typed}
+            problems={advice.all}
+          />
+          <SlotButton post={post} onOpen={openPlan} />
         </Head>
         <Notices draft={draft} view={view} onShow={show} />
         <Title
@@ -253,9 +279,23 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 <PreviewPart post={advice.typed} place={place} caret={caret} />
               )}
             </section>
-            <aside className="mh-cx-review" aria-label="Review" />
+            <aside className="mh-cx-review" aria-label="Review">
+              <ReviewPart
+                draft={draft}
+                view={view}
+                typed={advice.typed}
+                problems={advice.all}
+                whose={whose}
+                onWhose={setWhose}
+                onGo={goTo}
+                onPlan={openPlan}
+              />
+            </aside>
           </div>
         </div>
+        {isPlanning && (
+          <Plan draft={draft} post={post} onClose={() => setPlanning(false)} />
+        )}
       </div>
     </AskFirst>
   );
@@ -291,7 +331,7 @@ const Title = memo(function Title({
           <Clashes draft={draft} view={view} field="title" />
         </div>
       )}
-      <h1 className="mh-cx-title">
+      <h1 id="mh-cx-title" className="mh-cx-title">
         <InkField
           draft={draft}
           field="title"

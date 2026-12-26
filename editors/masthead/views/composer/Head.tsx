@@ -1,7 +1,7 @@
 /** Above the text: where the post stands, whether it is saved, who is here. */
 import type { ReactNode } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
-import { missedSlotOf, standing } from "../../lib/standing.js";
+import { missedSlotOf, standing, STATUS_NAMES } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, StatusMark } from "../../ui/index.js";
@@ -26,11 +26,13 @@ export function Head({
   return (
     <header className="flex min-h-9.5 flex-wrap items-center gap-x-4 gap-y-2">
       <StatusMark status={status} />
-      {urgent ? (
-        <b className="font-semibold text-mh-red">{text}</b>
-      ) : (
-        <span className="text-mh-ink-soft">{text}</span>
-      )}
+      {/* The status alone says enough in most cases. */}
+      {text !== STATUS_NAMES[post.state.status] &&
+        (urgent ? (
+          <b className="font-semibold text-mh-red">{text}</b>
+        ) : (
+          <span className="text-mh-ink-soft">{text}</span>
+        ))}
       <SavingSays draft={draft} saving={saving} />
       <Present postId={post.id} />
       <div className="mh-cx-next ml-auto flex flex-wrap items-center gap-2">

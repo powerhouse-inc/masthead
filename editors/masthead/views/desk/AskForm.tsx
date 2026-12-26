@@ -1,6 +1,6 @@
 /** What should change, in the reviewer's words. They are never thrown away. */
 import { useState, type FormEvent } from "react";
-import type { PostDoc } from "../../lib/newsroom.js";
+import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { Button, Field } from "../../ui/index.js";
 import { Do } from "./Row.js";
@@ -9,6 +9,8 @@ export function AskForm({
   read,
   channelId,
   isGone,
+  text,
+  send: sendIt,
   onCancel,
   onEnd,
 }: {
@@ -16,13 +18,18 @@ export function AskForm({
   channelId?: string;
   /** Somebody else has answered meanwhile, so it can't be sent back any more. */
   isGone: boolean;
+  /** Where the words are kept, if they are to outlive the form. */
+  text?: [comment: string, setComment: (comment: string) => void];
+  /** Another way to send it back, such as after saving first. */
+  send?: (words: string) => Answering;
   onCancel: () => void;
   onEnd: () => void;
 }) {
   const { actions } = useReady();
   const { shortName, me } = useRoom();
   const { act, isBusy } = useAct();
-  const [comment, setComment] = useState("");
+  const own = useState("");
+  const [comment, setComment] = text ?? own;
   const [error, setError] = useState<string | null>(null);
   const words = comment.trim();
   const author = read.state.author?.id ?? "";
@@ -35,20 +42,26 @@ export function AskForm({
       return;
     }
     const task = () =>
-      channelId === undefined
-        ? actions.requestChanges(read, words)
-        : actions.requestDestinationChanges(read, channelId, words);
+      sendIt
+        ? sendIt(words)
+        : channelId === undefined
+          ? actions.requestChanges(read, words)
+          : actions.requestDestinationChanges(read, channelId, words);
     const answer = await act(task, {
       done: `Sent back to ${name}.`,
       refused: (refusal) => setError(wordsOf(refusal)),
     });
-    if (answer.ok) onEnd();
+    if (!answer.ok) return;
+    setComment("");
+    onEnd();
   }
   async function keep() {
     const answer = await act(() => actions.comment(read.id, words), {
       done: "Your words are a comment on the post now.",
     });
-    if (answer.ok) onEnd();
+    if (!answer.ok) return;
+    setComment("");
+    onEnd();
   }
 
   return (

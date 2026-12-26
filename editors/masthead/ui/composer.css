@@ -541,3 +541,113 @@
     }
   }
 }
+@layer external-packages {
+  /* ── the review ──────────────────────────────────────────────────────── */
+
+  .mh-sign {
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 3px;
+
+    & > div {
+      padding: 14px 16px;
+    }
+    & > div + div {
+      border-top: 1.5px solid var(--mh-rule);
+    }
+  }
+  .mh-do {
+    display: grid;
+    gap: 10px;
+
+    & > .mh-btn,
+    & > span > .mh-btn {
+      width: 100%;
+      white-space: normal;
+    }
+    & > span {
+      justify-items: stretch;
+    }
+  }
+  .mh-ledger {
+    display: grid;
+    gap: 8px;
+    margin: 10px -8px 0;
+
+    & button {
+      display: grid;
+      grid-template-columns: 28px minmax(16px, 1fr) 28px;
+      align-items: center;
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 10px;
+      text-align: left;
+    }
+    & button:hover {
+      background: var(--mh-wash);
+    }
+    & button[aria-pressed="true"] {
+      background: var(--mh-wash-strong);
+    }
+    & i {
+      border-top: 3px solid var(--mh-ink);
+    }
+    & [data-open] i {
+      border-top: 3px dashed var(--mh-pencil-line);
+    }
+    & button > span:last-child {
+      grid-column: 1 / -1;
+      margin-top: 6px;
+      font-size: 0.84375rem;
+      line-height: 1.35;
+    }
+  }
+}
+@layer external-packages {
+  /* ── when it goes out ────────────────────────────────────────────────── */
+
+  .mh-when {
+    min-height: 2.25rem;
+    padding: 5px 34px 5px 15px;
+    text-align: left;
+  }
+  .mh-dialog:has(.mh-options) {
+    width: 820px;
+  }
+  .mh-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+    gap: 18px 24px;
+  }
+  .mh-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 2.25rem;
+    padding: 7px 10px;
+    border-radius: 10px;
+    cursor: pointer;
+
+    & > input {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      margin: 1px 0 0;
+      accent-color: var(--mh-ink);
+    }
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &:has(> input:checked) {
+      background: var(--mh-wash-strong);
+      font-weight: 600;
+    }
+    &:has(> input:focus-visible) {
+      outline: 3px solid var(--mh-focus);
+      outline-offset: 1px;
+    }
+    &[data-off] {
+      color: var(--mh-ink-soft);
+      cursor: not-allowed;
+    }
+  }
+}

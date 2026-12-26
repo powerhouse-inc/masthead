@@ -129,19 +129,19 @@ describe("words", () => {
 });
 
 describe("a moment that somebody types", () => {
-  const { moment, clock, date } = timesIn("Europe/Lisbon");
+  const lisbon = timesIn("Europe/Lisbon");
   it("is the one that the clocks there show", () => {
-    expect(new Date(moment("2027-07-01", "12:00")!).toISOString()).toBe(
+    expect(new Date(lisbon.moment("2027-07-01", "12:00")!).toISOString()).toBe(
       "2027-07-01T11:00:00.000Z",
     );
-    expect(moment("", "12:00")).toBeNull();
-    expect(moment("2027-07-01", "")).toBeNull();
-    expect(date(Date.parse("2027-07-01T23:30:00Z"))).toBe("2027-07-02");
+    expect(lisbon.moment("", "12:00")).toBeNull();
+    expect(lisbon.moment("2027-07-01", "")).toBeNull();
+    expect(lisbon.date(Date.parse("2027-07-01T23:30:00Z"))).toBe("2027-07-02");
   });
 
   it("is the next one where the clocks skip it, and the first where they repeat", () => {
-    expect(clock(moment("2027-03-28", "01:30")!)).toBe("02:00");
-    expect(new Date(moment("2027-10-31", "01:30")!).toISOString()).toBe(
+    expect(lisbon.clock(lisbon.moment("2027-03-28", "01:30")!)).toBe("02:00");
+    expect(new Date(lisbon.moment("2027-10-31", "01:30")!).toISOString()).toBe(
       "2027-10-31T00:30:00.000Z",
     );
   });

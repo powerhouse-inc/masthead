@@ -138,6 +138,6 @@ function useFollow(
     const isInSight =
       top > element.scrollTop + 20 &&
       top < element.scrollTop + clientHeight * 0.75;
-    if (!isInSight) element.scrollTop = Math.max(0, top - clientHeight * 0.3);
+    if (!isInSight) element.scrollTo({ top: top - clientHeight * 0.3 });
   }, [frame, caret]);
 }

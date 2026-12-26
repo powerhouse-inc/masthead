@@ -133,3 +133,26 @@ export function openSession(): {
     },
   };
 }
+
+/** One small text of a person's about a post, by its name. */
+export function keptText(
+  storage: Storage,
+  publicationId: string,
+  personId: string,
+  postId: string,
+  name: string,
+) {
+  // The post's own words have a page's name in the last place, this never.
+  const key = keyOf(publicationId, personId, `${postId}/${name}`, "");
+  return {
+    read: () => storage.getItem(key) ?? "",
+    write: (text: string) => {
+      try {
+        if (text) storage.setItem(key, text);
+        else storage.removeItem(key);
+      } catch {
+        // It is still on the screen.
+      }
+    },
+  };
+}
