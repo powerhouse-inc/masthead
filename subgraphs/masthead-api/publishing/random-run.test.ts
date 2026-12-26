@@ -618,7 +618,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     // Nobody may wait for it any more.
     readable.catch(() => {});
     return { ...handle, readable };
-  });
+  }, "execute");
   life.gateAll(read, [
     ...["get", "getMany", "find", "resolveIdOrSlug"],
     ...["getIncomingRelationships", "getOutgoingRelationshipEdges"],
@@ -630,8 +630,11 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   life.gateAll(world.ledger, Object.keys(world.ledger));
   /** Posts whose copies weren't sealed, and whose text somebody changes now. */
   const urgent = new Set<string>();
+  /** Something couldn't be written into a post. */
+  let isPostBroken = false;
   life.onFault = (name, args) => {
     if (name) say(`${name} fails`);
+    if (name === "execute") isPostBroken = true;
     const [first] = name === "seal" ? (args as [SealedRow[]])[0] : [];
     if (first) urgent.add(first.post_id);
   };
@@ -732,7 +735,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     say(`another process starts${isOff ? ", with publishing off" : ""}`);
     start();
     if (isOff || chance(60)) return;
-    // The index has seen nothing yet, and what has begun needs none.
+    await blindRound();
+  }
+  /** The index has seen nothing yet, and what has begun needs none. */
+  async function blindRound(): Promise<void> {
     index = [];
     const { failures } = life;
     await round();
@@ -1255,6 +1261,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         { step: at, isDone: false },
         { step: at, isDone: false, only: WRITES, lateBy },
         { step: at, isDone: false, only: ["seal"], lateBy },
+        { step: at, isDone: false, only: ["execute"] },
       ]);
     }
     const { failures } = life;
@@ -1278,7 +1285,14 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     if (chance(70)) await life.quiet();
     else for (let n = upTo(12); n > 0; n--) await turn();
     if (life.isDead) await revive();
-    else if (chance(10)) {
+    else if (isPostBroken) {
+      isPostBroken = false;
+      await life.quiet();
+      // After a failure, a post is left alone for a moment.
+      pass(1);
+      if (!life.isDead && !isOff) await blindRound();
+      if (life.isDead) await revive();
+    } else if (chance(10)) {
       await life.quiet();
       if (!life.isDead && !life.end) await wholeRound();
       if (life.isDead) await revive();
