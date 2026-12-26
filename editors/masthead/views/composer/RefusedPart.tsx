@@ -12,10 +12,13 @@ import { lengthOf } from "./limits.js";
 import { Tile } from "./MediaFrame.js";
 import { Problems } from "./Problems.js";
 import {
+  canRewrite,
   changedParts,
   isSameChange,
+  rewriteOf,
   startOf,
   withChange,
+  withRewrite,
   type RefusedChange,
 } from "./refused.js";
 import { useRemembered } from "./remember.js";
@@ -28,21 +31,20 @@ export function useRefusedChange(
   const room = useRoom();
   const channelId = place?.channelId ?? "";
   const [kept, keep] = useRemembered(post.id, "refused");
-  const isRefused = post.state.deliveries.some(
-    (one) => one.channelId === channelId && one.status === "FAILED",
+  const change = useMemo(
+    () =>
+      canRewrite(post.state, channelId, room)
+        ? (rewriteOf(kept, channelId) ??
+          startOf(post.state, channelId, room.moduleOf(channelId)))
+        : null,
+    [kept, post, channelId, room],
   );
-  const change = useMemo(() => {
-    if (!isRefused || post.state.status !== "PUBLISHING") return null;
-    const all = kept
-      ? (JSON.parse(kept) as Partial<Record<string, RefusedChange>>)
-      : {};
-    return (
-      all[channelId] ?? startOf(post.state, channelId, room.moduleOf(channelId))
-    );
-  }, [kept, isRefused, post, channelId, room]);
-  const save = (next: RefusedChange) =>
-    keep(JSON.stringify({ [channelId]: next }));
-  return [change, save, () => keep("")];
+  // Another place may have refused it, too, and has a text of its own here.
+  return [
+    change,
+    (next) => keep((now) => withRewrite(now, channelId, next)),
+    () => keep((now) => withRewrite(now, channelId, null)),
+  ];
 }
 
 export function RefusedPart({
@@ -107,6 +109,8 @@ export function RefusedPart({
           as="textarea"
           label="Text"
           rows={6}
+          // What was typed after it was sent would go with the form.
+          readOnly={isBusy}
           value={change.text}
           onChange={({ target }) => onChange({ ...change, text: target.value })}
         />
@@ -128,6 +132,7 @@ export function RefusedPart({
           role="group"
           aria-label={`Image for ${name}`}
           className="flex flex-wrap items-stretch gap-2"
+          inert={isBusy}
         >
           {cover && (
             <Tile

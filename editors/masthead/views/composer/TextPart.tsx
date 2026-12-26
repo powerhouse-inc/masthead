@@ -9,6 +9,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
+import { can } from "../../../../lib/roles.js";
 import type { Destination } from "../../lib/newsroom.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
@@ -21,6 +22,7 @@ import { mainLink } from "./link.js";
 import type { Caret } from "./PreviewPart.js";
 import { Problems } from "./Problems.js";
 import { Below, FromTitle, LinkHint, Shared } from "./TextParts.js";
+import { canRewrite } from "./refused.js";
 import { fieldOf } from "./typed.js";
 import { isAddress, linked, marked, typeInto, withLink } from "./typing.js";
 
@@ -51,16 +53,33 @@ export const TextPart = memo(function TextPart(props: TextPartProps) {
     area.focus();
     area.setSelectionRange(0, 0);
   }, []);
-  return field === null && place ? (
-    <FromTitle
-      {...props}
-      place={place}
-      onWrite={() => {
-        isAwaited.current = true;
-      }}
-    />
+  const room = useRoom();
+  const text =
+    field === null && place ? (
+      <FromTitle
+        {...props}
+        place={place}
+        onWrite={() => {
+          isAwaited.current = true;
+        }}
+      />
+    ) : (
+      <Editor {...props} field={field ?? "body"} onStart={onStart} />
+    );
+  // Above it is the form for another one, so the refused text is only to look.
+  const isRefused =
+    place !== null &&
+    canRewrite(view.post.state, place.channelId, room) &&
+    can(room.me.role, "handleDelivery", false);
+  return isRefused ? (
+    <details>
+      <summary className="mh-link w-fit cursor-pointer">
+        The text that {room.channelName(place.channelId)} refused
+      </summary>
+      <div className="mt-3">{text}</div>
+    </details>
   ) : (
-    <Editor {...props} field={field ?? "body"} onStart={onStart} />
+    text
   );
 });
 
