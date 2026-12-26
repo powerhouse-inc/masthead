@@ -124,4 +124,21 @@
       color: var(--mh-ink-soft);
     }
   }
+
+  .mh-check {
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+    accent-color: var(--mh-ink);
+  }
+  .mh-more > summary {
+    width: fit-content;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.84375rem;
+    text-decoration: underline;
+    text-decoration-color: var(--mh-pencil-line);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+  }
 }

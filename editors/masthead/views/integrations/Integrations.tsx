@@ -7,6 +7,7 @@ import { joined } from "../../lib/time.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, EmptyState, Field, Icon } from "../../ui/index.js";
 import { CellRow } from "./CellRow.js";
+import { ChannelPanel } from "./ChannelPanel.js";
 import {
   CATEGORIES,
   countOf,
@@ -17,7 +18,7 @@ import {
 
 const ALL: Shown = { category: "all", query: "" };
 
-export function Integrations(_: { place: Place }) {
+export function Integrations({ place: { id, detail } }: { place: Place }) {
   const { modules, workflowsMissing } = useReady();
   const room = useRoom();
   const [shown, setShown] = useState(ALL);
@@ -64,6 +65,13 @@ export function Integrations(_: { place: Place }) {
       ))}
       {groups.length === 0 && (
         <Nothing query={shown.query} onAll={() => setShown(ALL)} />
+      )}
+      {id !== null && (
+        <ChannelPanel
+          key={`${id} ${detail}`}
+          id={id}
+          isAnother={detail === "another"}
+        />
       )}
     </div>
   );

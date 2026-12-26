@@ -1,12 +1,12 @@
 /** One place in the gallery, with its switch. */
-import { useId, useState } from "react";
+import { useId } from "react";
 import { can } from "../../../../lib/roles.js";
 import { hrefOf } from "../../lib/place.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useRoom } from "../../lib/use-newsroom.js";
 import { goTo } from "../../lib/use-place.js";
 import { ChannelMark, Switch } from "../../ui/index.js";
+import { ChannelSwitch } from "./ChannelSwitch.js";
 import { standOf, takesOf, type Cell } from "./gallery.js";
-import { LeaveDialog, useLeaving } from "./LeaveDialog.js";
 
 export function CellRow({ cell }: { cell: Cell }) {
   const { module, channel, moduleId, name, key } = cell;
@@ -39,7 +39,7 @@ export function CellRow({ cell }: { cell: Cell }) {
       {channel ? (
         <ChannelSwitch
           key={channel.id}
-          cell={{ ...cell, channel }}
+          channel={channel}
           labelledBy={label}
           mayChange={mayChange}
         />
@@ -52,46 +52,5 @@ export function CellRow({ cell }: { cell: Cell }) {
         />
       )}
     </li>
-  );
-}
-
-function ChannelSwitch({
-  cell: { channel },
-  labelledBy,
-  mayChange,
-}: {
-  cell: Required<Pick<Cell, "channel">>;
-  labelledBy: string;
-  mayChange: boolean;
-}) {
-  const { actions } = useReady();
-  const { act, isBusy } = useAct();
-  const [asks, setAsks] = useState(false);
-  const { lines } = useLeaving(channel.id, "off");
-  const { id, name, enabled } = channel;
-
-  function set(isOn: boolean) {
-    if (!isOn && lines.length > 0) return setAsks(true);
-    void act(() => actions.setChannelEnabled(id, isOn), {
-      done: `${name} is ${isOn ? "on" : "off"}.`,
-      undo: () => actions.setChannelEnabled(id, !isOn),
-    });
-  }
-  return (
-    <>
-      <Switch
-        isOn={enabled}
-        labelledBy={labelledBy}
-        disabled={!mayChange || isBusy}
-        onChange={set}
-      />
-      {asks && (
-        <LeaveDialog
-          channel={channel}
-          leaving="off"
-          onClose={() => setAsks(false)}
-        />
-      )}
-    </>
   );
 }

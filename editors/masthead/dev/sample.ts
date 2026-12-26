@@ -44,11 +44,17 @@ const images = new Map(
   ]),
 );
 
+/** In a browser, a page beside this one. */
+const SIGN_IN_PAGE = import.meta.url.startsWith("http")
+  ? new URL("./sign-in.html", import.meta.url).href
+  : undefined;
+
 const common = (delay: number) => ({
   images,
   modules: sampleModules,
   offset: SAMPLE_NOW - Date.now(),
   ideas: IDEAS,
+  signInPage: SIGN_IN_PAGE,
   forms: forms as Record<string, ConnectForm>,
   delay,
 });

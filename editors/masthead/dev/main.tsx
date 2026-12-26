@@ -69,6 +69,14 @@ function toolsFor(newsroom: Newsroom, show: (state: State) => void): Command[] {
       isExtra: true,
       run: () => newsroom.setAi(!newsroom.snapshot().hasAi),
     },
+    {
+      key: "workflows",
+      label: "Switch the Switchboard’s workflows off, or on again",
+      hint: "Dev page",
+      isExtra: true,
+      run: () =>
+        newsroom.setWorkflows(newsroom.snapshot().workflowsMissing !== null),
+    },
     ...others,
   ];
 }
