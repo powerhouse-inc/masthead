@@ -47,7 +47,7 @@ describe("one look at a post", () => {
     expect(world.engine.tries).toHaveLength(1);
     expect(world.engine.tries[0].input).toMatchObject({ text: "Hello" });
     expect(world.engine.tries[0].input).not.toHaveProperty("repeat");
-    expect(await world.ledger.unfinished()).not.toContain(id);
+    expect(await world.unfinished()).not.toContain(id);
   });
 
   it("is done by one, however many ask at the same time", async () => {

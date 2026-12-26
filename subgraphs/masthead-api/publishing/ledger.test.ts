@@ -65,12 +65,15 @@ describe("a row", () => {
 
   it("is unfinished until its result is in the post", async () => {
     const { post_id } = newRow();
-    const isOpen = async () => (await ledger.unfinished()).includes(post_id);
+    const isOpen = async () =>
+      (await ledger.unfinished()).some((row) => row.post_id === post_id);
     await ledger.begin([newRow({ post_id })]);
     expect(await isOpen()).toBe(false);
-    let row = await ledger.change(await only(post_id), { state: "claimed" });
+    let row = await ledger.change(await only(post_id), {
+      ...{ state: "claimed", noted: false },
+    });
     expect(await isOpen()).toBe(true);
-    row = await ledger.change(row!, { state: "handed", noted: false });
+    row = await ledger.change(row!, { state: "handed" });
     row = await ledger.change(row!, { state: "known" });
     expect(await isOpen()).toBe(true);
     await ledger.change(row!, { noted: true });

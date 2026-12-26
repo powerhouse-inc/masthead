@@ -16,12 +16,7 @@ import type { PublishInput } from "../../../integrations/types.js";
 import { rulesOf } from "../../../lib/publication.js";
 import type { SendResult } from "../engine/results.js";
 import { AskLater } from "../engine/runtime.js";
-import {
-  createNewsroom,
-  PEOPLE,
-  testDatabase,
-  type TestApi,
-} from "../testing.js";
+import { createNewsroom, PEOPLE, testDatabase } from "../testing.js";
 import type { BlogArticle, BlogPlace } from "./blog.js";
 import { relationalLedger, type FileRow } from "./ledger.js";
 import { createPublisher, type PublisherParts } from "./publisher.js";
@@ -345,17 +340,15 @@ export async function createWorld() {
     ),
     sleep: () => Promise.resolve(),
   };
-  const publisher = createPublisher(parts);
-
   /** Sets the clock to a time of the day, or puts it forward by minutes. */
   const clock = (time: string | number) =>
     vi.setSystemTime(
       typeof time === "string" ? day(time) : Date.now() + time * 60_000,
     );
 
-  return {
+  const world = {
     ...{
-      api: api as TestApi,
+      api,
       driveId,
       publicationId,
       channel,
@@ -363,17 +356,44 @@ export async function createWorld() {
       enable,
     },
     ...{ stateOf, deliveryOf, approve, post, schedule, rulesNow, file, clock },
-    ...{ engine, blog, history, ledger, parts, publisher },
+    ...{ engine, blog, history, ledger, parts },
+    publisher: createPublisher(parts),
     /** Sets the clock, looks at the post, and waits until nothing is going. */
     async at(time: string | number, postId: string): Promise<number | null> {
       clock(time);
-      const next = await publisher.look(postId);
-      await publisher.idle();
+      const next = await world.publisher.look(postId);
+      await world.publisher.idle();
       return next;
     },
+    /** The process is killed, whatever it was doing, and another one starts. */
+    restart(): void {
+      engine.crash();
+      const lines = (globalThis as Record<symbol, unknown>)[
+        Symbol.for("masthead.lines")
+      ] as Map<string, unknown>;
+      lines.clear();
+      world.publisher = createPublisher(parts);
+    },
+    /** A person's word on a delivery, as the API writes it. */
+    says: (
+      postId: string,
+      channelId: string,
+      status: "QUEUED" | "SKIPPED" | "SENT",
+      url?: string,
+    ) =>
+      api.write(
+        postId,
+        Post.actions.recordDelivery({
+          ...{ channelId, status, url, by: { id: editor }, at: now() },
+          attempts: deliveryOf(postId, channelId).attempts,
+        }),
+      ),
+    unfinished: async () =>
+      (await ledger.unfinished()).map(({ post_id }) => post_id),
     row: async (postId: string, channelId: string) => {
       const rows = await ledger.rowsOf(postId);
       return rows.find(({ channel_id }) => channel_id === channelId)!;
     },
   };
+  return world;
 }

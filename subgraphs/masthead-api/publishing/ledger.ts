@@ -26,7 +26,7 @@ export interface Ledger {
    */
   change(row: Row, to: Partial<Row>): Promise<Row | undefined>;
   /** The posts with a send whose result isn't in the post yet. */
-  unfinished(): Promise<string[]>;
+  unfinished(): Promise<Pick<Row, "post_id" | "publication_id">[]>;
 
   /** Notes copies, all or none. One with the same number is replaced. */
   seal(copies: readonly SealedRow[]): Promise<void>;
@@ -121,18 +121,12 @@ export function relationalLedger(
 
     async unfinished() {
       const db = await open();
-      const rows = await db
+      return db
         .selectFrom("deliveries")
-        .select("post_id")
+        .select(["post_id", "publication_id"])
         .distinct()
-        .where((eb) =>
-          eb.or([
-            eb("noted", "=", false),
-            eb("state", "in", ["claimed", "handed"]),
-          ]),
-        )
+        .where("noted", "=", false)
         .execute();
-      return rows.map(({ post_id }) => post_id);
     },
 
     async seal(copies) {
