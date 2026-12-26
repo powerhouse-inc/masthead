@@ -750,8 +750,9 @@ describe("after the end of the process", () => {
     const { channelId } = await connected();
     const deliveryId = newId("delivery");
     const held = hold();
-    const ask = double.graphqlManager.executeSubgraph;
-    vi.spyOn(double.graphqlManager, "executeSubgraph").mockImplementationOnce(
+    const { graphqlManager } = double;
+    const ask = graphqlManager.executeSubgraph.bind(graphqlManager);
+    vi.spyOn(graphqlManager, "executeSubgraph").mockImplementationOnce(
       async (...args) => {
         const answer = await ask(...args);
         void engine.send(channelId, deliveryId, POST);
@@ -957,14 +958,13 @@ describe("when the journal has lost a try", () => {
   it("a send that can't be noted isn't begun", async () => {
     const { channelId } = await connected();
     const deliveryId = newId("delivery");
-    const broken = () => Promise.reject(new Error("the database is gone"));
-    const { began } = tries();
-    tries().began = broken;
+    vi.spyOn(tries(), "began").mockRejectedValueOnce(
+      new Error("the database is gone"),
+    );
     await expect(engine.send(channelId, deliveryId, POST)).rejects.toThrow(
       AskLater,
     );
     expect(double.runs).toEqual([]);
-    tries().began = began;
     expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
       kind: "not-sent",
     });
@@ -1251,9 +1251,9 @@ describe("Masthead's seal", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     double.before = (mutation) => {
       if (mutation !== "fire") return;
-      const { begin } = double;
-      vi.spyOn(double, "begin").mockImplementation((...args) => {
-        const run = begin.apply(double, args);
+      const begin = double.begin.bind(double);
+      vi.spyOn(double, "begin").mockImplementationOnce((...args) => {
+        const run = begin(...args);
         vi.setSystemTime(Date.now() + minutes * 60_000);
         return run;
       });
@@ -1278,7 +1278,6 @@ describe("Masthead's seal", () => {
     const result = await engine.send(channelId, deliveryId, POST);
     expect(result).toMatchObject({ kind: "not-sent" });
     expect(double.sent).toEqual([]);
-    vi.mocked(double.begin).mockRestore();
     double.before = () => undefined;
     expect(await engine.send(channelId, deliveryId, POST)).toMatchObject({
       kind: "sent",
