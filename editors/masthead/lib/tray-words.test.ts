@@ -4,6 +4,7 @@ import { done } from "../dev/testing.js";
 import { createOnce, freshAttempt } from "./create-once.js";
 import type { MemoryNewsroom } from "./memory-newsroom.js";
 import { openDraft, wantedFrom, type NewDraft } from "./new-draft.js";
+import { freeFor } from "./outbox.js";
 import { placeIn } from "./place.js";
 import { roomOf } from "./room.js";
 import type { DraftItem } from "./tray.js";
@@ -42,7 +43,9 @@ const buttons = (item: DraftItem, view = viewOf()) =>
 async function unheard(zips = draft({ brief: "Sliders." })) {
   const attempt = freshAttempt();
   newsroom.loseNextAnswer();
-  const wanted = wantedFrom(zips, [], roomOf(latest()), SAMPLE_NOW);
+  const room = roomOf(latest());
+  const free = freeFor(latest().posts, [], room, SAMPLE_NOW);
+  const wanted = wantedFrom(zips, free, room, SAMPLE_NOW);
   await done(createOnce(latest, wanted, attempt));
   const item: DraftItem = {
     draft: { ...zips, attempt },
@@ -166,6 +169,25 @@ describe("a draft beside the one on the screen", () => {
       const planned = { ...item, draft: { ...item.draft, when: sunday } };
       expect(says(planned).text).toBe(
         "Your post “Zips” is there already, but without a slot.",
+      );
+    });
+    it("has no slot, though the next one was chosen since", async () => {
+      const { item } = await unheard(draft({ when: { kind: "later" } }));
+      const next = { kind: "next" } as const;
+      const changed = { ...item, draft: { ...item.draft, when: next } };
+      expect(says(changed).text).toBe(
+        "Your post “Zips” is there already, but without a slot.",
+      );
+      expect(buttons(changed)[0]).toBe("Bring it up to date");
+    });
+    it("is as wanted if the publication has no slot to be next", async () => {
+      const { item } = await unheard(draft({ when: { kind: "later" } }));
+      const next = { kind: "next" } as const;
+      const changed = { ...item, draft: { ...item.draft, when: next } };
+      const room = roomOf(latest());
+      const none = { ...room, publication: { ...room.publication, slots: [] } };
+      expect(draftSays(changed, viewOf({ room: none })).text).toBe(
+        "Your post “Zips” is there already.",
       );
     });
     it("is nothing to tell an author, who can't choose one", async () => {

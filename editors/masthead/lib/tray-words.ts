@@ -68,19 +68,20 @@ export const hasItsWords = (
  * for those who can choose one.
  */
 function otherTime(
-  { when, attempt }: NewDraft,
+  { when }: NewDraft,
   { state }: PostDoc,
   { room, now }: Pick<RowView, "room" | "now">,
 ): string | null {
   if (!can(room.me.role, "schedule", false)) return null;
   const at = slotOf(state);
-  const wasWanted = attempt.tries.at(-1)?.slot != null;
+  // Where a publication has no slots, there is no next one to wish for.
+  const hasSlots = room.publication.slots.length > 0;
   const isWanted =
     when.kind === "later"
       ? at === null
       : when.kind === "at"
         ? at === when.at
-        : at !== null || !wasWanted;
+        : at !== null || !hasSlots;
   if (isWanted) return null;
   return at === null
     ? "without a slot"
