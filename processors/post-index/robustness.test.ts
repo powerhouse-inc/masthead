@@ -350,6 +350,7 @@ describe("another drive than the noted one", () => {
           loaded.push(id);
           return Promise.resolve([{ state }]);
         },
+        exists: (ids: string[]) => Promise.resolve(ids.map(() => true)),
         hasRelationship: () => Promise.resolve(false),
       }),
     } as never);
@@ -552,5 +553,88 @@ describe("lookAgain", () => {
     await vi.waitFor(async () =>
       expect(await waiting(index, "again")).toHaveLength(1),
     );
+  });
+});
+
+describe("a look that ran out of time", () => {
+  it("is followed by another if it ends after all", async () => {
+    const index = await start({ limit: 50 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await index.add(newPost("post-1"));
+    const before = index.documents.get("post-1")!;
+    let finish!: (linked: boolean) => void;
+    const link = vi.spyOn(index.reactor.relations, "hasRelationship");
+    link.mockReturnValueOnce(new Promise((go) => (finish = go)));
+
+    // It has read the post as it is, and stalls; the next try reads anew.
+    const delivery = index.processor.onOperations([index.created("post-1")]);
+    await vi.waitFor(() => expect(link).toHaveBeenCalled());
+    index.documents.set("post-1", apply(Post.reducer, before, scheduled(SLOT)));
+    await delivery;
+    expect((await index.posts())[0].schedule_at).toBe(SLOT);
+    const writes = vi.spyOn(index.store, "insertInto");
+    finish(true);
+    await vi.waitFor(() => expect(writes).toHaveBeenCalled());
+
+    await vi.waitFor(async () =>
+      expect((await index.posts())[0].schedule_at).toBe(SLOT),
+    );
+    await sleep(100);
+    expect((await index.posts())[0].schedule_at).toBe(SLOT);
+  });
+});
+
+describe("a sweep asked for while one fails", () => {
+  it("comes soon", async () => {
+    const index = await start({ soon: 20 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    for (let n = 0; n < 60; n++) await index.add(newPost(`early-${n}`));
+    const read = index.reactor.documents.getMany;
+    index.reactor.documents.getMany = async <T>(wanted: string[]) => {
+      await sleep(3);
+      return (await read(wanted)) as T[] as never;
+    };
+    let failures = 4;
+    const link = index.reactor.relations.hasRelationship;
+    index.reactor.relations.hasRelationship = async (source, target) => {
+      if (target === "early-0") throw new Error("Broken for good");
+      if (target === "late" && failures-- > 0) throw new Error("Gone");
+      return link(source, target);
+    };
+    // Long enough that the wait is now far longer than this test.
+    for (let n = 0; n < 12; n++) await index.processor.sweep();
+
+    const sweeping = index.processor.sweep();
+    await sleep(20);
+    await prepare(index, "late");
+    await index.processor.onOperations([index.created("late")]);
+    await sweeping;
+
+    await vi.waitFor(async () => expect(await ids(index)).toContain("late"), {
+      timeout: 3_000,
+    });
+  });
+});
+
+describe("many calls of lookAgain", () => {
+  it("count as one while the first still waits", async () => {
+    const index = await start();
+    await index.add(newPost("post-1"));
+    await index.processor.sweep();
+    const read = vi.spyOn(index.reactor.documents, "getMany");
+
+    for (let n = 0; n < 100; n++) lookAgain("post-1");
+    await sleep(100);
+
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("aren't taken by a processor that was closed while it opened", async () => {
+    const index = await start();
+    await index.add(newPost("post-1"));
+    await index.processor.onDisconnect();
+    await index.processor.initAndUpgrade();
+    // Not registered again: nothing would ever take it back.
+    expect(index.processor).toHaveProperty("takeBack", undefined);
   });
 });

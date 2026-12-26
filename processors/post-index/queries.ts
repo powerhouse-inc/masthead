@@ -178,7 +178,9 @@ export function shareLookAgain(look: Look): () => void {
 
 /**
  * For the API, after each write of its own: the index looks at the document
- * again, as after an operation. The host stops delivering to a processor that
+ * again, as after an operation. Call it only once the write can be read, after
+ * `await handle.readable`, as `write()` of the API does: before, the old state
+ * would be read, and stay until the next sweep. The host stops delivering to a processor that
  * it gave up on, and this still arrives. Not waited for, never fails, and does
  * nothing without a running index.
  */

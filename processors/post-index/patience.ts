@@ -8,6 +8,11 @@ export const WAITS = [100, 400, 1600];
 export const sleep = (ms: number) =>
   new Promise<void>((go) => setTimeout(go, ms).unref());
 
+/** A query that `within` stopped waiting for. */
+export class TooLate extends Error {
+  override name = "TooLate";
+}
+
 /**
  * The task's result, or a failure after `ms`. A query that never returns would
  * hold up everything behind it. It goes on; what waited for it doesn't.
@@ -16,7 +21,7 @@ export async function within<T>(task: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_, fail) => {
     timer = setTimeout(
-      () => fail(new Error(`A query took longer than ${ms} ms`)),
+      () => fail(new TooLate(`A query took longer than ${ms} ms`)),
       ms,
     );
     timer.unref();

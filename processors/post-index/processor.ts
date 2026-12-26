@@ -26,7 +26,14 @@ import {
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
 import { up } from "./migrations.js";
 import { logFailure } from "../../subgraphs/masthead-api/errors.js";
-import { patiently, sayOnce, sleep, WAITS, within } from "./patience.js";
+import {
+  patiently,
+  sayOnce,
+  sleep,
+  TooLate,
+  WAITS,
+  within,
+} from "./patience.js";
 import { shareLookAgain } from "./queries.js";
 import { postRow, publicationRow } from "./rows.js";
 import type { DB, PostsTable, PublicationsTable } from "./schema.js";
@@ -101,6 +108,10 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   /** Whether the tables are there. */
   private ready = false;
   private takeBack?: () => void;
+  /** What `lookAgain` was called for and hasn't been looked at yet. */
+  private readonly toLookAt = new Set<string>();
+  /** Called once if the drive turns out not to be the API's own. */
+  onRefused?: () => void;
   /** Whether a sweep was asked for while one ran. */
   private asked = false;
   private timer?: { at: number; handle: NodeJS.Timeout };
@@ -114,7 +125,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     namespace: string,
     filter: ProcessorFilter,
     relationalDb: IRelationalDb<DB>,
-    private readonly drive: string,
+    readonly drive: string,
     private readonly reactor: Reactor,
     patience: Partial<Patience> = {},
   ) {
@@ -206,6 +217,8 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   override async initAndUpgrade(): Promise<void> {
     await up(this.relationalDb);
     this.ready = true;
+    // Closed while it was opening: nothing would ever take this back.
+    if (this.isClosed()) return;
     this.takeBack ??= shareLookAgain((id) => this.lookAgain(id));
     // Until the API has handed over the permission tables, nothing can be told
     // to be ours. Not waited for: the Switchboard loads processors first.
@@ -214,7 +227,11 @@ export class PostIndex extends RelationalDbProcessor<DB> {
 
   /** As after an operation, for the API: see `lookAgain` in the queries. */
   private lookAgain(id: string): void {
+    // One look after the last call does for all the calls before it.
+    if (this.isClosed() || this.toLookAt.has(id)) return;
+    this.toLookAt.add(id);
     void this.inTurn(async () => {
+      this.toLookAt.delete(id);
       if (this.isClosed() || !(await this.isChosen())) return;
       await this.lookAt(id, this.patience.waits);
     }).catch((error: unknown) => sayOnce("The index couldn't look", error));
@@ -239,13 +256,16 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       .finally(() => {
         this.sweeping = undefined;
         const { soon, sweepEvery } = this.patience;
-        const next = this.asked ? soon : sweepEvery;
+        // Also after a failure: what was asked for can't wait for the rest.
+        const asked = this.asked;
         this.asked = false;
-        this.sweepIn(
-          this.failedSweeps === 0
-            ? next
-            : Math.min(soon * 2 ** (this.failedSweeps - 1), sweepEvery),
-        );
+        if (asked) this.sweepIn(soon);
+        else if (this.failedSweeps === 0) this.sweepIn(sweepEvery);
+        else {
+          this.sweepIn(
+            Math.min(soon * 2 ** (this.failedSweeps - 1), sweepEvery),
+          );
+        }
       });
     return this.sweeping;
   }
@@ -357,6 +377,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   private letGo(): void {
     this.closed = true;
     this.takeBack?.();
+    this.takeBack = undefined;
     this.clearTimer();
   }
 
@@ -375,7 +396,10 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       } catch (error) {
         sayOnce("The index couldn't tell its drive", error);
       }
-      if (this.chosen === false) this.letGo();
+      if (this.chosen === false) {
+        this.letGo();
+        this.onRefused?.();
+      }
     }
     return this.chosen ?? true;
   }
@@ -400,8 +424,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     // Ids come from whatever a sender wrote, and go into the database.
     if (typeof id !== "string" || !ID.test(id)) return true;
     try {
-      const { limit } = this.patience;
-      await patiently(() => within(this.refresh(id), limit), waits);
+      await patiently(() => this.refreshInTime(id), waits);
       return true;
     } catch (error) {
       sayOnce("The index couldn't look at a document", error);
@@ -419,6 +442,23 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       }
       if (!isSwept) this.sweepIn(this.patience.soon);
       return false;
+    }
+  }
+
+  /**
+   * `refresh`, within the limit. One that ran out of time goes on, and may
+   * write what it read long ago: then the document is looked at once more.
+   */
+  private async refreshInTime(id: string): Promise<void> {
+    const task = this.refresh(id);
+    try {
+      await within(task, this.patience.limit);
+    } catch (error) {
+      if (error instanceof TooLate) {
+        const again = () => this.lookAgain(id);
+        void task.then(again, again);
+      }
+      throw error;
     }
   }
 
