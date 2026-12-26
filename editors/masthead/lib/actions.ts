@@ -73,6 +73,12 @@ export interface SlotChoice {
   slotId?: string;
 }
 
+/** The times of two posts as a person had them before them. Null for none. */
+export interface SeenSlots {
+  at: Date | null;
+  otherAt: Date | null;
+}
+
 export interface CreatedPost {
   postId: string;
   /** Why the post is there and has no slot, for example because it was taken. */
@@ -183,8 +189,12 @@ export interface ReviewActions {
 export interface PlanActions {
   schedule(postId: string, slot: SlotChoice): Answering;
   unschedule(postId: string): Answering;
-  /** Two posts trade their times, both or neither. If one has none, it gets one. */
-  swapSlots(postId: string, otherId: string): Answering;
+  /**
+   * Two posts trade their times, both or neither. If the first has none, the
+   * other is left without one. With `seen`, it ends in `REFUSED` if one of them
+   * has another time by now, so nobody gets a slot that nobody chose.
+   */
+  swapSlots(postId: string, otherId: string, seen?: SeenSlots): Answering;
   publishNow(postId: string): Answering;
 }
 

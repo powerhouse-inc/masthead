@@ -48,6 +48,20 @@ export function assertFree(
   }
 }
 
+function assertStillAt(
+  memory: Memory,
+  postId: string,
+  slot: SlotChoice | null,
+  seen: Date | null,
+) {
+  if (slot?.at.getTime() === seen?.getTime()) return;
+  const title = titleOf(memory.post(postId));
+  throw fail(
+    "REFUSED",
+    `Somebody has just moved “${title}”. Look where it is now, and try again.`,
+  );
+}
+
 export function planActions(memory: Memory): PlanActions {
   const schedule = (postId: string, slot: SlotChoice, ...own: string[]) => {
     assertFree(memory, slot, postId, ...own);
@@ -68,10 +82,14 @@ export function planActions(memory: Memory): PlanActions {
   return {
     schedule: (postId, slot) => answer(memory, () => schedule(postId, slot)),
     unschedule: (postId) => answer(memory, () => void unschedule(postId)),
-    swapSlots: (postId, otherId) =>
+    swapSlots: (postId, otherId, seen) =>
       answer(memory, () => {
         // Both times are checked before anything is changed.
         const [mine, theirs] = [slotOf(postId), slotOf(otherId)];
+        if (seen) {
+          assertStillAt(memory, postId, mine, seen.at);
+          assertStillAt(memory, otherId, theirs, seen.otherAt);
+        }
         if (!theirs) throw fail("INVALID", "The other post has no slot.");
         if (mine) assertFree(memory, mine, postId, otherId);
         schedule(postId, theirs, otherId);

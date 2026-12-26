@@ -67,6 +67,40 @@ export function plannedSays(post: PostDoc, room: Room, now: number): string {
     : `${title} has its slot ${room.times.whenAt(at, now)}. It goes out if it is approved by then.`;
 }
 
+/** After two posts have traded their slots, or one has taken that of the other. */
+export function swappedSays(
+  post: PostDoc,
+  other: PostDoc,
+  room: Room,
+  now: number,
+): string {
+  const rest =
+    slotOf(other.state) === null
+      ? `“${titleOf(other)}” has no slot now.`
+      : plannedSays(other, room, now);
+  return `${plannedSays(post, room, now)} ${rest}`;
+}
+
+/**
+ * What a slot would mean for the post, before it gets it. `plannedSays` tells
+ * the same afterwards.
+ */
+export function wouldSay({ state }: PostDoc, at: number, room: Room): string {
+  const then: PostState = {
+    ...state,
+    schedule: { slotAt: new Date(at).toISOString(), slotId: null },
+    missedAt: null,
+    missedReason: null,
+  };
+  const refused = whyRefused(then, room);
+  if (refused !== null) {
+    return `It misses this slot unless it is changed. ${refused}`;
+  }
+  return isApproved(then, room.rules)
+    ? ["It stays approved.", ...whyHeld(then, room)].join(" ")
+    : "It goes out only if it is approved by then.";
+}
+
 /** Whether the place gets it at once, and if not, when or why not. */
 function placeOf(
   post: PostDoc,

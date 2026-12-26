@@ -76,6 +76,9 @@ function useDesk(): Desk {
 /** The posts, the publication, who one is, and `actions`. */
 export const useReady = (): Ready => useDesk().ready;
 
+/** What there is at this moment, for what goes on after the screen was drawn. */
+export const useLatest = (): (() => Snapshot) => useDesk().latest;
+
 /** Names, times and rules, for sentences. */
 export const useRoom = (): Room => useDesk().room;
 
