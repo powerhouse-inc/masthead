@@ -12,7 +12,7 @@ import { Ledger } from "./Ledger.js";
 import { Notes } from "./Notes.js";
 import { maySubmit, obstaclesOf, stepOf } from "./step.js";
 import { Sure, type Question } from "./Sure.js";
-import { Judge, Submit } from "./Verdict.js";
+import { Judge, NotPart, Submit } from "./Verdict.js";
 import { useSteps } from "./use-steps.js";
 
 export interface ReviewPartProps {
@@ -177,6 +177,7 @@ function Next(props: ReviewPartProps) {
   })();
   return (
     <div className="mh-do">
+      <NotPart view={view} />
       {box}
       {question && (
         <Sure question={question} onClose={() => setQuestion(null)} />

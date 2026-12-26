@@ -114,6 +114,11 @@ export function newsBetween(
   return news;
 }
 
+/** How many words are new in a text that somebody has changed. */
+export const newWordsIn = ({ was, now }: { was: string; now: string }) =>
+  wordsFrom(was, now).filter(({ word, from }) => from < 0 && word.trim() !== "")
+    .length;
+
 /** One line for each thing, with everybody who has changed it. */
 export function withNews(all: readonly News[], more: readonly News[]): News[] {
   const byKey = new Map(all.map((news) => [keyOf(news), news]));

@@ -27,6 +27,7 @@ export function Clashes({
   return (
     <section
       role="alert"
+      data-clash={field}
       className="mb-5 grid gap-4 border-[1.5px] border-mh-red bg-mh-red-wash p-4"
     >
       <h2 className="font-semibold">

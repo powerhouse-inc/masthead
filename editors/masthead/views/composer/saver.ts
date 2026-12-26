@@ -269,6 +269,11 @@ export function createSaver(options: SaverOptions) {
   /** Saves soon, if there is anything to save. */
   function plan() {
     if (isClosed || trouble || isRunning || sendable().length === 0) return;
+    if (!ready()) {
+      // Nobody is signed in. It goes on once they are.
+      isAway = true;
+      return;
+    }
     clearTimeout(pauseTimer);
     pauseTimer = setTimeout(save, PAUSE);
     mostTimer ??= setTimeout(save, MOST);

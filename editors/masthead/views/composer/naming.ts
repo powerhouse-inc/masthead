@@ -3,7 +3,7 @@ import type { PostState } from "../../lib/newsroom.js";
 import type { Room } from "../../lib/room.js";
 import { capital, joined } from "../../lib/time.js";
 import { idIn, isAlt, isPlace, type Field } from "../../lib/words.js";
-import type { News } from "./news.js";
+import { newWordsIn, type News } from "./news.js";
 
 const NAMES: Partial<Record<Field, string>> = {
   title: "the title",
@@ -34,12 +34,23 @@ const fileName = (state: PostState, id: string) =>
     : "an image";
 
 /** What one person did, such as `changed the text and added Bluesky`. */
-function deedsOf(news: readonly News[], room: Room, state: PostState) {
+function deedsOf(
+  news: readonly News[],
+  room: Room,
+  state: PostState,
+  isCounted: boolean,
+) {
   const changed: string[] = [];
   const others: string[] = [];
   for (const one of news) {
-    if (one.what === "words") changed.push(fieldName(one.field, room));
-    else if (one.what === "cover") changed.push("the cover");
+    if (one.what === "words") {
+      const words = newWordsIn(one);
+      const many = `${words} new ${words === 1 ? "word" : "words"}`;
+      changed.push(
+        fieldName(one.field, room) +
+          (!isCounted ? "" : words > 0 ? ` (${many})` : " (words taken out)"),
+      );
+    } else if (one.what === "cover") changed.push("the cover");
     else if (one.what === "place") {
       const name = room.channelName(one.channelId);
       if (one.now === "new") others.push(`added ${name}`);
@@ -55,11 +66,15 @@ function deedsOf(news: readonly News[], room: Room, state: PostState) {
   ]);
 }
 
-/** Who has changed what, a sentence for each. */
+/**
+ * Who has changed what, a sentence for each. With the number of new words one
+ * sees that there are more of them since one has looked.
+ */
 export function newsSays(
   news: readonly News[],
   room: Room,
   state: PostState,
+  isCounted = true,
 ): string {
   const groups = new Map<string, News[]>();
   for (const one of news) {
@@ -69,7 +84,7 @@ export function newsSays(
   return [...groups.values()]
     .map((some) => {
       const who = capital(namesOf(some[0].by, room));
-      return `${who} ${deedsOf(some, room, state)}.`;
+      return `${who} ${deedsOf(some, room, state, isCounted)}.`;
     })
     .join(" ");
 }

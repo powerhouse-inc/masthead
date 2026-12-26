@@ -4,6 +4,7 @@ import { sampleNewsroom, type Person } from "../../dev/sample.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
 import { createDraft, type Draft, type Kept } from "./draft.js";
 import { holds } from "./fields.js";
+import { newWordsIn, type News } from "./news.js";
 import { rewriteOf, withRewrite } from "./refused.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
@@ -16,6 +17,8 @@ const takeOut = ({ draft, desk }: Pick<Writer, "draft" | "desk">, id: string) =>
       desk.snapshot().actions.removeDestination(draft.postId, id, revision),
     { takesAway: `text:${id}` },
   );
+
+const newWords = (one: News) => (one.what === "words" ? newWordsIn(one) : null);
 
 type Writer = ReturnType<typeof writer>;
 
@@ -618,6 +621,57 @@ describe("a field that hears late of what has come in", () => {
     expect(show(noor.draft).words.title).toBe(`${title}!`);
     await settled();
     expect(stored(newsroom).state.title).toBe("Dario’s title");
+  });
+});
+
+describe("what others have changed", () => {
+  it("is read as far as it was shown, and the rest stays", async () => {
+    const { noor, dario } = two();
+    const { body = "" } = show(noor.draft).words;
+    noor.draft.write("body", `One. ${body}`);
+    noor.draft.write("title", "Noor’s");
+    await settled();
+    dario.draft.saw(show(dario.draft));
+    const { news } = show(dario.draft);
+    expect(news.map(newWords)).toEqual([1, 1]);
+    // It says the same once more, with more words.
+    noor.draft.write("body", `One. Two three. ${body}`);
+    await settled();
+    expect(show(dario.draft).news.map(newWords)).toEqual([1, 3]);
+    dario.draft.read(news);
+    expect(show(dario.draft).news).toMatchObject([
+      { field: "body", by: ["noor"], was: `One. ${body}` },
+    ]);
+    expect(show(dario.draft).news.map(newWords)).toEqual([2]);
+    const judged = dario.draft.judge((post) =>
+      dario.desk.snapshot().actions.approve(post),
+    );
+    await settled();
+    expect(await judged).toMatchObject({ ok: false });
+    dario.draft.read(show(dario.draft).news);
+    expect(show(dario.draft).news).toEqual([]);
+  });
+
+  it("is no news if it is as one had read it again", async () => {
+    const { noor, dario } = two();
+    const { title = "" } = show(noor.draft).words;
+    noor.draft.write("title", "Another");
+    await settled();
+    expect(show(dario.draft).news).toHaveLength(1);
+    noor.draft.write("title", title);
+    await settled();
+    expect(show(dario.draft).news).toEqual([]);
+  });
+
+  it("is told of a brief, too, that came in with one's own save", async () => {
+    const { noor, dario } = two();
+    dario.draft.write("brief", "From Dario");
+    void dario.draft.flush();
+    noor.draft.write("title", "Noor’s");
+    void noor.draft.flush();
+    await settled();
+    expect(show(noor.draft).words.brief).toBe("From Dario");
+    expect(show(noor.draft).news).toMatchObject([{ field: "brief" }]);
   });
 });
 

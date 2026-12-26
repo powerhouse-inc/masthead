@@ -8,6 +8,7 @@ import { noWay } from "../../lib/waiting.js";
 import { Button } from "../../ui/index.js";
 import { AskForm } from "../desk/AskForm.js";
 import { Quote } from "../desk/Row.js";
+import { isStuck } from "./draft.js";
 import { newsSays } from "./naming.js";
 import { useRemembered } from "./remember.js";
 import type { ReviewPartProps } from "./ReviewPart.js";
@@ -21,6 +22,18 @@ import {
 } from "./step.js";
 import type { Question } from "./Sure.js";
 import type { Steps } from "./use-steps.js";
+
+/** What is typed and not saved isn't what the review or the slot is about. */
+export function NotPart({ view: { saving } }: Pick<ReviewPartProps, "view">) {
+  return (
+    isStuck(saving) && (
+      <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
+        <b className="font-semibold">Your last change isn’t part of this.</b> It
+        isn’t saved yet.
+      </p>
+    )
+  );
+}
 
 /** Asking for a review, or what has to change before. */
 export function Submit({

@@ -162,6 +162,7 @@ export function InkField({
       data-wrong={isWrong || over !== null || undefined}
       data-locked={isLocked || undefined}
       data-short={isShort || undefined}
+      data-field={field}
       lang={lang}
     >
       <div

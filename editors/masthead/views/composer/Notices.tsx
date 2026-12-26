@@ -1,9 +1,9 @@
 /** What a person has to know before they go on writing. */
 import { memo, useState, type ReactNode } from "react";
+import type { PostDoc } from "../../lib/newsroom.js";
 import type { Room } from "../../lib/room.js";
 import { capital, joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
-import { slotOf } from "../../lib/standing.js";
 import { fieldsOf, type Field } from "../../lib/words.js";
 import { Button, useToaster } from "../../ui/index.js";
 import type { Draft, DraftView, Kept, Leftover } from "./draft.js";
@@ -56,6 +56,9 @@ export function CopyButton({ text, label }: { text: string; label?: string }) {
   );
 }
 
+/** Where words are that have no place in the text. */
+export const NOTICES = "mh-cx-notices";
+
 export const Notices = memo(function Notices({
   draft,
   view,
@@ -68,8 +71,7 @@ export const Notices = memo(function Notices({
   const { older, takeIn, forget } = useOlder(draft);
   const { leftovers } = view;
   return (
-    <div className="grid gap-2 not-empty:mt-4">
-      {view.saving.is === "held" && <Held draft={draft} view={view} />}
+    <div id={NOTICES} className="grid gap-2 not-empty:mt-4">
       {older.map((one) => (
         <OlderWords
           key={one.key}
@@ -99,7 +101,7 @@ export const Notices = memo(function Notices({
             </>
           }
         >
-          <b className="font-semibold">{leftoverSays(left, room)}</b>
+          <b className="font-semibold">{leftoverSays(left, view.post, room)}</b>
           <Excerpt text={left.text} />
         </Notice>
       ))}
@@ -107,13 +109,17 @@ export const Notices = memo(function Notices({
   );
 });
 
-const Excerpt = ({ text }: { text: string }) => (
+export const Excerpt = ({ text }: { text: string }) => (
   <p className="mt-1 max-h-40 max-w-[68ch] overflow-y-auto text-mh-sm whitespace-pre-line">
     {text}
   </p>
 );
 
-function leftoverSays({ field, why }: Leftover, room: Room): string {
+export function leftoverSays(
+  { field, why }: Leftover,
+  { state }: PostDoc,
+  room: Room,
+): string {
   const name = fieldName(field, room);
   if (why === "gone") {
     return `Somebody took this out of the post while you were writing ${name}. Your words aren’t saved:`;
@@ -121,42 +127,13 @@ function leftoverSays({ field, why }: Leftover, room: Room): string {
   if (why === "older") {
     return `These words for ${name} are from an earlier visit and don’t fit what is there now:`;
   }
+  if (why === "undone") {
+    return `You have taken these words for ${name} back, and they don’t fit what is there now:`;
+  }
+  if (state.status === "ARCHIVED") {
+    return `The post was archived before your last words were saved, so they aren’t in ${name}:`;
+  }
   return `The post went on its way before your last words were saved, so they aren’t in ${name}:`;
-}
-
-/** The first change to a text that is approved. */
-function Held({ draft, view }: { draft: Draft; view: DraftView }) {
-  const { times } = useRoom();
-  const now = useMinute();
-  const { say } = useToaster();
-  const at = slotOf(view.post.state);
-  const when = at === null ? "" : ` and goes out ${times.whenAt(at, now)}`;
-  return (
-    <Notice
-      isUrgent
-      actions={
-        <>
-          <Button look="solid" onClick={draft.consent}>
-            Save my change
-          </Button>
-          <Button
-            onClick={() => {
-              const back = draft.revert();
-              say({
-                text: "The approved text is back.",
-                undo: back,
-              });
-            }}
-          >
-            Undo it
-          </Button>
-        </>
-      }
-    >
-      <b className="font-semibold">Your change isn’t saved yet.</b> The post is
-      approved{when}. With your change, somebody has to approve it again first.
-    </Notice>
-  );
 }
 
 /** From a page that crashed, or was closed while it was offline. */
