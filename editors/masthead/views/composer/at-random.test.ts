@@ -340,8 +340,12 @@ function step(page: Page, count: () => string) {
     if (status === "IN_REVIEW") {
       // Most people read the news first, as far as it was drawn.
       if (shown && by.random() < 0.8) draft.read(shown.news);
+      // Both versions of a clash are on the screen, too, next to the fields.
+      const clashing = [...(shown?.clashes.values() ?? [])].flatMap((one) =>
+        one.clashes.map(({ theirs }) => theirs),
+      );
       const seen = new Set(
-        [...page.fields.values()].flatMap((t) => wordsIn(t)),
+        [...page.fields.values(), ...clashing].flatMap((t) => wordsIn(t)),
       );
       void draft.judge((read) => {
         const unseen = textsIn(read)
