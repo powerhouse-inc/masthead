@@ -709,10 +709,11 @@ describe("a connection whose channel is gone", () => {
     const getMany = read.getMany.bind(read);
     const late = vi
       .spyOn(read, "getMany")
-      .mockImplementation((async (ids: string[], ...rest: []) =>
+      .mockImplementation(async (ids, ...rest) =>
         (await getMany(ids, ...rest)).map((one) =>
           one.header.id === id ? old : one,
-        )) as never);
+        ),
+      );
     await prepareChannels(host());
     late.mockRestore();
     expect(leftOver()).toEqual(ONE_LEFT);
