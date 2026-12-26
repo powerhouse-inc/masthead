@@ -8,6 +8,8 @@ import {
   groupsIn,
   type DriveId,
 } from "../permissions/find.js";
+import { publicationLock } from "../access.js";
+import { withLock } from "../locks.js";
 import { postPolicy } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
 import {
@@ -364,13 +366,74 @@ describe("mastheadDisconnect", () => {
   it("doesn't look connected after it broke off, and can be repeated", async () => {
     const channelId = await addChannel();
     await connect(channelId);
+    const call = () => run("mastheadDisconnect", { channelId });
+    const failed = refusal("INTERNAL_SERVER_ERROR", /Try again/);
     breakNextWrite(api);
-    await expect(
-      run("mastheadDisconnect", { channelId }),
-    ).rejects.toMatchObject(refusal("INTERNAL_SERVER_ERROR", /Try again/));
+    await expect(call()).rejects.toMatchObject(failed);
+    // Nothing has changed yet, so it still is.
+    expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+    expect(double.secrets.size).toBe(3);
+    api.beforeNextWrite(() => breakNextWrite(api));
+    await expect(call()).rejects.toMatchObject(failed);
     expect(channel(channelId)?.connectionState).toBe("NEEDS_RECONNECT");
     await run("mastheadDisconnect", { channelId });
     expect(channel(channelId)?.connectionState).toBe("DISCONNECTED");
+  });
+
+  /** Holds the publication for so long that others give up. */
+  async function whileBusy(task: () => Promise<unknown>): Promise<unknown> {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let release = () => {};
+    const held = withLock(
+      publicationLock(driveId as DriveId),
+      () => new Promise<void>((go) => (release = go)),
+    );
+    let isOver = false;
+    const call = task()
+      .catch((error: unknown) => error)
+      .finally(() => (isOver = true));
+    for (let n = 0; !isOver && n < 500; n++) {
+      await vi.advanceTimersByTimeAsync(1000);
+      await new Promise((go) => setImmediate(go));
+    }
+    vi.useRealTimers();
+    release();
+    await held;
+    return call;
+  }
+
+  it("has changed nothing if it says so, because the publication is busy", async () => {
+    for (const [name, key] of [
+      ["mastheadDisconnect", "channelId"],
+      ["mastheadRemoveChannel", "id"],
+    ]) {
+      const channelId = await addChannel();
+      await connect(channelId);
+      const before = double.secrets.size;
+      const busy = await whileBusy(() => run(name, { [key]: channelId }));
+      expect(busy).toMatchObject(refusal("BUSY", /nothing was changed/));
+      expect(double.secrets.size).toBe(before);
+      expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+      expect(await run(name, { [key]: channelId })).toBe(true);
+    }
+  });
+
+  it("looks as before if the engine refuses it", async () => {
+    const channelId = await addChannel();
+    const { workflows } =
+      (await connect(channelId),
+      {
+        workflows: api.documents("powerhouse/workflow"),
+      });
+    // A post that only the engine knows of.
+    double.begin(workflows[0].header.id, { deliveryId: "other" }, "PENDING");
+    await expect(
+      run("mastheadDisconnect", { channelId }),
+    ).rejects.toMatchObject(refusal("SENDING", /its way/));
+    expect(channel(channelId)).toMatchObject({
+      connectionState: "CONNECTED",
+      accountLabel: "@ada",
+    });
   });
 });
 
@@ -427,7 +490,7 @@ describe("removing a channel", () => {
   it("leaves a channel that says so if it broke off, and can be repeated", async () => {
     const channelId = await addChannel();
     await connect(channelId);
-    breakNextWrite(api);
+    api.beforeNextWrite(() => breakNextWrite(api));
     await expect(remove(channelId)).rejects.toMatchObject(
       refusal("INTERNAL_SERVER_ERROR", /Try again/),
     );
