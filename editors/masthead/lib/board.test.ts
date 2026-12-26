@@ -1,0 +1,282 @@
+import { describe, expect, it } from "vitest";
+import { buildPost, goesTo, steps } from "../dev/build-post.js";
+import {
+  busyNewsroom,
+  SAMPLE_NOW,
+  sampleModuleOf,
+  sampleNewsroom,
+} from "../dev/sample.js";
+import { roomFor, roomWith } from "../dev/testing.js";
+import {
+  boardOf,
+  cardSays,
+  cardTime,
+  choicesOf,
+  columnOf,
+  isFiltering,
+  STEPS,
+} from "./board.js";
+import { PLAIN_VIEW, type BoardView } from "./board-view.js";
+import { asDoc } from "./memory-posts.js";
+import type { PostDoc } from "./newsroom.js";
+import { roomOf } from "./room.js";
+import { DAY, HOUR } from "./time.js";
+
+const ids = (posts: readonly PostDoc[]) => posts.map(({ id }) => id);
+const { room, posts, post } = roomFor("noor");
+const see = (change: Partial<BoardView> = {}, all = posts, now = SAMPLE_NOW) =>
+  boardOf(all, room, now, { ...PLAIN_VIEW, ...change });
+const iso = (at: number) => new Date(at).toISOString();
+
+/** A post that went out at that time. */
+const outAt = (id: string, at: number, title = id) =>
+  asDoc(
+    buildPost(
+      {
+        id,
+        title,
+        slug: id,
+        author: "mika",
+        at: iso(at - 9 * HOUR),
+        body: "A text.",
+        destinations: [goesTo.main("blog")],
+      },
+      steps.slot(iso(at), "noor", iso(at - 8 * HOUR)),
+      steps.submitted("mika", iso(at - 7 * HOUR)),
+      steps.approved("noor", iso(at - 6 * HOUR), room.rules),
+      steps.started(iso(at), room.rules, sampleModuleOf),
+      steps.delivered("blog", "SENT", iso(at), {
+        url: "https://putright.example/a",
+      }),
+    ),
+  );
+
+describe("the columns", () => {
+  it("hold every post at its step, in the order of time", () => {
+    const { columns } = see();
+    expect(ids(columns.IDEA)).toEqual([
+      "tractor",
+      "piano",
+      "letter42",
+      "chain",
+    ]);
+    expect(ids(columns.DRAFT)).toEqual(["zip", "radio"]);
+    expect(ids(columns.IN_REVIEW)).toEqual(["battery", "kettle"]);
+    expect(ids(columns.CHANGES_REQUESTED)).toEqual(["cafe"]);
+    // The one that missed its slot comes first.
+    expect(ids(columns.APPROVED)).toEqual(["solder", "sewing", "tram", "bulb"]);
+    // What is still on its way first, then the latest.
+    expect(ids(columns.OUT)).toEqual(["glue", "letter41", "hinge"]);
+  });
+
+  it("have each post once, and the archived ones apart", () => {
+    const { columns, archived } = see();
+    const shown = STEPS.flatMap((step) => ids(columns[step]));
+    expect(new Set(shown).size).toBe(shown.length);
+    expect(ids(archived)).toEqual(["holiday"]);
+    expect(shown.length + archived.length).toBe(posts.length);
+    expect(columnOf(post("holiday").state)).toBe("ARCHIVED");
+  });
+
+  it("put the newest of those without a slot first, whoever writes in them", () => {
+    const made = (id: string, days: number) =>
+      asDoc(
+        buildPost({
+          id,
+          title: id,
+          author: "mika",
+          at: iso(SAMPLE_NOW - days * DAY),
+        }),
+      );
+    const [old, middle, fresh] = [made("a", 9), made("b", 5), made("c", 1)];
+    const { columns } = see({}, [middle, old, fresh]);
+    expect(ids(columns.DRAFT)).toEqual(["c", "b", "a"]);
+  });
+});
+
+describe("what is out", () => {
+  const today = Math.floor(SAMPLE_NOW / DAY) * DAY;
+  const all = [
+    outAt("recent", today - 14 * DAY + HOUR),
+    outAt("older", today - 14 * DAY - HOUR),
+    outAt("ancient", today - 400 * DAY),
+  ];
+
+  it("shows two weeks, and says how many came before", () => {
+    const page = see({}, all);
+    expect(ids(page.columns.OUT)).toEqual(["recent"]);
+    expect(page.older).toBe(2);
+  });
+
+  it("shows all of it once somebody wants that, or looks for something", () => {
+    const page = see({ showsOlder: true }, all);
+    expect(ids(page.columns.OUT)).toEqual(["recent", "older", "ancient"]);
+    expect(page.older).toBe(0);
+    expect(ids(see({ find: "ancient" }, all).columns.OUT)).toEqual(["ancient"]);
+  });
+
+  it("keeps a post that somebody has just finished, whenever it started", () => {
+    const { state } = outAt("long", today - 30 * DAY);
+    const finished = { ...state, publishedAt: iso(SAMPLE_NOW - HOUR) };
+    const page = see({}, [{ ...outAt("long", today), state: finished }]);
+    expect(ids(page.columns.OUT)).toEqual(["long"]);
+  });
+
+  it("keeps whatever is still on its way", () => {
+    const { state } = post("letter41");
+    const later = SAMPLE_NOW + 60 * DAY;
+    const page = see({}, [{ ...post("letter41"), state }], later);
+    expect(ids(page.columns.OUT)).toEqual(["letter41"]);
+  });
+});
+
+describe("looking for a post", () => {
+  const found = (change: Partial<BoardView>) => {
+    const { columns, archived } = see(change);
+    return {
+      shown: STEPS.flatMap((step) => ids(columns[step])).sort(),
+      archived: ids(archived),
+    };
+  };
+
+  it("goes by the words of its title, in any order and spelling", () => {
+    expect(found({ find: "KETTLE" }).shown).toEqual(["kettle"]);
+    expect(found({ find: "screws kettle" }).shown).toEqual(["kettle"]);
+    expect(found({ find: "cafe" }).shown).toEqual(["cafe"]);
+    expect(found({ find: "letter" }).shown).toEqual(["letter41", "letter42"]);
+    expect(found({ find: "nothing like it" }).shown).toEqual([]);
+  });
+
+  it("forgives a wrong letter only if nothing else fits", () => {
+    expect(found({ find: "ketle" }).shown).toEqual(["kettle"]);
+    expect(found({ find: "machine" }).shown).toEqual(["hinge", "sewing"]);
+  });
+
+  it("goes by channel, writer and tag, all at once", () => {
+    expect(found({ channel: "linkedin" }).shown).toEqual(["tractor", "tram"]);
+    expect(found({ person: "wren" }).shown).toEqual(
+      ["battery", "bulb", "chain", "radio", "solder"].sort(),
+    );
+    expect(found({ tag: "sewing" }).shown).toEqual(["bulb", "sewing"]);
+    expect(found({ tag: "sewing", person: "mika" }).shown).toEqual(["sewing"]);
+    expect(
+      found({ tag: "sewing", person: "mika", find: "tram" }).shown,
+    ).toEqual([]);
+  });
+
+  it("finds archived posts as well, and says so apart", () => {
+    expect(found({ find: "holidays" })).toEqual({
+      shown: [],
+      archived: ["holiday"],
+    });
+  });
+
+  it("isn't on for signs alone", () => {
+    expect(isFiltering({ ...PLAIN_VIEW, find: " …? " })).toBe(false);
+    expect(isFiltering({ ...PLAIN_VIEW, showsOlder: true })).toBe(false);
+    expect(isFiltering({ ...PLAIN_VIEW, tag: "sewing" })).toBe(true);
+    expect(found({ find: "?" }).shown.length).toBe(posts.length - 1);
+  });
+
+  it("takes well under a frame with 200 posts", () => {
+    const ready = busyNewsroom().snapshot();
+    const busy = roomOf(ready);
+    const view = { ...PLAIN_VIEW, find: "umbr", showsOlder: true };
+    boardOf(ready.posts, busy, SAMPLE_NOW, view);
+    const start = performance.now();
+    for (let turn = 0; turn < 10; turn++) {
+      boardOf(ready.posts, busy, SAMPLE_NOW, view);
+    }
+    expect((performance.now() - start) / 10).toBeLessThan(16);
+  });
+});
+
+describe("what can be chosen", () => {
+  it("is every channel, everybody who writes, and each tag once", () => {
+    const { channels, people, tags } = choicesOf(posts, room);
+    expect(channels.map(({ id }) => id)).toContain("linkedin");
+    expect(people.map(({ name }) => name)).toHaveLength(
+      room.publication.members.length,
+    );
+    expect(tags.map(({ name }) => name)).toEqual(
+      [...tags.map(({ name }) => name)].sort((a, b) => a.localeCompare(b)),
+    );
+    const twice = ["Repair", "repair ", "Tools"].map((tag, index) => ({
+      ...posts[index],
+      state: { ...posts[index].state, tags: [tag] },
+    }));
+    expect(choicesOf(twice, room).tags).toEqual([
+      { id: "repair", name: "Repair" },
+      { id: "tools", name: "Tools" },
+    ]);
+  });
+
+  it("has people who have left, as long as a post of theirs is there", () => {
+    const { members } = room.publication;
+    const publication = {
+      ...room.publication,
+      members: members.filter(({ id }) => id !== "wren"),
+      formerMembers: members.filter(({ id }) => id === "wren"),
+    };
+    const { people } = choicesOf(posts, { ...room, publication });
+    expect(people.at(-1)?.id).toBe("wren");
+    expect(choicesOf([], { ...room, publication }).people).toHaveLength(3);
+  });
+});
+
+describe("what a card says", () => {
+  const says = (id: string, now = SAMPLE_NOW, in_ = room) =>
+    cardSays(post(id).state, in_, now);
+
+  it("is nothing that its column says already", () => {
+    for (const id of ["piano", "zip", "sewing", "hinge", "holiday"]) {
+      expect(says(id), id).toBeNull();
+    }
+  });
+
+  it("is what a person has to do, or whom it waits for", () => {
+    expect(says("battery")).toEqual({
+      text: "Needs your approval",
+      urgent: true,
+    });
+    expect(says("kettle")).toEqual({ text: "Waits for Dario", urgent: false });
+    expect(says("cafe")).toEqual({
+      text: "Dario asked for a change",
+      urgent: true,
+    });
+    expect(says("tram")?.text).toBe("Sign in to LinkedIn");
+    expect(says("solder")?.text).toBe("Missed its slot");
+    expect(says("letter41")?.text).toBe("Waits for a link");
+  });
+
+  it("knows what time it is", () => {
+    const slot = Date.parse("2027-01-12T10:00:00.000Z");
+    expect(says("sewing", slot + 1000)?.text).toBe("Goes out any moment");
+    expect(says("zip", slot + 7 * DAY)?.text).toBe("Needs another slot");
+  });
+
+  it("says that an approval doesn't count any more", () => {
+    const stricter = roomWith({ requiredApprovals: 2 }, "noor");
+    expect(says("bulb", SAMPLE_NOW, stricter)).toEqual({
+      text: "Review it again",
+      urgent: true,
+    });
+  });
+
+  it("has the slot that was missed, or when it went out", () => {
+    const time = (id: string) => {
+      const at = cardTime(post(id).state, room);
+      return at === null ? null : iso(at);
+    };
+    expect(time("solder")).toBe("2027-01-08T16:00:00.000Z");
+    expect(time("sewing")).toBe("2027-01-12T10:00:00.000Z");
+    expect(time("holiday")).toBe("2026-12-22T12:00:00.000Z");
+    expect(time("bulb")).toBeNull();
+  });
+});
+
+it("reads the sample as the newsroom hands it out", () => {
+  const ready = sampleNewsroom().snapshot();
+  const { count } = boardOf(ready.posts, room, SAMPLE_NOW, PLAIN_VIEW);
+  expect(count).toBe(16);
+});

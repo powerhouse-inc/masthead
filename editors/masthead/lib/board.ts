@@ -1,0 +1,233 @@
+/** Which column each post stands in, and which posts somebody is looking for. */
+import { heldTime } from "./calendar.js";
+import type { BoardView } from "./board-view.js";
+import { fit, TYPO, wordsIn } from "./commands.js";
+import type { PostDoc, PostState } from "./newsroom.js";
+import { planLook } from "./plan-look.js";
+import type { Room } from "./room.js";
+import {
+  missedSlotOf,
+  slotOf,
+  STATUS_NAMES,
+  titleOf,
+  type Standing,
+} from "./standing.js";
+import { capital, DAY } from "./time.js";
+import type { Day } from "./weeks.js";
+
+/** The columns, from an idea to what is out. */
+export const STEPS = [
+  "IDEA",
+  "DRAFT",
+  "IN_REVIEW",
+  "CHANGES_REQUESTED",
+  "APPROVED",
+  "OUT",
+] as const;
+export type Step = (typeof STEPS)[number];
+/** The archive is a place to put posts as well, and none of the steps. */
+export type Column = Step | "ARCHIVED";
+
+export const COLUMN_NAMES: Record<Column, string> = {
+  IDEA: "Ideas",
+  DRAFT: "Drafts",
+  IN_REVIEW: "In review",
+  CHANGES_REQUESTED: "Changes asked for",
+  APPROVED: "Approved",
+  OUT: "Out",
+  ARCHIVED: "Archive",
+};
+
+export const columnOf = ({ status }: PostState): Column =>
+  status === "PUBLISHING" || status === "PUBLISHED" ? "OUT" : status;
+
+/** "Out" shows so many days. */
+export const RECENT = 14;
+export const recentFrom = (now: number, { times }: Room): Day =>
+  times.day(now) - RECENT;
+
+// ── order ─────────────────────────────────────────────────────────────────
+
+/** The time that matters: the slot, also a missed one, or when it went out. */
+export const cardTime = (state: PostState, room: Room): number | null =>
+  columnOf(state) === "OUT" || state.status === "ARCHIVED"
+    ? heldTime(state)
+    : (missedSlotOf(state, room.rules) ?? slotOf(state));
+
+const LAST = Number.MAX_SAFE_INTEGER;
+const parsed = (at: string | null | undefined) => (at ? Date.parse(at) : 0);
+
+/** The lower, the higher up: overdue, then soon, and what has no time last. */
+function sorted(
+  posts: readonly PostDoc[],
+  column: Column,
+  room: Room,
+): PostDoc[] {
+  const turn = ({ state }: PostDoc): [number, number] => {
+    if (column === "ARCHIVED") {
+      const { updatedAt, publishedAt } = state;
+      return [0, -Math.max(parsed(updatedAt), parsed(publishedAt))];
+    }
+    const at = cardTime(state, room);
+    if (column === "OUT") {
+      return [state.status === "PUBLISHING" ? 0 : 1, -(at ?? 0)];
+    }
+    // By when it was made: with the last change, it would jump while somebody writes.
+    return at === null ? [LAST, -parsed(state.createdAt)] : [at, 0];
+  };
+  return posts
+    .map((post) => ({ post, turn: turn(post) }))
+    .sort(
+      (one, other) =>
+        one.turn[0] - other.turn[0] ||
+        one.turn[1] - other.turn[1] ||
+        one.post.id.localeCompare(other.post.id),
+    )
+    .map(({ post }) => post);
+}
+
+// ── looking for a post ────────────────────────────────────────────────────
+
+export const tagKey = (tag: string) => tag.trim().toLowerCase();
+
+/** Whether some posts are left out because they don't fit. */
+export const isFiltering = ({ find, channel, person, tag }: BoardView) =>
+  channel !== null ||
+  person !== null ||
+  tag !== null ||
+  wordsIn(find).length > 0;
+
+function matching(posts: readonly PostDoc[], view: BoardView): PostDoc[] {
+  const { find, channel, person, tag } = view;
+  const chosen = posts.filter(
+    ({ state }) =>
+      (channel === null ||
+        state.destinations.some(({ channelId }) => channelId === channel)) &&
+      (person === null || state.author?.id === person) &&
+      (tag === null || state.tags.some((one) => tagKey(one) === tag)),
+  );
+  const words = wordsIn(find);
+  if (words.length === 0) return chosen;
+  const ranked = chosen.flatMap((post) => {
+    const rank = fit(titleOf(post), words);
+    return rank === null ? [] : [{ post, rank }];
+  });
+  const exact = ranked.filter(({ rank }) => rank < TYPO);
+  return (exact.length > 0 ? exact : ranked).map(({ post }) => post);
+}
+
+export interface Choice {
+  id: string;
+  name: string;
+}
+
+/** What the filters offer. */
+export function choicesOf(
+  posts: readonly PostDoc[],
+  { publication, fullName, me }: Room,
+) {
+  const { members, formerMembers } = publication;
+  const writers = new Set(posts.map(({ state }) => state.author?.id));
+  const people = [
+    ...members,
+    ...formerMembers.filter(({ id }) => writers.has(id)),
+  ];
+  const tags = new Map<string, string>();
+  for (const { state } of posts) {
+    for (const tag of state.tags) {
+      const key = tagKey(tag);
+      if (key !== "" && !tags.has(key)) tags.set(key, tag.trim());
+    }
+  }
+  return {
+    channels: publication.channels.map(({ id, name }): Choice => ({
+      id,
+      name,
+    })),
+    people: people.map(({ id }): Choice => ({
+      id,
+      name: id === me.id ? `${fullName(id)} (you)` : fullName(id),
+    })),
+    tags: [...tags]
+      .map(([id, name]): Choice => ({ id, name }))
+      .sort((one, other) => one.name.localeCompare(other.name)),
+  };
+}
+
+// ── the page ──────────────────────────────────────────────────────────────
+
+export interface BoardPage {
+  columns: Record<Step, PostDoc[]>;
+  archived: PostDoc[];
+  /** How many posts are in the columns. */
+  count: number;
+  /** How many went out before the last two weeks and are left out. */
+  older: number;
+}
+
+export function boardOf(
+  posts: readonly PostDoc[],
+  room: Room,
+  now: number,
+  view: BoardView,
+): BoardPage {
+  const from = recentFrom(now, room);
+  const showsAll = view.showsOlder || isFiltering(view);
+  const isRecent = ({ status, publishedAt }: PostState) =>
+    status === "PUBLISHING" ||
+    !publishedAt ||
+    room.times.day(Date.parse(publishedAt)) >= from;
+
+  const found = new Map<Column, PostDoc[]>();
+  let older = 0;
+  for (const post of matching(posts, view)) {
+    const column = columnOf(post.state);
+    if (column === "OUT" && !showsAll && !isRecent(post.state)) {
+      older++;
+      continue;
+    }
+    const others = found.get(column);
+    if (others) others.push(post);
+    else found.set(column, [post]);
+  }
+  const inOrder = (column: Column) =>
+    sorted(found.get(column) ?? [], column, room);
+  const columns = {
+    IDEA: inOrder("IDEA"),
+    DRAFT: inOrder("DRAFT"),
+    IN_REVIEW: inOrder("IN_REVIEW"),
+    CHANGES_REQUESTED: inOrder("CHANGES_REQUESTED"),
+    APPROVED: inOrder("APPROVED"),
+    OUT: inOrder("OUT"),
+  };
+  const count = STEPS.reduce((sum, step) => sum + columns[step].length, 0);
+  return { columns, archived: inOrder("ARCHIVED"), count, older };
+}
+
+// ── a card ────────────────────────────────────────────────────────────────
+
+/** The last line of a card. Null where the column says it already. */
+export function cardSays(
+  state: PostState,
+  room: Room,
+  now: number,
+): Standing | null {
+  const { text, urgent } = planLook(state, room, now);
+  if (text === STATUS_NAMES.CHANGES_REQUESTED) {
+    const request = state.reviews.findLast(
+      ({ verdict }) => verdict === "REQUEST_CHANGES",
+    );
+    const who = request ? room.shortName(request.reviewer.id) : "somebody";
+    return { text: `${capital(who)} asked for a change`, urgent };
+  }
+  const isPlain = !urgent && text === STATUS_NAMES[state.status];
+  return isPlain && state.status !== "PUBLISHING" ? null : { text, urgent };
+}
+
+/** A year from now or before, a day needs its year. */
+export function cardDate(at: number, now: number, { times }: Room): string {
+  const when = capital(times.when(at, now));
+  if (Math.abs(now - at) < 300 * DAY) return when;
+  const year = new Date(times.day(at) * DAY).getUTCFullYear();
+  return when.replace(", ", ` ${year}, `);
+}

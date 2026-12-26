@@ -79,8 +79,17 @@ export function commandsFor(
 const plain = (text: string) =>
   text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
+/** The words that somebody looks for. None for signs alone. */
+export const wordsIn = (query: string): string[] =>
+  plain(query)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+
+/** The rank of what fits only if a wrong letter is forgiven. */
+export const TYPO = 3;
+
 /** How well a label fits, 0 best. Null if it doesn't. */
-function fit(label: string, words: string[]): number | null {
+export function fit(label: string, words: string[]): number | null {
   const text = plain(label);
   const query = words.join(" ");
   if (text.startsWith(query)) return 0;
@@ -92,7 +101,7 @@ function fit(label: string, words: string[]): number | null {
   // A word with a letter left out or swapped in.
   const isClose = (word: string) =>
     word.length > 3 && parts.some((part) => isTypo(word, part));
-  return words.every(isClose) ? 3 : null;
+  return words.every(isClose) ? TYPO : null;
 }
 
 /** Whether `typed` is `word`, or its start, but for one letter. */
