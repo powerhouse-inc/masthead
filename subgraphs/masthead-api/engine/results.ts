@@ -43,6 +43,7 @@ export interface Run {
 
 const LOOK = "Look at the channel before you send it again.";
 const NOTHING = "Nothing was sent.";
+const WENT_WRONG = "Something went wrong while sending.";
 
 const unclear = (what: string): SendResult => ({
   kind: "unclear",
@@ -180,9 +181,9 @@ function ofFailedStep(step: Step, isRepeat: boolean): SendResult {
   // Also when nobody answered, which says nothing about the sign-in.
   if (name === "OAuthError") return notSent(notRenewed("Send it again"));
   const before = BEFORE_THE_PIECE.get(name);
-  return before
-    ? notSent(before)
-    : unclear(words || "Something went wrong while sending.");
+  if (before) return notSent(before);
+  // Our pieces write for people. Whatever else fails doesn't.
+  return unclear(name === "Unclear" && words ? words : WENT_WRONG);
 }
 
 // ── the whole run ─────────────────────────────────────────────────────────
@@ -212,10 +213,7 @@ export function resultOf(run: Run): SendResult {
   if (step?.status === "FAILED") {
     return ofFailedStep(step, run.isRepeat ?? false);
   }
-  if (step?.status === "INDETERMINATE") {
-    return unclear(wordsOf(step) || "Something went wrong while sending.");
-  }
-  if (step) return unclear("Something went wrong while sending.");
+  if (step) return unclear(WENT_WRONG);
 
   switch (run.status) {
     case "SUCCEEDED":
@@ -234,7 +232,25 @@ export function resultOf(run: Run): SendResult {
       }
     }
   }
-  return unclear("Something went wrong while sending.");
+  return unclear(WENT_WRONG);
+}
+
+/**
+ * What the engine says of a run that people are only told went wrong, for the
+ * log. Undefined if they are told more.
+ */
+export function unexplained(run: Run): string | undefined {
+  const result = resultOf(run);
+  if (result.kind !== "unclear" || !result.reason.startsWith(WENT_WRONG)) {
+    return undefined;
+  }
+  const step = run.steps.at(0);
+  const words = [
+    step?.errorName ?? run.errorName,
+    step ? wordsOf(step) : run.error,
+  ];
+  // Enough to know it by. The run itself is in the engine's journal.
+  return words.filter(Boolean).join(": ").slice(0, 300) || run.status;
 }
 
 /**

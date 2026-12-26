@@ -10,6 +10,7 @@ import { moduleById, modules } from "../../../integrations/registry.js";
 import { SEAL_KEY, sealOf, type Sealed } from "../../../pieces/shared/seal.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { logFailure, problem } from "../errors.js";
+import { sayOnce } from "../../../processors/post-index/patience.js";
 import { withLock, withLongLock } from "../locks.js";
 import { enforcement } from "../permissions/enforcement.js";
 import { accountIn } from "./account.js";
@@ -27,6 +28,7 @@ import { filledIn, formOf, redirectUri } from "./form.js";
 import {
   outcomeOf,
   resultOf,
+  unexplained,
   signInProblem,
   type Run,
   type SendResult,
@@ -310,6 +312,14 @@ const LOST: SendResult = {
     "Masthead doesn't know what became of an earlier try, for example because the channel was disconnected since. Look at the channel before you send it again.",
 };
 
+/** What a run says of its post. What people aren't told, the log has. */
+function explained(run: Run): SendResult {
+  const words = unexplained(run);
+  if (words)
+    sayOnce("A send failed in a way that Masthead doesn't know", words);
+  return resultOf(run);
+}
+
 /**
  * What is known of a delivery's earlier tries, the newest first. "Not sent" and
  * "refused" are said only by somebody who has seen every one of them. The
@@ -319,7 +329,7 @@ const LOST: SendResult = {
 function resultsOf({ runs }: Journal, begun: number | undefined): SendResult[] {
   const isWhole =
     begun !== undefined && runs.length >= begun && !runs.at(-1)?.isRepeat;
-  return [...runs.map(resultOf), ...(isWhole ? [] : [LOST])];
+  return [...runs.map(explained), ...(isWhole ? [] : [LOST])];
 }
 
 /** Whether the outcome of the earlier runs is the answer to another `send`. */
@@ -412,7 +422,7 @@ async function fire(
   try {
     const payload = sealed(key, workflow, input);
     const run = await tell<Run>(host, "fire", { workflowId, payload });
-    result = resultOf({ ...run, isRepeat });
+    result = explained({ ...run, isRepeat });
   } catch (error) {
     logFailure("The workflow engine didn't finish a send", error);
     // It may have begun all the same, and only the journal knows. This throws
@@ -421,7 +431,7 @@ async function fire(
     // Not by their number: an old one may be pruned at the same moment.
     const begun = runs.find(({ id }) => !earlier.some((one) => one.id === id));
     result = begun
-      ? resultOf(begun)
+      ? explained(begun)
       : notSent("The workflow engine didn't start. Send it again in a moment.");
   }
   // This run did nothing, so nobody misses it if the journal loses it.
