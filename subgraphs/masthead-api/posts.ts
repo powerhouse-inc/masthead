@@ -211,14 +211,7 @@ export const postEntries = <TSubgraph extends BaseSubgraph>(
       const { postId } = call.args;
       const { post } = await requirePost(call, postId);
       const db = await postTables(call.subgraph);
-      const version = await lastApproved(db, postId, post.state.global);
-      if (!version) return null;
-      // One that was kept before there was such a choice doesn't say it.
-      const destinations = version.destinations.map((place) => ({
-        withoutMedia: false,
-        ...place,
-      }));
-      return { ...version, destinations };
+      return (await lastApproved(db, postId, post.state.global)) ?? null;
     },
   }),
 ];
