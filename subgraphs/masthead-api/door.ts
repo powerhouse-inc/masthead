@@ -51,7 +51,7 @@ import { postTables, type PostTables } from "./post-tables.js";
 import { requireChannels, requirePlaceReady, requireReady } from "./ready.js";
 import { MastheadPostChange } from "./schema.js";
 import { noteSent, sentBefore } from "./sent.js";
-import { rehearse } from "./writes.js";
+import { apply, rehearse } from "./writes.js";
 
 type State = GlobalStateOf<typeof Post>;
 
@@ -103,7 +103,7 @@ async function send(call: Sending) {
       groups,
       Date.parse(actions[actions.length - 1].timestampUtcMs),
     );
-    await passOn(request.clients.write, postId, actions);
+    await passOn(request.clients, postId, actions);
     try {
       await keepApproved(db, postId, states);
     } catch (error) {
@@ -248,14 +248,13 @@ async function takeAddress(
 // ── passing them on ───────────────────────────────────────────────────────
 
 async function passOn(
-  write: Asking["request"]["clients"]["write"],
+  clients: Asking["request"]["clients"],
   postId: string,
   actions: Action[],
 ): Promise<void> {
   let result;
   try {
-    const handle = await write.execute(postId, "main", actions);
-    result = (await handle.readable).job.result;
+    result = await apply(clients, postId, actions);
   } catch (error) {
     throw reasonOf(error);
   }

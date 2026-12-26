@@ -65,6 +65,22 @@ export function datedAfter(
 }
 
 /**
+ * The one way in which a post or a publication changes, whoever has signed the
+ * actions. Returns once a read sees the change, so whatever has to look at the
+ * document after each change belongs at the end of this. New documents come
+ * from `permissions/create.ts`.
+ */
+export async function apply(
+  { write }: Pick<Context["clients"], "write">,
+  documentId: string,
+  actions: Action[],
+) {
+  const handle = await write.execute(documentId, "main", actions);
+  const { job } = await handle.readable;
+  return job.result;
+}
+
+/**
  * Applies the actions, or none of them. Returns once a read sees the change.
  * Read the document and call this within one lock.
  */
@@ -75,13 +91,12 @@ export async function write<TState extends PHBaseState>(
   actions: Action[],
 ): Promise<void> {
   rehearse(model, document, actions);
-  const handle = await clients.write.execute(
+  const result = await apply(
+    clients,
     document.header.id,
-    "main",
     datedAfter(document, actions),
   );
-  const { job } = await handle.readable;
-  if (job.result?.actions.some(({ kind }) => kind !== "applied")) {
+  if (result?.actions.some(({ kind }) => kind !== "applied")) {
     // Fine a moment ago: someone wrote to the drive without this API.
     throw problem(
       "CONFLICT",
