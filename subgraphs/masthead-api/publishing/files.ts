@@ -1,0 +1,216 @@
+/**
+ * The files of what goes out. Those that people uploaded are looked at before
+ * they are sent, since a post only claims what they are. Images from other
+ * servers are copied, so that a reader gets what was approved, and nobody else
+ * learns who reads it.
+ */
+import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
+import { randomBytes } from "node:crypto";
+import type { Media } from "./copies.js";
+import { imageFacts, isMp4 } from "../ai/files.js";
+import { logFailure } from "../errors.js";
+import type { FileRow } from "./ledger.js";
+import { safeFetch, UnsafeAddress } from "../../../lib/safe-fetch.js";
+
+type Attachments = Pick<IProcessorHostModule["attachments"], "download">;
+
+const KEY = Symbol.for("masthead.attachments");
+/** Kept on `globalThis`: processors and subgraphs may be separate bundles. */
+const holder = globalThis as { [KEY]?: Attachments };
+
+/** Only a processor is given files that can be read without a request. */
+export function introduceAttachments(client: Attachments | undefined): void {
+  if (client) holder[KEY] = client;
+}
+
+/** Why a file can't be used, in words for people. Trying again won't help. */
+class Unusable extends Error {}
+
+export type Fetched = Omit<FileRow, "post_id" | "source" | "at">;
+
+const EXTENSIONS: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "video/mp4": "mp4",
+  "video/quicktime": "mov",
+};
+
+/** Nobody can guess it, and it tells nothing of the post. */
+const newName = (mimeType: string) =>
+  `${randomBytes(18).toString("base64url")}.${EXTENSIONS[mimeType] ?? "bin"}`;
+
+/** Reads so many bytes at most, and leaves the rest. */
+async function firstBytes(
+  body: ReadableStream<Uint8Array>,
+  most: number,
+): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  let length = 0;
+  const reader = body.getReader();
+  while (length < most) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    length += value.length;
+  }
+  await reader.cancel();
+  return Buffer.concat(parts);
+}
+
+/** By its first bytes. */
+const typeOf = (bytes: Uint8Array): string | undefined => {
+  if (Buffer.from(bytes.subarray(4, 12)).toString("latin1") === "ftypqt  ") {
+    return "video/quicktime";
+  }
+  return imageFacts(bytes)?.type ?? (isMp4(bytes) ? "video/mp4" : undefined);
+};
+
+/** Looks at a file of the post: it has to be what the post says of it. */
+export async function lookAtFile(
+  ref: string,
+  postId: string,
+  { mimeType, bytes, kind }: Pick<Media, "mimeType" | "bytes" | "kind">,
+): Promise<Fetched> {
+  const client = holder[KEY];
+  if (!client) throw new Error("The Switchboard gave no access to its files");
+  const noun = kind === "VIDEO" ? "video" : "image";
+  let header: { sizeBytes: number };
+  let start: Uint8Array;
+  try {
+    const file = await client.download({
+      ref: ref as Parameters<Attachments["download"]>[0]["ref"],
+      documentId: postId,
+    });
+    header = file.header;
+    start = await firstBytes(file.body as ReadableStream<Uint8Array>, 4096);
+  } catch (error) {
+    const { name } = error as Error;
+    if (name === "AttachmentPending" || name === "AttachmentNotFound") {
+      throw new Unusable(
+        `The ${noun} isn't on the Switchboard: its upload hasn't finished.`,
+      );
+    }
+    throw error;
+  }
+  if (header.sizeBytes !== bytes || typeOf(start) !== mimeType) {
+    throw new Unusable(`The ${noun}'s file isn't what the post says it is.`);
+  }
+  const name = newName(mimeType);
+  const size = { width: null, height: null };
+  return {
+    name,
+    mime_type: mimeType,
+    bytes,
+    ...size,
+    data: null,
+    problem: null,
+  };
+}
+
+const MOST_BYTES = 8 * 1024 * 1024;
+const REDIRECTS = 5;
+
+/** Reads a text or image up to a limit, and gives nothing if it is longer. */
+async function whole(answer: Response): Promise<Uint8Array | undefined> {
+  if (Number(answer.headers.get("content-length") ?? 0) > MOST_BYTES) {
+    await answer.body?.cancel();
+    return undefined;
+  }
+  if (!answer.body) return new Uint8Array();
+  const bytes = await firstBytes(answer.body, MOST_BYTES + 1);
+  return bytes.length > MOST_BYTES ? undefined : bytes;
+}
+
+/** Follows redirects, each checked like the first address. */
+export async function fetchPublic(address: string): Promise<Response> {
+  let url = address;
+  for (let hop = 0; ; hop++) {
+    const answer = await safeFetch(url);
+    const to = answer.headers.get("location");
+    if (answer.status < 300 || answer.status > 399 || !to) return answer;
+    await answer.body?.cancel();
+    if (hop === REDIRECTS) throw new Unusable("It leads from one to the next.");
+    url = new URL(to, url).href;
+  }
+}
+
+/** Fetches an image that the text shows from another server. */
+export async function fetchImage(address: string): Promise<Fetched> {
+  const answer = await fetchPublic(address);
+  if (!answer.ok) {
+    await answer.body?.cancel();
+    const text = `Its server answered with status ${answer.status}.`;
+    // It may work in a moment.
+    throw answer.status >= 500 ? new Error(text) : new Unusable(text);
+  }
+  const bytes = await whole(answer);
+  if (!bytes) throw new Unusable("It is larger than 8 MB.");
+  const facts = imageFacts(bytes);
+  if (!facts) throw new Unusable("It isn't a JPEG, PNG, WebP or GIF image.");
+  const { type, width, height } = facts;
+  return {
+    ...{ name: newName(type), mime_type: type, bytes: bytes.length },
+    ...{ width, height, data: Buffer.from(bytes).toString("base64") },
+    problem: null,
+  };
+}
+
+/** What is looked at: an image of the text, or a file of the post. */
+export interface Wanted {
+  source: string;
+  /** As a person knows it. */
+  shown: string;
+  media?: Pick<Media, "mimeType" | "bytes" | "kind">;
+}
+
+export interface FileParts {
+  lookAtFile: typeof lookAtFile;
+  fetchImage: typeof fetchImage;
+  sleep: (ms: number) => Promise<void>;
+}
+
+/** Between the tries. */
+const WAITS = [1000, 4000];
+
+/**
+ * Gets a file, or says why that can't be, as a row to keep. A failure that may
+ * pass is tried again twice.
+ */
+export async function getFile(
+  { source, shown, media }: Wanted,
+  postId: string,
+  parts: FileParts,
+): Promise<FileRow> {
+  const [kind, address] = [source.slice(0, 3), source.slice(4)];
+  const get = () =>
+    kind === "ref" && media
+      ? parts.lookAtFile(address, postId, media)
+      : parts.fetchImage(address);
+  const at = () => new Date().toISOString();
+  const what = kind === "ref" ? "" : `The image ${shown} can't be copied. `;
+  for (let turn = 0; ; turn++) {
+    try {
+      return { ...(await get()), post_id: postId, source, at: at() };
+    } catch (error) {
+      const isFinal =
+        error instanceof Unusable || error instanceof UnsafeAddress;
+      if (!isFinal && turn < WAITS.length) {
+        await parts.sleep(WAITS[turn]);
+        continue;
+      }
+      if (!isFinal) logFailure("A file for a post couldn't be had", error);
+      const why = isFinal
+        ? (error as Error).message
+        : kind === "ref"
+          ? "The Switchboard couldn't read the post's image or video."
+          : "Its server doesn't answer.";
+      return {
+        ...{ name: newName(""), post_id: postId, source, mime_type: "" },
+        ...{ bytes: 0, width: null, height: null, data: null },
+        ...{ problem: what + why, at: at() },
+      };
+    }
+  }
+}
