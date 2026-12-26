@@ -44,6 +44,9 @@ import {
   type PolicyFor,
 } from "./policy.js";
 
+// Each test starts two Switchboards, one after the other.
+vi.setConfig({ testTimeout: 60_000 });
+
 const { admin: ada, author: bo, editor: eli, stranger: sam } = PEOPLE;
 const POST = "masthead/post";
 const PUBLICATION = "masthead/publication";
