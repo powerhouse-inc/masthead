@@ -9,6 +9,9 @@ import {
 } from "@powerhousedao/reactor-api";
 import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
 import { channelEntries } from "./channels.js";
+import { connectionEntries, prepareChannels } from "./engine/connections.js";
+import { relationalSealKeys, setSealKeys } from "./engine/seal-store.js";
+import { relationalTries, setTries } from "./engine/tries.js";
 import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
 import { withEnforcement } from "./permissions/enforcement.js";
@@ -34,6 +37,7 @@ export class MastheadApiSubgraph extends Subgraph {
       ...settingsEntries(schema),
       ...slotEntries(schema),
       ...channelEntries(schema),
+      ...connectionEntries(schema),
       ...aiEntries(schema),
     ];
   }
@@ -43,8 +47,13 @@ export class MastheadApiSubgraph extends Subgraph {
       authorization: this.authorizationService,
       permissions: this.documentPermissionService,
     });
+    // Each channel's seal key and what was sent, in the API's own database.
+    setSealKeys(relationalSealKeys(this.relationalDb));
+    setTries(relationalTries(this.relationalDb));
     // Not waited for: the Switchboard serves other things, too.
-    start().catch((error: unknown) => logFailure("The start failed", error));
+    start()
+      .then(() => prepareChannels(this))
+      .catch((error: unknown) => logFailure("The start failed", error));
     startAiApi(this);
     return Promise.resolve();
   }

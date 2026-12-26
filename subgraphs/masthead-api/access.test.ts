@@ -1,4 +1,5 @@
 import { Publication } from "../../document-models/publication/index.js";
+import { EngineDouble } from "./engine/testing.js";
 import {
   createNewsroom,
   createTestApi,
@@ -10,6 +11,21 @@ import {
 
 const { admin, editor, author, reader, stranger } = PEOPLE;
 
+/** The same with a workflow engine and a channel that is connected. */
+async function withChannel(moduleId: string, names: string[]) {
+  const { graphqlManager } = new EngineDouble();
+  const room = await furnished({ graphqlManager });
+  const { api, driveId } = room;
+  const run = (name: string, args: object) =>
+    api.run<string>(name, { driveId, ...args }, admin);
+  const channelId = await run("mastheadAddChannel", { moduleId, name: "New" });
+  const fields = names.map((name) => ({ name, value: "x" }));
+  await run("mastheadConnect", { channelId, fields });
+  return { ...room, channelId };
+}
+const withWebhook = () => withChannel("webhook", ["address", "secret"]);
+const withX = () => withChannel("x", ["client_id", "client_secret"]);
+
 describe("who may do what", () => {
   type Ids = { channelId: string; presetId: string; slotId: string };
   const ALL = [admin, editor, author, reader, stranger];
@@ -17,7 +33,11 @@ describe("who may do what", () => {
   /** For each mutation, whom it lets through, and with which arguments. */
   const TABLE: Record<
     string,
-    { may: string[]; args?: (ids: Ids) => Record<string, unknown> }
+    {
+      may: string[];
+      args?: (ids: Ids) => Record<string, unknown>;
+      room?: typeof withWebhook;
+    }
   > = {
     // Whom MASTHEAD_FOUNDERS names, and here that is everyone.
     mastheadCreatePublication: {
@@ -87,6 +107,29 @@ describe("who may do what", () => {
       may: [admin],
       args: ({ channelId }) => ({ id: channelId }),
     },
+    mastheadConnect: {
+      may: [admin],
+      args: ({ channelId }) => ({
+        channelId,
+        fields: ["address", "secret"].map((name) => ({ name, value: "y" })),
+      }),
+      room: withWebhook,
+    },
+    mastheadStartSignIn: {
+      may: [admin],
+      args: ({ channelId }) => ({ channelId }),
+      room: withX,
+    },
+    mastheadCheckChannel: {
+      may: [admin],
+      args: ({ channelId }) => ({ channelId }),
+      room: withWebhook,
+    },
+    mastheadDisconnect: {
+      may: [admin],
+      args: ({ channelId }) => ({ channelId }),
+      room: withWebhook,
+    },
   };
 
   it("has a row for every mutation", () => {
@@ -97,11 +140,12 @@ describe("who may do what", () => {
     expect(Object.keys(TABLE).sort()).toEqual(mutations.sort());
   });
 
-  describe.each(Object.entries(TABLE))("%s", (name, { may, args }) => {
+  describe.each(Object.entries(TABLE))("%s", (name, row) => {
+    const { may, args, room = furnished } = row;
     if (may.length > 0) {
       it("lets in who may", async () => {
         for (const person of may) {
-          const { api, driveId, ...ids } = await furnished();
+          const { api, driveId, ...ids } = await room();
           await expect(
             api.run(name, { driveId, ...args?.(ids) }, person),
           ).resolves.toBeTruthy();
@@ -110,7 +154,7 @@ describe("who may do what", () => {
     }
 
     it("refuses everyone else, and leaves everything as it was", async () => {
-      const { api, driveId, ...ids } = await furnished();
+      const { api, driveId, ...ids } = await room();
       const before = api.snapshot();
       for (const person of ALL.filter((one) => !may.includes(one))) {
         const call = api.run(name, { driveId, ...args?.(ids) }, person);
@@ -124,7 +168,7 @@ describe("who may do what", () => {
     });
 
     it("asks who isn't signed in to sign in", async () => {
-      const { api, driveId, ...ids } = await furnished();
+      const { api, driveId, ...ids } = await room();
       const before = api.snapshot();
       const call = api.run(name, { driveId, ...args?.(ids) });
       await expect(call).rejects.toMatchObject(

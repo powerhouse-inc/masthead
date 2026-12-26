@@ -12,6 +12,7 @@ import {
   requireDrive,
   requireMember,
 } from "./access.js";
+import { available } from "./engine/runtime.js";
 import { isAnswer } from "./errors.js";
 import { askToFound, mayFound } from "./founders.js";
 import { stateOf } from "./permissions/drive.js";
@@ -78,11 +79,14 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
   schema.query("mastheadFeatures", {
     description: "Whether Masthead can run on this Switchboard, or why not.",
     type: ph.ref(MastheadFeatures, { required: true }),
-    resolve: async () => {
+    resolve: async ({ subgraph }) => {
       const state = await enforcement();
+      const workflows = await available(subgraph);
       return {
         ready: state.ok,
         missing: state.ok ? [] : state.missing,
+        workflows: workflows.ok,
+        workflowsMissing: workflows.ok ? null : workflows.reason,
         ...aiFeatures(),
       };
     },

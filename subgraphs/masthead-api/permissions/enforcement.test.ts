@@ -58,6 +58,7 @@ describe("the settings", () => {
       moduleId: "substack",
       enabled: true,
       channelId: "blog",
+      fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);
     // Those of the AI are tried in `ai-api`.
