@@ -229,7 +229,13 @@ export function safeFetch(
       try {
         resolve(responseOf(incoming));
       } catch (error) {
-        reject(error as Error);
+        reject(
+          error instanceof OddAnswer
+            ? error
+            : new OddAnswer("The server's answer can't be read.", {
+                cause: error,
+              }),
+        );
         incoming.destroy();
       }
     });
