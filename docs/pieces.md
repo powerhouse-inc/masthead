@@ -72,7 +72,7 @@ If a platform can't take one of the first two, `testsOfPublishing` wants the rea
 
 When in doubt, throw `Unclear`. That costs a person one look at the channel.
 
-**If the platform can tell what became of an earlier try**, by a draft or a mark with the delivery id, ask it in `lookUp`, beside `publish`. It runs before anything can be refused. Return what is `published`, or what is `unfinished`; `publish` then gets that and goes on with it. If nothing is there, it can hand over the `session` it opened. While it isn't known what an earlier try did, no failure says "refused". Masthead sets `repeat` for every try after the first.
+**If the platform can tell what became of an earlier try**, by a draft or a mark with the delivery id, ask it in `lookUp`, beside `publish`. It runs before anything can be refused. Return what is `published`, or what is `unfinished`; `publish` then gets that and goes on with it. If nothing is there, it can hand over the `session` it opened. While it isn't known what an earlier try did, no failure says "refused". Masthead sets `repeat` when an earlier try with the same delivery id may have gone out.
 
 **Keep the platform's words apart from yours:** `new PostRefused("Slack refused this.", itsWords)`. People see them only if they share no three words in a row with the post, because platforms like to quote what they were sent. For Korean and other text with telling words, two are enough, and a text of one or two words hides every reason.
 
@@ -82,6 +82,18 @@ When in doubt, throw `Unclear`. That costs a person one look at the channel.
 - **`fetchMedia`** checks size and real type. Load all files before the first request to the platform.
 - **`publishAction`** keeps credentials and the post out of every message. It passes on a live address only if it is https, on a public name and without a credential in it, such as the webhook's own address; otherwise the address is `null`, and a person is asked for the link. Don't log anything.
 - If the platform knows an idempotency key, send `input.deliveryId` as that key.
+
+## Masthead's seal
+
+Whoever may read a workflow may start it, and anyone signed in can build a workflow of their own that names a channel's connection. They never see its secrets, and the connection runs only with the piece it belongs to, so they can't make it post somewhere else. But they could ask it to post something nobody approved. The seal stops that, and `publishAction` checks it for you, so a piece needs to do nothing.
+
+- When Masthead connects a channel, it gives the connection a key of its own, `mastheadSeal`, and keeps a copy to sign with. Every send carries a seal over the whole post — its id, role, text, links, media and the rest — and the time it was made.
+- `publishAction` sends no post whose seal is missing, wrong or older than a run may wait in the engine: `NotApproved`, before anybody is contacted. That is no refusal by the platform, so Masthead takes it for "not sent", or for unclear if an earlier try may have gone out. The reason says that Masthead hasn't approved it, and never names the key.
+- The seal covers every field of a post and of its files. A new field that isn't in `pieces/shared/seal.ts` fails the type check, and `publishAction` passes on no other.
+- A connection without such a key, which somebody built for a workflow of their own, has no seal and posts as before.
+- The key never appears in a document, an answer, a label, a log line, an error or a run's input. It reaches the piece only as a secret of its connection, like any other.
+
+So the seal is a reason to keep a channel's piece ours: a ready-made piece wouldn't check it, and its connection could be used to post unapproved.
 
 ## Trying it
 

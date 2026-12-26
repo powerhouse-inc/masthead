@@ -8,6 +8,7 @@ import {
 import type { PublishInput } from "../../integrations/types.js";
 import { isCertain, PostRefused, RateLimited, Unclear } from "./errors.js";
 import { publishAction, type Published } from "./publish.js";
+import { sealOf, type Sealed } from "./seal.js";
 import { errorOf, WHOLE_INPUT } from "./testing.js";
 
 const TOKEN = "tok_4711-geheim";
@@ -25,6 +26,7 @@ type Given = { auth: { props: { key: string } }; input: PublishInput };
 function run(
   publish: (given: Given) => Promise<Published>,
   propsValue: object = WHOLE_INPUT,
+  sealKey?: string,
 ) {
   const action = publishAction({ auth: exampleAuth, publish });
   return action.run({
@@ -33,7 +35,11 @@ function run(
     }),
     auth: {
       type: AppConnectionType.CUSTOM_AUTH,
-      props: { address: "https://example.com", key: TOKEN },
+      props: {
+        address: "https://example.com",
+        key: TOKEN,
+        ...(sealKey === undefined ? {} : { mastheadSeal: sealKey }),
+      },
     },
   });
 }
@@ -76,7 +82,10 @@ describe("publishAction", () => {
   it("has the fields of PublishInput, and passes them on", async () => {
     const publish = () => Promise.resolve({ id: "1", url: null });
     const { props } = publishAction({ auth: exampleAuth, publish });
-    expect(Object.keys(props).sort()).toEqual(Object.keys(WHOLE_INPUT).sort());
+    // The post's own fields, and Masthead's two seal fields on top.
+    expect(Object.keys(props).sort()).toEqual(
+      [...Object.keys(WHOLE_INPUT), "seal", "sealConnectionId"].sort(),
+    );
     await expect(inputFor(WHOLE_INPUT)).resolves.toEqual(WHOLE_INPUT);
   });
 
@@ -380,5 +389,98 @@ describe("publishAction", () => {
       }),
     );
     expect(error.message).toBe("No. It said: Neither … nor ….");
+  });
+});
+
+describe("Masthead's seal", () => {
+  const SEAL_KEY = "a-channel-key-0123456789abcdef00";
+  const CONNECTION = "connection-1";
+  const sealed = (over: object = {}) => {
+    const input = { ...WHOLE_INPUT, ...over };
+    const content = Object.fromEntries(
+      Object.entries(input).filter(
+        ([key]) => key !== "seal" && key !== "sealConnectionId",
+      ),
+    ) as unknown as Sealed;
+    return {
+      ...input,
+      sealConnectionId: CONNECTION,
+      seal: sealOf(SEAL_KEY, CONNECTION, content),
+    };
+  };
+
+  it("lets a sealed post through, and hands it over unchanged", async () => {
+    const publish = vi.fn((_: Given) =>
+      Promise.resolve({ id: "1", url: null }),
+    );
+    await run(publish, sealed(), SEAL_KEY);
+    expect(publish).toHaveBeenCalledOnce();
+    expect(publish.mock.calls[0][0].input).toEqual(WHOLE_INPUT);
+  });
+
+  it("passes on nothing of a file that isn't sealed", async () => {
+    const publish = vi.fn((_: Given) =>
+      Promise.resolve({ id: "1", url: null }),
+    );
+    // Somebody added it to the payload, and the seal doesn't know it.
+    const media = WHOLE_INPUT.media.map((item) => ({ ...item, focus: "top" }));
+    await run(publish, { ...sealed(), media }, SEAL_KEY);
+    expect(publish.mock.calls[0][0].input).toEqual(WHOLE_INPUT);
+  });
+
+  it("refuses a post without a seal, and nothing is sent", async () => {
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    const error = await errorOf(run(publish, WHOLE_INPUT, SEAL_KEY));
+    expect(error.name).toBe("NotApproved");
+    expect(error.message).toMatch(/hasn't approved|has not approved|approved/);
+    expect(error.message).not.toContain(SEAL_KEY);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("refuses a post whose seal was made for another key", async () => {
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    const wrong = {
+      ...sealed(),
+      seal: sealOf(
+        "another-key-000000000000000000aa",
+        CONNECTION,
+        {} as Sealed,
+      ),
+    };
+    const error = await errorOf(run(publish, wrong, SEAL_KEY));
+    expect(error.name).toBe("NotApproved");
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it.each(["text", "role", "deliveryId", "link"] as const)(
+    "refuses a post whose %s was changed after it was sealed",
+    async (field) => {
+      const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+      const tampered = { ...sealed(), [field]: "something else entirely" };
+      const error = await errorOf(run(publish, tampered, SEAL_KEY));
+      expect(error.name).toBe("NotApproved");
+      expect(publish).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { repeat: true },
+    { repeat: true, role: "NOPE" },
+    { repeat: true, media: "none" },
+  ])("never claims a refusal by the channel: %o", async (over) => {
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    const error = await errorOf(
+      run(publish, { ...WHOLE_INPUT, ...over }, SEAL_KEY),
+    );
+    expect(isCertain(error)).toBe(false);
+    expect(error.name).toBe("NotApproved");
+    expect(error.message).toMatch(/earlier try/);
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("checks nothing for a connection without a key", async () => {
+    const publish = vi.fn(() => Promise.resolve({ id: "1", url: null }));
+    await run(publish, WHOLE_INPUT);
+    expect(publish).toHaveBeenCalledOnce();
   });
 });
