@@ -1,4 +1,4 @@
-import { withLock, withShared } from "./locks.js";
+import { withLock, withLongLock, withShared } from "./locks.js";
 import { refusal } from "./testing.js";
 
 const later = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -136,6 +136,22 @@ describe("a task that doesn't end", () => {
     ]);
     release();
     await over;
+  });
+
+  it("isn't meant where it is known to take long, such as a post on its way", async () => {
+    const seen: string[] = [];
+    const long = (name: string) =>
+      withLongLock("channel", async () => {
+        seen.push(name);
+        await new Promise((go) => setTimeout(go, 600_000));
+      });
+    const both = [long("first"), long("second")];
+    await vi.advanceTimersByTimeAsync(599_000);
+    expect(seen).toEqual(["first"]);
+    await vi.advanceTimersByTimeAsync(601_000);
+    await Promise.all(both);
+    expect(seen).toEqual(["first", "second"]);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it("isn't meant if many wait for each other, and each is quick", async () => {
