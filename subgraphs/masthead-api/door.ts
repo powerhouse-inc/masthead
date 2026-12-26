@@ -364,7 +364,7 @@ export const doorEntries = <TSubgraph extends BaseSubgraph>(
       }),
       seenPlaces: ph.list(ph.ref(MastheadSeenPlaceInput, { required: true }), {
         description:
-          "The places as they were when the change was made. If one of them has changed since, the answer is `CONFLICT` with its `channelId`. `REOPEN_DESTINATION` isn't taken without the `at` of its place. With `SET_DESTINATIONS`, name all places with their delays, or the call can bring back what a colleague has just taken out.",
+          "The places as they were when the change was made. If one of them has changed since, the answer is `CONFLICT` with its `channelId`. `REOPEN_DESTINATION` isn't taken without the `at` of its place. With `SET_DESTINATIONS`, name all places with their delays, or the call can bring back what a colleague has just taken out, and name `expectedRevision` as well, or it can take out what a colleague has just added.",
       }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),
