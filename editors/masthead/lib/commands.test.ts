@@ -147,6 +147,21 @@ describe("keys on other keyboards", () => {
     );
     expect(shortcutOf({ ...none, key: "m", code: "KeyN" }, false)).toBeNull();
   });
+  it("mean nothing with AltGr, which writes other signs", () => {
+    const altGr = (key: string, code: string) => ({
+      ...none,
+      key,
+      code,
+      getModifierState: (name: string) => name === "AltGraph",
+    });
+    // As Linux tells it: neither Ctrl nor Alt.
+    expect(shortcutOf(altGr("d", "KeyD"), false)).toBeNull();
+    expect(shortcutOf(altGr("ð", "KeyD"), false)).toBeNull();
+    expect(digitOf(altGr("2", "Digit2"))).toBeNull();
+    expect(digitOf(altGr("²", "Digit2"))).toBeNull();
+    const ctrl = { ...altGr("k", "KeyK"), ctrlKey: true };
+    expect(shortcutOf(ctrl, false)).toBeNull();
+  });
   it("give a number also where it needs Shift", () => {
     expect(digitOf({ key: "3", code: "Digit3", shiftKey: false })).toBe(3);
     // French: the 1 without Shift, and with it.

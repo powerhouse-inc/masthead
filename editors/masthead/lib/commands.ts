@@ -146,7 +146,11 @@ export function ideaIn(
 type Pressed = Pick<
   KeyboardEvent,
   "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
-> & { code?: string };
+> & { code?: string; getModifierState?: (name: string) => boolean };
+
+/** It writes other signs, and Linux tells it as neither Ctrl nor Alt. */
+export const hasAltGr = (pressed: Pick<Pressed, "getModifierState">) =>
+  pressed.getModifierState?.("AltGraph") ?? false;
 
 /** The letter, or on a keyboard without Latin ones the letter of its place. */
 export function letterOf({
@@ -159,11 +163,11 @@ export function letterOf({
 }
 
 /** 1 to 9, also where numbers need Shift. */
-export function digitOf({
-  key,
-  code = "",
-  shiftKey,
-}: Pick<Pressed, "key" | "code" | "shiftKey">): number | null {
+export function digitOf(
+  pressed: Pick<Pressed, "key" | "code" | "shiftKey" | "getModifierState">,
+): number | null {
+  if (hasAltGr(pressed)) return null;
+  const { key, code = "", shiftKey } = pressed;
   const typed = /^[1-9]$/.exec(key)?.at(0);
   const placed = shiftKey ? undefined : /^Digit([1-9])$/.exec(code)?.at(1);
   return Number(typed ?? placed) || null;
@@ -171,12 +175,14 @@ export function digitOf({
 
 /** What the keys mean, or null if they aren't the app's. */
 export function shortcutOf(
-  { key, code, ctrlKey, metaKey, altKey, shiftKey }: Pressed,
+  pressed: Pressed,
   isTyping: boolean,
   /** Whether single letters count at all. */
   hasLetters = true,
 ): View | "palette" | "undo" | null {
-  const letter = letterOf({ key, code });
+  if (hasAltGr(pressed)) return null;
+  const { ctrlKey, metaKey, altKey, shiftKey } = pressed;
+  const letter = letterOf(pressed);
   if (altKey) return null;
   if (ctrlKey || metaKey) {
     if (letter === "k") return "palette";

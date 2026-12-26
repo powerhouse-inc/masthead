@@ -1,6 +1,6 @@
 /** The app's keys, and the wall between it and Connect's. */
 import { useEffect, useRef, type RefObject } from "react";
-import { digitOf, letterOf, shortcutOf } from "./commands.js";
+import { digitOf, hasAltGr, letterOf, shortcutOf } from "./commands.js";
 import { hrefOf } from "./place.js";
 import { hasLetters } from "./use-letters.js";
 import { goTo, isHere } from "./use-place.js";
@@ -42,7 +42,8 @@ export function useShortcuts(
         (target instanceof Node && app.current?.contains(target));
       if (!isOurs) return;
       const letter = letterOf(event);
-      if ((event.ctrlKey || event.metaKey) && /^[zy]$/.test(letter)) {
+      const isCommand = (event.ctrlKey || event.metaKey) && !hasAltGr(event);
+      if (isCommand && /^[zy]$/.test(letter)) {
         event.stopImmediatePropagation();
       }
       if (event.repeat) return;
@@ -95,9 +96,10 @@ export function useKeys(
     function onKeyDown(event: KeyboardEvent) {
       const { target, ctrlKey, metaKey, altKey, repeat } = event;
       const app = part.current?.closest(".mh");
-      if (!app || ctrlKey || metaKey || altKey || repeat || !hasLetters()) {
-        return;
-      }
+      // The app has gone elsewhere with it, and this screen isn't meant.
+      if (event.defaultPrevented) return;
+      const hasModifier = ctrlKey || metaKey || altKey || hasAltGr(event);
+      if (!app || hasModifier || repeat || !hasLetters()) return;
       const isOurs =
         target === document.body ||
         (target instanceof Node && app.contains(target));
