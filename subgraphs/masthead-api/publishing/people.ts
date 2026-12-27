@@ -58,14 +58,21 @@ import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
 import type { Known } from "./results.js";
 import {
+  isStillGoing,
   isTurnedOff,
   ledgerOf,
   mediaBaseOf,
   requireTurnedOn,
   wake,
 } from "./runtime.js";
-import { isAwaited, isBlogMain, leftOutWithNote, rowsFor } from "./settle.js";
-import { mayBeOut } from "./words.js";
+import {
+  isAwaited,
+  isBlogMain,
+  isUntold,
+  leftOutWithNote,
+  rowsFor,
+} from "./settle.js";
+import { mayBeOut, STILL_WAITING } from "./words.js";
 
 const { actions } = Post;
 type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
@@ -189,10 +196,11 @@ const record = (
  * in between leaves a place that nobody sends, and not one that is late already.
  */
 async function wantNow(ledger: Ledger, row: Row | undefined) {
-  if (!row) throw conflict();
+  // They haven't been told yet that an earlier version may be out.
+  if (!row || isUntold(row)) throw conflict();
   const isReady = row.state === "ready";
   const changedRow = await ledger.change(row, {
-    due_at: now(),
+    ...{ due_at: now(), word_at: now() },
     // What was left of the tries before is over with that.
     ...(isReady && { not_before: null, failures: 0 }),
   });
@@ -201,8 +209,28 @@ async function wantNow(ledger: Ledger, row: Row | undefined) {
 
 // ── the decisions ─────────────────────────────────────────────────────────
 
-const retry = (call: Deciding) =>
-  decide(
+/**
+ * An earlier send of this post to the channel that can still arrive. Whoever
+ * looks there before it has ended can't know yet, so their word wouldn't count.
+ */
+const isWaiting = async (row: Row | undefined, { status }: Delivery) =>
+  status === "UNCLEAR" && row !== undefined && (await isStillGoing(row));
+
+/** Asks before anything is locked. The publisher looks once more. */
+async function requireOver(call: Deciding): Promise<void> {
+  const { postId, channelId } = call.args;
+  const at = await requirePostToRead(call, postId);
+  requireRole(at, "handleDelivery");
+  const rows = await ledgerOf(call.subgraph).rowsOf(postId);
+  const row = rows.find((one) => one.channel_id === channelId);
+  if (await isWaiting(row, deliveryIn(at, channelId))) {
+    throw problem("STILL_WAITING", STILL_WAITING);
+  }
+}
+
+const retry = async (call: Deciding) => {
+  if (!isTurnedOff()) await requireOver(call);
+  return decide(
     call,
     async (found, ledger) => {
       requireTurnedOn();
@@ -239,6 +267,7 @@ const retry = (call: Deciding) =>
     ({ status }) =>
       status === "QUEUED" || status === "WAITING" || status === "SENDING",
   );
+};
 
 /** The link that the person gives, checked before anything is locked. */
 async function linkFrom(call: Deciding): Promise<string | null> {
@@ -271,23 +300,31 @@ const canBeThere = (delivery: Delivery) =>
   (isTurnedOff() && !["SENT", "SKIPPED"].includes(delivery.status));
 
 /**
- * When it went out, for the teasers that wait for it. Of what Masthead has sent,
- * it knows when that was, and after a restore it can have been days ago. What
- * people publish by hand is out once they say so.
+ * When it went out, for the teasers that wait for it. If nobody knows, it is the
+ * earliest that it can have been, and never the moment in which somebody says
+ * that it is there: after a restore that can be days later, and its teasers can
+ * be out as well.
  */
-function outAt({ at, delivery, row, rows, isOut }: AtDelivery): string {
+function outAt({ at, delivery, row, rows, kind, isOut }: AtDelivery): string {
   const result = resultIn(row);
-  const known = result?.kind === "sent" ? result.at : undefined;
+  const known =
+    result?.kind === "sent" || result?.kind === "earlier"
+      ? result.at
+      : undefined;
   const isSent = isOut || delivery.status === "UNCLEAR" || row?.unsure;
-  const sentAt = known ?? row?.unsure_since ?? row?.handed_at ?? undefined;
-  if (isSent || isTurnedOff()) {
-    if (sentAt !== undefined) return sentAt;
+  const tried = row?.unsure_since ?? row?.handed_at;
+  const sentAt = known ?? (isSent || isTurnedOff() ? tried : undefined);
+  if (sentAt != null) return sentAt;
+  // Nobody publishes it by hand before they are asked to.
+  if (kind === "handoff" && delivery.status === "NEEDS_ACTION") {
+    return delivery.at;
   }
-  if (!isTurnedOff()) return now();
   const { global } = at.post.state;
   const moduleOf = modulesOf(at.publication.state.global);
-  const due = dueOf(global, delivery.channelId, rows, moduleOf);
-  return due === null ? now() : new Date(due).toISOString();
+  // Not by the row: that has the last time that somebody wanted it.
+  const others = rows.filter((one) => one !== row);
+  const due = dueOf(global, delivery.channelId, others, moduleOf);
+  return due === null ? delivery.at : new Date(due).toISOString();
 }
 
 async function confirm(call: Deciding) {
@@ -419,6 +456,11 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
     ({ channelId }) => channelId === main?.channelId,
   )?.url;
   const held = await ledger.held(postId);
+  const waiting = new Set<string>();
+  for (const delivery of state.deliveries) {
+    const row = rows.find((one) => one.channel_id === delivery.channelId);
+    if (await isWaiting(row, delivery)) waiting.add(delivery.channelId);
+  }
 
   /** The text as it goes out, to copy it or to recognise it there. */
   const textOf = (channelId: string, role: string | undefined) => {
@@ -482,7 +524,11 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         nextTryAt: from === null ? null : new Date(planned).toISOString(),
         isOverdue: overdue.includes(channelId),
         canRetry:
-          (status === "UNCLEAR" || status === "FAILED") && approved && !isOff,
+          (status === "UNCLEAR" || status === "FAILED") &&
+          approved &&
+          !isOff &&
+          !waiting.has(channelId),
+        stillWaiting: waiting.has(channelId) ? STILL_WAITING : null,
         canConfirm: mayBeThere && approved && channelId !== "blog",
         needsLink: mayBeThere && awaited,
         canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
@@ -533,7 +579,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadRetryDelivery", {
     description:
-      "Sends a post to a channel once more, after it failed, or after somebody has looked there and it isn't there. Pressed twice, it counts once.",
+      "Sends a post to a channel once more, after it failed, or after somebody has looked there and it isn't there. Pressed twice, it counts once. `STILL_WAITING` comes while an earlier send of the post to this channel can still arrive: they look once that is over.",
     args: DELIVERY,
     type: CHANGE,
     resolve: retry,
@@ -553,7 +599,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSaveLink", {
     description:
-      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then, unless Masthead sent the post itself more than two hours before that: then it asks first.",
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then, if the post was sent, or somebody was asked to publish it, less than two hours before that. Otherwise it asks first.",
     args: {
       ...DELIVERY,
       url: ph.String({ required: true }),

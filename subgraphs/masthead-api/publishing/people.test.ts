@@ -482,7 +482,7 @@ describe("leaving a place out", () => {
   });
 
   it("lets the post go out anew, as another round", async () => {
-    const id = await sent([[x, "POST"]], unclear(true));
+    const id = await sent([[x, "POST"]], REFUSED);
     const before = await world.row(id, x);
     await run("mastheadSkipDelivery", seen(id));
     expect(world.stateOf(id).status).toBe("DRAFT");

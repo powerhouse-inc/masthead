@@ -8,7 +8,7 @@ import { textAndMedia } from "../../../document-models/post/fingerprint.js";
 import { pointsToMain } from "../../../document-models/shared/checks.js";
 import { waitsForLink, type ModuleOf } from "../../../lib/deliveries.js";
 import type { Row } from "./ledger.js";
-import { resultIn, type Delivery, type State } from "./step.js";
+import { resultIn, type State } from "./step.js";
 
 const MINUTE = 60_000;
 
@@ -28,10 +28,12 @@ export const needsLink = (
 /**
  * Since when the main post is out, for what points to it. If that isn't known
  * for certain, it is the earliest that it can have been: then a person is asked
- * too early, and nothing goes late by surprise.
+ * too early, and nothing goes late by surprise, or a second time after a
+ * restore. So it is never the moment in which somebody has said that it is there.
  */
 export function outSince(
-  main: Pick<Delivery, "at">,
+  /** When the main post was to go. */
+  planned: number,
   row: Row | undefined,
 ): number {
   const result = row && resultIn(row);
@@ -41,7 +43,7 @@ export function outSince(
   // Of several tries, the first one can be what is out.
   const first = row?.unsure_since ?? row?.handed_at;
   const tried = result?.kind === "sent" || mayBeOut ? first : null;
-  return Date.parse(tried ?? main.at);
+  return tried == null ? planned : Date.parse(tried);
 }
 
 /** When a place was to go, in the time of `Date`. Null as long as nobody knows. */
@@ -87,7 +89,8 @@ function firstDue(
     ({ channelId }) => channelId === role?.channelId,
   );
   if (main?.status !== "SENT" || !main.url) return null;
-  const since = outSince(main, rowOf(main.channelId));
+  const mainPlanned = Date.parse(start) + role!.delayMinutes * MINUTE;
+  const since = outSince(mainPlanned, rowOf(main.channelId));
   // A copy that only has a {link} in its text has its delay from the start.
   return waitsForLink(place, moduleOf)
     ? since + delay

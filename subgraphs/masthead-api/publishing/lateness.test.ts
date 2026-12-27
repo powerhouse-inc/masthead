@@ -7,17 +7,26 @@ import { Post } from "../../../document-models/post/index.js";
 import { PEOPLE, testDatabase } from "../testing.js";
 import { relationalLedger } from "./ledger.js";
 import { createPublisher } from "./publisher.js";
+import { startPublishing, stopPublishing, type Host } from "./runtime.js";
+import type { Scheduler } from "./scheduler.js";
 import { publishingTables } from "./tables.js";
 import {
   createWorld,
   day,
   limited,
   NOT_SENT,
+  REFUSED,
   SENT,
   unclear,
   type Place,
   type World,
 } from "./testing.js";
+
+vi.mock("./files.js", async (original) => ({
+  ...(await original()),
+  fetchPublic: (url: string) =>
+    Promise.resolve({ answer: new Response("ok"), url }),
+}));
 
 let world: World;
 let x: string;
@@ -162,6 +171,66 @@ describe("a place that was on its way", () => {
     await isAsked(id);
   });
 
+  it("begins in the moment in which nobody waits for it any more", async () => {
+    // Its last note takes some seconds, and a look comes meanwhile.
+    for (const isNoted of [false, true]) {
+      world.engine.arrived.length = 0;
+      const id = await alone();
+      const goOn = await inLine(id);
+      vi.setSystemTime(Date.parse(day("11:00")) - 1000);
+      const change = world.ledger.change.bind(world.ledger);
+      const slow = Promise.withResolvers<void>();
+      let isAsked = false;
+      const spy = vi.spyOn(world.ledger, "change");
+      spy.mockImplementation(async (row, next) => {
+        if (!("account" in next) || "state" in next) return change(row, next);
+        const done = isNoted ? await change(row, next) : undefined;
+        isAsked = true;
+        await slow.promise;
+        return isNoted ? done : change(row, next);
+      });
+      goOn();
+      await vi.waitFor(() => expect(isAsked).toBe(true));
+      vi.setSystemTime(Date.parse(day("11:00")) + 2000);
+      await world.publisher.look(id);
+      const before = said(id);
+      slow.resolve();
+      await world.publisher.idle();
+      spy.mockRestore();
+      for (let n = 0; n < 3; n++) await world.at(1, id);
+      // It was too late by the time that all was noted, so it never began.
+      expect(before.status).toBe(isNoted ? "SENDING" : "FAILED");
+      expect(world.engine.arrived).toHaveLength(0);
+      expect(said(id)).toMatchObject({
+        status: "FAILED",
+        error: expect.stringMatching(DUE) as string,
+      });
+      world.clock("08:00");
+    }
+  });
+
+  it("has begun just in time: nobody says that it wasn't sent", async () => {
+    const id = await alone();
+    const goOn = await inLine(id);
+    const end = Promise.withResolvers<typeof SENT>();
+    world.engine.fate = () => end.promise;
+    vi.setSystemTime(Date.parse(day("11:00")) - 1000);
+    goOn();
+    await vi.waitFor(() => expect(world.engine.tries).toHaveLength(1));
+    world.clock(1);
+    await world.publisher.look(id);
+    expect(said(id).status).toBe("SENDING");
+    world.clock(61);
+    await world.publisher.look(id);
+    expect(said(id)).toMatchObject({
+      status: "UNCLEAR",
+      error: expect.stringMatching(/hasn't said what became/) as string,
+    });
+    end.resolve(SENT);
+    await world.publisher.idle();
+    expect(said(id).status).toBe("SENT");
+  });
+
   it("behind a send that hangs, until somebody restarts the Switchboard", async () => {
     const first = await alone();
     const second = await alone();
@@ -296,15 +365,121 @@ describe("a teaser", () => {
     expect(said(id).status).toBe("SENT");
   });
 
-  it("counts from the saved link of what a person has published", async () => {
-    const id = await world.post({ to: to(letter) });
-    await world.at("09:00", id);
-    expect(said(id, letter).status).toBe("NEEDS_ACTION");
-    world.clock("16:00");
-    const url = "https://daily.substack.com/p/1";
-    await world.says(id, letter, "SENT", url);
-    await world.at("16:11", id);
-    expect(said(id).status).toBe("SENT");
+  describe("whose main post somebody says is there", () => {
+    const { editor } = PEOPLE;
+    beforeEach(async () => {
+      const host = { relationalDb: testDatabase } as unknown as Host;
+      scheduler = await startPublishing(host, world.parts);
+    });
+    afterEach(() => stopPublishing());
+    let scheduler: Scheduler;
+    async function isThere(id: string, main: string) {
+      const word = {
+        ...{ postId: id, channelId: main, seenAt: said(id, main).at },
+        url: "https://daily.substack.com/p/1",
+      };
+      const say = (more = {}) =>
+        world.api.run("mastheadConfirmDelivery", { ...word, ...more }, editor);
+      await say().catch(() => say({ hasOpened: true }));
+      await scheduler.idle();
+      expect(said(id, main).status).toBe("SENT");
+      for (let n = 0; n < 3; n++) {
+        world.clock(5);
+        await scheduler.wake(id);
+        await scheduler.idle();
+      }
+    }
+    const teasers = () =>
+      world.engine.arrived.filter(({ channelId }) => channelId === x).length;
+    /** It doesn't go by itself, and a person can want it. */
+    async function asks(id: string) {
+      expect(teasers()).toBe(0);
+      expect(said(id)).toMatchObject({
+        status: "FAILED",
+        error: expect.stringMatching(
+          /at 10:10\. .*link came too late/,
+        ) as string,
+      });
+      world.engine.fate = () => SENT;
+      await world.says(id, x, "QUEUED");
+      await world.at(1, id);
+      expect(said(id).status).toBe("SENT");
+    }
+
+    it("published by hand within two hours: it goes", async () => {
+      const id = await world.post({ to: to(letter) });
+      await world.at("09:00", id);
+      expect(said(id, letter).status).toBe("NEEDS_ACTION");
+      world.clock("10:55");
+      await isThere(id, letter);
+      expect(said(id).status).toBe("SENT");
+    });
+
+    it("counted from when a person was asked, if that was late", async () => {
+      const id = await world.post({ to: to(letter) });
+      await world.at("10:30", id);
+      world.clock("12:20");
+      await isThere(id, letter);
+      expect(said(id).status).toBe("SENT");
+    });
+
+    it("published by hand, hours after somebody was asked to", async () => {
+      const id = await world.post({ to: to(letter) });
+      await world.at("09:00", id);
+      world.clock("16:00");
+      await isThere(id, letter);
+      await asks(id);
+    });
+
+    it("in the days after a restore, for a post that was overlooked", async () => {
+      const id = await world.post({ to: to(hook) });
+      await inLine();
+      world.publisher = createPublisher(world.parts);
+      void world.publisher.look(id);
+      await vi.waitFor(async () =>
+        expect((await world.row(id, hook)).state).toBe("handed"),
+      );
+      world.engine.turn = () => Promise.resolve();
+      world.restart();
+      await back(id, 26 * HOUR);
+      expect(said(id, hook).error).toMatch(DUE);
+      await isThere(id, hook);
+      await asks(id);
+    });
+
+    it("after Masthead has lost its notes", async () => {
+      const id = await world.post({ to: to(hook) });
+      world.engine.fate = () => new Promise(() => {});
+      world.clock("09:00");
+      await world.publisher.look(id);
+      const db = await publishingTables(testDatabase);
+      await db.deleteFrom("deliveries").where("post_id", "=", id).execute();
+      world.restart();
+      await back(id, 72 * HOUR);
+      expect(said(id, hook).status).toBe("UNCLEAR");
+      await isThere(id, hook);
+      await asks(id);
+    });
+
+    it("refused, and then somebody has posted it by hand", async () => {
+      const id = await world.post({ to: to(hook) });
+      world.engine.fate = () => REFUSED;
+      await world.at("09:00", id);
+      world.clock("16:00");
+      await isThere(id, hook);
+      await asks(id);
+    });
+
+    it("and a crash comes before that is noted", async () => {
+      const id = await world.post({ to: to(hook) });
+      world.engine.fate = () => REFUSED;
+      await world.at("09:00", id);
+      world.clock("16:00");
+      // Only the post says so.
+      await world.says(id, hook, "SENT", "https://hook.example/1");
+      await world.at("16:11", id);
+      await asks(id);
+    });
   });
 
   it("asks if the main post is out for hours when its link is pasted", async () => {

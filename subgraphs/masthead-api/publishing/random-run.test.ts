@@ -2,8 +2,8 @@
  * Many posts, places, results, crashes and people at once. Whatever happens:
  *
  * 1. nothing goes out that wasn't approved exactly like that, images included;
- * 2. nothing goes out twice without a person's word, and "failed" and "sent" are
- *    true whenever the post says so;
+ * 2. nothing goes out twice on a channel without a person's word, in all rounds of
+ *    a post together, and "failed" and "sent" are true whenever the post says so;
  * 3. nothing gets stuck without a person being told, and everything ends;
  * 4. no post and no channel waits for the trouble of another;
  * 5. if nothing fails, everything ends as sent, and on time. That has runs of
@@ -16,7 +16,10 @@
  * `MASTHEAD_ROUNDS` makes the run longer, and `MASTHEAD_SEED` another one.
  */
 import type { GlobalStateOf } from "document-model";
-import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
+import {
+  destinationFingerprint,
+  fingerprint,
+} from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import type { PublishInput } from "../../../integrations/types.js";
 import { nextLook } from "../../../processors/post-index/rows.js";
@@ -41,12 +44,14 @@ import {
   wantForReview,
   type Copier,
 } from "./images.js";
+import * as runtime from "./runtime.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
 import { answeredNow, createWorld, type Place } from "./testing.js";
 import type { History } from "./step.js";
 import { Life, StepFailed, turn, type Fault } from "./testing-process.js";
 
 vi.mock("../../../processors/post-index/queries.js", { spy: true });
+vi.mock("./runtime.js", { spy: true });
 vi.mock("./files.js", async (original) => ({
   ...(await original()),
   fetchPublic: (url: string) =>
@@ -98,6 +103,10 @@ interface Run {
   input: Omit<PublishInput, "deliveryId">;
   /** Whose account it went to. */
   account?: string;
+  /** The post's round when it began. */
+  round?: number;
+  /** It doesn't come back before that. */
+  hangsUntil?: number;
   /** Undefined while it is running. */
   says?: SendResult;
   answer?: (result: SendResult | "ask later") => void;
@@ -197,6 +206,10 @@ class Outside {
         if (input.repeat && mayBeOut && mayBeOut.account !== run.account) {
           this.fails("a repeat to another account");
         }
+        if (!this.isCalm && this.random.chance(25)) {
+          run.hangsUntil =
+            Date.now() + this.random.pick([130, 200, 300]) * MINUTE;
+        }
         this.runs.push(run);
         this.begins(run, askedAt);
         run.answer = (result) =>
@@ -220,6 +233,7 @@ class Outside {
   };
 
   running = () => this.runs.filter(({ says }) => !says);
+  hanging = () => this.running().filter((run) => run.hangsUntil !== undefined);
 
   /** One run ends, well or not. */
   finish(run: Run, isFine = this.isCalm): void {
@@ -259,6 +273,12 @@ class Outside {
     this.line.length = 0;
     for (const run of this.running()) {
       run.answer = undefined;
+      // It has said when to come back, and nobody has read that.
+      if (this.random.chance(30)) {
+        run.says = answeredNow(SLOW);
+        this.wants(run, Date.now() + SLOW.retryAfterMs);
+        continue;
+      }
       // What had waited goes out by itself later.
       if (this.random.chance(40)) continue;
       if (this.random.chance(50)) this.arrives(run);
@@ -268,8 +288,8 @@ class Outside {
   }
 }
 
-const SLOW: SendResult = {
-  ...{ kind: "refused", reason: "Slow." },
+const SLOW = {
+  ...{ kind: "refused" as const, reason: "Slow." },
   retryAfterMs: 90_000,
 };
 const ASKED = ["FAILED", "UNCLEAR", "NEEDS_ACTION", "NEEDS_APPROVAL"];
@@ -288,6 +308,14 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     say(`WRONG: ${what}`);
     wrong.push(what);
   };
+
+  /**
+   * Few posts, and a process that lives longer, so that much happens to each: it
+   * is left out while its send hangs, approved anew, and more.
+   */
+  const isLong = !isCalm && chance(40);
+  const most = isLong ? 2 : 7;
+  if (isLong) say("few posts, for long");
 
   const world = await createWorld();
   const { api, driveId, stateOf } = world;
@@ -323,7 +351,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       }
     }
   }
-  const arrivals: { key: string; round: number; ops: number }[] = [];
+  const arrivals: { key: string; round?: number; ops: number }[] = [];
 
   // ── what this run has done itself, and when ───────────────────────────
 
@@ -340,6 +368,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   const wanted = new Map<string, Asking[]>();
   /** When somebody has said that a place is out, and whether it was taken. */
   const saidOut = new Map<string, Asking & { isTaken?: boolean }>();
+  /** When this run first saw that a person was asked for a place by hand. */
+  const askedAt = new Map<string, number>();
+  /** When a place was last tried, by its round. */
+  const lastTry = new Map<string, number>();
   /** When a place really went out, by its round. */
   const wentOut = new Map<string, number>();
   /**
@@ -347,14 +379,17 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
    * meanwhile, it can be the one before as well.
    */
   const wrote = new Map<string, string[]>();
-  /** How often a place was tried since somebody last wanted it. */
+  /** How often a place was tried in its round since somebody last wanted it. */
   const tried = new Map<string, number>();
   /** Teasers of articles that were taken down, and how often each may still go. */
   const pointless = new Map<string, number>();
   const placeOf = (postId: string, channelId: string) =>
     `${postId} ${channelId}`;
-  const inRound = (postId: string, channelId: string) =>
-    `${placeOf(postId, channelId)} ${stateOf(postId).publishRound}`;
+  const inRound = (
+    postId: string,
+    channelId: string,
+    round = stateOf(postId).publishRound,
+  ) => `${placeOf(postId, channelId)} ${round}`;
   const setSlot = (postId: string, slotAt: string) => {
     const at = Date.parse(slotAt);
     slots.set(postId, { from: at, to: { from: at, to: at } });
@@ -363,7 +398,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     const key = placeOf(postId, channelId);
     const one: Asking = { from: Date.now() };
     wanted.set(key, [...(wanted.get(key) ?? []), one]);
-    tried.delete(key);
+    tried.delete(inRound(postId, channelId));
     return one;
   }
 
@@ -383,8 +418,21 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       const said = saidOut.get(inRound(postId, main!.channelId));
       // Whichever was first, as it was out by then.
       from = Math.min(out ?? Infinity, said?.from ?? Infinity);
-      // Without a yes, nobody knows whether their word has counted.
-      to = Math.min(out ?? Infinity, said?.isTaken ? endOf(said) : Infinity);
+      // Without a yes, nobody knows whether their word has counted. With one,
+      // it is there, and nobody knows since when: not before it was to go, or
+      // for a place by hand before somebody was asked for it.
+      const words = wanted.get(placeOf(postId, main!.channelId)) ?? [];
+      const isByHand = main!.channelId === letter;
+      const asked = askedAt.get(inRound(postId, letter)) ?? Date.now();
+      const latest = isCalm
+        ? endOf(said ?? { from: 0 })
+        : Math.max(
+            isByHand ? asked : to,
+            // Or it can only have gone out with its last try.
+            lastTry.get(inRound(postId, main!.channelId)) ?? 0,
+            ...words.map(endOf),
+          );
+      to = Math.min(out ?? Infinity, said?.isTaken ? latest : Infinity);
     }
     const delay = place.delayMinutes * MINUTE;
     const words = wanted.get(placeOf(postId, channelId)) ?? [];
@@ -417,8 +465,9 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     if (!now.includes(said)) {
       fails(`${said} goes, and the post says ${now.join(" or ")}`);
     }
-    tried.set(key, (tried.get(key) ?? 0) + 1);
-    if (tried.get(key)! > MOST_TRIES && channelId !== "blog") {
+    const tries = (tried.get(inRound(postId, channelId)) ?? 0) + 1;
+    tried.set(inRound(postId, channelId), tries);
+    if (tries > MOST_TRIES && channelId !== "blog") {
       fails(`${said} is tried again and again`);
     }
   }
@@ -455,7 +504,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     for (const [short, postId] of owner) {
       for (const { channelId, status } of stateOf(postId).deliveries) {
         if (status !== "SENDING" || !outside.isOver(channelId)) continue;
-        if (tried.get(placeOf(postId, channelId))) {
+        if (tried.get(inRound(postId, channelId))) {
           fails(`${short} ${nameOf(channelId)} is over, and nobody is told`);
         }
       }
@@ -494,7 +543,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     });
   }
 
-  function arrives({ channelId, input }: Run): void {
+  function arrives({ channelId, input, round }: Run): void {
     const { markdown } = input;
     const isArticle = channelId === dev;
     const text = withoutImages(isArticle ? markdown : input.text).replace(
@@ -510,18 +559,17 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     checks.push(checkImages(key, postId, markdown));
     const state = stateOf(postId);
     const main = state.destinations.find(({ role }) => role === "MAIN");
-    if (input.link !== undefined) {
+    // One that comes back late can find another round, or a draft.
+    if (input.link !== undefined && state.publishRound === round) {
       const link = state.deliveries.find(
         (one) => one.channelId === main?.channelId,
       );
-      if (link?.url !== input.link) fails(`${key} has another link`);
+      if (link && link.url !== input.link) fails(`${key} has another link`);
     }
-    wentOut.set(inRound(postId, channelId), Date.now());
+    wentOut.set(inRound(postId, channelId, round), Date.now());
     const ops = opsOf(postId);
-    const round = state.publishRound;
-    const before = arrivals.findLast(
-      (one) => one.key === key && one.round === round,
-    );
+    // Whatever the round: it is the same post on the same channel.
+    const before = arrivals.findLast((one) => one.key === key);
     const words = ops
       .slice(before?.ops ?? 0)
       .filter(({ type, input: said }) => {
@@ -550,6 +598,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     for (const [short, postId] of owner) {
       const state = stateOf(postId);
       for (const { channelId, status, error } of state.deliveries) {
+        const place = inRound(postId, channelId);
+        if (status === "NEEDS_ACTION" && !askedAt.has(place)) {
+          askedAt.set(place, Date.now());
+        }
         if (channelId === "blog" || channelId === letter) continue;
         const key = `${short} ${nameOf(channelId)}`;
         if (/lost its sealed copy/.test(error ?? "")) {
@@ -589,7 +641,16 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       !api
         .publication(driveId)
         .channels.some((channel) => channel.id === id && channel.enabled),
-    ({ channelId, input }, askedAt) => checkStart(channelId, input, askedAt),
+    (run, askedAt) => {
+      const { channelId, input } = run;
+      checkStart(channelId, input, askedAt);
+      const postId = owner.get((input.markdown || input.text).split(" ")[0]);
+      if (postId) {
+        run.round = stateOf(postId).publishRound;
+        lastTry.set(inRound(postId, channelId), Date.now());
+      }
+      if (run.hangsUntil) say(`${shortOf(postId)} ${nameOf(channelId)} hangs`);
+    },
     checkPoint,
     ({ channelId, input: { markdown, text } }, at) => {
       const postId = owner.get((markdown || text).split(" ")[0])!;
@@ -727,6 +788,12 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       sleep: life.gate(() => Promise.resolve()),
     });
   }
+  // The API can miss it, and then the publisher has to notice.
+  vi.mocked(runtime.isStillGoing).mockImplementation((row) =>
+    chance(50)
+      ? scheduler.isStillGoing(row).catch(() => false)
+      : Promise.resolve(false),
+  );
   life.onEnd = () => {
     say("the process is killed");
     asking.clear();
@@ -743,7 +810,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       Symbol.for("masthead.lines")
     ] as Map<string, unknown>;
     lines.clear();
-    pass(pick([0, 0, 1, 10, 45, 200]));
+    pass(pick([0, 1, 10, 45, 200]));
     turnPublishing(!isOver && chance(15));
     say(`another process starts${isOff ? ", with publishing off" : ""}`);
     start();
@@ -845,10 +912,15 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     void copier.copy(postId);
   };
   /** As the door judges an approval. The images are those that people see. */
-  async function maySee(postId: string, places: string[]): Promise<boolean> {
+  async function maySee(
+    postId: string,
+    places: string[],
+    signedAt = now(),
+    seen?: Map<string, string | null | undefined>,
+  ): Promise<boolean> {
     const publication = api.publication(driveId);
     const images = outsideImages(stateOf(postId), publication, places);
-    const missing = await missingImages(kept, postId, images, now());
+    const missing = await missingImages(kept, postId, images, signedAt);
     if (missing.length > 0) {
       say(`${shortOf(postId)} can't be approved: ${missing[0]}`);
       await copyImages(postId);
@@ -859,6 +931,9 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       const { name } = rows.find((row) => row.address === address)!;
       const data = (await kept.file(name!))?.data;
       const key = `${postId} ${address}`;
+      if (seen && seen.get(address) !== data) {
+        fails(`${shortOf(postId)} has an image that wasn't there to be seen`);
+      }
       if ((approvedImages.get(key) ?? data) !== data) {
         fails(`${shortOf(postId)} has another copy of an approved image`);
       }
@@ -866,10 +941,37 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     }
     return true;
   }
-  async function approve(postId: string): Promise<boolean> {
-    const places = stateOf(postId).destinations.map((one) => one.channelId);
-    if (!(await maySee(postId, places))) return false;
-    await world.approve(postId);
+  interface Signed {
+    at: string;
+    hash: string;
+    /** The images that were there. */
+    seen: Map<string, string | null | undefined>;
+  }
+  /** Somebody has pressed the button, and it takes a minute until it arrives. */
+  async function signed(postId: string): Promise<Signed | undefined> {
+    if (isCalm || !chance(30)) return undefined;
+    const signature: Signed = {
+      ...{ at: now(), hash: fingerprint(stateOf(postId)), seen: new Map() },
+    };
+    // What is there from now on, they haven't seen.
+    pass(0);
+    for (const { state, address, name } of await kept.imagesOf(postId)) {
+      if (state !== "copied") continue;
+      signature.seen.set(address, (await kept.file(name!))?.data);
+    }
+    void copier.copy(postId);
+    for (let n = 0; n < 30; n++) await turn();
+    pass(1);
+    return signature;
+  }
+  async function approve(postId: string, signature?: Signed): Promise<boolean> {
+    const state = stateOf(postId);
+    // It is for another text by now.
+    if (signature && signature.hash !== fingerprint(state)) return false;
+    const { at: signedAt = now(), seen } = signature ?? {};
+    const places = state.destinations.map((one) => one.channelId);
+    if (!(await maySee(postId, places, signedAt, seen))) return false;
+    await world.approve(postId, editor, signedAt);
     say(`${shortOf(postId)} is approved`);
     return true;
   }
@@ -892,9 +994,12 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
           { text: text(id) },
         ]);
     // A copy needs a main place.
-    const places = to.some(([, role]) => role === "MAIN")
-      ? to
-      : to.filter(([, role]) => role !== "COPY");
+    const isAlone = !isCalm && chance(isLong ? 70 : 25);
+    const places = isAlone
+      ? [[pick([x, hook]), "POST", { text: text(x) }] as Place]
+      : to.some(([, role]) => role === "MAIN")
+        ? to
+        : to.filter(([, role]) => role !== "COPY");
     const slotAt = new Date(Date.now() + (1 + upTo(40)) * MINUTE).toISOString();
     const isReady = isCalm || chance(80);
     const postId = await world.post({
@@ -911,7 +1016,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     );
     await copyImages(postId);
     if (isCalm) await copier.copy(postId);
-    if (isReady) await approve(postId);
+    if (isReady) await approve(postId, await signed(postId));
   }
 
   interface Asked {
@@ -1096,9 +1201,35 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       const args = { postId: pointing };
       return ask({ name: "mastheadTakeOffBlog", args });
     }
-    if (begun < 7 && chance(45)) return newPost();
+    // A call that hangs for so long that nobody waits for it any more, and what
+    // people do with its post meanwhile.
+    const hanging = outside.hanging().flatMap(({ input }) => {
+      return owner.get((input.markdown || input.text).split(" ")[0]) ?? [];
+    });
+    if (hanging.length > 0 && chance(20)) {
+      if (!outside.isOn && chance(50)) outside.isOn = true;
+      pass(65);
+      refresh();
+      return isOff ? undefined : round();
+    }
+    // Everything was left out, and something of it may be out all the same.
+    const again = posts.filter(
+      (id) =>
+        /DRAFT|IN_REVIEW|ARCHIVED/.test(stateOf(id).status) &&
+        outside.runs.some(({ input, says }) => {
+          const [short] = (input.markdown || input.text).split(" ");
+          const isOver = says?.kind === "refused" || says?.kind === "not-sent";
+          return owner.get(short) === id && !isOver;
+        }),
+    );
+    if (hanging.length === 0 && begun < most && chance(45)) return newPost();
     if (posts.length === 0) return;
-    const postId = pick(posts);
+    const postId =
+      again.length > 0 && chance(50)
+        ? pick(again)
+        : hanging.length > 0 && chance(70)
+          ? pick(hanging)
+          : pick(posts);
     const state = stateOf(postId);
     const open = state.deliveries.filter((one) => ASKED.includes(one.status));
     if (slow.length > 0 && chance(20))
@@ -1118,7 +1249,25 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       if (/FAILED|APPROVAL/.test(delivery.status) && chance(30)) {
         return rewrite(postId, delivery);
       }
-      const asked = decide(postId, delivery);
+      const { channelId, at: seenAt } = delivery;
+      const isHanging =
+        delivery.status === "UNCLEAR" && hanging.includes(postId);
+      if (delivery.status === "UNCLEAR" && chance(40)) {
+        const args = { postId, channelId, seenAt };
+        return ask({ name: "mastheadSkipDelivery", args });
+      }
+      const asked: Asked =
+        isHanging && chance(60)
+          ? {
+              name: "mastheadRetryDelivery",
+              args: { postId, channelId, seenAt },
+            }
+          : decide(postId, delivery);
+      if (isHanging && /Retry/.test(asked.name) && chance(50)) {
+        // Then nobody can tell them that it is still on its way.
+        outside.isOn = false;
+        say("the engine is off");
+      }
       // Then the next try stops before the hand-over, and says nothing of the
       // one before.
       const isSent = [x, hook, dev].includes(delivery.channelId);
@@ -1130,13 +1279,13 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       if (chance(30)) slow.push(asked);
       return;
     }
-    if (chance(15))
+    if (chance(isLong ? 2 : 15))
       return ask({ name: "mastheadTakeOffBlog", args: { postId } });
-    if (!mayStart(state)) return;
+    if (!mayStart(state) && state.status !== "ARCHIVED") return;
     if (state.status === "APPROVED") {
       const what = upTo(3);
       if (what === 0) ask({ name: "mastheadPublishNow", args: { postId } });
-      if (what === 1) {
+      if (what === 1 && !(isLong && chance(70))) {
         // It has to be approved again.
         const place = pick(state.destinations);
         await edit(postId, place);
@@ -1144,18 +1293,28 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       return;
     }
     const who = { by: { id: author }, at: now() };
+    if (state.status === "ARCHIVED") {
+      say(`${shortOf(postId)} is brought back`);
+      return byHand(postId, actions.restore(who)).then(() => {});
+    }
+    if (state.status === "DRAFT" && chance(15)) {
+      say(`${shortOf(postId)} is archived`);
+      return byHand(postId, actions.archive(who)).then(() => {});
+    }
     if (state.status === "DRAFT") {
       await byHand(postId, actions.submit(who));
       await copyImages(postId);
     }
     if (stateOf(postId).status === "IN_REVIEW") {
-      // Read, and approved at once, while nobody else can change it.
+      // Read, and approved at once, while nobody else can change it, or earlier.
+      const signature = await signed(postId);
       await withLock(publicationLock(driveId as DriveId), async () => {
-        await approve(postId);
+        if (stateOf(postId).status !== "IN_REVIEW") return;
+        await approve(postId, signature);
       });
     }
     if (mayStart(stateOf(postId)) && !stateOf(postId).schedule) {
-      await plan(postId, 1 + upTo(30));
+      await plan(postId, 1 + upTo(again.includes(postId) ? 3 : 30));
     }
   }
 
@@ -1196,6 +1355,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         Date.parse(schedule.slotAt) <= Date.now()
       );
     });
+    const changes = new Map(passed.map((id) => [id, opsOf(id).length]));
     // After a failure, a post is left alone for up to ten minutes.
     if (life.fault || Date.now() - life.failedAt < 10 * MINUTE) return;
     const { steps: before, failedAt } = life;
@@ -1209,13 +1369,19 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       }
     }
     for (const id of passed) {
-      if (stateOf(id).schedule) fails(`${shortOf(id)} isn't told as missed`);
+      // Somebody can have changed it meanwhile.
+      const isSame = opsOf(id).length === changes.get(id);
+      if (isSame && stateOf(id).schedule) {
+        fails(`${shortOf(id)} isn't told as missed`);
+      }
     }
   }
 
   /** Something comes to its end at a platform, or to its turn. */
   async function somethingEnds(): Promise<void> {
-    const running = outside.running();
+    const running = outside
+      .running()
+      .filter(({ hangsUntil = 0 }) => hangsUntil <= Date.now());
     const waiting = outside.line.splice(upTo(outside.line.length), 1).at(0);
     if (waiting && chance(60)) {
       // In an emergency, an admin switches the channel off.
@@ -1279,11 +1445,15 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     return end();
   }
 
-  for (let step = 0; step < steps && wrong.length === 0; step++) {
-    if (!life.isDead && !life.end && chance(12)) {
+  for (
+    let step = 0;
+    step < (isLong ? 2 * steps : steps) && wrong.length === 0;
+    step++
+  ) {
+    if (!life.isDead && !life.end && chance(isLong ? 3 : 12)) {
       life.end = { step: life.steps + 1 + upTo(250), isDone: chance(50) };
     }
-    if (!life.isDead && !life.fault && chance(15)) {
+    if (!life.isDead && !life.fault && chance(isLong ? 6 : 15)) {
       const at = life.steps + 1 + upTo(80);
       const lateBy = pick([5, 50, 200, 600]);
       life.fault = pick<Fault>([
@@ -1354,7 +1524,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     outside.stubborn = { channelId, says };
     const short = `P${begun++}`;
     const text = textFor(short, channelId);
-    const slotAt = now();
+    // Somebody's approval from before can still take its minute.
+    const slotAt = new Date(Date.now() + 3 * MINUTE).toISOString();
     const postId = await world.post({
       ...{ to: [[channelId, "POST", { text }]], slotAt },
     });
@@ -1363,7 +1534,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     setSlot(postId, slotAt);
     wrote.set(placeOf(postId, channelId), [text]);
     say(`${short} for ${nameOf(channelId)}, which takes nothing`);
-    for (let n = 0; n < 12 && wrong.length === 0; n++) {
+    for (let n = 0; n < 20 && wrong.length === 0; n++) {
       refresh();
       await scheduler.wake(postId);
       await life.quiet();
@@ -1372,8 +1543,11 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       await life.quiet();
       pass(4);
     }
-    const { status } = world.deliveryOf(postId, channelId);
-    if (status !== "FAILED") fails(`${short} is ${status}, and nobody is told`);
+    const [one] = stateOf(postId).deliveries;
+    if (one?.status !== "FAILED") {
+      const status = one?.status ?? stateOf(postId).status;
+      fails(`${short} is ${status}, and nobody is told`);
+    }
     outside.stubborn = undefined;
   }
   const calm = async () => {
@@ -1443,6 +1617,15 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     const first = deliveries.find((one) => one.channelId === main?.channelId);
     const waits = ["QUEUED", "WAITING"].includes(status);
     if (waits && first && !isFinal(first)) return;
+    // Only now it is known that the one of an earlier round has arrived.
+    const { publishRound } = stateOf(postId);
+    const key = `${shortOf(postId)} ${nameOf(channelId)}`;
+    const isOut = arrivals.some(
+      (one) => one.key === key && one.round !== publishRound,
+    );
+    if (isOut && /^An earlier version of this post is out/.test(error ?? "")) {
+      return;
+    }
     // The account was another one at the first try.
     if (/posts to .* now|can't tell whether/.test(error ?? "")) return;
     // Somebody has left the main place out.
@@ -1474,7 +1657,9 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
           status === "NEEDS_ACTION"
             ? ["mastheadSaveLink", { url }]
             : turns < 6
-              ? ["mastheadRetryDelivery", {}]
+              ? channelId === hook && chance(30)
+                ? ["mastheadConfirmDelivery", { url }]
+                : ["mastheadRetryDelivery", {}]
               : ["mastheadSkipDelivery", {}];
         const isTaken = await answered({
           ...{ name, args: { ...args, ...more } },
@@ -1531,7 +1716,7 @@ it.each([false, true])(
       }
     }
     // Otherwise the run has shown nothing.
-    expect(arrivals).toBeGreaterThan(ROUNDS * 3);
+    expect(arrivals).toBeGreaterThan(ROUNDS * 2);
     void admin;
   },
   ROUNDS * 30_000,

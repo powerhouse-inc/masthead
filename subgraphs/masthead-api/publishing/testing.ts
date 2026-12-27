@@ -267,13 +267,14 @@ export async function createWorld() {
   };
   const now = () => new Date().toISOString();
 
-  const approve = (postId: string, by: string = editor) =>
+  /** `at` is when the person has pressed the button. */
+  const approve = (postId: string, by: string = editor, at = now()) =>
     api.write(
       postId,
       Post.actions.review({
         ...{ id: crypto.randomUUID(), verdict: "APPROVE", rules: rulesNow() },
         contentHash: fingerprint(stateOf(postId)),
-        ...{ by: { id: by }, at: now() },
+        ...{ by: { id: by }, at },
       }),
     );
 
@@ -430,7 +431,7 @@ export async function createWorld() {
       const rows = await ledger.rowsOf(postId);
       const row = rows.find(({ channel_id }) => channel_id === channelId);
       if (row && status === "QUEUED")
-        await ledger.change(row, { due_at: now() });
+        await ledger.change(row, { due_at: now(), word_at: now() });
       await api.write(
         postId,
         Post.actions.recordDelivery({

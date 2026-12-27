@@ -1,12 +1,14 @@
 /**
- * What the publisher writes down. Each method is one statement, so a crash can
+ * What the publisher writes down. Each method makes one change, so a crash can
  * only come between two of them, and a row is only changed by somebody who has
  * seen it as it is. `docs/publishing.md` has the states.
  */
 import { sql, type Insertable, type Selectable } from "kysely";
 import { createHash } from "node:crypto";
 import { within } from "../../../processors/post-index/patience.js";
+import type { Known } from "./results.js";
 import type { PublishingDB, PublishingTables } from "./tables.js";
+import { EARLIER_OUT, EARLIER_UNSURE } from "./words.js";
 
 export type Row = Selectable<PublishingDB["deliveries"]>;
 export type NewRow = Pick<
@@ -21,7 +23,10 @@ export type Held = Selectable<PublishingDB["held"]>;
 
 export interface Ledger {
   rowsOf(postId: string): Promise<Row[]>;
-  /** Adds rows for a round. One that this round has already stays as it is. */
+  /**
+   * Adds rows for a round. One that this round has already stays as it is. What
+   * may be out of an earlier round goes on in the new row: see `carriedOver`.
+   */
   begin(rows: readonly NewRow[]): Promise<void>;
   /**
    * Changes the row if nobody else has since it was read, and gives it as it is
@@ -96,6 +101,7 @@ const FRESH = {
   failures: 0,
   not_before: null,
   due_at: null,
+  word_at: null,
   token: null,
   claimed_at: null,
   handed_at: null,
@@ -111,8 +117,56 @@ const FRESH = {
   off_by: null,
 } as const satisfies Partial<Insertable<PublishingDB["deliveries"]>>;
 
-/** The parts of a row that say whether it is the one that was read. */
-const SEEN = ["post_id", "channel_id", "delivery_id", "state"] as const;
+/**
+ * What a new round takes over from the row of an earlier one. This is the one
+ * place where a delivery is forgotten, so it is here that nothing is which may
+ * be out: a person has to say what became of it, however the post has got here.
+ *
+ * As long as nobody knows, the delivery id stays, so that the engine knows it
+ * again, and so does the token, for a call that comes back late. Once it is
+ * certain that it has arrived, the engine would send nothing more under that id,
+ * so there is a new one.
+ */
+export function carriedOver(old: Row): Partial<Row> {
+  const result = old.result === null ? null : (JSON.parse(old.result) as Known);
+  const known = old.state === "known" ? result : null;
+  if (known?.kind === "sent" || known?.kind === "earlier") {
+    return earlierOut(old, known.at);
+  }
+  const mayBeOut =
+    old.unsure || old.state === "handed" || known?.kind === "unclear";
+  if (!mayBeOut) return {};
+  const unclear: Known = { kind: "unclear", reason: EARLIER_UNSURE };
+  return {
+    ...{ delivery_id: old.delivery_id, token: old.token, unsure: true },
+    unsure_since: old.unsure_since ?? old.handed_at,
+    ...toTell(old, unclear),
+  };
+}
+
+/** Of a row whose round has sent nothing: what an earlier one sent is out. */
+export const earlierOut = (row: Row, at?: string): Partial<Row> => ({
+  delivery_id: crypto.randomUUID(),
+  ...{ unsure: false, unsure_since: null },
+  ...toTell(row, { kind: "earlier", reason: EARLIER_OUT, ...(at && { at }) }),
+});
+
+/** For people, who look for it by its time and its account. */
+const toTell = (old: Row, result: Known): Partial<Row> => ({
+  ...{ state: "known", result: JSON.stringify(result), noted: false },
+  known_at: new Date().toISOString(),
+  ...{ claimed_at: old.claimed_at, handed_at: old.handed_at },
+  ...{ account: old.account, connection: old.connection },
+});
+
+/**
+ * The parts of a row that say whether it is the one that was read. With its
+ * result, so that nobody writes over one that has just come in.
+ */
+const SEEN = [
+  ...(["post_id", "channel_id", "round", "delivery_id"] as const),
+  ...(["state", "token", "result"] as const),
+];
 
 const FILE = [
   ...["name", "post_id", "source", "mime_type", "bytes"],
@@ -143,6 +197,19 @@ export function relationalLedger(
 }
 
 function unlimited(open: () => Promise<PublishingTables>): Ledger {
+  const change: Ledger["change"] = async (row, to) => {
+    const db = await open();
+    let query = db.updateTable("deliveries").set(to);
+    for (const name of SEEN) {
+      const value = row[name];
+      query =
+        value === null
+          ? query.where(name, "is", null)
+          : query.where(name, "=", value);
+    }
+    return query.returningAll().executeTakeFirst();
+  };
+
   return {
     async rowsOf(postId) {
       const db = await open();
@@ -154,39 +221,30 @@ function unlimited(open: () => Promise<PublishingTables>): Ledger {
     },
 
     async begin(rows) {
-      if (rows.length === 0) return;
       const db = await open();
-      await db
-        .insertInto("deliveries")
-        .values(rows.map((row) => ({ ...FRESH, ...row })))
-        .onConflict((clash) =>
-          clash
-            .columns(["post_id", "channel_id"])
-            .doUpdateSet((eb) => {
-              const columns = [
-                ...["publication_id", "round", "delivery_id"],
-                ...Object.keys(FRESH),
-              ] as (keyof Row)[];
-              return Object.fromEntries(
-                columns.map((name) => [name, eb.ref(`excluded.${name}`)]),
-              );
-            })
-            .whereRef("deliveries.round", "<", "excluded.round"),
-        )
-        .execute();
+      for (const row of rows) {
+        const old = await db
+          .selectFrom("deliveries")
+          .selectAll()
+          .where("post_id", "=", row.post_id)
+          .where("channel_id", "=", row.channel_id)
+          .executeTakeFirst();
+        if (!old) {
+          await db
+            .insertInto("deliveries")
+            .values({ ...FRESH, ...row })
+            .onConflict((clash) =>
+              clash.columns(["post_id", "channel_id"]).doNothing(),
+            )
+            .execute();
+        } else if (old.round < row.round) {
+          // Whatever has changed it meanwhile, the next look begins with that.
+          await change(old, { ...FRESH, ...row, ...carriedOver(old) });
+        }
+      }
     },
 
-    async change(row, to) {
-      const db = await open();
-      let query = db.updateTable("deliveries").set(to);
-      for (const name of SEEN) query = query.where(name, "=", row[name]);
-      const { token } = row;
-      query =
-        token === null
-          ? query.where("token", "is", null)
-          : query.where("token", "=", token);
-      return query.returningAll().executeTakeFirst();
-    },
+    change,
 
     async unfinished() {
       const db = await open();

@@ -21,7 +21,7 @@ import {
   type DriveId,
 } from "../permissions/find.js";
 import { postLock, type PostDocument } from "../post-access.js";
-import { createHandOver } from "./hand-over.js";
+import { createHandOver, type Begun } from "./hand-over.js";
 import { createRelease } from "./release.js";
 import { createSettle, rowsFor } from "./settle.js";
 import { createStart } from "./start.js";
@@ -79,10 +79,10 @@ export function createPublisher(
   /** The deliveries that this process is busy with, outside the locks. */
   const flying = new Set<string>();
   const running = new Set<Promise<void>>();
-  const begun = new Map<string, number>();
+  const begun = new Map<string, Begun>();
   const flight: Flight = {
     isFlying: ({ delivery_id }) => flying.has(delivery_id),
-    begunAt: ({ token }) => begun.get(token ?? ""),
+    begunAt: ({ token }) => begun.get(token ?? "")?.since,
   };
   const { isFlying } = flight;
 
@@ -106,7 +106,7 @@ export function createPublisher(
   };
 
   const { startIfDue } = createStart(parts, hold);
-  const { handOver, ask } = createHandOver(parts, isOn, begun);
+  const { handOver, ask, isStillGoing } = createHandOver(parts, isOn, begun);
   const { offBlog, settled } = createSettle(parts, flight, ask);
   const { release, nextTime } = createRelease(parts, { hold, handOver });
 
@@ -242,6 +242,7 @@ export function createPublisher(
 
   return {
     look,
+    isStillGoing,
     /** Resolves once nothing is on its way any more, for tests and the end. */
     async idle(): Promise<void> {
       while (running.size > 0) await Promise.all(running);

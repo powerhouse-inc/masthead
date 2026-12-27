@@ -1,6 +1,7 @@
 /** What people are told of a post that can't go on, and what to do about it. */
 import { moduleById } from "../../../integrations/registry.js";
 import type { Row } from "./ledger.js";
+import type { Known } from "./results.js";
 import type { PublicationState } from "./step.js";
 
 export const FOREIGN =
@@ -30,8 +31,20 @@ export const LONG_IN_LINE =
   "This has waited for more than an hour, because other posts to this channel are ahead of it. Nothing was posted yet. If it doesn't go out within two hours of its time, Masthead asks you what to do.";
 export const LOOKED_TOO_EARLY =
   "The first try was still on its way when somebody wanted this sent again. It is over now, and may have arrived meanwhile. Look at the channel once more before you send it again.";
+/** For a repeat that nobody has asked for. */
+export const LOOK_FIRST =
+  "An earlier try may have gone out, as nobody can say what became of it. Look at the channel before you send it again.";
 export const NEVER_CAME_BACK =
   "For more than an hour, the channel hasn't said what became of this post. This channel gets no other post until that call ends or the Switchboard is restarted. So ask whoever runs the Switchboard to restart it, and look at the channel before you send the post again.";
+
+/** Of a send in an earlier round, while nobody knows what became of it. */
+export const EARLIER_UNSURE =
+  "An earlier version of this post may be out here, as nobody can say what became of it. Look at the channel. If it is there, say so, or take it down there. If it isn't, send this again.";
+/** The same once it is certain that it has arrived. */
+export const EARLIER_OUT =
+  "An earlier version of this post is out here, so this one hasn't been sent. Say that it is there, or leave this place out. To replace it, take the old one down at the channel first, and then send this again.";
+export const STILL_WAITING =
+  "An earlier send of this post to this channel hasn't ended yet and can still arrive, so Masthead is still waiting for it. Nothing is sent again until it has ended, or whoever runs the Switchboard has restarted it. Then look at the channel, and decide.";
 
 export const ANOTHER_TEXT =
   "Change the text of this place, and have it reviewed, or leave the place out.";
@@ -91,9 +104,14 @@ export function whereToLook(settings: PublicationState, row: Row): string {
   return `It was tried on ${whenIs(settings, Date.parse(time))}${as}.`;
 }
 
+export const isEarlierOut = ({ result }: Row) =>
+  result !== null && (JSON.parse(result) as Known).kind === "earlier";
+
 /** Of a place that is left out although nobody knows whether it arrived. */
 export const mayBeOut = (settings: PublicationState, row: Row) =>
-  `This may be out on ${nameOf(settings, row.channel_id)}, as nobody can say what became of it. ${whereToLook(settings, row)} Look there before you publish the post again.`;
+  isEarlierOut(row)
+    ? `An earlier version of this post is out on ${nameOf(settings, row.channel_id)}. ${whereToLook(settings, row)} Look there before you publish the post again.`
+    : `This may be out on ${nameOf(settings, row.channel_id)}, as nobody can say what became of it. ${whereToLook(settings, row)} Look there before you publish the post again.`;
 
 /** What is too late to go out by itself, and since when. */
 export const tooLate = (
