@@ -31,29 +31,43 @@ const notFound = () =>
     "The post doesn't show this image, or it isn't copied. Reload the page.",
   );
 
-/** Its images, as people review them or as they went out. */
-async function imagesOf({ post, publication }: AtPost, ledger: Ledger) {
+/** Its images, as people review them or as they went out, without their files. */
+export async function imagesShown(
+  { post, publication }: Pick<AtPost, "post" | "publication">,
+  ledger: Ledger,
+) {
   const { header, state } = post;
   const { global } = publication.state;
   const { destinations, status } = state.global;
   const inReview = placesInReview(state.global);
-  if (await wantForReview(ledger, header.id, state.global, global)) {
-    // Whatever a crash has left out is made up for here.
-    copyImages(header.id);
-  }
   const places =
     status === "PUBLISHING" || status === "PUBLISHED"
       ? destinations.map(({ channelId }) => channelId)
       : inReview;
-  const [rows, files] = await Promise.all([
-    ledger.imagesOf(header.id),
-    ledger.filesOf(header.id),
-  ]);
-  return outsideImages(state.global, global, places).flatMap(({ address }) => {
-    const row = rows.find(({ key }) => key === keyOf(address));
-    if (!row) return [];
+  const images = outsideImages(state.global, global, places);
+  if (images.length === 0) return [];
+  let rows = await ledger.imagesOf(header.id);
+  const rowOf = ({ address }: (typeof images)[number]) =>
+    rows.find(({ key }) => key === keyOf(address));
+  if (inReview.length > 0 && !images.every(rowOf)) {
+    // Whatever a crash has left out is made up for here.
+    await wantForReview(ledger, header.id, state.global, global);
+    copyImages(header.id);
+    rows = await ledger.imagesOf(header.id);
+  }
+  return images.flatMap((image) => {
+    const row = rowOf(image);
+    return row ? [{ row, state: STATES[row.state] }] : [];
+  });
+}
+
+/** The same with their files. */
+async function imagesOf(at: AtPost, ledger: Ledger) {
+  const shown = await imagesShown(at, ledger);
+  const files = shown.length > 0 ? await ledger.filesOf(at.post.header.id) : [];
+  return shown.map(({ row }) => {
     const file = files.find(({ name }) => name === row.name);
-    return [{ row, answer: answerOf(row, file) }];
+    return { row, answer: answerOf(row, file) };
   });
 }
 

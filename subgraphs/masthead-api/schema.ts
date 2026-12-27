@@ -783,6 +783,26 @@ export const MastheadRoomPublication = ph.object("MastheadRoomPublication", {
   },
 });
 
+export const MastheadOutState = ph.enum("MastheadOutState", {
+  values: ["SENT", "SENDING", "UNCLEAR"],
+});
+
+export const MastheadMayBeOut = ph.object("MastheadMayBeOut", {
+  description: "A place where a post is out, or may be.",
+  fields: {
+    channelId: ph.OID({ required: true }),
+    state: ph.ref(MastheadOutState, {
+      required: true,
+      description:
+        "`SENT`: it is there, in this version or an earlier one. `SENDING`: there is no answer yet. `UNCLEAR`: nobody knows whether it arrived.",
+    }),
+    at: ph.DateTime({
+      description: "When it was sent, as far as that is known.",
+    }),
+    url: ph.String(),
+  },
+});
+
 export const MastheadRoomPost = ph.object("MastheadRoomPost", {
   description: "A post. All of it belongs to the same revision.",
   fields: {
@@ -814,6 +834,11 @@ export const MastheadRoomPost = ph.object("MastheadRoomPost", {
       required: true,
       description:
         "The images from other servers in its texts: `{ url, state, why }`. They can change without a new `revision`.",
+    }),
+    mayBeOut: ph.list(ph.ref(MastheadMayBeOut, { required: true }), {
+      required: true,
+      description:
+        "Where it may be out already, whatever its document says: also of a draft that was published before. It can change without a new `revision`. Whoever approves has to see it.",
     }),
   },
 });

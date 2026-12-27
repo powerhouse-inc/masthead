@@ -27,6 +27,7 @@ import { peopleIn } from "../permissions/groups.js";
 import { switchboard } from "../permissions/switchboard.js";
 import type { PostDocument } from "../post-access.js";
 import { writersOf } from "./history.js";
+import { mayBeOutOf, type MayBeOut } from "./out.js";
 import { outsideImagesOf, type OutsideImage } from "./outside.js";
 import { Presence } from "./presence.js";
 import { changesOf, rowsFor, saveRow } from "./rows.js";
@@ -44,6 +45,7 @@ export interface RoomPost {
   authors: Authors;
   changedBy: string | null;
   outside: OutsideImage[];
+  mayBeOut: MayBeOut[];
 }
 
 interface Entry {
@@ -84,8 +86,10 @@ const isResting = ({ status }: State) =>
   status === "PUBLISHED" || status === "ARCHIVED";
 
 /** What can change without a new revision. */
-const besides = ({ approved, authors, changedBy, outside }: RoomPost) =>
-  JSON.stringify([approved, authors, changedBy, outside]);
+const besides = (post: RoomPost) => {
+  const { approved, authors, changedBy, outside, mayBeOut } = post;
+  return JSON.stringify([approved, authors, changedBy, outside, mayBeOut]);
+};
 
 export class Room {
   /** Another one after a restart: then everybody gets everything once. */
@@ -489,6 +493,7 @@ export class Room {
     const versions = await lastVersions(
       documents.map(({ header }) => header.id),
     );
+    const out = await mayBeOutOf(documents.map(({ header }) => header.id));
     const readOne = async (
       document: PostDocument,
     ): Promise<RoomPost | undefined> => {
@@ -528,6 +533,7 @@ export class Room {
         approved: approvedWith(document.state.global, last) ?? null,
         ...{ authors, changedBy },
         outside: await outsideImagesOf(document, publication),
+        mayBeOut: out.get(id) ?? [],
       };
     };
     const found: RoomPost[] = [];

@@ -6,6 +6,7 @@
 import { sql, type Insertable, type Selectable } from "kysely";
 import { createHash } from "node:crypto";
 import { within } from "../../../processors/post-index/patience.js";
+import { afterChange } from "../room/news.js";
 import type { Known } from "./results.js";
 import type { PublishingDB, PublishingTables } from "./tables.js";
 import { EARLIER_OUT, EARLIER_TAKEN_OFF, EARLIER_UNSURE } from "./words.js";
@@ -177,6 +178,16 @@ const FILE = [
 /** A query that takes longer has failed. It may still come through. */
 const LIMIT = 30_000;
 
+/** What pages show of it: see `rooms.ts`. */
+const SHOWN = ["begin", "change", "wantImages", "changeImage", "noteUse"];
+
+/** The post that a call is about. */
+function postIn([first]: unknown[]): string | undefined {
+  if (typeof first === "string") return first;
+  const [row] = [first].flat() as (Pick<Row, "post_id"> | undefined)[];
+  return row?.post_id;
+}
+
 /**
  * Whatever waits for a query holds locks, so none may take for ever. For the
  * states of a delivery, one that is given up is like a crash right after it.
@@ -188,11 +199,17 @@ export function relationalLedger(
   const ledger = unlimited(open);
   const limited = Object.entries(ledger).map(([name, query]) => [
     name,
-    (...args: unknown[]) =>
-      within(
-        (query as (...all: unknown[]) => Promise<unknown>)(...args),
-        limit,
-      ),
+    (...args: unknown[]) => {
+      const run = query as (...all: unknown[]) => Promise<unknown>;
+      const task = run(...args);
+      const id = SHOWN.includes(name) ? postIn(args) : undefined;
+      if (id !== undefined) {
+        // Also of one that was given up on, once it comes through.
+        const tell = () => afterChange(id);
+        void task.then(tell, tell);
+      }
+      return within(task, limit);
+    },
   ]);
   return Object.fromEntries(limited) as Ledger;
 }

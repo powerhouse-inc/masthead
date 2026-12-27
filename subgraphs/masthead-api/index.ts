@@ -24,6 +24,7 @@ import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
 import { imageEntries } from "./publishing/image-api.js";
 import { deliveryEntries } from "./publishing/people.js";
+import { connectRooms, disconnectRooms } from "./publishing/rooms.js";
 import {
   beginPublishing,
   startCopying,
@@ -75,6 +76,7 @@ export class MastheadApiSubgraph extends Subgraph {
     // Each channel's seal key and what was sent, in the API's own database.
     setSealKeys(relationalSealKeys(this.relationalDb));
     setTries(relationalTries(this.relationalDb));
+    connectRooms(this);
     // What is out stays out, also if nothing new may go.
     await startBlog(this);
     // Not waited for: the Switchboard serves other things, too.
@@ -97,6 +99,7 @@ export class MastheadApiSubgraph extends Subgraph {
 
   override async onDisconnect(): Promise<void> {
     this.isOver = true;
+    disconnectRooms();
     stopCopying();
     await Promise.all([stopPublishing(), stopAiApi()]);
     await stopBlog();

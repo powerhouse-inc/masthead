@@ -151,7 +151,7 @@ describe("mastheadRoom", () => {
           ],
         },
         changedBy: eli.id,
-        outside: [],
+        ...{ outside: [], mayBeOut: [] },
       },
     ]);
   });

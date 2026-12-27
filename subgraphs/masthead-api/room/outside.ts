@@ -1,7 +1,7 @@
 /**
- * What has become of the images from other servers in a post's texts. Whoever
- * copies them says so here: nobody does yet, so there are none. Once a state has
- * changed, call `afterChange` of `news.ts` with the post's id.
+ * What has become of the images from other servers in a post's texts. The
+ * publisher says so here (`publishing/rooms.ts`), and calls `afterChange` of
+ * `news.ts` once a state has changed.
  */
 import type { PostDocument } from "../post-access.js";
 import type { PublicationDocument } from "../permissions/find.js";

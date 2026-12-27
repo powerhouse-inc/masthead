@@ -1,6 +1,6 @@
 /**
- * Where a publication's own site is, if it has one. The blog says so here: until
- * it does, every publication has the built-in one.
+ * Where a publication's own site is, if it has one. `publishing/rooms.ts` says so
+ * here.
  */
 export type SiteAddress = (publicationId: string) => Promise<string | null>;
 

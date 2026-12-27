@@ -75,6 +75,12 @@ query Room($driveId: String!, $since: String, $from: DateTime) {
       authors
       changedBy
       outside
+      mayBeOut {
+        channelId
+        state
+        at
+        url
+      }
     }
     gone
     here {
@@ -92,8 +98,8 @@ query Room($driveId: String!, $since: String, $from: DateTime) {
 
 What holds for every answer:
 
-- All of it was so at one moment. `approved`, `authors`, `changedBy` and `outside` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all.
-- `revision` never goes back. `outside` can change without a new one.
+- All of it was so at one moment. `approved`, `authors`, `changedBy`, `outside` and `mayBeOut` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all.
+- `revision` never goes back. `outside` and `mayBeOut` can change without a new one.
 - **Whatever was answered before the question is in the answer.** So after each change the page asks once more, and ends the action when that answer is in the copy. Nothing has to be compared. A question that was on its way already doesn't count.
 - What the answer doesn't name hasn't changed: `publication` and `around` are null then, and `posts` is short. `withAnswer` leaves those the same objects.
 - `isAll: true` means that this is everything, and that nothing of the old copy counts any more. It comes for the first question, and for a `mark` that the Switchboard doesn't know, such as after a restart. The page puts it in like any other. Words that somebody is writing are the page's own, and stay.
@@ -417,6 +423,14 @@ mutation CopyAgain($postId: OID!, $address: String!) {
   }
 }
 ```
+
+### Where a post may be out already
+
+`mayBeOut` of a post in the copy lists the channels on which it is out, or may be: `SENT`, `SENDING` (there is no answer yet) or `UNCLEAR` (nobody knows whether it arrived), each with the time and the link if they are known. It is empty for most posts.
+
+**It also counts for a draft, a post in review and an approved one.** Those were published before: some place was left out although nobody knew whether it had arrived, and then the post became a draft again. `returnReason` says so only until the post is sent for a review. So show `mayBeOut` to whoever reviews it, beside `outside` and before the button that approves: "This may be out on LinkedIn already, since 5 January, 10:00. Look there first." An approval works all the same. At its time Masthead asks about these places before it sends anything there.
+
+An article that was taken off the blog isn't in the list.
 
 ### A place that needs a decision
 
