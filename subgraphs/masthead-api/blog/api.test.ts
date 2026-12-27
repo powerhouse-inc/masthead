@@ -1,6 +1,7 @@
 import { Post } from "../../../document-models/post/index.js";
 import { publicGate } from "../../../lib/blog/gate.js";
 import { articlesSource } from "../../../lib/blog/source.js";
+import { UnsafeAddress } from "../../../lib/safe-fetch.js";
 import { blogPlace } from "../publishing/blog.js";
 import type * as LedgerModule from "../publishing/ledger.js";
 import type { Row } from "../publishing/ledger.js";
@@ -110,6 +111,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
+/** Routes that nobody asks. */
+const unused = {
+  route: () => ({ dispose: () => {} }),
+  nodeRoute: () => ({ dispose: () => {} }),
+};
 const run = async <T>(name: string, args: object, person: string = editor) => {
   const result = await world.api.run<T>(name, { ...args }, person);
   await scheduler.idle();
@@ -122,6 +128,7 @@ interface Site {
   refreshUrl: string | null;
   hasSecret: boolean | null;
   secret: string | null;
+  warning: string | null;
   lastCall: {
     event: string;
     ok: boolean | null;
@@ -192,6 +199,22 @@ describe("the site's address", () => {
     expect(await setSite({ address: "", refreshUrl: null })).toMatchObject({
       ...{ address: null, refreshUrl: null, hasSecret: false, secret: null },
     });
+  });
+
+  it("is set with a warning if Masthead itself can't open it", async () => {
+    expect(await setSite()).toMatchObject({ warning: null });
+    fetchPublic.mockRejectedValueOnce(
+      new UnsafeAddress("blog.example.com is a private address."),
+    );
+    expect(await setSite()).toMatchObject({
+      address: ADDRESS,
+      warning: expect.stringMatching(
+        /is a private address\..*asks a person/,
+      ) as string,
+    });
+    // Whatever else goes wrong there can pass.
+    fetchPublic.mockRejectedValueOnce(new Error("connect ECONNREFUSED"));
+    expect(await setSite()).toMatchObject({ warning: null });
   });
 
   it("is an admin's to set, and what it is called with an admin's to see", async () => {
@@ -404,6 +427,25 @@ describe("an article that the site doesn't show", () => {
     expect(status(id)).toBe("UNCLEAR");
     expect(await read()).toBeNull();
   });
+});
+
+it("an article without a public address says what whoever runs it has to do", async () => {
+  await stopPublishing();
+  await stopBlog();
+  const http = { baseUrl: "http://localhost:4001/api", ...unused };
+  const local = { relationalDb: testDatabase, http } as unknown as Host;
+  await startBlog(local);
+  world.parts.blog = blogPlace;
+  scheduler = await startPublishing(local, world.parts);
+  const id = await out([
+    ["blog", "MAIN"],
+    [x, "TEASER"],
+  ]);
+  expect(world.deliveryOf(id, "blog")).toMatchObject({
+    status: "NEEDS_ACTION",
+    error: expect.stringMatching(/article is out.*PUBLIC_URL/) as string,
+  });
+  expect(status(id, x)).toBe("WAITING");
 });
 
 describe("an article that readers have before its site shows it", () => {

@@ -90,7 +90,7 @@ If a channel never answers, no other post goes to it until the Switchboard is re
 
 ## The blog's address
 
-- **`PUBLIC_URL` has to be the Switchboard's public address, with https.** Every link to the blog, its pictures and those of channels starts with it. Without it they start with `http://localhost`: articles are out, but teasers don't link to them, and channels can't load a picture.
+- **`PUBLIC_URL` has to be the Switchboard's public address, with https.** Every link to the blog, its pictures and those of channels starts with it. Without it they start with `http://localhost`: articles are out, but teasers don't link to them, and channels can't load a picture. `mastheadFeatures.publicAddressMissing` says so.
 - **Readers need these paths**, below `/api/@froid1911/masthead`: `blog/` and `media/`. A site of one's own needs `/graphql/masthead-blog`. See [`blog-api.md`](blog-api.md) for a Switchboard that refuses strangers.
 - **Limit how often one address may ask, in the proxy in front.** Masthead lets readers work a few at a time, so a crowd doesn't hold up those who write. But the Switchboard reads each request before Masthead sees it, on every address that it has, and only a proxy can turn a flood away before that.
 - **A cache in front** that goes by the headers keeps pages, and the pictures and videos on the blog, for a minute. Then it asks again, and what was taken down is gone. What remains: a browser that has loaded a picture keeps it for up to a day, and files that went to other channels stay at their own addresses for good, since the posts there show them. A cache that is told to keep things longer has to be emptied by hand.

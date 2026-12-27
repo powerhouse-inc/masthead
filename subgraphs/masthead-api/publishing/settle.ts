@@ -331,6 +331,7 @@ export function createSettle(
           isAwaited: isAwaited(state, settings, channelId),
           channel: nameOf(settings, channelId),
           where: whereToLook(settings, row),
+          isBlog: channelId === "blog",
         });
         // Of an earlier round: before anything else goes, a person looks.
         const isEarlier = isUntold(row) && delivery.approved;

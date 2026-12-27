@@ -292,8 +292,9 @@ async function linkFrom(call: Deciding): Promise<string | null> {
     const own = await addressOnBlog(call.subgraph, postId);
     if (own === undefined) return null;
     const address = { key: "address", value: new URL(own).origin };
+    const link = url?.trim() || own;
     const place = { name: "the blog", settings: [address] };
-    return checkedLink(url?.trim() || own, place, word);
+    return checkedLink(link, { ...place, isOwn: link === own }, word);
   }
   if (url == null || url.trim() === "") return null;
   const { channels } = at.publication.state.global;

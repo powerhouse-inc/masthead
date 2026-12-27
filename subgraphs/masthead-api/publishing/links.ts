@@ -12,6 +12,15 @@ import { fetchPublic } from "./files.js";
 
 type Channel = GlobalStateOf<typeof Publication>["channels"][number];
 
+/** Where the link has to lead. */
+interface Place extends Pick<Channel, "settings" | "name"> {
+  /**
+   * Masthead has made the link itself, for the blog. Then only readers can say
+   * what is there: inside a network, a name can lead somewhere else.
+   */
+  isOwn?: boolean;
+}
+
 /** Parts of a path that only editors see, such as `/p/123/edit`. */
 const NOT_LIVE = new Set([
   ...["draft", "drafts", "edit", "editor", "preview", "previews"],
@@ -69,7 +78,7 @@ export interface Word {
  */
 export async function checkedLink(
   typed: string,
-  { settings, name }: Pick<Channel, "settings" | "name">,
+  { settings, name, isOwn = false }: Place,
   { hasOpened, key }: Word,
   fetchPage: (address: string) => ReturnType<typeof fetchPublic> = fetchPublic,
 ): Promise<string> {
@@ -109,12 +118,12 @@ export async function checkedLink(
   try {
     page = await fetchPage(link);
   } catch (error) {
-    if (error instanceof UnsafeAddress) throw refused(error.message);
+    if (error instanceof UnsafeAddress && !isOwn) throw refused(error.message);
     return unsure("Masthead couldn't load this link.");
   }
   const { answer, url: end } = page;
   await answer.body?.cancel();
-  if (answer.status === 404 || answer.status === 410) {
+  if (!isOwn && (answer.status === 404 || answer.status === 410)) {
     throw refused(
       `There is nothing at this link: the server answers with ${answer.status}. Publish the post there first, and check the link.`,
     );

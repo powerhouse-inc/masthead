@@ -34,6 +34,10 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
       description:
         "What may keep posts from going out right now, such as a clock that has jumped, and what to do about it.",
     }),
+    publicAddressMissing: ph.String({
+      description:
+        "That this Switchboard has no public https address, and what whoever runs it has to do: links to the blog lead nowhere then, its teasers don't go out, and channels get no images. Null if it has one. For admins, before they plan posts.",
+    }),
     ai: ph.Boolean({
       required: true,
       description:
@@ -535,6 +539,10 @@ export const MastheadSite = ph.object("MastheadSite", {
     secret: ph.String({
       description:
         "Only in the answer that has made it. It is never shown again.",
+    }),
+    warning: ph.String({
+      description:
+        "Only in the answer that sets the address: Masthead can't open the site itself, and what that leads to.",
     }),
     lastCall: ph.ref(MastheadSiteCall, {
       description: "For editors and admins.",

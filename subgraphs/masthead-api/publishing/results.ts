@@ -45,7 +45,13 @@ export interface Situation {
   channel: string;
   /** Where to look, and for what. Said after an unclear result. */
   where: string;
+  /** Whether it is the blog, whose link Masthead makes itself. */
+  isBlog?: boolean;
 }
+
+/** Then no link to an article leads anywhere for readers. */
+const NOT_PUBLIC_BLOG =
+  "The article is out, but this Switchboard has no public https address, so no link to it works. Whoever runs it has to set PUBLIC_URL and restart it. Then say here that the article is there. Or leave out the places that wait for its link.";
 
 /** What isn't fit to be put into a teaser is asked for, as if there was none. */
 function linkOf(text: string | undefined): string | undefined {
@@ -83,13 +89,16 @@ export function meaningOf(
   result: Known,
   /** When it became known. */
   knownAt: string,
-  { isAwaited, channel, where }: Situation,
+  { isAwaited, channel, where, isBlog }: Situation,
 ): Meaning {
   if (result.kind === "sent") {
     const url = linkOf(result.url);
     const { at } = result;
     if (url !== undefined) return { status: "SENT", url, at };
     if (!isAwaited) return { status: "SENT", at };
+    if (isBlog && result.url !== undefined) {
+      return { status: "NEEDS_ACTION", error: NOT_PUBLIC_BLOG };
+    }
     const error = `The post is out, and ${channel} gave no link back. Other places wait for it: copy the post's link there and paste it here.`;
     return { status: "NEEDS_ACTION", error };
   }

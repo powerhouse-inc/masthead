@@ -373,7 +373,7 @@ query Site($driveId: String!) {
 }
 ```
 
-An admin sets it with `mastheadSetSite`. Both addresses are set together, and one that is left out is taken away. `secret` comes only in the answer that has made it: show it with a button to copy it, and say that it won't be shown again. `SITE_ADDRESS` and `REFRESH_URL` say which field is wrong, and why.
+An admin sets it with `mastheadSetSite`. Both addresses are set together, and one that is left out is taken away. `secret` comes only in the answer that has made it: show it with a button to copy it, and say that it won't be shown again. `warning` comes if Masthead can't open the site itself, for example because its name leads into the network there. The address is set all the same: show the warning below it. `SITE_ADDRESS` and `REFRESH_URL` say which field is wrong, and why.
 
 ```graphql
 mutation SetSite(
@@ -391,6 +391,17 @@ mutation SetSite(
     address
     refreshUrl
     secret
+    warning
+  }
+}
+```
+
+**A missing public address.** `publicAddressMissing` of `mastheadFeatures` says so if the Switchboard has no public https address. Then links to the blog lead nowhere, teasers of blog posts don't go out, and channels can't load images. Show it to admins where they plan posts and set the blog's site, so that they know before anything is due.
+
+```graphql
+query PublicAddress {
+  mastheadFeatures {
+    publicAddressMissing
   }
 }
 ```

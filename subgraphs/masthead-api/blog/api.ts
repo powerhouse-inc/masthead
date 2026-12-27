@@ -7,6 +7,7 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { can } from "../../../lib/roles.js";
+import { UnsafeAddress } from "../../../lib/safe-fetch.js";
 import { publicGate } from "../../../lib/blog/gate.js";
 import { blogUrl, feedUrl } from "../../../lib/blog/links.js";
 import {
@@ -15,6 +16,7 @@ import {
   requireMember,
   type Member,
 } from "../access.js";
+import { fetchPublic } from "../publishing/files.js";
 import { MastheadSite } from "../schema.js";
 import { asMember, CALL, type Call } from "../shared.js";
 import { lastCall } from "./calls.js";
@@ -48,7 +50,7 @@ async function siteFor(
     ...shown,
     refreshUrl: isAdmin ? (site?.refresh_url ?? null) : null,
     hasSecret: isAdmin ? site?.secret != null : null,
-    secret,
+    ...{ secret, warning: null as string | null },
     lastCall: last
       ? {
           ...{ event: last.event, at: last.tried_at ?? last.made_at },
@@ -57,6 +59,29 @@ async function siteFor(
         }
       : null,
   };
+}
+
+/** So long, an admin waits for a look at the site that they have set. */
+const LOOK_MS = 10_000;
+
+/**
+ * Why Masthead can't open the site, if it never can: such as a name that leads
+ * into the network here, and to a public server for everybody else.
+ */
+async function warningAbout(address: string): Promise<string | null> {
+  try {
+    const { answer } = await fetchPublic(new URL(address).origin, {
+      signal: AbortSignal.timeout(LOOK_MS),
+    });
+    await answer.body?.cancel();
+  } catch (error) {
+    if (error instanceof UnsafeAddress) {
+      const why = error.message.replace(" Paste the public address.", "");
+      return `Masthead can't open your site from here: ${why} Readers may reach it all the same. But Masthead can't tell whether it shows an article, so it asks a person each time, after ten minutes, and teasers wait for that. Whoever runs the Switchboard can change where the name leads.`;
+    }
+    // It can be down for a moment, or not be there yet.
+  }
+  return null;
 }
 
 /** Only for those who are signed in: a stranger could hold up readers by it. */
@@ -130,7 +155,7 @@ export const siteEntries = <TSubgraph extends BaseSubgraph>(
         return siteFor(subgraph, member, secret);
       });
       tellSiteOfBlog(publicationId);
-      return site;
+      return { ...site, warning: address && (await warningAbout(address)) };
     },
   }),
 ];

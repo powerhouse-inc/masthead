@@ -24,6 +24,9 @@ import { writersWarning } from "./publications.js";
 import { publishingState } from "./publishing/runtime.js";
 import type { Call } from "./shared.js";
 
+const NO_PUBLIC_ADDRESS =
+  "This Switchboard has no public https address. Links to the blog lead nowhere, teasers of blog posts don't go out, and channels can't load images. Whoever runs it has to set PUBLIC_URL to its public address, and restart it.";
+
 const NOTHING = {
   member: null,
   publicationId: null,
@@ -88,6 +91,9 @@ export const statusEntries = <TSubgraph extends BaseSubgraph>(
         workflowsMissing: workflows.ok ? null : workflows.reason,
         publishing: publishing.isOn,
         publishingTroubles: publishing.troubles,
+        publicAddressMissing: subgraph.http?.baseUrl.startsWith("https://")
+          ? null
+          : NO_PUBLIC_ADDRESS,
         ...aiFeatures(),
       };
     },

@@ -165,3 +165,33 @@ describe("a pasted link", () => {
     ).rejects.toMatchObject(refusal("LINK", /isn't public/));
   });
 });
+
+describe("the blog's own link, where Masthead can't look itself", () => {
+  const own = { ...letter, name: "the blog", isOwn: true };
+  it.each([
+    [
+      "the name leads into the network",
+      () => Promise.reject(new UnsafeAddress("It is a private address.")),
+    ],
+    [
+      "another server answers here than for readers",
+      () =>
+        Promise.resolve({
+          answer: new Response(null, { status: 404 }),
+          url: LINK,
+        }),
+    ],
+  ])("counts by a person's word: %s", async (_, answer) => {
+    const all = { key: newKey(), fetchPage: vi.fn<Fetch>(answer) };
+    await expect(check(LINK, { ...all, channel: own })).rejects.toMatchObject(
+      refusal("LINK_UNSURE", /private window/),
+    );
+    expect(await check(LINK, { ...all, channel: own, hasOpened: true })).toBe(
+      LINK,
+    );
+    // Of any other channel, that is a no.
+    await expect(
+      check(LINK, { ...all, hasOpened: true }),
+    ).rejects.toMatchObject({ extensions: { code: "LINK" } });
+  });
+});
