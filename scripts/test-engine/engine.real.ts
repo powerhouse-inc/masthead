@@ -1323,7 +1323,10 @@ describe("a post", () => {
     return deliveries;
   };
   const decide = async (
-    name: "mastheadRetryDelivery" | "mastheadConfirmDelivery",
+    name:
+      | "mastheadRetryDelivery"
+      | "mastheadConfirmDelivery"
+      | "mastheadSkipDelivery",
     postId: string,
     index: number,
   ) => {
@@ -1369,6 +1372,37 @@ describe("a post", () => {
     await decide("mastheadRetryDelivery", second.postId, 0);
     await isOut(second.postId);
     expect(arrivedOf(second.text)).toHaveLength(2);
+  });
+
+  it("isn't sent again after it was left out and approved anew, until somebody has looked", async () => {
+    receiver.hold(true);
+    const { postId, text } = await newPost(2);
+    await vi.waitFor(() => expect(arrivedOf(text)).toHaveLength(1), 40_000);
+    await restart("SIGKILL");
+    receiver.hold(false);
+    await becomes(postId, 0, "UNCLEAR");
+    await decide("mastheadSkipDelivery", postId, 0);
+    expect((await stateOf(postId)).status).toBe("DRAFT");
+    const who = { by: { id: people.eli.address }, at };
+    await act(people.eli, postId, actions.submit(who));
+    await approve(postId);
+    await api(
+      `mutation ($p: OID!) { mastheadPublishNow(postId: $p) ${CHANGE} }`,
+      { p: postId },
+    );
+    await becomes(postId, 0, "UNCLEAR");
+    await sleep(20_000);
+    expect(arrivedOf(text)).toHaveLength(1);
+    expect((await stateOf(postId)).publishRound).toBe(2);
+    expect((await deliveriesOf(postId))[0].error).toMatch(
+      /^An earlier version of this post may be out here/,
+    );
+    await decide("mastheadRetryDelivery", postId, 0);
+    await isOut(postId);
+    const [first, second, , ...more] = arrivedOf(text);
+    expect(more).toEqual([]);
+    expect(second.deliveryId).toBe(first.deliveryId);
+    repeated.add(first.deliveryId);
   });
 
   it("doesn't go out a second time after a restore, once people have said what is there", async () => {

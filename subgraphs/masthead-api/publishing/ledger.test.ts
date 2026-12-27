@@ -1,5 +1,11 @@
 import { createDatabase } from "../../../processors/post-index/testing-database.js";
-import { relationalLedger, type Ledger, type NewRow } from "./ledger.js";
+import {
+  relationalLedger,
+  type Ledger,
+  type NewRow,
+  type Row,
+} from "./ledger.js";
+import type { Known } from "./results.js";
 import { publishingTables } from "./tables.js";
 
 const db = createDatabase();
@@ -15,6 +21,18 @@ const newRow = (rest: Partial<NewRow> = {}): NewRow => ({
   delivery_id: crypto.randomUUID(),
   ...rest,
 });
+
+const known = (result: Known): Partial<Row> => ({
+  ...{ state: "known", result: JSON.stringify(result) },
+});
+/** What a new round has of the row before. */
+const FRESH = { state: "ready", unsure: false, token: null, noted: true };
+const TOLD = { state: "known", noted: false, handed_at: "09", account: "@ada" };
+const OPEN = { ...TOLD, unsure: true, unsure_since: "09", token: "t" };
+const OUT = {
+  ...{ ...TOLD, unsure: false, token: null },
+  result: expect.stringMatching(/"kind":"earlier".*"at":"10"/) as string,
+};
 
 const only = async (postId: string) => {
   const rows = await ledger.rowsOf(postId);
@@ -35,7 +53,8 @@ describe("a row", () => {
     expect(rows).toHaveLength(2);
     const blog = rows.find((row) => row.channel_id === "blog")!;
     expect(blog).toMatchObject({ ...first, state: "ready", noted: true });
-    await ledger.change(blog, { state: "known", unsure: true, sends: 3 });
+    const result = JSON.stringify({ kind: "refused", reason: "Too long." });
+    await ledger.change(blog, { state: "known", result, sends: 3 });
     await ledger.begin([{ ...again, round: 2 }]);
     expect(await ledger.rowsOf(first.post_id)).toContainEqual(
       expect.objectContaining({
@@ -43,6 +62,51 @@ describe("a row", () => {
         ...{ state: "ready", unsure: false, sends: 0 },
       }),
     );
+  });
+
+  it.each<[string, Partial<Row>, object]>([
+    ["ready", {}, FRESH],
+    ["claimed, and never handed over", { state: "claimed" }, FRESH],
+    ["refused", known({ kind: "refused", reason: "No." }), FRESH],
+    ["stopped", known({ kind: "stopped", reason: "Late." }), FRESH],
+    ["handed over", { state: "handed" }, OPEN],
+    ["unclear", known({ kind: "unclear", reason: "?" }), OPEN],
+    ["ready for a repeat", { state: "ready", unsure: true }, OPEN],
+    [
+      "refused after an unclear try",
+      { ...known({ kind: "refused", reason: "No." }), unsure: true },
+      OPEN,
+    ],
+    ["out", known({ kind: "sent", at: "10" }), OUT],
+    ["out, and told", known({ kind: "earlier", reason: "", at: "10" }), OUT],
+  ])("begins a round after one that was %s", async (_, before, after) => {
+    const { post_id, delivery_id } = newRow();
+    await ledger.begin([newRow({ post_id, delivery_id })]);
+    const old = await ledger.change(await only(post_id), {
+      ...{ token: "t", handed_at: "09", account: "@ada", sends: 1 },
+      ...before,
+    });
+    const next = newRow({ post_id, round: 2, due_at: "11" });
+    await ledger.begin([next]);
+    const row = await only(post_id);
+    expect(row).toMatchObject({ round: 2, sends: 0, due_at: "11", ...after });
+    expect(row.word_at).toBeNull();
+    // The engine knows it again only as long as nobody knows about it.
+    expect(row.delivery_id === delivery_id).toBe(after === OPEN);
+    expect(row.delivery_id === next.delivery_id).toBe(after === FRESH);
+    // Whoever still has the old one changes nothing.
+    expect(await ledger.change(old!, { noted: true })).toBeUndefined();
+  });
+
+  it("isn't changed by somebody who doesn't know its result yet", async () => {
+    const { post_id } = newRow();
+    await ledger.begin([newRow({ post_id })]);
+    const row = await ledger.change(
+      await only(post_id),
+      known({ kind: "unclear", reason: "?" }),
+    );
+    await ledger.change(row!, known({ kind: "sent" }));
+    expect(await ledger.change(row!, { noted: true })).toBeUndefined();
   });
 
   it("is claimed by one only", async () => {

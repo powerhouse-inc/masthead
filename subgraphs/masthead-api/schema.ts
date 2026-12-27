@@ -625,6 +625,10 @@ export const MastheadDelivery = ph.object("MastheadDelivery", {
         "Whether it has waited for the main post's link for a day, or that will never come.",
     }),
     canRetry: ph.Boolean({ required: true }),
+    stillWaiting: ph.String({
+      description:
+        "Why it can't be sent again yet: an earlier send can still arrive. Show it, and ask again later. Null if nothing is on its way.",
+    }),
     canConfirm: ph.Boolean({ required: true }),
     needsLink: ph.Boolean({
       required: true,

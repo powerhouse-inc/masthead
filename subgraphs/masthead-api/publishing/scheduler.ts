@@ -345,6 +345,8 @@ export function createScheduler({
       return [...troubles.values()];
     },
     isRunning: () => timer !== undefined,
+    /** Whether an earlier send to this place can still arrive. */
+    isStillGoing: publisher.isStillGoing,
 
     start(): void {
       if (timer || isStopped) return;

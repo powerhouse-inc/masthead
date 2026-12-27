@@ -50,6 +50,9 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   IMAGE_NOT_FOUND: refused(
     "The post doesn’t show this image any more. Reload the page.",
   ),
+  STILL_WAITING: refused(
+    "An earlier send hasn’t ended yet and can still arrive. Look again later.",
+  ),
   OUT_ALREADY: refused("This is out already. Paste its link."),
   INVALID_ORIGIN: invalid(
     `The app sent something that can’t be right. ${AGAIN}`,

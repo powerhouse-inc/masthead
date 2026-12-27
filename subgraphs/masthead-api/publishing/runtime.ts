@@ -4,6 +4,7 @@
  */
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import { createHash } from "node:crypto";
+import { within } from "../../../processors/post-index/patience.js";
 import { sharedIndex } from "../../../processors/post-index/queries.js";
 import { takenBy } from "../claims.js";
 import { createEngine } from "../engine/engine.js";
@@ -21,7 +22,7 @@ import {
   type Copier,
   type CopierParts,
 } from "./images.js";
-import { relationalLedger, type Ledger } from "./ledger.js";
+import { relationalLedger, type Ledger, type Row } from "./ledger.js";
 import { createPublisher, type PublisherParts } from "./publisher.js";
 import { createScheduler, type Scheduler } from "./scheduler.js";
 import { settleSwap, settleSwaps } from "./swaps.js";
@@ -184,6 +185,19 @@ export async function stopPublishing(): Promise<void> {
 export function wake(postId: string): void {
   void holder[KEY]?.wake(postId);
 }
+
+/** So long, a person waits for an answer about an earlier send. */
+const ANSWER_LIMIT = 5000;
+
+/**
+ * Whether an earlier send of the post to this channel can still arrive, for the
+ * person who decides about it. If nobody can say, the publisher asks once more
+ * before it sends anything.
+ */
+export const isStillGoing = async (row: Row): Promise<boolean> => {
+  const asked = holder[KEY]?.isStillGoing(row) ?? Promise.resolve(false);
+  return within(asked, ANSWER_LIMIT).catch(() => false);
+};
 
 /** Whether posts go out by themselves, and what may keep them from it. */
 export const publishingState = (): { isOn: boolean; troubles: string[] } => ({

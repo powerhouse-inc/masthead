@@ -49,6 +49,11 @@ export interface PublishingDB {
      * no result, start or try of Masthead's own may change it.
      */
     due_at: string | null;
+    /**
+     * When a person has said that an earlier try isn't there. Each hand-over uses
+     * it up, and without it nothing goes that may be out.
+     */
+    word_at: string | null;
     /** Whoever claimed it, so that nobody else hands it over. */
     token: string | null;
     claimed_at: string | null;
@@ -177,6 +182,7 @@ async function open(relationalDb: IRelationalDb): Promise<PublishingTables> {
     .addColumn("failures", "integer", (col) => col.notNull())
     .addColumn("not_before", "varchar(32)")
     .addColumn("due_at", "varchar(32)")
+    .addColumn("word_at", "varchar(32)")
     .addColumn("token", "varchar(64)")
     .addColumn("claimed_at", "varchar(32)")
     .addColumn("handed_at", "varchar(32)")

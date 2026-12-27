@@ -100,11 +100,11 @@ it("begins anew when people have approved a changed text", () => {
 });
 
 describe("a main post went out", () => {
-  const main = { at: at("18:00") };
+  const planned = Date.parse(at("08:30"));
   const said = (result: Known, rest: Partial<Row> = {}) =>
     new Date(
       outSince(
-        main,
+        planned,
         known("blog", result, { handed_at: at("09:00"), ...rest }),
       ),
     ).toISOString();
@@ -123,9 +123,9 @@ describe("a main post went out", () => {
     const sent = { kind: "sent", at: at("09:02") } as const;
     expect(said(sent, tries)).toBe(at("09:02"));
   });
-  it("when somebody has saved its link, if Masthead never sent it", () => {
-    expect(outSince(main, undefined)).toBe(Date.parse(at("18:00")));
-    expect(outSince(main, row("blog"))).toBe(Date.parse(at("18:00")));
-    expect(said({ kind: "refused", reason: "" })).toBe(at("18:00"));
+  it("no earlier than it was planned, if nobody knows more", () => {
+    expect(outSince(planned, undefined)).toBe(planned);
+    expect(outSince(planned, row("blog"))).toBe(planned);
+    expect(said({ kind: "refused", reason: "" })).toBe(at("08:30"));
   });
 });

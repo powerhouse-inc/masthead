@@ -13,7 +13,7 @@ import type {
   PublishInput,
 } from "../../../integrations/types.js";
 import { cleanLine, cleanText } from "../../../lib/blog/escape.js";
-import { imagesIn, renderMarkdown, withImages } from "../../../lib/markdown.js";
+import { imagesIn, renderMarkdown, withCopies } from "../../../lib/markdown.js";
 import { publishInput } from "../../../lib/publish-input.js";
 import type { Wanted } from "./files.js";
 import { imagesFrom, isSeen } from "./images.js";
@@ -179,7 +179,7 @@ export function withImagesOf(
   const addresses = new Map(
     images.map(({ source, name }) => [source.slice(4), PLACEHOLDER + name]),
   );
-  const { markdown, left } = withImages(
+  const { markdown, left } = withCopies(
     copy.markdown,
     (src) => addresses.get(src) ?? src,
   );

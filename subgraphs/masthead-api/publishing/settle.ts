@@ -30,6 +30,7 @@ import {
 } from "./step.js";
 import {
   BLOG_SILENT,
+  isEarlierOut,
   LONG_IN_LINE,
   LOST_NOTES,
   mayBeOut,
@@ -71,7 +72,20 @@ export const noteOf = (
   publication: PublicationState,
   row: Row | undefined,
 ): { error?: string } =>
-  row?.unsure ? { error: mayBeOut(publication, row) } : {};
+  row && isDoubtful(row) ? { error: mayBeOut(publication, row) } : {};
+
+/** Whether anything of this post may be out on the channel, or an old version is. */
+const isDoubtful = (row: Row) => row.unsure || isEarlierOut(row);
+
+/**
+ * Whether the row has something from an earlier round that the post doesn't say
+ * yet. This round has sent nothing there.
+ */
+export const isUntold = (row: Row): boolean =>
+  !row.noted &&
+  row.sends === 0 &&
+  row.state === "known" &&
+  ["unclear", "earlier"].includes(resultIn(row)?.kind ?? "");
 
 /**
  * What the post itself leaves out once nothing can point to its article any
@@ -92,7 +106,7 @@ export const leftOutWithNote = (
       role !== undefined &&
       pointsToMain(role) &&
       (isPending(delivery) || (!approved && !isFinal(delivery)));
-    return isLeftOut && row?.unsure
+    return isLeftOut && row && isDoubtful(row)
       ? [
           record(channelId, row, {
             status: "SKIPPED",
@@ -318,7 +332,9 @@ export function createSettle(
           channel: nameOf(settings, channelId),
           where: whereToLook(settings, row),
         });
-        const isNew = status === "SENDING";
+        // Of an earlier round: before anything else goes, a person looks.
+        const isEarlier = isUntold(row) && delivery.approved;
+        const isNew = status === "SENDING" || isEarlier;
         // Nobody waited for it any more, and now it is known after all.
         const isLate = status === "UNCLEAR" && !row.noted;
         const isOut = (isPending(delivery) || isLate) && result.kind === "sent";
@@ -360,7 +376,7 @@ export function createSettle(
         ) {
           // It is out, and nobody needs its link any more.
           steps.push(record(channelId, row, { status: "SENT" }));
-        } else if (!row.noted) {
+        } else if (!row.noted && !isUntold(row)) {
           // The post says it already, and a crash came right after that.
           after.push([row, { noted: true, ...doubtOf(row, result) }]);
           continue;

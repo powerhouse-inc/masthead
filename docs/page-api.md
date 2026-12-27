@@ -440,6 +440,7 @@ query Deliveries($postId: OID!) {
       nextTryAt
       isOverdue
       canRetry
+      stillWaiting
       canConfirm
       needsLink
       canSkip
@@ -459,6 +460,8 @@ query Deliveries($postId: OID!) {
   }
 }
 ```
+
+`stillWaiting` says why a place can't be sent again yet: an earlier send of the post can still arrive there. Show it in place of the button, and ask again after a while. A place can be `UNCLEAR` the moment a post goes out anew, because an earlier version of it may be out there: `error` says so.
 
 **Each decision names `seenAt`,** the `at` of its delivery as the person has it before them. If something has happened since, the answer is `CONFLICT`, and nothing was changed. All of them answer like `mastheadSend`, with the post's new `revision`, and pressed twice they count once.
 
@@ -545,6 +548,7 @@ mutation Skip($postId: OID!, $channelId: OID!, $seenAt: DateTime!) {
 | `ONLY_SKIP`           | The refusal of the same name: what it points to is gone                                                                                                                                                                                     |
 | `PUBLISHING_OFF`      | The refusal of the same name. "It is there", "leave it out" and taking an article down work all the same                                                                                                                                    |
 | `SENDING`             | `REFUSED` with the message: nobody can decide while it is on its way                                                                                                                                                                        |
+| `STILL_WAITING`       | `REFUSED` with the message, for `sendAgain` only: an earlier send can still arrive. "It is there" and "leave it out" work                                                                                                                   |
 | `OUT_ALREADY`         | `REFUSED` with the message, and asks for the copy                                                                                                                                                                                           |
 | `CONFLICT`            | Shows the place again as it is now                                                                                                                                                                                                          |
 
@@ -597,7 +601,7 @@ Each error has a `code` in `extensions`, and a message for people that says what
 | `SLUG_USED_BEFORE`                                                                                                                                                          | Asks the person, and sends it again with `takeOver`: see above                                                                           |
 | `SITE_ADDRESS`, `REFRESH_URL`                                                                                                                                               | `INVALID` with the message, at the field that it names                                                                                   |
 | `LINK`, `LINK_UNSURE`, `LINK_NEEDED`, `ONLY_SKIP`, `PUBLISHING_OFF`                                                                                                         | The refusal of the same name: see "A place that needs a decision"                                                                        |
-| `OUT_ALREADY`, `IMAGE_NOT_FOUND`                                                                                                                                            | `REFUSED` with the message, and asks for the copy                                                                                        |
+| `OUT_ALREADY`, `IMAGE_NOT_FOUND`, `STILL_WAITING`                                                                                                                           | `REFUSED` with the message, and asks for the copy                                                                                        |
 | `SLUG_TAKEN`                                                                                                                                                                | `INVALID` with the message                                                                                                               |
 | `TOO_MUCH`                                                                                                                                                                  | `INVALID` with the message. `what` and `most` say of which limit in `lib/limits.ts`. After several texts at once, each is sent by itself |
 | `BUSY`                                                                                                                                                                      | `FAILED` with the message. Nothing has happened, and the same call can go again                                                          |

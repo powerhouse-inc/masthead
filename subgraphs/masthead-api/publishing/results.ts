@@ -11,7 +11,9 @@ import type { Row } from "./ledger.js";
 export type Known =
   | Exclude<SendResult, { kind: "running" }>
   /** Masthead stopped it before the hand-over. */
-  | { kind: "stopped"; reason: string };
+  | { kind: "stopped"; reason: string }
+  /** What an earlier round has sent is out, and this one hasn't sent anything. */
+  | { kind: "earlier"; reason: string; at?: string };
 
 const MINUTE = 60_000;
 
@@ -92,6 +94,9 @@ export function meaningOf(
     return { status: "NEEDS_ACTION", error };
   }
   const reason = shortened(result.reason, LONGEST_REASON);
+  if (result.kind === "earlier") {
+    return { status: "UNCLEAR", error: `${reason} ${where}` };
+  }
   if (isUnsure(row, result)) {
     const isNew = result.kind === "unclear";
     const why = isNew

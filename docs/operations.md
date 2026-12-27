@@ -7,13 +7,13 @@ Restore the Switchboard's databases, all of them. Never rebuild a Switchboard of
 - **There are two, and they belong together.** The documents are in the one that `PH_REACTOR_DATABASE_URL` names, and Masthead's own tables in the one of `DATABASE_URL`. Without these variables they are two folders of the Switchboard. Back up both at the same moment, and restore both from the same moment. If a post shows an old state in Masthead after a restore all the same, empty the tables `room` and `room_filled` in Masthead's own and restart: they are made again from the documents.
 - **Images and videos are in neither of them.** With `PH_ATTACHMENT_STORAGE=s3` they are in your bucket. Without it, and with Postgres, the Switchboard puts them into the system's temporary folder (`reactor-attachments`), where a restart of the computer can delete them. So use a bucket in production, and back it up as well. Without Postgres they are in the folder `attachments` beside the database.
 - **Keep the key of the channels' secrets,** `PH_WORKFLOWS_SECRETS_MASTER_KEY`, apart from the backup. If it isn't set, it is in the file `.ph/secrets.key`. Without it, every channel has to be connected again, and a publication's own AI key has to be entered again.
-- **Make sure that nothing is published meanwhile.** Nobody can tell from a backup what went out after it. Such posts may look scheduled again, and would go out twice. So follow the steps below.
+- **Make sure that nothing is published meanwhile.** Nobody can tell from a backup what went out after it, or what was corrected or withdrawn. Such posts may look scheduled again, and would go out twice. So follow the steps below.
 - **The history would no longer be what it was.** Before a post goes out, Masthead checks that everything in it still counts as it did when it came. A reactor that gets a post before the publication's groups refuses its operations at first and accepts them later. To Masthead that looks like a history that was changed, so it would refuse to publish honest posts, for good.
 - **Not everything is in the documents.** Who may open a drive, which posts are Masthead's, the keys of the channels and what was sent are in Masthead's own tables and in those of the Switchboard.
 
 ### Restoring, step by step
 
-After a restore, Masthead has forgotten what went out since the backup. Nobody can tell from the inside. Posts that are out look as if they were still to go, and would go out a second time. So you have to look at the channels once, and tell Masthead what is there. Plan an hour, and have an editor with you who knows the posts.
+After a restore, Masthead has forgotten what went out since the backup. Nobody can tell from the inside. Posts that are out look as if they were still to go, and would go out a second time. So you have to look at the channels once, and tell Masthead what is there. It has forgotten as well what people decided since: what they corrected, withdrew or left out. Plan an hour or two, and have an editor with you who knows the posts.
 
 **Before**
 
@@ -35,29 +35,46 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
    | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
    | It isn't there                                                | Nothing. It was written after the backup, and can't go out                                                                          |
    | It was an article on your own blog, and hasn't started        | Not what the next two rows say. See below                                                                                           |
-   | It has a time, and hasn't started                             | Take its time away, or archive it                                                                                                   |
+   | It has a time, and hasn't started                             | Archive it, so that nobody gives it a time again                                                                                    |
    | It has no time: it is an idea, a draft, in review or approved | Archive it, so that nobody gives it a time again. It got its time after the backup                                                  |
    | It is going out, and a place that is out isn't "Sent"         | Say of that place that it is there, and paste its link. This works for every place now, also if it waits, but not for your own blog |
-   | It is going out, and your own blog isn't "Sent"               | Nothing now. After step 10 Masthead puts the article there, or asks you: then send it again                                         |
+   | It is going out, and your own blog isn't "Sent"               | Nothing now. After step 11 Masthead puts the article there, or asks you: then send it again                                         |
    | It is going out, and a changed text waits for approval        | Approve the change first. Then say that it is there                                                                                 |
    | It is going out, and a place isn't on its channel             | Nothing. Masthead sends it, or asks you about it                                                                                    |
+
+   **A post for several channels that hasn't started, with only some of them out:** don't archive it. Take its time away, and take every place that is out off the post. What is left is reviewed and approved again, and gets a new time.
 
    Start with the teasers, and do the main place last: once that has its link, whatever still waits for it can go. Masthead sends by itself only what isn't more than two hours late.
 
    **An article on your own blog** is different, because it is gone. Its teasers are still out there, and lead to nothing until it is back. If you just gave its post a time again, the teasers would go out a second time. So:
 
    - Take its time away, and take every place that is out off the post. Only the blog is left, and what hasn't gone out. Don't change its address, so that the teasers find it again.
-   - Have it approved. After step 10, publish it.
+   - Have it approved. After step 11, publish it.
    - If the post isn't in Masthead at all, write it anew, with the old address, and send it to the blog only.
 
-8. Look at the posts whose time is in the last two hours or still to come today. If one of them is out, step 7 has been forgotten for it.
+**Bring back what people have decided since**
+
+8. Masthead has also forgotten every decision from after the backup. A post that was corrected has its old text again, with its old approval and its old time, and **would go out like that**. A post that was withdrawn is planned again. Masthead can't know any of this, so nothing that is planned may stay planned unless somebody has looked at it:
+
+   - Ask everybody who works with the publication what they have changed since the backup.
+   - **Go through every post that is approved or has a time, in the list as well as in the calendar, whatever its day.** Take its time away at once, also if you aren't sure. A post without a time never goes out. If there are few, do that with all of them first, and then read them in peace.
+   - Give a post its time back only after somebody who plans it has said that its text, its places, its images and its time are right. If the text was corrected, correct it again, and have it approved again. If it was withdrawn, archive it.
+   - **A post that is already going out** has no time to take away. Look at each of its places that isn't "Sent". If its text was corrected or the place was left out since, leave it out now.
+
+   Then the rest, which goes wrong more quietly:
+
+   - **Articles that were taken off the blog** are on it again since step 5. Take them off again now. That works while publishing is off.
+   - **Members** who were removed are back, and can approve and publish. Remove them again, and set changed roles again, before you have anything approved. New members are missing.
+   - **Channels** that were switched off or disconnected are on again. Switch them off. One that was connected anew has its old sign-in, so connect it again. Look at the rules for approvals and at the slots, too.
+
+9. Look at the whole list once more. Every post that still has a time has been read by somebody since the restore. If one of them is out already, step 7 has been forgotten for it. If you can't say that of all of them, publishing stays off.
 
 **Turn it on again**
 
-9. Wait until the backup is more than an hour and a half old. The workflow engine may still have a post in its line from the moment of the backup, and by then that can't go out any more.
-10. Set both back to what they were, and start the Switchboard again.
-11. Watch the first minutes. Whatever is due goes out, but nothing that is more than two hours late, also if it was on its way at the moment of the backup: a post that hasn't started is marked as missed, and a place of one that has asks an editor. Before anybody answers "send it again", they look at the channel.
-12. Publish the articles from step 7 that are to come back.
+10. Wait until the backup is more than an hour and a half old. The workflow engine may still have a post in its line from the moment of the backup, and by then that can't go out any more.
+11. Set both back to what they were, and start the Switchboard again.
+12. Watch the first minutes. Whatever is due goes out, but nothing that is more than two hours late, also if it was on its way at the moment of the backup: a post that hasn't started is marked as missed, and a place of one that has asks an editor. Before anybody answers "send it again", they look at the channel. **If a main post is there, look for its teasers as well,** before you say so: they may be out, too. After "it is there" Masthead sends them by itself only if the main post can't be out for more than two hours and their delay. Otherwise it asks, and for a teaser that is out, say that it is there.
+13. Publish the articles from step 7 that are to come back.
 
 `MASTHEAD_PUBLISHING` is on if it isn't set, or is `on`, `true`, `yes` or `1`. Anything else counts as off, also a misspelt `off`. While it is off, `mastheadFeatures` says so. A post that was on its way stays as it is, and an article can still be taken off the blog.
 
@@ -69,7 +86,7 @@ Two processes on the same databases can send a post twice, as each has locks of 
 
 A post that is being sent while the Switchboard stops may or may not arrive. Masthead then asks an editor to look.
 
-If a channel never answers, no other post goes to it until the Switchboard is restarted. The post says so after an hour, and asks for that.
+If a channel never answers, no other post goes to it until the Switchboard is restarted. The post says so after an hour, and asks for that. Until then it can't be sent to that channel again either, also not after it was left out and approved anew, because the first try can still arrive.
 
 ## The blog's address
 

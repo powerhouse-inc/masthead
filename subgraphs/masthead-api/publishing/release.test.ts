@@ -1,6 +1,7 @@
 import { modulesOf } from "../../../lib/publication.js";
 import type { Copy } from "./copies.js";
 import { dueOf } from "./due.js";
+import type { Row } from "./ledger.js";
 import { decisionOn, whenBroken, type Place } from "./release.js";
 import type { Delivery, PublicationState, State } from "./step.js";
 
@@ -55,7 +56,8 @@ const image: Copy["images"] = [
   { source: "src:https://a.example/a.png", shown: "a.png", name: "x.png" },
 ];
 
-const dueIn = (state: State) => dueOf(state, "x", [], modulesOf(settings));
+const dueIn = (state: State, ...rows: Row[]) =>
+  dueOf(state, "x", rows, modulesOf(settings));
 
 /** A post for X alone, as it is `minutes` after the start. */
 function alone(
@@ -101,8 +103,13 @@ function pointing(
     destinations: [place("substack", "MAIN"), place("x", role, delay)],
     deliveries: [delivery("substack", "SENT", main), one],
   };
+  // The channel has said when it went out.
+  const row = {
+    ...{ channel_id: "substack", state: "known", due_at: null },
+    result: JSON.stringify({ kind: "sent", at: state.deliveries[0].at }),
+  } as Row;
   return {
-    ...{ ...base, state, due: dueIn(state), delivery: one },
+    ...{ ...base, state, due: dueIn(state, row), delivery: one },
     copy: copy("x", { role, text: "Read {link}" }),
   };
 }
