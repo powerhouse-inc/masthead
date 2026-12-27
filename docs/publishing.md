@@ -70,8 +70,12 @@ it waits for a network. The first line that doesn't hold ends it.
 A post is held back until what holds it is over: it goes out, gets another time or
 none, or is archived.
 
+Before any lock, a change of the slots that broke off is taken back (`settle` in
+`access.ts`). As long as that fails, a post that may lose its time again is held
+(`mayMoveBack` in `replans.ts`), and nothing goes out by that time.
+
 Before line 3, a swap of times that a crash has cut in half is finished
-(`swaps.ts`). If that isn't certain, both posts are held until a person has given
+(`swaps.ts`), unless one of its times is about to be taken back. If that isn't certain, both posts are held until a person has given
 them a time.
 
 A channel that is off, disconnected or gone stops only its own place, which

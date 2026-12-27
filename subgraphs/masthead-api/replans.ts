@@ -165,6 +165,23 @@ export function requireSettled(
   );
 }
 
+/**
+ * Whether the post may have its time only until a change of the slots is taken
+ * back, so that it must not go by that. Hold the publication's lock, and call
+ * `settle` before that.
+ */
+export function mayMoveBack(
+  driveId: DriveId,
+  postId: string,
+  slotAt: string,
+): boolean {
+  if (settled.has(driveId)) return false;
+  const moves = broken.get(driveId)?.moves;
+  // Not even the note could be read.
+  if (!moves) return true;
+  return moves.some((one) => one.postId === postId && one.to.slotAt === slotAt);
+}
+
 // ── the change ────────────────────────────────────────────────────────────
 
 /**
@@ -244,14 +261,14 @@ async function putRight(
   isTogether: boolean,
 ): Promise<boolean> {
   const publication = await findPublication(driveId);
+  // There is none, or it can't be found for a moment: that settles nothing.
+  if (!publication) return false;
   const db = await keptTables();
-  const row =
-    publication &&
-    (await db
-      .selectFrom("replans")
-      .selectAll()
-      .where("publication_id", "=", publication.header.id)
-      .executeTakeFirst());
+  const row = await db
+    .selectFrom("replans")
+    .selectAll()
+    .where("publication_id", "=", publication.header.id)
+    .executeTakeFirst();
   if (!row) {
     isSettled(driveId);
     return false;

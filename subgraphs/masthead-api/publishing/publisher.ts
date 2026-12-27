@@ -8,7 +8,7 @@
  * and `words.ts` what people are told.
  */
 import { within } from "../../../processors/post-index/patience.js";
-import { publicationLock } from "../access.js";
+import { publicationLock, settle } from "../access.js";
 import type { Engine } from "../engine/engine.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
@@ -123,6 +123,8 @@ export function createPublisher(
     if (!named) return nothing(Date.now() + HELD_AGAIN);
     // Never set up.
     if (!driveId) return nothing();
+    // A change of the slots that broke off: before anything goes by a slot.
+    await settle(driveId, true);
     return withLock(publicationLock(driveId), () =>
       withLock(postLock(postId), async () => {
         const post = await readPost(postId);

@@ -8,12 +8,13 @@
  */
 import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
-import { publicationLock } from "../access.js";
+import { publicationLock, settle as settleSlots } from "../access.js";
 import { note, takenBy } from "../claims.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
 import { madeFor } from "../permissions/create.js";
 import {
+  driveOf,
   findPublication,
   isPostOf,
   type DriveId,
@@ -22,7 +23,10 @@ import {
 import { switchboard } from "../permissions/switchboard.js";
 import type { PostDocument } from "../post-access.js";
 import type { PostsDB, PostTables } from "../post-tables.js";
+import { requireSettled } from "../replans.js";
+import { together } from "../room/news.js";
 import { write } from "../writes.js";
+import { MOVING_BACK } from "./words.js";
 
 type Schedule = GlobalStateOf<typeof Post>["schedule"];
 type Swap = PostsDB["swaps"];
@@ -84,6 +88,14 @@ async function settle(
     return undefined;
   }
   if (isFixed(b)) return { isDone: false, reason: HALF };
+  const driveId = driveOf(publication);
+  try {
+    // One of these times may be taken back in a moment.
+    const about = { postIds: [swap.post_a, swap.post_b] };
+    requireSettled(driveId, { ...about, slotAt: first?.slotAt });
+  } catch {
+    return { isDone: false, reason: MOVING_BACK };
+  }
   const who = { by: { id: swap.by_id }, at: new Date().toISOString() };
   if (first) {
     const claim = {
@@ -100,11 +112,12 @@ async function settle(
     await note(db, claim);
   }
   const { client: clients } = switchboard();
-  await write({ clients }, Post, b, [
-    first
-      ? Post.actions.schedule({ ...first, ...who })
-      : Post.actions.unschedule(who),
-  ]);
+  const step = first
+    ? Post.actions.schedule({ ...first, ...who })
+    : Post.actions.unschedule(who);
+  await together(driveId, [swap.post_a, swap.post_b], () =>
+    write({ clients }, Post, b, [step]),
+  );
   await over();
   return { isDone: true };
 }
@@ -140,6 +153,7 @@ export async function settleSwaps(db: PostTables): Promise<void> {
       const post = (await read.getMany([row.post_a])).at(0);
       const driveId = post && (madeFor(post) as DriveId | undefined);
       if (!driveId) continue;
+      await settleSlots(driveId, true);
       await withLock(publicationLock(driveId), async () => {
         const publication = await findPublication(driveId);
         if (publication) await settle(db, row, publication);

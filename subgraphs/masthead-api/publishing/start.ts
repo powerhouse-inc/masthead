@@ -30,7 +30,8 @@ import {
   type State,
   type Step,
 } from "./step.js";
-import { nameOf, troubleOf } from "./words.js";
+import { mayMoveBack } from "../replans.js";
+import { MOVING_BACK, nameOf, troubleOf } from "./words.js";
 
 const { actions } = Post;
 
@@ -71,6 +72,10 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     const held = await ledger.held(id);
     if (held && !held.passes && held.slot_at === schedule.slotAt) {
       return nothing();
+    }
+    if (mayMoveBack(at.driveId, id, schedule.slotAt)) {
+      await hold(post, MOVING_BACK, true);
+      return nothing(Date.now() + ASK_AGAIN);
     }
     const swap = await parts.settleSwap(id, publication);
     if (swap?.isDone === false) {
