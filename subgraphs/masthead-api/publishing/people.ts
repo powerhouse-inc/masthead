@@ -316,12 +316,14 @@ const canBeThere = (delivery: Delivery) =>
   (isTurnedOff() && !["SENT", "SKIPPED"].includes(delivery.status));
 
 /**
- * When it went out, for the teasers that wait for it. If nobody knows, it is the
- * earliest that it can have been, and never the moment in which somebody says
- * that it is there: after a restore that can be days later, and its teasers can
- * be out as well.
+ * When it went out, for the teasers that wait for it. What people publish by hand
+ * is out once they say so, however late that is. Of what Masthead sends itself, it
+ * is the earliest that it can have been if nobody knows, and never the moment in
+ * which somebody says that it is there: after a restore that can be days later,
+ * and its teasers can be out as well.
  */
 function outAt({ at, delivery, row, rows, kind, isOut }: AtDelivery): string {
+  if (kind === "handoff") return now();
   const result = resultIn(row);
   const known =
     result?.kind === "sent" || result?.kind === "earlier"
@@ -331,10 +333,6 @@ function outAt({ at, delivery, row, rows, kind, isOut }: AtDelivery): string {
   const tried = row?.unsure_since ?? row?.handed_at;
   const sentAt = known ?? (isSent || isTurnedOff() ? tried : undefined);
   if (sentAt != null) return sentAt;
-  // Nobody publishes it by hand before they are asked to.
-  if (kind === "handoff" && delivery.status === "NEEDS_ACTION") {
-    return delivery.at;
-  }
   const { global } = at.post.state;
   const moduleOf = modulesOf(at.publication.state.global);
   // Not by the row: that has the last time that somebody wanted it.
@@ -667,7 +665,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSaveLink", {
     description:
-      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then, if the post was sent, or somebody was asked to publish it, less than two hours before that. Otherwise it asks first.",
+      "The link of what somebody has published by hand, or of a post that is out and gave no link. It has to be on the channel's address, lead to no draft, and answer. If the channel has no address, `LINK_UNSURE` names the link's host and asks once. What waits for it goes out then, after its delay. If Masthead sent the post itself, that has to be less than two hours ago, or it asks first.",
     args: {
       ...DELIVERY,
       url: ph.String({ required: true }),

@@ -406,29 +406,32 @@ describe("a teaser", () => {
       expect(said(id).status).toBe("SENT");
     }
 
-    it("published by hand within two hours: it goes", async () => {
+    it.each(["10:55", "16:00"])(
+      "published by hand, and its link is saved at %s: they go after their delay",
+      async (time) => {
+        const id = await world.post({ to: to(letter) });
+        await world.at("09:00", id);
+        expect(said(id, letter).status).toBe("NEEDS_ACTION");
+        await world.at(time, id);
+        await isThere(id, letter);
+        expect(teasers()).toBe(1);
+        expect(said(id).status).toBe("SENT");
+      },
+    );
+
+    it("published by hand, and days later its link is saved right before a crash", async () => {
       const id = await world.post({ to: to(letter) });
       await world.at("09:00", id);
-      expect(said(id, letter).status).toBe("NEEDS_ACTION");
-      world.clock("10:55");
-      await isThere(id, letter);
-      expect(said(id).status).toBe("SENT");
-    });
-
-    it("counted from when a person was asked, if that was late", async () => {
-      const id = await world.post({ to: to(letter) });
-      await world.at("10:30", id);
-      world.clock("12:20");
-      await isThere(id, letter);
-      expect(said(id).status).toBe("SENT");
-    });
-
-    it("published by hand, hours after somebody was asked to", async () => {
-      const id = await world.post({ to: to(letter) });
-      await world.at("09:00", id);
-      world.clock("16:00");
-      await isThere(id, letter);
-      await asks(id);
+      await back(id, 72 * HOUR);
+      // Only the post says so: the row is written after it.
+      await world.says(
+        ...([id, letter, "SENT", "https://daily.substack.com/p/1"] as const),
+      );
+      world.restart();
+      await world.at(9, id);
+      expect(teasers()).toBe(0);
+      await world.at(2, id);
+      expect(teasers()).toBe(1);
     });
 
     it("in the days after a restore, for a post that was overlooked", async () => {

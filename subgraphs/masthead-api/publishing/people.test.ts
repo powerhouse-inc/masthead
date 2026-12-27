@@ -912,8 +912,13 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
     expect(world.engine.tries).toHaveLength(2);
   });
 
-  it.each(["webhook", "substack"])(
-    "a teaser that was overlooked asks, and doesn't go days later: %s",
+  // What people publish by hand is out from their word on, as the spec has it. So
+  // `docs/operations.md` says to leave those teasers out first.
+  it.each([
+    ["webhook", "asks, and doesn't go days later"],
+    ["substack", "goes, as after every link that somebody saves"],
+  ])(
+    "with the link of a main place on %s, a teaser that was overlooked %s",
     async (moduleId) => {
       vi.unstubAllEnvs();
       const main = moduleId === "webhook" ? hook : letter;
@@ -943,6 +948,10 @@ describe("with MASTHEAD_PUBLISHING=off", () => {
       world.clock(11);
       await scheduler.wake(id);
       await scheduler.idle();
+      if (main === letter) {
+        expect(world.engine.tries).toHaveLength(1);
+        return;
+      }
       expect(world.engine.tries).toEqual([]);
       expect(world.deliveryOf(id, x)).toMatchObject({
         status: "FAILED",

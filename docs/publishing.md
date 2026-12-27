@@ -289,11 +289,14 @@ than the latest that it can have been, and is late by the earliest: the hand-ove
 So if a link is pasted hours after Masthead has sent the post, its teasers ask
 first.
 
-**If a person says that the main post is there,** that says nothing of when it went
-out. After a restore it can have been days ago, and its teasers can be out as well.
-So it counts from the last time at which it can't have been out yet: the hand-over,
-or the moment in which somebody was asked to publish it by hand, or else the time
-at which it was due. Its teasers go by themselves only if that is less than their
+**A main post that people publish by hand** is out from the moment in which somebody
+saves its link. Its teasers go after their delay from then on, without asking,
+however late that is.
+
+**If a person says of a place that Masthead sends itself that the main post is
+there,** that says nothing of when it went out. After a restore it can have been days
+ago, and its teasers can be out as well. So it counts from the last time at which it
+can't have been out yet: the hand-over, or else the time at which it was due. Its teasers go by themselves only if that is less than their
 delay and two hours ago. Otherwise they ask, also if somebody has really published
 it just now.
 

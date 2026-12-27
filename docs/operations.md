@@ -44,7 +44,7 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
 
    **A post for several channels that hasn't started, with only some of them out:** don't archive it. Take its time away, and take every place that is out off the post. What is left is reviewed and approved again, and gets a new time.
 
-   Start with the teasers, and do the main place last: once that has its link, whatever still waits for it can go. Masthead sends by itself only what isn't more than two hours late.
+   Start with the teasers, and do the main place last: once that has its link, whatever still waits for it can go. Masthead sends by itself only what isn't more than two hours late. **A main place that people publish by hand, such as Substack, is the exception:** saving its link sends that post's teasers, however late that is, and a second time if they were out already. So say of its teasers first that they are there, or leave them out.
 
    **An article on your own blog** is different, because it is gone. Its teasers are still out there, and lead to nothing until it is back. If you just gave its post a time again, the teasers would go out a second time. So:
 

@@ -89,7 +89,11 @@ function firstDue(
     ({ channelId }) => channelId === role?.channelId,
   );
   if (main?.status !== "SENT" || !main.url) return null;
-  const mainPlanned = Date.parse(start) + role!.delayMinutes * MINUTE;
+  // By hand it is out once somebody says so, also if its row doesn't have that.
+  const isByHand = moduleOf(main.channelId)?.delivery.kind === "handoff";
+  const mainPlanned = isByHand
+    ? Date.parse(main.at)
+    : Date.parse(start) + role!.delayMinutes * MINUTE;
   const since = outSince(mainPlanned, rowOf(main.channelId));
   // A copy that only has a {link} in its text has its delay from the start.
   return waitsForLink(place, moduleOf)

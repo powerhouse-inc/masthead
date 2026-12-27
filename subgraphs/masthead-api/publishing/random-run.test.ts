@@ -368,8 +368,6 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   const wanted = new Map<string, Asking[]>();
   /** When somebody has said that a place is out, and whether it was taken. */
   const saidOut = new Map<string, Asking & { isTaken?: boolean }>();
-  /** When this run first saw that a person was asked for a place by hand. */
-  const askedAt = new Map<string, number>();
   /** When a place was last tried, by its round. */
   const lastTry = new Map<string, number>();
   /** When a place really went out, by its round. */
@@ -419,19 +417,19 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       // Whichever was first, as it was out by then.
       from = Math.min(out ?? Infinity, said?.from ?? Infinity);
       // Without a yes, nobody knows whether their word has counted. With one,
-      // it is there, and nobody knows since when: not before it was to go, or
-      // for a place by hand before somebody was asked for it.
+      // it is there, and nobody knows since when: not before it was to go. Only
+      // what people publish by hand is out from their word on.
       const words = wanted.get(placeOf(postId, main!.channelId)) ?? [];
       const isByHand = main!.channelId === letter;
-      const asked = askedAt.get(inRound(postId, letter)) ?? Date.now();
-      const latest = isCalm
-        ? endOf(said ?? { from: 0 })
-        : Math.max(
-            isByHand ? asked : to,
-            // Or it can only have gone out with its last try.
-            lastTry.get(inRound(postId, main!.channelId)) ?? 0,
-            ...words.map(endOf),
-          );
+      const latest =
+        isCalm || isByHand
+          ? endOf(said ?? { from: 0 })
+          : Math.max(
+              to,
+              // Or it can only have gone out with its last try.
+              lastTry.get(inRound(postId, main!.channelId)) ?? 0,
+              ...words.map(endOf),
+            );
       to = Math.min(out ?? Infinity, said?.isTaken ? latest : Infinity);
     }
     const delay = place.delayMinutes * MINUTE;
@@ -598,10 +596,6 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     for (const [short, postId] of owner) {
       const state = stateOf(postId);
       for (const { channelId, status, error } of state.deliveries) {
-        const place = inRound(postId, channelId);
-        if (status === "NEEDS_ACTION" && !askedAt.has(place)) {
-          askedAt.set(place, Date.now());
-        }
         if (channelId === "blog" || channelId === letter) continue;
         const key = `${short} ${nameOf(channelId)}`;
         if (/lost its sealed copy/.test(error ?? "")) {
