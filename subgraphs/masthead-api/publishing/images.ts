@@ -148,20 +148,45 @@ function whyMissing({ shown }: Outside, row: ImageRow | undefined): string {
 
 /**
  * What stands in the way of an approval at `approvedAt`: images without a copy
- * that was there by then, so that nobody can have seen it.
+ * that was there by then, so that nobody can have seen it, or more of them than
+ * a post can have. They are counted here once more, because one can have been
+ * put back that was copied while others weren't in the text.
  */
 export async function missingImages(
-  ledger: Pick<Ledger, "imagesOf">,
+  ledger: Pick<Ledger, "imagesOf" | "filesOf">,
   postId: string,
   images: readonly Outside[],
   approvedAt: string,
+  /** Those of all the post's places, if only some are approved. */
+  ofPost: readonly Outside[] = images,
 ): Promise<string[]> {
   if (images.length === 0) return [];
   const rows = await ledger.imagesOf(postId);
-  return images.flatMap((image) => {
-    const row = rows.find(({ key }) => key === keyOf(image.address));
+  const rowOf = ({ address }: Outside) => {
+    const key = keyOf(address);
+    return rows.find((row) => row.key === key);
+  };
+  const missing = images.flatMap((image) => {
+    const row = rowOf(image);
     return isSeen(row, approvedAt) ? [] : [whyMissing(image, row)];
   });
+  if (missing.length > 0) return missing;
+  const shown = [...ofPost, ...images].map(rowOf);
+  const bytes = bytesOf(shown, await ledger.filesOf(postId));
+  return bytes > MOST_BYTES ? [TOO_MUCH] : [];
+}
+
+/** How large these copies are together, each counted once. */
+function bytesOf(
+  rows: readonly (ImageRow | undefined)[],
+  files: Awaited<ReturnType<Ledger["filesOf"]>>,
+): number {
+  const names = new Set(
+    rows.map((row) => (row?.state === "copied" ? row.name : null)),
+  );
+  return files
+    .filter(({ name }) => names.has(name))
+    .reduce((sum, { bytes }) => sum + bytes, 0);
 }
 
 /** Whether there was a copy that people could look at by then. */
@@ -283,14 +308,8 @@ export function createCopier({
       ledger.imagesOf(post_id),
       ledger.filesOf(post_id),
     ]);
-    const names = new Set(
-      rows
-        .filter((one) => one.state === "copied" && one.unused_since === null)
-        .map(({ name }) => name),
-    );
-    const bytes = files
-      .filter(({ name }) => names.has(name))
-      .reduce((sum, one) => sum + one.bytes, 0);
+    const used = rows.filter((one) => one.unused_since === null);
+    const bytes = bytesOf(used, files);
     if (bytes + file.bytes > MOST_BYTES) return TOO_MUCH;
     const source = `src:${address}`;
     const now = () => new Date().toISOString();

@@ -224,6 +224,30 @@ describe("the limit of a post", () => {
   });
 });
 
+it("counts all images that a post shows once more for its approval", async () => {
+  const all = ["a", "b", "c"].map(image);
+  const large = Math.floor(MOST_BYTES * 0.4);
+  fetchImage.mockImplementation(() =>
+    Promise.resolve({ ...fetched("AAAA"), bytes: large }),
+  );
+  // One after another, so that each fits while the others aren't in the text.
+  for (const one of all) {
+    await ledger.wantImages(postId, [one]);
+    const own = (await rows()).find(({ address }) => address === one.address)!;
+    await ledger.noteUse(postId, [own.key]);
+    await copier.copy(postId);
+  }
+  expect(await states()).toEqual(["copied", "copied", "copied"]);
+  const later = new Date(START + MINUTE).toISOString();
+  const missing = (images: typeof all, ofPost?: typeof all) =>
+    missingImages(ledger, postId, images, later, ofPost);
+  expect(await missing(all.slice(0, 2))).toEqual([]);
+  expect(await missing(all)).toEqual([TOO_MUCH]);
+  // Also if only one of its places is approved anew.
+  expect(await missing(all.slice(0, 1), all)).toEqual([TOO_MUCH]);
+  expect(await missing(all.slice(0, 1), all.slice(0, 2))).toEqual([]);
+});
+
 describe("a copy that is in no text any more", () => {
   const DAY = 24 * 60 * MINUTE;
   let bodies: Map<string, string | undefined>;

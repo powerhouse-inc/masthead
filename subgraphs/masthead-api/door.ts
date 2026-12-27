@@ -304,9 +304,12 @@ async function requireImages(
     type === "REVIEW"
       ? post.destinations.map((place) => place.channelId)
       : [channelId];
-  const images = outsideImages(post, publication.state.global, places);
+  const { global } = publication.state;
+  const images = outsideImages(post, global, places);
+  const all = post.destinations.map((place) => place.channelId);
+  const ofPost = outsideImages(post, global, all);
   const missing = await missingImages(
-    ...([ledger, header.id, images, timestampUtcMs] as const),
+    ...([ledger, header.id, images, timestampUtcMs, ofPost] as const),
   );
   if (missing.length === 0) return;
   // Also if nobody has asked for them yet, or this text isn't saved.
