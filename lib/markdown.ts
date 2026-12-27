@@ -367,16 +367,54 @@ export function withImages(
   return { markdown: text, left: [...left] };
 }
 
-const fixed = recent(
-  (markdown) =>
-    withImages(markdown, (src) =>
-      /^https:/i.test(src) ? "https://masthead.invalid/copy" : src,
-    ).left,
-);
+/**
+ * Where images from other servers stand until their copies take their place, as
+ * `STAND_IN + number`. All are of the same length, because the slow search counts
+ * characters: the checks before a review don't know the copies' addresses yet,
+ * and have to find the same as the publisher.
+ */
+const STAND_IN = "https://masthead-copy.invalid/";
+const A_STAND_IN = /https:\/\/masthead-copy\.invalid\/(\d{9})/g;
+
+const standingIn = recent((markdown) => {
+  const text = cleanText(markdown);
+  const numbers = new Map<string, string>();
+  // Far from whatever number somebody may have written there themselves.
+  let next = 100_000_000;
+  const taken = new Set(Array.from(text.matchAll(A_STAND_IN), ([one]) => one));
+  const standInOf = (src: string) => {
+    if (!/^https:/i.test(src) || src.startsWith(STAND_IN)) return src;
+    let own = numbers.get(src);
+    if (own === undefined) {
+      do own = `${STAND_IN}${next++}`;
+      while (taken.has(own));
+      numbers.set(src, own);
+    }
+    return own;
+  };
+  const { markdown: moved, left } = withImages(text, standInOf);
+  const sources = new Map([...numbers].map(([src, own]) => [own, src]));
+  return { markdown: moved, left, sources };
+});
 
 /**
- * The addresses of the images that no copy can take the place of, because of
- * how they are written.
+ * The text with each image from another server at its copy's address, and those
+ * `left` that no copy can take the place of, because of how they are written.
  */
+export function withCopies(
+  markdown: string,
+  addressOf: AddressOf,
+): { markdown: string; left: readonly string[] } {
+  const { markdown: moved, left, sources } = standingIn(markdown);
+  return {
+    markdown: moved.replace(A_STAND_IN, (own) => {
+      const src = sources.get(own);
+      return src === undefined ? own : addressOf(src);
+    }),
+    left,
+  };
+}
+
+/** What `withCopies` would leave, for the checks before a review. */
 export const fixedImages = (markdown: string): readonly string[] =>
-  markdown.includes("![") ? fixed(markdown) : [];
+  markdown.includes("![") ? standingIn(markdown).left : [];

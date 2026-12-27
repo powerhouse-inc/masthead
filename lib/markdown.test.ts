@@ -1,4 +1,10 @@
-import { imagesIn, renderMarkdown, withImages } from "./markdown.js";
+import {
+  fixedImages,
+  imagesIn,
+  renderMarkdown,
+  withCopies,
+  withImages,
+} from "./markdown.js";
 
 const html = (md: string) => renderMarkdown(md).html;
 const text = (md: string) => renderMarkdown(md).text;
@@ -206,5 +212,55 @@ describe("withImages", () => {
       markdown: text,
       left: [],
     });
+  });
+});
+
+describe("withCopies", () => {
+  /** As the publisher has them: a long name, and another one for each image. */
+  const copyOf = (src: string) =>
+    `https://masthead-media.invalid/${src.length}-${"0".repeat(36)}.png`;
+
+  it("leaves exactly what the checks before a review have named", () => {
+    let count = 0;
+    // Around the limit of the slow search.
+    for (let images = 40; images <= 48; images += 4) {
+      for (let again = 6; again <= 10; again++) {
+        const all = Array.from(
+          { length: images },
+          (_, n) => `![i](https://a.example/${n}.png)`,
+        );
+        const code = Array.from({ length: again }, () => all.join(" "));
+        const text = `\`\`\`\n${code.join("\n")}\n\`\`\`\n\n${all.join("\n\n")}`;
+        const named = fixedImages(text);
+        const { markdown, left } = withCopies(text, copyOf);
+        expect(left).toEqual(named);
+        const others = imagesIn(markdown).filter(({ src }) =>
+          src.startsWith("https://a.example/"),
+        );
+        expect(others.length === 0).toBe(named.length === 0);
+        count += named.length > 0 ? 1 : 0;
+      }
+    }
+    // Some are over the limit, and some aren't.
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(15);
+  }, 60_000);
+
+  it("moves each image to its own copy, and nothing else", () => {
+    const text =
+      "![a](https://a.example/a.png) `https://masthead-copy.invalid/100000000` [l](https://a.example/a.png) ![b](https://a.example/bb.png) ![c](http://a.example/c.png)";
+    const { markdown, left } = withCopies(text, copyOf);
+    expect(left).toEqual([]);
+    expect(markdown).toBe(
+      text
+        .replace(
+          "![a](https://a.example/a.png",
+          `![a](${copyOf("https://a.example/a.png")}`,
+        )
+        .replace(
+          "https://a.example/bb.png",
+          copyOf("https://a.example/bb.png"),
+        ),
+    );
   });
 });
