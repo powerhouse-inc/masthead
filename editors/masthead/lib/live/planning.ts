@@ -14,7 +14,6 @@ import { roomOf } from "../room.js";
 import { Refused } from "./errors.js";
 import {
   CONFIRM,
-  COPY_IMAGE,
   PUBLISH_NOW,
   RETRY,
   SAVE_LINK,
@@ -90,9 +89,7 @@ export function planActions(
 }
 
 /** Of a post that is on its way. The publisher brings the calls. */
-export function deliveryActions(work: Work): DeliveryActions & {
-  copyAgain: (postId: string, url: string) => Answering;
-} {
+export function deliveryActions(work: Work): DeliveryActions {
   const { address, change, post, run, send } = work;
 
   /** One decision, about the place as the person has it before them. */
@@ -161,12 +158,6 @@ export function deliveryActions(work: Work): DeliveryActions & {
             posts.get(postId)?.state.offBlogAt ?? undefined;
           await change(until, TAKE_OFF_BLOG, { postId }, { find });
         },
-        { postId },
-      ),
-    copyAgain: (postId, address) =>
-      run(
-        async (until) =>
-          void (await change(until, COPY_IMAGE, { postId, address })),
         { postId },
       ),
   };

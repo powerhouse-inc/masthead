@@ -14,7 +14,7 @@ import type {
 import { newNonce } from "../once.js";
 import { Cancelled, Refused } from "./errors.js";
 import type { Files } from "./files.js";
-import { CREATE_POST } from "./queries.js";
+import { COPY_IMAGE, CREATE_POST } from "./queries.js";
 import { refusalFrom } from "./refusing.js";
 import type { Named, Step } from "./sending.js";
 import type { Work } from "./work.js";
@@ -235,6 +235,13 @@ export function writingActions(work: Work, files: Files): WritingActions {
         { postId, named },
       );
     },
+
+    copyAgain: (postId, address) =>
+      run(
+        async (until) =>
+          void (await change(until, COPY_IMAGE, { postId, address })),
+        { postId },
+      ),
 
     submit: (postId) =>
       run(
