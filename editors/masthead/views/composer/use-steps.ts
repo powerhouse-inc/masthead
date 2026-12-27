@@ -1,21 +1,37 @@
 /** The steps of a post, each saved first and said afterwards. */
-import type { Answer, PostDoc } from "../../lib/newsroom.js";
+import { goneOnSays, movedSays } from "../../lib/board-after.js";
+import type { BoardMove } from "../../lib/board-moves.js";
+import type { Answer, Answering, PostDoc, Ready } from "../../lib/newsroom.js";
 import { stepSeen } from "../../lib/revision.js";
 import { approvedSays, plannedSays } from "../../lib/said.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { quoted } from "../../lib/standing.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  useRoom,
+} from "../../lib/use-newsroom.js";
 import type { Draft } from "./draft.js";
+import { refusal } from "./saver.js";
 
 export type Steps = ReturnType<typeof useSteps>;
 
 export function useSteps(draft: Draft) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const newest = useLatest();
+  const { post } = draft.view();
+  const { act, isBusy } = useAct(post);
   const { postId } = draft;
   const latest = (posts: readonly PostDoc[]) =>
     posts.find(({ id }) => id === postId) ?? draft.view().post;
+  /** The same words as after a move on the Board. */
+  const says =
+    (kind: BoardMove["kind"]) =>
+    (_: unknown, { posts }: Ready, now: number) =>
+      movedSays({ kind } as BoardMove, latest(posts), room, now);
 
-  const { state } = draft.view().post;
+  const { state } = post;
   const { status, schedule } = state;
   /** So that nobody takes back an approval that isn't on their screen. */
   const seen = stepSeen(state);
@@ -24,22 +40,37 @@ export function useSteps(draft: Draft) {
   const losesNothing =
     status === "PUBLISHED" || (status === "DRAFT" && !schedule);
 
+  /** Only the text that went back, and not what somebody has written since. */
+  const submitAgain = (left: PostDoc): Answering => {
+    const now = newest();
+    const posts = now.status === "ready" ? now.posts : [];
+    const message = goneOnSays(left, latest(posts));
+    return message === null
+      ? actions.submit(postId)
+      : Promise.resolve(refusal(message));
+  };
+
   return {
     isBusy,
     losesNothing,
     submit: () =>
       act(() => draft.step(() => actions.submit(postId)), {
-        done: "It is in review now.",
+        done: says("submit"),
       }),
-    withdraw: () =>
-      act(() => draft.step(() => actions.withdraw(postId, seen)), {
-        done: "Back in draft.",
+    withdraw() {
+      let left = post;
+      return act(() => draft.step(() => actions.withdraw(postId, seen)), {
+        done(value, ready, now) {
+          left = latest(ready.posts);
+          return says("withdraw")(value, ready, now);
+        },
         // Its approval doesn't come back with it.
-        undo: wasApproved ? undefined : () => actions.submit(postId),
-      }),
+        undo: wasApproved ? undefined : () => submitAgain(left),
+      });
+    },
     resubmit: () =>
       act(() => draft.step(() => actions.resubmit(postId, seen)), {
-        done: "It is in review again.",
+        done: says("resubmit"),
       }),
     approve: () =>
       act(() => draft.judge((read) => actions.approve(read)), {
@@ -54,13 +85,14 @@ export function useSteps(draft: Draft) {
       }),
     archive: () =>
       act(() => draft.step(() => actions.archive(postId, seen)), {
-        done: "Archived.",
+        done: says("archive"),
         undo: losesNothing ? () => actions.restore(postId) : undefined,
       }),
-    restore: () => act(() => actions.restore(postId), { done: "It is back." }),
+    restore: () =>
+      act(() => actions.restore(postId), { done: says("restore") }),
     takeOffBlog: () =>
       act(() => actions.takeOffBlog(postId), {
-        done: "It is off the blog now.",
+        done: `${quoted(post)} is off the blog now.`,
       }),
   };
 }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom } from "../dev/sample.js";
 import { atDesk, refusal, value } from "../dev/testing.js";
-import { outsideIn, whyImagesWait } from "./outside.js";
+import { outsideIn, shownOf, whyImagesWait } from "./outside.js";
 import { stepSeen } from "./revision.js";
 import { whatIsNew } from "./what-is-new.js";
 import { roomOf } from "./room.js";
@@ -64,6 +64,22 @@ describe("images from other servers", () => {
     expect(await value(actions.approve(post()))).toBe("approved");
   });
 
+  it("arrive in a text that somebody has open already", async () => {
+    const { room, post, wren } = await inReview(FINE);
+    const opened = post();
+    room.skip(5000);
+    room.tick();
+    const shown = shownOf(opened, post());
+    expect(shown?.outside).toMatchObject([{ state: "COPIED" }]);
+    // Of another text it is still what was opened.
+    const body = "Look away.";
+    await value(
+      wren.editPost("battery", { body }, post().state.contentRevision),
+    );
+    expect(shownOf(opened, post())).toBe(opened);
+    expect(shownOf(null, post())).toBeNull();
+  });
+
   it("stop the post if one can't be had, with the reason", async () => {
     const { room, post, wren } = await inReview(FINE, GONE);
     room.skip(5000);
@@ -79,6 +95,41 @@ describe("images from other servers", () => {
       wren.editPost("battery", { body: "Look." }, post().state.contentRevision),
     );
     expect(post().outside).toEqual([]);
+  });
+
+  it("can be copied again, by whoever may change the post", async () => {
+    const LATER = "https://pictures.example/later.png";
+    const { room, post, wren } = await inReview(LATER);
+    room.skip(5000);
+    room.tick();
+    expect(post().outside).toMatchObject([{ state: "FAILED" }]);
+    expect(whyImagesWait(post())).toMatch(/Have it copied again/);
+    const mika = room.deskOf("mika").snapshot().actions;
+    expect((await refusal(mika.copyAgain("battery", LATER))).code).toBe(
+      "FORBIDDEN",
+    );
+    expect((await refusal(wren.copyAgain("battery", FINE))).message).toMatch(
+      /doesn’t show this image/,
+    );
+    const { revision } = post();
+    await value(wren.copyAgain("battery", LATER));
+    expect(post()).toMatchObject({ revision, outside: [{ state: "COPYING" }] });
+    room.skip(5000);
+    room.tick();
+    expect(post().outside).toMatchObject([{ state: "COPIED", why: null }]);
+  });
+
+  it("say what is wrong while Masthead still tries", async () => {
+    const { room, post } = await inReview("https://pictures.example/slow.png");
+    expect(whyImagesWait(post())).toMatch(/That takes a moment/);
+    room.skip(3000);
+    room.tick();
+    expect(whyImagesWait(post())).toBe(
+      "The image from pictures.example isn’t copied yet. pictures.example doesn’t answer. Masthead tries again by itself.",
+    );
+    room.skip(20_000);
+    room.tick();
+    expect(whyImagesWait(post())).toBeNull();
   });
 
   it("are something that a reviewer has to see", async () => {

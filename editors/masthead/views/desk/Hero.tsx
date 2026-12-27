@@ -1,13 +1,16 @@
 /** The run sheet at its largest: what goes out next, and all that follows. */
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { needsSay } from "../../lib/drive-badge.js";
 import { layLine } from "../../lib/line.js";
 import { hrefOf } from "../../lib/place.js";
 import { routeOf } from "../../lib/route.js";
 import type { Live, RunItem } from "../../lib/runsheet.js";
+import { outSays, type Payoff } from "../../lib/payoff.js";
 import { placesOf, stuckPlaces } from "../../lib/places.js";
 import { titleOf, turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
+import { useNeedCount } from "../../lib/use-need-count.js";
 import { useRun } from "../../lib/use-run.js";
 import { awaitsReviewBy } from "../../lib/waiting.js";
 import {
@@ -28,7 +31,7 @@ import { useReading } from "./open-rows.js";
 const BETWEEN = 206;
 
 export function Hero() {
-  const { now, items, live } = useRun();
+  const { now, items, live, payoff, leaving } = useRun();
   const isPhone = useIsPhone();
   const [rail, width] = useWidth<HTMLDivElement>();
   const isStill = useIsStill(width);
@@ -48,19 +51,28 @@ export function Hero() {
     };
   }, [setShown]);
 
+  // Its card keeps its place at "now" until it is out and gone.
+  const isHeld = leaving?.holdsPlace === true;
   const moments = useMemo(() => items.map(({ at }) => at), [items]);
   const line =
     width > 0
-      ? layLine(moments, { width, now, first: 0, between: BETWEEN })
+      ? layLine(isHeld ? [now, ...moments] : moments, {
+          ...{ width, now },
+          first: 0,
+          between: BETWEEN,
+        })
       : null;
   const next = items.at(0);
-  const shown = line ? items.slice(0, line.places.length) : [];
+  const places = line?.places.slice(isHeld ? 1 : 0) ?? [];
+  const shown = items.slice(0, places.length);
 
   return (
     <section aria-label="Run sheet" data-still={isStill || undefined}>
       <div ref={band} className="mh-hero mh-slab">
         <div className="mh-hero-top">
-          {live ? (
+          {payoff ? (
+            <JustOut payoff={payoff} />
+          ) : live ? (
             <LivePost live={live} />
           ) : next ? (
             <Next item={next} left={next.at - now} />
@@ -74,14 +86,14 @@ export function Hero() {
             <>
               <div
                 className="mh-fuse mh-moves"
-                style={{ transform: `scaleX(${line.places[0]})` }}
+                style={{ transform: `scaleX(${places.at(0) ?? 0})` }}
               />
               {shown.map(({ key, isSure }, index) => (
                 <i
                   key={key}
                   className="mh-node mh-moves"
                   data-sure={isSure || undefined}
-                  style={glideTo(line.places[index])}
+                  style={glideTo(places[index])}
                 />
               ))}
               {shown.flatMap(({ key, later, isSure }) =>
@@ -99,11 +111,19 @@ export function Hero() {
           {next && <div className="mh-now" />}
         </div>
       </div>
-      {next &&
+      {(next || leaving) &&
         (isPhone ? (
-          <HangingDown items={items} />
+          <HangingDown items={items} leaving={leaving} />
         ) : (
-          line && <Hanging items={shown} line={line} now={now} />
+          line && (
+            <Hanging
+              items={shown}
+              places={places}
+              line={line}
+              now={now}
+              leaving={leaving}
+            />
+          )
         ))}
     </section>
   );
@@ -140,8 +160,31 @@ function Next({ item, left }: { item: RunItem; left: number }) {
           )}
           {kind === "post" && <MoveMenu post={post} />}
         </div>
+        <ToNeeds />
       </div>
     </>
+  );
+}
+
+/** On a phone, what needs somebody begins below the fold. */
+function ToNeeds() {
+  const isPhone = useIsPhone();
+  const count = useNeedCount();
+  if (!isPhone || count === 0) return null;
+  return (
+    <p className="mt-3.5!">
+      <button
+        type="button"
+        className="mh-link min-h-9"
+        onClick={() => {
+          const headline = document.getElementById("mh-needs");
+          headline?.scrollIntoView({ block: "start" });
+          headline?.focus({ preventScroll: true });
+        }}
+      >
+        {needsSay(count)}
+      </button>
+    </p>
   );
 }
 
@@ -155,6 +198,38 @@ function PostLine({ item: { post, at } }: { item: RunItem }) {
     <>
       {!isToday && `${capital(times.dayName(at, now))}. `}
       {routeOf(post.state, at, room)} {turnOf(post.state, room)}
+    </>
+  );
+}
+
+/** The moment that all of it was for. */
+function JustOut({ payoff }: { payoff: Payoff }) {
+  const room = useRoom();
+  const { post, out } = payoff;
+  return (
+    <>
+      <span className="mh-clock" data-size="out">
+        It’s out
+      </span>
+      <div className="mh-hero-text">
+        <a className="mh-hero-title" dir="auto" href={hrefOf("post", post.id)}>
+          {titleOf(post)}
+        </a>
+        <p>{outSays(payoff, room)}</p>
+        {out.url !== null && (
+          <div className="mt-3.5">
+            <LinkButton
+              look="solid"
+              icon="out"
+              href={out.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Look at it
+            </LinkButton>
+          </div>
+        )}
+      </div>
     </>
   );
 }

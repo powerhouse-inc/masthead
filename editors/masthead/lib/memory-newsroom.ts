@@ -109,6 +109,8 @@ export interface Memory {
   isPublishing(): boolean;
   /** Whether a channel says no this once, for a reason nobody could know. */
   isRefusing(channelId: string): boolean;
+  /** Has an outside image copied again. False if the post doesn't show it. */
+  copyAgain(postId: string, url: string): boolean;
   /** Why channels with a service behind them don't work, or null. */
   workflowsMissing(): string | null;
   signInPage(channelId: string): string;
@@ -238,9 +240,10 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     channelState(channelId) {
       const found = channel(channelId);
       if (!found) return undefined;
-      const connected = found.connectionState === "CONNECTED";
-      const { enabled, settings } = found;
-      return { enabled, connected, settings };
+      const { enabled, settings, connectionState } = found;
+      const connected = connectionState === "CONNECTED";
+      const expired = connectionState === "NEEDS_RECONNECT";
+      return { enabled, connected, expired, settings };
     },
     channel,
     hasSlotAt(slotId, at) {
@@ -281,6 +284,11 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     ideas: () => ideas[asked++ % ideas.length] ?? [],
     isPublishing: () => publishing,
     isRefusing: (id) => refusing.delete(id),
+    copyAgain(postId, url) {
+      const isShown = copies.again(shared.post(postId), url);
+      changed();
+      return isShown;
+    },
     workflowsMissing: () => (workflows ? null : NO_WORKFLOWS),
     signInPage: (id) => `${signInPage}?channel=${encodeURIComponent(id)}`,
   };

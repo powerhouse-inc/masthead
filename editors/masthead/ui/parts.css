@@ -15,6 +15,32 @@
     }
   }
 
+  /* The form, and beside it what it makes. */
+  .mh-with-front {
+    display: grid;
+    grid-template-columns: minmax(0, 40rem) minmax(0, 1fr);
+    gap: 40px;
+  }
+  .mh-front {
+    position: sticky;
+    top: calc(var(--mh-band) + 5rem);
+    align-self: start;
+
+    & > :last-child {
+      border: 1.5px solid var(--mh-rule);
+      border-radius: 3px;
+      overflow: hidden;
+    }
+  }
+  @container mh (width <= 1280px) {
+    .mh-with-front {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mh-front {
+      display: none;
+    }
+  }
+
   .mh-cells {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));

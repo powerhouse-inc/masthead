@@ -10,13 +10,15 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf } from "../../lib/place.js";
 import { strandedPlaces } from "../../lib/runsheet.js";
 import { sentAgainSays } from "../../lib/said.js";
+import { quoted } from "../../lib/standing.js";
 import { capital, joined } from "../../lib/time.js";
+import { useInbox } from "../../lib/use-inbox.js";
 import {
+  refusalSays,
   useAct,
   useMinute,
   useReady,
   useRoom,
-  wordsOf,
 } from "../../lib/use-newsroom.js";
 import { Button, LinkButton, useToaster } from "../../ui/index.js";
 import { LinkForm } from "./HandOff.js";
@@ -53,14 +55,17 @@ export const seenAtOf = ({ post: { state }, channelId }: Row): string =>
  * Sends it again. If that can't work any more, `isOver` says so, and all that is
  * left is to leave it out.
  */
-function useSendAgain({ post, channelId }: Row) {
+function useSendAgain({ post, channelId }: Row, mayBeThere: boolean) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const { say } = useToaster();
   const [isOver, setOver] = useState(false);
-  const sendAgain = () =>
-    act(
+  const inbox = useInbox();
+  async function sendAgain() {
+    const step = { is: "again", channelId, mayBeThere } as const;
+    if (!(await inbox(post.id, step))) return;
+    await act(
       () =>
         actions.sendAgain(post.id, channelId, seenAtOf({ post, channelId })),
       {
@@ -73,10 +78,11 @@ function useSendAgain({ post, channelId }: Row) {
           ),
         refused(why) {
           if (why.code === "ONLY_SKIP") setOver(true);
-          else say({ text: wordsOf(why), isRefusal: true });
+          else say({ text: refusalSays(why, post), isRefusal: true });
         },
       },
     );
+  }
   return { sendAgain: () => void sendAgain(), isBusy, isOver };
 }
 
@@ -95,9 +101,9 @@ const Over = ({ post, channelId }: Row) => (
 export function Unclear({ post, channelId }: Row) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy: isConfirming } = useAct();
+  const { act, isBusy: isConfirming } = useAct(post);
   const { say } = useToaster();
-  const again = useSendAgain({ post, channelId });
+  const again = useSendAgain({ post, channelId }, true);
   const isBusy = isConfirming || again.isBusy;
   /** Somebody has come to wait for its link, and the server knows. */
   const [isLinkNeeded, setLinkNeeded] = useState(false);
@@ -129,10 +135,10 @@ export function Unclear({ post, channelId }: Row) {
                     seenAtOf({ post, channelId }),
                   ),
                 {
-                  done: `Marked as posted on ${name}.`,
+                  done: `${quoted(post)} counts as out on ${name}.`,
                   refused(why) {
                     if (why.code === "LINK_NEEDED") setLinkNeeded(true);
-                    else say({ text: wordsOf(why), isRefusal: true });
+                    else say({ text: refusalSays(why, post), isRefusal: true });
                   },
                 },
               )
@@ -161,7 +167,10 @@ export function Failed({
   onChange?: () => void;
 }) {
   const room = useRoom();
-  const { sendAgain, isBusy, isOver } = useSendAgain({ post, channelId });
+  const { sendAgain, isBusy, isOver } = useSendAgain(
+    { post, channelId },
+    false,
+  );
   const name = room.channelName(channelId);
   const delivery = post.state.deliveries.find(
     (candidate) => candidate.channelId === channelId,
@@ -244,7 +253,7 @@ export function LeaveOut({
 }: Row & { look?: "solid" | "line" | "quiet" }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const followers = useFollowers({ post, channelId });
   const name = room.channelName(channelId);
   const names = joined(followers.map((one) => room.channelName(one.channelId)));
@@ -257,8 +266,8 @@ export function LeaveOut({
           () => actions.skip(post.id, channelId, seenAtOf({ post, channelId })),
           {
             done: names
-              ? `Left ${name} out, and ${names} with it.`
-              : `Left ${name} out.`,
+              ? `Left ${name} out of ${quoted(post)}, and ${names} with it.`
+              : `Left ${name} out of ${quoted(post)}.`,
           },
         )
       }
@@ -272,7 +281,7 @@ export function LeaveOut({
 export function NoLink({ post }: { post: PostDoc }) {
   const { actions } = useReady();
   const room = useRoom();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(post);
   const waiting = strandedPlaces(post.state, room, useMinute());
   const names = joined(waiting.map(room.channelName));
   async function leaveOut() {

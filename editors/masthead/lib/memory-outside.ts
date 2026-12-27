@@ -6,6 +6,11 @@ import type { OutsideImage, PostDoc } from "./newsroom.js";
 const TAKES = 1500;
 /** In an address, it pretends that there is no such image. */
 const MISSING = /gone|missing/;
+/** That there is one only once somebody has it tried again. */
+const LATER = /later/;
+/** That the other server is slow, so that it takes several tries. */
+const SLOW = /slow/;
+const TRIES = 8;
 
 const WITHOUT: readonly string[] = [
   "IDEA",
@@ -23,6 +28,8 @@ const picture = (url: string) => {
 export function createCopies(now: () => number) {
   /** When the copying of each began, by post and address. */
   const since = new Map<string, number>();
+  /** Those that somebody has had tried again. */
+  const again = new Set<string>();
   /** The same object as long as nothing has changed. */
   const docs = new WeakMap<PostDoc, { doc: PostDoc; says: string }>();
 
@@ -30,8 +37,14 @@ export function createCopies(now: () => number) {
     const key = `${postId} ${url}`;
     const start = since.get(key) ?? now();
     since.set(key, start);
-    if (now() - start < TAKES) return { url, state: "COPYING", why: null };
-    return MISSING.test(url)
+    const passed = now() - start;
+    if (passed < TAKES) return { url, state: "COPYING", why: null };
+    if (SLOW.test(url) && passed < TRIES * TAKES) {
+      const why = `${hostOf(url)} doesn’t answer.`;
+      return { url, state: "COPYING", why };
+    }
+    const isGone = MISSING.test(url) || (LATER.test(url) && !again.has(key));
+    return isGone
       ? { url, state: "FAILED", why: "The server says that it isn’t there." }
       : { url, state: "COPIED", why: null };
   }
@@ -50,6 +63,15 @@ export function createCopies(now: () => number) {
       const doc = { ...post, outside };
       docs.set(post, { doc, says });
       return doc;
+    },
+    /** Has one tried again, unless there is a copy. */
+    again({ id, outside }: PostDoc, url: string) {
+      const image = outside.find((one) => one.url === url);
+      if (!image) return false;
+      const key = `${id} ${url}`;
+      again.add(key);
+      if (image.state === "FAILED") since.set(key, now());
+      return true;
     },
     load: ({ outside }: PostDoc, url: string): string | null =>
       outside.some((one) => one.url === url && one.state === "COPIED")

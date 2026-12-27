@@ -6,6 +6,7 @@ import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { Button } from "../../ui/index.js";
 import { Trouble } from "./Trouble.js";
 import type { Connecting } from "./use-connect.js";
+import { isNowhere } from "../../lib/focus.js";
 
 const number = new Intl.NumberFormat("en");
 
@@ -28,9 +29,7 @@ export function Connected({
   const isLetter = module.category === "newsletter";
   // The form that had the focus is gone.
   useEffect(() => {
-    const { activeElement } = document;
-    const isLost =
-      activeElement === document.body || activeElement?.tagName === "DIALOG";
+    const isLost = isNowhere() || document.activeElement?.tagName === "DIALOG";
     if (check !== null && isLost) heading.current?.focus();
   }, [check]);
   // The number belongs beside every newsletter, and only the service knows it.

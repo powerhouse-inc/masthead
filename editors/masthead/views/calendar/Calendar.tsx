@@ -21,6 +21,7 @@ import { turnTo } from "../../lib/use-place.js";
 import { useIsPhone } from "../../lib/use-width.js";
 import { dayIn, firstWeekday, startOf } from "../../lib/weeks.js";
 import { Moving, TabPanel } from "../../ui/index.js";
+import { ExampleWeek } from "../Example.js";
 import { NoSlots } from "../NoSlots.js";
 import { CalendarHead, NAME } from "./CalendarHead.js";
 import { DayList } from "./DayList.js";
@@ -110,7 +111,10 @@ export function Calendar({ place }: { place: Place }) {
             <TabPanel name={NAME} selected={kind}>
               <div key={`${kind} ${start}`} className="mh-page" data-way={way}>
                 {isEmpty ? (
-                  <NoSlots />
+                  <>
+                    <NoSlots />
+                    <ExampleWeek />
+                  </>
                 ) : kind === "month" ? (
                   <Month {...page} month={start} />
                 ) : isPhone ? (

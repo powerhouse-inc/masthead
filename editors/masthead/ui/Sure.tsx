@@ -3,6 +3,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useRef,
   useState,
   type ReactNode,
@@ -14,6 +15,8 @@ export interface Question {
   title: string;
   /** A paragraph each. */
   says: readonly string[];
+  /** Below them, such as the posts that it is about. */
+  more?: ReactNode;
   /** What the button says that goes on. */
   yes: string;
 }
@@ -38,11 +41,18 @@ export function SureProvider({ children }: { children: ReactNode }) {
     setAsked(question);
     return new Promise((resolve) => (answer.current = resolve));
   }, []);
-  const close = (isWanted: boolean) => {
+  const close = useCallback((isWanted: boolean) => {
     setAsked(null);
     answer.current?.(isWanted);
     answer.current = undefined;
-  };
+  }, []);
+  // A link in it, or the browser's Back, leads away from the question: that is
+  // no yes.
+  useEffect(() => {
+    const leave = () => close(false);
+    window.addEventListener("hashchange", leave);
+    return () => window.removeEventListener("hashchange", leave);
+  }, [close]);
   return (
     <SureContext value={ask}>
       {children}
@@ -52,6 +62,7 @@ export function SureProvider({ children }: { children: ReactNode }) {
             {asked.says.map((text) => (
               <p key={text}>{text}</p>
             ))}
+            {asked.more}
           </div>
           <div className="mt-5 flex flex-wrap gap-2">
             <Button look="solid" onClick={() => close(true)}>

@@ -21,7 +21,7 @@ import {
 } from "../../lib/what-is-new.js";
 import { LOOK_EVERY, scrollToBoxes, Sight } from "../../ui/in-sight.js";
 import { useSlowToEnd } from "../../ui/use-seen.js";
-import { spotOf } from "./on-screen.js";
+import { spotOf, wayTo } from "./on-screen.js";
 import {
   heardOf,
   isRead,
@@ -108,7 +108,7 @@ export function useReading({
       let left = PATIENCE;
       const look = () => {
         if (!page.current) return;
-        const spot = spotOf(page.current, stop.part, stop.units[0]);
+        const spot = wayTo(page.current, stop.part, stop.units[0]);
         if (!spot) return void (left-- > 0 && requestAnimationFrame(look));
         const shown = lead(page.current, stop, sight);
         // It scrolls by itself. A field would bring up the keyboard of a phone.
@@ -176,7 +176,7 @@ function lead(
   sight: Sight<string>,
 ): readonly Unit[] {
   const spots = units.flatMap((unit) => {
-    const spot = spotOf(page, part, unit);
+    const spot = wayTo(page, part, unit);
     return spot ? { ...spot, unit } : [];
   });
   const boxes = spots.flatMap(({ unit, boxes: all }) =>

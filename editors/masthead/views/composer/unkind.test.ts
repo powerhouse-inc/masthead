@@ -12,7 +12,7 @@ beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
 
 const POST = "kettle";
-const no = (code: "OFFLINE" | "SIGNED_OUT" | "FAILED"): Refusal => ({
+const no = (code: "OFFLINE" | "SIGNED_OUT" | "FAILED" | "BUSY"): Refusal => ({
   code,
   message: `It is ${code}.`,
 });
@@ -50,7 +50,7 @@ const refusing = (error: Refusal) => () => (): Answering<number> =>
   new Promise((resolve) => setTimeout(() => resolve({ ok: false, error }), 20));
 
 describe("a server that says no", () => {
-  it.each(["OFFLINE", "FAILED", "SIGNED_OUT"] as const)(
+  it.each(["OFFLINE", "FAILED", "SIGNED_OUT", "BUSY"] as const)(
     "isn't asked again and again: %s, though it is there",
     async (code) => {
       const { server, draft, state } = at(refusing(no(code)));
@@ -73,6 +73,35 @@ describe("a server that says no", () => {
       expect(draft.view().saving.is).toBe("saved");
     },
   );
+
+  it("gets all other texts if it breaks at one of them for ever", async () => {
+    const { server, draft, state } = at((real) => (id, change, on) => {
+      const answer = refusing(no("FAILED"))();
+      return "title" in change ? answer() : real(id, change, on);
+    });
+    draft.write("title", "It breaks at this");
+    draft.write("excerpt", "Not at this");
+    draft.write("slug", "nor-at-this");
+    draft.write("text:x", "Nor here {link}");
+    draft.write("brief", "Nor there");
+    await wait(130);
+    const { excerpt, slug, brief, destinations } = state();
+    expect({ excerpt, slug, brief }).toEqual({
+      ...{ excerpt: "Not at this", slug: "nor-at-this", brief: "Nor there" },
+    });
+    expect(destinations.some(({ text }) => text === "Nor here {link}")).toBe(
+      true,
+    );
+    expect(draft.view().saving).toMatchObject({ is: "unsaved" });
+    const { calls } = server;
+    await wait(300);
+    // Still once a minute, and never more.
+    expect(server.calls - calls).toBeLessThanOrEqual(5);
+    server.isBad = false;
+    await wait(61);
+    expect(state().title).toBe("It breaks at this");
+    expect(draft.view().saving.is).toBe("saved");
+  });
 
   it("saves at once when the person is signed in again", async () => {
     const { newsroom, server, draft, state } = at(refusing(no("SIGNED_OUT")));

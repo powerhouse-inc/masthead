@@ -6,6 +6,7 @@
 import { clockOf, plannedIn, seenIn } from "../../../lib/planned.js";
 import { replanned, type Fate } from "../../../lib/replan.js";
 import { slotTimes } from "../../../lib/slots.js";
+import { inboxQuestion } from "./audience.js";
 import { inOrder, type Line } from "./consequences.js";
 import type { PostDoc, SeenPost } from "./newsroom.js";
 import type { Room } from "./room.js";
@@ -89,10 +90,18 @@ export function slotChange(
   }
 
   const alongText = (fate: Fate): string => {
-    if (fate.to === null) return whyNot(fate);
-    if (old.timezone === next.timezone) return "Moves along with its slot.";
+    const { to } = fate;
+    if (to === null) return whyNot(fate);
+    // An approved newsletter goes out by itself then.
+    const { state } = postOf(fate.id);
+    const step = { is: "plan", at: to } as const;
+    const email = inboxQuestion(state, afterwards, now, step)?.says[0];
+    const more = email === undefined ? "" : ` ${email}`;
+    if (old.timezone === next.timezone) {
+      return `Moves along with its slot.${more}`;
+    }
     const { clock, city } = afterwards.times;
-    return `${clock(fate.to)} in ${city} then, in its slot.`;
+    return `${clock(to)} in ${city} then, in its slot.${more}`;
   };
   return {
     stay: inOrder(

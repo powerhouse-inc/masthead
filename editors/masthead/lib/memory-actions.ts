@@ -13,6 +13,7 @@ import {
   emptyPost,
   Refused,
   played,
+  TooMuch,
   verdict,
   type PostStep,
 } from "./memory-posts.js";
@@ -67,6 +68,10 @@ export async function answer<T>(
     return { ok: true, value };
   } catch (error) {
     if (error instanceof Failed) return { ok: false, error: error.refusal };
+    if (error instanceof TooMuch) {
+      const { message } = error;
+      return { ok: false, error: refusalOf({ code: "TOO_MUCH", message }) };
+    }
     if (error instanceof Refused) {
       return { ok: false, error: refusalOf({ name: error.message }) };
     }
@@ -90,7 +95,7 @@ export function change(
   if (!can(me.role, doing, post.state.author?.id === me.id)) {
     const message =
       doing === "editPost" || doing === "submitPost"
-        ? "This is somebody else's post. An editor can change it."
+        ? "This is somebody else’s post. An editor can change it."
         : "Only editors and admins can do that.";
     throw fail("FORBIDDEN", message);
   }
@@ -291,6 +296,14 @@ export function writingActions(memory: Memory): WritingActions {
           return [actions.withdraw({ by, at })];
         };
         change(memory, postId, "submitPost", steps, seen);
+      }),
+    copyAgain: (postId, url) =>
+      run(() => {
+        // Only whether they may: nothing of the post is changed.
+        change(memory, postId, "editPost", () => []);
+        if (!memory.copyAgain(postId, url)) {
+          throw fail("REFUSED", refusalOf({ code: "IMAGE_NOT_FOUND" }).message);
+        }
       }),
     archive: (postId, seen) =>
       run(() => {

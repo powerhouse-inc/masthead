@@ -82,7 +82,7 @@ Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's 
 
 Connecting a channel works there as well, with the real form of each piece and pretended services. Type `wrong` as a token or key to see one refused. The palette also switches the Switchboard's workflows off. When a piece changes its form, `pnpm exec vitest run -u editors/masthead/dev` writes it down again for the page.
 
-The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
+What things are called in the app is in `docs/words.md`. The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 
 Words that aren't saved are kept in the browser's `localStorage`, for each person and post. That goes for the texts of a post, notes, half-written requests for changes, new texts for a place that has refused a post, and what somebody has begun on New post. If the browser is full or keeps nothing, the page says so and offers to copy them. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.
 
@@ -94,7 +94,7 @@ On the dev page `newsroom` is there in the browser's console. Besides what the p
 - `newsroom.setPublishing(false)`: stop all publishing, as whoever runs the server can;
 - `newsroom.skip(milliseconds)`: set the clock ahead.
 
-An address with `gone` or `missing` in it is an image that Masthead can't copy, and one with `subscribers` in it a link that the server can't open.
+An address with `gone` or `missing` in it is an image that Masthead can't copy, one with `later` can be copied once somebody has it tried again, and `slow` takes several tries. One with `subscribers` in it is a link that the server can't open.
 
 ## If something is missing
 

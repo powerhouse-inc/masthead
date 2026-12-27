@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAMPLE_NOW, sampleNewsroom } from "../dev/sample.js";
-import { atDesk, refusal, value } from "../dev/testing.js";
+import { atDesk, refusal, value, withChannel } from "../dev/testing.js";
 import { after, changes, type After } from "./after.js";
 import { roomOf, type Room } from "./room.js";
 import { slotChange } from "./slot-moves.js";
@@ -57,6 +57,26 @@ describe("another time zone", () => {
       text: "10:00 in Chicago then, in its slot.",
     });
     expect(canMove).toBe(along.filter(({ to }) => to !== null).length);
+  });
+
+  it("says whom an approved newsletter reaches then", () => {
+    const ready = sampleNewsroom().snapshot();
+    const letters = (room: Room) =>
+      withChannel(room, "x", {
+        moduleId: "mailchimp",
+        name: "Letters",
+        accountLabel: "1,204 people",
+      });
+    const afterwards = roomAfter(after(ready, zone("America/Chicago")));
+    const { along } = slotChange(
+      ready.posts,
+      letters(roomOf(ready)),
+      letters(afterwards),
+      SAMPLE_NOW,
+    );
+    // Approved, and in review.
+    expect(lineOf(along, "sewing")?.text).toMatch(/by email to 1,204 people/);
+    expect(lineOf(along, "battery")?.text).not.toMatch(/by email/);
   });
 
   it("names those that can't move, and why", () => {

@@ -440,6 +440,7 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `approve`, `requestChanges`                                         | send `REVIEW`. "approved" if `status` in the answer is `APPROVED`                                                 |
 | `approveDestination`, `requestDestinationChanges`                   | send `REVIEW_DESTINATION`. "approved" if the place's delivery in the copy is `approved`                           |
 | `schedule`, `unschedule`, `swapSlots`, `publishNow`                 | `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadPublishNow`                               |
+| `copyAgain`                                                         | `mastheadCopyImage`. Comes with the publisher                                                                     |
 | `confirmSent`, `sendAgain`, `saveLink`, `skip`, `takeOffBlog`       | Come with the publisher                                                                                           |
 | `changeRefused`                                                     | send `REOPEN_DESTINATION`                                                                                         |
 | `replan`                                                            | `mastheadReplan`                                                                                                  |
@@ -488,7 +489,7 @@ Not in the schema yet. What stands here is what those branches have by now. A te
 | `PostDoc.outside` | `outside` in `mastheadRoom`, which is empty until then. `url`, `state` and `why` are `address`, `state` and `reason` there |
 | `loadCopy`        | `mastheadOutsideImage`: `data` in base64 becomes an address with `URL.createObjectURL`                                     |
 
-If a copy is `FAILED`, `mastheadCopyImage` has Masthead try once more, for whoever may change the post. The app has no action for it yet.
+If a copy is `FAILED`, `mastheadCopyImage` has Masthead try once more, for whoever may change the post. That is `copyAgain` in the app.
 
 Each decision about a place names `seenAt`, the `at` of its delivery as the person has it before them.
 

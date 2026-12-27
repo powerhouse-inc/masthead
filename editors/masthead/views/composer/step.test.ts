@@ -14,7 +14,7 @@ describe("the next step", () => {
     expect(stepOf(kettle, dario.room)).toBe("judge");
     expect(stepOf(kettle, noor.room)).toBe("wait");
     expect(withoutApproval(kettle, noor.room, SAMPLE_NOW)).toBe(
-      "Without that, it stays here tomorrow at 12:00.",
+      "If nobody approves it by tomorrow, 12:00, it won’t go out.",
     );
   });
 
@@ -36,24 +36,35 @@ describe("what stands in the way of a review", () => {
         one.role === "TEASER" ? { ...one, text: "No link" } : one,
       ),
     };
-    const found = obstaclesOf(state, allProblems(state, noor.room), noor.room);
+    const found = obstaclesOf(allProblems(state, noor.room), noor.room);
     expect(found).toEqual([
       { goal: "#title", text: "Add a title." },
       {
         goal: "x#text",
-        text: "X, Mastodon and Discord: Add {link} to the text, where the main post's link goes.",
+        text: "X, Mastodon and Discord: Add {link} to the text, where the main post’s link goes.",
       },
-      { goal: "#slug", text: "Give the post an address." },
     ]);
-    expect(
-      obstaclesOf(kettle, allProblems(kettle, noor.room), noor.room),
-    ).toEqual([]);
+    expect(obstaclesOf(allProblems(kettle, noor.room), noor.room)).toEqual([]);
+  });
+});
+
+describe("an address that is missing", () => {
+  const asksFor = (change: Partial<PostState>) =>
+    obstaclesOf(
+      allProblems({ ...kettle, slug: null, ...change }, noor.room),
+      noor.room,
+    ).map(({ goal }) => goal);
+
+  it("is asked for only if the title won't make it by itself", () => {
+    expect(asksFor({})).toEqual(["#slug"]);
+    expect(asksFor({ title: "" })).toEqual(["#title"]);
+    expect(asksFor({ body: "" })).toEqual(["blog#text"]);
   });
 });
 
 describe("where something can be changed", () => {
   const goalOf = (state: PostState, room = noor.room) =>
-    obstaclesOf(state, allProblems(state, room), room).map(({ goal }) => goal);
+    obstaclesOf(allProblems(state, room), room).map(({ goal }) => goal);
   const ghost = withChannel(noor.room, "discord", {
     moduleId: "ghost",
     name: "Ghost",

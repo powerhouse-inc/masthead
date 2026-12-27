@@ -4,6 +4,7 @@ import type { Answering, PostDoc } from "../../lib/newsroom.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { hasApproved } from "../../lib/verdicts.js";
 import { sentBackSays } from "../../lib/said.js";
+import { quoted } from "../../lib/standing.js";
 import { Button, Field } from "../../ui/index.js";
 import { OnlyOnPage } from "../composer/OnlyOnPage.js";
 import { Do, Quote } from "./Row.js";
@@ -77,7 +78,7 @@ export function AskForm({
           ? actions.requestChanges(read, words)
           : actions.requestDestinationChanges(read, channelId, words);
     const answer = await act(task, {
-      done: sentBackSays(read.state, room),
+      done: sentBackSays(read, room),
       refused: (refusal) => setError(wordsOf(refusal)),
     });
     if (!answer.ok) return;
@@ -86,7 +87,7 @@ export function AskForm({
   }
   async function keep() {
     const answer = await act(() => actions.comment(read.id, words), {
-      done: "Your words are a comment on the post now.",
+      done: `Your words are a comment on ${quoted(read)} now.`,
       refused: (refusal) => setError(wordsOf(refusal)),
     });
     if (!answer.ok) return;

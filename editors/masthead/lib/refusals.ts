@@ -5,6 +5,7 @@
  */
 import type * as postErrors from "../../../document-models/post/v1/errors.js";
 import type * as publicationErrors from "../../../document-models/publication/v1/errors.js";
+import { API_CODES } from "./api-codes.js";
 import type { RefusalCode } from "./newsroom.js";
 
 type Declared = keyof typeof postErrors | keyof typeof publicationErrors;
@@ -96,13 +97,8 @@ const BY_CODE: Record<RefusalCode, string> = {
     "Whoever runs this server has stopped publishing for now, so nothing is sent. Ask an admin.",
   SIGNED_OUT: "You are signed out. Sign in and try again.",
   OFFLINE: "You are offline, so nothing was changed.",
+  BUSY: "Too much is going on right now, so nothing was changed. Try again in a moment.",
   FAILED: "Something went wrong, and nothing was changed. Try again.",
-};
-
-/** What the API and the reactor call the same things. */
-const OTHER_NAMES: Partial<Record<string, RefusalCode>> = {
-  UNAUTHENTICATED: "SIGNED_OUT",
-  INTERNAL_SERVER_ERROR: "FAILED",
 };
 
 const isCode = (code: string): code is RefusalCode => code in BY_CODE;
@@ -124,6 +120,9 @@ export function refusalOf({ name, code = "", message }: Refused): {
     const sentence = isDeclared(name) ? BY_NAME[name] : BY_CODE.REFUSED;
     return { code: "REFUSED", message: sentence };
   }
-  const known = OTHER_NAMES[code] ?? (isCode(code) ? code : "FAILED");
-  return { code: known, message: message ?? BY_CODE[known] };
+  if (isCode(code)) return { code, message: message ?? BY_CODE[code] };
+  const [known, says] = API_CODES[code] ?? [];
+  // Whoever sent a code that nobody knows didn't write its words for people.
+  if (!known) return { code: "FAILED", message: BY_CODE.FAILED };
+  return { code: known, message: message ?? says ?? BY_CODE[known] };
 }

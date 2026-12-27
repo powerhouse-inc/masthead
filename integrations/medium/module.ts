@@ -25,10 +25,10 @@ export const medium: IntegrationModule = {
   notes: [
     "Only for people who already have an integration token: Medium gives out no new ones. Without one, use “Medium (import)”.",
     "Medium no longer supports this way of posting, and may stop it at any time.",
-    `Medium uses the first ${USED_TAGS} tags, and none over ${TAG_LENGTH} characters. A title over ${TITLE_LENGTH} characters is replaced by Medium's own in lists.`,
+    `Medium uses the first ${USED_TAGS} tags, and none over ${TAG_LENGTH} characters. A title over ${TITLE_LENGTH} characters is replaced by Medium’s own in lists.`,
     "Images can be JPEG, PNG or GIF, not WebP.",
     "Tables may not survive: look at a story that has one.",
-    "Masthead can't ask Medium what an earlier try did. If one ended without a clear answer, look at your stories on Medium before you send it again.",
+    "Masthead can’t ask Medium what an earlier try did. If one ended without a clear answer, look at your stories on Medium before you send it again.",
   ],
   setupUrl: "https://medium.com/me/settings",
 };

@@ -7,7 +7,7 @@ export const blog: IntegrationModule = {
   id: "blog",
   name: "Blog",
   category: "publishing",
-  summary: "Publish the full post on your publication's own blog.",
+  summary: "Publish the full post on your publication’s own blog.",
   content: {
     shape: "article",
     roles: ["MAIN", "COPY"],

@@ -33,9 +33,9 @@ export const bluesky: IntegrationModule = {
   },
   delivery: ourPiece("bluesky"),
   notes: [
-    "Free. You need an app password, which you make in Bluesky's settings.",
+    "Free. You need an app password, which you make in Bluesky’s settings.",
     "Posts have up to 300 characters, and every letter of a link counts.",
-    "Images have up to 1 MB. On a teaser or copy the image becomes the thumbnail of the link's card, which has no alt text.",
+    "Images have up to 1 MB. On a teaser or copy the image becomes the thumbnail of the link’s card, which has no alt text.",
     "Videos need an account with a confirmed email address.",
   ],
   setupUrl: "https://bsky.app/settings/app-passwords",

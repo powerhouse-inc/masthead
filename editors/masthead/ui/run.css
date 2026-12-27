@@ -94,15 +94,27 @@
   .mh-hero .mh-clock[data-size="wide"] {
     font-size: calc(var(--room) / 5.71);
   }
+  .mh-hero .mh-clock[data-size="out"] {
+    font-size: calc(var(--room) / 4.6);
+  }
   /* One clock at a time can glide: the strip's, if it is there. */
   .mh-app:not(:has(.mh-strip)) .mh-hero .mh-clock {
     view-transition-name: mh-clock;
   }
+  /* Beside the clock it is as high whatever it says, or the page below would
+     jump at each step. */
   .mh-hero-text {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
     min-width: 0;
     max-width: 660px;
     padding-bottom: 24px;
+  }
+  .mh-clock + .mh-hero-text {
+    min-height: 15rem;
   }
   .mh-hero-title {
     display: inline-block;
@@ -206,6 +218,40 @@
     }
   }
 
+  /* Its time has come, and then it is out: its card leaves past "now". */
+  .mh-hanging > li[data-gone] {
+    pointer-events: none;
+    animation: mh-leave 900ms 800ms cubic-bezier(0.6, 0, 0.8, 0.4) both;
+  }
+  @keyframes mh-leave {
+    to {
+      opacity: 0;
+      translate: -120% 0;
+    }
+  }
+
+  @keyframes mh-leave-up {
+    from {
+      max-height: 9rem;
+    }
+    50% {
+      max-height: 9rem;
+      opacity: 0;
+      translate: 0 -1rem;
+    }
+    to {
+      max-height: 0;
+      padding-top: 0;
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .mh-hanging > li[data-gone],
+    .mh-down > li[data-gone] {
+      animation-duration: 1ms;
+    }
+  }
+
   /* On a phone the line turns down. */
   .mh-down {
     position: relative;
@@ -245,6 +291,10 @@
     & > li[data-rest] {
       padding-top: 18px;
     }
+    & > li[data-gone] {
+      overflow: hidden;
+      animation: mh-leave-up 900ms 800ms ease-in both;
+    }
     & > li[data-rest]::after {
       left: 3px;
       top: 26px;
@@ -258,6 +308,9 @@
   @container mh (width <= 1280px) {
     .mh-hero-title {
       font-size: 2.375rem;
+    }
+    .mh-clock + .mh-hero-text {
+      min-height: 13.5rem;
     }
     .mh-hero-text p {
       font-size: 0.9375rem;
@@ -273,7 +326,8 @@
       /* As high as the largest size, or what is below would move. */
       line-height: calc(var(--room) / 3.72 * 0.73);
     }
-    .mh-hero-text {
+    .mh-clock + .mh-hero-text {
+      min-height: 0;
       padding: 20px 0 22px;
     }
     .mh-hero-title {

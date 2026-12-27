@@ -78,6 +78,19 @@ export function arrive(said: Said, isHeld: boolean): Said {
   return isSame ? said : { shown: all, waiting: left };
 }
 
+/**
+ * What is left once another post is open. A sentence about the last one would
+ * seem to be about this one, so only what one can still press stays.
+ */
+export function onNextPost(said: Said): Said {
+  const shown = said.shown.filter(hasButton);
+  const waiting = said.waiting.filter(hasButton);
+  const isSame =
+    shown.length === said.shown.length &&
+    waiting.length === said.waiting.length;
+  return isSame ? said : { shown, waiting };
+}
+
 /** What Ctrl+Z takes back: the last thing first. */
 export const lastUndo = (shown: readonly Shown[]): Shown | null =>
   shown

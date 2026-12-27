@@ -5,6 +5,7 @@
 import type { EditorModule } from "document-model";
 
 import { lazy } from "react";
+import { useDriveBadge } from "./lib/drive-badge.js";
 
 /** Document editor module for the "powerhouse/document-drive" document type */
 export const Masthead: EditorModule = {
@@ -14,4 +15,5 @@ export const Masthead: EditorModule = {
     id: "masthead",
     name: "Masthead",
   },
+  useDriveBadge,
 };

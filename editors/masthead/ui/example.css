@@ -1,0 +1,56 @@
+/* What an empty screen will look like, pale, and nothing to press in it. */
+@layer external-packages {
+  .mh-example {
+    display: grid;
+    gap: 4px;
+    padding: 9px 11px;
+    border: 1.5px solid var(--mh-rule);
+    border-radius: 3px;
+    color: var(--mh-ink-soft);
+    font: 400 1.0625rem/1.1 var(--mh-f-head);
+    text-wrap: balance;
+
+    & small {
+      font: 400 0.78125rem/1.25 var(--mh-f-text);
+    }
+    &[data-kind="ink"] {
+      border-color: transparent;
+      background: var(--mh-wash-strong);
+    }
+    &[data-kind="free"] {
+      border-style: dashed;
+    }
+  }
+  .mh-example-week {
+    display: grid;
+    grid-template-columns: 52px repeat(7, minmax(0, 1fr));
+    margin-top: 28px;
+    color: var(--mh-ink-soft);
+
+    & > .mh-example-day {
+      padding: 6px 8px 9px;
+      border-bottom: 3px solid var(--mh-rule);
+      font: 400 1.3125rem/1 var(--mh-f-head);
+    }
+    & > .mh-example-cell {
+      min-height: 5.25rem;
+      padding: 8px 4px;
+      border-bottom: 1.5px solid var(--mh-rule);
+      font-size: 0.84375rem;
+    }
+  }
+  @container mh (width <= 760px) {
+    .mh-col .mh-example {
+      display: none;
+    }
+    .mh-example-week {
+      grid-template-columns: 52px minmax(0, 1fr);
+
+      /* A phone has a list of days. */
+      & > .mh-example-day,
+      & > .mh-example-cell[data-empty] {
+        display: none;
+      }
+    }
+  }
+}

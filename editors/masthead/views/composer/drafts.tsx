@@ -20,9 +20,9 @@ import type { Upload, Uploads } from "./uploads.js";
 const DraftsContext = createContext<Drafts | null>(null);
 
 /**
- * Give it a `key` of the person: nobody gets the drafts of another. It stays
- * where it is while nobody is signed in, and goes on once the same person is
- * back.
+ * Give it a `key` of the publication and the person: nobody gets the drafts of
+ * another. It stays where it is while nobody is signed in, and goes on once the
+ * same person is back.
  */
 export function DraftsProvider({
   newsroom,

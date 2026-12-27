@@ -75,6 +75,8 @@ export interface BoardColumnProps {
   /** Beside its name, such as how far it goes back. */
   note?: string;
   empty: string;
+  /** A pale card, as long as there are no posts at all. */
+  example?: ReactNode;
   /** Below the posts. */
   children?: ReactNode;
 }
@@ -87,6 +89,7 @@ export const BoardColumn = memo(function BoardColumn({
   onMore,
   note,
   empty,
+  example,
   children,
 }: BoardColumnProps) {
   const heading = useId();
@@ -107,7 +110,12 @@ export const BoardColumn = memo(function BoardColumn({
           </span>
           <span>
             {COLUMN_NAMES[step]}
-            {note && <small>{note}</small>}
+            {note && (
+              <>
+                {" "}
+                <small>{note}</small>
+              </>
+            )}
           </span>
           <span className="mh-col-count">
             {posts.length}
@@ -119,7 +127,10 @@ export const BoardColumn = memo(function BoardColumn({
       </div>
       <ColumnSays step={step} />
       {posts.length === 0 ? (
-        <p className="mh-col-empty">{empty}</p>
+        <>
+          <p className="mh-col-empty">{empty}</p>
+          {example}
+        </>
       ) : (
         <ul className="mh-col-cards">
           {shown.map((post) => (

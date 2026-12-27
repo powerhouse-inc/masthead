@@ -3,9 +3,11 @@ import { useMemo } from "react";
 import type { Role } from "../../../../lib/roles.js";
 import { after, changes } from "../../lib/after.js";
 import { verdictsChanged } from "../../lib/consequences.js";
+import { roleIn, roleStays } from "../../lib/setting-back.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Dialog } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
+import { useSettingBack } from "../use-setting-back.js";
 import { asRole, openPostsOf, roleOf } from "./people.js";
 
 export type MemberChange = { role: Role } | "remove";
@@ -21,6 +23,7 @@ export function MemberDialog({
 }) {
   const ready = useReady();
   const room = useRoom();
+  const undoing = useSettingBack();
   const { act, isBusy } = useAct();
   const { actions, posts } = ready;
   const isRemoval = change === "remove";
@@ -58,7 +61,12 @@ export function MemberDialog({
         undo:
           role === null || isMe
             ? undefined
-            : () => actions.setMemberRole(id, old),
+            : undoing({
+                isMine: ({ members }) => roleIn(members, id) === role,
+                stays: roleStays(name),
+                step: () => changes.setMemberRole({ id, role: old }),
+                back: () => actions.setMemberRole(id, old),
+              }),
       },
     );
   return (

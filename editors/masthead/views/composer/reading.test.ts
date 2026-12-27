@@ -97,6 +97,39 @@ describe("what has to be on the screen before somebody can approve it", () => {
     expect(unitsOf(after).every(({ key }) => !marks.has(key))).toBe(true);
   });
 
+  it("takes the same correction in another line for one that nobody has read", () => {
+    const old = "See you on Tuesday.\n\nBring glue.\n\nSee you on Tuesday.";
+    const [tue, glue, wed] = [
+      "See you on Tuesday.",
+      "Bring glue.",
+      "See you on Wednesday.",
+    ];
+    const bodyWith = (...rows: string[]) =>
+      part({ text: rows.join("\n\n"), approved: old });
+    const marks = new ReadMarks();
+    const last = bodyWith(tue, glue, wed);
+    marks.add(unitsOf(last).map(({ key }) => key));
+    expect(nextToRead([last], marks)).toBeNull();
+    // Taken back there, and made in the first line instead.
+    expect(nextToRead([bodyWith(wed, glue, tue)], marks)).not.toBeNull();
+    // In both of them. The first hasn't been read.
+    const both = bodyWith(wed, glue, wed);
+    const [first] = unitsOf(both);
+    expect(marks.has(first.key)).toBe(false);
+    // A line above doesn't make anybody read the rest again.
+    const more = bodyWith(tue, "And tea.", glue, wed);
+    expect(unitsOf(more).filter(({ key }) => !marks.has(key))).toHaveLength(1);
+  });
+
+  it("knows no more which of two lines was read once a first draft says one twice", () => {
+    const marks = new ReadMarks();
+    const once = part({ text: "Bring glue.\n\nBring tea." });
+    marks.add(unitsOf(once).map(({ key }) => key));
+    const twice = part({ text: "Bring tea.\n\nBring glue.\n\nBring tea." });
+    const left = unitsOf(twice).filter(({ key }) => !marks.has(key));
+    expect(left.map(({ line }) => line)).toEqual([0, 4]);
+  });
+
   it("asks again if a place gets yet another image", () => {
     const place = {
       key: "place:x" as const,

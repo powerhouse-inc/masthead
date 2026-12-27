@@ -1,7 +1,7 @@
 /** What Undo does after a post was moved in the plan. */
 import { slotAt } from "../../../lib/slots.js";
 import type { PostDoc, Ready, SlotChoice } from "./newsroom.js";
-import { slotOf, titleOf } from "./standing.js";
+import { quoted, slotOf } from "./standing.js";
 
 export interface PlanMove {
   /** The post as it was before. */
@@ -25,7 +25,7 @@ export function wayBack(
   now: number,
 ): WayBack {
   const post = posts.find(({ id }) => id === before.id) ?? before;
-  const title = `“${titleOf(post)}”`;
+  const title = quoted(post);
   if (slotOf(post.state) !== to) {
     const why = `Somebody has moved ${title} since, so it stays where it is.`;
     return { kind: "stay", why };

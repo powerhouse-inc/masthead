@@ -1,10 +1,10 @@
 /** Before and after a move on the board: what gets lost, and the way back. */
 import type { BoardMove } from "./board-moves.js";
 import { COLUMN_NAMES, columnOf, isOlder } from "./board.js";
-import { quoted, whoReads, whyNotReady } from "./board-why.js";
+import { whoReads, whyNotReady } from "./board-why.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { slotOf } from "./standing.js";
+import { quoted, slotOf } from "./standing.js";
 
 export function archiveSays(
   state: PostState,
@@ -63,6 +63,12 @@ export const isAsLeft = ({ state: left }: PostDoc, { state }: PostDoc) =>
   state.contentRevision === left.contentRevision &&
   state.reviews.length === left.reviews.length &&
   state.schedule?.slotAt === left.schedule?.slotAt;
+
+/** Why an Undo of a step stays away from it, or null if it is as it was left. */
+export const goneOnSays = (left: PostDoc, now: PostDoc): string | null =>
+  isAsLeft(left, now)
+    ? null
+    : `Somebody has gone on with ${quoted(now)} since, so it stays where it is.`;
 
 export interface Question {
   title: string;

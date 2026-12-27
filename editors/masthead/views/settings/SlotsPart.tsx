@@ -1,5 +1,6 @@
 /** The weekly slots: a column for each day, and a press to add or change one. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { isNowhere } from "../../lib/focus.js";
 import type { Slot } from "../../lib/newsroom.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { Button, IconButton } from "../../ui/index.js";
@@ -16,13 +17,24 @@ export function SlotsPart() {
   const mayChange = useMayChange();
   const [open, setOpen] = useState<Open | null>(null);
   const { slots } = publication;
+  // The button for the first slot goes with it.
+  const week = useRef<HTMLOListElement>(null);
+  const isEmpty = slots.length === 0;
+  const wasEmpty = useRef(isEmpty);
+  useEffect(() => {
+    if (wasEmpty.current && !isEmpty && open === null) {
+      wasEmpty.current = isEmpty;
+      const card = week.current?.querySelector<HTMLElement>(".mh-slotcard");
+      if (isNowhere()) (card ?? week.current)?.focus();
+    }
+  }, [isEmpty, open]);
   return (
     <Part
       id="slots"
       title="Slots"
       about={`When posts go out, week after week, on the clock of ${times.city}. Posts take the next free one, and the desk shows the gaps.`}
     >
-      <ol className="mh-slotweek">
+      <ol ref={week} tabIndex={-1} className="mh-slotweek outline-none">
         {weekOf(slots).map(({ weekday, name, slots: all }) => (
           <li key={weekday} data-free={all.length === 0 || undefined}>
             <h3 className="text-mh-sm font-semibold">{name}</h3>
@@ -54,7 +66,7 @@ export function SlotsPart() {
       {mayChange && slots.length === 0 && (
         <div>
           <Button look="solid" icon="plus" onClick={() => setOpen({ day: 2 })}>
-            Add the first slot
+            Add a slot
           </Button>
         </div>
       )}

@@ -1,7 +1,5 @@
 /** Before a channel gets nothing any more: what that does, and to which posts. */
 import { useMemo } from "react";
-import { after, changes } from "../../lib/after.js";
-import { placesLost, presetsLost } from "../../lib/consequences.js";
 import type { Channel } from "../../lib/newsroom.js";
 import { inSentence } from "../../lib/places.js";
 import { joined } from "../../lib/time.js";
@@ -13,34 +11,16 @@ import {
 } from "../../lib/use-newsroom.js";
 import { Button, ChannelMark, Dialog } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
-
-export type Leaving = "off" | "disconnect" | "remove";
-/** `rekey`: it needs a new sign-in until new keys work. */
-type Losing = Leaving | "rekey";
-
-const stepFor = (leaving: Losing, id: string) =>
-  leaving === "off"
-    ? changes.setChannelEnabled({ id, enabled: false })
-    : leaving === "disconnect"
-      ? changes.setChannelConnection({ id, state: "DISCONNECTED" })
-      : leaving === "rekey"
-        ? changes.setChannelConnection({ id, state: "NEEDS_RECONNECT" })
-        : changes.removeChannel({ id });
+import { leavingOf, type Leaving, type Losing } from "./leaving.js";
 
 /** What leaving does to posts and presets, or why it isn't possible. */
 export function useLeaving(channelId: string, leaving: Losing) {
   const ready = useReady();
-  const room = useRoom();
   const now = useMinute();
-  return useMemo(() => {
-    const end = after(ready, stepFor(leaving, channelId));
-    if (!end.ok) return { why: end.why, lines: [], presets: [] };
-    return {
-      why: null,
-      lines: placesLost(ready.posts, room, end.room, channelId, now),
-      presets: presetsLost(room, end.room),
-    };
-  }, [ready, room, channelId, leaving, now]);
+  return useMemo(
+    () => leavingOf(ready, channelId, leaving, now),
+    [ready, channelId, leaving, now],
+  );
 }
 
 const WORDS: Record<

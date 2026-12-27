@@ -103,7 +103,7 @@ describe("a cell", () => {
       accountLabel: null,
     } as const;
     expect(stand("x", withChannel(room, "x", cut))).toEqual({
-      text: "Not connected yet",
+      text: "Not connected",
       mark: "trouble",
     });
   });

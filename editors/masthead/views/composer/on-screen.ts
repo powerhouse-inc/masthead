@@ -55,6 +55,19 @@ function within(frame: HTMLElement, boxes: Iterable<DOMRect>): DOMRect[] {
   });
 }
 
+/**
+ * Where to lead somebody. An image that hasn't loaded can't be seen, but there
+ * it says so, or what to do.
+ */
+export function wayTo(page: HTMLElement, part: NewPart, unit: Unit) {
+  const spot = spotOf(page, part, unit);
+  if (spot || unit.line !== null || unit.run !== null) return spot;
+  const frame = frameOf(page, part);
+  if (!frame || !isThere(frame)) return null;
+  const element = frame.querySelector(".mh-media") ?? frame;
+  return { frame, element, boxes: [element.getBoundingClientRect()] };
+}
+
 /** Where it is, or null if its tab or its view isn't open. */
 export function spotOf(
   page: HTMLElement,

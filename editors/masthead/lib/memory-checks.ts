@@ -15,10 +15,6 @@ export function assertReady(
   const found = blocking(
     problems(state, memory.moduleOf, memory.channelState),
   ).filter((one) => channelId === undefined || one.channelId === channelId);
-  const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-  if (hasMain && !state.slug && channelId === undefined) {
-    throw fail("REFUSED", "Give the post an address first, such as the-daily.");
-  }
   if (found.length > 0) {
     const message = "This post isn’t ready yet.";
     throw new Failed({ code: "PROBLEMS", message, problems: found });

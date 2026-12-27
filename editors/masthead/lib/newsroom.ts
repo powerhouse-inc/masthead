@@ -86,7 +86,10 @@ export interface OutsideImage {
   url: string;
   /** `COPYING` until Masthead has its copy, or knows that it can't get one. */
   state: "COPYING" | "COPIED" | "FAILED";
-  /** Why it can't be had, for people. Null unless it is `FAILED`. */
+  /**
+   * What went wrong last, for people. Always there once it is `FAILED`. While it
+   * is `COPYING` it may be, too: Masthead tries by itself for up to 45 minutes.
+   */
   why: string | null;
 }
 

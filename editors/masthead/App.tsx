@@ -44,6 +44,10 @@ export function App({ newsroom, host }: AppProps) {
   /** Who was here last. Their words are still theirs while nobody is. */
   const [person, setPerson] = useState(here);
   if (here !== null && here !== person) setPerson(here);
+  /** The same with the publication, whose posts they are about. */
+  const at = personAt(snapshot);
+  const [desk, setDesk] = useState(at);
+  if (here !== null && at !== desk) setDesk(at);
   useEffect(() => {
     for (const storage of [onDevice, forTheTab]) {
       if (here !== null) {
@@ -53,13 +57,20 @@ export function App({ newsroom, host }: AppProps) {
       }
     }
   }, [here, isOut, person]);
+  // Nobody is told to do what they can't get at any more.
+  const isClosed = here === null && snapshot.status !== "loading";
+  const { tellNeeds } = host;
+  useEffect(() => {
+    if (isClosed) tellNeeds?.(0);
+  }, [isClosed, tellNeeds]);
   return (
     <div ref={root} className="mh">
-      <div className="mh-app">
+      {/* For a click beside everything: see `lib/focus.ts`. */}
+      <div className="mh-app" tabIndex={-1}>
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
-            <DraftsProvider key={person} newsroom={newsroom}>
-              <ToastProvider key={personAt(snapshot)}>
+            <DraftsProvider key={desk} newsroom={newsroom}>
+              <ToastProvider key={at}>
                 {snapshot.status === "ready" ? (
                   <PlaceProvider>
                     <ReadyProvider newsroom={newsroom} ready={snapshot}>

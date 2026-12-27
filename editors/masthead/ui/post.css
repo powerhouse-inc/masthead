@@ -152,12 +152,12 @@
     &[data-kind="free"] {
       display: grid;
       place-items: center;
-      border: 1.5px dashed var(--mh-red);
+      border: 1.5px dashed var(--mh-pencil-line);
       background: none;
-      color: var(--mh-red);
+      color: var(--mh-pencil);
     }
     &[data-kind="free"]:is(button, a):hover {
-      background: var(--mh-red-wash);
+      background: var(--mh-wash);
     }
     & svg {
       width: 11px;

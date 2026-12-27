@@ -9,15 +9,17 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { isNowhere } from "../lib/focus.js";
 import type { Place } from "../lib/place.js";
 import { titleOf } from "../lib/standing.js";
 import { useReady } from "../lib/use-newsroom.js";
 import { usePlace } from "../lib/use-place.js";
 import { useRun } from "../lib/use-run.js";
 import { useShortcuts } from "../lib/use-shortcuts.js";
+import { useIsPhone } from "../lib/use-width.js";
 import { useToaster } from "../ui/index.js";
-import { VIEWS } from "../views/views.js";
-import { Bar, TabBar } from "./Bar.js";
+import { loadScreens, VIEWS } from "../views/views.js";
+import { Bar, TabBar, TellNeeds } from "./Bar.js";
 import { HeroShownContext } from "./hero-shown.js";
 import { Offline } from "./Offline.js";
 import { Palette } from "./Palette.js";
@@ -35,13 +37,22 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
 
   const main = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  // Page Down and the screens' keys work from the start.
+  useEffect(() => {
+    if (isNowhere()) main.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(loadScreens, []);
   const isDesk = place.view === "desk";
-  const showsStrip = !(isDesk && isHeroShown);
+  const isPhone = useIsPhone();
+  // On a phone, the text of a post needs the room more.
+  const showsStrip =
+    !(isDesk && isHeroShown) && !(isPhone && place.view === "post");
   const { Component } = VIEWS[place.view];
 
   return (
     <>
       <Moment root={root} />
+      <TellNeeds />
       <a
         className="mh-skip"
         href="#main"
@@ -53,8 +64,13 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
         Skip to the page
       </a>
       <Offline />
-      <div ref={scroller} className="mh-scroll">
-        <header className="mh-top mh-slab" data-over={isDesk || undefined}>
+      {/* So that Page Down scrolls after a click on the band, too. */}
+      <div ref={scroller} className="mh-scroll" tabIndex={-1}>
+        <header
+          className="mh-top mh-slab"
+          data-over={isDesk || undefined}
+          data-bare={(!isDesk && !showsStrip) || undefined}
+        >
           <Bar onFind={openPalette} onShortcuts={() => setOpen("shortcuts")} />
           {showsStrip && <Strip />}
         </header>
@@ -82,11 +98,15 @@ const Loading = () => (
 
 /** In the last minute and while something goes out, the band turns black. */
 function Moment({ root }: { root: RefObject<HTMLDivElement | null> }) {
-  const { isMoment } = useRun();
+  const { isMoment, payoff } = useRun();
   useLayoutEffect(() => {
     root.current?.setAttribute("data-moment", isMoment ? "live" : "");
   }, [root, isMoment]);
-  return null;
+  return (
+    <p className="sr-only" aria-live="polite">
+      {payoff && `It’s out: ${titleOf(payoff.post)}`}
+    </p>
+  );
 }
 
 /** After a change of screens: starts at the top, and says where one is. */
@@ -100,6 +120,7 @@ function Arrival({
   scroller: RefObject<HTMLDivElement | null>;
 }): ReactNode {
   const { posts } = useReady();
+  const { moveOn } = useToaster();
   const [said, setSaid] = useState("");
   const { staysPut } = VIEWS[view];
   const here = staysPut ? view : `${view} ${id}`;
@@ -112,7 +133,8 @@ function Arrival({
     scroller.current?.scrollTo(0, 0);
     main.current?.focus({ preventScroll: true });
     setSaid(name);
-  }, [here, name, main, scroller]);
+    if (view === "post") moveOn();
+  }, [here, view, name, main, scroller, moveOn]);
   return (
     <p className="sr-only" aria-live="polite">
       {said}

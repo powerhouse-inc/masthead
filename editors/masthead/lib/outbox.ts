@@ -25,9 +25,8 @@ import { roomOf, type Room } from "./room.js";
 import {
   changeDraft,
   changeIdea,
-  dropDraft,
-  dropIdea,
   itemOf,
+  takeLine,
   takenBy,
   type TrayStore,
 } from "./tray.js";
@@ -59,6 +58,8 @@ const endOf = (refusal: Refusal, attempt: Attempt, wasUnheard: boolean) =>
 export interface Outbox {
   /** Null if it is on its way already, or gone. */
   sendDraft(id: string): Promise<Answer<CreatedPost> | null>;
+  /** Makes an idea of what is typed in the line. Null if there is nothing. */
+  saveLine(): Promise<Answer<CreatedPost> | null>;
   /** Ideas are saved one after another, so they keep their order. */
   saveIdea(title: string): Promise<Answer<CreatedPost> | null>;
   retryIdea(id: string): Promise<Answer<CreatedPost> | null>;
@@ -135,7 +136,7 @@ export function createOutbox(
         continue;
       }
       if (answer.ok) {
-        tray.set((all) => dropDraft(all, id));
+        tray.made(id);
       } else {
         const state = endOf(answer.error, now.attempt, wasUnheard);
         const why = draftSays(answer.error);
@@ -163,7 +164,7 @@ export function createOutbox(
           tray.set((all) => changeIdea(all, id, { attempt: { ...tried } })),
       );
       if (answer.ok) {
-        tray.set((all) => dropIdea(all, id));
+        tray.made(id);
       } else {
         const state = endOf(answer.error, attempt, wasUnheard);
         const why = ideaSays(answer.error);
@@ -174,6 +175,11 @@ export function createOutbox(
 
   return {
     sendDraft,
+    saveLine() {
+      const [next, idea] = takeLine(tray.get());
+      tray.set(() => next);
+      return idea ? sendIdea(idea.id, false) : Promise.resolve(null);
+    },
     saveIdea(title) {
       const id = newNonce();
       const attempt = freshAttempt();

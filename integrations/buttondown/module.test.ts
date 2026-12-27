@@ -17,9 +17,9 @@ describe("the Buttondown module", () => {
 
   it("says that an email can't be taken back, and what the key may do", () => {
     const notes = buttondown.notes.join("\n");
-    expect(notes).toMatch(/can't be taken back/);
+    expect(notes).toMatch(/can’t be taken back/);
     expect(notes).toMatch(/100 subscribers/);
     expect(notes).toMatch(/test mode/i);
-    expect(notes).toMatch(/don't edit, rename or duplicate/);
+    expect(notes).toMatch(/don’t edit, rename or duplicate/);
   });
 });

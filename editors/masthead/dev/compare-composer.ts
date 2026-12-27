@@ -11,7 +11,12 @@ import { can } from "../../../lib/roles.js";
 import { inboxQuestion } from "../lib/audience.js";
 import { verdict, type StoredPost } from "../lib/memory-posts.js";
 import type { Room } from "../lib/room.js";
-import { mayAsk, whyNotMine, whyNotReady } from "../lib/verdicts.js";
+import {
+  beforeReview,
+  mayAsk,
+  whyNotMine,
+  whyNotReady,
+} from "../lib/verdicts.js";
 import { allProblems } from "../views/composer/advice.js";
 import { mainBack, mainsFor, withMain } from "../views/composer/placement.js";
 import { obstaclesOf, stepOf } from "../views/composer/step.js";
@@ -21,6 +26,8 @@ import { after, iso, stateOf, type RealServer } from "./real-server.js";
 export const seenInComposer = {
   judged: 0,
   asked: 0,
+  "up to me": 0,
+  "up to others": 0,
   "not ready": 0,
   ready: 0,
   "another main place": 0,
@@ -58,16 +65,23 @@ export function compareComposer(
   expect(mayAsk(state, room), "a no").toBe(isReviewer && no !== null);
   if (no !== null) seenInComposer.asked++;
 
+  // Before a review, it says whether one's own yes will be enough.
+  const asked = after(stored, Post.actions.submit(on));
+  if (asked !== null && state.contributors.length > 0) {
+    const yes = after(asked, verdict(on));
+    const isEnough = yes !== null && stateOf(yes).status === "APPROVED";
+    const { isUpToMe, says } = beforeReview(state, room);
+    expect(isUpToMe, says).toBe(isEnough);
+    seenInComposer[isUpToMe ? "up to me" : "up to others"]++;
+  }
+
   // What the page lists is what the server would refuse.
   const isWhole = !["PUBLISHING", "PUBLISHED", "ARCHIVED"].includes(
     state.status,
   );
   if (isWhole) {
-    const hasMain = state.destinations.some(({ role }) => role === "MAIN");
-    const isStopped =
-      blocking(problems(state, moduleOf, channelOf)).length > 0 ||
-      (hasMain && !state.slug);
-    const listed = obstaclesOf(state, allProblems(state, room), room);
+    const isStopped = blocking(problems(state, moduleOf, channelOf)).length > 0;
+    const listed = obstaclesOf(allProblems(state, room), room);
     expect(listed.length > 0, "what stands in the way").toBe(isStopped);
     expect(whyNotReady(state, room) !== null, "why it can't go out").toBe(
       isStopped,

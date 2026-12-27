@@ -47,20 +47,31 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
   const { post } = view;
   const { status, reviews } = post.state;
   const isOut = status === "PUBLISHING" || status === "PUBLISHED";
+  // Once the post is on its way, all buttons for it go at once.
+  const headline = useRef<HTMLHeadingElement>(null);
+  const part = useFocusKeeper<HTMLDivElement>(headline);
   return (
-    <div className="mh-sign">
+    <div ref={part} className="mh-sign">
       {children}
       {!isOut && isMarked(post.state) && (
         <WhatIsNew reading={reading} post={typed} />
       )}
       <div>
-        <h2 className="font-semibold">Who approved whose words</h2>
+        <h2 ref={headline} tabIndex={-1} className="font-semibold outline-none">
+          Approvals
+        </h2>
         {reviews.length === 0 && status !== "IN_REVIEW" && !isOut ? (
           <p className="mt-2 text-mh-sm text-mh-ink-soft">
-            Nobody has read it yet. Blue and black begin with the first review.
+            No review yet. After the first one, new words are blue and approved
+            words black.
           </p>
         ) : (
-          <Ledger state={post.state} whose={whose} onWhose={onWhose} />
+          <>
+            <p className="text-mh-sm text-mh-ink-soft">
+              Who approved whose words
+            </p>
+            <Ledger state={post.state} whose={whose} onWhose={onWhose} />
+          </>
         )}
       </div>
       {!isOut && <Next key={draft.postId} {...props} />}
@@ -70,7 +81,7 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
 });
 
 function Next(props: ReviewPartProps) {
-  const { draft, view, typed, problems, onPlan } = props;
+  const { draft, view, problems, onPlan } = props;
   const { post } = view;
   const { state } = post;
   const room = useRoom();
@@ -102,7 +113,7 @@ function Next(props: ReviewPartProps) {
     );
   const mayPlan = can(room.me.role, "schedule", false);
   const at = slotOf(state);
-  const obstacles = obstaclesOf(typed.state, problems, room);
+  const obstacles = obstaclesOf(problems, room);
 
   const step = stepOf(state, room);
   const next = (() => {
@@ -146,8 +157,8 @@ function Next(props: ReviewPartProps) {
           <>
             {obstacles.length > 0 && (
               <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
-                {obstacles[0].text} Once it is on its way, neither its title nor
-                a description can be changed any more.
+                {obstacles[0].text} After it goes out, you can’t change the
+                title or descriptions.
               </p>
             )}
             <p>

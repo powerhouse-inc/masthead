@@ -321,7 +321,10 @@ export const partSays = (part: NewPart): string =>
 export function readSays(part: NewPart, amount = amountOf(part)): string {
   const { newWords, goneWords: lost } = amount;
   if (part.what !== null || newWords === 0) {
-    return `Look at ${partName(part)}, ${partNews(part, amount)}`;
+    const news = partNews(part, amount);
+    // Its words have been read, and it hasn't been seen.
+    if (news === "") return `Look at ${part.name}`;
+    return `Look at ${partName(part)}, ${news}`;
   }
   const gone = lost > 0 ? `, ${lost} taken out` : "";
   return `Read ${partName(part)}, ${counted(newWords, "new word")}${gone}`;

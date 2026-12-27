@@ -3,7 +3,13 @@ import { useState } from "react";
 import { channelTrouble } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { joined } from "../../lib/time.js";
-import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { settingBack } from "../../lib/setting-back.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  useRoom,
+} from "../../lib/use-newsroom.js";
 import { Button, ChannelMark, Dialog } from "../../ui/index.js";
 import { Part } from "./Part.js";
 import { PresetPanel } from "./PresetPanel.js";
@@ -101,6 +107,7 @@ function RemovePreset({
 }) {
   const { actions } = useReady();
   const { publication } = useRoom();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
   const users = publication.slots.filter(({ presetId }) => presetId === id);
   const names = users.map(({ label, time }) => label ?? time);
@@ -122,7 +129,13 @@ function RemovePreset({
                 // It comes back under a new id, so slots would stay without it.
                 undo:
                   users.length === 0
-                    ? () => actions.savePreset({ name, destinations })
+                    ? settingBack({
+                        latest,
+                        isMine: ({ presets }) =>
+                          presets.every((one) => one.name !== name),
+                        stays: `Somebody has made another preset with the name “${name}” since, so this one stays away.`,
+                        back: () => actions.savePreset({ name, destinations }),
+                      })
                     : undefined,
               }).then(onClose)
             }
