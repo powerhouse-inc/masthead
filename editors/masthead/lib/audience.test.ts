@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { roomFor, withChannel } from "../dev/testing.js";
 import { SAMPLE_NOW } from "../dev/sample.js";
-import { audienceSays, audiencesOf, inboxQuestion } from "./audience.js";
+import {
+  audienceSays,
+  audiencesOf,
+  inboxQuestion,
+  isEmailWanted,
+  type InboxQuestion,
+} from "./audience.js";
 import type { PostState } from "./newsroom.js";
 
 const noor = roomFor("noor");
@@ -56,5 +62,41 @@ describe("a newsletter", () => {
       inboxQuestion({ ...letter(kettle), schedule: null }, room, now, approve),
     ).toBeNull();
     expect(inboxQuestion(kettle, room, now, approve)).toBeNull();
+    // Sent once more, it may be the second one.
+    const again = { is: "again", channelId: "substack" } as const;
+    const twice = { ...again, mayBeThere: true };
+    expect(inboxQuestion(letter(kettle), room, now, twice)?.says[1]).toMatch(
+      /twice/,
+    );
+    const first = { ...again, mayBeThere: false };
+    expect(
+      inboxQuestion(letter(kettle), room, now, first)?.says.join(" "),
+    ).not.toMatch(/twice/);
+    const other = { ...twice, channelId: "x" };
+    expect(inboxQuestion(letter(kettle), room, now, other)).toBeNull();
+  });
+
+  it("asks again if something else is true once the answer is there", async () => {
+    const about = (when: string): InboxQuestion => ({
+      title: "",
+      says: [when],
+      yes: "",
+    });
+    let now: InboxQuestion | null = about("on Friday");
+    const asked: string[] = [];
+    const answer = (isWanted: boolean, next: InboxQuestion | null) =>
+      isEmailWanted(
+        ({ says }) => {
+          asked.push(says[0]);
+          now = next;
+          return Promise.resolve(isWanted);
+        },
+        () => now,
+      );
+    expect(await answer(true, about("in ten minutes"))).toBe(true);
+    expect(asked).toEqual(["on Friday", "in ten minutes"]);
+    expect(await answer(false, now)).toBe(false);
+    now = null;
+    expect(await answer(false, now)).toBe(true);
   });
 });

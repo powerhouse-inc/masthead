@@ -20,8 +20,8 @@ import {
 import { tellSiteOfBlog } from "./blog/runtime.js";
 import { removeConnected } from "./engine/connections.js";
 import { problem, refusal } from "./errors.js";
-import type { PublicationDocument } from "./permissions/find.js";
-import { postsOf } from "./post-access.js";
+import { driveOf, type PublicationDocument } from "./permissions/find.js";
+import { roomFor } from "./room/rooms.js";
 import { MastheadChannelUse } from "./schema.js";
 import {
   actions,
@@ -66,15 +66,13 @@ async function unfinishedPostsOn(
   channelId: string,
   publication: PublicationDocument,
 ): Promise<string[]> {
-  const found: string[] = [];
-  for (const post of await postsOf(publication)) {
-    const { destinations, status } = post.state.global;
-    if (status === "PUBLISHED" || status === "ARCHIVED") continue;
-    if (destinations.some((place) => place.channelId === channelId)) {
-      found.push(post.header.id);
-    }
-  }
-  return found;
+  const room = await roomFor(driveOf(publication));
+  return room
+    .unfinished()
+    .filter(({ state }) =>
+      state.destinations.some((place) => place.channelId === channelId),
+    )
+    .map(({ id }) => id);
 }
 
 export const channelEntries = <TSubgraph extends BaseSubgraph>(

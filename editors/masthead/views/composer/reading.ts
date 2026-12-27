@@ -4,6 +4,7 @@
  */
 import { countWords } from "../../lib/count-words.js";
 import { ink } from "../../lib/ink.js";
+import { newLinesOf } from "../../lib/new-lines.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { capital } from "../../lib/time.js";
 import {
@@ -25,51 +26,15 @@ export interface Unit extends Amount {
   run: number | null;
 }
 
-interface NewLine {
-  newWords: number;
-  /** The approved words that stood there. */
-  gone: string;
-}
-
-/** The new words of each line that has some, or that lacks some. */
-function newByLine(text: string, approved: string | null) {
-  const lines = new Map<number, NewLine>();
-  const at = (line: number) => {
-    const known = lines.get(line) ?? { newWords: 0, gone: "" };
-    lines.set(line, known);
-    return known;
-  };
-  let line = 0;
-  for (const part of ink(text, approved)) {
-    const rows = part.text.split("\n");
-    if (part.gone.trim() !== "") {
-      // Beside the first word that stands where they stood.
-      const first = rows.findIndex((row) => row.trim() !== "");
-      at(line + Math.max(0, first)).gone += `${part.gone}\n`;
-    }
-    for (const [index, row] of rows.entries()) {
-      if (!part.fresh || row.trim() === "") continue;
-      at(line + index).newWords += countWords(row);
-    }
-    line += rows.length - 1;
-  }
-  return lines;
-}
+/** Those with words to see. A break between lines isn't one. */
+const seenLines = (name: string, text: string, approved: string | null) =>
+  [...newLinesOf(name, ink(text, approved)).values()].filter(
+    ({ isBreak }) => !isBreak,
+  );
 
 /** The numbers of the lines on which something new can be seen. */
-export const newLines = (text: string, approved: string | null): number[] => [
-  ...newByLine(text, approved).keys(),
-];
-
-/** Each text with how often it stood there before, as the same can come twice. */
-function counted(texts: readonly string[]): number[] {
-  const times = new Map<string, number>();
-  return texts.map((text) => {
-    const count = times.get(text) ?? 0;
-    times.set(text, count + 1);
-    return count;
-  });
-}
+export const newLines = (text: string, approved: string | null): number[] =>
+  seenLines("", text, approved).map(({ line }) => line);
 
 const known = new WeakMap<NewPart, Unit[]>();
 
@@ -92,16 +57,15 @@ export function unitsOf(part: NewPart): Unit[] {
     if (what !== null || (isFile && approved === null)) {
       units.push({ ...none, key: `${key}\n${fileId}\n${what}` });
     }
-    const rows = text.split("\n");
-    const nth = counted(rows);
-    for (const [line, { newWords, gone: words }] of newByLine(text, approved)) {
-      const same = [key, nth[line], rows[line], words].join("\n");
-      units.push({ ...none, key: same, line, newWords });
+    for (const one of seenLines(key, text, approved)) {
+      const { line, newWords } = one;
+      units.push({ ...none, key: one.key, line, newWords });
     }
   }
-  const nth = counted(gone);
+  // Where they stood is in the name of the line.
   for (const [run, words] of gone.entries()) {
-    const same = [key, "gone", nth[run], words].join("\n");
+    const nth = gone.slice(0, run).filter((other) => other === words).length;
+    const same = [key, "gone", nth, words].join("\n");
     units.push({ ...none, key: same, run, goneWords: countWords(words) });
   }
   known.set(part, units);

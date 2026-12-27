@@ -1226,6 +1226,55 @@ describe("whoever takes a post back", () => {
   });
 });
 
+describe("whoever changes the brief", () => {
+  const brief = (by: { id: string }, text: string) =>
+    actions.editBrief({ brief: text, by, at });
+
+  it("says which one it was made from, and overwrites no other", async () => {
+    const postId = await writtenPost();
+    await reactor.send(postId, eli.id, [brief(eli, "Eli's ")], {
+      seenBrief: "",
+    });
+    const mine = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    const more = await expectRefused(
+      postId,
+      () => send(postId, bo, mine, { seenBrief: "" }),
+      "CONFLICT",
+      /brief .*Compare both/,
+    );
+    const { contentRevision, reviews } = await stateOf(postId);
+    expect(more).toMatchObject({
+      ...{ contentRevision, reviews: reviews.length, brief: true },
+    });
+    // Exactly as it was stored, with its spaces.
+    const again = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    await expectRefused(
+      postId,
+      () => send(postId, bo, again, { seenBrief: "Eli's" }),
+      "CONFLICT",
+      /brief/,
+    );
+    await send(postId, bo, again, { seenBrief: "Eli's " });
+    await expect(stateOf(postId)).resolves.toMatchObject({ brief: "Bo's" });
+  });
+
+  it("has to say so", async () => {
+    const postId = await writtenPost();
+    const list = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    await expectRefused(postId, () => send(postId, bo, list), "BAD_ACTION");
+  });
+
+  it("isn't held up by what others do to the text, nor by a lost answer", async () => {
+    const postId = await writtenPost();
+    await reactor.send(postId, eli.id, [edit(eli, { body: "Eli's" })]);
+    const list = await signedBy(bo, postId, [brief(bo, "Bo's")]);
+    const once = await send(postId, bo, list, { seenBrief: "" });
+    await expect(send(postId, bo, list, { seenBrief: "" })).resolves.toEqual(
+      once,
+    );
+  });
+});
+
 describe("whoever changes a place", () => {
   const reopen = (by: { id: string }, text: string) =>
     actions.reopenDestination({ channelId: letter, text, by, at });
@@ -1482,23 +1531,37 @@ describe("what a post needs before others review it", () => {
     await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: true });
   });
 
-  it("is an address, if it has a main place", async () => {
+  it("is an address, if it goes to the blog", async () => {
     const postId = await newPost();
     await reactor.send(postId, bo.id, [
       edit(bo, { title: "News", body: "Text" }),
       goTo(bo, {}),
     ]);
     const list = await signedBy(bo, postId, [submit(bo)]);
-    await expectRefused(
+    const { problems } = await expectRefused(
       postId,
       () => send(postId, bo, list),
-      "REFUSED",
-      /address/,
+      "PROBLEMS",
     );
+    expect(problems).toMatchObject([
+      { channelId: "blog", code: "address-missing" },
+    ]);
     await reactor.send(postId, bo.id, [
       goTo(bo, { channelId: toots, role: "POST" }),
       submit(bo),
     ]);
+  });
+
+  it("isn't an address, if it is a letter", async () => {
+    const postId = await newPost();
+    await reactor.send(postId, bo.id, [
+      edit(bo, { title: "Letter 42", body: "Text" }),
+      goTo(bo, { channelId: letter }),
+      submit(bo),
+    ]);
+    const list = await signedBy(eli, postId, [review(eli)]);
+    await send(postId, eli, list);
+    expect((await stateOf(postId)).status).toBe("APPROVED");
   });
 });
 
@@ -1523,12 +1586,14 @@ describe("an approval of a post that can't go out", () => {
     const postId = await submittedPost();
     await reactor.send(postId, bo.id, [edit(bo, { slug: null })]);
     const list = await signedBy(eli, postId, [review(eli)]);
-    await expectRefused(
+    const { problems } = await expectRefused(
       postId,
       () => send(postId, eli, list),
-      "REFUSED",
-      /no address/,
+      "PROBLEMS",
     );
+    expect(problems).toMatchObject([
+      { channelId: "blog", level: "stop", code: "address-missing" },
+    ]);
     const other = await submittedPost();
     await room.run("mastheadSetChannelEnabled", { id: "blog", enabled: false });
     const late = await signedBy(eli, other, [review(eli)]);
@@ -2063,7 +2128,7 @@ describe("the version that was approved last", () => {
   it("doesn't stop the approval if it can't be kept", async () => {
     const postId = await submittedPost();
     const keep = vi.spyOn(approved, "keepApproved");
-    keep.mockResolvedValueOnce();
+    keep.mockResolvedValueOnce(false);
     keep.mockRejectedValueOnce(new Error("database is gone"));
     await expect(
       reactor.send(postId, eli.id, [review(eli)]),

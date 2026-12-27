@@ -56,7 +56,7 @@ export interface Open {
 /** So long signing out waits for a server that doesn't answer. */
 const PATIENCE = 10_000;
 
-/** The drafts of one person. */
+/** The drafts of one person in one publication. */
 export function createDrafts({
   newsroom,
   storage,
@@ -85,8 +85,11 @@ export function createDrafts({
 
   const ready = () => {
     const next = readyIn(newsroom);
-    // After somebody else has signed in, these are no longer their drafts.
-    return next?.me.id === personId ? next : null;
+    // Somebody else has signed in, or the page shows another publication: these
+    // are no longer the drafts of what is there.
+    const isOwn =
+      next?.me.id === personId && next.publication.id === publicationId;
+    return isOwn ? next : null;
   };
   const postOf = (postId: string) =>
     ready()?.posts.find(({ id }) => id === postId);
@@ -136,10 +139,14 @@ export function createDrafts({
     const { keeper } = run();
     // Left there by an Undo while nobody was signed in.
     const own = keeper.own(postId);
-    const draft = createDraft({
+    const draft: Draft = createDraft({
       postId,
       ready,
       keep(kept) {
+        // One that is closed must not put its texts in the place of those that
+        // are typed in the open one.
+        const open = drafts.get(postId);
+        if (open && open !== draft) return open.view().isKept;
         const isKept = keeper.keep(postId, kept);
         if (isKept) forgetTaken(postId);
         return isKept;

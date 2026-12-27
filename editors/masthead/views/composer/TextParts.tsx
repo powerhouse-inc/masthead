@@ -4,6 +4,7 @@ import { compose } from "../../../../lib/compose.js";
 import { renderMarkdown } from "../../../../lib/markdown.js";
 import { writtenBy } from "../../lib/authors.js";
 import type { Destination } from "../../lib/newsroom.js";
+import { quoted } from "../../lib/standing.js";
 import { joined } from "../../lib/time.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
@@ -117,7 +118,10 @@ export function Shared({
           className="mh-link"
           onClick={() => {
             const undo = draft.replace(own, "", view.words[own] ?? "");
-            say({ text: `${name} uses ${without} now.`, undo });
+            say({
+              text: `${name} gets ${without} now, for ${quoted(view.post)}.`,
+              undo,
+            });
           }}
         >
           Use {without} instead

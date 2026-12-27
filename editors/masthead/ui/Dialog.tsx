@@ -7,6 +7,46 @@ import {
 } from "react";
 import { IconButton } from "./Button.js";
 
+/** What somebody fills in or chooses first. `data-start` marks other choices. */
+const FIRST =
+  ":is(input, select, textarea, [data-start] button):not(:disabled, [readonly], [type=hidden], [type=file])";
+
+/** Goes to the first field. False if there is none, or none that suits. */
+function startIn(dialog: HTMLElement): boolean {
+  const first = dialog.querySelector<HTMLElement>(FIRST);
+  if (!first) return false;
+  const { bottom } = first.getBoundingClientRect();
+  // What has to be read before stays in sight.
+  if (bottom > dialog.getBoundingClientRect().bottom) return false;
+  const isText = first.matches(
+    "input:not([type=radio], [type=checkbox]), textarea",
+  );
+  // On a phone, the keyboard would hide the rest of the form.
+  if (isText && window.matchMedia("(pointer: coarse)").matches) return false;
+  const chosen = first.matches("[type=radio]")
+    ? dialog.querySelector<HTMLElement>("input[type=radio]:checked")
+    : null;
+  (chosen ?? first).focus({ preventScroll: true });
+  return true;
+}
+
+/**
+ * By itself, the browser starts on the first thing to press, which is Close, and
+ * Enter would close it. A form may come a moment later. A question without
+ * anything to fill in stays there: nobody deletes anything with an Enter too
+ * many. Gives the end of it.
+ */
+function start(dialog: HTMLElement): () => void {
+  if (startIn(dialog)) return () => undefined;
+  const { activeElement } = document;
+  const observer = new MutationObserver(() => {
+    const hasMoved = document.activeElement !== activeElement;
+    if (hasMoved || startIn(dialog)) observer.disconnect();
+  });
+  observer.observe(dialog, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
+
 interface ModalProps {
   className: string;
   onClose: () => void;
@@ -30,8 +70,13 @@ export function Modal({
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const element = dialog.current;
-    if (element && !element.open) element.showModal();
-    return () => element?.close();
+    if (!element) return;
+    if (!element.open) element.showModal();
+    const stop = start(element);
+    return () => {
+      stop();
+      element.close();
+    };
   }, []);
 
   /** A press beside it closes it, too. */

@@ -1,7 +1,7 @@
 /** What a person types about a post beside its text: notes, and new texts for
  * places that have refused it. */
 import type { Answer, Ready } from "../../lib/newsroom.js";
-import type { Keeper } from "./keeper.js";
+import { TRAY, type Keeper } from "./keeper.js";
 import { createOutbox, joinLists, listIn, type Outbox } from "./outbox.js";
 import { joinRewrites, rewritesOf } from "./refused.js";
 import {
@@ -114,6 +114,8 @@ export function createBeside(options: {
       });
       return [...own, ...(await keeper().smalls())].flatMap(
         ({ name, text, ...one }) => {
+          // Drafts of New post, which are offered there.
+          if (one.postId === TRAY[0] && name === TRAY[1]) return [];
           const words = wordsIn(name, text).filter((some) => some.trim());
           return words.length > 0 ? { ...one, text: words.join("\n\n") } : [];
         },

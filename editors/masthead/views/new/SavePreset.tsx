@@ -3,7 +3,14 @@ import { useState, type FormEvent } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { PlaceChoice } from "../../lib/picking.js";
 import { nameFor, presetIn } from "../../lib/presets.js";
-import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
+import { samePreset, settingBack } from "../../lib/setting-back.js";
+import {
+  useAct,
+  useLatest,
+  useReady,
+  useRoom,
+  wordsOf,
+} from "../../lib/use-newsroom.js";
 import { Button, Field } from "../../ui/index.js";
 
 export function SavePreset({
@@ -17,6 +24,7 @@ export function SavePreset({
   const room = useRoom();
   const { actions } = useReady();
   const { act, isBusy } = useAct();
+  const latest = useLatest();
   const [name, setName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [wasOpen, setWasOpen] = useState(false);
@@ -56,7 +64,14 @@ export function SavePreset({
       () => actions.savePreset({ name: typed, destinations: [...places] }),
       {
         done: `“${typed}” is a preset now, for everybody here.`,
-        undo: (id) => actions.removePreset(id),
+        undo: (id) =>
+          settingBack({
+            latest,
+            isMine: (now) =>
+              samePreset(now, { id, name: typed, destinations: [...places] }),
+            stays: `Somebody goes by “${typed}” already, so it stays.`,
+            back: () => actions.removePreset(id),
+          })(),
         refused: (refusal) => setError(wordsOf(refusal)),
       },
     );

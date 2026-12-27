@@ -1,4 +1,5 @@
 /** A free slot with a one-click fix: an approved post, an idea, or a new post. */
+import { undoneFor } from "../../lib/said.js";
 import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Gap } from "../../lib/gaps.js";
@@ -98,7 +99,16 @@ function Invent({
               ? `“${title}” is an idea for ${times.when(at, now)}.`
               : `“${title}” is an idea now. An editor gives it a slot.`,
         // Only editors may put a post away again.
-        undo: mayPlan ? ({ postId }) => actions.archive(postId) : undefined,
+        undo: mayPlan
+          ? ({ postId, madeOn }) =>
+              // Not once somebody has gone on with it.
+              actions.archive(postId, {
+                status: "IDEA",
+                contentRevision: madeOn,
+                seenReviews: 0,
+              })
+          : undefined,
+        undone: () => undoneFor(`“${title}”`),
       },
     );
     setIdeas((left) => left?.filter((idea) => idea !== title) ?? null);

@@ -11,6 +11,7 @@ import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf, type Place } from "../../lib/place.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useGoOn } from "../../lib/use-shortcuts.js";
 import type { NewPart } from "../../lib/what-is-new.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
 import { After } from "./After.js";
@@ -39,6 +40,7 @@ import { Title } from "./Title.js";
 import { useAdvice } from "./use-advice.js";
 import { useColoring } from "./use-coloring.js";
 import { usePresence } from "./use-presence.js";
+import { useFirstWords } from "./use-first-words.js";
 import { useReading } from "./use-reading.js";
 import { useTab, useWays } from "./use-ways.js";
 
@@ -107,6 +109,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     post.state.status === "PUBLISHING" || post.state.status === "PUBLISHED";
 
   const page = useRef<HTMLDivElement>(null);
+  useFirstWords(draft, page);
   const nextStep = useRef<HTMLSpanElement>(null);
   const openPart = useCallback(
     ({ channelId, isHidden }: NewPart) => {
@@ -128,7 +131,9 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     ...{ draft, page, reading, openId, settled: advice.settled },
     ...{ choose, setWhose },
     onText: useCallback(() => setShown("text"), []),
+    onReview: useCallback(() => setShown("review"), []),
   });
+  useGoOn(page, ways.goOn);
   const [, uploads] = useUploads(post.id);
   const { say } = useToaster();
   const isOwn =
@@ -180,7 +185,6 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             <NextStep
               draft={draft}
               view={view}
-              typed={advice.typed}
               problems={advice.all}
               reading={reading}
               spot={nextStep}
@@ -275,7 +279,6 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
           <ReviewBar
             draft={draft}
             view={view}
-            typed={advice.typed}
             problems={advice.all}
             reading={reading}
             spot={nextStep}

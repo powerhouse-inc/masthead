@@ -1,9 +1,7 @@
 /** What the caller of the API is told when something can't be done. */
-import {
-  rejectionGraphQLError,
-  type BaseSubgraph,
-  type SchemaBuilder,
-} from "@powerhousedao/reactor-api";
+// Types only: the processor uses this file, and what it imports is also part of
+// Connect's page, which can't hold the server's library.
+import type { BaseSubgraph, SchemaBuilder } from "@powerhousedao/reactor-api";
 import { GraphQLError } from "graphql";
 import type * as publicationErrors from "../../document-models/publication/v1/errors.js";
 
@@ -77,12 +75,8 @@ export function refusal(
       "The app sent something that can't be stored. Reload the page and try again.",
     );
   }
-  return rejectionGraphQLError({
-    kind: "reducer-error",
-    name: error.name,
-    code: error.errorCode,
-    message,
-  });
+  // As the library's own `rejectionGraphQLError` has it.
+  return problem(error.errorCode, message, { errorName: error.name });
 }
 
 /** A failure for the log, without its stack. */

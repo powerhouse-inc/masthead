@@ -1,5 +1,6 @@
 /** Keeps the keyboard's place when the thing it was on is done and goes away. */
 import { useEffect, useRef, type RefObject } from "react";
+import { isNowhere } from "./focus.js";
 
 /**
  * For a part of the page whose rows and buttons disappear once they are dealt
@@ -20,7 +21,7 @@ export function useFocusKeeper<T extends HTMLElement>(
     const observer = new MutationObserver(() => {
       if (!last || last.isConnected) return;
       last = null;
-      if (document.activeElement !== document.body) return;
+      if (!isNowhere()) return;
       fallback.current?.focus({ preventScroll: true });
     });
     element.addEventListener("focusin", onFocus);

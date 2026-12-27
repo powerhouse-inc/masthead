@@ -6,33 +6,38 @@ import { useCallback, useEffect, useState, type RefObject } from "react";
 import { isCalm } from "../lib/use-place.js";
 import { LOOK_EVERY, scrollToBoxes, Sight } from "./in-sight.js";
 
-/** New words, words that are gone, and whatever else says that it is new. */
-const NEW = "ins, del, .mh-pencil, [data-see]";
+/**
+ * Whatever has to be seen has a name in `data-see`, which says all that is new
+ * about it: see `InkText`, and `new-lines.ts` for the lines of a text. What was
+ * read counts as long as it is still that, and still there.
+ */
+const NEW = "[data-see]";
 
 interface Thing {
-  /** The same as long as it says the same. */
   key: string;
   element: Element;
+  /** One for each line of it on the screen, in all elements of that name. */
   boxes: DOMRect[];
+  /** An image that isn't there can't be seen, and so can't be approved. */
+  isMissing: boolean;
 }
 
 function newIn(container: HTMLElement): Thing[] {
-  const times = new Map<string, number>();
-  return [...container.querySelectorAll(NEW)].flatMap((element) => {
-    const file = element.querySelector(".mh-media");
-    const says = file
-      ? `${file.getAttribute("src")} ${file.getAttribute("alt")}`
-      : `${element.tagName} ${element.textContent}`;
-    const nth = times.get(says) ?? 0;
-    times.set(says, nth + 1);
-    // An image that hasn't loaded can't be seen, and so can't be approved.
-    const isLoading = file !== null && !file.matches("[data-seen]");
-    const boxes = [...(file ?? element).getClientRects()].filter(
-      ({ width, height }) => width > 1 && height > 1,
+  const things = new Map<string, Thing>();
+  for (const one of container.querySelectorAll<HTMLElement>(NEW)) {
+    const key = one.dataset.see!;
+    const file = one.querySelector(".mh-media");
+    const element = file ?? one;
+    const none = { boxes: [], isMissing: false };
+    const thing: Thing = things.get(key) ?? { key, element, ...none };
+    things.set(key, thing);
+    if (file && !file.matches("[data-seen]")) thing.isMissing = true;
+    const boxes = [...element.getClientRects()];
+    thing.boxes.push(
+      ...boxes.filter(({ width, height }) => width > 1 && height > 1),
     );
-    const thing = { key: `${says} ${nth}`, element: file ?? element, boxes };
-    return isLoading ? { ...thing, key: `${thing.key} loading` } : thing;
-  });
+  }
+  return [...things.values()];
 }
 
 /** So long after the last of it, a press can approve. */
@@ -74,12 +79,13 @@ export function useSeen(
     const look = () => {
       const frame = container.current;
       if (!frame || frame.ownerDocument.hidden) return;
+      // Not drawn at all, such as in a tab that is closed.
+      if (frame.getClientRects().length === 0) return;
       const { sight, done } = seen;
       const now = performance.now();
       const left = leftIn();
-      for (const { key, boxes } of left) {
-        const isLoading = key.endsWith(" loading");
-        if (!isLoading && sight.look(key, frame, boxes, now)) done.add(key);
+      for (const { key, boxes, isMissing } of left) {
+        if (!isMissing && sight.look(key, frame, boxes, now)) done.add(key);
       }
       setLeft(left.some(({ key }) => !done.has(key)));
     };

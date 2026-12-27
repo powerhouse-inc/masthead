@@ -22,6 +22,7 @@ import {
   type Choice,
 } from "./SlotMoves.js";
 import { useMayChange } from "./use-may.js";
+import { BlogFront } from "./BlogFront.js";
 
 /** Made once: there are hundreds, and nobody types into them. */
 const ZONES = TIMEZONES.map((zone) => (
@@ -92,128 +93,136 @@ export function PublicationPart() {
       title="Publication"
       about="Its name, its clock and its voice."
     >
-      <form
-        className="grid max-w-160 gap-4"
-        noValidate
-        onSubmit={(event) => void save(event)}
-      >
-        <fieldset className="contents" disabled={!mayChange || isBusy}>
-          <Field
-            label="Name"
-            value={value.name}
-            hint={meanwhile("name") ?? undefined}
-            error={value.name.trim() === "" ? "Give it a name." : null}
-            autoComplete="off"
-            onChange={(event) => change({ name: event.target.value })}
-          />
-          <Field
-            label="In one sentence"
-            hint={
-              meanwhile("tagline") ??
-              "What it is about. The blog shows it, and the AI knows it."
-            }
-            value={value.tagline}
-            autoComplete="off"
-            onChange={(event) => change({ tagline: event.target.value })}
-          />
-          <Field
-            label="Address of the blog"
-            hint={
-              meanwhile("slug") ??
-              "Lowercase letters, digits and hyphens. It is part of the address of every post on the blog."
-            }
-            value={value.slug}
-            autoComplete="off"
-            autoCapitalize="none"
-            spellCheck={false}
-            onChange={(event) => change({ slug: event.target.value })}
-          />
-          {changed.slug !== undefined ? (
-            <LinksBreak />
-          ) : (
-            ready.blogAddress !== null && (
-              <p className="-mt-2 text-mh-sm wrap-anywhere">
-                Readers find it at{" "}
-                <a
-                  className="mh-link"
-                  href={ready.blogAddress}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {ready.blogAddress}
-                </a>
-              </p>
-            )
-          )}
-          <Field
-            as="select"
-            label="Language"
-            hint={meanwhile("language") ?? "What you publish in."}
-            value={value.language}
-            onChange={(event) => change({ language: event.target.value })}
-          >
-            {languages.map(([code, name]) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </Field>
-          <Field
-            as="select"
-            label="Time zone"
-            hint={
-              meanwhile("timezone") ??
-              "Slots and all times are on this clock, for everybody."
-            }
-            value={value.timezone}
-            onChange={(event) => change({ timezone: event.target.value })}
-          >
-            {!TIMEZONES.includes(value.timezone) && (
-              <option value={value.timezone}>{value.timezone}</option>
+      <div className="mh-with-front">
+        <form
+          className="grid max-w-160 content-start gap-4"
+          noValidate
+          onSubmit={(event) => void save(event)}
+        >
+          <fieldset className="contents" disabled={!mayChange || isBusy}>
+            <Field
+              label="Name"
+              value={value.name}
+              hint={meanwhile("name") ?? undefined}
+              error={value.name.trim() === "" ? "Give it a name." : null}
+              autoComplete="off"
+              onChange={(event) => change({ name: event.target.value })}
+            />
+            <Field
+              label="In one sentence"
+              hint={
+                meanwhile("tagline") ??
+                "What it is about. The blog shows it, and the AI knows it."
+              }
+              value={value.tagline}
+              autoComplete="off"
+              onChange={(event) => change({ tagline: event.target.value })}
+            />
+            <Field
+              label="Address of the blog"
+              hint={
+                meanwhile("slug") ??
+                "Lowercase letters, digits and hyphens. It is part of the address of every post on the blog."
+              }
+              value={value.slug}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              onChange={(event) => change({ slug: event.target.value })}
+            />
+            {changed.slug !== undefined ? (
+              <LinksBreak />
+            ) : (
+              ready.blogAddress !== null && (
+                <p className="-mt-2 text-mh-sm wrap-anywhere">
+                  Readers find it at{" "}
+                  <a
+                    className="mh-link"
+                    href={ready.blogAddress}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {ready.blogAddress}
+                  </a>
+                </p>
+              )
             )}
-            {ZONES}
-          </Field>
-          {timezone !== undefined && (
-            <div className="mh-notes">
-              <OtherClock timezone={timezone} />
-              <SlotMoves found={found} choice={choice} onChoose={setChoice} />
-            </div>
+            <Field
+              as="select"
+              label="Language"
+              hint={meanwhile("language") ?? "What you publish in."}
+              value={value.language}
+              onChange={(event) => change({ language: event.target.value })}
+            >
+              {languages.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name}
+                </option>
+              ))}
+            </Field>
+            <Field
+              as="select"
+              label="Time zone"
+              hint={
+                meanwhile("timezone") ??
+                "Slots and all times are on this clock, for everybody."
+              }
+              value={value.timezone}
+              onChange={(event) => change({ timezone: event.target.value })}
+            >
+              {!TIMEZONES.includes(value.timezone) && (
+                <option value={value.timezone}>{value.timezone}</option>
+              )}
+              {ZONES}
+            </Field>
+            {timezone !== undefined && (
+              <div className="mh-notes">
+                <OtherClock timezone={timezone} />
+                <SlotMoves found={found} choice={choice} onChoose={setChoice} />
+              </div>
+            )}
+            <Field
+              as="textarea"
+              label="Style guide"
+              hint={
+                meanwhile("styleGuide") ??
+                "How you write: whom you address, which words you avoid, how you spell. The AI keeps to it, and “Check the text” compares with it."
+              }
+              rows={8}
+              value={value.styleGuide}
+              onChange={(event) => change({ styleGuide: event.target.value })}
+            />
+            {theirs.styleGuide !== undefined && theirs.styleGuide !== "" && (
+              <details className="mh-more">
+                <summary>Read the other version</summary>
+                <p className="mt-2 max-h-60 overflow-y-auto rounded-mh-page bg-mh-wash p-3 text-mh-sm wrap-anywhere whitespace-pre-wrap">
+                  {theirs.styleGuide}
+                </p>
+              </details>
+            )}
+            <p role="alert" className="font-semibold text-mh-red empty:-mt-4">
+              {error}
+            </p>
+          </fieldset>
+          {mayChange && (
+            <Save
+              isChanged={isChanged}
+              isBusy={isBusy}
+              why={value.name.trim() === "" ? "It needs a name." : null}
+              onReset={() => {
+                reset();
+                setError(null);
+              }}
+            />
           )}
-          <Field
-            as="textarea"
-            label="Style guide"
-            hint={
-              meanwhile("styleGuide") ??
-              "How you write: whom you address, which words you avoid, how you spell. The AI keeps to it, and “Check the text” compares with it."
-            }
-            rows={8}
-            value={value.styleGuide}
-            onChange={(event) => change({ styleGuide: event.target.value })}
-          />
-          {theirs.styleGuide !== undefined && theirs.styleGuide !== "" && (
-            <details className="mh-more">
-              <summary>Read the other version</summary>
-              <p className="mt-2 max-h-60 overflow-y-auto rounded-mh-page bg-mh-wash p-3 text-mh-sm wrap-anywhere whitespace-pre-wrap">
-                {theirs.styleGuide}
-              </p>
-            </details>
-          )}
-          <p role="alert" className="font-semibold text-mh-red empty:-mt-4">
-            {error}
-          </p>
-        </fieldset>
-        {mayChange && (
-          <Save
-            isChanged={isChanged}
-            isBusy={isBusy}
-            why={value.name.trim() === "" ? "It needs a name." : null}
-            onReset={() => {
-              reset();
-              setError(null);
-            }}
-          />
-        )}
-      </form>
+        </form>
+        <BlogFront
+          name={value.name}
+          tagline={value.tagline}
+          language={value.language}
+          timezone={value.timezone}
+        />
+      </div>
     </Part>
   );
 }

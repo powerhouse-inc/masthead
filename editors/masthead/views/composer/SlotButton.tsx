@@ -24,8 +24,8 @@ export function SlotButton({
     return (
       started && (
         <span className="text-mh-sm text-mh-ink-soft">
-          {status === "PUBLISHED" ? "Went out" : "Started"}{" "}
-          {times.whenAt(Date.parse(started), now)}
+          {status === "PUBLISHED" ? "Out" : "Going out"} since{" "}
+          {times.when(Date.parse(started), now)}
         </span>
       )
     );

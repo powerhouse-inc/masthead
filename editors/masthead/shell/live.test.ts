@@ -64,7 +64,7 @@ describe("what the band says while something is due", () => {
     const noX = withChannel(room, "x", { connectionState: "DISCONNECTED" });
     expect(says(planned("blog"), TEN, noX)).toEqual([
       "Its time has come. Goes out at 10:00 on the blog. X gets nothing until it is connected.",
-      "Connect X",
+      "X isn’t connected",
     ]);
     const noBlog = withChannel(room, "blog", { enabled: false });
     const nothing =
@@ -155,7 +155,7 @@ describe("how far each place has got", () => {
     );
 
   it("says when a place gets it, from when it was sent again", () => {
-    expect(of(onItsWay, "10:05")).toEqual(["Blog: posted", "X: at 10:25"]);
+    expect(of(onItsWay, "10:05")).toEqual(["Blog: out", "X: at 10:25"]);
     const again = asDoc(
       buildPost(
         {
@@ -180,7 +180,7 @@ describe("how far each place has got", () => {
         steps.delivered("x", "QUEUED", at("12:50")),
       ),
     );
-    expect(of(again, "12:50")).toEqual(["Blog: posted", "X: next"]);
+    expect(of(again, "12:50")).toEqual(["Blog: out", "X: next"]);
   });
 
   it("says that a place is held up, or waits for the link", () => {

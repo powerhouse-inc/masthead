@@ -123,7 +123,13 @@
     {
       "name": "MASTHEAD_PUBLISHING",
       "type": "var",
-      "description": "off keeps every post back: nothing goes out, is sent again or is taken off the blog. Set it before you restore a database, and take it away once you have looked at the channels.",
+      "description": "off keeps every post back: nothing goes out or is sent again. Articles can still be taken off the blog. Set it before you restore a database, and take it away once you have looked at the channels.",
+      "required": false
+    },
+    {
+      "name": "MASTHEAD_TEAM_ONLY",
+      "type": "var",
+      "description": "Set it to true if this is so: Everybody who can sign in here and create workflows may read all drafts. Then Masthead doesn't warn admins of it any more. It gives nobody any right.",
       "required": false
     }
   ]

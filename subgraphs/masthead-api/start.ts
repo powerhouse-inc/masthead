@@ -1,5 +1,5 @@
 /** What the API does once when the Switchboard starts. */
-import { publicationLock } from "./access.js";
+import { publicationLock, settle } from "./access.js";
 import { logFailure } from "./errors.js";
 import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
@@ -80,6 +80,7 @@ async function check(publication: PublicationDocument): Promise<void> {
   if ((await writersOf(driveId)).length > 0) {
     logFailure(drive, "somebody other than the Switchboard may write to it");
   }
+  await settle(driveId, true);
   await withLock(publicationLock(driveId), () =>
     reconcileMembers(publication.header.id),
   );

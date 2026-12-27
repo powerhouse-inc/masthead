@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
+import { LIMITS, WHAT_TO_DO } from "../../../../lib/limits.js";
 import { createDraft, type Draft, type Kept } from "./draft.js";
 import { holds } from "./fields.js";
 import { newWordsIn, type News } from "./news.js";
@@ -115,6 +116,21 @@ describe("saving", () => {
     );
     // What was typed stays as it was typed.
     expect(show(noor.draft).words.tags).toBe("kettle, repair, ");
+    expect(show(noor.draft).saving.is).toBe("saved");
+  });
+
+  it("keeps the rest going if one text is too long for the server", async () => {
+    const { newsroom, noor } = two();
+    noor.draft.write("title", "x".repeat(LIMITS.title + 1));
+    noor.draft.write("excerpt", "Short enough");
+    await settled();
+    expect(stored(newsroom).state.excerpt).toBe("Short enough");
+    const { saving, refused } = show(noor.draft);
+    expect(saving).toMatchObject({ is: "unsaved", why: { code: "INVALID" } });
+    expect(refused.get("title")?.message).toBe(WHAT_TO_DO.title);
+    noor.draft.write("title", "Shorter");
+    await settled();
+    expect(stored(newsroom).state.title).toBe("Shorter");
     expect(show(noor.draft).saving.is).toBe("saved");
   });
 

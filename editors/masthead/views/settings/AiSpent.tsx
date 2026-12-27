@@ -8,10 +8,12 @@ import { useEdits } from "../../lib/use-edits.js";
 import {
   useAct,
   useMinute,
+  useLatest,
   useReady,
   useRoom,
   wordsOf,
 } from "../../lib/use-newsroom.js";
+import { settingBack } from "../../lib/setting-back.js";
 import { Button, Field } from "../../ui/index.js";
 import { budgetIn, usd } from "./money.js";
 import { Save } from "./Part.js";
@@ -207,6 +209,7 @@ function Budget({
 }) {
   const { actions } = useReady();
   const mayChange = useMayChange();
+  const latest = useLatest();
   const { act, isBusy } = useAct();
   const [error, setError] = useState<string | null>(null);
   const { value, isChanged, set, reset } = useEdits("budget", {
@@ -219,7 +222,12 @@ function Budget({
     if (!isChanged || amount === null) return;
     void act(() => actions.setAiSettings({ monthlyBudgetUsd: amount }), {
       done: `The AI may spend ${usd(amount)} a month now.`,
-      undo: () => actions.setAiSettings({ monthlyBudgetUsd: limitUsd }),
+      undo: settingBack({
+        latest,
+        isMine: (now) => now.monthlyBudgetUsd === amount,
+        stays: "Somebody has set another budget since, so that one stays.",
+        back: () => actions.setAiSettings({ monthlyBudgetUsd: limitUsd }),
+      }),
       refused: (refusal) => setError(wordsOf(refusal)),
     }).then(({ ok }) => ok && reset());
   }

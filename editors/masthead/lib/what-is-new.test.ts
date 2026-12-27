@@ -4,7 +4,7 @@ import { buildPost, goesTo, steps } from "../dev/build-post.js";
 import { roomFor } from "../dev/testing.js";
 import { asDoc, type PostStep } from "./memory-posts.js";
 import type { PostDoc, PostState } from "./newsroom.js";
-import { newSays, readSays, whatIsNew } from "./what-is-new.js";
+import { newSays, readSays, whatIsNew, type NewPart } from "./what-is-new.js";
 
 const { room, post } = roomFor("dario");
 const { actions } = Post;
@@ -253,6 +253,17 @@ describe("what is new since the last approval", () => {
     expect(newSays(found)).toMatch(
       /^None of it is approved yet: the title and 3 texts, \d+ words\.$/,
     );
+  });
+
+  it("asks for a look at the image if only that is left to see", () => {
+    const words = { newWords: 0, goneWords: 0 };
+    const image = {
+      ...{ key: "file:a", channelId: "blog", isHidden: false },
+      ...{ name: "the image", text: "A mill", approved: null },
+      ...{ newWords: 2, gone: [], what: null, fileId: null },
+    } satisfies NewPart;
+    expect(readSays(image)).toBe("Read the image’s description, 2 new words");
+    expect(readSays(image, words)).toBe("Look at the image");
   });
 
   it("asks for a look where there are no words to read", () => {

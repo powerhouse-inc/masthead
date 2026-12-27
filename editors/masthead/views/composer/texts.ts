@@ -47,7 +47,7 @@ export function createTexts(first: PostDoc, me: () => string) {
   /** Refused together with others, so each goes by itself. */
   const apart = new Set<Field>();
   let news: News[] = [];
-  /** How often something came in that this draft didn't send. */
+  /** How often something came in that wasn't typed here. */
   let foreign = 0;
   let leftovers: Leftover[] = [];
 
@@ -281,10 +281,15 @@ export function createTexts(first: PostDoc, me: () => string) {
         if (own === "text" && more.some(({ what }) => what !== "words")) {
           foreign++;
         }
+        // A place that an Undo brings back has a text that wasn't on the
+        // screen, though it is no news to whoever pressed it.
+        if (
+          own !== "text" &&
+          fingerprintOf(next.state) !== fingerprintOf(post.state)
+        ) {
+          foreign++;
+        }
         if (!isOwn) {
-          if (fingerprintOf(next.state) !== fingerprintOf(post.state)) {
-            foreign++;
-          }
           news = withNews(news, more);
         } else {
           // Nor of a brief, so it may still be somebody else's.

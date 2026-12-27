@@ -31,7 +31,7 @@ export const telegram: IntegrationModule = {
   delivery: ourPiece("telegram"),
   notes: [
     "Free. You need a bot, which you make with @BotFather, and add it to your channel or group.",
-    "A text has up to 4,096 characters. With an image or video it has up to 1,024, or it isn't sent.",
+    "A text has up to 4,096 characters. With an image or video it has up to 1,024, or it isn’t sent.",
     "Only a public channel or group has a link to each post. For a private one a person is asked for it.",
     "Telegram has no alt text for images and videos sent by a bot.",
   ],

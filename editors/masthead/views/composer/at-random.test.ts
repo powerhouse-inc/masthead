@@ -14,10 +14,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { roomOf } from "../../lib/room.js";
 import { wordsOf, type Field } from "../../lib/words.js";
 import type { Draft, DraftView, Kept } from "./draft.js";
 import type { Older } from "./keeper.js";
 import { createDrafts, type Drafts } from "./open-drafts.js";
+import { changeMain, takeOut } from "./place-changes.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -108,7 +110,7 @@ class Page {
   offers: readonly Older[] = [];
   toast: { undo: () => void; until: number } | null = null;
   readonly desk: MemoryNewsroom;
-  private session = "";
+  session = "";
   private stop: () => void = () => undefined;
 
   constructor(
@@ -303,11 +305,41 @@ function answerHeld(page: Page) {
   page.deed([mine.join(" ")], () => draft.revert());
 }
 
+/** Takes a place out, or makes another one the main place, with its Undo. */
+async function changePlaces(page: Page, draft: Draft) {
+  const { by, desk, taken, fields } = page;
+  const ready = desk.snapshot();
+  const places = { draft, actions: ready.actions, room: roomOf(ready) };
+  const { session } = page;
+  const isOut = by.random() < 0.8;
+  const seen = isOut ? fields.get("text:x") : "";
+  if (seen === undefined) return;
+  const answer = isOut
+    ? await takeOut(places, "x")
+    : await changeMain(places, by.pick(["blog", "newsletter"]));
+  if (!answer.ok) return;
+  const mean = taken.out([seen]);
+  const way = answer.value;
+  // A page that has crashed meanwhile hears no answer, and offers no Undo.
+  if (way === null || page.session !== session) return;
+  page.say(() => {
+    const isOpen = page.draft === draft;
+    const { state } = desk.snapshot().posts.find(({ id }) => id === POST)!;
+    if (isOpen && state.status === "APPROVED" && by.random() < 0.5) {
+      way.leave();
+      return mean();
+    }
+    // Until it is back in the post or beside it, only the Undo has it.
+    void way.go(isOpen ? draft.approval() : null).then(mean);
+  });
+}
+
 function step(page: Page, count: () => string) {
-  const { by, draft, shown, desk, taken } = page;
+  const { by, draft, shown, desk } = page;
   const { actions } = desk.snapshot();
   const roll = by.below(100);
-  if (roll < 55) type(page, by.pick(FIELDS), count);
+  if (roll < 49) type(page, by.pick(FIELDS), count);
+  else if (roll < 55) return draft && void changePlaces(page, draft);
   else if (roll < 62) {
     desk.setOnline(by.random() < 0.65);
     draft?.retry();
@@ -349,7 +381,9 @@ function step(page: Page, count: () => string) {
         [...page.fields.values(), ...clashing].flatMap((t) => wordsIn(t)),
       );
       void draft.judge((read) => {
-        const unseen = textsIn(read)
+        // No approval covers the brief, so it can be read a moment late.
+        const { brief: _, ...covered } = wordsOf(read.state);
+        const unseen = Object.values(covered)
           .flatMap((text) => wordsIn(text))
           // What one types after the press is on one's screen, too.
           .filter((word) => !seen.has(word) && !page.own.has(word));
@@ -363,13 +397,6 @@ function step(page: Page, count: () => string) {
   } else if (roll < 97 && draft && shown) {
     const left = shown.leftovers.at(0);
     if (left) page.deed([left.text], () => draft.drop(left.field, left.text));
-  } else if (roll < 98 && draft && page.fields.has("text:x")) {
-    const seen = page.fields.get("text:x") ?? "";
-    void draft
-      .change((on) => actions.removeDestination(POST, "x", on), {
-        takesAway: "text:x",
-      })
-      .then(({ ok }) => void (ok && taken.out([seen])));
   } else draft?.read();
   if (!page.draft && by.random() < 0.5) page.open();
 }

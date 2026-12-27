@@ -4,9 +4,10 @@
  */
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import type { Problem } from "../../../../lib/compose.js";
-import type { PostDoc } from "../../lib/newsroom.js";
 import { useFocusKeeper } from "../../lib/use-focus-keeper.js";
 import { useRoom } from "../../lib/use-newsroom.js";
+import { useIsPhone } from "../../lib/use-width.js";
+import { beforeReview } from "../../lib/verdicts.js";
 import { newSays } from "../../lib/what-is-new.js";
 import { Button } from "../../ui/index.js";
 import type { Draft, DraftView } from "./draft.js";
@@ -22,7 +23,6 @@ const NAMED = 3;
 interface NextStepProps {
   draft: Draft;
   view: DraftView;
-  typed: PostDoc;
   problems: readonly Problem[];
   reading: Reading;
 }
@@ -33,13 +33,12 @@ export function NextStep(
     spot: RefObject<HTMLSpanElement | null>;
   },
 ) {
-  const { draft, view, typed, problems, spot } = props;
+  const { draft, view, problems, spot } = props;
   const room = useRoom();
   const steps = useSteps(draft);
   const step = stepOf(view.post.state, room);
   const isReady =
-    maySubmit(view.post, room) &&
-    obstaclesOf(typed.state, problems, room).length === 0;
+    maySubmit(view.post, room) && obstaclesOf(problems, room).length === 0;
   return (
     <span ref={spot} className="mh-only-narrow">
       {step === "judge" && view.news.length === 0 && <Verdict {...props} />}
@@ -49,7 +48,9 @@ export function NextStep(
           busy={steps.isBusy}
           onClick={() => void steps.submit()}
         >
-          Ask for review
+          {beforeReview(view.post.state, room).isUpToMe
+            ? "Go on to approval"
+            : "Ask for review"}
         </Button>
       )}
     </span>
@@ -72,8 +73,9 @@ function Verdict({ draft, view, reading }: NextStepProps) {
   );
 }
 
-/** The app's bar with the strip on top, and the tabs of a phone below. */
+/** The app's bar with the strip on top, and on a phone the bar and the tabs. */
 const UNDER_THE_BARS = "-124px 0px -72px 0px";
+const ON_A_PHONE = "-60px 0px -72px 0px";
 
 /** Nearly all of it: a button that is half gone is hard to press. */
 const WHOLE = 0.9;
@@ -81,15 +83,16 @@ const WHOLE = 0.9;
 /** Whether something can be seen. It counts as seen until that is known. */
 function useIsSeen(element: RefObject<HTMLElement | null>): boolean {
   const [isSeen, setSeen] = useState(true);
+  const rootMargin = useIsPhone() ? ON_A_PHONE : UNDER_THE_BARS;
   useEffect(() => {
     if (!element.current) return;
     const observer = new IntersectionObserver(
       ([entry]) => setSeen(entry.intersectionRatio >= WHOLE),
-      { rootMargin: UNDER_THE_BARS, threshold: WHOLE },
+      { rootMargin, threshold: WHOLE },
     );
     observer.observe(element.current);
     return () => observer.disconnect();
-  }, [element]);
+  }, [element, rootMargin]);
   return isSeen;
 }
 

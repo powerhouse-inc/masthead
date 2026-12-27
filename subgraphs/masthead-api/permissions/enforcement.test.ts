@@ -74,13 +74,15 @@ describe("the settings", () => {
     // Those of the AI are tried in `ai-api`.
     const others = api.mutations.filter((one) => !one.startsWith("mastheadAi"));
     const queries = [
-      ...["mastheadChannelUse", "mastheadApproved"],
+      ...["mastheadChannelUse", "mastheadApproved", "mastheadRoom"],
       ...["mastheadOutsideImages", "mastheadOutsideImage"],
     ];
     for (const name of [...others, ...queries]) {
       const args = Object.fromEntries(
         api.argumentsOf(name).map((key) => [key, values[key]]),
       );
+      // The swap has another one of this name, and does without.
+      if (name === "mastheadReplan") args.seen = [];
       await expect(api.run(name, args, PEOPLE.admin)).rejects.toMatchObject(
         refusal("NOT_READY", /ph login/),
       );

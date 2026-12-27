@@ -146,13 +146,11 @@ export function createStart(parts: PublisherParts, hold: Hold) {
         )
         .join(" ");
     }
-    const needsAddress = state.destinations.some(
-      ({ role, channelId }) => role === "MAIN" || channelId === "blog",
+    // Only the blog needs one: `problems` has said so already if there is none.
+    const isForBlog = state.destinations.some(
+      ({ channelId }) => channelId === "blog",
     );
-    if (!needsAddress) return undefined;
-    if (!state.slug) {
-      return "The post has no address yet. Give it one, such as our-first-day.";
-    }
+    if (!isForBlog || !state.slug) return undefined;
     const { id } = publication.header;
     if (await parts.addressTakenBy(id, state.slug, postId)) {
       return "Another post has this address already. Choose another one.";

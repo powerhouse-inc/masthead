@@ -38,15 +38,15 @@ export function deliverySays(
     case "SENT":
       return channelId === "blog" && state.offBlogAt
         ? `Taken off ${times.whenAt(Date.parse(state.offBlogAt), now)}`
-        : `Posted ${times.whenAt(Date.parse(at), now)}`;
+        : `Out since ${times.when(Date.parse(at), now)}`;
     case "SENDING":
       return "Going out now";
     case "SKIPPED":
       return "Left out";
     case "UNCLEAR":
-      return "Nobody knows if it was posted";
+      return "Nobody knows if it is there";
     case "FAILED":
-      return "Not posted";
+      return "It failed";
     case "NEEDS_ACTION":
       return "Waits for a person";
     case "NEEDS_APPROVAL":

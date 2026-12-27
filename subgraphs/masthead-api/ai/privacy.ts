@@ -46,10 +46,17 @@ export const VIDEO_IS_KEPT = ofOpenRouter(
   VIDEOS,
 );
 
-/** What holds for this model. */
+/** Until a list of the models was loaded for the first time. */
+export const NOT_KNOWN: PrivacyNote = {
+  text: "Masthead hasn't looked up yet what the provider of this model keeps, so it may keep what it gets for a while. It is looked up once somebody uses AI, or once an admin opens the models in settings.",
+  source: null,
+  readOn: null,
+};
+
+/** What holds for this model. Undefined if nothing is known of it yet. */
 export function privacyOf(
   kind: Kind,
-  model: { providerMayKeep: boolean },
+  model: { providerMayKeep: boolean } | undefined,
   env: Environment = process.env,
 ): PrivacyNote {
   const { address, isOpenRouter } = serviceFrom(env);
@@ -61,5 +68,6 @@ export function privacyOf(
     };
   }
   if (kind === "video") return VIDEO_IS_KEPT;
+  if (!model) return NOT_KNOWN;
   return model.providerMayKeep ? MAY_KEEP : KEEPS_NOTHING;
 }

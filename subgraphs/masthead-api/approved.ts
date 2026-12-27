@@ -120,21 +120,22 @@ export async function lastApproved(
 
 /**
  * Keeps the version that is approved with these states of the post, one after
- * the other. Hold the post's lock.
+ * the other. Hold the post's lock. Says whether there was anything new to keep.
  */
 export async function keepApproved(
   db: PostTables,
   postId: string,
   states: readonly State[],
-): Promise<void> {
+): Promise<boolean> {
   // Any other state has nothing new that is approved.
   const approved = states.filter(
     ({ status, publishingStartedAt }) =>
       status === "APPROVED" || publishingStartedAt !== null,
   );
-  if (approved.length === 0) return;
+  if (approved.length === 0) return false;
   const row = await lastRow(db, postId);
   let number = row?.number ?? 0;
+  const first = number;
   let kept = row?.version;
   for (const state of approved) {
     const last = kept && (JSON.parse(kept) as ApprovedVersion);
@@ -157,4 +158,5 @@ export async function keepApproved(
       })
       .execute();
   }
+  return number > first;
 }

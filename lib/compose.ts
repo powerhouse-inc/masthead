@@ -43,6 +43,7 @@ export type ProblemCode =
   | "main-without-link"
   | "no-text"
   | "title-missing"
+  | "address-missing"
   | "title-too-long"
   | "title-cut"
   | "title-signs"
@@ -101,6 +102,8 @@ export type ChannelOf = (channelId: string) =>
   | {
       enabled: boolean;
       connected: boolean;
+      /** It was connected before, and what it had for that has run out. */
+      expired?: boolean;
       settings?: readonly { key: string; value: string }[];
     }
   | undefined;
@@ -227,8 +230,8 @@ function misfit(media: Media, module: IntegrationModule): Misfit | null {
   const another = "Choose another one for this channel, or leave it.";
   const unknown = (code: ProblemCode, what: string): Misfit => ({
     code,
-    message: `The ${what} of this ${noun} isn't known, so it can't be checked for ${name}. Upload it again or choose another.`,
-    why: `its ${what} isn't known, so it can't be checked`,
+    message: `The ${what} of this ${noun} isn’t known, so it can’t be checked for ${name}. Upload it again or choose another.`,
+    why: `its ${what} isn’t known, so it can’t be checked`,
     instead: "Upload it again, or leave it.",
   });
   if (rule.use === "none") {
@@ -448,7 +451,7 @@ function titleSigns(
   const signs = content.title?.signs?.(title) ?? [];
   if (signs.length === 0) return [];
   const them = signs.length > 1 ? "them" : "it";
-  const message = `${name} can't take ${signs.join(" ")} in a title. Take ${them} out of the title.`;
+  const message = `${name} can’t take ${signs.join(" ")} in a title. Take ${them} out of the title.`;
   return [stop("title-signs", message)];
 }
 
@@ -470,7 +473,7 @@ function tagProblems(
     const many = which.length > 1;
     const these = many ? "these tags" : "this tag";
     const reason = why(many ? "them" : "it", many ? "them" : "it");
-    const message = `${name} won't get ${these}: ${which.join(", ")}. ${reason}`;
+    const message = `${name} won’t get ${these}: ${which.join(", ")}. ${reason}`;
     found.push({ level: "note", code: "tags-left-out", message });
   };
   leftOut(
@@ -597,7 +600,7 @@ function contentProblems(
   if (!content.roles.includes(role)) {
     add(
       "role-not-offered",
-      `${name} can't be used ${AS[role]}. Choose another role or remove it.`,
+      `${name} can’t be used ${AS[role]}. Choose another role or remove it.`,
     );
   }
   if (text.replaceAll(LINK, "").trim() === "") {
@@ -608,7 +611,7 @@ function contentProblems(
       "no-text",
       fromTitle && post.title.trim() === ""
         ? "Add a title, or write a text for this channel."
-        : "There is nothing to say here. Write the post's text, or a text for this channel.",
+        : "No text yet. Write the post, or a text just for this channel.",
     );
   }
   // The post refuses a main place or copy without a title, whatever its shape.
@@ -616,6 +619,10 @@ function contentProblems(
     content.shape === "article" || role === "MAIN" || role === "COPY";
   if (needsTitle && post.title.trim() === "") {
     add("title-missing", "Add a title.");
+  }
+  // It is part of an article's own address, and no other place uses it.
+  if (module.delivery.kind === "blog" && !post.slug) {
+    add("address-missing", "Give the post an address.");
   }
   const { maxLengthWithMedia } = content;
   const maxLength = content.maxLengthFor?.(settings) ?? content.maxLength;
@@ -649,7 +656,7 @@ function contentProblems(
   if (isTeaser && content.links === "clickable" && !markdown.includes(LINK)) {
     add(
       "link-missing",
-      "Add {link} to the text, where the main post's link goes.",
+      "Add {link} to the text, where the main post’s link goes.",
     );
   }
   if (
@@ -659,7 +666,7 @@ function contentProblems(
   ) {
     add(
       "link-not-clickable",
-      `A link can't be clicked on ${name}. Take {link} out of the text and say "link in bio", as is usual there.`,
+      `A link can’t be clicked on ${name}. Take {link} out of the text and say "link in bio", as is usual there.`,
     );
   }
   // As the post checks it, on the text before it is made plain.
@@ -743,19 +750,23 @@ export function problems(
     if (!channel || !module) {
       add(
         "channel-gone",
-        "This channel no longer exists. Remove it from the post or choose another one.",
+        "This channel no longer exists. Take it out of the post, or choose another one.",
       );
       return found;
     }
     if (!channel.enabled) {
       add(
         "channel-off",
-        "This channel is switched off. Switch it on in settings, or remove it from the post.",
+        "This channel is switched off. Switch it on under Integrations, or take it out of the post.",
       );
     } else if (!channel.connected) {
       add(
         "channel-disconnected",
-        "This channel isn't connected. Connect it in settings, or remove it from the post.",
+        !channel.expired
+          ? "This channel isn’t connected. Connect it under Integrations, or take it out of the post."
+          : module.signIn
+            ? "This channel needs a new sign-in. Sign in again under Integrations, or take it out of the post."
+            : "This channel has to be connected again. Do that under Integrations, or take it out of the post.",
       );
     }
     if (
@@ -765,7 +776,7 @@ export function problems(
     ) {
       add(
         "main-without-link",
-        `${module.name} gives no link back, so teasers and copies can't point to it. Choose another main place or remove them.`,
+        `${module.name} gives no link back, so teasers and copies can’t point to it. Choose another main place or remove them.`,
       );
     }
     const settings = channel.settings ?? [];

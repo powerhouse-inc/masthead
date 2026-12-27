@@ -32,6 +32,8 @@ import { POST_WORDS } from "./post-errors.js";
 import { postTables, type PostTables } from "./post-tables.js";
 import { requireTurnedOn, wake } from "./publishing/runtime.js";
 import { requireReady } from "./ready.js";
+import { requireSettled } from "./replans.js";
+import { together } from "./room/news.js";
 import { MastheadPostChange, MastheadSeenTimesInput } from "./schema.js";
 import { now } from "./shared.js";
 import { nextDate, rehearse, write } from "./writes.js";
@@ -94,11 +96,12 @@ export function requireTime(
  */
 async function reserve(
   db: PostTables,
-  { post, publication }: AtPost,
+  { drive, post, publication }: AtPost,
   time: Time,
   apart: readonly string[] = [],
 ): Promise<void> {
   requireTime(time, publication.state.global);
+  requireSettled(drive.id, { slotAt: inOneForm(time.slotAt) });
   const claim = {
     publicationId: publication.header.id,
     kind: "slot" as const,
@@ -157,6 +160,7 @@ const asEditor = (
 ) =>
   withPosts(call, [call.args.postId], "publication", async ([at]) => {
     requireRole(at, "schedule");
+    requireSettled(at.drive.id, { postIds: [call.args.postId] });
     await task(at);
     return changedFrom(call, at);
   });
@@ -199,51 +203,58 @@ type Trade = [a: AtPost, b: AtPost, first: Schedule, second: Schedule];
  * first. What a crash leaves in between is noted, so that the same call can
  * finish it.
  */
-async function swap(call: Swap) {
+const swap = (call: Swap) => {
+  const { postA, postB } = call.args;
+  return withPosts(call, [postA, postB], "publication", ([a, b]) =>
+    // Nobody sees one of them with the other's time already.
+    together(a.drive.id, [postA, postB], () => exchange(call, a, b)),
+  );
+};
+
+async function exchange(call: Swap, a: AtPost, b: AtPost) {
   const { postA, postB, seen } = call.args;
-  return withPosts(call, [postA, postB], "publication", async ([a, b]) => {
-    requireRole(a, "schedule");
-    const [first, second] = [timeOf(a), timeOf(b)];
-    const db = await postTables(call.subgraph);
-    if (postA === postB || !(first || second || seen?.a || seen?.b)) {
-      throw problem(
-        "INVALID",
-        "Neither post has a time that the other one could get. Choose one first.",
-      );
+  requireRole(a, "schedule");
+  requireSettled(a.drive.id, { postIds: [postA, postB] });
+  const [first, second] = [timeOf(a), timeOf(b)];
+  const db = await postTables(call.subgraph);
+  if (postA === postB || !(first || second || seen?.a || seen?.b)) {
+    throw problem(
+      "INVALID",
+      "Neither post has a time that the other one could get. Choose one first.",
+    );
+  }
+  if (seen) {
+    const isFrom = (schedule: Schedule, time?: string | null) =>
+      (schedule?.slotAt ?? null) === (time ? inOneForm(time) : null);
+    const begun = await swapOf(db, postA, postB);
+    if (
+      begun &&
+      isFrom(begun.first, seen.a) &&
+      isFrom(begun.second, seen.b) &&
+      isSame(first, begun.second) &&
+      isSame(second, begun.second)
+    ) {
+      // Only the first change was made.
+      if (begun.first) await reserve(db, b, begun.first, [postA, postB]);
+      await change(call, b, given(b, begun.first));
     }
-    if (seen) {
-      const isFrom = (schedule: Schedule, time?: string | null) =>
-        (schedule?.slotAt ?? null) === (time ? inOneForm(time) : null);
-      const begun = await swapOf(db, postA, postB);
-      if (
-        begun &&
-        isFrom(begun.first, seen.a) &&
-        isFrom(begun.second, seen.b) &&
-        isSame(first, begun.second) &&
-        isSame(second, begun.second)
-      ) {
-        // Only the first change was made.
-        if (begun.first) await reserve(db, b, begun.first, [postA, postB]);
-        await change(call, b, given(b, begun.first));
+    // Otherwise somebody has pressed twice, and it would trade them back.
+    else if (!isFrom(first, seen.b) || !isFrom(second, seen.a)) {
+      if (!isFrom(first, seen.a) || !isFrom(second, seen.b)) {
+        throw problem(
+          "REFUSED",
+          "One of the posts has got another time meanwhile. Look at both again.",
+        );
       }
-      // Otherwise somebody has pressed twice, and it would trade them back.
-      else if (!isFrom(first, seen.b) || !isFrom(second, seen.a)) {
-        if (!isFrom(first, seen.a) || !isFrom(second, seen.b)) {
-          throw problem(
-            "REFUSED",
-            "One of the posts has got another time meanwhile. Look at both again.",
-          );
-        }
-        await trade(call, db, [a, b, first, second]);
-      }
-    } else await trade(call, db, [a, b, first, second]);
-    await db
-      .deleteFrom("swaps")
-      .where("post_a", "=", postA)
-      .where("post_b", "=", postB)
-      .execute();
-    return Promise.all([changedFrom(call, a), changedFrom(call, b)]);
-  });
+      await trade(call, db, [a, b, first, second]);
+    }
+  } else await trade(call, db, [a, b, first, second]);
+  await db
+    .deleteFrom("swaps")
+    .where("post_a", "=", postA)
+    .where("post_b", "=", postB)
+    .execute();
+  return Promise.all([changedFrom(call, a), changedFrom(call, b)]);
 }
 
 /** The swap of the two that has begun last, if it isn't over. */

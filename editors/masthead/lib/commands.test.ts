@@ -5,6 +5,7 @@ import {
   digitOf,
   findCommands,
   ideaIn,
+  isSearch,
   shortcutOf,
 } from "./commands.js";
 import { roomOf } from "./room.js";
@@ -37,6 +38,27 @@ describe("an idea in the palette", () => {
     expect(ideaIn("Idea  tea")).toEqual({ title: "tea", isMeant: true });
     expect(ideaIn("idea: ")).toBeNull();
     expect(ideaIn("ideal chairs")?.isMeant).toBe(false);
+  });
+});
+
+describe("a search with many results", () => {
+  const many = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      key: `post ${index}`,
+      label: `Umbrella ${index}`,
+    }));
+  it("never leaves any out without a word", () => {
+    expect(findCommands(many(12), "umbrella")).toHaveLength(12);
+    const found = findCommands(many(13), "umbrella ");
+    expect(found).toHaveLength(12);
+    expect(found.at(-1)).toMatchObject({
+      label: "See all of them on the board",
+      href: "#/board?find=umbrella",
+    });
+  });
+  it("starts with the third letter", () => {
+    expect(["", "um", "idea: umbrella"].some(isSearch)).toBe(false);
+    expect(isSearch("umb")).toBe(true);
   });
 });
 

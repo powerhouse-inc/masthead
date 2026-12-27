@@ -6,7 +6,8 @@ import { hrefOf } from "../../lib/place.js";
 import { useAct, useReady, wordsOf } from "../../lib/use-newsroom.js";
 import { goTo } from "../../lib/use-place.js";
 import { Button, Field, LinkButton } from "../../ui/index.js";
-import { LeaveDialog, type Leaving } from "./LeaveDialog.js";
+import { LeaveDialog } from "./LeaveDialog.js";
+import type { Leaving } from "./leaving.js";
 
 export function Manage({
   channel,

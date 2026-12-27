@@ -55,12 +55,9 @@ export function compareBoard(
   const base = { by: { id: me.id }, at: iso(now) };
   const { rules } = server;
 
-  const isReady =
-    state.destinations.every(({ channelId }) =>
-      server.takes(state, channelId),
-    ) &&
-    (state.slug !== null ||
-      !state.destinations.some(({ role }) => role === "MAIN"));
+  const isReady = state.destinations.every(({ channelId }) =>
+    server.takes(state, channelId),
+  );
   const mayWork = can(me.role, "submitPost", isOwn);
   const mayReview = can(me.role, "review", false);
 

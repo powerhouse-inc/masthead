@@ -25,9 +25,12 @@ export function toConnect(channelId: string, room: Room): string {
   if (!channel) return "Look at the integrations";
   if (!room.moduleOf(channelId)) return `Look at ${channel.name}`;
   if (!channel.enabled) return `Switch ${channel.name} on`;
-  return channel.connectionState === "NEEDS_RECONNECT"
+  if (channel.connectionState !== "NEEDS_RECONNECT") {
+    return `Connect ${channel.name}`;
+  }
+  return room.moduleOf(channelId)?.signIn
     ? `Sign in to ${channel.name}`
-    : `Connect ${channel.name}`;
+    : `Connect ${channel.name} again`;
 }
 
 const helpFor = ({ code }: Problem): Help | null => {

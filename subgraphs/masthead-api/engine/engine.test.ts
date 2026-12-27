@@ -346,6 +346,7 @@ describe("connecting a channel", () => {
     expect(result).toMatchObject({ kind: "not-sent" });
     expect(await engine.check(channelId)).toEqual({
       ok: false,
+      needsKeys: true,
       detail: expect.stringMatching(/isn't complete/) as string,
     });
     expect(double.sent).toEqual([]);
@@ -1504,6 +1505,7 @@ describe("Masthead's seal", () => {
     expect(double.runs).toEqual([]);
     expect(await engine.check(channelId)).toEqual({
       ok: false,
+      needsKeys: true,
       detail: expect.stringMatching(again) as string,
     });
     expect(account).not.toHaveBeenCalled();

@@ -10,6 +10,7 @@ import {
   stepSeen,
 } from "./revision.js";
 import { wordsOf } from "./words.js";
+import { LIMITS, WHAT_TO_DO } from "../../../lib/limits.js";
 import { titleOf } from "./standing.js";
 
 beforeEach(() => {
@@ -27,13 +28,22 @@ const at = ({ state }: PostDoc, channelId: string) =>
   state.deliveries.find((one) => one.channelId === channelId)!.at;
 
 describe("what the API will refuse, too", () => {
-  it("is a review of a main post without an address", async () => {
+  it("is a review of a post for the blog without an address", async () => {
+    const { actions, post } = desk();
+    const { contentRevision } = post("kettle").state;
+    await value(actions.editPost("kettle", { slug: null }, contentRevision));
+    expect(await refusal(actions.submit("kettle"))).toMatchObject({
+      code: "PROBLEMS",
+      problems: [{ code: "address-missing" }],
+    });
+  });
+
+  it("isn’t a review of a letter without one", async () => {
     const { actions, post } = desk();
     const { contentRevision } = post("zip").state;
     await value(actions.editPost("zip", { slug: null }, contentRevision));
-    expect((await refusal(actions.submit("zip"))).message).toBe(
-      "Give the post an address first, such as the-daily.",
-    );
+    await value(actions.submit("zip"));
+    expect(post("zip").state.status).toBe("IN_REVIEW");
   });
 
   it("is an address that another post has", async () => {
@@ -47,6 +57,45 @@ describe("what the API will refuse, too", () => {
     expect((await refusal(edit)).message).toBe(
       "“The sewing machine that outlived its factory” has this address already. Choose another one.",
     );
+  });
+
+  it("is more than a post or a publication can hold", async () => {
+    const { actions, post } = desk();
+    const { contentRevision } = post("zip").state;
+    const title = "x".repeat(LIMITS.title + 1);
+    const why = await refusal(
+      actions.editPost("zip", { title }, contentRevision),
+    );
+    expect(why).toEqual({ code: "INVALID", message: WHAT_TO_DO.title });
+    const label = "x".repeat(LIMITS.label + 1);
+    const slot = { weekday: 1, time: "09:00", label };
+    expect((await refusal(actions.saveSlot(slot))).message).toBe(
+      WHAT_TO_DO.label,
+    );
+  });
+
+  it("is too much text in one post, though each is short enough", async () => {
+    const { actions, post } = desk();
+    const { state } = post("kettle");
+    const text = "x".repeat(LIMITS.placeText);
+    const body = "x".repeat(LIMITS.body);
+    const others = ["x", "bluesky", "mastodon", "discord"];
+    const places = [
+      { channelId: "blog", role: "MAIN" as const, delayMinutes: 0 },
+      ...others.map((channelId) => ({
+        ...{ channelId, role: "TEASER" as const, delayMinutes: 0, text },
+      })),
+    ];
+    const seen = seenIn(state);
+    const change = { body };
+    const on = await value(actions.editPost("kettle", change, seen));
+    const answer = await refusal(
+      actions.setDestinations("kettle", places, {
+        ...seen,
+        contentRevision: on,
+      }),
+    );
+    expect(answer.message).toBe(WHAT_TO_DO.allTexts);
   });
 
   it("is a time that the slot doesn't have", async () => {

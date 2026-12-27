@@ -52,19 +52,10 @@ function requireNone(
 }
 
 /** Refuses a post that couldn't go out as it is, and says all that is missing. */
-export function requireReady(
+export const requireReady = (
   post: PostState,
   publication: PublicationState,
-): void {
-  const hasMain = post.destinations.some(({ role }) => role === "MAIN");
-  if (hasMain && !post.slug) {
-    throw problem(
-      "REFUSED",
-      "The post has no address yet. Give it one, such as our-first-day.",
-    );
-  }
-  requireNone(post, publication, () => true);
-}
+): void => requireNone(post, publication, () => true);
 
 /**
  * The same for one place, while the others may be out already. What the post has

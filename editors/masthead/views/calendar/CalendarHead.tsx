@@ -67,7 +67,7 @@ export function CalendarHead({
         />
         {nextFree !== null && (
           <span className="mh-next-free" aria-hidden="true">
-            {nextFree} free
+            {isPresent ? `Next ${kind}` : `The ${kind} after`}: {nextFree} free
           </span>
         )}
       </div>

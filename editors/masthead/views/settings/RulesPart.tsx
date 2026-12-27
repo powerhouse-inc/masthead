@@ -2,17 +2,20 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { after, changes } from "../../lib/after.js";
 import { verdictsChanged } from "../../lib/consequences.js";
+import { RULES_STAY, rulesBack } from "../../lib/setting-back.js";
 import { teamSays } from "../../lib/team.js";
 import { useEdits } from "../../lib/use-edits.js";
 import { useAct, useReady, useRoom, wordsOf } from "../../lib/use-newsroom.js";
 import { Checkbox, Field } from "../../ui/index.js";
 import { Affected, postCount } from "../Affected.js";
+import { useSettingBack } from "../use-setting-back.js";
 import { Part, Save } from "./Part.js";
 import { useMayChange } from "./use-may.js";
 
 export function RulesPart() {
   const ready = useReady();
   const room = useRoom();
+  const undoing = useSettingBack();
   const mayChange = useMayChange();
   const { act, isBusy } = useAct();
   const [error, setError] = useState<string | null>(null);
@@ -35,10 +38,15 @@ export function RulesPart() {
   function save(event: FormEvent) {
     event.preventDefault();
     if (!isChanged) return;
+    const back = rulesBack({ requiredApprovals, allowSelfApproval }, value);
     void act(() => ready.actions.setReviewRules(value), {
       done: "The review rules are saved.",
-      undo: () =>
-        ready.actions.setReviewRules({ requiredApprovals, allowSelfApproval }),
+      undo: undoing({
+        isMine: (now) => back(now) !== null,
+        stays: RULES_STAY,
+        step: (now) => changes.setReviewRules(back(now)!),
+        back: (now) => ready.actions.setReviewRules(back(now)!),
+      }),
       refused: (refusal) => setError(wordsOf(refusal)),
     }).then(({ ok }) => ok && reset());
   }
@@ -46,7 +54,7 @@ export function RulesPart() {
     <Part
       id="rules"
       title="Review rules"
-      about="Nothing goes out unless it is approved. An approval counts for exactly one text: whoever changes a word asks for a new one."
+      about="Nothing goes out unless it is approved. If anybody changes a word, the post needs a new approval."
     >
       <form className="grid max-w-160 gap-4" noValidate onSubmit={save}>
         <fieldset className="contents" disabled={!mayChange || isBusy}>
@@ -74,7 +82,7 @@ export function RulesPart() {
           </div>
           <Checkbox
             label="Editors and admins may approve their own words"
-            hint="Without it, somebody else has to read everything that a person wrote."
+            hint="If this is off, somebody else has to approve each post."
             isOn={ownWords}
             disabled={!mayChange || isBusy}
             onChange={(isOn) => {

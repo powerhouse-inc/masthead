@@ -30,6 +30,8 @@ import {
   stopCopying,
   stopPublishing,
 } from "./publishing/runtime.js";
+import { replanEntries } from "./replan.js";
+import { roomEntries } from "./room/api.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -54,6 +56,8 @@ export class MastheadApiSubgraph extends Subgraph {
       ...postEntries(schema),
       ...doorEntries(schema),
       ...scheduleEntries(schema),
+      ...replanEntries(schema),
+      ...roomEntries(schema),
       ...connectionEntries(schema),
       ...deliveryEntries(schema),
       ...siteEntries(schema),

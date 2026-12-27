@@ -177,6 +177,7 @@ interface Sending {
   expectedRevision?: number;
   seenReviews?: number;
   seenPlaces?: { channelId: string; delayMinutes?: number; at?: string }[];
+  seenBrief?: string;
 }
 
 interface Refused {
@@ -201,6 +202,8 @@ export async function createTestReactor({
   admins = [],
   permissions = new Permissions(),
   database,
+  kysely,
+  relationalDb = testDatabase,
   isTested = true,
 }: {
   flags?: typeof ALL_FLAGS;
@@ -211,6 +214,10 @@ export async function createTestReactor({
   /** Its permission tables, and where it stores documents: also to go on. */
   permissions?: Permissions;
   database?: PGlite;
+  /** Another database for the documents, such as Postgres, for measuring. */
+  kysely?: Kysely<never>;
+  /** Where the API has its own tables. */
+  relationalDb?: typeof testDatabase;
   /** Whether the API has tested the reactor's permissions, as at its start. */
   isTested?: boolean;
 } = {}) {
@@ -225,7 +232,11 @@ export async function createTestReactor({
       ),
   };
   /** A reactor that trusts these keys, with an empty database or this one. */
-  async function build(own: TestSigner, stored?: PGlite) {
+  async function build(
+    own: TestSigner,
+    stored?: PGlite,
+    other?: Kysely<never>,
+  ) {
     const builder = new ReactorBuilder()
       .withDocumentModelSources([
         driveDocumentModelModule,
@@ -238,6 +249,7 @@ export async function createTestReactor({
         new Kysely({ dialect: new HardenedPGliteDialect(stored) }),
       );
     }
+    if (other) builder.withKysely(other as never);
     const { client, reactorModule } = await new ReactorClientBuilder()
       .withReactorBuilder(builder)
       .withSigner({ signer: own, trustPolicy })
@@ -245,7 +257,7 @@ export async function createTestReactor({
     if (!reactorModule) throw new Error("There is no reactor");
     return { client, reactorModule };
   }
-  const { client, reactorModule } = await build(signer, database);
+  const { client, reactorModule } = await build(signer, database, kysely);
   const { reactor, eventBus, documentIndexer, documentView } = reactorModule;
 
   // ── the API on it ───────────────────────────────────────────────────────
@@ -257,16 +269,18 @@ export async function createTestReactor({
     client.read,
   );
   const args = {
+    // Without a workflow engine, as in `testing.ts`.
+    graphqlManager: { hasSubgraphHandler: () => false },
     readClient: client.read,
     reactorClient: client,
     authorizationService: rules,
     documentPermissionService: permissions,
-    relationalDb: testDatabase,
+    relationalDb,
   } as unknown as SubgraphArgs;
   /** Makes the API work on this reactor. The last one started counts. */
   const activate = () => {
     process.env.MASTHEAD_FOUNDERS = "*";
-    keepAcceptedIn(testDatabase);
+    keepAcceptedIn(relationalDb);
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,
@@ -427,8 +441,8 @@ export async function createTestReactor({
     if (delay > 0) await new Promise((go) => setTimeout(go, delay));
     const args = {
       ...{ postId, actions },
-      // Whoever takes a post back, or changes a refused place, says what they
-      // have seen of it.
+      // Whoever takes a post back, or changes a refused place or the brief,
+      // says what they have seen of it.
       ...(actions.some(({ type }) => type === "WITHDRAW") && {
         expectedRevision: global.contentRevision,
         seenReviews: global.reviews.length,
@@ -438,6 +452,9 @@ export async function createTestReactor({
           channelId,
           at,
         })),
+      }),
+      ...(actions.some(({ type }) => type === "EDIT_BRIEF") && {
+        seenBrief: global.brief,
       }),
       ...seen,
     };

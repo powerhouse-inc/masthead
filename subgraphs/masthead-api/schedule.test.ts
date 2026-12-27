@@ -352,7 +352,7 @@ describe("publishing now", () => {
     const postId = await room.newPost();
     const now = () => room.run("mastheadPublishNow", { postId });
     await room.approve(postId, null);
-    await expectRefused(room, now, "REFUSED", /no address/);
+    await expectRefused(room, now, "PROBLEMS", /isn't ready/);
     const other = await room.newPost();
     await room.approve(other);
     await room.api.run(

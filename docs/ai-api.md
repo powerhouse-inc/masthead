@@ -34,6 +34,7 @@ A paid call's `request` is 16 to 200 letters, digits, `-` or `_`, random, one fo
 | ------------ | --------- | --------------------------------------------------------------------------------------------------------------------- |
 | `mastheadAi` | none      | query: `{ available key ownKeySet canSaveOwnKey missing videosLostOnNewKey videosLostOnKeyRemoval text image video }` |
 
+- **Ask it only when the person does something with AI,** since it can have the lists of models loaded from the service. A page that is only open has what it needs in `around.ai` of `mastheadRoom`.
 - `key`: `OWN`, `SERVER` or null. `missing`: sentences to show.
 - `text`, `image`, `video`: `{ model privacy privacySource providerMayKeep problem aspectRatios resolutions seconds audioChoice takesImage }`, or null if the role may not use that kind. Show `privacy` where the person uses AI. With `problem`, the model can't be used and the choices are null.
 - **Offer only what the model has.** `aspectRatios` (such as `"16:9"`) and `resolutions` (such as `"720p"`, `"1K"`) are what `shape` and `resolution` may be; an empty list means there is no choice, so send none. `seconds` (video only) are the lengths. `audioChoice` (video only): whether sound can be switched off. `takesImage`: whether it can start from an image. For text all five are null.

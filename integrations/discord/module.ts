@@ -24,7 +24,7 @@ export const discord: IntegrationModule = {
   notes: [
     "Free. You need a webhook of the channel, which anyone who may manage webhooks there can make.",
     "Messages have up to 2,000 characters. Nobody is notified by @everyone or @here unless you allow it.",
-    "Forum channels aren't supported, unless the address names a thread.",
+    "Forum channels aren’t supported, unless the address names a thread.",
   ],
   setupUrl: "https://support.discord.com/hc/en-us/articles/228383668",
 };

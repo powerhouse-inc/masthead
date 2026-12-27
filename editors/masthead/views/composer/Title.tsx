@@ -1,8 +1,9 @@
 /** The headline, whose address follows it until somebody has read the post. */
-import { memo, useMemo, type RefObject } from "react";
+import { memo, type RefObject } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
-import { slugFor } from "../../lib/slug.js";
+import { outOf } from "../../lib/payoff.js";
 import { useRoom } from "../../lib/use-newsroom.js";
+import { useAddress } from "./address.js";
 import { Clashes } from "./Clashes.js";
 import type { Draft } from "./draft.js";
 import { InkField } from "./InkField.js";
@@ -23,12 +24,7 @@ export const Title = memo(function Title({
   /** Where Enter goes. */
   next: RefObject<HTMLTextAreaElement | null>;
 }) {
-  const { state, approved } = view.post;
-  // Once somebody has read it, its address is no longer the title's shadow.
-  const follows = useMemo(
-    () => state.reviews.length === 0 && approved === null,
-    [state, approved],
-  );
+  const follow = useAddress(draft, view, locked);
   const refusal = view.refused.get("title");
   return (
     <>
@@ -49,12 +45,7 @@ export const Title = memo(function Title({
           whose={whose}
           spellCheck
           onEnter={() => next.current?.focus()}
-          onType={(typed, before) => {
-            const slug = draft.view().words.slug ?? "";
-            if (follows && (slug === "" || slug === slugFor(before))) {
-              draft.write("slug", slugFor(typed));
-            }
-          }}
+          onType={follow}
         />
       </h1>
       {refusal && (
@@ -75,7 +66,7 @@ export function Locked({ post, mayEdit }: { post: PostDoc; mayEdit: boolean }) {
     status === "ARCHIVED"
       ? "Archived posts can’t be changed."
       : status === "PUBLISHING" || status === "PUBLISHED"
-        ? "The text is locked, because it is going out or already out."
+        ? `It is ${status === "PUBLISHED" || outOf(post.state) ? "out" : "going out"}, so the text is locked.`
         : !mayEdit
           ? `Only ${room.shortName(author)} and editors can change this text.`
           : null;

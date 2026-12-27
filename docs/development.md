@@ -64,7 +64,7 @@ Press Ctrl+K for the rest: continue as somebody else, go offline, take the AI's 
 
 Connecting a channel works there as well, with the real form of each piece and pretended services. Type `wrong` as a token or key to see one refused. The palette also switches the Switchboard's workflows off. When a piece changes its form, `pnpm exec vitest run -u editors/masthead/dev` writes it down again for the page.
 
-The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
+What things are called in the app is in `docs/words.md`. The sample is in `editors/masthead/dev/`, the newsroom behind it in `editors/masthead/lib/memory-*.ts`. Neither ships with the package, and a test sees to that.
 
 Words that aren't saved are kept in the browser's `localStorage`, for each person and post. That goes for the texts of a post, notes, half-written requests for changes, new texts for a place that has refused a post, and what somebody has begun on New post. If the browser is full or keeps nothing, the page says so and offers to copy them. If somebody signs out in Masthead, it saves first and asks if something can't be saved. After a sign-out elsewhere, such as in Connect, the words stay for seven days: Masthead shows them to nobody else, offers them to that person when they are back, and deletes them after that. `editors/masthead/lib/sign-out.ts` has the rule. To see it, open the palette with Ctrl+K and choose **Sign out as in Connect**.
 
@@ -76,7 +76,7 @@ On the dev page `newsroom` is there in the browser's console. Besides what the p
 - `newsroom.setPublishing(false)`: stop all publishing, as whoever runs the server can;
 - `newsroom.skip(milliseconds)`: set the clock ahead.
 
-An address with `gone` or `missing` in it is an image that Masthead can't copy, and one with `subscribers` in it a link that the server can't open.
+An address with `gone` or `missing` in it is an image that Masthead can't copy, one with `later` can be copied once somebody has it tried again, and `slow` takes several tries. One with `subscribers` in it is a link that the server can't open.
 
 ## If something is missing
 
@@ -116,9 +116,15 @@ REACTOR_AUTH_CONDITIONS=true
 MASTHEAD_FOUNDERS=0x…,0x…
 ```
 
+`MASTHEAD_TEAM_ONLY=true` ends the warning about other people's workflows: see [Who can read drafts](who-can-read-drafts.md).
+
 `MASTHEAD_FOUNDERS` says who may create a publication, besides `ADMINS`. With `*`, everybody who is signed in may, and each publication spends the AI budget of the Switchboard's key.
 
 Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory. A rolling deployment is two at once: see `operations.md`.
+
+## How pages see changes
+
+`mastheadRoom` answers from one copy of each publication in memory (`subgraphs/masthead-api/room/`). It reads a document again only after somebody has told it of a change. So **everything that changes a post, a publication or a group goes through `write` or `apply` in `writes.ts`**, or calls `beforeChange` of `room/news.ts` itself, and what that gives once the change is over. What changes beside the document, such as a copy of an image, is told with `afterChange`. What changes several documents at once is wrapped in `together`, so that no answer holds half of it. `MASTHEAD_ROUNDS=100 pnpm exec vitest run subgraphs/masthead-api/room/random-run.test.ts` looks for what was forgotten.
 
 ## Tests
 
@@ -128,6 +134,8 @@ Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody,
 - `testing-reactor.ts`: a real reactor with all permissions on, and people who sign with keys of their own. For what the reactor decides.
 
 Both decide on the Switchboard's grants with Powerhouse's own rules, from `testing-permissions.ts`. Its `doors` are what somebody can do past Masthead.
+
+`pnpm test:engine` and `pnpm test:page` start a real Switchboard, in a copy of the project and with nothing outside this computer. The second one lets two people work on a post, each with a page that knows nothing but `docs/page-api.md`. Run it after a change of that contract.
 
 A test that has to run with `SKIP_CREDENTIAL_VERIFICATION` sets `MASTHEAD_TESTS_TRUST_ANY_SIGN_IN=true` as well. Nothing else may.
 

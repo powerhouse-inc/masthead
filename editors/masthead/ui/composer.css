@@ -333,6 +333,10 @@
     .mh-only-narrow {
       display: revert;
     }
+    /* Without a button in it, it would still push its neighbor aside. */
+    .mh-only-narrow:empty {
+      display: none;
+    }
   }
   @container mh (width <= 760px) {
     .mh-cx-next {

@@ -203,6 +203,29 @@ describe("one look at a post", () => {
     expect(world.blog.asked).toEqual([]);
   });
 
+  it("goes out without an address, or with another post's, unless it goes to the blog", async () => {
+    const title = "ニュース";
+    const id = await world.post({
+      ...{ to: [[hook, "MAIN"]], title, slug: undefined },
+    });
+    expect(world.stateOf(id).slug).toBeFalsy();
+    await world.at("09:00", id);
+    expect(world.deliveryOf(id, hook).status).toBe("SENT");
+    vi.mocked(world.parts.addressTakenBy).mockResolvedValue("other");
+    const other = await world.post({ to: [[hook, "MAIN"]] });
+    await world.at("09:01", other);
+    expect(world.deliveryOf(other, hook).status).toBe("SENT");
+    // The blog can't do without.
+    const blog = await world.post({
+      ...{ to: [["blog", "MAIN"]], title, slug: undefined },
+      slotAt: day("09:02"),
+    });
+    await world.at("09:02", blog);
+    expect(world.stateOf(blog).returnReason).toMatch(
+      /Give the post an address/,
+    );
+  });
+
   it("isn't published while others can change the publication, and is afterwards", async () => {
     const id = await world.post({ to: [[x, "POST"]] });
     await world.api.doors

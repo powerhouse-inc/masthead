@@ -163,7 +163,7 @@ function isJustCreated(
  * at the end, adds those others once more behind it, and notes in `skip` how
  * many rows this replaces.
  */
-function standingRows(log: Operation[]): Operation[] {
+export function standingRows(log: Operation[]): Operation[] {
   const standing: Operation[] = [];
   for (const row of log) {
     while ((standing.at(-1)?.index ?? -1) >= row.index - row.skip) {

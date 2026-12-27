@@ -24,7 +24,7 @@ const STEPS: Record<
     href: hrefOf("settings", "slots"),
   },
   colleague: {
-    title: "Add a colleague",
+    title: "Add a member",
     text: "Nothing goes out unless somebody else has approved it.",
     href: hrefOf("settings", "members"),
   },

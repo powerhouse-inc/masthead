@@ -7,10 +7,15 @@ import {
 } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import type { Publication } from "../../../document-models/publication/index.js";
+import {
+  tooLongIn,
+  tooMuchAfter,
+  WHAT_TO_DO,
+  type Limit,
+} from "../../../lib/limits.js";
 import { versionOf } from "./approved.js";
-import { authorsAfter } from "./authors.js";
+import { NOBODY, writersAfter } from "./authors.js";
 import type { PostDoc, PostState } from "./newsroom.js";
-import { wordsOf } from "./words.js";
 
 export type PostDocument = DocumentOf<typeof Post>;
 export type PublicationDocument = DocumentOf<typeof Publication>;
@@ -27,8 +32,17 @@ interface Logged {
   operations: { global: { error?: string; errorName?: string }[] };
 }
 
+/** It is more than a post or a publication can hold, as the API has it. */
+export class TooMuch extends Error {
+  constructor(what: Limit) {
+    super(WHAT_TO_DO[what]);
+  }
+}
+
 /** Applies an action, or throws what the reducer has against it. */
 export function applied<D>(reducer: Reducer<D>, document: D, action: Action) {
+  const what = tooLongIn(action.type, action);
+  if (what) throw new TooMuch(what);
   const next = reducer(document, action);
   const { error, errorName } = (next as Logged).operations.global.at(-1) ?? {};
   if (error) throw new Refused(errorName ?? error);
@@ -54,39 +68,25 @@ function approvedAfter({ approved }: StoredPost, state: PostState) {
 
 export type PostStep = Action | ((state: PostState) => Action);
 
-/** Whose words they are after the change, and who made it. */
-function writersAfter(stored: StoredPost, now: PostState, { input }: Action) {
-  const { authors, changedBy } = stored;
-  const before = stored.document.state.global;
-  const { by } = input as { by?: { id: string } };
-  if (!by) return { authors, changedBy };
-  const isChange =
-    now.contentRevision !== before.contentRevision ||
-    now.brief !== before.brief ||
-    now.destinations !== before.destinations;
-  return {
-    authors: isChange
-      ? authorsAfter(authors, wordsOf(before), wordsOf(now), by.id)
-      : authors,
-    changedBy: isChange ? by.id : changedBy,
-  };
-}
-
 export function played(stored: StoredPost, ...steps: PostStep[]): StoredPost {
   return steps.reduce((current, step) => {
     const action =
       typeof step === "function" ? step(current.document.state.global) : step;
+    const before = current.document.state.global;
     const document = applied(Post.reducer, current.document, action);
     const now = document.state.global;
+    const what = tooMuchAfter(before, now);
+    if (what) throw new TooMuch(what);
+    const { authors, changedBy } = writersAfter(current, before, now, action);
     const approved = approvedAfter(current, now);
-    return { document, approved, ...writersAfter(current, now, action) };
+    return { document, approved, authors, changedBy };
   }, stored);
 }
 
 export function emptyPost(id?: string): StoredPost {
   const document = Post.utils.createDocument();
   if (id !== undefined) document.header.id = id;
-  return { document, approved: null, authors: {}, changedBy: null };
+  return { document, approved: null, ...NOBODY };
 }
 
 const docs = new WeakMap<StoredPost, PostDoc>();

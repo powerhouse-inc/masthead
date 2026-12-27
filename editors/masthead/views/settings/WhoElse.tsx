@@ -10,8 +10,8 @@ export function WhoElse() {
       {workflowsNearby && (
         <>
           <p>
-            Anyone who can sign in to this Switchboard and create workflows can
-            read your drafts.
+            People outside your team may be able to read your drafts: anyone who
+            can create workflows on this Switchboard.
           </p>
           {/* The same as docs/who-can-read-drafts.md. */}
           <details className="mh-more">

@@ -46,7 +46,12 @@ const TOO_BUSY: Refusal = {
 
 /** It may work in a moment, without anybody changing the text. */
 const isPassing = ({ code }: Refusal) =>
-  code === "OFFLINE" || code === "FAILED" || code === "SIGNED_OUT";
+  code === "OFFLINE" ||
+  code === "FAILED" ||
+  code === "SIGNED_OUT" ||
+  code === "BUSY";
+/** After so many failures of several texts at once, each goes by itself. */
+const PATIENCE = 2;
 
 export interface SaverOptions {
   postId: string;
@@ -194,7 +199,9 @@ export function createSaver(options: SaverOptions) {
     return "stop";
   }
 
-  async function sendOne(send: Send): Promise<"done" | "again" | "stop"> {
+  async function sendOne(
+    send: Send,
+  ): Promise<"done" | "again" | "failed" | "stop"> {
     const now = ready();
     if (!now || isClosed) return "stop";
     const { fields } = send;
@@ -219,6 +226,12 @@ export function createSaver(options: SaverOptions) {
       return "done";
     }
     const { error } = answer;
+    if (error.code === "FAILED") {
+      if (failures >= PATIENCE && fields.length > 1) texts.part(fields);
+      fail(error);
+      return "failed";
+    }
+    if (error.code === "BUSY") texts.notSent(fields);
     if (isPassing(error)) return fail(error);
     // Only after a failure it is open whether it arrived.
     texts.notSent(fields);
@@ -241,17 +254,27 @@ export function createSaver(options: SaverOptions) {
   async function saveAll(isThorough: boolean) {
     clearTimers();
     const done = new Set<string>();
+    /** The text at which the server has broken, and how often until then. */
+    let broken: { key: string; why: Refusal | null; count: number } | null =
+      null;
     catchUp();
     for (let tries = 0; ;) {
       const send = sendsFor(postId, sendable(), texts).find(
-        ({ key }) => isThorough || !done.has(key),
+        ({ key }) => key !== broken?.key && (isThorough || !done.has(key)),
       );
       if (!send) break;
       const ended = tries < TRIES ? await sendOne(send) : fail(TOO_BUSY);
       if (ended === "stop") break;
+      if (ended === "failed") {
+        // The others may get through. If they don't either, it isn't the text.
+        if (broken !== null) break;
+        broken = { key: send.key, why: trouble, count: failures };
+        continue;
+      }
       if (ended === "again") tries++;
       else done.add(send.key);
     }
+    if (broken) [trouble, failures] = [broken.why, broken.count];
     // After a trouble it tries again by itself, and never without a pause. Out
     // of reach of the server it waits until that is over.
     if (!trouble || isClosed) return;

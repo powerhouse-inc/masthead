@@ -1,6 +1,7 @@
 /** The image or video that goes out, with its description. */
 import { joined } from "../../lib/time.js";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { quoted } from "../../lib/standing.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
 import type { Field } from "../../lib/words.js";
 import { Button, MediaView } from "../../ui/index.js";
@@ -20,7 +21,7 @@ export function Shown({
   media,
 }: MediaPartProps & { media: Media }) {
   const { actions } = useReady();
-  const { act, isBusy } = useAct();
+  const { act, isBusy } = useAct(view.post);
   const ask = useAskFirst();
   const room = useRoom();
   const field: Field = `alt:${media.id}`;
@@ -77,7 +78,7 @@ export function Shown({
                           // Its description goes with it.
                           { takesAway: field },
                         ),
-                      { done: `Took the ${noun} out of the post.` },
+                      { done: `Took the ${noun} out of ${quoted(view.post)}.` },
                     ),
                 )
               }

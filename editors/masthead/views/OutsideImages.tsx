@@ -1,10 +1,21 @@
 /** The images from other servers in a text, as Masthead has copied them. */
-import type { PostDoc } from "../lib/newsroom.js";
+import { can } from "../../../lib/roles.js";
+import type { OutsideImage, PostDoc } from "../lib/newsroom.js";
 import { outsideIn } from "../lib/outside.js";
-import { CopyView } from "../ui/index.js";
+import { useAct, useReady, useRoom } from "../lib/use-newsroom.js";
+import { Button, CopyView } from "../ui/index.js";
 
-export function OutsideImages({ post }: { post: PostDoc }) {
-  const { outside, state } = post;
+export function OutsideImages({
+  post,
+  outside = post.outside,
+}: {
+  post: PostDoc;
+  /** Only these of them, where one place alone is read. */
+  outside?: readonly OutsideImage[];
+}) {
+  const { state } = post;
+  const { me } = useRoom();
+  const mayChange = can(me.role, "editPost", state.author?.id === me.id);
   if (outside.length === 0) return null;
   const alts = new Map(outsideIn(state).map(({ url, alt }) => [url, alt]));
   const hasFailed = outside.some((one) => one.state === "FAILED");
@@ -13,7 +24,7 @@ export function OutsideImages({ post }: { post: PostDoc }) {
       <h3 className="font-semibold">Images from other servers</h3>
       <p className="mt-0.5 text-mh-sm text-mh-ink-soft">
         {hasFailed
-          ? "The post can’t be approved while one is missing. Take it out of the text, or put in another one."
+          ? "The post can’t be approved while one is missing. Have it copied again, take it out of the text, or put in another one."
           : "Masthead keeps copies of them, and these go out."}
       </p>
       <ul className="mt-2 flex flex-wrap gap-2.5">
@@ -23,7 +34,7 @@ export function OutsideImages({ post }: { post: PostDoc }) {
             // For the Composer, and for the Desk and the Board.
             data-read="outside"
             data-part={`outside:${image.url}`}
-            data-see
+            data-see={`outside ${image.url}`}
             tabIndex={-1}
             role="group"
             aria-label={alts.get(image.url) || "Without a description"}
@@ -37,9 +48,29 @@ export function OutsideImages({ post }: { post: PostDoc }) {
             <p className="mt-1 text-mh-xs wrap-anywhere text-mh-ink-soft">
               {image.url}
             </p>
+            {image.state === "FAILED" && mayChange && (
+              <CopyAgain post={post} url={image.url} />
+            )}
           </li>
         ))}
       </ul>
     </section>
+  );
+}
+
+/** The other server may have had a bad moment. */
+function CopyAgain({ post, url }: { post: PostDoc; url: string }) {
+  const { actions } = useReady();
+  const { act, isBusy } = useAct(post);
+  return (
+    <div className="mt-1.5">
+      <Button
+        busy={isBusy}
+        busyLabel="Copying"
+        onClick={() => void act(() => actions.copyAgain(post.id, url))}
+      >
+        Copy it again
+      </Button>
+    </div>
   );
 }

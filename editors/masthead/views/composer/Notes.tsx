@@ -2,13 +2,14 @@
 import type { FormEvent, KeyboardEvent } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
+import { quoted } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import {
   useAct,
   useMinute,
   useReady,
   useRoom,
-  wordsOf,
+  refusalSays,
 } from "../../lib/use-newsroom.js";
 import { Button, Field, IconButton, useToaster } from "../../ui/index.js";
 import { useOutbox } from "./drafts.js";
@@ -49,7 +50,7 @@ export function Notes({ post }: { post: PostDoc }) {
   const { actions } = useReady();
   const room = useRoom();
   const now = useMinute();
-  const { act } = useAct();
+  const { act } = useAct(post);
   const { say } = useToaster();
   const [note, setNote, isKept] = useRemembered(post.id, "note");
   const [sending, outbox] = useOutbox(post.id);
@@ -60,7 +61,7 @@ export function Notes({ post }: { post: PostDoc }) {
     const answer = await outbox.send();
     if (answer && !answer.ok) {
       say({
-        text: `${wordsOf(answer.error)} Your note is back in its field.`,
+        text: `${refusalSays(answer.error, post)} Your note is back in its field.`,
         isRefusal: true,
       });
     }
@@ -104,7 +105,7 @@ export function Notes({ post }: { post: PostDoc }) {
                         void act(
                           () => actions.removeComment(post.id, commentId),
                           {
-                            done: "Removed.",
+                            done: `Removed the note on ${quoted(post)}.`,
                             undo:
                               who === room.me.id && text !== null
                                 ? () => sayAgain(text)

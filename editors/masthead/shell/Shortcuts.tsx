@@ -5,6 +5,7 @@ import { Dialog, Switch } from "../ui/index.js";
 const ALWAYS = [
   ["Ctrl K", "Find a post or do something"],
   ["Ctrl Z", "Take back what you just did, as long as Undo is offered"],
+  ["Ctrl Enter", "In a post, go to what is next, such as the review"],
   ["Arrows", "On the board, go from post to post"],
 ] as const;
 const LETTERS = [
@@ -50,7 +51,7 @@ const Keys = ({
 }: {
   keys: readonly (readonly [keys: string, what: string])[];
 }) => (
-  <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
+  <dl className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5">
     {keys.map(([press, what]) => (
       <div key={press} className="contents">
         <dt>
