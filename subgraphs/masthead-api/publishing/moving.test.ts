@@ -99,9 +99,10 @@ it("nothing goes while the publication can't be found, and what broke off isn't 
   const id = await planned();
   await breaksOff(id);
   const { read } = switchboard().client;
-  vi.spyOn(read, "find").mockResolvedValue({ results: [] } as never);
+  const search = vi.spyOn(read, "find");
+  search.mockResolvedValue({ results: [] } as never);
   await world.at("09:00", id);
-  vi.mocked(read.find).mockRestore();
+  search.mockRestore();
   await world.at("10:00", id);
   expect(world.engine.tries).toEqual([]);
   expect(slotAt(id)).toBe(day("12:00"));

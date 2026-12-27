@@ -1,5 +1,4 @@
 /** What open pages see of the publisher and the blog, with the next question. */
-import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import { Post } from "../../../document-models/post/index.js";
 import {
   withAnswer,
@@ -29,7 +28,7 @@ beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(day("08:00")) });
   vi.spyOn(console, "error").mockImplementation(() => {});
   forgetRooms();
-  connectRooms({ relationalDb: testDatabase } as unknown as BaseSubgraph);
+  connectRooms({ relationalDb: testDatabase });
   world = await createWorld();
   x = await world.channel("x");
   world.engine.accounts.set(x, "@ada");
