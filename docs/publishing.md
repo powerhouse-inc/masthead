@@ -210,7 +210,8 @@ the channel, and says that it is there, leaves it out, or sends this one. While 
 earlier call can still arrive, their "send it again" is refused with
 `STILL_WAITING`, and `stillWaiting` in `mastheadDeliveries` says why. It has ended
 when it has come back, or when the process that made it is gone and the engine
-doesn't go on with it. The blog is no exception.
+doesn't go on with it. The blog is no exception: an article
+that was taken down before it counted as sent asks once when it goes out corrected.
 
 ### Every way from one state to the next
 
@@ -468,7 +469,9 @@ has 8 MB at most and comes from the database. Each file has two kinds of names, 
 - **Channels** get the name in the ledger. It works while a channel has the post
   in hand, and for good once the post is out there or may be: what is on a platform
   or in a mailbox may show it from here. It doesn't work for a post that was
-  refused. Whoever publishes by hand can load it from when it is their turn.
+  refused. Whoever publishes by hand can load it from when it is their turn. Files
+  of an earlier round of the post stay, as its row says only what became of the
+  latest one.
 - **Readers of the blog** get another one, made from it with a hash
   (`nameForReaders`). It works exactly as long as the article is out.
 

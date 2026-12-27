@@ -352,7 +352,7 @@ describe("the same after a send that has ended", () => {
     await leaveOut(id, "blog");
     world.blog.says = says;
     await anew(id);
-    await isAsked(id, MAY_BE, "blog");
+    await isAsked(id, /was taken off the blog/, "blog");
     await run("mastheadRetryDelivery", seen(id, "blog"));
     expect(said(id, "blog").status).toBe("SENT");
   });

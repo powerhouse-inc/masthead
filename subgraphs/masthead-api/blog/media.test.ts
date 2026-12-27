@@ -227,6 +227,31 @@ describe("nobody gets a file", () => {
   });
 });
 
+describe("a file that may be out on a channel", () => {
+  it("stays when the post is published anew, whatever becomes of that", async () => {
+    world.engine.fate = () => unclear(true);
+    const id = await posted("one", { to: [[x, "POST"]] });
+    const url = world.engine.arrived[0].input.media[0].url;
+    expect(await status(url)).toBe(200);
+    // Nobody knows whether it is there, and it is left out.
+    await world.says(id, x, "SKIPPED");
+    const who = (by: string) => ({
+      ...{ by: { id: by }, at: new Date().toISOString() },
+    });
+    await world.api.write(
+      id,
+      Post.actions.editContent({ body: "Better.", ...who(PEOPLE.author) }),
+      Post.actions.setCover({ mediaId: null, ...who(PEOPLE.author) }),
+      Post.actions.submit(who(PEOPLE.author)),
+    );
+    await world.approve(id);
+    await world.schedule(id, day("09:10"));
+    await world.at("09:10", id);
+    expect(world.stateOf(id).publishRound).toBe(2);
+    expect(await status(url)).toBe(200);
+  });
+});
+
 describe("a file that is used twice", () => {
   it("stays for the other post when one is taken down", async () => {
     const [one, other] = [await posted("one"), await posted("other")];

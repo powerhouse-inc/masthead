@@ -296,6 +296,23 @@ export function createShelf(relationalDb: IRelationalDb) {
         .executeTakeFirst();
     },
 
+    /** Every copy of a post that was ever sealed for a channel, by its round. */
+    async copiesOn(
+      postId: string,
+      channelId: string,
+    ): Promise<{ round: number; copy: Copy }[]> {
+      const db = await ledger();
+      const found = await db
+        .selectFrom("sealed")
+        .select(["round", "copy"])
+        .where("post_id", "=", postId)
+        .where("channel_id", "=", channelId)
+        .execute();
+      return found.map(({ round, copy }) => ({
+        ...{ round, copy: JSON.parse(copy) as Copy },
+      }));
+    },
+
     /** The post that a file in the ledger belongs to. */
     async postOfFile(name: string): Promise<string | undefined> {
       const db = await ledger();

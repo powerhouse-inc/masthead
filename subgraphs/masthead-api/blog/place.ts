@@ -121,7 +121,15 @@ export function createBlogPlace(parts: PlaceParts): BlogPlace {
     const row = rows.find(({ channel_id }) => channel_id === BLOG);
     if (!row || row.off_at !== null) return refused(TAKEN_OFF);
     const publication = await publicationOf(publicationId);
-    if (!publication || !isSwitchedOn(publication)) return refused(OFF);
+    // Maybe only for a moment, so it is no answer.
+    if (!publication) throw new Error("The publication can't be found");
+    if (!isSwitchedOn(publication)) {
+      // Only what readers never had is certainly not out.
+      const placed = await shelf.ofPost(postId);
+      return placed?.copy_id === row.copy_id
+        ? { kind: "unclear", reason: OFF }
+        : refused(OFF);
+    }
     const { slug } = copy.facts;
     const blogSlug = publication.state.global.slug;
     if (!slug || !blogSlug || row.copy_id === null) {

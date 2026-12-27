@@ -40,6 +40,9 @@ export const NEVER_CAME_BACK =
 /** Of a send in an earlier round, while nobody knows what became of it. */
 export const EARLIER_UNSURE =
   "An earlier version of this post may be out here, as nobody can say what became of it. Look at the channel. If it is there, say so, or take it down there. If it isn't, send this again.";
+/** The same of the blog, whose readers don't have it any more. */
+export const EARLIER_TAKEN_OFF =
+  "An earlier version of this post was taken off the blog, and Masthead never knew for certain that it was out. Look at the blog, and at your own site if you have one. Once it is gone there, send this again.";
 /** The same once it is certain that it has arrived. */
 export const EARLIER_OUT =
   "An earlier version of this post is out here, so this one hasn't been sent. Say that it is there, or leave this place out. To replace it, take the old one down at the channel first, and then send this again.";

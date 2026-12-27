@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { within } from "../../../processors/post-index/patience.js";
 import type { Known } from "./results.js";
 import type { PublishingDB, PublishingTables } from "./tables.js";
-import { EARLIER_OUT, EARLIER_UNSURE } from "./words.js";
+import { EARLIER_OUT, EARLIER_TAKEN_OFF, EARLIER_UNSURE } from "./words.js";
 
 export type Row = Selectable<PublishingDB["deliveries"]>;
 export type NewRow = Pick<
@@ -136,7 +136,8 @@ export function carriedOver(old: Row): Partial<Row> {
   const mayBeOut =
     old.unsure || old.state === "handed" || known?.kind === "unclear";
   if (!mayBeOut) return {};
-  const unclear: Known = { kind: "unclear", reason: EARLIER_UNSURE };
+  const reason = old.off_at === null ? EARLIER_UNSURE : EARLIER_TAKEN_OFF;
+  const unclear: Known = { kind: "unclear", reason };
   return {
     ...{ delivery_id: old.delivery_id, token: old.token, unsure: true },
     unsure_since: old.unsure_since ?? old.handed_at,

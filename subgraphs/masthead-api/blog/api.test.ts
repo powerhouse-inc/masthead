@@ -1,3 +1,4 @@
+import { Post } from "../../../document-models/post/index.js";
 import { publicGate } from "../../../lib/blog/gate.js";
 import { articlesSource } from "../../../lib/blog/source.js";
 import { blogPlace } from "../publishing/blog.js";
@@ -55,6 +56,8 @@ const REFRESH = "https://blog.example.com/api/masthead";
 let world: BlogWorld;
 let x: string;
 let scheduler: Scheduler;
+/** What the look at the site waits for. */
+let waitFor: Promise<undefined>;
 let told: { event: string; slug?: string; blog: string }[];
 let trouble: string | undefined;
 /** What was registered with the Switchboard, by method and path. */
@@ -66,6 +69,7 @@ beforeEach(async () => {
   world = await createBlogWorld();
   x = await world.channel("x");
   told = [];
+  waitFor = Promise.resolve(undefined);
   trouble = undefined;
   routes = new Map();
   fetchPublic.mockImplementation((url: string) =>
@@ -90,7 +94,10 @@ beforeEach(async () => {
       told.push(JSON.parse(body) as (typeof told)[number]);
       return Promise.resolve(200);
     },
-    look: () => Promise.resolve(trouble),
+    look: async () => {
+      await waitFor;
+      return trouble;
+    },
   });
   world.parts.blog = blogPlace;
   scheduler = await startPublishing(host, world.parts);
@@ -442,6 +449,22 @@ describe("an article that readers have before its site shows it", () => {
     await isOver(id);
   });
 
+  it("is never said not to be posted if the blog is switched off then", async () => {
+    const id = await slow();
+    await run(
+      "mastheadSetChannelEnabled",
+      { driveId: world.driveId, id: "blog", enabled: false },
+      admin,
+    );
+    expect(await read()).toBeNull();
+    await look(id, "09:01");
+    // Readers had it for a minute, and its own site may have it still.
+    expect(world.deliveryOf(id, "blog")).toMatchObject({
+      status: "UNCLEAR",
+      error: expect.stringMatching(/switched off/) as string,
+    });
+  });
+
   it("offers that to whoever looks at it", async () => {
     const id = await slow();
     const { deliveries } = await run<{ deliveries: object[] }>(
@@ -471,6 +494,55 @@ describe("an article that readers have before its site shows it", () => {
     expect(status(again)).toBe("SENDING");
     await takeOff(again);
     await isOver(again);
+  });
+
+  it.each(["on its way", "asked about"])(
+    "asks once before it goes out corrected, if it was %s",
+    async (when) => {
+      const id = await slow();
+      if (when === "asked about") await look(id, "09:10");
+      await takeOff(id);
+      await isOver(id);
+      const who = (by: string) => ({
+        ...{ by: { id: by }, at: new Date().toISOString() },
+      });
+      await world.api.write(
+        id,
+        Post.actions.editContent({ title: "Corrected", ...who(author) }),
+        Post.actions.submit(who(author)),
+      );
+      await world.approve(id);
+      await world.schedule(id, day("09:30"));
+      expect(await read()).toBeNull();
+      await look(id, "09:30");
+      // The rule for every channel: what nobody knew needs a person's word.
+      expect(world.deliveryOf(id, "blog")).toMatchObject({
+        status: "UNCLEAR",
+        error: expect.stringMatching(/was taken off the blog/) as string,
+      });
+      expect(await read()).toBeNull();
+      await run("mastheadRetryDelivery", seen(id));
+      await look(id, "09:31");
+      expect([status(id), status(id, x)]).toEqual(["SENT", "SENT"]);
+      expect((await read())?.title).toBe("Corrected");
+    },
+  );
+
+  it("doesn't come back if Masthead hears from its site only then", async () => {
+    await setSite();
+    const answer = Promise.withResolvers<undefined>();
+    waitFor = answer.promise;
+    world.clock("08:00");
+    const id = await world.post({ to: [["blog", "MAIN"]], slug: "hello" });
+    world.clock("09:00");
+    await scheduler.wake(id);
+    await vi.waitFor(async () => expect(await read()).not.toBeNull());
+    await world.api.run("mastheadTakeOffBlog", { postId: id }, editor);
+    expect(await read()).toBeNull();
+    answer.resolve(undefined);
+    await scheduler.idle();
+    expect(await read()).toBeNull();
+    expect(world.stateOf(id).status).toBe("DRAFT");
   });
 
   it("can be taken down while publishing is turned off", async () => {

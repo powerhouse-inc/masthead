@@ -35,7 +35,7 @@ import { BLOG, mayBeOut, type Shelf } from "./shelf.js";
 export interface MediaParts {
   shelf: Shelf;
   directory: Pick<Directory, "of">;
-  ledger: Pick<Ledger, "rowsOf" | "copiesOf" | "filesOf" | "file">;
+  ledger: Pick<Ledger, "rowsOf" | "filesOf" | "file">;
 }
 
 /** As the publisher makes them. Nothing else is even looked up. */
@@ -91,13 +91,15 @@ async function ofChannel(
   if (post_id === undefined) return undefined;
   for (const row of await ledger.rowsOf(post_id)) {
     if (row.channel_id === BLOG) continue;
-    const copies = await ledger.copiesOf(post_id, row.round);
-    const usesIt = copies.some(
-      ({ channel_id, copy }) =>
-        channel_id === row.channel_id &&
-        filesIn(JSON.parse(copy) as Copy).includes(name),
-    );
-    if (usesIt && (mayBeOut(row) || (await isTheirTurn(row)))) {
+    const rounds = (await shelf.copiesOn(post_id, row.channel_id))
+      .filter(({ copy }) => filesIn(copy).includes(name))
+      .map(({ round }) => round);
+    // The row is about the latest round only, and what came before may be out.
+    if (rounds.some((round) => round < row.round)) return { post_id, name };
+    if (
+      rounds.includes(row.round) &&
+      (mayBeOut(row) || (await isTheirTurn(row)))
+    ) {
       return { post_id, name };
     }
   }
