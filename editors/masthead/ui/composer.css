@@ -321,6 +321,15 @@
       overflow-y: auto;
       scrollbar-width: thin;
     }
+    /* Whoever is asked for something sees that before they scroll. The keyboard
+       goes the same way, where the browser can. */
+    .mh-side[data-first="review"] {
+      reading-flow: grid-order;
+
+      & > .mh-cx-review {
+        order: -1;
+      }
+    }
     .mh-cx-preview,
     .mh-cx-review {
       position: static;

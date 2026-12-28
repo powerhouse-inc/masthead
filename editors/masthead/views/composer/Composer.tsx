@@ -105,6 +105,8 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     post.state.author?.id === room.me.id,
   );
   const locked = !mayEdit || isLocked(post.state);
+  /** Somebody has to read, change or send something, or just had to. */
+  const asks = !["IDEA", "DRAFT"].includes(post.state.status);
   const isOut =
     post.state.status === "PUBLISHING" || post.state.status === "PUBLISHED";
 
@@ -250,7 +252,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 onGo={ways.goTo}
                 input={input}
               />
-              <div className="mh-side">
+              <div className="mh-side" data-first={asks ? "review" : undefined}>
                 <section className="mh-cx-preview" aria-label="Preview">
                   {place && (
                     <PreviewPart post={previewed} place={place} caret={caret} />
