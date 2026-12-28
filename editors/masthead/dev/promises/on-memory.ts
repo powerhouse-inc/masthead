@@ -3,11 +3,21 @@ import type { Action } from "document-model";
 import { Publication } from "../../../../document-models/publication/index.js";
 import { modules } from "../../../../integrations/registry.js";
 import { PEOPLE } from "../../../../subgraphs/masthead-api/testing.js";
-import { createMemoryNewsroom } from "../../lib/memory-newsroom.js";
+import {
+  createMemoryNewsroom,
+  type MemoryNewsroom,
+} from "../../lib/memory-newsroom.js";
 import { applied } from "../../lib/memory-posts.js";
-import { pageOf, type World } from "./world.js";
+import { pageOf, value, type World } from "./world.js";
 
 const { actions, reducer, utils } = Publication;
+
+let room: MemoryNewsroom;
+const USED = "the-old-daily";
+const NO_KEYS = {
+  ...{ description: null, signIn: false, callbackAddress: null },
+  fields: [],
+};
 
 export const onMemory: World = {
   open() {
@@ -30,8 +40,10 @@ export const onMemory: World = {
       (document, action) => applied(reducer, document, action),
       utils.createDocument(),
     );
-    const room = createMemoryNewsroom({
+    room = createMemoryNewsroom({
       ...{ publication, posts: [], me: PEOPLE.admin, modules },
+      usedBefore: [USED],
+      forms: { webhook: NO_KEYS },
     });
     const page = (address: string) => {
       const newsroom = room.deskOf(address);
@@ -45,5 +57,23 @@ export const onMemory: World = {
       bo: page(PEOPLE.author),
       rae: page(PEOPLE.reader),
     });
+  },
+  usedBefore: () => Promise.resolve(USED),
+  outside: {
+    async connect(channelId) {
+      const { actions } = room.snapshot();
+      await value(actions.connectChannel(channelId, {}));
+    },
+    says: (what) => room.setFate(what),
+    setPublishing: (isOn) => room.setPublishing(isOn),
+    settle() {
+      // The main post first, and then what waits for its link.
+      for (let round = 0; round < 4; round++) {
+        room.tick();
+        room.skip(2000);
+      }
+      return Promise.resolve();
+    },
+    arrived: () => room.arrived(),
   },
 };

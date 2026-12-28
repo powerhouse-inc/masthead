@@ -25,9 +25,26 @@ export interface TestPage {
   post: (postId: string) => PostDoc;
 }
 
+/** The channels, where posts really go out: pretended, on both newsrooms. */
+export interface Outside {
+  /** Connects a channel of the publication that was opened last. */
+  connect: (channelId: string) => Promise<void>;
+  /** What comes of every send from now on, on any channel but the blog. */
+  says: (what: "sent" | "refused" | "unclear") => void;
+  /** Whether whoever runs the server lets anything go out. */
+  setPublishing: (isOn: boolean) => void;
+  /** Ends once nothing more happens by itself, and all pages have it. */
+  settle: () => Promise<void>;
+  /** Everything that has arrived, in its order. */
+  arrived: () => { channelId: string; text: string }[];
+}
+
 export interface World {
   /** A new publication, with pages for all of them. In Berlin, without slots. */
   open: () => Promise<People>;
+  outside?: Outside;
+  /** The address that another publication's blog had until now. */
+  usedBefore?: () => Promise<string>;
   stop?: () => Promise<void>;
 }
 

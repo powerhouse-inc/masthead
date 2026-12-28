@@ -6,12 +6,35 @@
 import type { Action } from "document-model";
 import { createHash } from "node:crypto";
 import { modules } from "../../../../integrations/registry.js";
+import { afterChange } from "../../../../subgraphs/masthead-api/room/news.js";
 import {
   createTestReactor,
   signed,
   type TestReactor,
 } from "../../../../subgraphs/masthead-api/testing-reactor.js";
-import { PEOPLE } from "../../../../subgraphs/masthead-api/testing.js";
+import { findPublication } from "../../../../subgraphs/masthead-api/permissions/find.js";
+import {
+  connectRooms,
+  disconnectRooms,
+} from "../../../../subgraphs/masthead-api/publishing/rooms.js";
+import {
+  partsOf,
+  startPublishing,
+  stopPublishing,
+  type Host,
+} from "../../../../subgraphs/masthead-api/publishing/runtime.js";
+import {
+  FakeBlog,
+  FakeEngine,
+  REFUSED,
+  SENT,
+  unclear,
+} from "../../../../subgraphs/masthead-api/publishing/testing.js";
+import {
+  PEOPLE,
+  testDatabase,
+} from "../../../../subgraphs/masthead-api/testing.js";
+import { Publication } from "../../../../document-models/publication/index.js";
 import type { Desk, Fetch } from "../../lib/live/api.js";
 import type { Put } from "../../lib/live/files.js";
 import type { Keeping } from "../../lib/live/kept-copy.js";
@@ -19,7 +42,7 @@ import {
   createLiveNewsroom,
   type LiveNewsroom,
 } from "../../lib/live/live-newsroom.js";
-import { pageOf, type TestPage, type World } from "./world.js";
+import { pageOf, type Outside, type TestPage, type World } from "./world.js";
 
 export const BASE = "http://switchboard.example";
 
@@ -155,10 +178,10 @@ export async function openPage(options: {
     await new Promise((go) => setTimeout(go, 0));
   };
   await settled(() => newsroom.snapshot().status !== "loading");
-  const { status } = newsroom.snapshot();
-  if (status !== "ready") {
+  const first = newsroom.snapshot();
+  if (first.status !== "ready") {
     newsroom.close();
-    throw new Error(`It is ${status}`);
+    throw new Error(`It is ${JSON.stringify(first)}`);
   }
   return {
     ...pageOf({
@@ -181,16 +204,94 @@ export async function openPage(options: {
   };
 }
 
-export async function startOnApi(): Promise<World & { reactor: TestReactor }> {
-  const reactor = await createTestReactor();
+/** Lets posts really go out, to channels that are pretended. */
+async function startOutside(
+  settled: () => Promise<unknown>,
+): Promise<{ outside: Outside; stop: () => Promise<void> }> {
+  const engine = new FakeEngine();
+  const blog = new FakeBlog();
+  const host = {
+    relationalDb: testDatabase,
+    http: { baseUrl: "https://switchboard.example/api/@froid1911/masthead" },
+  } as unknown as Host;
+  connectRooms(host);
+  const scheduler = await startPublishing(host, {
+    ...{ ...partsOf(host), engine, blog: () => blog },
+  });
+  const fates = {
+    ...{ sent: () => SENT, refused: () => REFUSED },
+    unclear: () => unclear(true),
+  };
+  return {
+    outside: {
+      connect: () => Promise.reject(new Error("Open a publication first")),
+      says(what) {
+        engine.fate = fates[what];
+      },
+      setPublishing(isOn) {
+        process.env.MASTHEAD_PUBLISHING = isOn ? "on" : "off";
+      },
+      async settle() {
+        // What was woken by a result begins only after it.
+        for (let round = 0; round < 3; round++) {
+          await scheduler.idle();
+          await new Promise((go) => setTimeout(go, 50));
+        }
+        await settled();
+      },
+      arrived: () =>
+        engine.arrived.map(({ channelId, input: { text } }) => ({
+          ...{ channelId, text },
+        })),
+    },
+    async stop() {
+      delete process.env.MASTHEAD_PUBLISHING;
+      await stopPublishing();
+      disconnectRooms();
+    },
+  };
+}
+
+export async function startOnApi({
+  isPublishing = false,
+}: { isPublishing?: boolean } = {}): Promise<World & { reactor: TestReactor }> {
+  const reactor = await createTestReactor(
+    isPublishing ? { relationalDb: testDatabase } : {},
+  );
   const switchboard = switchboardOn(reactor);
   const pages: ApiPage[] = [];
+  const caughtUp = () => Promise.all(pages.map((page) => page.catchUp()));
+  const world = isPublishing ? await startOutside(caughtUp) : undefined;
   return {
     reactor,
+    outside: world?.outside,
+    async usedBefore() {
+      const { driveId } = await reactor.create(PEOPLE.stranger);
+      const used = `daily-${crypto.randomUUID().slice(0, 8)}`;
+      for (const slug of [used, `${used}-now`]) {
+        const change = { driveId, slug };
+        await reactor.run("mastheadUpdateSettings", change, PEOPLE.stranger);
+      }
+      return used;
+    },
     async open() {
       // Those of the test before would go on asking until the end.
       for (const page of pages.splice(0)) page.close();
       const { driveId } = await reactor.create(PEOPLE.admin);
+      if (world) {
+        world.outside.connect = async (id) => {
+          const publication = await findPublication(driveId);
+          const connected = { id, state: "CONNECTED" as const };
+          const handle = await reactor.client.write.execute(
+            ...([publication!.header.id, "main"] as const),
+            [Publication.actions.setChannelConnection(connected)],
+          );
+          await handle.readable;
+          // As the engine does it once a connection has changed.
+          afterChange(publication!.header.id);
+          await caughtUp();
+        };
+      }
       for (const [id, name, role] of [
         [PEOPLE.editor, "Eli", "EDITOR"],
         [PEOPLE.author, "Bo", "AUTHOR"],
@@ -212,6 +313,7 @@ export async function startOnApi(): Promise<World & { reactor: TestReactor }> {
     },
     async stop() {
       for (const page of pages) page.close();
+      await world?.stop();
       await reactor.stop();
     },
   };
