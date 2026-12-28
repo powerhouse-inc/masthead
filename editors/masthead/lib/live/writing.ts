@@ -155,7 +155,10 @@ export function writingActions(work: Work, files: Files): WritingActions {
               : await refusalFrom(
                   new Refused(message, code, { postId: other?.id }),
                   {},
-                  { latest: () => Promise.resolve(watch.copy()) },
+                  {
+                    latest: () => Promise.resolve(watch.copy()),
+                    isOnline: watch.isOnline,
+                  },
                 ),
         };
       });

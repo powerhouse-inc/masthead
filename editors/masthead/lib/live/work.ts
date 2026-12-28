@@ -216,7 +216,10 @@ export function createWork(line: Line) {
         }
         return { ok: true, value: await task(until) };
       } catch (error) {
-        const refusal = await refusalFrom(error, about, { latest });
+        const refusal = await refusalFrom(error, about, {
+          latest,
+          isOnline: watch.isOnline,
+        });
         if (error instanceof SignedOut) watch.forget();
         // Something isn't as the page has it.
         else if (error instanceof Refused) watch.wake();

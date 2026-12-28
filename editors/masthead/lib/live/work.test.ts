@@ -145,3 +145,17 @@ it("says the server’s no, if it isn’t about a lost answer", async () => {
     error: { message: "Not here." },
   });
 });
+
+it.each([
+  [true, /Wait a moment/],
+  [false, /once you are online again/],
+])("says what is true after no answer, online: %s", async (isOnline, says) => {
+  const { state, work } = setting({ takes: 10 });
+  const answer = work.run(() => {
+    state.isOnline = isOnline;
+    return Promise.reject(new NoAnswer(""));
+  });
+  const value = await after(1000, answer);
+  expect(value).toMatchObject({ error: { code: "FAILED" } });
+  expect((value as { error: { message: string } }).error.message).toMatch(says);
+});
