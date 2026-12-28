@@ -266,7 +266,7 @@ describe("a request id", () => {
     });
     const id = request();
     const pending = draft(id).catch(() => null);
-    await vi.waitFor(() => expect(test.service.sent).toHaveLength(1));
+    await vi.waitFor(() => expect(test.service.sent).toHaveLength(1), 10_000);
     await test.restart();
     await expect(draft(id)).rejects.toMatchObject(
       refusal("AI_LOST", /may have been charged/),

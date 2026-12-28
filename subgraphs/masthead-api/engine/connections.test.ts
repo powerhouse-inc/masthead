@@ -1079,9 +1079,8 @@ describe("a master key that the engine can't use", () => {
   ])("is said, and nothing is saved: %s", async (trouble) => {
     const channelId = await addChannel();
     double.secretsTrouble = trouble;
-    const answer = (await api.run("mastheadFeatures")) as {
-      workflowsMissing: string;
-    };
+    const answer: { workflowsMissing: string } =
+      await api.run("mastheadFeatures");
     expect(answer).toMatchObject({ ready: true, workflows: false });
     expect(answer.workflowsMissing).toMatch(
       /PH_WORKFLOWS_SECRETS_MASTER_KEY.*64 hex/,

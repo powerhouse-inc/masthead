@@ -10,7 +10,7 @@ For whoever runs a Switchboard and a Connect. Do the steps in this order.
 
 You need:
 
-- Powerhouse **6.3.9**, for Switchboard and Connect.
+- Powerhouse **6.3.18**, for Switchboard and Connect.
 - **Postgres**, for both databases.
 - An **S3-compatible bucket** for images and videos.
 - A public **https address** for the Switchboard.
@@ -77,20 +77,20 @@ In a shared worker, Powerhouse 6.3.9 can't read publications, and Connect stays 
 In the Switchboard's project, and in Connect's if that is another one:
 
 ```bash
-ph install --local @froid1911/masthead@1.0.0-dev.1
+ph install --local @froid1911/masthead@1.0.0-dev.2
 ```
 
 **Not tried**, since nothing is published yet. Tried instead, with a file made by `npm pack`:
 
 ```bash
-pnpm add ./froid1911-masthead-1.0.0-dev.1.tgz
+pnpm add ./froid1911-masthead-1.0.0-dev.2.tgz
 ```
 
 and in `powerhouse.config.json`:
 
 ```json
 "packages": [
-  { "packageName": "@froid1911/masthead", "version": "1.0.0-dev.1", "provider": "local" }
+  { "packageName": "@froid1911/masthead", "version": "1.0.0-dev.2", "provider": "local" }
 ]
 ```
 
