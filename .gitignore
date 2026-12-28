@@ -8,3 +8,6 @@ node_modules
 .ph
 backup-documents
 projects-import.js
+
+# Work notes of the agents that build this
+.superpowers/
