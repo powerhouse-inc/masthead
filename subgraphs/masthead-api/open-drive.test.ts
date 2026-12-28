@@ -25,7 +25,11 @@ import { Publication } from "../../document-models/publication/index.js";
 import { ICON } from "./permissions/icon.js";
 import { checkHistory } from "./permissions/audit.js";
 import { enforcement } from "./permissions/enforcement.js";
-import { findPublication, type DriveId } from "./permissions/find.js";
+import {
+  findPublication,
+  isOfOtherMode,
+  type DriveId,
+} from "./permissions/find.js";
 import { switchboard } from "./permissions/switchboard.js";
 import { start } from "./start.js";
 import { PEOPLE, refusal } from "./testing.js";
@@ -244,6 +248,23 @@ describe.runIf(!ENFORCES)("a drive that somebody made", () => {
     }
   });
 
+  it("finds a publication made again after the first was deleted", async () => {
+    const mine = await reactor.addDrive(ada);
+    const first = await reactor.create(ada, { driveId: mine });
+    await (
+      await reactor.client.write.deleteDocument(first.publicationId)
+    ).readable;
+    await expect(findPublication(mine)).resolves.toBeUndefined();
+    const { publicationId } = await reactor.create(ada, { driveId: mine });
+    expect(publicationId).not.toBe(first.publicationId);
+    await expect(findPublication(mine)).resolves.toMatchObject({
+      header: { id: publicationId },
+    });
+    await expect(reactor.create(ada, { driveId: mine })).rejects.toMatchObject(
+      refusal("DRIVE_IN_USE", /a publication already/),
+    );
+  });
+
   it("can be of the kind that has no list of its files", async () => {
     const { read, write } = reactor.client;
     const drive = await read.newDocument(REACTOR_DRIVE, { name: "Mine" });
@@ -384,4 +405,25 @@ describe("a Switchboard whose flags were changed", () => {
       reactor.activate();
     },
   );
+
+  it("says so also for a publication that was made again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const same = {
+      server: await newSigner(SWITCHBOARD_WALLET, "switchboard"),
+      permissions: new Permissions(),
+      database: new PGlite(),
+    };
+    const before = await createTestReactor({ ...same, flags: NO_FLAGS });
+    const driveId = await before.addDrive(ada);
+    const { publicationId } = await before.create(ada, { driveId });
+    await (
+      await before.client.write.deleteDocument(publicationId)
+    ).readable;
+    await before.create(ada, { driveId });
+    await before.stop();
+    const after = await createTestReactor({ ...same, flags: ALL_FLAGS });
+    await expect(isOfOtherMode(driveId)).resolves.toBe(true);
+    await after.stop();
+    reactor.activate();
+  });
 });

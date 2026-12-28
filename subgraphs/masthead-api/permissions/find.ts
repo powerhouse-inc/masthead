@@ -28,7 +28,6 @@ import {
   isRemembered,
   madeFor,
   remember,
-  remembered,
   rememberedByOtherKeys,
 } from "./create.js";
 import { hangsOnlyUnder } from "./parents.js";
@@ -67,7 +66,7 @@ const FINISHED = "publications";
 /** The same, once more: to tell when somebody has taken that away. */
 const MADE = "all-publications";
 
-/** And under this, the one of each drive. */
+/** And under this, those of each drive: one, and any that were deleted. */
 const ofDrive = (driveId: string) => `publication-of:${driveId}`;
 
 /**
@@ -117,10 +116,11 @@ export async function findPublication(
 ): Promise<PublicationDocument | undefined> {
   const indexed = await fromIndex(driveId);
   if (indexed) return indexed;
-  const id = await remembered(ofDrive(driveId));
-  if (id === undefined) return undefined;
+  // Also those that were deleted since, which it doesn't find.
+  const ids = await allRemembered(ofDrive(driveId));
+  if (ids.length === 0) return undefined;
   const { read } = switchboard().client;
-  const { results } = await read.find({ ids: [id], type: TYPE });
+  const { results } = await read.find({ ids, type: TYPE });
   for (const document of results) {
     const publication = await asPublicationOf(driveId, document);
     if (publication) return publication;
@@ -150,9 +150,13 @@ async function fromIndex(
  * and it doesn't now, or the other way round.
  */
 export async function isOfOtherMode(driveId: DriveId): Promise<boolean> {
-  const id = await remembered(ofDrive(driveId));
-  const found = id && (await byId(id, { scopes: ["auth"] }));
-  return Boolean(found && Boolean(found.state.auth.version) !== isEnforcing());
+  for (const id of await allRemembered(ofDrive(driveId))) {
+    const found = await byId(id, { scopes: ["auth"] });
+    if (found && Boolean(found.state.auth.version) !== isEnforcing()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Whether the drive has a publication, usable or not, other than this one. */
@@ -160,8 +164,10 @@ export async function hasPublication(
   driveId: DriveId,
   besides: string,
 ): Promise<boolean> {
-  const id = await remembered(ofDrive(driveId));
-  return id !== undefined && id !== besides && !(await isDeleted(id));
+  for (const id of await allRemembered(ofDrive(driveId))) {
+    if (id !== besides && !(await isDeleted(id))) return true;
+  }
+  return false;
 }
 
 /** The document, if it is the publication of this drive, and finished. */
