@@ -166,6 +166,8 @@ export interface MemoryNewsroom extends Newsroom {
   arrived(): { channelId: string; text: string }[];
   /** Lets the last send to a channel hang, or ends it. */
   setWaiting(channelId: string, isWaiting: boolean): void;
+  /** Lets nobody know what became of a send in an earlier round. */
+  setMayBeOut(postId: string, channelId: string): void;
   /** What the server says of posts that it can't send, for admins. */
   setHeld(held: readonly HeldPost[]): void;
   /** Whether others can reach the pretended Switchboard. */
@@ -496,6 +498,10 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       setWaiting(id, isWaiting) {
         if (isWaiting) waiting.add(id);
         else waiting.delete(id);
+        changed();
+      },
+      setMayBeOut(postId, id) {
+        notes.note(postId, id, memory.iso());
         changed();
       },
       setHeld(next) {

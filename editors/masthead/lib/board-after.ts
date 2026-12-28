@@ -4,7 +4,7 @@ import { COLUMN_NAMES, columnOf, isOlder } from "./board.js";
 import { whoReads, whyNotReady } from "./board-why.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
-import { quoted, slotOf } from "./standing.js";
+import { isOnBlog, quoted, slotOf } from "./standing.js";
 
 export function archiveSays(
   state: PostState,
@@ -127,7 +127,10 @@ export function movedSays(
     case "withdraw":
       return `${title} is a draft again.`;
     case "archive":
-      return `${title} is in the archive.`;
+      // Putting it away takes nothing from its readers.
+      return isOnBlog(post.state)
+        ? `${title} is in the archive. It stays on the blog.`
+        : `${title} is in the archive.`;
     case "restore": {
       const place = COLUMN_NAMES[columnOf(post.state)];
       const where = isOlder(post.state, room, now)

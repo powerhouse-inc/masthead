@@ -1,7 +1,7 @@
 /** What is done once in a while: putting a post away. */
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
-import { slotOf } from "../../lib/standing.js";
+import { isOnBlog, slotOf } from "../../lib/standing.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { Button, Menu, useSure, useWaits } from "../../ui/index.js";
 import type { Draft } from "./draft.js";
@@ -23,7 +23,9 @@ export function More({ draft, post }: { draft: Draft; post: PostDoc }) {
   const hint = isGoing
     ? "Not while it is going out."
     : isOut
-      ? "It stays online, and is out of the way here."
+      ? isOnBlog(post.state)
+        ? "It stays on the blog. To end that, take it off the blog first."
+        : "It stays online, and is out of the way here."
       : "Nothing goes out. The text is kept as it is.";
   const archive = async () => {
     const slot =

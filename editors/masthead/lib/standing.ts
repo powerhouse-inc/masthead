@@ -38,6 +38,13 @@ export const rulesOf = (publication: PublicationState): ReviewRules => ({
 export const slotOf = ({ schedule }: PostState): number | null =>
   schedule ? Date.parse(schedule.slotAt) : null;
 
+/** Whether readers find it on the blog, as far as the post says. */
+export const isOnBlog = ({ offBlogAt, deliveries }: PostState): boolean =>
+  offBlogAt === null &&
+  deliveries.some(
+    ({ channelId, status }) => channelId === "blog" && status === "SENT",
+  );
+
 // ── approval ──────────────────────────────────────────────────────────────
 
 /** Whether it is approved under the rules as they are today. */

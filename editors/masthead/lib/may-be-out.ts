@@ -34,22 +34,22 @@ export const MAYBE_OUT: Record<MayBeOut["state"], string> = {
 /** Where, since when, and what comes of an approval. */
 export function maybeOutSays(
   { channelId, state, at }: MayBeOut,
-  { state: { destinations } }: PostDoc,
+  { state: { destinations, status } }: PostDoc,
   room: Room,
   now: number,
 ): string {
   const name = inSentence(channelId, room);
-  const when = at === null ? "" : `, ${room.times.when(Date.parse(at), now)}`;
-  const since = at === null ? "" : ` since ${when.slice(2)}`;
+  const when = at === null ? null : room.times.when(Date.parse(at), now);
+  const since = when === null ? "" : ` since ${when}`;
   const what = {
-    UNCLEAR: `This post may be out on ${name} already. It was sent before${when}, and nobody knows whether it arrived. Look there first.`,
+    UNCLEAR: `This post may be out on ${name} already. It was sent ${when ?? "before"}, and nobody knows whether it arrived. Look there first.`,
     SENDING: `An earlier version of this post is on its way to ${name}${since}, and may arrive. Look there first.`,
     SENT: `An earlier version of this post is out on ${name}${since}.`,
   }[state];
   const goes = destinations.some((one) => one.channelId === channelId);
   const then = !goes
     ? `This time it doesn’t go to ${name}.`
-    : `You can approve it all the same: Masthead asks an editor before it sends anything to ${name} again.`;
+    : `${status === "IN_REVIEW" ? "You can approve it all the same: " : ""}Masthead asks an editor before it sends anything to ${name} again.`;
   return `${what} ${then}`;
 }
 

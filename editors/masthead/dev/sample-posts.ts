@@ -86,7 +86,8 @@ const onTheirWay = (rules: ReviewRules, moduleOf: ModuleOf) => [
       url: "https://x.example/three-glues",
     }),
     delivered("bluesky", "UNCLEAR", jan(12, "08:52"), {
-      error: "The connection dropped while the post was being sent.",
+      error:
+        "The connection dropped while the post was being sent. Look at Bluesky, then say what you see.",
     }),
   ),
 ];

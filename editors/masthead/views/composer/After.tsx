@@ -1,4 +1,5 @@
 /** Once it is on its way: where it is by now, and what needs a person. */
+import { useEffect, useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
 import { liveLink, shortAddress } from "../../lib/page-address.js";
@@ -8,7 +9,9 @@ import type { Room } from "../../lib/room.js";
 import { strandedPlaces, upcoming } from "../../lib/runsheet.js";
 import { capital, curly } from "../../lib/time.js";
 import { useKnown } from "../../lib/use-known.js";
-import { useMinute, useRoom } from "../../lib/use-newsroom.js";
+import { isOnBlog } from "../../lib/standing.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { removalSays } from "../../lib/website.js";
 import { awaitsPlace, noWay, waitsFor } from "../../lib/waiting.js";
 import { Button, ChannelMark, useSure } from "../../ui/index.js";
 import {
@@ -85,14 +88,11 @@ export function After({
   const now = useMinute();
   const steps = useSteps(draft);
   const sure = useSure();
+  /** Just now, by this person, who has to know whether a website heard of it. */
+  const [isTaken, setTaken] = useState(false);
   const { state } = post;
   const mayHandle = can(room.me.role, "handleDelivery", false);
   const stranded = strandedPlaces(state, room, now);
-  const isOnBlog =
-    state.offBlogAt === null &&
-    state.deliveries.some(
-      (one) => one.channelId === "blog" && one.status === "SENT",
-    );
   const isMainBlog = state.destinations.some(
     (one) => one.channelId === "blog" && one.role === "MAIN",
   );
@@ -107,7 +107,7 @@ export function After({
       ],
       yes: "Take it off the blog",
     });
-    if (isWanted) await steps.takeOffBlog();
+    if (isWanted && (await steps.takeOffBlog()).ok) setTaken(true);
   }
   return (
     <div>
@@ -169,7 +169,8 @@ export function After({
         })}
       </ul>
       {mayHandle && stranded.length > 0 && <NoLink post={post} />}
-      {isOnBlog && can(room.me.role, "takeOffBlog", false) && (
+      <div role="status">{isTaken && <WebsiteHeard />}</div>
+      {isOnBlog(state) && can(room.me.role, "takeOffBlog", false) && (
         <div className="mt-2 -ml-2.5">
           <Button
             decides
@@ -183,6 +184,35 @@ export function After({
       )}
     </div>
   );
+}
+
+const LOOK_EVERY = 4000;
+const LOOKS = 8;
+
+/** Whether one's own website has heard that an article is gone. */
+function WebsiteHeard() {
+  const { actions } = useReady();
+  const [says, setSays] = useState<string | null>(null);
+  useEffect(() => {
+    let isWanted = true;
+    void (async () => {
+      for (let look = 0; look < LOOKS && isWanted; look++) {
+        const answer = await actions.site();
+        if (!isWanted) return;
+        if (answer.ok) {
+          const { address, lastCall } = answer.value;
+          setSays(removalSays({ address, lastCall }));
+          if (address === null) return;
+          if (lastCall?.event === "article.removed" && lastCall.ok) return;
+        }
+        await new Promise((go) => setTimeout(go, LOOK_EVERY));
+      }
+    })();
+    return () => {
+      isWanted = false;
+    };
+  }, [actions]);
+  return says && <p className="mt-2 text-mh-sm wrap-anywhere">{says}</p>;
 }
 
 /** What an editor can do about one place. The Desk has the same parts. */

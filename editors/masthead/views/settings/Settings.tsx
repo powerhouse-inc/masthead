@@ -8,11 +8,13 @@ import { PresetsPart } from "./PresetsPart.js";
 import { PublicationPart } from "./PublicationPart.js";
 import { RulesPart } from "./RulesPart.js";
 import { SlotsPart } from "./SlotsPart.js";
+import { WebsitePart } from "./WebsitePart.js";
 import { useMayChange } from "./use-may.js";
 import { useParts } from "./use-parts.js";
 
 const PARTS = [
   { id: "publication", name: "Publication", Component: PublicationPart },
+  { id: "website", name: "Your own website", Component: WebsitePart },
   { id: "slots", name: "Slots", Component: SlotsPart },
   { id: "presets", name: "Presets", Component: PresetsPart },
   { id: "members", name: "Members", Component: MembersPart },
