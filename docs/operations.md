@@ -29,7 +29,9 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
 **Tell Masthead what is out**
 
 6. Open each channel, such as your page on LinkedIn, and list every post that went out after the time from step 1, with its link. Add the articles from step 1. If you couldn't write them down then, the teasers on the channels link to them.
-7. Open each post of the list in Masthead. What to do depends on how it looks there:
+7. First remove every member again who was removed since the backup, and set changed roles again. They are back, and could approve and publish. That works while publishing is off.
+
+   Then open each post of the list in Masthead. Nobody gives a post a time now: step 8 says when. What to do depends on how it looks there:
 
    | The post in Masthead                                          | What you do                                                                                                                         |
    | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,14 +44,14 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
    | It is going out, and a changed text waits for approval        | Approve the change first. Then say that it is there                                                                                 |
    | It is going out, and a place isn't on its channel             | Nothing. Masthead sends it, or asks you about it                                                                                    |
 
-   **A post for several channels that hasn't started, with only some of them out:** don't archive it. Take its time away, and take every place that is out off the post. What is left is reviewed and approved again, and gets a new time.
+   **A post for several channels that hasn't started, with only some of them out:** don't archive it. Take its time away, and take every place that is out off the post. What is left is reviewed and approved again, and gets a new time as in step 8.
 
    Start with the teasers, and do the main place last: once that has its link, whatever still waits for it can go. Masthead sends by itself only what isn't more than two hours late.
 
    **An article on your own blog** is different, because it is gone. Its teasers are still out there, and lead to nothing until it is back. If you just gave its post a time again, the teasers would go out a second time. So:
 
    - Take its time away, and take every place that is out off the post. Only the blog is left, and what hasn't gone out. Don't change its address, so that the teasers find it again.
-   - Have it approved. After step 11, publish it.
+   - Have it approved. Publish it in step 14.
    - If the post isn't in Masthead at all, write it anew, with the old address, and send it to the blog only.
 
 **Bring back what people have decided since**
@@ -59,22 +61,25 @@ After a restore, Masthead has forgotten what went out since the backup. Nobody c
    - Ask everybody who works with the publication what they have changed since the backup.
    - **Go through every post that is approved or has a time, in the list as well as in the calendar, whatever its day.** Take its time away at once, also if you aren't sure. A post without a time never goes out. If there are few, do that with all of them first, and then read them in peace.
    - Give a post its time back only after somebody who plans it has said that its text, its places, its images and its time are right. If the text was corrected, correct it again, and have it approved again. If it was withdrawn, archive it.
-   - **A post that is already going out** has no time to take away. Look at each of its places that isn't "Sent". If its text was corrected or the place was left out since, leave it out now.
+   - **A post that is already going out** has no time to take away. Look at each of its places that isn't "Sent". If its text was corrected or the place was left out since, leave it out now. While publishing is off, that works also if it says "on its way". But if you see it on its channel, say that it is there instead.
 
    Then the rest, which goes wrong more quietly:
 
    - **Articles that were taken off the blog** are on it again since step 5. Take them off again now. That works while publishing is off.
-   - **Members** who were removed are back, and can approve and publish. Remove them again, and set changed roles again, before you have anything approved. New members are missing.
-   - **Channels** that were switched off or disconnected are on again. Switch them off. One that was connected anew has its old sign-in, so connect it again. Look at the rules for approvals and at the slots, too.
+   - **Members** who are new since the backup are missing. Add them again.
+   - **Channels** that were switched off or disconnected are on again. Switch them off. **One that was connected anew has its old sign-in, and may post to the old account. Switch it off, too, and don't connect it yet.** Connecting and disconnecting need the workflow engine. If you try it now, the page says that `PH_WORKFLOWS_ENABLED=true` has to be set. Don't do that before step 11, or a post from the moment of the backup can go out a second time.
+   - **Posts for a channel that is off** can't be sent to review or approved, and the page asks you to switch the channel on. Leave it off, and leave these posts without a time until step 13.
+   - Look at the rules for approvals and at the slots, too.
 
 9. Look at the whole list once more. Every post that still has a time has been read by somebody since the restore. If one of them is out already, step 7 has been forgotten for it. If you can't say that of all of them, publishing stays off.
 
 **Turn it on again**
 
-10. Wait until the backup is more than an hour and a half old. The workflow engine may still have a post in its line from the moment of the backup, and by then that can't go out any more.
+10. Wait until the backup is more than two hours old. The workflow engine may still have a post in its line from the moment of the backup, and by then that can't go out any more. And Masthead sends nothing by itself that was on its way then, but asks an editor.
 11. Set both back to what they were, and start the Switchboard again.
 12. Watch the first minutes. Whatever is due goes out, but nothing that is more than two hours late, also if it was on its way at the moment of the backup: a post that hasn't started is marked as missed, and a place of one that has asks an editor. Before anybody answers "send it again", they look at the channel. **If a main post is there, look for its teasers as well,** before you say so: they may be out, too. After "it is there" Masthead sends them by itself only if the main post can't be out for more than two hours and their delay. Otherwise it asks, and for a teaser that is out, say that it is there.
-13. Publish the articles from step 7 that are to come back.
+13. Now see to the channels that you have switched off in step 8. Connect each one that was connected anew, and check the account that the page shows. Then switch it on, and have its posts reviewed, and give them their times. If the page says that a post to this channel is still on its way, try again a few minutes later. Disconnect each one that was disconnected.
+14. Publish the articles from step 7 that are to come back.
 
 `MASTHEAD_PUBLISHING` is on if it isn't set, or is `on`, `true`, `yes` or `1`. Anything else counts as off, also a misspelt `off`. While it is off, `mastheadFeatures` says so. A post that was on its way stays as it is, and an article can still be taken off the blog.
 
