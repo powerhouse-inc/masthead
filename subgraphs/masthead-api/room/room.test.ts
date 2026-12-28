@@ -533,7 +533,9 @@ describe("what surrounds the publication", () => {
       workflowsMissing: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
       workflowsNearby: false,
       driveAddress: `http://switchboard.example/d/${room.driveId}`,
-      blogAddress: null,
+      blogAddress: expect.stringMatching(
+        /^https:\/\/switchboard\.example\/api\/@froid1911\/masthead\/blog\/the-daily/,
+      ) as string,
       warning: expect.stringContaining(PEOPLE.stranger) as string,
       ai: { key: null, videosLostOnNewKey: expect.any(Number) as number },
     });
