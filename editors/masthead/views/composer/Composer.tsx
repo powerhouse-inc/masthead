@@ -50,6 +50,7 @@ import { useAdvice } from "./use-advice.js";
 import { useColoring } from "./use-coloring.js";
 import { usePresence } from "./use-presence.js";
 import { useFirstWords } from "./use-first-words.js";
+import { usePhoneView, type View } from "./use-phone-view.js";
 import { useReading } from "./use-reading.js";
 import { useTab, useWays } from "./use-ways.js";
 
@@ -80,7 +81,6 @@ function Open({ post, tab }: { post: PostDoc; tab: string | null }) {
   return draft && <Writing draft={draft} tab={tab} />;
 }
 
-type View = "text" | "preview" | "review" | "ai";
 const PHONE_VIEWS = [
   { id: "text", label: "Text" },
   { id: "preview", label: "Preview" },
@@ -95,7 +95,8 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const { post } = view;
   const room = useRoom();
   const [place, choose] = useTab(post, tab);
-  const [shown, setShown] = useState<View>("text");
+  // A phone has a view of its own for the AI. Elsewhere it stands beside the text.
+  const [shown, setShown] = usePhoneView(post.id);
   const [whose, setWhose] = useState<string | null>(null);
   const [caret, setCaret] = useState<Caret | null>(null);
   /** The preview follows when there is time for it. */
@@ -168,13 +169,6 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
 
   const follow = useAddress(draft, view, locked);
   const task = useAiDoor(post.id);
-  const [taskBefore, setTaskBefore] = useState(task);
-  // A phone has a view of its own for it. Elsewhere it stands beside the text.
-  if (taskBefore !== task) {
-    setTaskBefore(task);
-    if (task !== null) setShown("ai");
-    else if (shown === "ai") setShown("text");
-  }
   const showView = (next: View) => {
     if (next === "ai" && task === null) aiDoor.open(post.id, "draft");
     setShown(next);
