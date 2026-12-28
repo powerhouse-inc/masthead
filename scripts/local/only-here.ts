@@ -8,12 +8,17 @@ import net from "node:net";
 const listen: unknown = Reflect.get(net.Server.prototype, "listen");
 type Listen = (this: net.Server, ...args: unknown[]) => net.Server;
 const HOST = "127.0.0.1";
+/** What isn't at an address: a socket in a folder, or one that is there. */
+const OTHER = ["path", "fd", "_handle", "handle"];
 
 net.Server.prototype.listen = function (this: net.Server, ...args: unknown[]) {
   const [first, second, ...rest] = args;
   let here = args;
-  if (typeof first === "object" && first !== null && "port" in first) {
-    here = [{ ...first, host: HOST }, second, ...rest];
+  if (first == null || typeof first === "function") {
+    // Any port that is free.
+    here = [0, HOST, ...args.filter((one) => one != null)];
+  } else if (typeof first === "object" && !OTHER.some((key) => key in first)) {
+    here = [{ port: 0, ...first, host: HOST }, second, ...rest];
   } else if (typeof first === "number" || /^\d+$/.test(String(first))) {
     here = [
       first,

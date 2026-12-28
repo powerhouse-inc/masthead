@@ -22,7 +22,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { addressOf, startRenown } from "../test-engine/renown.js";
-import { html, isHere, signInPage } from "./sign-in-page.js";
+import {
+  createOnce,
+  formOf,
+  html,
+  isHere,
+  signInPage,
+} from "./sign-in-page.js";
 
 const PROJECT = join(import.meta.dirname, "..", "..");
 const CLI = "node_modules/@powerhousedao/ph-cli/dist/cli.mjs";
@@ -190,20 +196,25 @@ mkdirSync(FOLDER, { recursive: true });
 build();
 configure();
 
+const once = createOnce();
 const renown = await startRenown(PORT + 2, {
   keep: join(FOLDER, "sign-ins.json"),
   days: 365,
-  async page({ pathname, searchParams: asked }, response, request) {
+  async page({ pathname, searchParams }, response, request) {
+    // A name of somebody else's that leads here is none of ours.
+    if (!isHere(`http://${request.headers.host}`)) return false;
     if (pathname === "/api/profile") {
       response.setHeader("content-type", "application/json");
       response.end(JSON.stringify(await profileFor(request)));
       return true;
     }
     if (pathname === "/") {
-      html(response, signInPage(people, asked));
+      html(response, signInPage(people, searchParams, once.make()));
       return true;
     }
-    if (pathname !== "/sign-in") return false;
+    if (pathname !== "/sign-in" || request.method !== "POST") return false;
+    const asked = await formOf(request);
+    if (!once.take(asked.get("once"))) return false;
     const back = asked.get("returnUrl");
     const app = asked.get("app");
     const who = people.find(
@@ -213,7 +224,7 @@ const renown = await startRenown(PORT + 2, {
     await renown.issue(who.name.toLowerCase(), app);
     const to = new URL(back);
     to.searchParams.set("user", `did:pkh:eip155:1:${who.address}`);
-    response.writeHead(302, { location: to.href }).end();
+    response.writeHead(303, { location: to.href }).end();
     return true;
   },
 });
