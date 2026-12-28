@@ -117,9 +117,19 @@ const isNews = (row: Row, delivery: Delivery): boolean =>
   resultIn(row)?.kind === "unclear" &&
   Date.parse(row.known_at ?? "") > Date.parse(delivery.at);
 
-/** What waits for its main post, or for an approval. */
-const isLeftOutWithBlog = (_: string, delivery: Delivery) =>
-  isPending(delivery) || (!delivery.approved && !isFinal(delivery));
+/** What the post itself leaves out once there is nothing to point to. */
+const LEFT_OUT: string[] = [
+  "WAITING",
+  "QUEUED",
+  "FAILED",
+  "NEEDS_ACTION",
+  "NEEDS_APPROVAL",
+];
+const isLeftOutWithBlog = (_: string, { status }: Delivery) =>
+  LEFT_OUT.includes(status);
+/** The same if it is the main place that is left out. */
+export const isLeftOutWithMain = (role: string, { status }: Delivery) =>
+  role === "TEASER" ? LEFT_OUT.includes(status) : status === "WAITING";
 
 /**
  * What the post itself leaves out once nothing can point to its article any

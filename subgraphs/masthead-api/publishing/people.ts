@@ -75,6 +75,7 @@ import {
 import {
   isAwaited,
   isBlogMain,
+  isLeftOutWithMain,
   leftOutWithNote,
   noteOf,
   rowsFor,
@@ -411,12 +412,6 @@ async function proofFor(
   }
   return undefined;
 }
-
-/** What the post leaves out together with its main place, see `recordDelivery`. */
-const isLeftOutWithMain = (role: string, { status }: Delivery) =>
-  status === "WAITING" ||
-  (role === "TEASER" &&
-    ["QUEUED", "FAILED", "NEEDS_ACTION", "NEEDS_APPROVAL"].includes(status));
 
 /**
  * Leaves a place out. What is out can't be left out any more, so it counts as
