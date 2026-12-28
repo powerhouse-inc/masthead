@@ -10,7 +10,10 @@ import { join } from "node:path";
 const PATHS: [RegExp, string][] = [
   [/\.map$/, "a source map"],
   [/(^|\/)tests\/|\.test\./, "a test"],
-  [/(^|\/|-)testing([-.]|\/)|stand-ins?\b|(^|\/)stand-?ins?[-.\/]/i, "a helper of tests"],
+  [
+    /(^|\/|-)testing([-.]|\/)|stand-ins?\b|(^|\/)stand-?ins?[-./]/i,
+    "a helper of tests",
+  ],
   [/(^|\/)editors\/masthead\/dev\//, "a development page"],
   [/(^|\/)\.(ph|env)/, "a setting of this computer"],
 ];
@@ -51,5 +54,7 @@ if (import.meta.main) {
     );
     process.exit(1);
   }
-  console.log(`The package's ${files.length} files hold nothing they shouldn't.`);
+  console.log(
+    `The package's ${files.length} files hold nothing they shouldn't.`,
+  );
 }
