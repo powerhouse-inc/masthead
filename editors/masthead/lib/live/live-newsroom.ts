@@ -133,6 +133,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
   /** There is no copy yet from which it could tell that the server is back. */
   const patient = {
     lost: () => undefined,
+    wake: () => undefined,
     fresh: () => new Promise<void>((go) => setTimeout(go, 2000)),
   };
 
@@ -180,7 +181,9 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
     for (const listener of listeners) listener();
   }
 
+  let isOver = false;
   return {
+    isOver: () => isOver,
     snapshot: () => last,
     subscribe(onChange) {
       listeners.add(onChange);
@@ -191,6 +194,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
       };
     },
     close() {
+      isOver = true;
       presence.stop();
       options.keeping?.stop();
       watch.forget();

@@ -7,8 +7,11 @@
 import type { PageCopy } from "../../../../lib/page-copy.js";
 import type { Shelf } from "./shelf.js";
 
-/** Another one is thrown away. Goes up whenever `PageCopy` changes. */
-const FORMAT = 1;
+/**
+ * Another one is thrown away. Goes up whenever `PageCopy` changes, which
+ * `kept-copy.test.ts` looks after.
+ */
+export const FORMAT = 1;
 /** So long a copy stays after the last visit. */
 const DAYS_KEPT = 30;
 const DAY = 86_400_000;
@@ -138,6 +141,7 @@ export function createKeeping(options: {
         if (about === undefined) return null;
         if (isAbout(about) && !isOld(about, now())) {
           const copy = (await shelf.get(COPY + name)) as PageCopy | undefined;
+          if (isOver) return null;
           if (copy?.posts instanceof Map && copy.me.id === address) {
             const { time, offset } = about;
             // Looking at it without a network is a visit, too.

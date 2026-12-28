@@ -164,9 +164,12 @@ export interface Ready {
   offset: number;
   online: boolean;
   /**
-   * The server's time of a copy from an earlier visit, in milliseconds. It is
-   * there as long as the server hasn't answered this page. Until then people can
-   * read and write, and every action waits for the server, or ends in `OFFLINE`.
+   * The server's time of its last answer, in milliseconds, as long as there may
+   * be news since: the page was opened with a copy from an earlier visit, somebody
+   * has come back to it, or the connection was lost. The next answer takes it
+   * away. Until then people can read and write. Nothing can be submitted,
+   * approved, moved or published: see `whyWait`. Every action waits for the
+   * server, or ends in `OFFLINE`.
    */
   asOf?: number;
   /** What the publication's channels can be. */
@@ -244,11 +247,22 @@ export type Snapshot =
         | null;
     }
   | { status: "not-a-member"; reason: string; address: string }
-  | { status: "failed"; message: string; retry(): void }
+  | {
+      status: "failed";
+      /** If it is something else than that it didn’t load. */
+      title?: string;
+      message: string;
+      retry(): void;
+    }
   | Ready;
 
 export interface Newsroom {
   /** The same object until something changes. */
   snapshot(): Snapshot;
   subscribe(onChange: () => void): () => void;
+  /**
+   * The person has gone, and it never comes back to life. If they sign in again,
+   * there is another newsroom.
+   */
+  isOver?(): boolean;
 }

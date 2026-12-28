@@ -1,7 +1,7 @@
 /**
  * The newsroom in Connect: one for each person and publication, on the
- * Switchboard that the open drive comes from. When somebody else signs in, or
- * another drive opens, there is a new one, which knows nothing of the last.
+ * Switchboard that the open drive comes from. It stays until they sign out, also
+ * while another drive is open, and one knows nothing of another. See `here.ts`.
  */
 import {
   getPHStore,
@@ -17,20 +17,16 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { modules } from "../../../integrations/registry.js";
 import { bringBackLink } from "./first-link.js";
+import { here } from "./here.js";
 import { measureFile, pageAttention, putFile } from "./live/browser.js";
-import { createKeeping, tidyCopies } from "./live/kept-copy.js";
+import { createKeeping } from "./live/kept-copy.js";
 import { createLiveNewsroom } from "./live/live-newsroom.js";
 import { deskAt } from "./live/renown-desk.js";
-import { indexedShelf } from "./live/shelf.js";
 import { findSwitchboard } from "./live/which-switchboard.js";
 import type { Newsroom, Snapshot } from "./newsroom.js";
 
 const NOT_HERE =
-  "This drive is only in this browser, and Masthead works on a Switchboard. Ask whoever runs yours for the address of its Masthead drive, and add it in Connect with “Create New Drive”, under “Add Drive”.";
-
-const shelf = indexedShelf();
-/** Connect can need a moment to know who was signed in here. */
-const SURE = 3000;
+  "Masthead works on a Switchboard. Ask whoever runs yours for the address of its Masthead drive, and add it in Connect with “Create New Drive”, under “Add Drive”.";
 
 /** Whether this Connect can sign people in without leaving the page. */
 let hasMethods = false;
@@ -42,6 +38,7 @@ const LOADING: Newsroom = showing({ status: "loading" });
 const SIGNED_OUT: Newsroom = showing({ status: "signed-out", signIn });
 const LOCAL_ONLY: Newsroom = showing({
   ...{ status: "failed", message: NOT_HERE },
+  title: "This drive is only in this browser",
   retry: () => window.location.reload(),
 });
 
@@ -103,29 +100,21 @@ export function useConnectNewsroom(): Newsroom {
   const live = useMemo(
     () =>
       address !== undefined && driveId !== undefined && base
-        ? createLiveNewsroom({
-            ...{ base, driveId, modules },
-            keeping: createKeeping({ shelf, address, driveId, base }),
-            desk: deskAt(address, () => getPHStore()?.renown ?? undefined),
-            attention: pageAttention,
-            ...{ put: putFile, measure: measureFile },
-            signIn,
-          })
+        ? here.newsroom({ address, driveId, base }, () =>
+            createLiveNewsroom({
+              ...{ base, driveId, modules },
+              keeping: createKeeping({
+                ...{ shelf: here.shelf, address, driveId, base },
+              }),
+              desk: deskAt(address, () => getPHStore()?.renown ?? undefined),
+              attention: pageAttention,
+              ...{ put: putFile, measure: measureFile },
+              signIn,
+            }),
+          )
         : null,
     [address, driveId, base],
   );
-  // Copies of whoever was here before go, also if they signed out elsewhere.
-  useEffect(() => {
-    if (isSettling && address === undefined) return;
-    const timer = setTimeout(
-      () => void tidyCopies(shelf, address ?? null, Date.now()),
-      SURE,
-    );
-    return () => clearTimeout(timer);
-  }, [address, isSettling]);
-  // The person has gone, or has opened something else.
-  useEffect(() => () => live?.close(), [live]);
-
   return useMemo(() => {
     if (live) return live;
     if (address === undefined && !isSettling) {

@@ -44,10 +44,8 @@ export function App({ newsroom, host }: AppProps) {
   /** Who was here last. Their words are still theirs while nobody is. */
   const [person, setPerson] = useState(here);
   if (here !== null && here !== person) setPerson(here);
-  /** The same with the publication, whose posts they are about. */
   const at = personAt(snapshot);
-  const [desk, setDesk] = useState(at);
-  if (here !== null && at !== desk) setDesk(at);
+  const ready = snapshot.status === "ready" ? snapshot : null;
   useEffect(() => {
     for (const storage of [onDevice, forTheTab]) {
       if (here !== null) {
@@ -69,7 +67,7 @@ export function App({ newsroom, host }: AppProps) {
       <div className="mh-app" tabIndex={-1}>
         <HostContext value={host}>
           <PhoneContext value={width > 0 && width <= PHONE}>
-            <DraftsProvider key={desk} newsroom={newsroom}>
+            <DraftsProvider newsroom={newsroom} ready={ready}>
               <ToastProvider key={at}>
                 {snapshot.status === "ready" ? (
                   <PlaceProvider>

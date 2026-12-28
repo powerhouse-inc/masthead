@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PageCopy } from "../../../../lib/page-copy.js";
-import { createKeeping, tidyCopies, type Kept } from "./kept-copy.js";
+import { createKeeping, tidyCopies, type Kept, FORMAT } from "./kept-copy.js";
 import { memoryShelf, type Shelf } from "./shelf.js";
 
 const NOW = Date.parse("2027-01-12T09:00:00Z");
@@ -134,4 +136,30 @@ it("stays for the person who is signed in, and for nobody else", async () => {
   await wait(1000);
   await tidyCopies(shelf, null, NOW);
   expect(shelf.entries.size).toBe(0);
+});
+
+/** What the copy is made of, by the format that has it. */
+const FORMATS: Record<number, string> = { 1: "b11edaad218c73f3" };
+
+it("has another format as soon as something else is in it", async () => {
+  const sources = await Promise.all(
+    [
+      ...["lib/page-copy.ts", "lib/authors.ts"],
+      ...["post", "publication"].map(
+        (model) => `document-models/${model}/v1/definition.ts`,
+      ),
+    ].map((path) =>
+      readFile(new URL(`../../../../${path}`, import.meta.url), "utf8"),
+    ),
+  );
+  const [copy, authors, ...models] = sources;
+  const types = (text: string) => text.match(/^(export )?interface .*?^}/gms);
+  const plain = JSON.stringify([types(copy), types(authors), models])
+    .replace(/\/\*.*?\*\/|\/\/.*?\\n/g, "")
+    .replace(/\\n|\s/g, "");
+  const hash = createHash("sha256").update(plain).digest("hex").slice(0, 16);
+  // If this fails: a copy on somebody's device is not what the views expect any
+  // more. Let FORMAT go up, and add the new one here. If only a description has
+  // changed, put the new value in the place of the old one.
+  expect(FORMATS[FORMAT]).toBe(hash);
 });

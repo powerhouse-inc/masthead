@@ -8,49 +8,56 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Newsroom } from "../../lib/newsroom.js";
-import { onDevice } from "../../lib/device.js";
+import { newestOf } from "../../lib/newest.js";
+import type { Newsroom, Ready } from "../../lib/newsroom.js";
 import type { Field } from "../../lib/words.js";
 import type { Draft, DraftView } from "./draft.js";
 import type { Older } from "./keeper.js";
-import { createDrafts, type Drafts, type Unsaved } from "./open-drafts.js";
+import { createDraftsOf } from "./drafts-of.js";
+import type { Drafts, Unsaved } from "./open-drafts.js";
 import type { Outbox } from "./outbox.js";
 import type { Upload, Uploads } from "./uploads.js";
 
 const DraftsContext = createContext<Drafts | null>(null);
 
+/** One for the tab. The page can be closed while no view is there, too. */
+const draftsOf = createDraftsOf();
+if (typeof window !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) draftsOf.flushAll();
+  });
+  // The words are on the device, but only there.
+  window.addEventListener("beforeunload", (event) => {
+    if (draftsOf.flushAll()) event.preventDefault();
+  });
+}
+
+/** Saves all that this person has written in this tab. */
+export const saveAllDrafts = () => draftsOf.saveAll();
+
 /**
- * Give it a `key` of the publication and the person: nobody gets the drafts of
- * another. It stays where it is while nobody is signed in, and goes on once the
- * same person is back.
+ * Gives the drafts of whoever works in this newsroom, once it is `ready`. While
+ * it isn't, there are none: they belong to a person and a publication, and
+ * nobody gets those of another.
  */
 export function DraftsProvider({
   newsroom,
+  ready,
   children,
 }: {
   newsroom: Newsroom;
+  ready: Ready | null;
   children: ReactNode;
 }) {
+  const whose = ready && `${ready.publication.id} ${ready.me.id}`;
   const drafts = useMemo(
-    () => createDrafts({ newsroom, storage: onDevice }),
-    [newsroom],
+    () => (whose === null ? null : draftsOf.of(newsroom)),
+    [newsroom, whose],
   );
-  useEffect(() => {
-    const onHide = () => {
-      if (document.hidden) drafts.flushAll();
-    };
-    /** The words are on the device, but only there. */
-    const onUnload = (event: BeforeUnloadEvent) => {
-      if (drafts.flushAll()) event.preventDefault();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("beforeunload", onUnload);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("beforeunload", onUnload);
-      drafts.stop();
-    };
-  }, [drafts]);
+  useEffect(
+    () => (drafts ? draftsOf.show(newsroom, drafts) : undefined),
+    [newsroom, drafts],
+  );
   return <DraftsContext value={drafts}>{children}</DraftsContext>;
 }
 
@@ -98,15 +105,11 @@ export function useUnsaved(): readonly Unsaved[] {
   const drafts = useDrafts();
   const [found, setFound] = useState<readonly Unsaved[]>([]);
   useEffect(() => {
-    let isOpen = true;
-    const look = () =>
-      void drafts.unsaved().then((next) => {
-        if (isOpen) setFound(next);
-      });
-    look();
-    const stop = drafts.subscribe(look);
+    const looks = newestOf(() => drafts.unsaved(), setFound);
+    looks.ask();
+    const stop = drafts.subscribe(looks.ask);
     return () => {
-      isOpen = false;
+      looks.stop();
       stop();
     };
   }, [drafts]);
@@ -123,15 +126,11 @@ export function useOlder(draft: Draft): {
   const drafts = useDrafts();
   const [older, setOlder] = useState<readonly Older[]>([]);
   useEffect(() => {
-    let isOpen = true;
-    const look = () =>
-      void drafts.older(draft.postId).then((found) => {
-        if (isOpen) setOlder(found);
-      });
-    look();
-    const stop = drafts.subscribe(look);
+    const looks = newestOf(() => drafts.older(draft.postId), setOlder);
+    looks.ask();
+    const stop = drafts.subscribe(looks.ask);
     return () => {
-      isOpen = false;
+      looks.stop();
       stop();
     };
   }, [drafts, draft]);
