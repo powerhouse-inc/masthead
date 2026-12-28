@@ -9,7 +9,7 @@ This page is what its tests and its review go by.
 1. Nothing goes out that wasn't approved exactly like that, images included, and
    nothing is sent, retried or linked from anything but its sealed copy.
 2. Nothing goes out twice on a channel without a person's word, in all rounds of a post together. "Not sent" and "failed" are
-   claims, said only when they are certain.
+   claims, said only with a proof, see "The proof".
 3. Nothing gets stuck in silence: whatever can't go on is told to somebody who can
    do something about it, with what to do.
 4. One post's or one channel's trouble holds up no other.
@@ -46,6 +46,34 @@ What everything else rests on:
 - **A query that was given up on can still come through,** minutes later. So a
   change of a row names the state and the token that it has seen, and nothing ever
   replaces a sealed copy.
+
+## The proof
+
+A place says "It wasn't sent", or is in any state after which it can be sent again
+without a person's word, only if it is **proved** that no call of any round has
+reached the engine, or still can. There are two proofs:
+
+1. **The ledger shows that no call was ever begun.** The row is `ready` or
+   `claimed`; or it is `handed`, and this process has it in its channel's line with
+   the token from before the beginning. The change names that token, so it can't
+   begin any more after that.
+2. **The engine's final answer for exactly that try:** "not sent" or "refused".
+
+And the row isn't `unsure`, which goes on from round to round. **A time limit, a
+restart, and an answer that is missing, late or still being asked for are never a
+proof.** Then it is `UNCLEAR`.
+
+`proof.ts` is the only file that makes proofs, and the types refuse whoever has none:
+
+- `noted` makes the result for a row, and wants a `TryEnded` for "not sent",
+  "refused" and "stopped";
+- `ready` makes a row free again, and wants a proof, or a doubt that `readyFor`
+  looks at;
+- `record` in `step.ts` writes into the post, and wants a `NeverOut` for `FAILED`.
+  For `SKIPPED` it wants that or the words that say what may be out.
+
+A row that is missing is a proof only if nothing speaks against it: a place that
+was tried, or a post in a later round without any row, has lost its notes.
 
 ## One look at a post
 
@@ -247,14 +275,16 @@ a row is `unsure`, every `FAILED` in this table is `UNCLEAR`.
 | `SENDING`, `handed` by a past process             | The engine is asked for the outcome                                           | -                                                  | `known`, or `handed` while it says running |
 | `SENDING`, `handed`                               | For an hour, nobody can say, or asking fails, the blog too                    | -                                                  | `known`: unclear                           |
 | `SENDING`, `handed`                               | It has begun more than an hour ago, and this process still waits              | `UNCLEAR`, and says that the line is closed        | `known`: unclear                           |
-| `UNCLEAR`, `known`: unclear                       | That send comes back all the same, and the post is out                        | what the result means                              | `known`: sent                              |
+| `SENDING`, `handed`                               | The engine has been asked for 2 minutes, and it was handed over an hour ago   | `UNCLEAR`. A late answer still counts              | `known`: unclear                           |
+| `UNCLEAR`/`FAILED`, `known`                       | That send comes back all the same, and the post is out                        | what the result means                              | `known`: sent                              |
+| `UNCLEAR`, `known`: unclear                       | That send has ended, and it still isn't clear                                 | `UNCLEAR` with a new `at`: look once more          | `known`: unclear                           |
 | `SENDING`, `handed`                               | It has waited in its channel's line for more than an hour                     | `SENDING`, and says so                             | -                                          |
-| `SENDING`, `handed`                               | It still waits in line 2 hours after it was due                               | `FAILED`; `unsure`: `UNCLEAR`                      | `known`: stopped                           |
+| `SENDING`, `handed`, and in this process's line   | It still waits there 2 hours after it was due                                 | `FAILED`; `unsure`: `UNCLEAR`                      | `known`: stopped                           |
 | `SENDING`, `handed`: the blog                     | Nobody knows whether the article is there, 2 hours after it was due           | `UNCLEAR`. The blog isn't asked, as that posts it  | `known`: unclear                           |
 | `QUEUED`/`WAITING`/`FAILED`, no row of this round | An earlier round's send may be out                                            | `UNCLEAR`, and where to look                       | `known`: unclear, same id                  |
 | `QUEUED`/`WAITING`/`FAILED`, no row of this round | An earlier round's send is out                                                | `UNCLEAR`, and says so                             | `known`: earlier, new id                   |
 | `UNCLEAR`, `known`: unclear, of an earlier round  | That send comes back, or the engine knows that it was sent                    | `UNCLEAR`, and says that an earlier version is out | `known`: earlier, new id                   |
-| `SENDING`, no row                                 | The tables were lost                                                          | `UNCLEAR`                                          | `known`: unclear                           |
+| no row, and it was tried or in an earlier round   | The tables were lost                                                          | `UNCLEAR`                                          | `known`: unclear                           |
 
 **Before a repeat,** that is while a row is `unsure`, the engine is asked once
 more about the try before. It can say that it was sent after all, and then nothing
@@ -264,9 +294,14 @@ page can go by its connection.
 
 **A send that never comes back** keeps its channel's line until the call ends or
 the Switchboard is restarted. People can decide about its place after an hour, but
-"send it again" only once the call is over. If it was over only after somebody said
-so, it can have arrived since they looked: the place is `UNCLEAR` again, and they
-look once more.
+"send it again" only once the call is over.
+
+**A person's word counts only for what they saw.** It names the `at` of the place
+that was on their screen, and its status if the caller gives it, and is noted as
+old as that (`word_at`). When a call ends and it still isn't clear, the place gets
+a new `at` and says so, so an older word is a `CONFLICT`. If the engine's journal
+has an end from after `word_at` that the post didn't know of, nothing is sent, and
+they look once more.
 
 **`NEEDS_ACTION` becomes `SENT` by itself** if the post is out, only its link was
 missing, and nobody waits for that any more.
@@ -331,6 +366,7 @@ have seen it:
 | `UNCLEAR`, `NEEDS_ACTION`, `FAILED`                                     | It is there                                            | `SENT`                | `known`: sent                                          |
 | all but `SENT`, `SKIPPED` and `NEEDS_APPROVAL`, while publishing is off | It is there                                            | `SENT`                | `known`: sent                                          |
 | all but `SENDING`, `SENT`                                               | Leave it out. That says nothing of whether it is there | `SKIPPED`             | -                                                      |
+| `SENDING`, while publishing is off                                      | Leave it out. It may be out, and says so               | `SKIPPED`             | `unsure`                                               |
 | all but `SENDING`, `SENT`, if the row is `known`: sent                  | Leave it out                                           | `SENT` without a link | -                                                      |
 | `FAILED`                                                                | Change its text (through the door)                     | `NEEDS_APPROVAL`      | -                                                      |
 | `NEEDS_APPROVAL`                                                        | Approve the change (through the door)                  | `QUEUED`              | `ready`, new id; its new text is sealed before it goes |
@@ -394,7 +430,7 @@ With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and
 "publish now" and "send it again" are refused with `PUBLISHING_OFF`. Nothing is
 sent, and no row changes by itself. People can say of every place that isn't
 `SENT` that it is there, whatever the post says: after a restore, only they can
-know. See `docs/operations.md` for what it is for.
+know. They can leave out what is `SENDING`, too, as it never gets clear then. See `docs/operations.md` for what it is for.
 
 ## Who is told what
 

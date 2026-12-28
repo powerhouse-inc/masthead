@@ -50,8 +50,9 @@ export interface PublishingDB {
      */
     due_at: string | null;
     /**
-     * When a person has said that an earlier try isn't there. Each hand-over uses
-     * it up, and without it nothing goes that may be out.
+     * What a person has said of an earlier try is as old as this: the time of the
+     * place that was on their screen. Each hand-over uses it up, and without it
+     * nothing goes that may be out.
      */
     word_at: string | null;
     /** Whoever claimed it, so that nobody else hands it over. */

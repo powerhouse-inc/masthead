@@ -488,7 +488,7 @@ query Deliveries($postId: OID!) {
 
 `stillWaiting` says why a place can't be sent again yet: an earlier send of the post can still arrive there. Show it in place of the button, and ask again after a while. A place can be `UNCLEAR` the moment a post goes out anew, because an earlier version of it may be out there: `error` says so.
 
-**Each decision names `seenAt`,** the `at` of its delivery as the person has it before them. If something has happened since, the answer is `CONFLICT`, and nothing was changed. All of them answer like `mastheadSend`, with the post's new `revision`, and pressed twice they count once.
+**Each decision names `seenAt`,** the `at` of its delivery as the person has it before them. If something has happened since, the answer is `CONFLICT`, and nothing was changed. `seenStatus` can name its `status` as well. All of them answer like `mastheadSend`, with the post's new `revision`, and pressed twice they count once. Offer "leave it out" wherever `canSkip` is true, also for a place that is on its way: that is so while publishing is off, and always for the blog.
 
 `sendAgain`, once somebody has looked and it isn't there, or after it failed:
 

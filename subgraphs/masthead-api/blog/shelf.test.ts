@@ -1,5 +1,6 @@
 import type { Copy } from "../publishing/copies.js";
 import { day } from "../publishing/testing.js";
+import { neverNoted, ready } from "../publishing/proof.js";
 import { publishingTables } from "../publishing/tables.js";
 import { PEOPLE, testDatabase } from "../testing.js";
 import { PATIENCE } from "./place.js";
@@ -215,6 +216,7 @@ describe("the blog's place", () => {
         ...{ post_id: id, channel_id: "blog", round: 2 },
         publication_id: row.publication_id,
         delivery_id: crypto.randomUUID(),
+        state: ready(neverNoted({ rows: [], roundsBefore: 0 })!),
       },
     ]);
     expect(await one()).toBeNull();

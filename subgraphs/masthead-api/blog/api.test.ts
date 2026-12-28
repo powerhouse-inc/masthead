@@ -3,6 +3,7 @@ import { publicGate } from "../../../lib/blog/gate.js";
 import { articlesSource } from "../../../lib/blog/source.js";
 import { UnsafeAddress } from "../../../lib/safe-fetch.js";
 import { blogPlace } from "../publishing/blog.js";
+import { noted } from "../publishing/proof.js";
 import type * as LedgerModule from "../publishing/ledger.js";
 import type { Row } from "../publishing/ledger.js";
 import {
@@ -472,7 +473,11 @@ describe("an article that readers have before its site shows it", () => {
     );
     // Nothing is out, so people can correct it and send it again.
     expect(world.stateOf(id)).toMatchObject({
-      ...{ status: "DRAFT", returnReason: null, deliveries: [] },
+      ...{ status: "DRAFT", deliveries: [] },
+      // Whoever publishes it again knows that they are asked once more.
+      returnReason: expect.stringMatching(
+        /^The article was taken off the blog\./,
+      ) as string,
     });
     trouble = undefined;
     await look(id, "09:20");
@@ -647,8 +652,7 @@ describe("a row that changes while somebody takes the article down", () => {
     // Its site has answered in this moment.
     meanwhile.task = (row) =>
       world.ledger.change(row, {
-        ...{ state: "known", known_at: day("09:00") },
-        result: JSON.stringify({ kind: "sent" }),
+        ...{ ...noted({ kind: "sent" }), noted: true },
       });
     await run(name, seen(id));
     expect(meanwhile.task).toBeUndefined();

@@ -6,6 +6,7 @@ import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { createDatabase } from "../../../processors/post-index/testing-database.js";
 import type { Copy } from "../publishing/copies.js";
 import { relationalLedger, type Ledger } from "../publishing/ledger.js";
+import { noted } from "../publishing/proof.js";
 import { publishingTables } from "../publishing/tables.js";
 import { createShelf, versionOf, type Shelf } from "./shelf.js";
 import { createSites } from "./sites.js";
@@ -46,8 +47,8 @@ async function out(post_id: string, slug: string, minute = 0) {
   await ledger.begin([
     {
       ...{ post_id, channel_id: "blog", publication_id: "daily", round: 1 },
-      ...{ delivery_id: crypto.randomUUID(), state: "known", copy_id: "first" },
-      result: JSON.stringify({ kind: "sent" }),
+      ...{ delivery_id: crypto.randomUUID(), copy_id: "first" },
+      ...noted({ kind: "sent" }),
     },
   ]);
   await put(post_id, slug, minute);

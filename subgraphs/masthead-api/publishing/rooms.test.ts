@@ -9,6 +9,7 @@ import { createSites } from "../blog/sites.js";
 import { afterChange } from "../room/news.js";
 import { forgetRooms } from "../room/rooms.js";
 import { PEOPLE, testDatabase } from "../testing.js";
+import { noted } from "./proof.js";
 import { connectRooms, disconnectRooms } from "./rooms.js";
 import {
   createWorld,
@@ -117,8 +118,8 @@ describe("where a post may be out", () => {
     await world.at("09:00", id);
     const { revision } = await page(id);
     const row = await world.row(id, x);
-    const result = JSON.stringify({ kind: "sent", at: day("09:00") });
-    await world.ledger.change(row, { result, unsure: false });
+    const sent = noted({ kind: "sent", at: day("09:00") });
+    await world.ledger.change(row, sent);
     const after = await page(id);
     expect(after.revision).toBe(revision);
     expect(after.mayBeOut).toMatchObject([{ state: "SENT" }]);
