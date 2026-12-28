@@ -34,6 +34,12 @@ export const OFF =
 const NO_JOURNAL =
   "The workflow engine can't write down what it does right now, so Masthead sends nothing with it. Whoever runs this Switchboard finds the reason in its log.";
 
+const NO_MASTER_KEY =
+  "Channels can't be connected or posted to, because PH_WORKFLOWS_SECRETS_MASTER_KEY is missing or isn't 64 hex characters. Whoever runs the Switchboard has to set it, for example with `openssl rand -hex 32`, and restart it.";
+/** What the engine of 6.3.9 says if it has no key that it can use. */
+const BAD_MASTER_KEY =
+  /MASTER_KEY must be set|Secrets master key must be 64 hex/;
+
 type Mutation = (parent: null, args: object, context: object) => unknown;
 
 export type Mutations =
@@ -105,12 +111,33 @@ export async function requireJournal(host: Host): Promise<void> {
   throw new AskLater(NO_JOURNAL);
 }
 
+/** Where the secret store has opened. The key can't change until a restart. */
+const opened = new WeakSet<Host["graphqlManager"]>();
+
+/**
+ * Makes sure that the engine has a key for its secrets. It decides that itself,
+ * when it first opens them: we only listen to what it says.
+ */
+async function requireMasterKey(host: Host): Promise<void> {
+  if (opened.has(host.graphqlManager)) return;
+  try {
+    await ask(host, "query { workflowRuntime { secrets { ref } } }");
+    opened.add(host.graphqlManager);
+  } catch (error) {
+    // Any other trouble shows where the secrets are used.
+    if (BAD_MASTER_KEY.test((error as Error).message)) {
+      throw new AskLater(NO_MASTER_KEY, { cause: error });
+    }
+  }
+}
+
 /** Whether the engine can send, or what whoever runs the Switchboard can do. */
 export async function available(
   host: Host,
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   try {
     await requireJournal(host);
+    await requireMasterKey(host);
     return { ok: true };
   } catch (error) {
     return { ok: false, reason: (error as Error).message };

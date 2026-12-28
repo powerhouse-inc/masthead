@@ -82,6 +82,8 @@ export class EngineDouble {
   isOn = true;
   /** Whether it can open its journal. */
   isJournalOpen = true;
+  /** Why it can't open its secret store, or nothing if it can. */
+  secretsTrouble: string | null = null;
   /** The version of our pieces that is installed. */
   installed: string = manifest.version;
   /** Its own address for the return from a sign-in page. */
@@ -271,6 +273,7 @@ export class EngineDouble {
     }),
 
     secrets: async (_variables: never, caller: Caller) => {
+      if (this.secretsTrouble) throw new Error(this.secretsTrouble);
       const found = [];
       for (const [ref, { ownerId }] of this.secrets) {
         const isReadable = await assertCan("canRead", ownerId, caller).then(

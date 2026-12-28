@@ -32,10 +32,10 @@ Set these, then restart. A new setting always needs a restart.
 | `PUBLIC_URL=https://…`                           | Links to the blog and to images                                                                                 | `publicAddressMissing`. Teasers of blog posts don't go out                                              |
 | `PH_ATTACHMENT_STORAGE=s3` and the bucket, below | Images and videos                                                                                               | With Postgres they land in the system's temporary folder, and a restart of the computer can delete them |
 | `PH_WORKFLOWS_ENABLED=true`                      | Posting to other places. A project from `ph init` has workflows on already, through `hosts/switchboard/host.js` | `workflowsMissing`                                                                                      |
-| `PH_WORKFLOWS_SECRETS_MASTER_KEY`                | Encrypts channel secrets and publications' own AI keys. **64 hex characters** (`openssl rand -hex 32`)          | With Postgres, connecting a channel fails. See below                                                    |
+| `PH_WORKFLOWS_SECRETS_MASTER_KEY`                | Encrypts channel secrets and publications' own AI keys. **64 hex characters** (`openssl rand -hex 32`)          | With Postgres, `workflowsMissing`. See below                                                            |
 | `PH_WORKFLOWS_SINGLETON_OWNER`                   | A steady name, if the host name changes at each deploy                                                          | **Not tried.** After a restart, workflows can take a while to come back                                 |
 
-**Watch the master key.** If it is missing or not 64 hex characters, `ready` and `workflows` are still `true`, and connecting a channel only says "Something went wrong on the Switchboard". The log says why: `mastheadConnect failed: …MASTER_KEY must be set` or `Secrets master key must be 64 hex chars`. Keep the key safe, apart from the backups. A new one can't read the old secrets.
+**Watch the master key.** If it is missing with Postgres, or isn't 64 hex characters, `workflows` is `false`, `workflowsMissing` names the variable, and connecting a channel answers with the same sentence. `ready` stays `true`: the blog and hand-offs work without. Keep the key safe, apart from the backups. A new one can't read the old secrets.
 
 **The bucket** (**not tried**): `PH_ATTACHMENT_S3_ENDPOINT`, `…_REGION`, `…_BUCKET`, `…_ACCESS_KEY_ID` and `…_SECRET_ACCESS_KEY`. Keep the bucket private. Also set `PH_ATTACHMENT_URL_SIGNING_SECRET` (at least 32 characters). See `09-attachments/05-store-attachments.md` in Powerhouse's docs.
 
@@ -112,7 +112,7 @@ curl -s -H 'content-type: application/json' \
   https://your-switchboard/graphql
 ```
 
-You want `ready`, `workflows` and `publishing` to be `true`, and `publicAddressMissing` to be `null`. `missing`, `workflowsMissing`, `publishingTroubles` and `aiMissing` say in words what to do. `publishing` is `false` as long as `ready` is `false`. None of them shows a missing master key, except for a line in `aiMissing` about a publication's own key.
+You want `ready`, `workflows` and `publishing` to be `true`, and `publicAddressMissing` to be `null`. `missing`, `workflowsMissing`, `publishingTroubles` and `aiMissing` say in words what to do. `publishing` is `false` as long as `ready` is `false`. A master key that is missing or malformed shows in `workflowsMissing`.
 
 The log at the start also shows that the 15 pieces were loaded, and `/graphql/masthead-api` and `/graphql/masthead-blog` registered.
 

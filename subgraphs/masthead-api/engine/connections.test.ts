@@ -1071,6 +1071,37 @@ describe("mastheadFeatures", () => {
   });
 });
 
+describe("a master key that the engine can't use", () => {
+  // As the engine of 6.3.9 says it.
+  it.each([
+    "PH_WORKFLOWS_SECRETS_MASTER_KEY must be set: this host's secrets outlive its working directory, so a generated key would be lost on restart.",
+    "Secrets master key must be 64 hex chars (32 bytes)",
+  ])("is said, and nothing is saved: %s", async (trouble) => {
+    const channelId = await addChannel();
+    double.secretsTrouble = trouble;
+    const answer = (await api.run("mastheadFeatures")) as {
+      workflowsMissing: string;
+    };
+    expect(answer).toMatchObject({ ready: true, workflows: false });
+    expect(answer.workflowsMissing).toMatch(
+      /PH_WORKFLOWS_SECRETS_MASTER_KEY.*64 hex/,
+    );
+    await expect(connect(channelId)).rejects.toMatchObject({
+      message: answer.workflowsMissing,
+      extensions: { code: "WORKFLOWS_OFF" },
+    });
+    expect(double.secrets.size).toBe(0);
+  });
+
+  it("is not taken for any other trouble with the secrets", async () => {
+    double.secretsTrouble = "the database is busy";
+    expect(await api.run("mastheadFeatures")).toMatchObject({
+      workflows: true,
+      workflowsMissing: null,
+    });
+  });
+});
+
 describe("a send that needs a new sign-in", () => {
   it("marks the channel, for the publisher", async () => {
     const channelId = await addChannel();
