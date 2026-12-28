@@ -1,6 +1,7 @@
 /** What can happen to a post next, for this person, and what stands in the way. */
 import type { Problem } from "../../../../lib/compose.js";
 import { can } from "../../../../lib/roles.js";
+import { needsOf, type Need } from "../../lib/needs.js";
 import type { PostDoc, PostState } from "../../lib/newsroom.js";
 import type { Room } from "../../lib/room.js";
 import { isApproved, slotOf } from "../../lib/standing.js";
@@ -39,6 +40,26 @@ export function stepOf(state: PostState, room: Room): Step {
       return "restore";
   }
 }
+
+/** What is decided or done in the review, and not in the text or the settings. */
+const DONE_THERE = new Set<Need["kind"]>([
+  "review",
+  "reapprove",
+  "review-place",
+  "handoff",
+  "no-link",
+  "failed",
+  "unclear",
+]);
+
+/** Whether the review asks this person for something, by the rule of the Desk. */
+export const asksHere = (post: PostDoc, room: Room, now: number): boolean =>
+  needsOf([post], room, now).some(
+    ({ kind }) =>
+      DONE_THERE.has(kind) ||
+      // All that is left then is to leave the place out.
+      (kind === "unfit" && post.state.status === "PUBLISHING"),
+  );
 
 export interface Obstacle {
   /** Where it can be changed: see `goal.ts`. */

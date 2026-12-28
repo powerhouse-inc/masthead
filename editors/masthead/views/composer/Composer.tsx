@@ -10,7 +10,8 @@ import {
 import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { hrefOf, type Place } from "../../lib/place.js";
-import { useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { useHasThreeColumns, useIsPhone } from "../../lib/use-width.js";
 import { useGoOn } from "../../lib/use-shortcuts.js";
 import type { NewPart } from "../../lib/what-is-new.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
@@ -33,7 +34,8 @@ import { ReadArea, ReadingContext, TakenOut } from "./ReadArea.js";
 import { useRefusedChange } from "./RefusedPart.js";
 import { withChange } from "./refused.js";
 import { ReviewPart } from "./ReviewPart.js";
-import { stepOf } from "./step.js";
+import { Side } from "./Side.js";
+import { asksHere, stepOf } from "./step.js";
 import { Problems } from "./Problems.js";
 import { TextColumn } from "./TextColumn.js";
 import { Title } from "./Title.js";
@@ -105,8 +107,12 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     post.state.author?.id === room.me.id,
   );
   const locked = !mayEdit || isLocked(post.state);
-  /** Somebody has to read, change or send something, or just had to. */
-  const asks = !["IDEA", "DRAFT"].includes(post.state.status);
+  // In two columns they lie one below the other, and this one can't wait.
+  const now = useMinute();
+  const hasThreeColumns = useHasThreeColumns();
+  const isPhone = useIsPhone();
+  const isStacked = !hasThreeColumns && !isPhone;
+  const isReviewFirst = isStacked && asksHere(post, room, now);
   const isOut =
     post.state.status === "PUBLISHING" || post.state.status === "PUBLISHED";
 
@@ -252,13 +258,14 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 onGo={ways.goTo}
                 input={input}
               />
-              <div className="mh-side" data-first={asks ? "review" : undefined}>
-                <section className="mh-cx-preview" aria-label="Preview">
-                  {place && (
+              <Side
+                isReviewFirst={isReviewFirst}
+                preview={
+                  place && (
                     <PreviewPart post={previewed} place={place} caret={caret} />
-                  )}
-                </section>
-                <aside className="mh-cx-review" aria-label="Review">
+                  )
+                }
+                review={
                   <ReviewPart
                     draft={draft}
                     view={view}
@@ -274,8 +281,8 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                       <After draft={draft} post={post} onGo={ways.goTo} />
                     )}
                   </ReviewPart>
-                </aside>
-              </div>
+                }
+              />
             </div>
           </div>
           <ReviewBar
