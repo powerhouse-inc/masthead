@@ -5,9 +5,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { aiDoor } from "../../../lib/ai-door.js";
 import { whyNoAi } from "../../../lib/ai-says.js";
-import { mayRepeat, newRequest } from "../../../lib/asking.js";
+import { newRequest } from "../../../lib/asking.js";
 import type { Idea, SlotChoice } from "../../../lib/newsroom.js";
 import { hrefOf } from "../../../lib/place.js";
+import { slotIdeas } from "../../../lib/slot-ideas.js";
 import { undoneFor } from "../../../lib/said.js";
 import {
   useAct,
@@ -44,11 +45,10 @@ export function SlotIdeas({
   const ready = useReady();
   const room = useRoom();
   const now = useMinute();
+  const key = `${ready.publication.id} ${room.me.id} ${slot.at.getTime()} ${slot.slotId}`;
   const [ideas, setIdeas] = useState<readonly Idea[] | null>(null);
   const [isTold, setTold] = useState(false);
   const [waiting, setWaiting] = useState<AbortController | null>(null);
-  // Asked again with this one, a lost answer isn't paid for twice.
-  const request = useRef<string | null>(null);
   // The same goes for the post that one of the ideas becomes.
   const origins = useRef(new Map<string, string>());
   const search = useAct();
@@ -63,22 +63,27 @@ export function SlotIdeas({
     if (document.activeElement === document.body) heading.current?.focus();
   }, [ideas]);
 
+  /** What has been used or thrown away goes from the tab's memory, too. */
+  function show(next: readonly Idea[] | null) {
+    slotIdeas.keep(key, next);
+    setIdeas(next);
+  }
+
   async function find() {
     setOpen(true);
     if (why !== null) return setTold(true);
     // Those that have come are paid for, and still there.
-    if (ideas !== null) return;
+    if (waiting || ideas !== null) return;
+    const kept = slotIdeas.kept(key);
+    if (kept !== null) return setIdeas(kept);
     const own = new AbortController();
     setWaiting(own);
-    request.current ??= newRequest();
     const answer = await search.act(() =>
-      ready.actions.findIdeas(
-        { slot },
-        { request: request.current ?? "", signal: own.signal },
+      slotIdeas.find(key, (request) =>
+        ready.actions.findIdeas({ slot }, { request, signal: own.signal }),
       ),
     );
     setWaiting(null);
-    if (answer.ok || !mayRepeat(answer.error.code)) request.current = null;
     if (!answer.ok) return;
     isAnswered.current = true;
     setIdeas(answer.value.ideas);
@@ -128,7 +133,8 @@ export function SlotIdeas({
       )
       .then((answer) => {
         if (!answer.ok) return;
-        setIdeas((left) => left?.filter((one) => one !== idea) ?? null);
+        const left = slotIdeas.kept(key)?.filter((one) => one !== idea);
+        show(left ?? null);
         if (!isDraft) return;
         aiDoor.open(answer.value.postId, "draft");
         goTo(hrefOf("post", answer.value.postId));
@@ -213,7 +219,7 @@ export function SlotIdeas({
         <button
           type="button"
           className="mh-link text-mh-sm"
-          onClick={() => setIdeas(null)}
+          onClick={() => show(null)}
         >
           {ideas.length > 0 ? "Discard these ideas" : "Close"}
         </button>
