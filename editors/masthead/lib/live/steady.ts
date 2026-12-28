@@ -12,11 +12,12 @@ const isSame = (one: unknown, other: unknown) =>
 export const kept = <T>(before: T, after: T): T =>
   isSame(before, after) ? before : after;
 
-/** All of a post but `outside` belongs to its revision. */
+/** All of a post but these two belongs to its revision. */
 const isSamePost = (one: PagePost, other: PagePost) =>
   one.revision === other.revision &&
   one.changedAt === other.changedAt &&
-  isSame(one.outside, other.outside);
+  isSame(one.outside, other.outside) &&
+  isSame(one.mayBeOut, other.mayBeOut);
 
 function keptPosts(
   before: PageCopy["posts"],

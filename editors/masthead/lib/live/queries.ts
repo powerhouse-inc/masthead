@@ -20,7 +20,8 @@ export const ROOM = `
         workflowsMissing workflowsNearby driveAddress blogAddress warning
       }
       posts {
-        id revision changedAt state approved authors changedBy outside
+        id revision changedAt state approved authors changedBy
+        outside mayBeOut { channelId state at url }
       }
       gone
       here { postId personId isWriting }
@@ -29,6 +30,15 @@ export const ROOM = `
 
 export const TIME = "{ mastheadTime }";
 export const FEATURES = "{ mastheadFeatures { ready missing } }";
+/** What keeps posts from going out. Everybody may ask for it. */
+export const PUBLISHING =
+  "{ mastheadFeatures { publishingTroubles publicAddressMissing } }";
+const HELD_POST = "{ postId reason since passes }";
+/** For admins. */
+export const HELD = `
+  query Held($driveId: String!) {
+    mastheadHeld(driveId: $driveId) ${HELD_POST}
+  }`;
 export const WHO = "{ mastheadMe { mayCreate reason } }";
 
 export const LOOK_AT = `
@@ -114,6 +124,20 @@ const withLink = (field: string, type: string) => `
     ) { status }
   }`;
 
+/** What can be done about each place, and what it gets. */
+export const DELIVERIES = `
+  query Deliveries($postId: OID!) {
+    mastheadDeliveries(postId: $postId) {
+      held ${HELD_POST}
+      deliveries {
+        channelId status at error triedAt account
+        canRetry stillWaiting canConfirm needsLink canSkip where steps
+        copy {
+          title text html excerpt tags link media { url alt kind mimeType }
+        }
+      }
+    }
+  }`;
 export const RETRY = onPlace("mastheadRetryDelivery");
 export const SKIP = onPlace("mastheadSkipDelivery");
 export const CONFIRM = withLink("mastheadConfirmDelivery", "String");
@@ -140,27 +164,36 @@ function settingOne(field: string, types: Record<string, string>): string {
   }`;
 }
 
-const SETTINGS = {
+export const UPDATE_SETTINGS = settingOne("mastheadUpdateSettings", {
   ...{ name: "String", tagline: "String", slug: "String" },
   ...{ language: "String", timezone: "String", styleGuide: "String" },
-};
-export const UPDATE_SETTINGS = settingOne("mastheadUpdateSettings", SETTINGS);
-/** Only after the person has said that they want an address all the same. */
-export const TAKE_OVER = settingOne("mastheadUpdateSettings", {
-  ...SETTINGS,
-  takeOver: "Boolean!",
+  // Only after the person has said that they want an address all the same.
+  takeOver: "Boolean",
 });
 export const REPLAN = settingOne("mastheadReplan", {
   slot: "MastheadSlotChangeInput",
   settings: "MastheadSettingsInput",
   seen: "[MastheadSeenPostInput!]!",
 });
-/** The same after the person has said so. */
-export const REPLAN_AND_TAKE_OVER = settingOne("mastheadReplan", {
-  settings: "MastheadSettingsInput",
-  seen: "[MastheadSeenPostInput!]!",
-  takeOver: "Boolean!",
-});
+const SITE_FIELDS = `
+      blogAddress feedAddress address refreshUrl hasSecret
+      lastCall { event at tries ok problem }`;
+export const SITE = `
+  query Site($driveId: String!) {
+    mastheadSite(driveId: $driveId) {${SITE_FIELDS}
+    }
+  }`;
+export const SET_SITE = `
+  mutation SetSite(
+    $driveId: String! $address: String $refreshUrl: String $newSecret: Boolean
+  ) {
+    mastheadSetSite(
+      driveId: $driveId address: $address
+      refreshUrl: $refreshUrl newSecret: $newSecret
+    ) {${SITE_FIELDS}
+      secret warning
+    }
+  }`;
 export const SET_REVIEW_RULES = settingOne("mastheadSetReviewRules", {
   requiredApprovals: "Int!",
   allowSelfApproval: "Boolean!",

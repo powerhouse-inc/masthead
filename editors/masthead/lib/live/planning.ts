@@ -6,7 +6,10 @@ import type {
   Answering,
   Delivery,
   DeliveryActions,
+  HeldPost,
+  KnownPlace,
   PlanActions,
+  PostDoc,
 } from "../newsroom.js";
 import { problemSays, whyNotNow } from "../now.js";
 import type { Problem } from "../../../../lib/compose.js";
@@ -14,6 +17,7 @@ import { roomOf } from "../room.js";
 import { Refused } from "./errors.js";
 import {
   CONFIRM,
+  DELIVERIES,
   PUBLISH_NOW,
   RETRY,
   SAVE_LINK,
@@ -91,9 +95,16 @@ export function planActions(
   };
 }
 
-/** Of a post that is on its way. The publisher brings the calls. */
+/**
+ * Whether a round has ended with nothing of the post out: every place was left
+ * out, and it is a draft again, without a word of its places.
+ */
+const isLeftOut = ({ status, publishRound }: PostDoc["state"]) =>
+  status === "DRAFT" && publishRound > 0;
+
+/** Of a post that is on its way. */
 export function deliveryActions(work: Work): DeliveryActions {
-  const { address, change, post, run, send } = work;
+  const { address, call, change, post, run, send } = work;
 
   /** One decision, about the place as the person has it before them. */
   function decide(
@@ -107,9 +118,11 @@ export function deliveryActions(work: Work): DeliveryActions {
     const about = { postId, channelId, seenAt };
     /** Whether an earlier try has worked, whose answer got lost. */
     const find = ({ posts }: PageCopy) => {
-      const its = posts
-        .get(postId)
-        ?.state.deliveries.find((one) => one.channelId === channelId);
+      const state = posts.get(postId)?.state;
+      if (query === SKIP && state && isLeftOut(state)) {
+        return { status: "SKIPPED" };
+      }
+      const its = state?.deliveries.find((one) => one.channelId === channelId);
       const isMine = its && its.at !== seenAt && isDone(its);
       return isMine ? { status: its.status } : undefined;
     };
@@ -123,6 +136,17 @@ export function deliveryActions(work: Work): DeliveryActions {
   }
 
   return {
+    knownPlaces: (postId) =>
+      run(
+        async (until) => {
+          const { held, deliveries: places } = await call<{
+            held: HeldPost | null;
+            deliveries: KnownPlace[];
+          }>(until, DELIVERIES, { postId });
+          return { held, places };
+        },
+        { postId },
+      ),
     confirmSent: (postId, channelId, seenAt, link) =>
       decide(
         ...([CONFIRM, postId, channelId, seenAt] as const),
@@ -142,7 +166,9 @@ export function deliveryActions(work: Work): DeliveryActions {
     skip: (postId, channelId, seenAt) =>
       decide(
         ...([SKIP, postId, channelId, seenAt] as const),
-        ({ status }) => status === "SKIPPED",
+        // What was out already can't be left out, and counts as that.
+        ({ status, url }) =>
+          status === "SKIPPED" || (status === "SENT" && url === null),
       ),
     changeRefused(postId, channelId, input, seenAt) {
       const step = actions.reopenDestination({
@@ -157,8 +183,18 @@ export function deliveryActions(work: Work): DeliveryActions {
     takeOffBlog: (postId) =>
       run(
         async (until) => {
-          const find = ({ posts }: PageCopy) =>
-            posts.get(postId)?.state.offBlogAt ?? undefined;
+          const find = ({ posts }: PageCopy) => {
+            const state = posts.get(postId)?.state;
+            if (!state) return undefined;
+            // Before it counted as out, taking it down leaves the blog out.
+            const isSkipped = state.deliveries.some(
+              ({ channelId, status }) =>
+                channelId === "blog" && status === "SKIPPED",
+            );
+            const isDone =
+              state.offBlogAt !== null || isSkipped || isLeftOut(state);
+            return isDone || undefined;
+          };
           await change(until, TAKE_OFF_BLOG, { postId }, { find });
         },
         { postId, decides: [postId] },

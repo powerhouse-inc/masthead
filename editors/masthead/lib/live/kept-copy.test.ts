@@ -83,7 +83,7 @@ it("throws away a format that it doesn't know, and what is a month old", async (
   at(shelf).save(keptOf());
   await wait(1000);
   const [key] = [...shelf.entries.keys()].filter((one) => /^about/.test(one));
-  shelf.entries.set(key, { ...(shelf.entries.get(key) as object), format: 2 });
+  shelf.entries.set(key, { ...(shelf.entries.get(key) as object), format: 1 });
   expect(await at(shelf).load()).toBeNull();
   expect(shelf.entries.size).toBe(0);
 });
@@ -139,7 +139,10 @@ it("stays for the person who is signed in, and for nobody else", async () => {
 });
 
 /** What the copy is made of, by the format that has it. */
-const FORMATS: Record<number, string> = { 1: "b11edaad218c73f3" };
+const FORMATS: Record<number, string> = {
+  1: "b11edaad218c73f3",
+  2: "cbc2e88d94df0542",
+};
 
 it("has another format as soon as something else is in it", async () => {
   const sources = await Promise.all(

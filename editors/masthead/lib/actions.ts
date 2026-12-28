@@ -6,10 +6,18 @@ import type { SeenPost } from "../../../lib/planned.js";
 import type { Role } from "../../../lib/roles.js";
 import type { AiActions } from "./ai-actions.js";
 import type { ChannelCheck, ChannelUse, ConnectForm } from "./connecting.js";
+import type {
+  KnownPost,
+  PublishingState,
+  SavedSite,
+  Site,
+  SiteChoice,
+} from "./known-places.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 
 export type * from "./ai-actions.js";
 export type * from "./connecting.js";
+export type * from "./known-places.js";
 export type { SeenPost } from "../../../lib/planned.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
@@ -37,6 +45,9 @@ export type RefusalCode =
    * more, with `takeOver`.
    */
   | "USED_BEFORE"
+  /** One of the two addresses of one's own website can't be right. */
+  | "SITE_ADDRESS"
+  | "REFRESH_URL"
   /** The person stopped it, such as an upload. */
   | "CANCELLED"
   /** This can't be the link of the published post. The message says why. */
@@ -359,6 +370,8 @@ export interface PlanActions {
  * third time, though nobody has looked for it.
  */
 export interface DeliveryActions {
+  /** What can be done about each of its places, for editors and admins. */
+  knownPlaces(postId: string): Answering<KnownPost>;
   /**
    * After a look at the channel: the post is there. `LINK_NEEDED` if others wait
    * for its link and none is given. With one, it is looked at as in `saveLink`.
@@ -384,6 +397,11 @@ export interface DeliveryActions {
     seenAt: string,
     link: PostLink,
   ): Answering;
+  /**
+   * Leaves a place out. What is out already counts as `SENT` then. If nothing
+   * has gone out, the post is a draft again: its `returnReason` and `mayBeOut`
+   * say where it may be all the same.
+   */
   skip(postId: string, channelId: string, seenAt: string): Answering;
   /** Changes the one text that a channel refused. */
   changeRefused(
@@ -402,6 +420,19 @@ export interface SettingsOptions {
 
 /** For admins. */
 export interface PublicationActions {
+  /** What may keep posts from going out. Everybody may ask. */
+  publishing(): Answering<PublishingState>;
+  /** Where the blog's articles live. Everybody may ask. */
+  site(): Answering<Site>;
+  /**
+   * Both addresses at once, in place of what was there. The site is called each
+   * time, so the same ones once more are a test. `SITE_ADDRESS` and
+   * `REFRESH_URL` say what is wrong with one of them.
+   */
+  setSite(
+    choice: SiteChoice,
+    options?: { newSecret?: boolean },
+  ): Answering<SavedSite>;
   /**
    * Changes a slot, or settings with another time zone, and moves the planned
    * posts along with their slots: all of it or nothing. `seen` is every post in

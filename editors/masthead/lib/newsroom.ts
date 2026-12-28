@@ -93,6 +93,18 @@ export interface OutsideImage {
   why: string | null;
 }
 
+/** A channel on which a post is out already, or may be. */
+export interface MayBeOut {
+  channelId: string;
+  /**
+   * `SENT`: it is there, in this version or an earlier one. `SENDING`: it was
+   * handed over, and there is no answer yet. `UNCLEAR`: nobody knows.
+   */
+  state: "SENT" | "SENDING" | "UNCLEAR";
+  at: string | null;
+  url: string | null;
+}
+
 export interface PostDoc {
   id: string;
   /** Goes up with every action, a comment included. */
@@ -118,6 +130,12 @@ export interface PostDoc {
    * `REFUSED`, with the words of `whyImagesWait`.
    */
   outside: readonly OutsideImage[];
+  /**
+   * Where it may be out already, whatever `state` says: a draft that was
+   * published before looks like any other one. Like `outside`, it can change
+   * without a new `revision`. Whoever approves has to see it.
+   */
+  mayBeOut: readonly MayBeOut[];
 }
 
 export interface Me {

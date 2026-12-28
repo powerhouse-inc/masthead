@@ -1,4 +1,5 @@
 /** What admins do to the publication. The Switchboard signs it for them. */
+import { can } from "../../../../lib/roles.js";
 import { walletAddress } from "../../../../lib/typed.js";
 import type { PageCopy } from "../../../../lib/page-copy.js";
 import type {
@@ -7,7 +8,10 @@ import type {
   ChannelUse,
   ConnectForm,
   PublicationActions,
+  HeldPost,
   PublicationState,
+  SavedSite,
+  Site,
 } from "../newsroom.js";
 import { Refused } from "./errors.js";
 import * as queries from "./queries.js";
@@ -62,24 +66,37 @@ export function publicationActions(work: Work): PublicationActions {
     run((until) => change<string>(until, query, variables));
 
   return {
-    replan: (what, seen, { takeOver = false } = {}) =>
-      done(
-        takeOver && "settings" in what
-          ? queries.REPLAN_AND_TAKE_OVER
-          : queries.REPLAN,
-        {
-          ...what,
-          seen: seen.map(({ postId, at, to }) => ({
-            ...{ postId, at: at.toISOString() },
-            to: to?.toISOString() ?? null,
-          })),
-          ...(takeOver && { takeOver }),
-        },
+    replan: (what, seen, { takeOver } = {}) =>
+      done(queries.REPLAN, {
+        ...("settings" in what
+          ? { settings: { ...what.settings, takeOver } }
+          : what),
+        seen: seen.map(({ postId, at, to }) => ({
+          ...{ postId, at: at.toISOString() },
+          to: to?.toISOString() ?? null,
+        })),
+      }),
+    updateSettings: (input, { takeOver } = {}) =>
+      done(queries.UPDATE_SETTINGS, { ...input, takeOver }),
+    site: () => run((until) => call<Site>(until, queries.SITE)),
+    setSite: (choice, { newSecret } = {}) =>
+      run((until) =>
+        // Sent twice, it would make two secrets, and the first is lost.
+        change<SavedSite>(
+          ...([until, queries.SET_SITE, { ...choice, newSecret }] as const),
+          { limit: SLOW, isOnce: true },
+        ),
       ),
-    updateSettings: (input, { takeOver = false } = {}) =>
-      takeOver
-        ? done(queries.TAKE_OVER, { ...input, takeOver })
-        : done(queries.UPDATE_SETTINGS, input),
+    publishing: () =>
+      run(async (until) => {
+        const { publishingTroubles, publicAddressMissing } = await call<{
+          publishingTroubles: string[];
+          publicAddressMissing: string | null;
+        }>(until, queries.PUBLISHING);
+        const isAdmin = can(copy().me.role, "manageMembers", false);
+        const held = isAdmin ? await call<HeldPost[]>(until, queries.HELD) : [];
+        return { troubles: publishingTroubles, publicAddressMissing, held };
+      }),
     setReviewRules: (rules) => done(queries.SET_REVIEW_RULES, rules),
     setAiSettings: (input) => done(queries.SET_AI_SETTINGS, input),
 

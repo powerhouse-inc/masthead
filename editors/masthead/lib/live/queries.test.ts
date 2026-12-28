@@ -1,4 +1,4 @@
-/** What the page asks has to fit the API, but for what comes later. */
+/** What the page asks has to fit the API. */
 import { createSchema, type SubgraphArgs } from "@powerhousedao/reactor-api";
 import type * as GraphQL from "graphql";
 import { createRequire } from "node:module";
@@ -11,18 +11,10 @@ const { parse, validate } = createRequire(import.meta.url)(
   "graphql",
 ) as typeof GraphQL;
 
-/** Comes with the publisher and the blog. Once one fits, take it out here. */
-const LATER = new Set([
-  ...["TAKE_OFF_BLOG", "RETRY", "SKIP", "CONFIRM", "SAVE_LINK"],
-  ...["COPY_IMAGE", "OUTSIDE_IMAGE", "TAKE_OVER"],
-  "REPLAN_AND_TAKE_OVER",
-]);
-
 const subgraph = new MastheadApiSubgraph({} as unknown as SubgraphArgs);
 const schema = createSchema([], subgraph.resolvers, subgraph.typeDefs);
 
-it.each(Object.entries(queries))("%s fits the schema", (name, query) => {
+it.each(Object.entries(queries))("%s fits the schema", (_, query) => {
   const errors = validate(schema, parse(query)).map(({ message }) => message);
-  if (LATER.has(name)) expect(errors).not.toEqual([]);
-  else expect(errors).toEqual([]);
+  expect(errors).toEqual([]);
 });
