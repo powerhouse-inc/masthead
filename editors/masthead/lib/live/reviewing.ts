@@ -9,7 +9,8 @@ import { Post } from "../../../../document-models/post/index.js";
 import type { Problem } from "../../../../lib/compose.js";
 import type { PostDoc, ReviewActions } from "../newsroom.js";
 import { whyImagesWait } from "../outside.js";
-import { isSameOut, OUT_MEANWHILE } from "../may-be-out.js";
+import { areNoticesAsRead } from "../as-read.js";
+import { OUT_MEANWHILE } from "../may-be-out.js";
 import { Refused } from "./errors.js";
 import type { Change, Step } from "./sending.js";
 import type { Work } from "./work.js";
@@ -44,9 +45,12 @@ export function reviewActions(work: Work): ReviewActions {
     until: number,
     read: PostDoc,
     stepWith: (rules: ReviewRules) => Step,
+    /** Before each try, since the page has learned more by then. */
+    check: () => void,
   ): Promise<Change> {
     let seenReviews = read.state.reviews.length;
     for (let tries = 1; ; tries++) {
+      check();
       const { rules } = copy().publication;
       const step = stepWith({ ...rules, reviewers: [...rules.reviewers] });
       try {
@@ -82,16 +86,17 @@ export function reviewActions(work: Work): ReviewActions {
         const waits = () => (isYes ? whyImagesWait(work.post(read.id)) : null);
         // Nothing that the person signs says where it may be out. So the page
         // looks once more, and they read what has come in since.
-        if (isYes && channelId === undefined) {
-          await watch.fresh(until);
-          if (!isSameOut(read.mayBeOut, work.post(read.id).mayBeOut)) {
+        const check = () => {
+          if (!isYes) return;
+          if (!areNoticesAsRead(read, work.post(read.id), channelId)) {
             throw new Refused(OUT_MEANWHILE, "REFUSED");
           }
-        }
-        const why = waits();
-        if (why !== null) throw new Refused(why, "REFUSED");
+          const why = waits();
+          if (why !== null) throw new Refused(why, "REFUSED");
+        };
+        if (isYes) await watch.fresh(until);
         try {
-          return ended(await judge(until, read, stepWith));
+          return ended(await judge(until, read, stepWith, check));
         } catch (error) {
           throw imagesWait(error, waits) ?? error;
         }

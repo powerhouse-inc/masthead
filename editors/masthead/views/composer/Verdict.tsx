@@ -147,7 +147,7 @@ export function Approve({
   const toRead = useToRead(reading);
   const isClash = view.saving.is === "clash";
   // What has just come in isn't among what is to be read before the next pause.
-  const isBehind = reading.foreign !== view.foreign;
+  const isBehind = reading.isBehind || reading.foreign !== view.foreign;
   const whyNot = whyNotMine(state, room);
   const missing = whyImagesWait(post) ?? whyNotReady(state, room);
   const why =
@@ -173,11 +173,11 @@ export function Approve({
     );
   }
 
-  const approve = async () => {
-    if ((await steps.approve()).ok) onApproved?.();
-  };
   const ask = async () => {
-    if (await inbox(post.id, { is: "approve" })) await approve();
+    // Whatever changes while the question is open wasn't read.
+    const { post: measured } = reading;
+    if (!(await inbox(post.id, { is: "approve" }))) return;
+    if ((await steps.approve(measured)).ok) onApproved?.();
   };
   return (
     <Button

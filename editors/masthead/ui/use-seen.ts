@@ -55,6 +55,29 @@ export function useSlowToEnd(isOn: boolean): boolean {
   return isOn || held;
 }
 
+/** What of a text has been on the screen, by the names of its things. */
+export class SeenThings {
+  private readonly done = new Set<string>();
+  readonly sight = new Sight<string>();
+
+  /** What is there now and hasn't been seen, whenever it came in. */
+  leftIn(container: HTMLElement | null): Thing[] {
+    const all = container ? newIn(container) : [];
+    return all.filter(({ key }) => !this.done.has(key));
+  }
+  /** Looks once, at `now`. */
+  look(container: HTMLElement, now: number) {
+    for (const { key, boxes, isMissing } of this.leftIn(container)) {
+      if (!isMissing && this.sight.look(key, container, boxes, now)) {
+        this.done.add(key);
+      }
+    }
+  }
+  /** For the moment of a press: what was measured before may be another text. */
+  isAllSeen = (container: HTMLElement | null) =>
+    container !== null && this.leftIn(container).length === 0;
+}
+
 export function useSeen(
   container: RefObject<HTMLElement | null>,
   isOn: boolean,
@@ -63,17 +86,11 @@ export function useSeen(
   isLeft: boolean;
   /** Shows the first of it. False if there is none. */
   goOn: () => boolean;
+  /** Whether all that is there at this moment has been on the screen. */
+  isAllSeen: () => boolean;
 } {
   const [isLeft, setLeft] = useState(true);
-  const [seen] = useState(() => ({
-    sight: new Sight<string>(),
-    done: new Set<string>(),
-  }));
-  const leftIn = useCallback(() => {
-    const { done } = seen;
-    const all = container.current ? newIn(container.current) : [];
-    return all.filter(({ key }) => !done.has(key));
-  }, [container, seen]);
+  const [seen] = useState(() => new SeenThings());
   useEffect(() => {
     if (!isOn) return;
     const look = () => {
@@ -81,24 +98,24 @@ export function useSeen(
       if (!frame || frame.ownerDocument.hidden) return;
       // Not drawn at all, such as in a tab that is closed.
       if (frame.getClientRects().length === 0) return;
-      const { sight, done } = seen;
-      const now = performance.now();
-      const left = leftIn();
-      for (const { key, boxes, isMissing } of left) {
-        if (!isMissing && sight.look(key, frame, boxes, now)) done.add(key);
-      }
-      setLeft(left.some(({ key }) => !done.has(key)));
+      seen.look(frame, performance.now());
+      setLeft(!seen.isAllSeen(frame));
     };
     const timer = setInterval(look, LOOK_EVERY);
     return () => clearInterval(timer);
-  }, [container, isOn, leftIn, seen]);
+  }, [container, isOn, seen]);
+  const isAllSeen = useCallback(
+    () => seen.isAllSeen(container.current),
+    [container, seen],
+  );
   const goOn = useCallback(() => {
-    const first = leftIn().find(({ boxes }) => boxes.length > 0);
+    const left = seen.leftIn(container.current);
+    const first = left.find(({ boxes }) => boxes.length > 0);
     if (!first) return false;
     const { sight } = seen;
     const boxes = sight.unseen(first.key, first.boxes);
     scrollToBoxes(first.element, boxes, isCalm() ? "auto" : "smooth");
     return true;
-  }, [leftIn, seen]);
-  return { isLeft: useSlowToEnd(isLeft && isOn), goOn };
+  }, [container, seen]);
+  return { isLeft: useSlowToEnd(isLeft && isOn), goOn, isAllSeen };
 }

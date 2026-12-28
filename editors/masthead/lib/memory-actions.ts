@@ -31,7 +31,8 @@ import type {
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
-import { isSameOut, OUT_MEANWHILE } from "./may-be-out.js";
+import { areNoticesAsRead } from "./as-read.js";
+import { OUT_MEANWHILE } from "./may-be-out.js";
 import { whyImagesWait } from "./outside.js";
 import { arePlacesAsSeen, conflictWith, stepSeen } from "./revision.js";
 import { factsOf, isUsed, upload } from "./memory-media.js";
@@ -349,9 +350,8 @@ export function reviewActions(memory: Memory): ReviewActions {
     const waits =
       comment === undefined ? whyImagesWait(memory.post(read.id)) : null;
     if (waits !== null) throw fail("REFUSED", waits);
-    const now = memory.post(read.id).mayBeOut;
-    const isYes = comment === undefined && channelId === undefined;
-    if (isYes && !isSameOut(read.mayBeOut, now)) {
+    const isYes = comment === undefined;
+    if (isYes && !areNoticesAsRead(read, memory.post(read.id), channelId)) {
       throw fail("REFUSED", OUT_MEANWHILE);
     }
     // As the server does: a yes says that this may go out.

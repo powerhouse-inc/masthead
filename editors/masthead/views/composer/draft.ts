@@ -9,6 +9,7 @@
  *
  * It knows no React. `open-drafts.ts` keeps one for each post that is open.
  */
+import { isAsRead } from "../../lib/as-read.js";
 import type {
   Answer,
   Answering,
@@ -29,6 +30,7 @@ import type { Choice, Clash } from "./merge.js";
 import type { News } from "./news.js";
 import { createSaver, DONE, refusal, TRIES } from "./saver.js";
 import { createTexts, type Back } from "./texts.js";
+import { asTyped } from "./typed.js";
 
 export * from "./draft-types.js";
 export { isLocked } from "./fields.js";
@@ -256,18 +258,31 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
     },
 
     /**
-     * An approval, which is about exactly the text on the screen when it was
-     * pressed. If somebody else has changed anything since, it
-     * isn't given, and the person has to look first. `task` gets that post and
-     * must not ask for a newer one, however often it has to be signed.
+     * An approval, which is about exactly the post that the page had `measured`
+     * as read when it was pressed. If anything differs from that, whoever has
+     * changed it, now or once one's own words are saved, it isn't given, and the
+     * person has to look first. `task` gets that post and must not ask for a
+     * newer one, however often it has to be signed.
      */
-    judge<T>(task: (read: PostDoc) => Answering<T>): Answering<T> {
+    judge<T>(
+      measured: PostDoc,
+      task: (read: PostDoc) => Answering<T>,
+    ): Answering<T> {
       const { foreign } = seenNow();
-      return onceSaved(async () =>
-        texts.news().length > 0 || texts.foreign() !== foreign
-          ? refusal("The post has changed. Read what is new first.")
-          : task(texts.post()),
-      );
+      const isMeasured = (words = view().words) =>
+        isAsRead(measured, asTyped({ post: texts.post(), words }, me));
+      const no = () => refusal("The post has changed. Read what is new first.");
+      if (!isMeasured()) return Promise.resolve(no());
+      return onceSaved(async () => {
+        const post = texts.post();
+        const isRead =
+          texts.news().length === 0 &&
+          texts.foreign() === foreign &&
+          // What is in the fields, and what the server has of it.
+          isMeasured() &&
+          isMeasured(wordsOf(post.state));
+        return isRead ? task(post) : no();
+      });
     },
 
     /**

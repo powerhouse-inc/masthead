@@ -72,8 +72,9 @@ export function useSteps(draft: Draft) {
       act(() => draft.step(() => actions.resubmit(postId, seen)), {
         done: says("resubmit"),
       }),
-    approve: () =>
-      act(() => draft.judge((read) => actions.approve(read)), {
+    /** `measured` is what had been on the screen when it was pressed. */
+    approve: (measured: PostDoc) =>
+      act(() => draft.judge(measured, (read) => actions.approve(read)), {
         done: (verdict, { posts }, now) =>
           approvedSays(verdict, latest(posts), room, now),
       }),

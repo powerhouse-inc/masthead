@@ -7,6 +7,7 @@ import { roomOf } from "../../lib/room.js";
 import { createDraft } from "./draft.js";
 import { createDrafts } from "./open-drafts.js";
 import { addPlace, changeMain, takeOut } from "./place-changes.js";
+import { asTyped } from "./typed.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -30,6 +31,12 @@ function writer(newsroom: MemoryNewsroom, who: Person) {
   const { actions } = desk.snapshot();
   return { draft, actions, room: roomOf(desk.snapshot()) };
 }
+
+/** Approve, pressed by somebody who has read all that is on their screen. */
+const judge = (
+  { draft }: ReturnType<typeof writer>,
+  task: Parameters<typeof draft.judge>[1],
+) => draft.judge(asTyped(draft.view(), "dario"), task);
 
 /** In review, and approved while the place is out. */
 async function approve(newsroom: MemoryNewsroom) {
@@ -103,14 +110,14 @@ describe("a place that goes out and comes back", () => {
     dario.draft.read();
     // The Undo is on its way, and the screen has no text for X yet.
     const back = way!.go(null);
-    const pressed = dario.draft.judge((read) => dario.actions.approve(read));
+    const pressed = judge(dario, (read) => dario.actions.approve(read));
     await settled();
     expect(await back).toMatchObject({ ok: true });
     expect(await pressed).toMatchObject({ ok: false });
     expect(stored(newsroom).state.status).toBe("IN_REVIEW");
     // Now it is.
     expect(
-      await done(dario.draft.judge((read) => dario.actions.approve(read))),
+      await done(judge(dario, (read) => dario.actions.approve(read))),
     ).toMatchObject({ ok: true });
   });
 

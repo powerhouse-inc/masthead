@@ -178,9 +178,12 @@ export function ReviewHere({
           >
             <Do>
               <Approve
-                read={read}
+                // With the notices that have come in since, which are to be read.
+                read={shown}
                 channelId={channelId}
-                onRead={seen.isLeft ? readOn : null}
+                isLeft={seen.isLeft}
+                isAllSeen={seen.isAllSeen}
+                onRead={readOn}
                 why={
                   hasChanged
                     ? "Read the new text first."
@@ -213,6 +216,8 @@ function Approve({
   read,
   channelId,
   why,
+  isLeft,
+  isAllSeen,
   onRead,
   inDialog,
   onEnd,
@@ -220,8 +225,12 @@ function Approve({
   read: PostDoc;
   channelId?: string;
   why: string | null;
-  /** Leads to what hasn't been on the screen, or null if all of it was. */
-  onRead: (() => void) | null;
+  /** Something hasn't been on the screen, as far as the page knows. */
+  isLeft: boolean;
+  /** Whether everything has, at this very moment. */
+  isAllSeen: () => boolean;
+  /** Leads to what hasn't been on the screen. */
+  onRead: () => void;
   inDialog: boolean;
   onEnd: () => void;
 }) {
@@ -236,6 +245,8 @@ function Approve({
 
   async function approve() {
     setRefusal(null);
+    // It may have come in since the page looked last.
+    if (!isAllSeen()) return onRead();
     const step =
       channelId === undefined
         ? ({ is: "approve" } as const)
@@ -269,7 +280,7 @@ function Approve({
           {refusal}
         </p>
       )}
-      {why === null && onRead && !isBusy ? (
+      {why === null && isLeft && !isBusy ? (
         <Button look="solid" onClick={onRead}>
           Read the rest first
         </Button>

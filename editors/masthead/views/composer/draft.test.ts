@@ -2,12 +2,14 @@ import { seenIn, stepSeen } from "../../lib/revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
+import type { PostDoc } from "../../lib/newsroom.js";
 import type { MemoryNewsroom } from "../../lib/memory-newsroom.js";
 import { LIMITS, WHAT_TO_DO } from "../../../../lib/limits.js";
 import { createDraft, type Draft, type Kept } from "./draft.js";
 import { holds } from "./fields.js";
 import { newWordsIn, type News } from "./news.js";
 import { rewriteOf, withRewrite } from "./refused.js";
+import { asTyped } from "./typed.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -59,6 +61,14 @@ const settled = () => vi.advanceTimersByTimeAsync(20_000);
 const stored = (newsroom: MemoryNewsroom, id = "kettle") =>
   newsroom.snapshot().posts.find((post) => post.id === id)!;
 const show = (draft: Draft) => draft.view();
+/** A post in review as the page has measured it, with one's own words in it. */
+const onScreen = (draft: Draft) => asTyped(draft.view(), "dario");
+/** Approve, pressed by somebody who has read all that is on their screen. */
+const judge = (
+  draft: Draft,
+  task: Parameters<Draft["judge"]>[1],
+  read = onScreen(draft),
+) => draft.judge(read, task);
 
 function two(delay = 40) {
   const newsroom = sampleNewsroom({ delay });
@@ -562,14 +572,14 @@ describe("a verdict", () => {
     const { newsroom, noor, dario } = two();
     noor.draft.write("title", "Noor’s last word");
     await settled();
-    const read = dario.draft.judge((post) =>
+    const read = judge(dario.draft, (post) =>
       dario.desk.snapshot().actions.approve(post),
     );
     await settled();
     // Dario hasn't seen the new title yet.
     expect(await read).toMatchObject({ ok: false, error: { code: "REFUSED" } });
     dario.draft.read();
-    const again = dario.draft.judge((post) => {
+    const again = judge(dario.draft, (post) => {
       expect(fingerprint(post.state)).toBe(fingerprint(stored(newsroom).state));
       return dario.desk.snapshot().actions.approve(post);
     });
@@ -585,7 +595,7 @@ describe("a verdict", () => {
     await vi.advanceTimersByTimeAsync(5);
     // On Dario's screen is the old text when he presses.
     const signed: string[] = [];
-    const read = dario.draft.judge((post) => {
+    const read = judge(dario.draft, (post) => {
       signed.push(fingerprint(post.state));
       return dario.desk.snapshot().actions.approve(post);
     });
@@ -606,7 +616,7 @@ describe("a verdict", () => {
     const pressed = noor.draft.step(() =>
       actions.resubmit("kettle", stepSeen(stored(newsroom).state)),
     );
-    const approved = dario.draft.judge((post) =>
+    const approved = judge(dario.draft, (post) =>
       dario.desk.snapshot().actions.approve(post),
     );
     await settled();
@@ -619,13 +629,133 @@ describe("a verdict", () => {
     const { dario } = two();
     dario.desk.setOnline(false);
     dario.draft.write("title", "Not saved");
-    const judged = dario.draft.judge(() => {
+    const judged = judge(dario.draft, () => {
       throw new Error("It must not come to this.");
     });
     await settled();
     expect(await judged).toMatchObject({
       ok: false,
       error: { code: "OFFLINE" },
+    });
+  });
+
+  describe("counts only for what the page had measured as read", () => {
+    const READ_FIRST = {
+      ...{ ok: false },
+      error: { code: "REFUSED", message: expect.stringMatching(/Read/) },
+    };
+    /** Presses Approve, with the screen as it was before `change`. */
+    async function pressAfter(
+      { newsroom, dario }: ReturnType<typeof two>,
+      change: () => unknown,
+      wait = 0,
+    ) {
+      const read = onScreen(dario.draft);
+      await change();
+      if (wait > 0) await vi.advanceTimersByTimeAsync(wait);
+      // All that others have changed is known, but the page hasn't measured it.
+      dario.draft.read();
+      const task = vi.fn((post: PostDoc) =>
+        dario.desk.snapshot().actions.approve(post),
+      );
+      const pressed = judge(dario.draft, task, read);
+      await settled();
+      expect(await pressed).toMatchObject(READ_FIRST);
+      expect(task).not.toHaveBeenCalled();
+      expect(stored(newsroom).state.reviews).toEqual(read.state.reviews);
+    }
+
+    it("not for a text that was put in a moment ago", async () => {
+      const all = two();
+      const { draft } = all.dario;
+      const { body = "" } = show(draft).words;
+      await pressAfter(all, () => draft.replace("body", "A new text.", body));
+    });
+
+    it("not for such a text that is saved already", async () => {
+      const all = two();
+      const { draft } = all.dario;
+      const { body = "" } = show(draft).words;
+      const put = () => draft.replace("body", "A new text.", body);
+      await pressAfter(all, put, 20_000);
+    });
+
+    it("not for what an Undo has just brought back", async () => {
+      const all = two();
+      const { draft } = all.dario;
+      const { body = "" } = show(draft).words;
+      const undo = draft.replace("body", "A new text.", body);
+      await settled();
+      await pressAfter(all, undo);
+    });
+
+    it("not for one's own words from another tab", async () => {
+      const all = two();
+      const other = writer(all.newsroom, "dario");
+      const type = () => other.draft.write("title", "From the other tab");
+      await pressAfter(all, type, 20_000);
+    });
+
+    it("not for a colleague's words that have just come in", async () => {
+      const all = two();
+      const type = () => all.noor.draft.write("excerpt", "Only now.");
+      await pressAfter(all, type, 20_000);
+    });
+
+    it("not for a changed cover", async () => {
+      const all = two();
+      const { post } = show(all.dario.draft);
+      const { coverId } = post.state;
+      expect(coverId).not.toBeNull();
+      const { draft, desk } = all.noor;
+      const change = () =>
+        void draft.change(() =>
+          desk.snapshot().actions.setCover("kettle", null),
+        );
+      await pressAfter(all, change, 20_000);
+    });
+
+    it("not for words typed while it waits for a save", async () => {
+      const { newsroom, dario } = two(500);
+      dario.draft.write("title", "Read and typed");
+      const task = vi.fn((post: PostDoc) =>
+        dario.desk.snapshot().actions.approve(post),
+      );
+      const pressed = judge(dario.draft, task);
+      await vi.advanceTimersByTimeAsync(100);
+      dario.draft.write("title", "Typed after the press");
+      await settled();
+      expect(await pressed).toMatchObject(READ_FIRST);
+      expect(task).not.toHaveBeenCalled();
+      expect(stored(newsroom).state.status).toBe("IN_REVIEW");
+    });
+
+    it("not for a notice that comes in while it waits for a save", async () => {
+      const newsroom = sampleNewsroom({ delay: 500 });
+      const desk = newsroom.deskOf("dario");
+      let mayBeOut: PostDoc["mayBeOut"] = [];
+      const ready = () => {
+        const now = desk.snapshot();
+        const posts = now.posts.map((post) => ({ ...post, mayBeOut }));
+        return { ...now, posts };
+      };
+      const draft = createDraft({ postId: "kettle", ready, keep: () => true });
+      desk.subscribe(() => draft.look());
+      draft.write("title", "My own word");
+      const task = vi.fn(() =>
+        Promise.resolve({ ok: true, value: "approved" } as const),
+      );
+      const pressed = judge(draft, task);
+      mayBeOut = [
+        { channelId: "bluesky", state: "UNCLEAR", at: null, url: null },
+      ];
+      await settled();
+      expect(await pressed).toMatchObject(READ_FIRST);
+      expect(task).not.toHaveBeenCalled();
+      // Once it was on the screen, it can be approved.
+      const again = judge(draft, task);
+      await settled();
+      expect(await again).toMatchObject({ ok: true });
     });
   });
 });
@@ -719,7 +849,7 @@ describe("what others have changed", () => {
       { field: "body", by: ["noor"], was: `One. ${body}` },
     ]);
     expect(show(dario.draft).news.map(newWords)).toEqual([2]);
-    const judged = dario.draft.judge((post) =>
+    const judged = judge(dario.draft, (post) =>
       dario.desk.snapshot().actions.approve(post),
     );
     await settled();
@@ -989,7 +1119,7 @@ describe("what the second look at saving has found", () => {
     await settled();
     expect(show(dario.draft).news).not.toEqual([]);
     const { actions } = dario.desk.snapshot();
-    const yes = dario.draft.judge((read) => actions.approve(read));
+    const yes = judge(dario.draft, (read) => actions.approve(read));
     await settled();
     expect(await yes).toMatchObject({ ok: false });
     const no = dario.draft.sendBack((read) =>

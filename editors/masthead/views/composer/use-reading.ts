@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type RefObject,
 } from "react";
+import { isAsRead } from "../../lib/as-read.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { isCalm } from "../../lib/use-place.js";
@@ -35,6 +36,10 @@ import {
 } from "./reading.js";
 
 export interface Reading {
+  /** What all of this is about: nothing else has been measured. */
+  post: PostDoc;
+  /** The screen has something else by now, which will be measured in a moment. */
+  isBehind: boolean;
   news: WhatIsNew;
   stops: readonly Stop[];
   marks: ReadMarks;
@@ -71,6 +76,7 @@ function marksFor(personId: string, postId: string) {
 export function useReading({
   page,
   post,
+  typed,
   foreign,
   openId,
   isReviewer,
@@ -79,6 +85,8 @@ export function useReading({
   page: RefObject<HTMLElement | null>;
   /** As it is on the screen, once the typing pauses. */
   post: PostDoc;
+  /** As it is on the screen now. */
+  typed: PostDoc;
   /** How often others had changed it by then. */
   foreign: number;
   openId: string | null;
@@ -155,12 +163,19 @@ export function useReading({
     },
     [show],
   );
+  const isBehind = useMemo(
+    () => isReviewer && !isAsRead(post, typed),
+    [isReviewer, post, typed],
+  );
   return useMemo(
     () => ({
-      ...{ news, stops, marks, openId, isReviewer, foreign, heard },
-      ...{ go, goOn, step },
+      ...{ post, isBehind, news, stops, marks, openId, isReviewer, foreign },
+      ...{ heard, go, goOn, step },
     }),
-    [news, stops, marks, openId, isReviewer, foreign, heard, go, goOn, step],
+    [
+      ...[post, isBehind, news, stops, marks, openId, isReviewer, foreign],
+      ...[heard, go, goOn, step],
+    ],
   );
 }
 

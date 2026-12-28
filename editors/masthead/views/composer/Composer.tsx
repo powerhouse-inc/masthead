@@ -134,6 +134,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
   const reading = useReading({
     page,
     post: advice.settled,
+    typed: advice.typed,
     foreign: advice.foreign,
     openId,
     isReviewer: stepOf(post.state, room) === "judge",

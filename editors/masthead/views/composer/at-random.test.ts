@@ -20,6 +20,7 @@ import type { Draft, DraftView, Kept } from "./draft.js";
 import type { Older } from "./keeper.js";
 import { createDrafts, type Drafts } from "./open-drafts.js";
 import { changeMain, takeOut } from "./place-changes.js";
+import { asTyped } from "./typed.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
 afterEach(() => vi.useRealTimers());
@@ -380,7 +381,8 @@ function step(page: Page, count: () => string) {
       const seen = new Set(
         [...page.fields.values(), ...clashing].flatMap((t) => wordsIn(t)),
       );
-      void draft.judge((read) => {
+      const measured = asTyped(shown ?? draft.view(), page.who);
+      void draft.judge(measured, (read) => {
         // No approval covers the brief, so it can be read a moment late.
         const { brief: _, ...covered } = wordsOf(read.state);
         const unseen = Object.values(covered)

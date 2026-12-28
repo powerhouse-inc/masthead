@@ -8,7 +8,10 @@ import { tagsIn, wordsOf, type Field, type Words } from "../../lib/words.js";
 import type { DraftView } from "./draft.js";
 
 /** The post with these words in it, as saving them would make it. */
-export function asTyped({ post, words }: DraftView, me: string): PostDoc {
+export function asTyped(
+  { post, words }: Pick<DraftView, "post" | "words">,
+  me: string,
+): PostDoc {
   const { state } = post;
   const of = (field: Field, or: string) => words[field] ?? or;
   const typed = {
