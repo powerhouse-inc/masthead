@@ -252,8 +252,9 @@ the channel, and says that it is there, leaves it out, or sends this one. While 
 earlier call can still arrive, their "send it again" is refused with
 `STILL_WAITING`, and `stillWaiting` in `mastheadDeliveries` says why. It has ended
 when it has come back, or when the process that made it is gone and the engine
-doesn't go on with it. The blog is no exception: an article
-that was taken down before it counted as sent asks once when it goes out corrected.
+doesn't go on with it. The blog is the one exception, and only for
+an article that was taken down before it counted as sent: it goes out corrected
+without a question, since its page replaces itself and there can't be two.
 
 ### Every way from one state to the next
 

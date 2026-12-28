@@ -54,12 +54,9 @@ export const BLOG_EARLIER_UNSURE =
   "An earlier version of this article may be on the blog, as nobody can say what became of it. Look at the blog. To put this one there, send it again: it takes the earlier one's place. Otherwise leave it out.";
 export const BLOG_EARLIER_OUT =
   "An earlier version of this article went onto the blog, so this one hasn't been put there. To put it there, send it again: it takes the earlier one's place. Otherwise leave it out.";
-/** The same if somebody took it down, so that only a site of one's own can have it. */
-export const BLOG_TAKEN_OFF =
-  "An earlier version of this article was taken off the blog before it was certain that everybody could read it. If you have a site of your own, look whether it still shows it. To put this one there, send it again: it takes the earlier one's place. Otherwise leave it out.";
 /** What stays with a post whose article was taken down before it counted as out. */
 export const BLOG_LEFT_OUT =
-  "The article was taken off the blog. If you have a site of your own, look whether it is gone there, too. When this post goes out again, Masthead asks you once before it puts the article on the blog.";
+  "The article was taken off the blog. If you have a site of your own, look whether it is gone there, too.";
 /**
  * Of a call that nobody waited for any more, once it is over, with a clear no if
  * it came to that. For the blog, Masthead itself has made the call.
