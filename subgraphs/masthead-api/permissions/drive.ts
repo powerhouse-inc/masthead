@@ -5,8 +5,9 @@
  * notices it, and closes the drive again.
  *
  * Without the reactor's enforcement, a publication can also be in a drive that
- * somebody made. That one stays theirs: Masthead never deletes, closes or
- * renames it, nor takes away rights to it. Its own documents are closed anyway.
+ * somebody made. That one stays theirs: Masthead never deletes or renames it,
+ * and its owner and everyone with a right to it keep that. Only strangers are
+ * kept out, from the end of the set-up: see `closeToStrangers`.
  */
 import {
   setDriveIcon,
@@ -36,6 +37,7 @@ async function accessTo(driveId: DriveId) {
   return {
     isProtected: found.isProtected,
     isOwned: found.ownerAddress === own,
+    hasOwner: found.ownerAddress !== null,
     grants: [...found.grants].filter(([address]) => address !== own),
     /** Rights to single operations, which count even on a protected drive. */
     operations: [...found.operationGrants].flatMap(([operation, addresses]) =>
@@ -67,6 +69,25 @@ export async function takeIn(driveId: DriveId, name: string): Promise<void> {
   await (
     await withOwnId(() => write.execute(driveId, "main", actions))
   ).readable;
+}
+
+/**
+ * Closes a drive that somebody made to everyone without a right to it. While it
+ * is open, anybody can delete it with all that is in it. If it has no owner,
+ * whoever sets up the publication gets to manage it, before it is closed: their
+ * Connect is syncing it, and doesn't start again once it was refused.
+ */
+export async function closeToStrangers(
+  driveId: DriveId,
+  founder: string,
+): Promise<void> {
+  const { isProtected, hasOwner } = await accessTo(driveId);
+  if (isProtected) return;
+  const { permissions, host } = switchboard();
+  if (!hasOwner) {
+    await permissions.grantPermission(driveId, founder, "ADMIN", host.key);
+  }
+  await permissions.setDocumentProtection(driveId, true);
 }
 
 /** Lets a member read the drive, and so what is in it. */

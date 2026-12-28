@@ -101,16 +101,16 @@ describe.runIf(!ENFORCES)("a drive that somebody made", () => {
     });
     await run("mastheadUpdateSettings", { name: "Other" });
     await expect(driveOf(mine)).resolves.toMatchObject({ name: "Daily" });
-    // The rights to it are as they were.
+    // The rights to it are as they were, and nobody else has any.
     expect(permissions.grant(mine, ada)).toBe("ADMIN");
     expect(permissions.owners.get(mine)).toBe(ada);
-    expect(permissions.protected.has(mine)).toBe(false);
+    expect(permissions.protected.has(mine)).toBe(true);
     const postId = await reactor.newPost(mine, bo);
     await expect(checkHistory(postId, made.publicationId)).resolves.toEqual({
       ok: true,
     });
-    // It is open to everyone, and what is in it isn't: they neither read nor
-    // change that, nor does its owner past the API.
+    // A stranger neither reads nor changes what is in it, nor does its owner
+    // change that past the API.
     const { doors } = reactor;
     const { authorization } = switchboard();
     for (const id of [postId, made.publicationId]) {
@@ -135,6 +135,45 @@ describe.runIf(!ENFORCES)("a drive that somebody made", () => {
     await expect(authorization.canRead(postId as DriveId, bo)).resolves.toBe(
       false,
     );
+  });
+
+  it("is closed at the end, so that no stranger can delete it", async () => {
+    const { doors, permissions } = reactor;
+    const mine = await reactor.addDrive(ada);
+    await permissions.grantPermission(mine, eli, "WRITE", ada);
+    const { publicationId } = await reactor.create(ada, { driveId: mine });
+    const { authorization } = switchboard();
+    const { canRead, canWrite, canManage } = {
+      canRead: (who?: string) => authorization.canRead(mine, who),
+      canWrite: (who?: string) => authorization.canWrite(mine, who),
+      canManage: (who?: string) => authorization.canManage(mine, who),
+    };
+    for (const nobody of [sam, undefined]) {
+      await expect(canRead(nobody)).resolves.toBe(false);
+      await expect(canWrite(nobody)).resolves.toBe(false);
+    }
+    await expect(doors.remove(sam, mine)).rejects.toThrow("FORBIDDEN");
+    await expect(findPublication(mine)).resolves.toMatchObject({
+      header: { id: publicationId },
+    });
+    // Its owner and everyone with a right keep it.
+    await expect(canManage(ada)).resolves.toBe(true);
+    expect(permissions.grant(mine, eli)).toBe("WRITE");
+    await expect(canWrite(eli)).resolves.toBe(true);
+  });
+
+  it("belongs to whoever sets it up, if it has no owner", async () => {
+    const { permissions } = reactor;
+    const nobodys = await reactor.addDrive();
+    await reactor.create(ada, { driveId: nobodys });
+    expect(permissions.protected.has(nobodys)).toBe(true);
+    expect(permissions.grant(nobodys, ada)).toBe("ADMIN");
+    // Somebody else's doesn't.
+    const theirs = await reactor.addDrive(bo);
+    await reactor.create(ada, { driveId: theirs });
+    expect(permissions.protected.has(theirs)).toBe(true);
+    expect(permissions.grant(theirs, ada)).toBe("READ");
+    expect(permissions.owners.get(theirs)).toBe(bo);
   });
 
   it("can be of the kind that has no list of its files", async () => {

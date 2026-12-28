@@ -31,7 +31,7 @@ import {
   unmark,
   type Origin,
 } from "./create.js";
-import { letIn, takeIn } from "./drive.js";
+import { closeToStrangers, letIn, takeIn } from "./drive.js";
 import {
   finish,
   groupsIn,
@@ -249,6 +249,7 @@ async function make(
   if (members.some(({ id }) => id === founder)) {
     await letIn(driveId, founder, host.key);
   }
+  if (inTheirs) await closeToStrangers(driveId, founder);
   await requireGrants(partsOf(plan));
   await finish(publicationId, driveId, () => forget(seed, NOT_IN_USE));
   // Up to the last step, somebody could still take it.
