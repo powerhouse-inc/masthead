@@ -304,7 +304,7 @@
     }
     /* The number stands a little over the edge of its sign. */
     & .mh-sidebar-list {
-      padding: 6px 0 16px;
+      padding: 10px 0 16px;
     }
     & .mh-nav {
       justify-items: center;
@@ -325,8 +325,8 @@
     }
     & .mh-nav .mh-count {
       position: absolute;
-      top: -4px;
-      left: 22px;
+      top: -8px;
+      left: 25px;
     }
     & .mh-me {
       padding: 3px;
@@ -352,19 +352,20 @@
 
   /* What opens it over the page. */
   .mh-menubtn {
-    position: relative;
+    display: flex;
     flex: none;
-    width: 40px;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: auto;
+    min-width: 40px;
     height: 40px;
+    padding: 0 9px;
+    border-radius: 999px;
 
     & svg {
       width: 22px;
       height: 22px;
-    }
-    & .mh-count {
-      position: absolute;
-      top: -1px;
-      left: 21px;
     }
   }
   .mh-bar > .mh-menubtn {

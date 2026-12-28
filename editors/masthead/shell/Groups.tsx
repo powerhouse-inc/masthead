@@ -1,4 +1,4 @@
-/** What goes out next, and what the person is writing. Both fold. */
+/** What the person is writing, and what goes out next. Both fold. */
 import { memo, useId, useMemo, type ReactNode } from "react";
 import { hrefOfBoard, PLAIN_VIEW } from "../lib/board-view.js";
 import { hrefOf } from "../lib/place.js";
@@ -21,14 +21,17 @@ import { useRun } from "../lib/use-run.js";
 import { Icon, StatusMark } from "../ui/index.js";
 import { useUnsaved } from "../views/composer/drafts.js";
 
-/** One without anything in it isn't there: the screens say what to do then. */
+/**
+ * One without anything in it isn't there: the screens say what to do then. The
+ * drafts come first, as the strip and the Desk show the run sheet already.
+ */
 export function Groups() {
   // Drawn again every second, so all the rest is in the list.
   const { items } = useRun();
   return (
     <>
-      <GoingOut items={items} />
       <Drafts />
+      <GoingOut items={items} />
     </>
   );
 }
@@ -98,7 +101,7 @@ const GoingOut = memo(function GoingOut({
   );
 });
 
-function Drafts() {
+const Drafts = memo(function Drafts() {
   const { posts, me } = useReady();
   const open = useOpenPost();
   const unsaved = useUnsaved();
@@ -131,4 +134,4 @@ function Drafts() {
       </a>
     </Group>
   );
-}
+});

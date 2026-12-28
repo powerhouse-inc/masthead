@@ -26,10 +26,12 @@ export function Name() {
   const { publication } = useReady();
   const { times } = useRoom();
   const now = useMinute();
+  const name = publication.state.name?.trim() || "Masthead";
   return (
-    <a className="mh-title" href={hrefOf("desk")}>
+    // A long name is cut off here. All of it is in the tooltip.
+    <a className="mh-title" href={hrefOf("desk")} title={name}>
       <span className="mh-name" dir="auto">
-        {publication.state.name?.trim() || "Masthead"}
+        {name}
       </span>
       <span className="mh-dateline">
         {times.clock(now)} in {times.city}
