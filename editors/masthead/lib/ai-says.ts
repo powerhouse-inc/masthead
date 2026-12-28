@@ -31,6 +31,14 @@ export function limitSays(price: AiPrice, room: Room): string | null {
   return `This month’s budget for the AI is ${atMost(price.limitUsd)}, and ${left(price.leftUsd)} of it is left. Ask for less, or ${who} in the settings.`;
 }
 
+const NONE_FOR_VIDEOS = "There is no such promise";
+
+/** The model's sentence. On its own, the one for videos needs one before it. */
+export const privacySays = (privacy: string): string =>
+  privacy.startsWith(NONE_FOR_VIDEOS)
+    ? `For texts and images, Masthead looks for providers that agree to keep nothing. ${privacy}`
+    : privacy;
+
 const NEEDS = {
   text: "useTextAi",
   image: "useImageAi",

@@ -3,7 +3,14 @@ import { limitSays, priceSays } from "../../../lib/ai-says.js";
 import { useRoom } from "../../../lib/use-newsroom.js";
 import type { Priced } from "./use-price.js";
 
-export function PriceLine({ priced: { price, why } }: { priced: Priced }) {
+export function PriceLine({
+  priced: { price, why },
+  hasNotes = false,
+}: {
+  priced: Priced;
+  /** Where nobody is asked once more, with the notes. */
+  hasNotes?: boolean;
+}) {
   const room = useRoom();
   const limit = price && limitSays(price, room);
   return (
@@ -15,7 +22,7 @@ export function PriceLine({ priced: { price, why } }: { priced: Priced }) {
       ) : (
         <p>{price ? priceSays(price) : "Looking up the price"}</p>
       )}
-      {price?.notes.map((note) => (
+      {(hasNotes ? (price?.notes ?? []) : []).map((note) => (
         <p key={note} className="text-mh-sm text-mh-ink-soft">
           {note}
         </p>

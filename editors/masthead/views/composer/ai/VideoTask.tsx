@@ -1,5 +1,5 @@
 /** A video. It is asked about each time, and goes on while nobody is here. */
-import { priceSays } from "../../../lib/ai-says.js";
+import { priceSays, privacySays } from "../../../lib/ai-says.js";
 import { videoSays } from "../../../lib/ai-news.js";
 import { atMost } from "../../../lib/money.js";
 import type { AiVideo } from "../../../lib/newsroom.js";
@@ -14,6 +14,7 @@ import { useAiForm, useQuestions, useVideos } from "../drafts.js";
 import { MadeCard } from "./MadeCard.js";
 import {
   KeyLink,
+  Next,
   PrivacyNote,
   Status,
   useWhyNot,
@@ -77,9 +78,11 @@ export function VideoTask(props: AiProps) {
     if (why !== null || !price || !model) return;
     const isWanted = await sure({
       title: "Make this video?",
-      says: [priceSays(price), model.privacy, ...price.notes].filter(
-        (text) => text !== "",
-      ),
+      says: [
+        priceSays(price),
+        privacySays(model.privacy),
+        ...price.notes,
+      ].filter((text) => text !== ""),
       yes: `Make it, for ${atMost(price.maxUsd)} at most`,
     });
     if (!isWanted) return;
@@ -105,119 +108,121 @@ export function VideoTask(props: AiProps) {
         <One key={video.id} {...props} video={video} />
       ))}
       {!isRunning && !isStarting && (
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void order();
-          }}
-        >
-          <Input
-            as="textarea"
-            label="What should happen in it?"
-            rows={4}
-            maxLength={MOST}
-            value={prompt}
-            placeholder="A hand closes the zip slowly, tooth by tooth. The camera stays still."
-            onChange={({ target }) =>
-              questions.fill({ videoPrompt: target.value })
-            }
-          />
-          {model && model.problem === null && (
-            <div className="mh-ai-choices">
-              <Input
-                as="select"
-                label="How long?"
-                value={seconds}
-                onChange={({ target }) =>
-                  questions.fill({ seconds: Number(target.value) })
-                }
-              >
-                {model.seconds.map((length) => (
-                  <option key={length} value={length}>
-                    {length} seconds
-                  </option>
-                ))}
-              </Input>
-              {model.shapes.length > 0 && (
-                <Input
-                  as="select"
-                  label="Shape"
-                  value={videoShape ?? ""}
-                  onChange={({ target }) =>
-                    questions.fill({ videoShape: target.value || null })
-                  }
-                >
-                  <option value="">
-                    {channelId
-                      ? `As ${room.channelName(channelId)} needs it`
-                      : "The model’s own"}
-                  </option>
-                  {model.shapes.map((shape) => (
-                    <option key={shape} value={shape}>
-                      {shapeName(shape)}
-                    </option>
-                  ))}
-                </Input>
-              )}
-              {model.resolutions.length > 1 && (
-                <Input
-                  as="select"
-                  label="Size"
-                  value={videoSize ?? ""}
-                  onChange={({ target }) =>
-                    questions.fill({ videoSize: target.value || null })
-                  }
-                >
-                  <option value="">The usual one</option>
-                  {model.resolutions.map((size) => (
-                    <option key={size}>{size}</option>
-                  ))}
-                </Input>
-              )}
-              {starts.length > 0 && (
-                <Input
-                  as="select"
-                  label="First picture"
-                  value={frame?.ref ?? ""}
-                  onChange={({ target }) =>
-                    questions.fill({ videoFrom: target.value || null })
-                  }
-                >
-                  <option value="">None</option>
-                  {starts.map(({ id, ref, alt }) => (
-                    <option key={id} value={ref}>
-                      {alt.trim() || "An image without a description"}
-                    </option>
-                  ))}
-                </Input>
-              )}
-            </div>
-          )}
-          {model?.audioChoice && (
-            <Checkbox
-              label="With sound"
-              isOn={hasSound}
-              onChange={(isOn) => questions.fill({ hasSound: isOn })}
-            />
-          )}
-          {model?.problem != null && (
-            <p className="font-semibold text-mh-red">{model.problem}</p>
-          )}
-          {noChoices && (
-            <p className="font-semibold text-mh-red">{noChoices.message}</p>
-          )}
-          {isReady && <PriceLine priced={priced} />}
-          {model && <PrivacyNote {...model} />}
-          <Button
-            type="submit"
-            look={own.length > 0 ? "line" : "solid"}
-            why={why}
+        <Next isFolded={own.length > 0} label="Make another one">
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void order();
+            }}
           >
-            Make the video
-          </Button>
-          <KeyLink />
-        </form>
+            <Input
+              as="textarea"
+              label="What should happen in it?"
+              rows={4}
+              maxLength={MOST}
+              value={prompt}
+              placeholder="A hand closes the zip slowly, tooth by tooth. The camera stays still."
+              onChange={({ target }) =>
+                questions.fill({ videoPrompt: target.value })
+              }
+            />
+            {model && model.problem === null && (
+              <div className="mh-ai-choices">
+                <Input
+                  as="select"
+                  label="How long?"
+                  value={seconds}
+                  onChange={({ target }) =>
+                    questions.fill({ seconds: Number(target.value) })
+                  }
+                >
+                  {model.seconds.map((length) => (
+                    <option key={length} value={length}>
+                      {length} seconds
+                    </option>
+                  ))}
+                </Input>
+                {model.shapes.length > 0 && (
+                  <Input
+                    as="select"
+                    label="Shape"
+                    value={videoShape ?? ""}
+                    onChange={({ target }) =>
+                      questions.fill({ videoShape: target.value || null })
+                    }
+                  >
+                    <option value="">
+                      {channelId
+                        ? `As ${room.channelName(channelId)} needs it`
+                        : "The model’s own"}
+                    </option>
+                    {model.shapes.map((shape) => (
+                      <option key={shape} value={shape}>
+                        {shapeName(shape)}
+                      </option>
+                    ))}
+                  </Input>
+                )}
+                {model.resolutions.length > 1 && (
+                  <Input
+                    as="select"
+                    label="Size"
+                    value={videoSize ?? ""}
+                    onChange={({ target }) =>
+                      questions.fill({ videoSize: target.value || null })
+                    }
+                  >
+                    <option value="">The usual one</option>
+                    {model.resolutions.map((size) => (
+                      <option key={size}>{size}</option>
+                    ))}
+                  </Input>
+                )}
+                {starts.length > 0 && (
+                  <Input
+                    as="select"
+                    label="First picture"
+                    value={frame?.ref ?? ""}
+                    onChange={({ target }) =>
+                      questions.fill({ videoFrom: target.value || null })
+                    }
+                  >
+                    <option value="">None</option>
+                    {starts.map(({ id, ref, alt }) => (
+                      <option key={id} value={ref}>
+                        {alt.trim() || "An image without a description"}
+                      </option>
+                    ))}
+                  </Input>
+                )}
+              </div>
+            )}
+            {model?.audioChoice && (
+              <Checkbox
+                label="With sound"
+                isOn={hasSound}
+                onChange={(isOn) => questions.fill({ hasSound: isOn })}
+              />
+            )}
+            {model?.problem != null && (
+              <p className="font-semibold text-mh-red">{model.problem}</p>
+            )}
+            {noChoices && (
+              <p className="font-semibold text-mh-red">{noChoices.message}</p>
+            )}
+            {isReady && <PriceLine priced={priced} />}
+            {model && <PrivacyNote {...model} />}
+            <Button
+              type="submit"
+              look={own.length > 0 ? "line" : "solid"}
+              why={why}
+            >
+              Make the video
+            </Button>
+            <KeyLink />
+          </form>
+        </Next>
       )}
     </>
   );

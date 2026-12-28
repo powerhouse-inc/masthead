@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { sampleNewsroom } from "../dev/sample.js";
-import { limitSays, priceSays, whyNoAi } from "./ai-says.js";
+import { KEEPS_NOTHING, VIDEO_IS_KEPT } from "../dev/sample-ai.js";
+import { limitSays, priceSays, privacySays, whyNoAi } from "./ai-says.js";
 import type { AiPrice, Ready } from "./newsroom.js";
 import { roomOf } from "./room.js";
 
@@ -53,6 +54,14 @@ describe("a limit", () => {
       /^The Switchboard’s own budget for the AI is used up for this month\. Whoever runs it/,
     );
   });
+});
+
+it("says which promise there isn’t for videos", () => {
+  // `sample-ai.test.ts` compares these two with the server's.
+  expect(privacySays(KEEPS_NOTHING)).toBe(KEEPS_NOTHING);
+  expect(privacySays(VIDEO_IS_KEPT)).toMatch(
+    /^For texts and images, .* There is no such promise for videos\./,
+  );
 });
 
 describe("why there is no AI", () => {

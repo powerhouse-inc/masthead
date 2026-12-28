@@ -23,7 +23,13 @@
     .mh-cx-ai {
       position: static;
       max-height: none;
+      margin: 0;
+      padding: 0;
       overflow: visible;
+    }
+    .mh-cols[data-ai] > .mh-side {
+      margin-inline: -5px;
+      padding-inline: 5px;
     }
     .mh-side[data-first="review"] > .mh-cx-ai {
       order: -2;
@@ -43,9 +49,23 @@
       text-align: center;
     }
   }
+  /* On a phone, the tab above says the same. It is only read out then. */
+  @container mh (width <= 760px) {
+    .mh-ai > header {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
   .mh-ai-task {
     display: grid;
     gap: 18px;
+
+    & .mh-btn {
+      justify-self: start;
+    }
   }
 
   .mh-ai-choices {

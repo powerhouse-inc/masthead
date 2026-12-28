@@ -8,6 +8,7 @@ import { MadeCard } from "./MadeCard.js";
 import {
   KeyLink,
   LookFirst,
+  Next,
   PrivacyNote,
   Status,
   useWhyNot,
@@ -47,6 +48,9 @@ export function ImageTask(props: AiProps) {
     ...(imageSize !== null && { resolution: imageSize }),
   };
   const isMaking = question?.state === "asking";
+  const hasMade =
+    question?.state === "there" &&
+    question.value?.images.some(({ ref }) => !question.done.has(ref)) === true;
   const isReady = model !== null && model.problem === null && !isMaking;
   const priced = usePrice(
     // Also anew after each try, since what is left of the month is another.
@@ -82,75 +86,77 @@ export function ImageTask(props: AiProps) {
       />
       <Made {...props} />
       {!isMaking && (
-        <form
-          className="grid gap-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (why !== null || price === null) return;
-            const { postId } = draft;
-            questions.ask(
-              "images",
-              {
-                ...{ ...wish, prompt: prompt.trim() },
-                acceptedMaxUsd: price.maxUsd,
-                ...(from && { from: { ref: from.ref, postId } }),
-              },
-              draft.view().words,
-            );
-          }}
-        >
-          <div className="grid gap-2">
-            <Input
-              as="textarea"
-              label="What should it show?"
-              rows={5}
-              maxLength={MOST}
-              value={prompt}
-              placeholder="A zip on a workbench, seen from above, in soft daylight"
-              onChange={({ target }) =>
-                questions.fill({ imagePrompt: target.value })
-              }
-            />
-            <Drafted {...props} />
-            {!isDrafting && (
-              <Button
-                why={whyNoPrompt}
-                onClick={() =>
-                  questions.ask(
-                    "prompt",
-                    { title, excerpt, text },
-                    draft.view().words,
-                  )
+        <Next isFolded={hasMade} label="Make others">
+          <form
+            className="grid gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (why !== null || price === null) return;
+              const { postId } = draft;
+              questions.ask(
+                "images",
+                {
+                  ...{ ...wish, prompt: prompt.trim() },
+                  acceptedMaxUsd: price.maxUsd,
+                  ...(from && { from: { ref: from.ref, postId } }),
+                },
+                draft.view().words,
+              );
+            }}
+          >
+            <div className="grid gap-2">
+              <Input
+                as="textarea"
+                label="What should it show?"
+                rows={5}
+                maxLength={MOST}
+                value={prompt}
+                placeholder="A zip on a workbench, seen from above, in soft daylight"
+                onChange={({ target }) =>
+                  questions.fill({ imagePrompt: target.value })
                 }
-              >
-                Write this from the post
-              </Button>
+              />
+              <Drafted {...props} />
+              {!isDrafting && (
+                <Button
+                  why={whyNoPrompt}
+                  onClick={() =>
+                    questions.ask(
+                      "prompt",
+                      { title, excerpt, text },
+                      draft.view().words,
+                    )
+                  }
+                >
+                  Write this from the post
+                </Button>
+              )}
+            </div>
+            {none === null && (
+              <Choices
+                model={model}
+                channel={channelId ? room.channelName(channelId) : null}
+                starts={starts}
+                questions={questions}
+                form={form}
+              />
             )}
-          </div>
-          {none === null && (
-            <Choices
-              model={model}
-              channel={channelId ? room.channelName(channelId) : null}
-              starts={starts}
-              questions={questions}
-              form={form}
-            />
-          )}
-          {model?.problem != null && (
-            <p className="font-semibold text-mh-red">{model.problem}</p>
-          )}
-          {noChoices && (
-            <p className="font-semibold text-mh-red">{noChoices.message}</p>
-          )}
-          {isReady && <PriceLine priced={priced} />}
-          {model && <PrivacyNote {...model} />}
-          <Button type="submit" look={question ? "line" : "solid"} why={why}>
-            {price?.fits
-              ? `Make ${what}, for ${atMost(price.maxUsd)} at most`
-              : `Make ${what}`}
-          </Button>
-          <KeyLink />
-        </form>
+            {model?.problem != null && (
+              <p className="font-semibold text-mh-red">{model.problem}</p>
+            )}
+            {noChoices && (
+              <p className="font-semibold text-mh-red">{noChoices.message}</p>
+            )}
+            {isReady && <PriceLine priced={priced} hasNotes />}
+            {model && <PrivacyNote {...model} />}
+            <Button type="submit" look={question ? "line" : "solid"} why={why}>
+              {price?.fits
+                ? `Make ${what}, for ${atMost(price.maxUsd)} at most`
+                : `Make ${what}`}
+            </Button>
+            <KeyLink />
+          </form>
+        </Next>
       )}
     </>
   );

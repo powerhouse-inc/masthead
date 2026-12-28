@@ -1,7 +1,7 @@
 /** What all parts of the AI are put together from. */
 import type { ReactNode, RefObject } from "react";
 import type { AiKind } from "../../../lib/newsroom.js";
-import { whyNoAi } from "../../../lib/ai-says.js";
+import { privacySays, whyNoAi } from "../../../lib/ai-says.js";
 import { mayRepeat } from "../../../lib/asking.js";
 import type { Destination, PostDoc } from "../../../lib/newsroom.js";
 import { hrefOf } from "../../../lib/place.js";
@@ -70,7 +70,7 @@ export function PrivacyNote({
         </>
       )}
       <span className={mayKeep ? "font-semibold text-mh-ink" : undefined}>
-        {privacy}
+        {privacySays(privacy)}
       </span>
     </p>
   );
@@ -149,6 +149,25 @@ export function Status<K extends Kind>({
     </div>
   );
 }
+
+/** The form for the next one. Below what has come, it is folded away. */
+export const Next = ({
+  isFolded,
+  label,
+  children,
+}: {
+  isFolded: boolean;
+  label: string;
+  children: ReactNode;
+}) =>
+  isFolded ? (
+    <details>
+      <summary className="mh-link w-fit cursor-pointer">{label}</summary>
+      <div className="mt-4">{children}</div>
+    </details>
+  ) : (
+    children
+  );
 
 /** What to look at before a text is taken. */
 export function LookFirst({
@@ -245,7 +264,7 @@ export function Slip({
       {now.trim() !== "" && fit !== "there" && (
         <details className="text-mh-sm">
           <summary className="mh-link w-fit cursor-pointer">
-            {isStale ? "What stands there now" : "It takes the place of this"}
+            {isStale ? "Show what stands there now" : "Show what it replaces"}
           </summary>
           <p className="mt-1 max-h-32 overflow-y-auto wrap-anywhere whitespace-pre-line text-mh-ink-soft">
             {now}
