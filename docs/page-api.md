@@ -630,7 +630,7 @@ What the server has said stays on the device: `PageCopy` with its `mark`, by per
 
 ## Errors
 
-**If a call that asks a service gets no answer,** such as one that connects a channel, the page waits longer before each repeat: 1, 2, 4, 8 and then 15 seconds. All others go again after a second, once the copy could be asked for. After a minute the page says that nobody knows.
+**If a call that asks a service gets no answer,** such as one for the list of AI models, the page waits longer before each repeat: 1, 2, 4, 8 and then 15 seconds. All others go again after a second, once the copy could be asked for. After a minute the page says that nobody knows.
 
 Each error has a `code` in `extensions`, and a message for people that says what to do. `errorName` is the name of a declared error, such as `OwnWords`, for `refusalOf({ name })`. No message has a title or a text in it.
 
