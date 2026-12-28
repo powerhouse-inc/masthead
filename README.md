@@ -1,61 +1,35 @@
-# Powerhouse project
+# Masthead
 
-This project is a Powerhouse package: document models, and the editors, drive apps, subgraphs and processors around them. `ph init` created it.
+A team plans, writes, approves and publishes posts in one place, with AI help, on Powerhouse. Posts go to the publication's own blog and to other places, such as Mastodon, WordPress or a webhook. It is a Powerhouse package: two document models, a drive app, two subgraphs, a processor and the pieces that send.
 
-## Docs
+Masthead is a development version (`1.0.0-dev.1`). No channel has been tried with a real account yet.
 
-The Powerhouse docs that match this project's version are installed with it. Start with `node_modules/@powerhousedao/ph-cli/dist/docs/README.md`. `AGENTS.md` points coding agents at the same docs.
+## Install
 
-## Run the project
+For a Switchboard and a Connect that you run: [docs/install.md](docs/install.md). Also read [who can read drafts](docs/who-can-read-drafts.md) before you install it, and [running Masthead](docs/operations.md) for backups.
 
-```bash
-npm run vetra
-```
-
-This runs `ph run vetra`: Vetra Studio and a Switchboard. The applications this project can run are its hosts, defined under `hosts/` and started with `ph run <host>` (for example `ph run vetra` or `ph run switchboard`). See `hosts/README.md`.
-
-## Add a module
-
-`ph generate` writes a module's files once. After that, they are yours. It also adds the module to the generated lists in its folder and to `powerhouse.manifest.json`.
-
-| Module                          | Command                                                   |
-| ------------------------------- | --------------------------------------------------------- |
-| Document model, with its editor | `ph generate document-model --name <name>`                |
-| Editor                          | `ph generate editor --name <name> --document-type <type>` |
-| Drive app                       | `ph generate app --name <name>`                           |
-| Processor                       | `ph generate processor --name <name>`                     |
-| Subgraph                        | `ph generate subgraph --name <name>`                      |
-
-Without a global install of `ph`, run the project's copy through your package manager, such as `npx ph-cli` or `pnpm exec ph-cli`.
-
-A document model with a `<name>.json` file or a `gen/` folder, and a subgraph class that extends `BaseSubgraph` but not `Subgraph`, are legacy code. 6.4 removes support for them. See `13-legacy-and-migration/01-legacy-code.md` in the docs.
-
-## npm scripts
-
-- `vetra`: runs the `vetra` host (`ph run vetra`): Vetra Studio and a Switchboard.
-- `connect`: runs the `connect` host (`ph run connect`).
-- `build`: builds the package with `ph build`.
-- `generate`: runs `ph generate`.
-- `test`, `test:watch`: run the tests with Vitest.
-- `test:coverage`: runs the tests and fails when reducer coverage is below 95%.
-- `tsc`, `tsc:watch`: type-check the project.
-- `lint`, `lint:fix`: check the code with oxlint, with type information. `lint:fix` fixes what it can.
-- `format`, `format:check`: format the code with oxfmt, or report files that need it.
-- `check-circular-imports`: lists the circular imports reachable from `index.ts`, with dpdm. It exits 0 even when it finds some.
-- `mcp`: runs the `reactor-mcp` server for coding agents. Its first tool call starts Vetra when it isn't running.
-
-## Check your work
-
-After a change, run these from the project root:
+## Develop
 
 ```bash
-npm run tsc
-npm run lint:fix
-npm run test
+pnpm install
+pnpm vetra
 ```
 
-After a change to a document model, also run `npm run test:coverage` and `ph model check`. See `01-get-started/07-check-your-work.md` in the docs.
+See [docs/development.md](docs/development.md) for the settings and tests. Powerhouse's docs for this version are in `node_modules/@powerhousedao/ph-cli/dist/docs/README.md`.
 
-## Build and publish
+```bash
+pnpm tsc
+pnpm lint
+pnpm test
+pnpm build
+```
 
-See `01-get-started/08-build-and-publish.md` in the docs.
+`pnpm build` also checks what the package holds and imports.
+
+## For other sites
+
+[docs/blog-api.md](docs/blog-api.md): read a publication's blog from another site.
+
+## License
+
+AGPL-3.0-only.
