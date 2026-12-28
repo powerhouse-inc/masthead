@@ -9,11 +9,19 @@ import {
   setDriveIcon,
   type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
-import type { DocumentModelModule } from "document-model";
+import {
+  AUTH_ACTION_TYPES,
+  baseActions,
+  DOCUMENT_SCOPE_ACTION_TYPES,
+  RESERVED_OPERATION_NAMES,
+  retract,
+  type DocumentModelModule,
+} from "document-model";
 import { realpathSync } from "node:fs";
 import { findPackageJSON } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Post } from "../../document-models/post/index.js";
+import { Publication } from "../../document-models/publication/index.js";
 import { ICON } from "./permissions/icon.js";
 import { checkHistory } from "./permissions/audit.js";
 import { enforcement } from "./permissions/enforcement.js";
@@ -69,6 +77,26 @@ const driveOf = async (id: string) =>
   (await reactor.client.read.get<DocumentDriveDocument>(id)).state.global;
 const send = async (id: string, action: Parameters<typeof signed>[2][number]) =>
   (await reactor.client.write.execute(id, "main", [action])).readable;
+
+/**
+ * Every operation that a document of this model takes: its own, and all that
+ * Powerhouse's base reducer and the reactor have for any document. By their own
+ * lists, so that this has whatever a later version adds.
+ */
+const operationsOn = (model: typeof Post | typeof Publication) =>
+  new Set([
+    ...model.documentModel.global.specifications.flatMap(({ modules }) =>
+      modules.flatMap(({ operations }) =>
+        operations.flatMap(({ name }) => name ?? []),
+      ),
+    ),
+    ...RESERVED_OPERATION_NAMES,
+    ...Object.keys(baseActions).map((name) =>
+      name.replace(/[A-Z]/g, "_$&").toUpperCase(),
+    ),
+    ...AUTH_ACTION_TYPES,
+    ...DOCUMENT_SCOPE_ACTION_TYPES,
+  ]);
 
 describe.runIf(ENFORCES)("where the reactor enforces policies", () => {
   it("a publication gets a new drive, whichever one is open", async () => {
@@ -174,6 +202,46 @@ describe.runIf(!ENFORCES)("a drive that somebody made", () => {
     expect(permissions.protected.has(theirs)).toBe(true);
     expect(permissions.grant(theirs, ada)).toBe("READ");
     expect(permissions.owners.get(theirs)).toBe(bo);
+  });
+
+  it("gives nobody a way to take back what was done in it", async () => {
+    const mine = await reactor.addDrive(ada);
+    const { publicationId } = await reactor.create(ada, { driveId: mine });
+    const run = (name: string, args: object, by = ada) =>
+      reactor.run(name, { driveId: mine, ...args }, by);
+    await run("mastheadAddMember", { id: eli, name: "Eli", role: "ADMIN" });
+    await run("mastheadRemoveMember", { id: ada }, eli);
+    // The drive is still theirs, so they can give themselves rights to it.
+    const { doors } = reactor;
+    await doors.grant(ada, mine, ada, "WRITE");
+    const { results } = await reactor.client.read.getOperations(publicationId);
+    const removal = results.find(({ action }) =>
+      action.type.startsWith("REMOVE_MEMBER"),
+    );
+    await expect(
+      doors.send(ada, publicationId, retract(removal!.action.id)),
+    ).rejects.toThrow("FORBIDDEN");
+    await expect(run("mastheadMe", {})).resolves.toMatchObject({
+      member: null,
+    });
+  });
+
+  it("keeps every operation on what is in it for the Switchboard", async () => {
+    const mine = await reactor.addDrive(ada);
+    const { publicationId } = await reactor.create(ada, { driveId: mine });
+    const postId = await reactor.newPost(mine, ada);
+    const { authorization } = switchboard();
+    for (const [id, model] of [
+      [publicationId, Publication],
+      [postId, Post],
+    ] as const) {
+      const open: string[] = [];
+      for (const type of operationsOn(model)) {
+        if (await authorization.canMutate(id as DriveId, type, ada))
+          open.push(type);
+      }
+      expect(open).toEqual([]);
+    }
   });
 
   it("can be of the kind that has no list of its files", async () => {

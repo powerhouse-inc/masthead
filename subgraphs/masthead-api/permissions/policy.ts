@@ -126,6 +126,21 @@ export const GROUP_OPERATIONS = [
 ];
 
 /**
+ * What Powerhouse's base reducer does to any document, besides its policy and
+ * its place. No policy allows it. Where none counts, the tables have to refuse
+ * it: `RETRACT` takes back any action, whoever did it.
+ */
+export const BASE_OPERATIONS = [
+  "RETRACT",
+  "UNDO",
+  "REDO",
+  "NOOP",
+  "SET_NAME",
+  "SET_PREFERRED_EDITOR",
+  "SET_SLUG",
+];
+
+/**
  * What there is to do to a drive. Its listeners, triggers and sharing belong to
  * each Connect, and nobody changes them on the Switchboard.
  */

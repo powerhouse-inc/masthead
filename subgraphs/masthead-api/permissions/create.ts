@@ -25,10 +25,11 @@ import { isMarked, mark } from "./marks.js";
 import { withOwnId } from "./own-id.js";
 import { parentsOf } from "./parents.js";
 import {
+  allOperations,
+  BASE_OPERATIONS,
   groupsOf,
   policiesOf,
   sameGrants,
-  allOperations,
   serverOperations,
   type Policy,
 } from "./policy.js";
@@ -354,7 +355,9 @@ export async function reserve(
   const operations = [
     // Without a policy, nothing but the tables refuses what people do past the
     // API, whatever rights to the drive they have.
-    ...(isEnforcing() ? serverOperations(policy) : allOperations(policy)),
+    ...(isEnforcing()
+      ? serverOperations(policy)
+      : [...allOperations(policy), ...BASE_OPERATIONS]),
     ...AUTH_ACTION_TYPES,
     ...DOCUMENT_SCOPE_ACTION_TYPES,
   ];
