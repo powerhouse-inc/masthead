@@ -15,7 +15,13 @@ import { useHasThreeColumns, useIsPhone } from "../../lib/use-width.js";
 import { useGoOn } from "../../lib/use-shortcuts.js";
 import type { NewPart } from "../../lib/what-is-new.js";
 import { EmptyState, LinkButton, Tabs, useToaster } from "../../ui/index.js";
+import { aiDoor, useAiDoor } from "../../lib/ai-door.js";
+import { useAddress } from "./address.js";
 import { After } from "./After.js";
+import { AiButton } from "./ai/AiButton.js";
+import { AiPart } from "./ai/AiPart.js";
+import { useVideosOf } from "./ai/use-videos-of.js";
+import { useWords } from "./ai/use-words.js";
 import { AskFirst } from "./AskFirst.js";
 import { isLocked, type Draft } from "./draft.js";
 import { useDraft, useDraftView, useUploads } from "./drafts.js";
@@ -36,6 +42,7 @@ import { withChange } from "./refused.js";
 import { ReviewPart } from "./ReviewPart.js";
 import { Side } from "./Side.js";
 import { asksHere, stepOf } from "./step.js";
+import { fieldOf } from "./typed.js";
 import { Problems } from "./Problems.js";
 import { TextColumn } from "./TextColumn.js";
 import { Title } from "./Title.js";
@@ -73,11 +80,12 @@ function Open({ post, tab }: { post: PostDoc; tab: string | null }) {
   return draft && <Writing draft={draft} tab={tab} />;
 }
 
-type View = "text" | "preview" | "review";
+type View = "text" | "preview" | "review" | "ai";
 const PHONE_VIEWS = [
   { id: "text", label: "Text" },
   { id: "preview", label: "Preview" },
   { id: "review", label: "Review" },
+  { id: "ai", label: "AI" },
 ] as const;
 
 function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
@@ -132,10 +140,11 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     onOpen: openPart,
   });
 
+  const showText = useCallback(() => setShown("text"), []);
   const ways = useWays({
     ...{ draft, page, reading, openId, settled: advice.settled },
     ...{ choose, setWhose },
-    onText: useCallback(() => setShown("text"), []),
+    onText: showText,
     onReview: useCallback(() => setShown("review"), []),
   });
   useGoOn(page, ways.goOn);
@@ -155,6 +164,22 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     },
     [uploads, target, say],
   );
+
+  const follow = useAddress(draft, view, locked);
+  const task = useAiDoor(post.id);
+  const [taskBefore, setTaskBefore] = useState(task);
+  // A phone has a view of its own for it. Elsewhere it stands beside the text.
+  if (taskBefore !== task) {
+    setTaskBefore(task);
+    if (task !== null) setShown("ai");
+    else if (shown === "ai") setShown("text");
+  }
+  const showView = (next: View) => {
+    if (next === "ai" && task === null) aiDoor.open(post.id, "draft");
+    setShown(next);
+  };
+  useVideosOf(post.id);
+  const onWords = useWords({ draft, page, choose, onText: showText });
 
   const mayHandle = can(room.me.role, "handleDelivery", false);
   const refused = useRefusedChange(post, place);
@@ -195,6 +220,13 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
               spot={nextStep}
             />
             <SlotButton post={post} onOpen={openPlan} />
+            {!isPhone && (
+              <AiButton
+                postId={post.id}
+                isOpen={task !== null}
+                mayWrite={!locked}
+              />
+            )}
             <More draft={draft} post={post} />
           </Head>
           <Notices draft={draft} view={view} />
@@ -206,6 +238,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
               isLocked={locked}
               whose={whose}
               next={input}
+              onType={follow}
             />
             <TakenOut of={({ key }) => key === "title"} />
           </ReadArea>
@@ -227,7 +260,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
               name="mh-cx-view"
               tabs={PHONE_VIEWS}
               selected={shown}
-              onSelect={setShown}
+              onSelect={showView}
             />
           </div>
           {/* What the three views of a phone show. */}
@@ -235,6 +268,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
             <div
               className="mh-cols"
               data-view={shown}
+              data-ai={task !== null || undefined}
               id="mh-cx-panel"
               role="tabpanel"
               aria-labelledby={place ? tabId(place.channelId) : undefined}
@@ -258,6 +292,22 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
               <Side
                 isStacked={!hasThreeColumns && !isPhone}
                 isAsked={asksHere(post, room, now)}
+                ai={
+                  task !== null && (
+                    <AiPart
+                      draft={draft}
+                      view={view}
+                      typed={advice.typed}
+                      place={place}
+                      field={(place && fieldOf(place, view.words)) ?? "body"}
+                      input={input}
+                      follow={follow}
+                      task={task}
+                      mayWrite={!locked}
+                      onWords={onWords}
+                    />
+                  )
+                }
                 preview={
                   place && (
                     <PreviewPart post={previewed} place={place} caret={caret} />

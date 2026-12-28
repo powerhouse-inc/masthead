@@ -43,6 +43,31 @@ export interface Added {
   unused: Refusal | null;
 }
 
+/** Uses a file that is in the post where it was asked for. */
+export async function putToUse(
+  now: Draft,
+  act: Ready["actions"],
+  mediaId: string,
+  { channelId, isCover }: Pick<Upload, "channelId" | "isCover">,
+  /** The one that the person knew of when they sent it. */
+  approval: string | null,
+): Promise<Refusal | null> {
+  const { postId } = now;
+  const answer =
+    channelId !== null
+      ? await now.change(
+          (on) => act.editDestination(postId, channelId, { mediaId }, on),
+          { approval },
+        )
+      : isCover || now.view().post.state.coverId == null
+        ? await now.change(
+            ({ seenReviews }) => act.setCover(postId, mediaId, seenReviews),
+            { approval },
+          )
+        : null;
+  return answer?.ok === false ? answer.error : null;
+}
+
 export function createUploads({
   draft,
   actions,
@@ -64,31 +89,6 @@ export function createUploads({
     if (one) forget(one.address);
     set(all.filter((candidate) => candidate.id !== id));
   };
-
-  /** Uses the new file where it was asked for. */
-  async function putToUse(
-    mediaId: string,
-    { channelId, isCover }: Upload,
-    approval: string | null,
-  ) {
-    const now = draft();
-    const act = actions();
-    if (!now || !act) return null;
-    const { postId } = now;
-    const answer =
-      channelId !== null
-        ? await now.change(
-            (on) => act.editDestination(postId, channelId, { mediaId }, on),
-            { approval },
-          )
-        : isCover || now.view().post.state.coverId == null
-          ? await now.change(
-              ({ seenReviews }) => act.setCover(postId, mediaId, seenReviews),
-              { approval },
-            )
-          : null;
-    return answer?.ok === false ? answer.error : null;
-  }
 
   async function send(id: number): Promise<Added | null> {
     const one = all.find((candidate) => candidate.id === id);
@@ -121,7 +121,12 @@ export function createUploads({
     drop(id);
     // Somebody may have described it already, since it is in the post by now.
     if (alt !== about.alt) draft()?.write(`alt:${mediaId}`, alt, about.alt);
-    const unused = await putToUse(mediaId, last ?? one, approval);
+    const then = draft();
+    const doing = actions();
+    if (!then || !doing) return { mediaId, unused: null };
+    const unused = await putToUse(
+      ...([then, doing, mediaId, last ?? one, approval] as const),
+    );
     return { mediaId, unused };
   }
 

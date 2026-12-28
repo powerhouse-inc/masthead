@@ -1,3 +1,4 @@
+import { newRequest } from "./asking.js";
 import { seenIn, stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blocking, problems } from "../../../lib/compose.js";
@@ -277,12 +278,20 @@ describe("the rest", () => {
 
   it("finds ideas that the publication hasn't had", async () => {
     const { actions } = atDesk(sampleNewsroom());
-    const first = await value(actions.findIdeas(sunday));
+    const find = async () => {
+      const asking = { request: newRequest() };
+      return (await value(actions.findIdeas({ slot: sunday }, asking))).ideas;
+    };
+    const first = await find();
     expect(first).toHaveLength(3);
-    const post = { title: first[0], status: "IDEA", destinations: [] } as const;
+    const post = {
+      title: first[0].title,
+      status: "IDEA",
+      destinations: [],
+    } as const;
     await value(actions.createPost(post));
-    await value(actions.findIdeas(sunday));
-    expect(await value(actions.findIdeas(sunday))).toEqual(first.slice(1));
+    await find();
+    expect(await find()).toEqual(first.slice(1));
   });
 
   it("has an empty publication, too", () => {

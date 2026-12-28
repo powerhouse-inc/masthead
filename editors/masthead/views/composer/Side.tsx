@@ -12,6 +12,7 @@ import { useHandsOff } from "./use-hands-off.js";
 export function Side({
   isStacked,
   isAsked,
+  ai,
   preview,
   review,
 }: {
@@ -19,6 +20,8 @@ export function Side({
   isStacked: boolean;
   /** The review asks this person for something, which can't wait below. */
   isAsked: boolean;
+  /** The AI, while it is open. Above both, wherever they stand. */
+  ai: ReactNode;
   preview: ReactNode;
   review: ReactNode;
 }) {
@@ -63,6 +66,7 @@ export function Side({
   );
   return (
     <div ref={side} className="mh-side">
+      {ai && <div className="mh-cx-ai">{ai}</div>}
       {isReviewFirst ? [second, first] : [first, second]}
     </div>
   );

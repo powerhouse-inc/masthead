@@ -10,6 +10,7 @@ import { quoted, slotOf, standing, titleOf } from "../../lib/standing.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk } from "../../lib/verdicts.js";
 import { EmptyState, LinkButton } from "../../ui/index.js";
+import { DeskVideos } from "../composer/ai/DeskVideos.js";
 import { useUnsaved } from "../composer/drafts.js";
 import { PublishingNotes } from "../PublishingNotes.js";
 import { ReadPanel } from "../ReadPanel.js";
@@ -95,6 +96,7 @@ function Needs() {
           ))}
         </ul>
       )}
+      <DeskVideos />
       <Waiting />
     </section>
   );

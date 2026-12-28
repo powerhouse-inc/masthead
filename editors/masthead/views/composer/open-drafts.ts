@@ -6,9 +6,12 @@
  *
  * It knows no React. `drafts.tsx` hands it to the screens.
  */
-import type { Newsroom, PostDoc, Ready } from "../../lib/newsroom.js";
+import { forTheTab } from "../../lib/device.js";
+import { createVideos } from "../../lib/made-videos.js";
+import type { AiVideo, Newsroom, PostDoc, Ready } from "../../lib/newsroom.js";
 import { fieldsOf, isSaved, type Field } from "../../lib/words.js";
 import { titleOf } from "../../lib/standing.js";
+import { createQuestions, type Kind, type Questions } from "./ai/questions.js";
 import { createBeside, type BesideWords } from "./beside.js";
 import { createDraft, type Draft, type Kept } from "./draft.js";
 import {
@@ -37,8 +40,16 @@ export type Drafts = ReturnType<typeof createDrafts>;
 export interface DraftsOptions {
   newsroom: Newsroom;
   storage: Storage;
+  /** What a reload of this tab still has. */
+  tab?: Storage;
   openPage?: typeof openSession;
 }
+
+/** An answer of the AI has come, or won't, or a video is over. */
+export type Heard = { postId: string } & (
+  | { kind: Kind; isThere: boolean }
+  | { video: AiVideo }
+);
 
 /**
  * Why words can't go into their post without the person: it is approved, others
@@ -86,6 +97,7 @@ const PATIENCE = 10_000;
 export function createDrafts({
   newsroom,
   storage,
+  tab = forTheTab,
   openPage = openSession,
 }: DraftsOptions) {
   const first = readyIn(newsroom);
@@ -102,6 +114,10 @@ export function createDrafts({
   const hidden = new Set<string>();
   /** Files on their way, also after the screen is closed. */
   const uploads = new Map<string, Uploads>();
+  /** What was asked of the AI, and what it has answered. */
+  const questions = new Map<string, Questions>();
+  const whose = `${publicationId}:${personId}`;
+  let heard = (_: Heard) => {};
   const settling = new Map<string, Promise<void>>();
   /** On how many screens each is. */
   const shown = new Map<string, number>();
@@ -158,10 +174,21 @@ export function createDrafts({
       },
     };
   }
+  const videos = createVideos({
+    ...{ key: whose, store: storage },
+    ask: () => {
+      const now = ready();
+      return now && ((postId) => now.actions.videosOf(postId));
+    },
+    onOver: (video) => heard({ postId: video.postId, video }),
+  });
+
   /** At once. What isn't saved stays on the device, for the next page. */
   function end() {
     if (isOver) return;
     isOver = true;
+    videos.end();
+    for (const one of questions.values()) one.end();
     const all = [...drafts.values()];
     drafts.clear();
     for (const draft of all) draft.close();
@@ -402,6 +429,31 @@ export function createDrafts({
       uploads.set(postId, known);
       return known;
     },
+    questions: (postId: string): Questions => {
+      const known: Questions =
+        questions.get(postId) ??
+        createQuestions({
+          ...{ postId, key: whose, store: tab },
+          actions: () => ready()?.actions ?? null,
+          onAnswer(kind, isThere) {
+            const begun = kind === "video" ? known.view().video?.value : null;
+            if (!begun) return heard({ postId, kind, isThere });
+            // From here on it goes by itself.
+            videos.follow(begun);
+            known.discard("video");
+          },
+        });
+      questions.set(postId, known);
+      return known;
+    },
+    videos,
+    /** Tells one listener of each answer of the AI, on whatever screen. */
+    hear: (listener: (one: Heard) => void) => {
+      heard = listener;
+      return () => {
+        if (heard === listener) heard = () => {};
+      };
+    },
     open: (postId: string) => {
       shown.set(postId, (shown.get(postId) ?? 0) + 1);
       draftOf(postId)?.look();
@@ -497,6 +549,7 @@ export function createDrafts({
     isIdle: () =>
       drafts.size === 0 &&
       [...uploads.values()].every((one) => one.view().length === 0) &&
+      [...questions.values()].every((one) => !one.isAsking()) &&
       !beside.isSending() &&
       !beside.isLoose(),
     /** The app is closed. What is on its way still ends. */

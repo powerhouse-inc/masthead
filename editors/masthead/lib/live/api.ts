@@ -1,6 +1,6 @@
 /** Asks Masthead's API of one Switchboard, as one person. */
 import type { Action } from "document-model";
-import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
+import { Cancelled, NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 
 /** Who works here, and with which key. In Connect, Renown has both. */
 export interface Desk {
@@ -35,6 +35,8 @@ export interface CallOptions {
   limit?: number;
   /** For the few questions that anybody may ask. */
   isOpen?: boolean;
+  /** Aborted, it ends in `Cancelled`, and nobody waits for the answer. */
+  signal?: AbortSignal;
 }
 
 /** So long most calls may take. */
@@ -79,8 +81,12 @@ export function createApi({
     init: RequestInit,
     limit: number,
     read: (response: Response) => Promise<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
+    if (signal?.aborted) throw new Cancelled("Nobody waits for it");
     const stop = new AbortController();
+    const abort = () => stop.abort();
+    signal?.addEventListener("abort", abort);
     const timer = setTimeout(() => stop.abort(), limit);
     try {
       return await read(
@@ -91,10 +97,12 @@ export function createApi({
       );
     } catch (error) {
       if (error instanceof Refused || error instanceof NotLetIn) throw error;
+      if (signal?.aborted) throw new Cancelled("Nobody waits for it");
       // Not what `fetch` said: it can hold the address.
       throw new NoAnswer("There was no answer");
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
     }
   }
 
@@ -102,7 +110,7 @@ export function createApi({
   async function call<T>(
     query: string,
     variables: object = {},
-    { limit = LIMIT, isOpen = false }: CallOptions = {},
+    { limit = LIMIT, isOpen = false, signal }: CallOptions = {},
   ): Promise<T> {
     const init = {
       method: "POST",
@@ -112,7 +120,7 @@ export function createApi({
       },
       body: JSON.stringify({ query, variables }),
     };
-    return request("/graphql/masthead-api", init, limit, async (response) => {
+    const read = async (response: Response) => {
       const body = await bodyOf(response);
       const error = body?.errors?.at(0);
       if (error) {
@@ -127,7 +135,8 @@ export function createApi({
       }
       if (!response.ok || !body?.data) throw new NoAnswer("No answer of ours");
       return Object.values(body.data)[0] as T;
-    });
+    };
+    return request("/graphql/masthead-api", init, limit, read, signal);
   }
 
   return { base, driveId, desk, call, headers, request };

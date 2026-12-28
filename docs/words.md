@@ -120,3 +120,18 @@ What one can do something about **needs you**. What only somebody else can do **
 A sentence at the bottom left names the post that it is about: “How to tell a dead battery” is approved. It goes out today at 16:00.
 
 Publishing can be **switched off** by whoever runs the Switchboard. A post is **held back** if Masthead doesn’t send it although it is due.
+
+## The AI
+
+It says what it does, without sparkles or magic. It only suggests.
+
+| The button          | What it does                                                                      |
+| ------------------- | --------------------------------------------------------------------------------- |
+| Ask the AI          | Opens it beside the text. “Check with the AI” for whoever can’t write in the post |
+| Apply, Discard      | Takes a suggestion into the post, with Undo, or throws it away                    |
+| Stop waiting        | Gives up on an answer. It may still be paid for                                   |
+| Find ideas for it   | Ideas for a free slot. In the calendar, “Find ideas”                              |
+| Write a draft of it | Makes a draft from the idea, with its brief, and offers to write it               |
+| Keep as idea        | Keeps the title and the brief, without a text                                     |
+
+Images and videos from it are “made with AI”.

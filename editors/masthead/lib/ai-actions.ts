@@ -1,5 +1,30 @@
 /** What a person can do with the AI, and what it costs. Part of `Actions`. */
-import type { Answering, SlotChoice } from "./actions.js";
+import type { Answering, Revised } from "./actions.js";
+import type {
+  AiCheck,
+  AiChoices,
+  AiDraft,
+  AiIdeas,
+  AiImages,
+  AiPrice,
+  AiPrompt,
+  AiRewrite,
+  AiTeasers,
+  AiVideo,
+  Asking,
+  IdeasWish,
+  ImagesOrder,
+  ImagesWish,
+  Kept,
+  MadeFile,
+  PostText,
+  RewriteWish,
+  TeasersWish,
+  VideoOrder,
+  VideoWish,
+} from "./ai-types.js";
+
+export type * from "./ai-types.js";
 
 export type AiKind = "text" | "image" | "video";
 
@@ -74,9 +99,62 @@ export interface AiState {
   videosLostOnKeyRemoval: number | null;
 }
 
-export interface AiActions {
-  /** Titles that fit the publication and that it hasn't had yet. */
-  findIdeas(slot: SlotChoice): Answering<readonly string[]>;
+/**
+ * All of it is a suggestion: nothing here changes a post, but for `addMade`,
+ * which is an ordinary change by the person.
+ *
+ * Whatever costs money takes an `Asking`, and is paid once for its `request`:
+ * - No answer after some minutes ends in `UNHEARD`. The same call again, word
+ *   for word, ends in the answer that got lost.
+ * - `CANCELLED` comes as soon as the person has given up.
+ * - Every other no is about this request for good, so another try needs another.
+ * `mayRepeat` in `asking.ts` tells them apart.
+ */
+export interface AiQuestions {
+  /** Titles that the publication hasn't had yet, each with a brief. */
+  findIdeas(wish: IdeasWish, asking: Asking): Answering<AiIdeas>;
+  writeDraft(brief: string, asking: Asking): Answering<AiDraft>;
+  rewrite(wish: RewriteWish, asking: Asking): Answering<AiRewrite>;
+  /** One for each channel, within its limit. */
+  writeTeasers(wish: TeasersWish, asking: Asking): Answering<AiTeasers>;
+  checkText(post: PostText, asking: Asking): Answering<AiCheck>;
+  /** Words for an image, from the post. Paid like a text. */
+  writeImagePrompt(post: PostText, asking: Asking): Answering<AiPrompt>;
+
+  /**
+   * What the models can be asked for. It may ask the service, so call it only
+   * once somebody does something with the AI, and not when a page opens.
+   */
+  aiChoices(): Answering<AiChoices>;
+  /** Costs nothing. The same goes for `priceVideo`. */
+  priceImages(wish: ImagesWish & { withImage: boolean }): Answering<AiPrice>;
+  makeImages(order: ImagesOrder, asking: Asking): Answering<AiImages>;
+
+  /** For editors and admins, as all that is about videos. */
+  priceVideo(wish: VideoWish & { withImage: boolean }): Answering<AiPrice>;
+  /**
+   * Ends once it has begun. While one is being made, the next one is refused,
+   * and `postId` of the refusal says where that one is.
+   */
+  makeVideo(order: VideoOrder, asking: Asking): Answering<AiVideo>;
+  /** One's own videos for a post, the newest first. Asks nobody outside. */
+  videosOf(postId: string): Answering<readonly AiVideo[]>;
+
+  /** An address that an `<img>` or a `<video>` can show, for who asked for it. */
+  loadMade(file: MadeFile): Answering<string>;
+  /** Puts it into the post, marked as made with AI. As `addMedia`. */
+  addMade(
+    postId: string,
+    file: MadeFile,
+    alt: string,
+    seenReviews?: number,
+  ): Answering<Revised & { mediaId: string }>;
+
+  /** For a page that was closed before the answer came. Costs nothing. */
+  keptAnswer(request: string): Answering<Kept>;
+}
+
+export interface AiActions extends AiQuestions {
   /** For admins. */
   aiModels(kind: AiKind): Answering<AiOffer>;
   /** For admins. */

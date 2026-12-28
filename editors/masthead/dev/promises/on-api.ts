@@ -42,6 +42,7 @@ import {
   createLiveNewsroom,
   type LiveNewsroom,
 } from "../../lib/live/live-newsroom.js";
+import { pretendAi } from "./pretend-ai.js";
 import { pageOf, type Outside, type TestPage, type World } from "./world.js";
 
 export const BASE = "http://switchboard.example";
@@ -144,6 +145,7 @@ export async function openPage(options: {
     if (!isOnline) throw new TypeError("Failed to fetch");
   };
   let isBack = () => {};
+  let isLosing = false;
   let heard = 0;
   const newsroom = createLiveNewsroom({
     ...{ base: BASE, driveId, desk, modules, now, keeping },
@@ -164,6 +166,10 @@ export async function openPage(options: {
       assertOnline();
       const response = await switchboard.answer(url, init);
       assertOnline();
+      if (isLosing && body.includes("mastheadAi")) {
+        isLosing = false;
+        throw new TypeError("Failed to fetch");
+      }
       if (body.includes("mastheadRoom(")) heard = number;
       return response;
     },
@@ -190,6 +196,7 @@ export async function openPage(options: {
         isOnline = next;
         if (next) isBack();
       },
+      loseNextAnswer: () => void (isLosing = true),
       async catchUp() {
         const { length } = requests;
         isBack();
@@ -259,6 +266,7 @@ export async function startOnApi({
     isPublishing ? { relationalDb: testDatabase } : {},
   );
   const switchboard = switchboardOn(reactor);
+  const ai = await pretendAi(switchboard.files);
   const pages: ApiPage[] = [];
   const caughtUp = () => Promise.all(pages.map((page) => page.catchUp()));
   const world = isPublishing ? await startOutside(caughtUp) : undefined;
@@ -274,6 +282,7 @@ export async function startOnApi({
       }
       return used;
     },
+    finishVideos: () => ai.finishVideos(),
     async open() {
       // Those of the test before would go on asking until the end.
       for (const page of pages.splice(0)) page.close();
@@ -314,6 +323,7 @@ export async function startOnApi({
     async stop() {
       for (const page of pages) page.close();
       await world?.stop();
+      await ai.stop();
       await reactor.stop();
     },
   };

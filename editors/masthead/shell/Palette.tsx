@@ -1,6 +1,7 @@
 /** Ctrl or Cmd+K: every post and every command, two letters away. */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { aiCommandsFor } from "../lib/ai-commands.js";
 import {
   commandsFor,
   findCommands,
@@ -12,7 +13,7 @@ import {
 import { useIdeas } from "../lib/use-tray.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import { useOlder } from "../lib/use-older.js";
-import { goTo } from "../lib/use-place.js";
+import { goTo, usePlace } from "../lib/use-place.js";
 import { Modal } from "../ui/Dialog.js";
 import { StatusMark } from "../ui/index.js";
 import { OlderNote } from "../views/calendar/OlderNote.js";
@@ -27,6 +28,8 @@ export function Palette({ onClose }: { onClose: () => void }) {
   const room = useRoom();
   const now = useMinute();
   const { extras, isDark, setDark } = useHost();
+  const { view, id } = usePlace();
+  const open = view === "post" ? posts.find((one) => one.id === id) : undefined;
   const { save, retry, drop, failed, sending } = useIdeas();
   const [query, setQuery] = useState("");
   const typed = useRef("");
@@ -48,6 +51,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
 
   const commands = useMemo(
     () => [
+      ...(open ? aiCommandsFor(open, room) : []),
       ...commandsFor(posts, room, now),
       { key: "idea", label: "Write down an idea", fill: IDEA },
       {
@@ -57,7 +61,7 @@ export function Palette({ onClose }: { onClose: () => void }) {
       },
       ...(extras ?? []),
     ],
-    [posts, room, now, extras, isDark, setDark],
+    [open, posts, room, now, extras, isDark, setDark],
   );
   const found = useMemo(() => {
     const some = findCommands(commands, query);

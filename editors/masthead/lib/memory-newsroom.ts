@@ -11,6 +11,7 @@ import type { ChannelOf } from "../../../lib/compose.js";
 import type { ModuleOf } from "../../../lib/deliveries.js";
 import { slotTimes } from "../../../lib/slots.js";
 import { createAiServer, memoryAi, type SampleAi } from "./memory-ai.js";
+import type { SampleIdea } from "./memory-suggestions.js";
 import {
   answer,
   fail,
@@ -60,8 +61,8 @@ export interface MemoryOptions {
   offset?: number;
   /** How long the pretended server takes to answer, in milliseconds. */
   delay?: number;
-  /** Titles that the pretended AI finds, a few at a time. */
-  ideas?: readonly (readonly string[])[];
+  /** What the pretended AI finds, a few at a time. */
+  ideas?: readonly (readonly SampleIdea[])[];
   /** Addresses of the images that the posts come with, by their `ref`. */
   images?: ReadonlyMap<string, string>;
   /** What connecting takes, by module. */
@@ -111,7 +112,7 @@ export interface Memory {
     onPosts: readonly { postId: string; step: PostStep }[],
   ): void;
   keepFile(ref: string, file: File): void;
-  ideas(): readonly string[];
+  ideas(): readonly SampleIdea[];
   /** False while whoever runs the server has stopped publishing. */
   isPublishing(): boolean;
   /** Whether a channel says no this once, for a reason nobody could know. */
@@ -351,7 +352,10 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
 
   // One server for all desks: what one breaks or connects, the others see.
   const channels = channelSteps(shared, forms);
-  const aiServer = createAiServer(ideas.length > 0, options.ai);
+  const aiServer = createAiServer(
+    ...([ideas.length > 0, options.ai] as const),
+    () => state().monthlyBudgetUsd,
+  );
 
   function deskOf(memberId: string): MemoryNewsroom {
     let myId = memberId;

@@ -4,10 +4,11 @@ import type { NewDraft, Start } from "../../lib/new-draft.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { useIsPhone } from "../../lib/use-width.js";
 import { Field } from "../../ui/index.js";
+import { SlotIdeas } from "../composer/ai/SlotIdeas.js";
 import { AiAbout, whyNoDraft } from "./AiStart.js";
 
 export function Starts({
-  draft: { start, title, brief },
+  draft: { start, title, brief, when },
   form,
   onChange,
 }: {
@@ -20,6 +21,7 @@ export function Starts({
   const isPhone = useIsPhone();
   const whyNoAi = whyNoDraft(ready, room);
   const hasBrief = brief.trim() !== "";
+  const slot = when.kind === "at" ? when : null;
   const card = (id: Start, name: string, about: ReactNode, isOff = false) => (
     <label className="mh-choice">
       <input
@@ -38,6 +40,20 @@ export function Starts({
   return (
     <fieldset className="grid min-w-0 gap-2">
       <legend className="mh-label">How do you want to start?</legend>
+      {slot && slot.slotId !== null && (
+        <SlotIdeas
+          key={`${slot.at} ${slot.slotId}`}
+          slot={{ at: new Date(slot.at), slotId: slot.slotId }}
+          presetId={
+            room.publication.slots.find(({ id }) => id === slot.slotId)
+              ?.presetId ?? null
+          }
+          mayPlan={false}
+          onPick={({ title, brief }) =>
+            onChange({ title, brief, start: whyNoAi ? "brief" : "ai" })
+          }
+        />
+      )}
       {card(
         "blank",
         "Blank",

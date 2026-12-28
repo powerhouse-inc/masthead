@@ -8,6 +8,8 @@ import {
   type MemoryNewsroom,
 } from "../../lib/memory-newsroom.js";
 import { applied } from "../../lib/memory-posts.js";
+import { IDEAS } from "../sample-publication.js";
+import { SAMPLE_AI } from "../sample-ai.js";
 import { pageOf, value, type World } from "./world.js";
 
 const { actions, reducer, utils } = Publication;
@@ -18,6 +20,8 @@ const NO_KEYS = {
   ...{ description: null, signIn: false, callbackAddress: null },
   fields: [],
 };
+
+let skip = (_: number) => {};
 
 export const onMemory: World = {
   open() {
@@ -44,12 +48,17 @@ export const onMemory: World = {
       ...{ publication, posts: [], me: PEOPLE.admin, modules },
       usedBefore: [USED],
       forms: { webhook: NO_KEYS },
+      ...{ ideas: IDEAS, ai: SAMPLE_AI },
     });
+    skip = (time) => room.skip(time);
     const page = (address: string) => {
       const newsroom = room.deskOf(address);
       const catchUp = () => Promise.resolve();
       const setOnline = (isOnline: boolean) => newsroom.setOnline(isOnline);
-      return pageOf({ address, newsroom, setOnline, catchUp });
+      const loseNextAnswer = () => newsroom.loseNextAnswer();
+      return pageOf({
+        ...{ address, newsroom, setOnline, catchUp, loseNextAnswer },
+      });
     };
     return Promise.resolve({
       ada: page(PEOPLE.admin),
@@ -76,4 +85,5 @@ export const onMemory: World = {
     },
     arrived: () => room.arrived(),
   },
+  finishVideos: () => Promise.resolve(skip(60_000)),
 };

@@ -20,6 +20,8 @@ export interface TestPage {
   setOnline: (isOnline: boolean) => void;
   /** Ends once the page has what others have done until now. */
   catchUp: () => Promise<void>;
+  /** The next question about the AI is answered, and nobody hears it. */
+  loseNextAnswer: () => void;
   ready: () => Ready;
   actions: Actions;
   post: (postId: string) => PostDoc;
@@ -45,12 +47,17 @@ export interface World {
   outside?: Outside;
   /** The address that another publication's blog had until now. */
   usedBefore?: () => Promise<string>;
+  /** The service has made all videos that are on their way. */
+  finishVideos: () => Promise<void>;
   stop?: () => Promise<void>;
 }
 
 /** What a page has beside its own parts. */
 export function pageOf(
-  parts: Pick<TestPage, "address" | "newsroom" | "setOnline" | "catchUp">,
+  parts: Pick<
+    TestPage,
+    "address" | "newsroom" | "setOnline" | "catchUp" | "loseNextAnswer"
+  >,
 ): TestPage {
   const ready = () => {
     const now = parts.newsroom.snapshot();

@@ -132,10 +132,12 @@ function assertStep({ state }: PostDoc, seen: SeenStep = stepSeen(state)) {
   if (state.status !== seen.status) throw new Refused("WrongStatus");
 }
 
-export function writingActions(memory: Memory): WritingActions {
-  const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
-  /** Whatever the text is by now, which is why it says what it was. */
-  const revised = (
+type Who = Parameters<Parameters<typeof change>[3]>[0];
+
+/** Whatever the text is by now, which is why it says what it was. */
+export const revisedIn =
+  (memory: Memory) =>
+  (
     postId: string,
     step: (who: Who) => PostStep,
     seenReviews?: number,
@@ -146,7 +148,10 @@ export function writingActions(memory: Memory): WritingActions {
     const { state } = change(memory, postId, "editPost", steps, on);
     return { madeOn, contentRevision: state.contentRevision };
   };
-  type Who = Parameters<Parameters<typeof change>[3]>[0];
+
+export function writingActions(memory: Memory): WritingActions {
+  const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
+  const revised = revisedIn(memory);
   const edited = (
     postId: string,
     steps: (who: Who) => PostStep[],
