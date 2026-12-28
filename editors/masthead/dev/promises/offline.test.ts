@@ -89,7 +89,7 @@ async function before() {
   );
   const text = { slug: "gulls", body: "The gulls are back." };
   await value(bo.actions.editPost(postId, text, madeOn));
-  await value(bo.actions.submit(postId));
+  await value(bo.actions.submit(postId, seenIn(bo.post(postId).state)));
   await isKept(shelf, "IN_REVIEW");
   bo.close();
   const eli = await visit(memoryShelf(), driveId, PEOPLE.editor);

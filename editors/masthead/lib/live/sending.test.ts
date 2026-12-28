@@ -19,7 +19,7 @@ function setting({ off = 0 } = {}) {
     seenAt: Date.now() - 5000,
     sent: [] as Action[][],
     /** What happens to each call, in this order, before the door sees it. */
-    ways: [] as ("lost" | "answer lost" | "slow")[],
+    ways: [] as ("lost" | "answer lost" | "slow" | (() => Error))[],
     isThere: true,
     in: new Map<string, string>(),
   };
@@ -35,8 +35,9 @@ function setting({ off = 0 } = {}) {
     const { actions } = variables as { actions: Action[] };
     door.sent.push(actions);
     const way = door.ways.shift();
-    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
     if (way === "lost") throw new NoAnswer("");
+    if (typeof way === "function") throw way();
     const isAgain = actions.every(({ id }) => door.in.has(id));
     if (!isAgain) {
       const dates = actions.map((one) => Date.parse(one.timestampUtcMs));
@@ -140,6 +141,40 @@ describe("without an answer", () => {
     for (const actions of door.sent) expect(actions).toBe(door.sent[0]);
     expect(door.in.size).toBe(1);
     expect(watch.lost).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ...["NOT_A_MEMBER", "POST_NOT_FOUND", "FORBIDDEN", "BUSY", "FAILED"],
+    "INTERNAL_SERVER_ERROR",
+  ])("the very same goes again, also after a no: %s", async (code) => {
+    const { door, send } = setting();
+    const no = () => new Refused("No.", code);
+    door.ways = ["answer lost", no, "answer lost", no, no];
+    const sent = send("a");
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(sent).resolves.toBe(DONE);
+    expect(door.sent).toHaveLength(6);
+    for (const actions of door.sent) expect(actions).toBe(door.sent[0]);
+    expect(door.in.size).toBe(1);
+  });
+
+  it("a no that stays doesn’t say that nothing was done", async () => {
+    const { door, send } = setting();
+    const no = () => new Refused("No.", "POST_NOT_FOUND");
+    door.ways = ["answer lost", ...Array.from({ length: 90 }, () => no)];
+    const end = endOf(send("a"));
+    await vi.advanceTimersByTimeAsync(62_000);
+    expect(await end).toBeInstanceOf(NoAnswer);
+    for (const actions of door.sent) expect(actions).toBe(door.sent[0]);
+  });
+
+  it("a no to the first one is asked about once more, and then told", async () => {
+    const { door, send } = setting();
+    const no = () => new Refused("No.", "NOT_A_MEMBER");
+    door.ways = [no, no];
+    expect(await endOf(send("a"))).toMatchObject({ code: "NOT_A_MEMBER" });
+    expect(door.sent).toHaveLength(2);
+    expect(door.sent[1]).toBe(door.sent[0]);
   });
 
   it("nothing knocks while nobody is there, and it ends after a minute", async () => {

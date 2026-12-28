@@ -1,4 +1,4 @@
-import { stepSeen } from "../../lib/revision.js";
+import { seenIn, stepSeen } from "../../lib/revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../../../../document-models/post/fingerprint.js";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
@@ -439,7 +439,9 @@ describe("an approval that lands meanwhile", () => {
     const dario = newsroom.deskOf("dario").snapshot().actions;
     void actions
       .withdraw("sewing", stepSeen(stored(newsroom, "sewing").state))
-      .then(() => actions.submit("sewing"))
+      .then(() =>
+        actions.submit("sewing", seenIn(stored(newsroom, "sewing").state)),
+      )
       .then(() => dario.approve(stored(newsroom, "sewing")));
     await vi.advanceTimersByTimeAsync(200);
     const { status, approvedAt } = stored(newsroom, "sewing").state;
@@ -497,6 +499,61 @@ describe("changes that aren't words", () => {
     expect(title).toBe("Dario’s");
     expect(destinations.some((one) => one.channelId === "bluesky")).toBe(true);
     expect(show(noor.draft).words["text:bluesky"]).toBe("");
+  });
+});
+
+describe("a review that somebody asks for", () => {
+  const ask = ({ draft, desk }: Writer) =>
+    draft.submit((on) => desk.snapshot().actions.submit("zip", on));
+  const pair = () => {
+    const newsroom = sampleNewsroom({ delay: 40 });
+    const mika = writer(newsroom, "mika", "zip");
+    return { newsroom, mika, noor: writer(newsroom, "noor", "zip") };
+  };
+
+  it("is for one’s own last words, too", async () => {
+    const { newsroom, mika } = pair();
+    mika.draft.write("excerpt", "The last words");
+    mika.draft.saw(show(mika.draft));
+    const asked = ask(mika);
+    await settled();
+    expect((await asked).ok).toBe(true);
+    expect(stored(newsroom, "zip").state).toMatchObject({
+      ...{ status: "IN_REVIEW", excerpt: "The last words" },
+    });
+  });
+
+  it("isn’t for words that weren’t on the screen", async () => {
+    const { newsroom, mika, noor } = pair();
+    mika.draft.saw(show(mika.draft));
+    noor.draft.write("excerpt", "By Noor");
+    await settled();
+    // They are here by now, but not drawn yet.
+    const asked = ask(mika);
+    await settled();
+    expect(await asked).toMatchObject({ error: { code: "REFUSED" } });
+    expect(stored(newsroom, "zip").state.status).toBe("DRAFT");
+    mika.draft.saw(show(mika.draft));
+    const again = ask(mika);
+    await settled();
+    expect((await again).ok).toBe(true);
+  });
+
+  it("isn’t for a delay that wasn’t, either", async () => {
+    const { newsroom, mika, noor } = pair();
+    mika.draft.saw(show(mika.draft));
+    const { state } = stored(newsroom, "zip");
+    const later = state.destinations.map(({ channelId, role }) => ({
+      ...{ channelId, role, delayMinutes: 45 },
+    }));
+    void noor.desk
+      .snapshot()
+      .actions.setDestinations("zip", later as never, seenIn(state));
+    await settled();
+    const asked = ask(mika);
+    await settled();
+    expect(await asked).toMatchObject({ error: { code: "REFUSED" } });
+    expect(stored(newsroom, "zip").state.status).toBe("DRAFT");
   });
 });
 

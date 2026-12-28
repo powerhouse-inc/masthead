@@ -76,9 +76,10 @@ export function aiActions(work: Work): AiActions {
     },
     aiModels: (kind) =>
       run(async (until): Promise<AiOffer> => {
-        const models = await call<Offered[]>(until, queries.AI_MODELS, {
-          kind: kindOf(kind),
-        });
+        const models = await call<Offered[]>(
+          ...([until, queries.AI_MODELS, { kind: kindOf(kind) }] as const),
+          { limit: SLOW },
+        );
         return {
           models: models.map(({ providerMayKeep, isDefault: _, ...model }) => ({
             ...model,
@@ -96,7 +97,12 @@ export function aiActions(work: Work): AiActions {
       }),
     saveAiKey: (key) =>
       run(async (until) => {
-        await change(until, queries.AI_SET_KEY, { key }, { limit: SLOW });
+        await change(
+          until,
+          queries.AI_SET_KEY,
+          { key },
+          { limit: SLOW, isOnce: true },
+        );
       }),
     removeAiKey: () =>
       run(async (until) => void (await change(until, queries.AI_REMOVE_KEY))),

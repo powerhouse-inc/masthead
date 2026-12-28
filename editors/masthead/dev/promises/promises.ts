@@ -46,7 +46,9 @@ async function written(page: TestPage, title = "Gulls"): Promise<string> {
 /** The same, sent for a review. All have it on their pages. */
 async function submitted(people: People, title?: string): Promise<string> {
   const postId = await written(people.bo, title);
-  await value(people.bo.actions.submit(postId));
+  await value(
+    people.bo.actions.submit(postId, seenIn(people.bo.post(postId).state)),
+  );
   await all(people);
   return postId;
 }
@@ -471,7 +473,7 @@ export function newsroomPromises(name: string, start: () => Promise<World>) {
           (await refusal(rae.actions.approve(rae.post(postId)))).code,
         ).toMatch(/FORBIDDEN|REFUSED/);
         const own = await written(eli, "Terns");
-        await value(eli.actions.submit(own));
+        await value(eli.actions.submit(own, seenIn(eli.post(own).state)));
         expect(await refusal(eli.actions.approve(eli.post(own)))).toEqual({
           code: "REFUSED",
           message: "Somebody else has to approve your own words.",
@@ -503,7 +505,7 @@ export function newsroomPromises(name: string, start: () => Promise<World>) {
             seenIn(bo.post(postId).state),
           ),
         );
-        await value(bo.actions.submit(postId));
+        await value(bo.actions.submit(postId, seenIn(bo.post(postId).state)));
         expect(bo.post(postId).state.status).toBe("IN_REVIEW");
       });
 
@@ -522,6 +524,29 @@ export function newsroomPromises(name: string, start: () => Promise<World>) {
         expect(ada.post(postId).state.status).toBe("APPROVED");
       });
 
+      it("is asked for only for the text and the places on the screen", async () => {
+        const { bo, eli } = await open();
+        const postId = await written(bo);
+        const seen = seenIn(bo.post(postId).state);
+        await eli.catchUp();
+        const words = { body: "Eli was here." };
+        await value(eli.actions.editPost(postId, words, seen));
+        expect(await refusal(bo.actions.submit(postId, seen))).toMatchObject({
+          ...{ code: "CONFLICT", newer: { state: words } },
+        });
+        // Another delay gives the text no other revision.
+        await bo.catchUp();
+        const next = seenIn(bo.post(postId).state);
+        const later = [{ ...BLOG, delayMinutes: 30 }];
+        await value(eli.actions.setDestinations(postId, later, next));
+        expect(await refusal(bo.actions.submit(postId, next))).toMatchObject({
+          code: "CONFLICT",
+        });
+        expect(bo.post(postId).state.status).toBe("DRAFT");
+        const now = seenIn(bo.post(postId).state);
+        await value(bo.actions.submit(postId, now));
+      });
+
       it("isn't possible before the post could go out", async () => {
         const { bo } = await open();
         const { postId } = await value(
@@ -529,11 +554,20 @@ export function newsroomPromises(name: string, start: () => Promise<World>) {
             ...{ title: "Empty", status: "DRAFT", destinations: [BLOG] },
           }),
         );
-        const early = await refusal(bo.actions.submit(postId));
-        expect(early.message).toMatch(/address/);
+        const early = await refusal(
+          bo.actions.submit(postId, seenIn(bo.post(postId).state)),
+        );
+        expect(early).toMatchObject({
+          ...{
+            code: "PROBLEMS",
+            problems: [{ code: "no-text" }, { code: "address-missing" }],
+          },
+        });
         const on = textOf(bo.post(postId));
         await value(bo.actions.editPost(postId, { slug: "empty" }, on));
-        const error = await refusal(bo.actions.submit(postId));
+        const error = await refusal(
+          bo.actions.submit(postId, seenIn(bo.post(postId).state)),
+        );
         expect(["PROBLEMS", "REFUSED"]).toContain(error.code);
         expect(bo.post(postId).state.status).toBe("DRAFT");
       });

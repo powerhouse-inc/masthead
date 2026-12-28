@@ -273,12 +273,13 @@ export function writingActions(memory: Memory): WritingActions {
         const step = ({ by, at }: Who) => actions.setCover({ mediaId, by, at });
         return revised(postId, step, seenReviews);
       }),
-    submit: (postId) =>
+    submit: (postId, on) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at, post }) => {
+        const steps = ({ by, at, post }: Who) => {
           assertReady(memory, post);
           return [actions.submit({ by, at })];
-        });
+        };
+        change(memory, postId, "submitPost", steps, on);
       }),
     resubmit: (postId, seen) =>
       run(() => {

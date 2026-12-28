@@ -37,10 +37,25 @@ export interface Step {
   input: object;
 }
 
+/**
+ * What the server can say before it has looked whether it knows the call. So to
+ * a second try, it says nothing of what became of the first.
+ */
+const BEFORE_LOOKING = new Set([
+  ...["NOT_A_MEMBER", "POST_NOT_FOUND", "FORBIDDEN", "BUSY", "FAILED"],
+  "INTERNAL_SERVER_ERROR",
+]);
+/** These can come in the middle of a change of somebody's role. */
+const MOMENTARY = new Set(["NOT_A_MEMBER", "POST_NOT_FOUND"]);
+const isMomentary = (error: unknown): error is Refused =>
+  error instanceof Refused && MOMENTARY.has(error.code);
+
 /** So long an action may take, all in all. */
 export const PATIENCE = 60_000;
 /** For one try of it. */
 const LIMIT = 20_000;
+/** Between two tries of what gets a no, though it may be done. */
+const PAUSE = 1000;
 /** So far behind the estimate of the server's clock an action is dated. */
 const BEHIND = 250;
 /** Longer than that nobody waits for a clock that was put back. */
@@ -74,20 +89,37 @@ const dated = (steps: readonly (Step & { id: string })[], first: number) =>
  * Makes the same call until there is an answer. Only for a call that counts once
  * however often it comes. Between two tries the page has to have heard from the
  * server, so it never knocks at a door behind which nobody is.
+ *
+ * Whatever comes, a second try is the very same call. `slow` is the limit of one
+ * that waits for a service: without an answer, only that service is away.
  */
 export async function untilAnswered<T>(
-  { watch, now }: { watch: Pick<Watch, "lost" | "fresh">; now: () => number },
+  { watch, now }: Asked,
   until: number,
   call: (limit: number) => Promise<T>,
+  slow?: number,
 ): Promise<T> {
   /** Whether an earlier try may have been done, and nobody heard of it. */
   let isOpen = false;
+  /** Asked once more, before anybody hears that they are out. */
+  let isAsked = false;
   for (;;) {
     const left = until - now();
     if (left <= 0) throw isOpen ? new NoAnswer("") : new NeverSent("");
     try {
-      return await call(Math.min(left, LIMIT));
+      return await call(Math.min(left, slow ?? LIMIT));
     } catch (error) {
+      if (isOpen && isUnsure(error)) {
+        // The copy tells whether they are out. If not, it goes again.
+        await watch.fresh(until);
+        await sleep(PAUSE);
+        continue;
+      }
+      if (!isAsked && isMomentary(error)) {
+        isAsked = true;
+        await watch.fresh(until);
+        continue;
+      }
       const isUnknown = error instanceof NoAnswer;
       const isUndone = error instanceof NotLetIn || isStarting(error);
       if (!isUnknown && !isUndone) {
@@ -96,7 +128,8 @@ export async function untilAnswered<T>(
         throw error;
       }
       isOpen ||= isUnknown;
-      watch.lost();
+      if (slow === undefined || isUndone) watch.lost();
+      else watch.wake();
       try {
         await watch.fresh(until);
       } catch (why) {
@@ -107,20 +140,34 @@ export async function untilAnswered<T>(
   }
 }
 
+const isUnsure = (error: unknown) =>
+  error instanceof Refused && BEFORE_LOOKING.has(error.code);
+
+interface Asked {
+  watch: Pick<Watch, "lost" | "wake" | "fresh">;
+  now: () => number;
+}
+
 /** Masthead is still starting, so nothing was done, and the call can go again. */
 const isStarting = (error: unknown): error is Refused =>
   error instanceof Refused && error.code === "NOT_READY";
 
 /** Makes a call that mustn't be done twice: again only if it wasn't done. */
 export async function sentOnce<T>(
-  { watch, now }: { watch: Pick<Watch, "lost" | "fresh">; now: () => number },
+  { watch, now }: Asked,
   until: number,
   call: (limit: number) => Promise<T>,
 ): Promise<T> {
+  let isAsked = false;
   for (;;) {
     try {
       return await call(until - now());
     } catch (error) {
+      if (!isAsked && isMomentary(error)) {
+        isAsked = true;
+        await watch.fresh(until);
+        continue;
+      }
       if (!isStarting(error)) throw error;
       watch.lost();
       await watch.fresh(until).catch((why: unknown) => {

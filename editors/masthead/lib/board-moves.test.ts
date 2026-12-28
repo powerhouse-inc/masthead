@@ -1,3 +1,4 @@
+import { whyStill } from "./looking.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dice as diceOf } from "../dev/random-newsroom.js";
 import { sampleNewsroom, type Person } from "../dev/sample.js";
@@ -8,7 +9,7 @@ import { columnOf, STEPS, type Column } from "./board.js";
 import type { MemoryNewsroom } from "./memory-newsroom.js";
 import { createMover, type Arrow } from "./moving.js";
 import type { Answering, PostDoc } from "./newsroom.js";
-import { stepSeen } from "./revision.js";
+import { seenIn, stepSeen } from "./revision.js";
 import { roomOf } from "./room.js";
 import { slotOf } from "./standing.js";
 import { HOUR } from "./time.js";
@@ -23,7 +24,7 @@ function boardAt(newsroom: MemoryNewsroom, perRow = 6) {
   const ready = newsroom.snapshot();
   const now = Date.now() + ready.offset;
   const room = roomOf(ready);
-  const rules = boardRules(ready.posts, room, now, ready.online, perRow);
+  const rules = boardRules(ready.posts, room, now, whyStill(ready), perRow);
   return { ...rules, room, now };
 }
 const as = (me: Person) => boardAt(sampleNewsroom({ me }));
@@ -41,7 +42,7 @@ function carryOut(
   const seen = stepSeen(post.state);
   switch (move.kind) {
     case "submit":
-      return actions.submit(id);
+      return actions.submit(id, seenIn(post.state));
     case "resubmit":
       return actions.resubmit(id, seen);
     case "withdraw":
@@ -367,7 +368,9 @@ describe("what others do meanwhile", () => {
   it("is nothing that Undo may undo", async () => {
     const newsroom = sampleNewsroom({ me: "mika" });
     const before = postIn(newsroom, "zip");
-    await value(newsroom.snapshot().actions.submit("zip"));
+    await value(
+      newsroom.snapshot().actions.submit("zip", seenIn(before.state)),
+    );
     const left = postIn(newsroom, "zip");
     expect(isAsLeft(before, left)).toBe(false);
     newsroom.become("dario");
@@ -515,7 +518,9 @@ describe("what the board offers is what the newsroom does", () => {
           await value(
             back === "withdraw" || back === "archive"
               ? actions[back](id, stepSeen(postIn(newsroom, id).state))
-              : actions[back](id),
+              : back === "submit"
+                ? actions.submit(id, seenIn(postIn(newsroom, id).state))
+                : actions.restore(id),
           );
           const again = postIn(newsroom, id).state;
           for (const key of [
@@ -563,7 +568,7 @@ function attempt(
           : null
         : actions.withdraw(id, stepSeen(state));
     case "IN_REVIEW":
-      return actions.submit(id);
+      return actions.submit(id, seenIn(state));
     case "CHANGES_REQUESTED":
       return actions.requestChanges(post, "Not like that.");
     case "APPROVED":

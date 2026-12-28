@@ -1,4 +1,4 @@
-import { stepSeen } from "./revision.js";
+import { seenIn, stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blocking, problems } from "../../../lib/compose.js";
 import { goesTo } from "../dev/build-post.js";
@@ -73,7 +73,7 @@ describe("reviews", () => {
         destinations: [goesTo.alone("x", "My words.")],
       }),
     );
-    await value(actions.submit(id));
+    await value(actions.submit(id, seenIn(post(id).state)));
     expect(await refusal(actions.approve(post(id)))).toMatchObject({
       code: "REFUSED",
     });
@@ -105,7 +105,9 @@ describe("reviews", () => {
     await value(
       actions.editDestination("zip", "x", { text: "No link" }, contentRevision),
     );
-    const error = await refusal(actions.submit("zip"));
+    const error = await refusal(
+      actions.submit("zip", seenIn(post("zip").state)),
+    );
     expect(error).toMatchObject({ code: "PROBLEMS" });
     if (error.code !== "PROBLEMS") throw new Error("unreachable");
     expect("problems" in error && error.problems[0].code).toBe("link-missing");

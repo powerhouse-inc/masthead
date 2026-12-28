@@ -19,7 +19,11 @@ const post = (id: string, revision = 1): PagePost =>
   ({ id, revision, changedAt: `r${revision}`, outside: [] }) as never;
 
 /** A server with a number that goes up, and a page that watches it. */
-function setting({ way = 20, isHidden = false } = {}) {
+function setting({
+  way = 20,
+  isHidden = false,
+  keeping = undefined as Parameters<typeof createWatch>[0]["keeping"],
+} = {}) {
   const server = {
     epoch: "a",
     version: 1,
@@ -56,7 +60,7 @@ function setting({ way = 20, isHidden = false } = {}) {
   const recheck = vi.fn(() => Promise.resolve());
   const watch = createWatch({
     recheck,
-    ...{ address: "0xada", ask, changed, now: Date.now },
+    ...{ address: "0xada", ask, changed, now: Date.now, keeping },
     clock: createServerClock(Date.now),
     explain: (error) =>
       Promise.resolve<Closed>(
@@ -103,6 +107,108 @@ describe("asking", () => {
     await wait(50);
     expect(server.questions).toHaveLength(4);
   });
+});
+
+describe("until there is news", () => {
+  it("a copy says from when it is, after a connection that was lost", async () => {
+    const { server, watch, seen, wait } = setting();
+    watch.look(true);
+    await wait(50);
+    expect(watch.isConfirmed()).toBe(true);
+    const last = Date.now();
+    await wait(1000);
+    seen.offline();
+    expect(watch.isOnline()).toBe(false);
+    expect(watch.isConfirmed()).toBe(false);
+    expect(Math.abs(watch.asOf()! - last)).toBeLessThan(100);
+    server.trouble = () => new NoAnswer("");
+    await wait(60_000);
+    expect(watch.isConfirmed()).toBe(false);
+    expect(Math.abs(watch.asOf()! - last)).toBeLessThan(100);
+    server.trouble = null;
+    seen.back();
+    expect(watch.isConfirmed()).toBe(false);
+    await wait(600);
+    expect(watch.isConfirmed()).toBe(true);
+    expect(watch.asOf()).toBeNull();
+  });
+
+  it("nobody who comes back to the page takes it for a new one", async () => {
+    const { watch, seen, changed, wait } = setting({ isHidden: true });
+    watch.look(true);
+    await wait(20_000);
+    expect(watch.isConfirmed()).toBe(true);
+    changed.mockClear();
+    seen.hidden = false;
+    seen.back();
+    expect(watch.isConfirmed()).toBe(false);
+    expect(watch.isOnline()).toBe(true);
+    expect(changed).toHaveBeenCalled();
+    await wait(50);
+    expect(watch.isConfirmed()).toBe(true);
+    // A look at another window changes nothing.
+    seen.back();
+    expect(watch.isConfirmed()).toBe(true);
+  });
+
+  it("nobody whose computer has slept does, either", async () => {
+    const { watch, wait } = setting({ way: 1000 });
+    watch.look(true);
+    await wait(2500);
+    expect(watch.isConfirmed()).toBe(true);
+    // No timer runs meanwhile, and no event tells of it.
+    vi.setSystemTime(Date.now() + 3_600_000);
+    await wait(1000);
+    expect(watch.isConfirmed()).toBe(false);
+    await wait(2100);
+    expect(watch.isConfirmed()).toBe(true);
+  });
+
+  it("nor somebody who opens a publication again in the same tab", async () => {
+    const { watch, wait } = setting();
+    watch.look(true);
+    await wait(50);
+    watch.look(false);
+    await wait(60_000);
+    watch.look(true);
+    expect(watch.copy()).not.toBeNull();
+    expect(watch.isConfirmed()).toBe(false);
+    await wait(50);
+    expect(watch.isConfirmed()).toBe(true);
+  });
+
+  it("a slow answer to an earlier visit's copy isn't being offline", async () => {
+    const kept = setting();
+    kept.watch.look(true);
+    await kept.wait(50);
+    const copy = kept.watch.copy()!;
+    kept.watch.look(false);
+    const time = Date.now() - 86_400_000;
+    const { watch, wait } = setting({
+      way: 4000,
+      keeping: {
+        load: () => Promise.resolve({ copy, time, offset: 0 }),
+        save: () => undefined,
+        forget: () => Promise.resolve(),
+      },
+    });
+    watch.look(true);
+    await wait(7000);
+    expect(watch.asOf()).toBe(time);
+    expect(watch.isOnline()).toBe(true);
+    await wait(2000);
+    expect(watch.isConfirmed()).toBe(true);
+  });
+});
+
+it("a closed page gets no copy from an answer that comes later", async () => {
+  const { watch, wait } = setting({ way: 100 });
+  watch.look(true);
+  await wait(150);
+  watch.forget();
+  await wait(500);
+  expect(watch.copy()).toBeNull();
+  expect(watch.closed()).toEqual({ status: "signed-out" });
 });
 
 describe("whoever waits for the copy", () => {

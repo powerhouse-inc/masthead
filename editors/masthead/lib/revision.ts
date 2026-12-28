@@ -87,11 +87,17 @@ export const isReviewSince = (
   state.contentRevision === contentRevision &&
   state.reviews.length !== seenReviews;
 
+const placesSeen = ({ destinations }: PostState): SeenPlace[] =>
+  destinations.map(({ channelId, delayMinutes }) => ({
+    ...{ channelId, delayMinutes },
+  }));
+
 /** What to name when somebody takes a post back or puts it away. */
 export const stepSeen = (state: PostState): SeenStep => ({
   status: state.status,
   contentRevision: state.contentRevision,
   seenReviews: state.reviews.length,
+  seenPlaces: placesSeen(state),
 });
 
 /**

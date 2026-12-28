@@ -175,6 +175,8 @@ export interface SeenWithPlaces extends Seen {
 /** Where a post was when somebody saw it: `stepSeen` in `revision.ts`. */
 export interface SeenStep extends Seen {
   status: PostState["status"];
+  /** The places with their delays. No revision tells of another delay. */
+  seenPlaces?: readonly SeenPlace[];
 }
 
 /** The address of something that a person has published. */
@@ -285,7 +287,12 @@ export interface WritingActions {
    * changes. Once it is `ok`, the image is `COPYING` or `COPIED`.
    */
   copyAgain(postId: string, url: string): Answering;
-  submit(postId: string): Answering;
+  /**
+   * `on` is the post as it was on the screen: `seenIn` in `revision.ts`. If it
+   * has another text or other places by now, it ends in `CONFLICT`, so nobody
+   * asks for a review of words that they haven't seen.
+   */
+  submit(postId: string, on: SeenWithPlaces): Answering;
   /**
    * Also takes an approved post back, and its approval with it. `seen` is what
    * was on the screen, not the newest: if there is another text or review by now

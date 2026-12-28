@@ -115,14 +115,16 @@ function isOver({ kind, count, since }: Row, now: number, hasCopy: boolean) {
 
 /** The device may take so long to find its copy, before the page asks for all. */
 const LOADING = 1000;
-/** So long nobody hears that the server hasn't answered yet. */
-const DOUBT = 3000;
+/** An answer that is older than this isn't what is so now. */
+const OLD = 10_000;
 
 /** From when on a copy has all posts. */
 const reachOf = ({ from }: PageCopy): number =>
   from === null ? 0 : Date.parse(from);
 
 interface Waiter {
+  /** Doesn't wait any more once it is clear that nobody is there. */
+  isQuick: boolean;
   go: () => void;
   stop: (error: Error) => void;
 }
@@ -132,8 +134,15 @@ export function createWatch(options: WatchOptions) {
     options;
   const { keeping } = options;
   let copy: PageCopy | null = null;
-  /** The server's time of a copy that no answer has confirmed yet. */
+  /**
+   * The server's time of the last answer, for as long as there may be news: since
+   * the page was opened, somebody came back to it, or the connection was lost.
+   */
   let asOf: number | null = null;
+  /** The server's time of the last answer in the copy. */
+  let heardAt = 0;
+  /** It is from an earlier visit, and nothing has been put into it yet. */
+  let isKept = false;
   /** Once for each newsroom, it looks what an earlier visit has left. */
   let isOpened = keeping === undefined;
   let isOpening = false;
@@ -141,6 +150,8 @@ export function createWatch(options: WatchOptions) {
   let closed: Closed | null = null;
   /** The person isn't here any more, so nothing is asked. */
   let isGone = false;
+  /** Goes up when the person goes. An answer from before counts for nobody. */
+  let visit = 0;
   /** For as long as the last question has failed. */
   let row: Row | null = null;
   /** What to do about a failure that lasts, for whoever is at work here. */
@@ -178,7 +189,7 @@ export function createWatch(options: WatchOptions) {
   /** With all that this copy has now, also after a restart. */
   async function nextCopy(): Promise<PageCopy> {
     const before = copy;
-    const isEarlier = asOf !== null;
+    const isEarlier = isKept;
     let next = await askFor(before, from);
     // What somebody had loaded at an earlier visit they load again if they want.
     if (!before || isEarlier) return next;
@@ -198,10 +209,19 @@ export function createWatch(options: WatchOptions) {
     if (from !== null && reachOf(copy) <= from) from = null;
     isOnline = true;
     asOf = null;
+    isKept = false;
     closed = null;
     row = null;
     trouble = null;
-    keeping?.save({ copy, time: clock.now(), offset: clock.offset() });
+    heardAt = clock.now();
+    keeping?.save({ copy, time: heardAt, offset: clock.offset() });
+  }
+
+  /** From now on there may be news, if the last answer is as old as that. */
+  function doubt(age = 0) {
+    if (!copy || asOf !== null || clock.now() - heardAt < age) return;
+    asOf = heardAt;
+    changed();
   }
 
   /** Shows what an earlier visit has left, until the server answers. */
@@ -212,13 +232,9 @@ export function createWatch(options: WatchOptions) {
       // An answer that came first counts for more.
       if (!kept || copy || closed || isGone) return;
       copy = kept.copy;
-      asOf = kept.time;
+      isKept = true;
+      asOf = heardAt = kept.time;
       clock.begin(kept.offset);
-      setTimeout(() => {
-        if (asOf === null || !isOnline || row) return;
-        isOnline = false;
-        changed();
-      }, DOUBT);
       changed();
     });
     await Promise.race([loaded, new Promise((go) => setTimeout(go, LOADING))]);
@@ -255,6 +271,13 @@ export function createWatch(options: WatchOptions) {
         ? { ...row, count: row.count + 1 }
         : { kind, since: now(), count: 1 };
     if (!OUTSIDE.has(kind)) isOnline = !isAway(kind);
+    if (!isOnline) {
+      doubt();
+      for (const { stop } of waiting.filter(({ isQuick }) => isQuick)) {
+        stop(error as Error);
+      }
+      waiting = waiting.filter(({ isQuick }) => !isQuick);
+    }
     if (!isOver(row, now(), copy !== null)) {
       if (copy) await tell(error, row);
       if (isSettled(row)) refuseAll(error);
@@ -278,14 +301,30 @@ export function createWatch(options: WatchOptions) {
     const mine = waiting;
     waiting = [];
     askedAt = now();
+    // The computer has slept, or the timers have.
+    if (!attention.isHidden()) doubt(OLD);
+    const [its, had, began] = [visit, copy, clock.now()];
     try {
-      put(await nextCopy());
-      for (const { go } of mine) go();
+      const next = await nextCopy();
+      if (visit === its) {
+        // It has slept in between, so the answer is from before.
+        if (had && clock.now() - began > LIMIT_ALL + LIMIT) {
+          throw new NoAnswer("The answer is too old");
+        }
+        put(next);
+        for (const { go } of mine) go();
+      }
     } catch (error) {
-      waiting = [...mine, ...waiting];
-      await failed(error);
+      if (visit === its) {
+        waiting = [...mine, ...waiting];
+        await failed(error);
+      }
     }
     isAsking = false;
+    if (visit !== its) {
+      const gone = new SignedOut("Signed out");
+      for (const { stop } of mine) stop(gone);
+    }
     plan(isAgain && !row ? 0 : undefined);
     isAgain = false;
     changed();
@@ -327,9 +366,10 @@ export function createWatch(options: WatchOptions) {
 
     /**
      * Ends once the copy has whatever the server has answered until now. A
-     * question that is on its way already doesn't count.
+     * question that is on its way already doesn't count. With `isQuick` it fails
+     * as soon as nobody answers, and otherwise it waits for them until then.
      */
-    fresh: (until: number) =>
+    fresh: (until: number, { isQuick = false } = {}) =>
       new Promise<void>((resolve, reject) => {
         if (closed) return reject(new NoAnswer("Nobody can work here"));
         const end = setTimeout(() => {
@@ -337,6 +377,7 @@ export function createWatch(options: WatchOptions) {
           reject(new NoAnswer("The copy didn't come in time"));
         }, until - now());
         const waiter: Waiter = {
+          isQuick,
           go: () => (clearTimeout(end), resolve()),
           stop: (error) => (clearTimeout(end), reject(error)),
         };
@@ -358,6 +399,7 @@ export function createWatch(options: WatchOptions) {
     lost() {
       if (!isOnline || copy === null) return;
       isOnline = false;
+      doubt();
       row ??= { kind: "no-answer", since: now(), count: 1 };
       plan(1000);
       changed();
@@ -379,10 +421,14 @@ export function createWatch(options: WatchOptions) {
       }
       if (isOn) {
         leave = attention.subscribe(
-          () => this.wake(),
+          () => {
+            doubt(OLD);
+            this.wake();
+          },
           () => this.lost(),
         );
         if (!isOpened) return void open();
+        doubt(OLD);
         return plan(0);
       }
       leave?.();
@@ -394,6 +440,7 @@ export function createWatch(options: WatchOptions) {
     forget() {
       clearTimeout(timer);
       isGone = true;
+      visit++;
       copy = null;
       asOf = null;
       closed = { status: "signed-out" };

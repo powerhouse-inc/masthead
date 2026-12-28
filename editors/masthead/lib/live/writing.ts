@@ -9,6 +9,7 @@ import type {
   PostState,
   Seen,
   SeenStep,
+  SeenWithPlaces,
   WritingActions,
 } from "../newsroom.js";
 import { newNonce } from "../once.js";
@@ -27,10 +28,18 @@ export const LATER = new Date(0).toISOString();
 export const ruleBroken = (errorName: string) =>
   new Refused(errorName, errorName, { errorName });
 
-const namedOf = (on: number | Seen): Named =>
-  typeof on === "number"
-    ? { expectedRevision: on }
-    : { expectedRevision: on.contentRevision, seenReviews: on.seenReviews };
+const namedOf = (on: number | (Seen & Partial<SeenWithPlaces>)): Named => {
+  if (typeof on === "number") return { expectedRevision: on };
+  const { contentRevision, seenReviews, seenPlaces } = on;
+  return {
+    ...{ expectedRevision: contentRevision, seenReviews },
+    ...(seenPlaces && {
+      seenPlaces: seenPlaces.map(({ channelId, delayMinutes, at }) => ({
+        ...{ channelId, delayMinutes, at },
+      })),
+    }),
+  };
+};
 
 /** Without the texts that are there already, so that a large post fits. */
 const withoutSameTexts = (
@@ -108,7 +117,7 @@ export function writingActions(work: Work, files: Files): WritingActions {
         }
         await send(until, postId, steps, named);
       },
-      { postId, named },
+      { postId, named, ...(!seen && { decides: [postId] }) },
     );
   };
 
@@ -168,12 +177,7 @@ export function writingActions(work: Work, files: Files): WritingActions {
     },
 
     setDestinations(postId, choices, on) {
-      const named = {
-        ...namedOf(on),
-        seenPlaces: on.seenPlaces.map(({ channelId, delayMinutes, at }) => ({
-          ...{ channelId, delayMinutes, at },
-        })),
-      };
+      const named = namedOf(on);
       return run(
         async (until) => {
           const post = work.post(postId);
@@ -243,14 +247,16 @@ export function writingActions(work: Work, files: Files): WritingActions {
         { postId },
       ),
 
-    submit: (postId) =>
-      run(
+    submit(postId, on) {
+      const named = namedOf(on);
+      return run(
         async (until) => {
           assertMay(work.post(postId), "submitPost");
-          await send(until, postId, [actions.submit(who)]);
+          await send(until, postId, [actions.submit(who)], named);
         },
-        { postId },
-      ),
+        { postId, named },
+      );
+    },
     withdraw: (postId, seen) =>
       stepFrom(postId, "submitPost", [actions.withdraw(who)], seen),
     resubmit: (postId, seen) =>

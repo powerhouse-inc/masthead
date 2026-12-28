@@ -23,7 +23,7 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 12);
 const SEED = Number(process.env.MASTHEAD_SEED ?? 7);
 
-type What = "well" | "lost" | "never" | "twice" | "late";
+type What = "well" | "lost" | "never" | "twice" | "late" | "no";
 const sleep = (ms: number) => new Promise((go) => setTimeout(go, ms));
 const cut = () => new TypeError("Failed to fetch");
 const BLOG = { channelId: "blog", role: "MAIN", delayMinutes: 0 } as const;
@@ -36,6 +36,20 @@ function badWay(answer: Fetch) {
     /** While a Switchboard starts, it says this to everybody. */
     isStarting: false,
     isDown: false,
+    /** The next one is done and unheard, and the one after it gets this no. */
+    lostThenNo(field: string, code: string) {
+      way.what = (body) => {
+        if (!body.includes(field)) return "well";
+        way.what = (next) => {
+          if (!next.includes(field)) return "well";
+          way.what = () => "well";
+          way.no = code;
+          return "no";
+        };
+        return "lost";
+      };
+    },
+    no: "",
     /** Has the next request with this in it go wrong, once. */
     next(field: string, what: What) {
       way.what = (body) => {
@@ -56,6 +70,11 @@ function badWay(answer: Fetch) {
     switch (way.what(body)) {
       case "never":
         throw cut();
+      case "no": {
+        const extensions = { code: way.no };
+        const errors = [{ message: "No.", extensions }];
+        return new Response(JSON.stringify({ errors }));
+      }
       case "lost":
         await answer(url, init);
         throw cut();
@@ -141,7 +160,7 @@ describe("trouble on the way", () => {
         send(bo);
         await value(bo.actions.comment(postId, "Once."));
         send(bo);
-        await value(bo.actions.submit(postId));
+        await value(bo.actions.submit(postId, seenIn(bo.post(postId).state)));
         await ada.catchUp();
         send(ada);
         expect(await value(ada.actions.approve(ada.post(postId)))).toBe(
@@ -178,6 +197,32 @@ describe("trouble on the way", () => {
     },
   );
 
+  it.each(["NOT_A_MEMBER", "POST_NOT_FOUND"])(
+    "says yes to what was done, though the second try heard %s",
+    async (code) => {
+      const { ada, bo } = await open();
+      const postId = await written(bo);
+      const next = (page: Page) => page.way.lostThenNo("mastheadSend", code);
+      const seen = () => seenIn(bo.post(postId).state);
+      next(bo);
+      await value(bo.actions.editPost(postId, { body: "Mine." }, seen()));
+      next(bo);
+      await value(bo.actions.comment(postId, "Once."));
+      next(bo);
+      await value(bo.actions.submit(postId, seen()));
+      await ada.catchUp();
+      next(ada);
+      expect(await value(ada.actions.approve(ada.post(postId)))).toBe(
+        "approved",
+      );
+      expect(await stateOf(postId)).toMatchObject({
+        ...{ status: "APPROVED", body: "Mine." },
+        comments: [{ text: "Once." }],
+        reviews: [{ verdict: "APPROVE" }],
+      });
+    },
+  );
+
   it("trades two times once, though the first answer was lost", async () => {
     const { ada } = await open();
     const [one, two] = [await written(ada, "One"), await written(ada, "Two")];
@@ -194,7 +239,7 @@ describe("trouble on the way", () => {
   it("lets nobody approve words that came while the answer was lost", async () => {
     const { ada, bo } = await open();
     const postId = await written(bo);
-    await value(bo.actions.submit(postId));
+    await value(bo.actions.submit(postId, seenIn(bo.post(postId).state)));
     await ada.catchUp();
     const read = ada.post(postId);
     ada.way.next("mastheadSend", "never");
@@ -211,7 +256,7 @@ describe("trouble on the way", () => {
     async (off) => {
       const { ada, bo } = await open({ bo: off, ada: -off });
       const postId = await written(bo);
-      await value(bo.actions.submit(postId));
+      await value(bo.actions.submit(postId, seenIn(bo.post(postId).state)));
       await ada.catchUp();
       await value(ada.actions.approve(ada.post(postId)));
       // Somebody sets it right, in the middle of work.
@@ -327,7 +372,7 @@ describe("trouble on the way", () => {
         }
         case 3:
           if (status === "DRAFT" || status === "CHANGES_REQUESTED") {
-            await page.actions.submit(postId);
+            await page.actions.submit(postId, on);
           }
           return;
         default:

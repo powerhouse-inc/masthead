@@ -43,11 +43,11 @@ export function planActions(
           const time = { slotAt: at.toISOString(), slotId };
           await change(until, SCHEDULE, { postId, ...time });
         },
-        { postId },
+        { postId, decides: [postId] },
       ),
     unschedule: (postId) =>
       run(async (until) => void (await change(until, UNSCHEDULE, { postId })), {
-        postId,
+        ...{ postId, decides: [postId] },
       }),
 
     swapSlots(postA, postB, given) {
@@ -55,10 +55,13 @@ export function planActions(
       const seen = given
         ? { a: given.at?.toISOString(), b: given.otherAt?.toISOString() }
         : null;
-      return run(async (until) => {
-        const now = { a: timeOf(postA), b: timeOf(postB) };
-        await change(until, SWAP, { postA, postB, seen: seen ?? now });
-      });
+      return run(
+        async (until) => {
+          const now = { a: timeOf(postA), b: timeOf(postB) };
+          await change(until, SWAP, { postA, postB, seen: seen ?? now });
+        },
+        { decides: [postA, postB] },
+      );
     },
 
     publishNow: (postId) =>
@@ -83,7 +86,7 @@ export function planActions(
             throw new Refused(problemSays(first, room.channelName), "REFUSED");
           }
         },
-        { postId },
+        { postId, decides: [postId] },
       ),
   };
 }
@@ -158,7 +161,7 @@ export function deliveryActions(work: Work): DeliveryActions {
             posts.get(postId)?.state.offBlogAt ?? undefined;
           await change(until, TAKE_OFF_BLOG, { postId }, { find });
         },
-        { postId },
+        { postId, decides: [postId] },
       ),
   };
 }

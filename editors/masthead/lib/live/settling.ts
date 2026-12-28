@@ -13,7 +13,10 @@ import { Refused } from "./errors.js";
 import * as queries from "./queries.js";
 import type { Calling, Work } from "./work.js";
 
-/** A service can take its time to say whether it takes a key. */
+/**
+ * A service can take its time to say whether it takes a key. It is asked once:
+ * a second call would come to it while it still thinks about the first.
+ */
 const SLOW = 60_000;
 
 type List = "slots" | "presets" | "channels" | "members";
@@ -132,7 +135,7 @@ export function publicationActions(work: Work): PublicationActions {
         }));
         const variables = { channelId, fields };
         return change<ChannelCheck>(until, queries.CONNECT, variables, {
-          limit: SLOW,
+          ...{ limit: SLOW, isOnce: true },
         });
       }),
     signInToChannel: (channelId) =>
@@ -145,7 +148,7 @@ export function publicationActions(work: Work): PublicationActions {
       run((until) =>
         change<ChannelCheck>(
           ...([until, queries.CHECK_CHANNEL, { channelId }] as const),
-          { limit: SLOW },
+          { limit: SLOW, isOnce: true },
         ),
       ),
     disconnectChannel: (channelId) => done(queries.DISCONNECT, { channelId }),

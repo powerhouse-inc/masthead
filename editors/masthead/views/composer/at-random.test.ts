@@ -393,7 +393,7 @@ function step(page: Page, count: () => string) {
     } else if (status === "APPROVED") {
       const seen = stepSeen(draft.view().post.state);
       void draft.step(() => actions.withdraw(POST, seen));
-    } else void draft.step(() => actions.submit(POST));
+    } else void draft.submit((on) => actions.submit(POST, on));
   } else if (roll < 97 && draft && shown) {
     const left = shown.leftovers.at(0);
     if (left) page.deed([left.text], () => draft.drop(left.field, left.text));

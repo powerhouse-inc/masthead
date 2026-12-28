@@ -1,3 +1,4 @@
+import { seenIn } from "../../lib/revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sampleNewsroom, type Person } from "../../dev/sample.js";
 import { done, value } from "../../dev/testing.js";
@@ -33,7 +34,12 @@ function writer(newsroom: MemoryNewsroom, who: Person) {
 /** In review, and approved while the place is out. */
 async function approve(newsroom: MemoryNewsroom) {
   if (stored(newsroom).state.status !== "IN_REVIEW") {
-    await value(newsroom.deskOf("noor").snapshot().actions.submit(POST));
+    await value(
+      newsroom
+        .deskOf("noor")
+        .snapshot()
+        .actions.submit(POST, seenIn(stored(newsroom).state)),
+    );
   }
   const { actions, posts } = newsroom.deskOf("dario").snapshot();
   await value(actions.approve(posts.find((one) => one.id === POST)!));
@@ -90,7 +96,7 @@ describe("a place that goes out and comes back", () => {
     const noor = writer(newsroom, "noor");
     const dario = writer(newsroom, "dario");
     if (stored(newsroom).state.status !== "IN_REVIEW") {
-      await value(noor.actions.submit(POST));
+      await value(noor.actions.submit(POST, seenIn(stored(newsroom).state)));
     }
     const way = await value(takeOut(dario, "x"));
     await settled();

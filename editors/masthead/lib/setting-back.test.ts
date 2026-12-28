@@ -92,12 +92,12 @@ describe("an Undo that touches approvals", () => {
   afterEach(() => void vi.useRealTimers());
 
   /** People may approve their own words, and Noor goes back on it. */
-  async function rulesOnce() {
+  async function rulesOnce(required = 1) {
     vi.useFakeTimers({ now: SAMPLE_NOW });
     const newsroom = sampleNewsroom();
     const { actions } = atDesk(newsroom);
     const now = () => newsroom.snapshot();
-    const [was, made] = [rules(1, false), rules(1, true)];
+    const [was, made] = [rules(required, false), rules(required, true)];
     await value(actions.setReviewRules(made));
     const asked: Line[][] = [];
     const undo = (answer: () => Promise<boolean>) =>
@@ -117,8 +117,11 @@ describe("an Undo that touches approvals", () => {
       const { state: old } = now().posts.find((one) => one.id === id)!;
       const change = { excerpt: "By Noor" };
       await value(actions.editPost(id, change, seenIn(old)));
-      if (old.status !== "IN_REVIEW") await value(actions.submit(id));
-      const post = now().posts.find((one) => one.id === id)!;
+      const next = () => now().posts.find((one) => one.id === id)!;
+      if (old.status !== "IN_REVIEW") {
+        await value(actions.submit(id, seenIn(next().state)));
+      }
+      const post = next();
       await value(actions.approve(post));
     };
     const isAllowed = () => now().rules.allowSelfApproval;
@@ -135,6 +138,18 @@ describe("an Undo that touches approvals", () => {
     });
     expect(asked).toEqual([]);
     expect(isAllowed()).toBe(false);
+  });
+
+  it("names a post that would need one more person, though it isn’t approved", async () => {
+    const { asked, undo, approve, isAllowed, now } = await rulesOnce(2);
+    // There are others who can approve it, too.
+    await value(now().actions.setMemberRole("wren", "EDITOR"));
+    await approve("kettle");
+    const answer = await done(undo(() => Promise.resolve(false)));
+    expect(answer).toMatchObject({ error: { code: "CANCELLED" } });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].map(({ post }) => post.id)).toEqual(["kettle"]);
+    expect(isAllowed()).toBe(true);
   });
 
   it("names the posts that got theirs since, and stays after a no", async () => {

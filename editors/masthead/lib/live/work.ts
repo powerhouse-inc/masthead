@@ -2,9 +2,8 @@
  * What all actions have in common. Each ends after about a minute at the latest,
  * never throws, and is done only once the page's copy holds it.
  */
-import type { PageCopy } from "../../../../lib/page-copy.js";
+import { isUnanswered, type PageCopy } from "../../../../lib/page-copy.js";
 import type { Answering, PostDoc } from "../newsroom.js";
-import type { CallOptions } from "./api.js";
 import { NeverSent, NoAnswer, Refused, SignedOut, Unseen } from "./errors.js";
 import { refusalFrom, type About } from "./refusing.js";
 import {
@@ -38,10 +37,7 @@ function isStorable(value: unknown): boolean {
   );
 }
 
-/** These can come in the middle of a change of somebody's role. */
-const MOMENTARY = new Set(["NOT_A_MEMBER", "POST_NOT_FOUND"]);
-
-export interface Calling<T> extends Omit<CallOptions, "isOpen"> {
+export interface Calling<T> {
   /**
    * Finds in the copy what the call was to bring about, for a call that was
    * done without anybody hearing of it.
@@ -49,7 +45,23 @@ export interface Calling<T> extends Omit<CallOptions, "isOpen"> {
   find?: (copy: PageCopy) => T | undefined;
   /** Sent a second time, it would do the same thing again. */
   isOnce?: boolean;
+  /**
+   * For what waits for a service: so long it may take. Without an answer, that
+   * says nothing about the connection.
+   */
+  limit?: number;
 }
+
+export interface Running extends About {
+  /**
+   * The posts that somebody decides about as they are on the screen, where the
+   * call can't name what that was.
+   */
+  decides?: readonly string[];
+}
+
+const CHANGED =
+  "This post has changed since you last had a connection, so nothing was done. Look at it again.";
 
 export type Work = ReturnType<typeof createWork>;
 
@@ -74,32 +86,20 @@ export function createWork(line: Line) {
     }
   }
 
-  /** Once more, after a look, before anybody hears that they are out. */
-  async function certain<T>(until: number, task: () => Promise<T>): Promise<T> {
-    try {
-      return await task();
-    } catch (error) {
-      if (!(error instanceof Refused && MOMENTARY.has(error.code))) throw error;
-      await watch.fresh(until);
-      return task();
-    }
-  }
-
   /** What nobody signs: the Switchboard does it for them. */
   async function call<T>(
-    until: number,
+    end: number,
     query: string,
     variables: object = {},
-    { find, isOnce = false, limit }: Calling<T> = {},
+    { find, isOnce = false, limit: slow }: Calling<T> = {},
   ): Promise<T> {
+    // A service gets all of its time, also if something came before it.
+    const until = slow === undefined ? end : Math.max(end, now() + slow);
     const input = { driveId: api.driveId, ...variables };
-    const once = (most: number) =>
-      api.call<T>(query, input, {
-        limit: Math.min(limit ?? Infinity, isOnce ? until - now() : most),
-      });
+    const once = (limit: number) => api.call<T>(query, input, { limit });
     if (!isOnce) {
       try {
-        return await certain(until, () => untilAnswered(line, until, once));
+        return await untilAnswered(line, until, once, slow);
       } catch (error) {
         if (!find || !isRepeated(error)) throw error;
         await watch.fresh(until);
@@ -109,10 +109,12 @@ export function createWork(line: Line) {
       }
     }
     try {
-      return await certain(until, () => sentOnce(line, until, once));
+      return await sentOnce(line, until, once);
     } catch (error) {
-      if (!find || !(error instanceof NoAnswer)) throw error;
-      watch.lost();
+      if (!(error instanceof NoAnswer)) throw error;
+      if (slow === undefined) watch.lost();
+      else watch.wake();
+      if (!find) throw error;
       const last = Math.min(until, now() + SEARCH);
       for (;;) {
         await watch.fresh(until);
@@ -156,9 +158,7 @@ export function createWork(line: Line) {
           "The text has an invisible character that can’t be stored. Paste it again as plain text.";
         throw new Refused(message, "INVALID");
       }
-      const change = await certain(until, () =>
-        sendInLine(postId, steps, named, until),
-      );
+      const change = await sendInLine(postId, steps, named, until);
       await held(until);
       return change;
     },
@@ -178,7 +178,7 @@ export function createWork(line: Line) {
     /** Runs one action, with an end, and turns what it breaks on into words. */
     run: async <T>(
       task: (until: number) => Promise<T>,
-      about: About = {},
+      { decides = [], ...about }: Running = {},
     ): Answering<T> => {
       const until = now() + PATIENCE;
       const latest = async () => {
@@ -188,15 +188,30 @@ export function createWork(line: Line) {
         return watch.copy();
       };
       try {
-        copy();
-        // Nothing is done on what somebody saw at an earlier visit, either.
+        const { posts } = copy();
+        const seen = decides.map(
+          (id) => [id, posts.get(id)?.revision] as const,
+        );
+        // Nothing is done on what somebody saw before, either.
         if (!watch.isOnline() || !watch.isConfirmed()) {
-          await watch.fresh(now() + LOOK).catch((error: unknown) => {
+          const isAway = !watch.isOnline();
+          const looking = isAway
+            ? watch.fresh(now() + LOOK)
+            : watch.fresh(until, { isQuick: true });
+          await looking.catch((error: unknown) => {
             // The server is there, and says why nothing works.
-            if (error instanceof Refused) throw error;
+            if (error instanceof Refused && !isUnanswered(error.code)) {
+              throw error;
+            }
+            if (error instanceof SignedOut) throw error;
             watch.lost();
             throw new NeverSent("There is no connection");
           });
+          const latest = copy().posts;
+          if (
+            seen.some(([id, revision]) => latest.get(id)?.revision !== revision)
+          )
+            throw new Refused(CHANGED, "REFUSED");
         }
         return { ok: true, value: await task(until) };
       } catch (error) {
