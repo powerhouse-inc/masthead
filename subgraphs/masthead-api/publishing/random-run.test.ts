@@ -495,6 +495,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   function checkPoint(channelId: string, { text, markdown }: Run["input"]) {
     const postId = owner.get((markdown || text).split(" ")[0]);
     const key = placeOf(postId ?? "", channelId);
+    // Handed over is all that Masthead can know: it may have begun by then.
+    if (postId) lastTry.set(inRound(postId, channelId), Date.now());
     const left = pointless.get(key);
     if (left === undefined) return;
     pointless.set(key, left - 1);
