@@ -284,7 +284,9 @@ export function createWatch(options: WatchOptions) {
       return;
     }
     isGone = kind === "signed-out";
-    closed = await explain(error);
+    const why = await explain(error);
+    // Somebody types in the form for a new publication: only an answer ends it.
+    if (!(closed?.status === "no-publication" && why.isLost)) closed = why;
     copy = null;
     asOf = null;
     from = null;
