@@ -1,10 +1,17 @@
 {
   "name": "@froid1911/masthead",
-  "version": "1.0.0",
+  "version": "1.0.0-dev.1",
   "description": "Plan, write, approve and publish posts everywhere, with AI help, on Powerhouse.",
   "license": "AGPL-3.0-only",
   "files": [
-    "/dist"
+    "/dist",
+    "!/dist/**/*.map",
+    "!/dist/types/**/tests",
+    "!/dist/types/**/*.test.d.ts",
+    "!/dist/types/**/testing*",
+    "!/dist/types/**/*-testing.d.ts",
+    "!/dist/types/editors/masthead/dev",
+    "!/dist/types/scripts"
   ],
   "type": "module",
   "sideEffects": false,
@@ -81,7 +88,7 @@
     "check-circular-imports": "npx dpdm -T ./index.ts",
     "generate": "ph-cli generate",
     "connect": "ph-cli run connect",
-    "build": "ph-cli build && node scripts/check-build-imports.ts",
+    "build": "ph-cli build && node scripts/check-build-imports.ts && node scripts/check-package.ts",
     "vetra": "ph-cli run vetra",
     "app": "vite --config editors/masthead/dev/vite.config.ts --open /editors/masthead/dev/",
     "mcp": "ph-cli mcp"
