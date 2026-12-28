@@ -4,9 +4,9 @@ import { layLine } from "../lib/line.js";
 import { hrefOf } from "../lib/place.js";
 import type { RunItem } from "../lib/runsheet.js";
 import { outSays } from "../lib/payoff.js";
-import { placeTrouble } from "../lib/places.js";
+import { runState, runTitle } from "../lib/sidebar.js";
 import { titleOf } from "../lib/standing.js";
-import { capital, DAY, HOUR, joined } from "../lib/time.js";
+import { capital, DAY, HOUR } from "../lib/time.js";
 import { useRoom } from "../lib/use-newsroom.js";
 import { useRun } from "../lib/use-run.js";
 import {
@@ -172,7 +172,7 @@ export function Strip() {
 }
 
 function StripItem({
-  item: { post, at, kind, channels, isApproved, stuck },
+  item,
   now,
   isFirst,
   x,
@@ -185,29 +185,20 @@ function StripItem({
   width: number;
 }) {
   const room = useRoom();
-  const { times, channelName } = room;
-  const title = titleOf(post);
+  const { times } = room;
+  const { post, at } = item;
   const isToday = times.day(at) === times.day(now);
   const day = isFirst || isToday ? "" : `${capital(times.dayName(at, now))}, `;
-  const trouble =
-    stuck.length > 0 ? placeTrouble(post.state, stuck[0], room) : null;
-  const state = !isApproved
-    ? "Not approved"
-    : (trouble ?? (kind === "teaser" ? "Teaser, approved" : "Approved"));
   return (
     <a
       className="mh-strip-item mh-moves"
       href={hrefOf("post", post.id)}
       style={{ ...glideTo(x), width: rem(width) }}
     >
-      <b dir="auto">
-        {kind === "teaser"
-          ? `${joined(channels.map(channelName))}: ${title}`
-          : title}
-      </b>
+      <b dir="auto">{runTitle(item, room)}</b>
       <span>
         {day}
-        {times.clock(at)}. {state}
+        {times.clock(at)}. {runState(item, room)}
       </span>
     </a>
   );

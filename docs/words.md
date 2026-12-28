@@ -71,6 +71,14 @@ Whoever can't change channels reads whom to ask instead: “Ask Noor”.
 | Preset    | Places that are chosen together                                         | template                                     |
 | Run sheet | The line with the countdown                                             | timeline                                     |
 
+The sidebar on the left has the places and two groups. On a phone it is behind the button **Open the menu**.
+
+| Word           | What it is                                                                            | Not              |
+| -------------- | ------------------------------------------------------------------------------------- | ---------------- |
+| Sidebar        | The bar on the left. As a rail it has only its signs                                  | navigation, menu |
+| Going out next | The next five of the run sheet, with the same words                                   | upcoming, queue  |
+| Your drafts    | Drafts whose author you are, also those that came back with changes. Ideas aren’t any | my posts         |
+
 ## People
 
 | Word                  | What it is                                  | Not                       |

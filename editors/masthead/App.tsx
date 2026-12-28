@@ -1,6 +1,7 @@
 /** Masthead. Where its data comes from and where it runs is handed in. */
 import { useEffect, useState } from "react";
 import { forTheTab, onDevice } from "./lib/device.js";
+import { formAt } from "./lib/frame.js";
 import type { Newsroom, Snapshot } from "./lib/newsroom.js";
 import { personIsHere, personLeft } from "./lib/sign-out.js";
 import { PlaceProvider } from "./lib/use-place.js";
@@ -35,7 +36,12 @@ const personAt = (snapshot: Snapshot): string =>
 
 export function App({ newsroom, host }: AppProps) {
   const snapshot = useSnapshot(newsroom);
-  const [root, width] = useWidth<HTMLDivElement>("px");
+  const [root, whole] = useWidth<HTMLDivElement>("px");
+  /** What the frame leaves the screens. They go by this, and by nothing else. */
+  const [page, width] = useWidth<HTMLDivElement>("px");
+  const form = formAt(whole);
+  /** Beside the page: the sidebar is drawn there, by the shell. */
+  const [side, setSide] = useState<HTMLElement | null>(null);
   useEffect(() => void loadFonts(), []);
   // Before anything below reads the address.
   if (snapshot.status === "ready") cameTo(snapshot.me.id);
@@ -62,31 +68,36 @@ export function App({ newsroom, host }: AppProps) {
     if (isClosed) tellNeeds?.(0);
   }, [isClosed, tellNeeds]);
   return (
-    <div ref={root} className="mh">
+    <div ref={root} className="mh" data-form={form}>
       {/* For a click beside everything: see `lib/focus.ts`. */}
-      <div className="mh-app" tabIndex={-1}>
-        <HostContext value={host}>
-          <PhoneContext value={width > 0 && width <= PHONE}>
-            <DraftsProvider newsroom={newsroom} ready={ready}>
-              <ToastProvider key={at}>
-                {snapshot.status === "ready" ? (
-                  <PlaceProvider>
-                    <ReadyProvider newsroom={newsroom} ready={snapshot}>
-                      <RunProvider>
-                        <SureProvider>
-                          <LeftWords />
-                          <Shell root={root} />
-                        </SureProvider>
-                      </RunProvider>
-                    </ReadyProvider>
-                  </PlaceProvider>
-                ) : (
-                  <Gate snapshot={snapshot} />
-                )}
-              </ToastProvider>
-            </DraftsProvider>
-          </PhoneContext>
-        </HostContext>
+      <div className="mh-frame" tabIndex={-1}>
+        <div ref={setSide} className="contents" />
+        <div ref={page} className="mh-page">
+          <div className="mh-app" tabIndex={-1}>
+            <HostContext value={host}>
+              <PhoneContext value={width > 0 && width <= PHONE}>
+                <DraftsProvider newsroom={newsroom} ready={ready}>
+                  <ToastProvider key={at}>
+                    {snapshot.status === "ready" ? (
+                      <PlaceProvider>
+                        <ReadyProvider newsroom={newsroom} ready={snapshot}>
+                          <RunProvider>
+                            <SureProvider>
+                              <LeftWords />
+                              <Shell root={root} side={side} form={form} />
+                            </SureProvider>
+                          </RunProvider>
+                        </ReadyProvider>
+                      </PlaceProvider>
+                    ) : (
+                      <Gate snapshot={snapshot} />
+                    )}
+                  </ToastProvider>
+                </DraftsProvider>
+              </PhoneContext>
+            </HostContext>
+          </div>
+        </div>
       </div>
     </div>
   );

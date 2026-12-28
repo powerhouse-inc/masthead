@@ -73,6 +73,10 @@
   .mh-hero {
     padding: 16px var(--mh-gutter) 0;
   }
+  /* Nothing is above it there. */
+  .mh[data-form="rail"] .mh-hero {
+    padding-top: 28px;
+  }
   .mh-hero-top {
     display: flex;
     align-items: flex-end;

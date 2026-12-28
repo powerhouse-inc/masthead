@@ -1,0 +1,445 @@
+/* The sidebar: beside the page, as a rail, or over the page as a drawer. */
+@layer external-packages {
+  .mh-sidebar {
+    /* Everything in it is in line with the signs, and with the words. */
+    --mh-sign: 18px;
+    --mh-row: 12px;
+
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 15.5rem;
+    height: 100%;
+    /* The line of the run sheet, around the corner. */
+    border-right: 3px solid #000000;
+    background: var(--mh-paper);
+  }
+  .mh[data-form="rail"] .mh-frame > * > .mh-sidebar {
+    width: 4rem;
+  }
+
+  /* The band goes on over the sidebar, and so does its line. */
+  .mh-sidebar-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: var(--mh-strip);
+    /* Over the edge, or that would cut the band in two. */
+    margin-right: -3px;
+    padding: 0 15px 0 24px;
+    border-bottom: 3px solid var(--mh-on-slab);
+  }
+  .mh-sidebar-do {
+    display: grid;
+    flex: none;
+    gap: 8px;
+    padding: 16px 12px 10px;
+  }
+  .mh-sidebar-list {
+    flex: 1;
+    min-height: 0;
+    padding: 2px 12px 16px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+  .mh-sidebar-foot {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 12px;
+    border-top: 1.5px solid var(--mh-rule);
+  }
+
+  .mh-find {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 2.25rem;
+    padding: 0 8px 0 var(--mh-row);
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 999px;
+    font-weight: 600;
+    font-size: 0.84375rem;
+    white-space: nowrap;
+
+    &:hover {
+      background: var(--mh-wash-strong);
+    }
+    & svg {
+      width: 17px;
+      height: 17px;
+    }
+  }
+
+  /* ── the places ─────────────────────────────────────────────────────── */
+
+  .mh-nav {
+    display: grid;
+    gap: 2px;
+
+    & a {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 2.25rem;
+      padding: 0 var(--mh-row);
+      border-radius: 999px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    & a:hover {
+      background: var(--mh-wash-strong);
+    }
+    /* As a chosen line of the palette. Only New post is black. */
+    & a[aria-current="page"] {
+      background: var(--mh-slab);
+      color: var(--mh-on-slab);
+    }
+    /* A post is open, and Back leads there. */
+    & a[data-from] > svg + span {
+      box-shadow: 0 3px 0 var(--mh-ink);
+    }
+    & svg {
+      width: var(--mh-sign);
+      height: var(--mh-sign);
+    }
+    & .mh-count {
+      margin-left: auto;
+    }
+  }
+
+  /* ── what goes out next, and drafts ─────────────────────────────────── */
+
+  .mh-group {
+    margin-top: 18px;
+
+    & h2 > button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      min-height: 1.875rem;
+      padding: 0 var(--mh-row);
+      border-radius: 999px;
+      color: var(--mh-ink-soft);
+      font-weight: 600;
+      font-size: 0.84375rem;
+      text-align: left;
+    }
+    & h2 > button:hover {
+      background: var(--mh-wash-strong);
+      color: var(--mh-ink);
+    }
+    & h2 svg {
+      width: var(--mh-sign);
+      height: 14px;
+      transition: transform var(--mh-quick);
+    }
+    & h2 > [aria-expanded="false"] svg {
+      transform: rotate(-90deg);
+    }
+  }
+  .mh-item {
+    position: relative;
+    display: block;
+    min-height: 2rem;
+    padding: 6px 8px 6px calc(var(--mh-row) + var(--mh-sign) + 10px);
+    border-radius: 3px;
+    text-decoration: none;
+
+    &:hover {
+      background: var(--mh-wash);
+    }
+    &[aria-current="page"] {
+      background: var(--mh-wash-strong);
+      box-shadow: inset 4px 0 0 var(--mh-ink);
+    }
+    & > b,
+    & > span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    & > b {
+      font: 400 1.03125rem/1.2 var(--mh-f-head);
+      white-space: nowrap;
+    }
+    & > span {
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+      line-height: 1.3;
+      text-wrap: balance;
+    }
+    /* As on the board: nobody has approved it. */
+    &:has(> .mh-glyph) > b {
+      color: var(--mh-pencil);
+    }
+    & > .mh-item-red {
+      color: var(--mh-red);
+      font-weight: 600;
+    }
+    & > .mh-glyph {
+      position: absolute;
+      top: 8px;
+      left: calc(var(--mh-row) + var(--mh-sign) / 2 - 7.5px);
+    }
+  }
+  .mh-group-all {
+    display: inline-block;
+    margin: 6px 0 0 calc(var(--mh-row) + var(--mh-sign) + 10px);
+    font-size: 0.84375rem;
+  }
+
+  /* The run sheet from top to bottom: filled goes out, hollow doesn't yet. */
+  .mh-goingout > li {
+    --node: 12px;
+    --middle: calc(var(--mh-row) + var(--mh-sign) / 2);
+
+    position: relative;
+
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      z-index: 1;
+      pointer-events: none;
+    }
+    /* The line, from one to the next. */
+    &:not(:last-child)::after {
+      top: calc(10px + var(--node));
+      bottom: -10px;
+      left: calc(var(--middle) - 1px);
+      width: 2px;
+      background: var(--mh-ink);
+    }
+    &::before {
+      top: 10px;
+      left: calc(var(--middle) - var(--node) / 2);
+      width: var(--node);
+      height: var(--node);
+      border: 3px solid var(--mh-ink);
+      border-radius: 50%;
+    }
+    &[data-look="sure"]::before {
+      background: var(--mh-ink);
+    }
+    &[data-look="open"]::before {
+      border-color: var(--mh-pencil-line);
+    }
+    &[data-look="open"] b {
+      color: var(--mh-pencil);
+    }
+    /* The same sign as on the board: a bar in a ring. */
+    &[data-look="trouble"]::before {
+      border-width: 2px;
+      border-color: var(--mh-red);
+      background: linear-gradient(var(--mh-red) 0 0) center / 6px 2px no-repeat;
+    }
+    &[data-look="trouble"] span {
+      color: var(--mh-red);
+    }
+  }
+
+  /* ── the person ─────────────────────────────────────────────────────── */
+
+  .mh-me {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 3px 10px 3px 3px;
+    border-radius: 999px;
+    text-align: left;
+
+    &:hover {
+      background: var(--mh-wash-strong);
+    }
+    & b,
+    & small {
+      display: block;
+      overflow: hidden;
+      line-height: 1.25;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    & b {
+      font-weight: 600;
+      font-size: 0.84375rem;
+    }
+    & small {
+      color: var(--mh-ink-soft);
+      font-size: 0.78125rem;
+    }
+  }
+  .mh-me-sign {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border: 1.5px solid var(--mh-ink);
+    border-radius: 50%;
+    font-weight: 600;
+    font-size: 0.78125rem;
+  }
+
+  /* ── the rail ───────────────────────────────────────────────────────── */
+
+  .mh[data-form="rail"] .mh-frame > * > .mh-sidebar {
+    & .mh-sidebar-head {
+      justify-content: center;
+      padding-inline: 0;
+    }
+    & .mh-sidebar-do,
+    & .mh-sidebar-foot {
+      display: grid;
+      justify-items: center;
+      padding-inline: 0;
+    }
+    /* The number stands a little over the edge of its sign. */
+    & .mh-sidebar-list {
+      padding: 10px 0 16px;
+    }
+    & .mh-nav {
+      justify-items: center;
+      gap: 6px;
+    }
+    & .mh-nav a {
+      justify-content: center;
+      width: 40px;
+      min-height: 40px;
+      padding: 0;
+    }
+    & .mh-nav a[data-from]::after {
+      content: "";
+      position: absolute;
+      inset: auto 9px 3px;
+      height: 3px;
+      background: var(--mh-ink);
+    }
+    & .mh-nav .mh-count {
+      position: absolute;
+      top: -8px;
+      left: 25px;
+    }
+    & .mh-me {
+      padding: 3px;
+    }
+  }
+  .mh-rail-new {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--mh-ink);
+    color: var(--mh-on-ink);
+
+    &:hover {
+      background: var(--mh-ink-press);
+    }
+    & svg {
+      width: 20px;
+      height: 20px;
+    }
+  }
+
+  /* What opens it over the page. */
+  .mh-menubtn {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: auto;
+    min-width: 40px;
+    height: 40px;
+    padding: 0 9px;
+    border-radius: 999px;
+
+    & svg {
+      width: 22px;
+      height: 22px;
+    }
+  }
+  .mh-bar > .mh-menubtn {
+    margin-left: -9px;
+  }
+
+  /* ── over the page ──────────────────────────────────────────────────── */
+
+  dialog.mh-drawer {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    width: 15.5rem;
+    max-width: none;
+    max-height: none;
+    overflow: hidden;
+    box-shadow: none;
+    /* A finger that goes up and down scrolls, and one to the left closes it. */
+    touch-action: pan-y;
+    animation: mh-from-left var(--mh-move);
+
+    &::backdrop {
+      background: light-dark(rgb(0 50 80 / 0.34), rgb(0 0 0 / 0.6));
+      animation: mh-fade var(--mh-quick);
+    }
+    & > .mh-sidebar {
+      width: 100%;
+      padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
+    }
+  }
+  .mh[data-form="phone"] dialog.mh-drawer {
+    width: min(85vw, 320px);
+
+    & .mh-sidebar-head {
+      height: var(--mh-bar);
+    }
+    & .mh-find > .mh-kbd {
+      display: none;
+    }
+
+    /* For a thumb. */
+    & .mh-nav a,
+    & .mh-find,
+    & .mh-item,
+    & .mh-group h2 > button {
+      min-height: 2.75rem;
+    }
+    & .mh-iconbtn {
+      width: 44px;
+      height: 44px;
+    }
+  }
+
+  /* 400% of zoom, or a phone on its side: all of it scrolls but the person. */
+  @media (height <= 480px) {
+    .mh-sidebar {
+      overflow: hidden auto;
+    }
+    .mh-sidebar-list {
+      flex: 1 0 auto;
+      overflow: visible;
+    }
+    .mh-sidebar-foot {
+      position: sticky;
+      bottom: 0;
+      z-index: 2;
+      background: var(--mh-paper);
+    }
+  }
+
+  @keyframes mh-from-left {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+}

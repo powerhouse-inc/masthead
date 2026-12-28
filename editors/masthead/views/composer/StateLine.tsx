@@ -33,10 +33,12 @@ function useIsAway(mark: Element | null): boolean {
   useEffect(() => {
     const head = mark?.closest("header");
     if (!head) return;
+    const page = head.closest(".mh-scroll");
+    // What is under the band isn't in view.
+    const band = page?.querySelector(".mh-top")?.clientHeight ?? 0;
     const observer = new IntersectionObserver(
       ([{ isIntersecting }]) => setAway(!isIntersecting),
-      // What is under the band isn't in view.
-      { root: head.closest(".mh-scroll"), rootMargin: "-110px 0px 0px" },
+      { root: page, rootMargin: `-${band}px 0px 0px` },
     );
     observer.observe(head);
     return () => observer.disconnect();
