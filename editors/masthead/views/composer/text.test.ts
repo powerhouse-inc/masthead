@@ -4,7 +4,14 @@ import { countWords } from "../../lib/count-words.js";
 import { slugFor } from "../../lib/slug.js";
 import { overFrom } from "./limits.js";
 import { linesOf, marksOf, newWordsBy, type MarksOf } from "./marks.js";
-import { isAddress, linked, marked, withLink, type Typed } from "./typing.js";
+import {
+  begun,
+  isAddress,
+  linked,
+  marked,
+  withLink,
+  type Typed,
+} from "./typing.js";
 
 const plain: MarksOf = {
   approved: null,
@@ -136,5 +143,35 @@ describe("an address from a title", () => {
     const long = slugFor("word ".repeat(40));
     expect(long.length).toBeLessThanOrEqual(80);
     expect(long).toMatch(/word$/);
+  });
+});
+
+describe("the beginning of a line", () => {
+  /** The text with the selection in brackets, before and after. */
+  const press = (marked: string, mark: "## " | "- ") => {
+    const from = marked.indexOf("[");
+    const to = marked.indexOf("]") - 1;
+    const text = marked.replace(/[[\]]/g, "");
+    const typed = begun(text, from, to, mark);
+    const whole = text.slice(0, typed.from) + typed.text + text.slice(typed.to);
+    const [start, end] = typed.select.map((at) => at + typed.from);
+    return `${whole.slice(0, start)}[${whole.slice(start, end)}]${whole.slice(end)}`;
+  };
+
+  it.each([
+    ["One\nTw[]o\nThree", "## ", "One\n## Tw[]o\nThree"],
+    ["One\n## Tw[]o\nThree", "## ", "One\nTw[]o\nThree"],
+    ["[]", "## ", "## []"],
+    ["One\n\n[]", "- ", "One\n\n- []"],
+    ["One\n[]\nTwo", "- ", "One\n\n- []\n\nTwo"],
+    ["- One\n[]", "- ", "- One\n- []"],
+    ["- On[]e", "## ", "## On[]e"],
+    ["# On[]e", "## ", "## On[]e"],
+    ["Say [it] now", "## ", "## Say [it] now"],
+    ["[One\nTwo\n]Three", "- ", "[- One\n- Two]\nThree"],
+    ["[- One\n- Two]", "- ", "[One\nTwo]"],
+    ["[One\n\n- Two]", "- ", "[- One\n\n- Two]"],
+  ] as const)("%j and %j make %j", (before, mark, after) => {
+    expect(press(before, mark)).toBe(after);
   });
 });

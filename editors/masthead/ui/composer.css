@@ -156,6 +156,17 @@
       background: var(--mh-ink);
     }
   }
+  /* Its first sign stands where the text begins. */
+  .mh-formatting {
+    display: flex;
+    gap: 2px;
+    margin: 0 0 8px -9px;
+    color: var(--mh-ink-soft);
+
+    & .mh-iconbtn:hover {
+      color: var(--mh-ink);
+    }
+  }
   .mh-ed.mh-cx-body[data-short] {
     min-height: 130px;
   }

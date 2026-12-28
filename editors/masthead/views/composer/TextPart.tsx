@@ -16,6 +16,7 @@ import type { Field } from "../../lib/words.js";
 import type { Advice } from "./use-advice.js";
 import { Clashes } from "./Clashes.js";
 import type { Draft, DraftView } from "./draft.js";
+import { Formatting } from "./Formatting.js";
 import { InkField, type Coloring } from "./InkField.js";
 import { overFrom } from "./limits.js";
 import { mainLink } from "./link.js";
@@ -137,6 +138,7 @@ function Editor({
           isLocked={isLocked}
         />
       )}
+      {!isShort && !isLocked && <Formatting input={input} />}
       <InkField
         key={field}
         input={input}

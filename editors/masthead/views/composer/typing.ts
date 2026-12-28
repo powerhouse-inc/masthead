@@ -45,6 +45,66 @@ export function marked(
   return { from: start, to: end, text: `${mark}${words}${mark}`, select };
 }
 
+/** What a line can begin with, and only one of them. */
+const BEGINNINGS = { "## ": /^#{1,6} +/, "- ": /^[-*+] +/ } as const;
+
+/** Lets each of the selected lines begin with this, or takes it away again. */
+export function begun(
+  text: string,
+  from: number,
+  to: number,
+  mark: keyof typeof BEGINNINGS,
+): Typed {
+  // A selection that ends where a line begins doesn't mean that line.
+  const last = to > from && text[to - 1] === "\n" ? to - 1 : to;
+  const start = text.lastIndexOf("\n", from - 1) + 1;
+  const next = text.indexOf("\n", last);
+  const end = next === -1 ? text.length : next;
+  const before = text.slice(start, end);
+  const lines = before.split("\n");
+  if (before.trim() === "") return begunAnew(text, start, end, mark);
+  const isOn = lines.every(
+    (line) => line.trim() === "" || line.startsWith(mark),
+  );
+  const after = lines
+    .map((line) => {
+      if (isOn) return line.replace(BEGINNINGS[mark], "");
+      if (line.trim() === "") return line;
+      const plain = Object.values(BEGINNINGS).reduce(
+        (rest, beginning) => rest.replace(beginning, ""),
+        line,
+      );
+      return mark + plain;
+    })
+    .join("\n");
+  // The cursor stays with its words. Several lines stay selected.
+  const at = Math.max(0, from - start + after.length - before.length);
+  const select: Typed["select"] =
+    lines.length > 1 ? [0, after.length] : [at, at + last - from];
+  return { from: start, to: end, text: after, select };
+}
+
+/**
+ * On an empty line. Right below a paragraph a lone `-` would make a heading of
+ * it, so there is an empty line in between.
+ */
+function begunAnew(
+  text: string,
+  from: number,
+  to: number,
+  mark: keyof typeof BEGINNINGS,
+): Typed {
+  const above = text.slice(0, from).split("\n").at(-2) ?? "";
+  const below = text.slice(to + 1).split("\n")[0];
+  const isApart = (line: string) => line.trim() === "" || line.startsWith(mark);
+  const start = (isApart(above) ? "" : "\n") + mark;
+  const at = start.length;
+  return {
+    ...{ from, to, text: start + (isApart(below) ? "" : "\n") },
+    select: [at, at],
+  };
+}
+
 const ADDRESS = /^(https?:\/\/|mailto:)[^\s<>]+$/i;
 
 export const isAddress = (text: string) => ADDRESS.test(text.trim());
