@@ -10,7 +10,7 @@ import { aiStateFor, noAiYet, type AiState } from "../ai-api/state.js";
 import { available } from "../engine/runtime.js";
 import type { DriveId } from "../permissions/find.js";
 import { addressOf } from "../publications.js";
-import { leftWarning } from "../replans.js";
+import { brokenWarning, leftWarning } from "../replans.js";
 import type { Actor, Room } from "./copy.js";
 import { aiVersion, known } from "./facts.js";
 import { siteAddressOf } from "./site.js";
@@ -90,7 +90,8 @@ export async function aroundOf(
     siteAddressOf(id),
     isAdmin ? leftWarning(room.publication) : null,
   ]);
-  const warnings = [isAdmin ? warning : null, left].filter(Boolean);
+  const broken = isAdmin ? brokenWarning(room.publication) : null;
+  const warnings = [isAdmin ? warning : null, broken, left].filter(Boolean);
   const base = originOf(subgraph);
   return {
     ...{ ai, workflowsMissing },

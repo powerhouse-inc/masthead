@@ -5,10 +5,12 @@
 import { Post } from "../../../document-models/post/index.js";
 import { PEOPLE, testDatabase } from "../testing.js";
 import { postTables } from "../post-tables.js";
+import { erase } from "../permissions/by-id.js";
 import { switchboard } from "../permissions/switchboard.js";
-import { forgetSettled } from "../replans.js";
+import type { RoomAnswer } from "../../../lib/page-copy.js";
+import { clockText, forgetSettled } from "../replans.js";
 import { settleSwap, settleSwaps } from "./swaps.js";
-import { createWorld, day, type World } from "./testing.js";
+import { createWorld, day, unsettledRead, type World } from "./testing.js";
 
 const { admin, editor } = PEOPLE;
 let world: World;
@@ -37,10 +39,13 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** An approved post in the slot, at noon. */
-async function planned(): Promise<string> {
+const later = (time: string, weeks: number) =>
+  new Date(Date.parse(time) + weeks * 7 * 86_400_000).toISOString();
+
+/** An approved post in the slot, at noon, or so many weeks later. */
+async function planned(weeks = 0): Promise<string> {
   const id = await world.post({ to: [[x, "POST"]], slotAt: null });
-  const time = { slotAt: day("12:00"), slotId };
+  const time = { slotAt: later(day("12:00"), weeks), slotId };
   await run("mastheadSchedule", { postId: id, ...time }, editor);
   return id;
 }
@@ -106,6 +111,127 @@ it("nothing goes while the publication can't be found, and what broke off isn't 
   await world.at("10:00", id);
   expect(world.engine.tries).toEqual([]);
   expect(slotAt(id)).toBe(day("12:00"));
+});
+
+const documentOf = async (id: string) =>
+  (await switchboard().client.read.getMany([id]))[0];
+
+describe("a post that the reactor doesn't show as it is", () => {
+  it.each(["not at all", "as it was before"])(
+    "%s, stays noted and held until it has its own time back",
+    async (how) => {
+      const id = await planned();
+      const second = await planned(1);
+      const before = await documentOf(id);
+      const slot = { id: slotId, weekday: 1, time: "10:00" };
+      const seen = [id, second].map((postId, weeks) => ({
+        ...{ postId, at: later(day("12:00"), weeks) },
+        to: later(day("10:00"), weeks),
+      }));
+      const goOn = world.api.stopAt(2, true);
+      await run("mastheadReplan", { slot, seen }).catch(() => undefined);
+      goOn();
+      forgetSettled();
+      world.restart();
+      const isOlder = how === "as it was before";
+      const isRead = unsettledRead(id, isOlder ? before : undefined);
+      await world.at("09:00", second);
+      // The other one doesn't wait for it.
+      expect(slotAt(second)).toBe(later(day("12:00"), 1));
+      const warning = async (who: string) =>
+        (await run<RoomAnswer>("mastheadRoom", {}, who)).around!.warning;
+      expect(await warning(admin)).toBeNull();
+      world.clock("09:06");
+      expect(await warning(admin)).toMatch(/change of the slots broke off/);
+      expect(await warning(editor)).toBeNull();
+      isRead();
+
+      // Found again, but it can't be written yet.
+      world.api.beforeEveryWrite((written) => written === id && gone());
+      await world.at("10:00", id);
+      expect(world.engine.tries).toEqual([]);
+      expect(await run("mastheadHeld", {})).toMatchObject([{ postId: id }]);
+      world.api.beforeEveryWrite(() => {});
+      await world.at("10:01", id);
+      expect(slotAt(id)).toBe(day("12:00"));
+      expect(world.engine.tries).toEqual([]);
+      expect(await warning(admin)).toBeNull();
+    },
+  );
+
+  it("is noted no longer once it is deleted", async () => {
+    const id = await planned();
+    await breaksOff(id);
+    await erase(id);
+    // Nobody can change a slot while anything is noted.
+    await run("mastheadSaveSlot", { id: slotId, weekday: 1, time: "14:00" });
+    const { slots } = world.api.publication(world.driveId);
+    expect(slots.map(({ time }) => time)).toEqual(["14:00"]);
+  });
+
+  it("isn't left behind by the change itself", async () => {
+    const id = await planned();
+    const db = await postTables({ relationalDb: testDatabase });
+    const { read } = switchboard().client;
+    const real = read.getMany.bind(read) as (
+      ...args: unknown[]
+    ) => Promise<never[]>;
+    let isLost = false;
+    // Every check before finds it, and the one that is to move it doesn't.
+    vi.spyOn(read, "getMany").mockImplementation((async (
+      ...args: [string[]]
+    ) => {
+      const notes = await db
+        .selectFrom("replans")
+        .selectAll()
+        .where("publication_id", "=", world.publicationId)
+        .execute();
+      if (!isLost && notes.length > 0 && args[0].includes(id)) {
+        isLost = true;
+        return [];
+      }
+      return real(...args);
+    }) as never);
+    const slot = { id: slotId, weekday: 1, time: "10:00" };
+    const seen = [{ postId: id, at: day("12:00"), to: day("10:00") }];
+    await expect(run("mastheadReplan", { slot, seen })).rejects.toThrow();
+    expect(isLost).toBe(true);
+    expect(slotAt(id)).toBe(day("12:00"));
+    const { slots } = world.api.publication(world.driveId);
+    expect(slots.map(({ time }) => time)).toEqual(["12:00"]);
+  });
+});
+
+it("a change of the slots that is done isn't taken back by an older state of the publication", async () => {
+  const id = await planned();
+  const before = await documentOf(world.publicationId);
+  const slot = { id: slotId, weekday: 1, time: "10:00" };
+  const seen = [{ postId: id, at: day("12:00"), to: day("10:00") }];
+  await run("mastheadReplan", { slot, seen });
+  // As if it had stopped before its note was gone.
+  const db = await postTables({ relationalDb: testDatabase });
+  const time = { slotAt: day("12:00"), slotId };
+  const moves = [
+    { postId: id, from: time, to: { ...time, slotAt: day("10:00") } },
+  ];
+  await db
+    .insertInto("replans")
+    .values({
+      ...{ publication_id: world.publicationId, by_id: admin },
+      clock: clockText(world.api.publication(world.driveId)),
+      moves: JSON.stringify(moves),
+    })
+    .execute();
+  forgetSettled();
+  world.restart();
+  const { read } = switchboard().client;
+  const search = vi.spyOn(read, "find");
+  search.mockResolvedValue({ results: [before] } as never);
+  const isRead = unsettledRead(world.publicationId, before);
+  await world.at("09:00", id).catch(() => undefined);
+  search.mockRestore();
+  isRead();
+  expect(slotAt(id)).toBe(day("10:00"));
 });
 
 it("a swap that was cut in half isn't finished with a time that is being taken back", async () => {
