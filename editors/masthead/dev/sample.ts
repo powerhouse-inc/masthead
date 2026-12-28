@@ -52,12 +52,17 @@ const SIGN_IN_PAGE = import.meta.url.startsWith("http")
   ? new URL("./sign-in.html", import.meta.url).href
   : undefined;
 
+/** Outside of a browser, nobody looks at it. */
+const FILM = import.meta.url.startsWith("http")
+  ? async () => (await fetch(new URL("./art/made.mp4", import.meta.url))).blob()
+  : undefined;
+
 const common = (delay: number) => ({
   images,
   modules: sampleModules,
   offset: SAMPLE_NOW - Date.now(),
   ideas: IDEAS,
-  ai: SAMPLE_AI,
+  ai: { ...SAMPLE_AI, film: FILM },
   signInPage: SIGN_IN_PAGE,
   forms: forms as Record<string, ConnectForm>,
   delay,

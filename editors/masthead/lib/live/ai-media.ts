@@ -97,13 +97,13 @@ export function mediaQuestions(work: Work, files: Files): MediaQuestions {
       }),
     priceImages: (wish) => price(queries.AI_PRICE_IMAGES, wish),
     makeImages: ({ from, ...order }, asking) =>
-      pay(asking, queries.AI_IMAGES, DRAWING, {
+      pay(asking, queries.AI_IMAGES, DRAWING, () => ({
         ...order,
         ...(from && { fromRef: from.ref, fromPostId: from.postId }),
-      }),
+      })),
     priceVideo: (wish) => price(queries.AI_PRICE_VIDEO, wish),
     makeVideo: (order, asking) =>
-      pay(asking, queries.AI_VIDEO, BEGINNING, order),
+      pay(asking, queries.AI_VIDEO, BEGINNING, () => order),
     videosOf: (postId) =>
       run((until) => call<AiVideo[]>(until, queries.AI_VIDEOS, { postId })),
 

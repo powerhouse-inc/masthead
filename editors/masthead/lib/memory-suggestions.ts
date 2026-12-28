@@ -182,9 +182,10 @@ export function memoryQuestions(
   async function lookAtVideos() {
     for (const video of server.videos) {
       const isDone = memory.now() - video.startedAt >= VIDEO_TAKES;
-      if (video.shown.state !== "RUNNING" || !isDone) continue;
+      const isRunning = () => video.shown.state === "RUNNING";
+      if (!isRunning() || !isDone) continue;
       const file = await server.film();
-      if (video.shown.state !== "RUNNING") continue;
+      if (!isRunning()) continue;
       const made = memory.as(video.by, () =>
         keep(file, { mimeType: "video/mp4" }),
       );

@@ -25,17 +25,13 @@ export const createPaying =
     { request, signal }: Asking,
     query: string,
     limit: number,
-    variables: object | ((until: number) => Promise<object>),
+    variables: (until: number) => object | Promise<object>,
   ) =>
     unlessGivenUp(
       signal,
       run(
         async (until) => {
-          const more =
-            typeof variables === "function"
-              ? await variables(until)
-              : variables;
-          const input = { request, ...more };
+          const input = { request, ...(await variables(until)) };
           return call<T>(until, query, input, { limit, signal });
         },
         { isPaid: true },
@@ -111,11 +107,13 @@ export function textQuestions(work: Work): TextQuestions {
         ),
       ),
     writeDraft: (brief, asking) =>
-      pay(asking, queries.AI_DRAFT, WRITING, { brief }),
-    rewrite: (wish, asking) => pay(asking, queries.AI_REWRITE, WRITING, wish),
+      pay(asking, queries.AI_DRAFT, WRITING, () => ({ brief })),
+    rewrite: (wish, asking) =>
+      pay(asking, queries.AI_REWRITE, WRITING, () => wish),
     writeTeasers: (wish, asking) =>
-      pay(asking, queries.AI_TEASERS, WRITING, wish),
-    checkText: (post, asking) => pay(asking, queries.AI_CHECK, WRITING, post),
+      pay(asking, queries.AI_TEASERS, WRITING, () => wish),
+    checkText: (post, asking) =>
+      pay(asking, queries.AI_CHECK, WRITING, () => post),
     writeImagePrompt: (post, asking) =>
       pay(asking, queries.AI_IMAGE_PROMPT, WRITING, async (until) => ({
         ...post,

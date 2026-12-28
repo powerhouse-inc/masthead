@@ -176,7 +176,10 @@ export function createDrafts({
   }
   const videos = createVideos({
     ...{ key: whose, store: storage },
-    ask: () => ready()?.actions.videosOf ?? null,
+    ask: () => {
+      const now = ready();
+      return now && ((postId) => now.actions.videosOf(postId));
+    },
     onOver: (video) => heard({ postId: video.postId, video }),
   });
 
@@ -427,12 +430,18 @@ export function createDrafts({
       return known;
     },
     questions: (postId: string): Questions => {
-      const known =
+      const known: Questions =
         questions.get(postId) ??
         createQuestions({
           ...{ postId, key: whose, store: tab },
           actions: () => ready()?.actions ?? null,
-          onAnswer: (kind, isThere) => heard({ postId, kind, isThere }),
+          onAnswer(kind, isThere) {
+            const begun = kind === "video" ? known.view().video?.value : null;
+            if (!begun) return heard({ postId, kind, isThere });
+            // From here on it goes by itself.
+            videos.follow(begun);
+            known.discard("video");
+          },
         });
       questions.set(postId, known);
       return known;

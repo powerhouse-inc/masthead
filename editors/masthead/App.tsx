@@ -13,6 +13,7 @@ import { Gate } from "./shell/Gate.js";
 import { HostContext, type Host } from "./shell/host.js";
 import { Shell } from "./shell/Shell.js";
 import { loadFonts } from "./ui/fonts.js";
+import { AiNews } from "./views/composer/ai/AiNews.js";
 import { DraftsProvider } from "./views/composer/drafts.js";
 import { isPageOpen } from "./views/composer/keeper.js";
 import { LeftWords } from "./views/composer/LeftWords.js";
@@ -84,6 +85,7 @@ export function App({ newsroom, host }: AppProps) {
                           <RunProvider>
                             <SureProvider>
                               <LeftWords />
+                              <AiNews />
                               <Shell root={root} side={side} form={form} />
                             </SureProvider>
                           </RunProvider>

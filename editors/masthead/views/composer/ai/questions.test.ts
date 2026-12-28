@@ -22,7 +22,7 @@ function memoryStore() {
 
 function open({
   store = memoryStore(),
-  kept = { is: "gone" } as Kept,
+  kept = { is: "gone" },
 }: { store?: ReturnType<typeof memoryStore>; kept?: Kept } = {}) {
   const ends: ((answer: Answer<AiDraft>) => void)[] = [];
   const writeDraft = vi.fn<Actions["writeDraft"]>(
@@ -102,6 +102,7 @@ it("forgets what is discarded, also if the answer comes later", async () => {
   ask(it);
   it.questions.discard("draft");
   expect(it.questions.view().draft).toBeUndefined();
+  expect(it.questions.isAsking()).toBe(false);
   it.ends[0]({ ok: true, value: DRAFT });
   await settle();
   expect(it.questions.view().draft).toBeUndefined();

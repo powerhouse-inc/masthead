@@ -394,8 +394,9 @@
       overflow: visible;
     }
     .mh-cols[data-view="text"] .mh-side,
-    .mh-cols[data-view="preview"] :is(.mh-cx-text, .mh-cx-review),
-    .mh-cols[data-view="review"] :is(.mh-cx-text, .mh-cx-preview) {
+    .mh-cols[data-view="preview"] :is(.mh-cx-text, .mh-cx-review, .mh-cx-ai),
+    .mh-cols[data-view="review"] :is(.mh-cx-text, .mh-cx-preview, .mh-cx-ai),
+    .mh-cols[data-view="ai"] :is(.mh-cx-text, .mh-cx-preview, .mh-cx-review) {
       display: none;
     }
     .mh-cx-body {

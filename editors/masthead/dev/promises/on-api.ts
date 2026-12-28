@@ -195,7 +195,7 @@ export async function startOnApi(): Promise<World & { reactor: TestReactor }> {
   const pages: ApiPage[] = [];
   return {
     reactor,
-    finishVideos: ai.finishVideos,
+    finishVideos: () => ai.finishVideos(),
     async open() {
       // Those of the test before would go on asking until the end.
       for (const page of pages.splice(0)) page.close();

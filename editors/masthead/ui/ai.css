@@ -1,0 +1,106 @@
+/* The AI beside a text. What it suggests is blue, as everything that nobody has
+   approved, and has the edge of a slip that lies on the page. */
+@layer external-packages {
+  /* It stands where the preview is, which comes back once it is closed. On a
+     phone, each has a view of its own. */
+  @container mh (width > 760px) {
+    .mh-cols[data-ai] .mh-cx-preview {
+      display: none;
+    }
+  }
+  .mh-cx-ai {
+    position: sticky;
+    top: calc(var(--mh-band) + 0.875rem);
+    min-width: 0;
+    max-height: calc(100dvh - var(--mh-band) - 2rem);
+    overflow-y: auto;
+    /* The focus ring of what stands at the edge isn't cut off. */
+    margin: -5px;
+    padding: 5px;
+    scrollbar-width: thin;
+  }
+  @container mh (width <= 1280px) {
+    .mh-cx-ai {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+    .mh-side[data-first="review"] > .mh-cx-ai {
+      order: -2;
+    }
+  }
+
+  .mh-ai {
+    display: grid;
+    gap: 14px;
+
+    & .mh-tabs {
+      display: flex;
+    }
+    & .mh-tabs > button {
+      flex: 1 1 auto;
+      padding-inline: 5px;
+      text-align: center;
+    }
+  }
+  .mh-ai-task {
+    display: grid;
+    gap: 18px;
+  }
+
+  .mh-ai-choices {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: 12px;
+  }
+
+  .mh-slip {
+    display: grid;
+    gap: 9px;
+    min-width: 0;
+    padding: 2px 0 2px 14px;
+    border-left: 4px solid var(--mh-pencil-line);
+  }
+  .mh-slip-text {
+    max-height: 18rem;
+    overflow-y: auto;
+    color: var(--mh-pencil);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+    scrollbar-width: thin;
+
+    &[data-headline] {
+      font-size: var(--text-mh-h-md, 1.3125rem);
+    }
+  }
+
+  .mh-remark {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    border-left: 4px solid var(--mh-pencil-line);
+
+    & > button:first-child {
+      display: grid;
+      gap: 3px;
+      padding: 6px 10px 7px 14px;
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    & > button:first-child:not(:disabled):hover {
+      background: var(--mh-wash);
+    }
+    & q {
+      display: -webkit-box;
+      overflow: hidden;
+      color: var(--mh-pencil);
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      quotes: "“" "”";
+    }
+    & small {
+      color: var(--mh-ink-soft);
+      font-size: 0.84375rem;
+    }
+  }
+}

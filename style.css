@@ -25,5 +25,6 @@
 @import "./editors/masthead/ui/board.css";
 @import "./editors/masthead/ui/example.css";
 @import "./editors/masthead/ui/composer.css";
+@import "./editors/masthead/ui/ai.css";
 @import "./editors/masthead/ui/state.css";
 @import "./editors/masthead/ui/previews.css";

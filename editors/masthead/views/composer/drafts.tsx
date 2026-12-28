@@ -8,8 +8,9 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { isOpenIn, type Videos } from "../../lib/made-videos.js";
 import { newestOf } from "../../lib/newest.js";
-import type { Videos } from "../../lib/made-videos.js";
+import { useReady } from "../../lib/use-newsroom.js";
 import type { AiVideo, Newsroom, Ready } from "../../lib/newsroom.js";
 import type { Field } from "../../lib/words.js";
 import type { Draft, DraftView } from "./draft.js";
@@ -101,7 +102,10 @@ export const useAiForm = (questions: Questions): Form =>
 /** The videos that the AI makes for this person, for all posts. */
 export function useVideos(): [readonly AiVideo[], Videos] {
   const { videos } = useDrafts();
-  return [useSyncExternalStore(videos.subscribe, videos.view), videos];
+  const { posts } = useReady();
+  const all = useSyncExternalStore(videos.subscribe, videos.view);
+  const open = useMemo(() => all.filter(isOpenIn(posts)), [all, posts]);
+  return [open, videos];
 }
 
 /** The notes about a post that are on their way. */

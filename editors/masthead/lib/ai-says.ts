@@ -32,7 +32,9 @@ export function limitSays(price: AiPrice, room: Room): string | null {
 }
 
 const NEEDS = {
-  ...{ text: "useTextAi", image: "useImageAi", video: "useVideoAi" },
+  text: "useTextAi",
+  image: "useImageAi",
+  video: "useVideoAi",
 } as const;
 
 /** Why this person can't ask the AI for something now, or null if they can. */

@@ -5,7 +5,7 @@
  * Masthead's own API, and only while there is a video to ask about.
  */
 import { keepIn, readKept } from "./device.js";
-import type { AiVideo, Answering } from "./newsroom.js";
+import type { AiVideo, Answering, PostDoc } from "./newsroom.js";
 
 /** So often it looks: the server doesn't know anything sooner. */
 export const EVERY = 15_000;
@@ -21,7 +21,7 @@ interface Known {
   /** Somebody has used it, or thrown it away. */
   isSeenTo: boolean;
 }
-type AllKnown = Record<string, Known>;
+type AllKnown = Partial<Record<string, Known>>;
 const isKnown = (value: unknown): value is AllKnown =>
   typeof value === "object" &&
   value !== null &&
@@ -29,6 +29,14 @@ const isKnown = (value: unknown): value is AllKnown =>
     (one: unknown) =>
       typeof one === "object" && one !== null && "postId" in one && "at" in one,
   );
+
+/** Neither in its post already, from another device, nor of one that is gone. */
+export const isOpenIn =
+  (posts: readonly PostDoc[]) =>
+  ({ postId, file }: AiVideo): boolean => {
+    const media = posts.find(({ id }) => id === postId)?.state.media;
+    return media !== undefined && !media.some(({ ref }) => ref === file?.ref);
+  };
 
 export interface VideosOptions {
   /** Whose they are: the publication and the person. */
@@ -47,13 +55,13 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
   const all = new Map<string, AiVideo>();
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let isEnded = false;
+  const end = new AbortController();
   let shown: readonly AiVideo[] = [];
 
   const known = (): AllKnown => {
     const found = Object.entries(readKept(store, kept, isKnown) ?? {});
     return Object.fromEntries(
-      found.filter(([, { at }]) => Date.now() - at < KEPT),
+      found.filter(([, one]) => one && Date.now() - one.at < KEPT),
     );
   };
   const isSeenTo = (id: string) => known()[id]?.isSeenTo === true;
@@ -78,7 +86,7 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
   }
   async function look(postId: string) {
     const answer = await ask()?.(postId);
-    if (isEnded || !answer?.ok) return;
+    if (end.signal.aborted || !answer?.ok) return;
     for (const video of answer.value) take(video);
     if (answer.value.length > 0) changed();
     plan();
@@ -86,17 +94,15 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
 
   /** The posts with a video that isn't over, as far as this page knows. */
   const openPosts = () => {
-    const open = Object.entries(known())
-      .filter(([id, one]) => {
-        const state = all.get(id)?.state;
-        return !one.isSeenTo && (state === undefined || state === "RUNNING");
-      })
-      .map(([, { postId }]) => postId);
+    const open = Object.entries(known()).flatMap(([id, one]) => {
+      const state = all.get(id)?.state ?? "RUNNING";
+      return one && !one.isSeenTo && state === "RUNNING" ? [one.postId] : [];
+    });
     return [...new Set(open)];
   };
   function plan() {
     clearTimeout(timer);
-    if (isEnded || openPosts().length === 0) return;
+    if (end.signal.aborted || openPosts().length === 0) return;
     timer = setTimeout(() => void lookAtAll(), EVERY);
   }
   async function lookAtAll() {
@@ -106,7 +112,7 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
   if (openPosts().length > 0) void lookAtAll();
 
   return {
-    subscribe(listener: () => void) {
+    subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => void listeners.delete(listener);
     },
@@ -135,7 +141,7 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
       };
     },
     end() {
-      isEnded = true;
+      end.abort();
       clearTimeout(timer);
       listeners.clear();
     },

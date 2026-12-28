@@ -14,6 +14,7 @@ import type {
   AiPrompt,
   AiRewrite,
   AiTeasers,
+  AiVideo,
   Answering,
   Asking,
   ImagesOrder,
@@ -21,6 +22,7 @@ import type {
   Refusal,
   RewriteWish,
   TeasersWish,
+  VideoOrder,
 } from "../../../lib/newsroom.js";
 import type { Field, Words } from "../../../lib/words.js";
 
@@ -32,6 +34,8 @@ interface Wishes {
   check: PostText & { field: Field };
   prompt: PostText;
   images: ImagesOrder;
+  /** Over once it has begun. */
+  video: VideoOrder;
 }
 interface Values {
   draft: AiDraft;
@@ -40,6 +44,7 @@ interface Values {
   check: AiCheck;
   prompt: AiPrompt;
   images: AiImages;
+  video: AiVideo;
 }
 export type Kind = keyof Wishes;
 
@@ -54,7 +59,7 @@ export interface Question<K extends Kind> {
   /** The parts of the answer that somebody has taken or thrown away. */
   done: ReadonlySet<string>;
 }
-export type Asked = { readonly [K in Kind]?: Question<K> };
+export type Asked = { readonly [K in Kind]?: Question<K> | undefined };
 
 const ASK: {
   [K in Kind]: (
@@ -71,6 +76,7 @@ const ASK: {
     to.checkText({ title, excerpt, text }, asking),
   prompt: (to, post, asking) => to.writeImagePrompt(post, asking),
   images: (to, order, asking) => to.makeImages(order, asking),
+  video: (to, order, asking) => to.makeVideo(order, asking),
 };
 
 /** Those that make sense without knowing what they were made from. */
@@ -133,6 +139,7 @@ export function createQuestions({
   onAnswer,
 }: QuestionsOptions) {
   let asked: Asked = {};
+  const isThere = (kind: Kind) => asked[kind] !== undefined;
   let form = EMPTY;
   /** Of each open question. */
   const open = new Map<Kind, { request: string; stop: AbortController }>();
@@ -140,11 +147,12 @@ export function createQuestions({
   const kept = `${KEPT_IN}${key}`;
 
   function set<K extends Kind>(kind: K, next: Question<K> | undefined) {
-    asked = { ...asked, [kind]: next };
+    const { [kind]: _, ...others } = asked;
+    asked = next ? { ...others, [kind]: next } : others;
     for (const listener of [...listeners]) listener();
   }
   const change = <K extends Kind>(kind: K, more: Partial<Question<K>>) => {
-    const now = asked[kind] as Question<K> | undefined;
+    const now: Question<K> | undefined = asked[kind];
     if (now) set(kind, { ...now, ...more });
   };
 
@@ -160,7 +168,7 @@ export function createQuestions({
     if (!(KEPT as readonly Kind[]).includes(kind)) return;
     const { [postId]: own, ...others } = allRequests();
     const next = { ...own, [kind]: request };
-    const isEmpty = Object.values(next).every((one) => one === undefined);
+    const isEmpty = Object.values(next).filter(Boolean).length === 0;
     const all = isEmpty ? others : { ...others, [postId]: next };
     if (Object.keys(all).length === 0) store.removeItem(kept);
     else keepIn(store, kept, all);
@@ -202,7 +210,7 @@ export function createQuestions({
   /** What an earlier page has asked, and nobody has seen. */
   async function comeBack(kind: keyof AiAnswers & Kind, request: string) {
     const answer = await actions()?.keptAnswer(request);
-    if (!answer || asked[kind]) return;
+    if (!answer || isThere(kind)) return;
     const forget = () => remember(kind, undefined);
     if (!answer.ok) return;
     const { value } = answer;
@@ -239,7 +247,7 @@ export function createQuestions({
     },
     /** The same question. It is paid twice only if the first try got a no. */
     again<K extends Kind>(kind: K) {
-      const now = asked[kind] as Question<K> | undefined;
+      const now: Question<K> | undefined = asked[kind];
       if (!now?.wish || now.state === "asking") return;
       const last = open.get(kind)?.request;
       const isSame = now.why !== null && mayRepeat(now.why.code);
@@ -261,7 +269,7 @@ export function createQuestions({
           open.set(kind, own);
           remember(kind, own.request);
         }
-        set(kind, was as Question<K>);
+        set(kind, was);
       };
     },
     /** Somebody has taken this part, or doesn't want it. Ends in the way back. */
@@ -276,7 +284,8 @@ export function createQuestions({
       };
     },
     /** Whether something is on its way. */
-    isAsking: () => Object.values(asked).some((one) => one?.state === "asking"),
+    isAsking: () =>
+      Object.values(asked).some(({ state }) => state === "asking"),
     /** Nobody is here for the answers any more. */
     end() {
       for (const { stop } of open.values()) stop.abort();
