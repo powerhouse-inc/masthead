@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PagePost, RoomAnswer } from "../../../../lib/page-copy.js";
-import type { Closed } from "./closed.js";
+import { explainWith, type Closed } from "./closed.js";
 import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
+import { WHO } from "./queries.js";
 import { createServerClock } from "./server-clock.js";
 import { createWatch, type Question } from "./watch.js";
 
@@ -23,6 +24,7 @@ function setting({
   way = 20,
   isHidden = false,
   keeping = undefined as Parameters<typeof createWatch>[0]["keeping"],
+  explain = undefined as Parameters<typeof createWatch>[0]["explain"] | undefined,
 } = {}) {
   const server = {
     epoch: "a",
@@ -62,12 +64,14 @@ function setting({
     recheck,
     ...{ address: "0xada", ask, changed, now: Date.now, keeping },
     clock: createServerClock(Date.now),
-    explain: (error) =>
-      Promise.resolve<Closed>(
-        error instanceof SignedOut || error instanceof NotLetIn
-          ? { status: "signed-out" }
-          : { status: "failed", message: (error as Error).message },
-      ),
+    explain:
+      explain ??
+      ((error) =>
+        Promise.resolve<Closed>(
+          error instanceof SignedOut || error instanceof NotLetIn
+            ? { status: "signed-out" }
+            : { status: "failed", message: (error as Error).message },
+        )),
     attention: {
       isHidden: () => seen.hidden,
       subscribe(back, offline) {
@@ -464,4 +468,57 @@ it("shows after a restart only what goes as far back as before", async () => {
   expect(watch.copy()?.posts.get("one")?.revision).toBe(2);
   const asked = server.questions.slice(length).map((question) => question.from);
   expect(asked).toEqual([undefined, "2026-10-01T00:00:00.000Z"]);
+});
+
+describe("while there is no publication yet", () => {
+  async function unmade() {
+    const other = { isLost: false };
+    const call = (query: string) =>
+      other.isLost
+        ? Promise.reject(new NoAnswer(""))
+        : Promise.resolve(
+            query === WHO ? { mayCreate: true, reason: null } : "",
+          );
+    const page = setting({
+      explain: explainWith({ call } as never, Date.now),
+    });
+    const notSetUp = () => new Refused("Not set up.", "NOT_SET_UP");
+    page.server.trouble = notSetUp;
+    page.watch.look(true);
+    await page.wait(50);
+    expect(page.watch.closed()?.status).toBe("no-publication");
+    return { ...page, other, notSetUp };
+  }
+
+  it.each([
+    ["who the person is", null],
+    ["the room, twice and more", () => new NoAnswer("")],
+    ["what time it is", () => new NotLetIn("")],
+  ])("a lost answer to %s leaves the form", async (_, trouble) => {
+    const { server, watch, other, notSetUp, wait } = await unmade();
+    other.isLost = true;
+    server.trouble = trouble ?? notSetUp;
+    for (let i = 0; i < 100; i++) {
+      await wait(1000);
+      expect(watch.closed()?.status).toBe("no-publication");
+    }
+  });
+
+  it("another real answer takes its place", async () => {
+    const { server, watch, wait } = await unmade();
+    server.trouble = () => new Refused("Close it.", "DRIVE_OPEN");
+    await wait(20_000);
+    expect(watch.closed()).toEqual({ status: "failed", message: "Close it." });
+  });
+});
+
+it("an answer from before the computer slept is doubted when asked", async () => {
+  const { watch, wait } = setting();
+  watch.look(true);
+  await wait(50);
+  watch.doubtOld();
+  expect(watch.isConfirmed()).toBe(true);
+  vi.setSystemTime(Date.now() + 3_600_000);
+  watch.doubtOld();
+  expect(watch.isConfirmed()).toBe(false);
 });

@@ -284,7 +284,9 @@ export function createWatch(options: WatchOptions) {
       return;
     }
     isGone = kind === "signed-out";
-    closed = await explain(error);
+    const why = await explain(error);
+    // Somebody types in the form for a new publication: only an answer ends it.
+    if (!(closed?.status === "no-publication" && why.isLost)) closed = why;
     copy = null;
     asOf = null;
     from = null;
@@ -360,6 +362,8 @@ export function createWatch(options: WatchOptions) {
     /** Whether the server has answered, so that the copy is no older one. */
     isConfirmed: () => copy !== null && asOf === null,
     asOf: () => asOf,
+    /** The computer may have slept: an old answer doesn't count any more. */
+    doubtOld: () => doubt(OLD),
     isOnline: () => isOnline,
     closed: () => closed,
     trouble: () => trouble,

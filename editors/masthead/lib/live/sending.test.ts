@@ -1,7 +1,7 @@
 import type { Action } from "document-model";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NoAnswer, NeverSent, Refused, SignedOut } from "./errors.js";
-import { createSender, type Change } from "./sending.js";
+import { createSender, untilAnswered, type Change } from "./sending.js";
 import { createServerClock } from "./server-clock.js";
 
 beforeEach(() => vi.useFakeTimers({ now: Date.parse("2027-01-12T09:00:00Z") }));
@@ -189,6 +189,23 @@ describe("without an answer", () => {
     expect(await other).toBeInstanceOf(NeverSent);
     expect(door.sent).toHaveLength(1);
   });
+});
+
+it("a slow service that fails at once is asked less and less often", async () => {
+  const watch = { lost: vi.fn(), wake: vi.fn(), fresh: async () => {} };
+  const call = vi.fn(() => Promise.reject(new NoAnswer("")));
+  const end = endOf(
+    untilAnswered(
+      { watch, now: Date.now },
+      Date.now() + 60_000,
+      call,
+      60_000,
+    ),
+  );
+  await vi.advanceTimersByTimeAsync(61_000);
+  expect(await end).toBeInstanceOf(NoAnswer);
+  expect(call.mock.calls.length).toBeGreaterThan(3);
+  expect(call.mock.calls.length).toBeLessThan(10);
 });
 
 it("sends one after the other, in the order in which they were done", async () => {

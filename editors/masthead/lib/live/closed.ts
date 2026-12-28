@@ -4,13 +4,22 @@ import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 import { FEATURES, TIME, WHO } from "./queries.js";
 
 export type Closed =
-  | { status: "signed-out" }
-  | { status: "not-ready"; missing: readonly string[] }
-  | { status: "no-publication"; reason: string | null; mayCreate: boolean }
-  | { status: "not-a-member"; reason: string }
-  | { status: "failed"; message: string };
+  | ((
+      | { status: "signed-out" }
+      | { status: "not-ready"; missing: readonly string[] }
+      | { status: "no-publication"; reason: string | null; mayCreate: boolean }
+      | { status: "not-a-member"; reason: string }
+      | { status: "failed"; message: string }
+    ) & {
+      /** An answer is missing, so this says nothing of the publication. */
+      isLost?: boolean;
+    });
 
 const failed = (message: string): Closed => ({ status: "failed", message });
+const lost = (message: string): Closed => ({
+  ...failed(message),
+  isLost: true,
+});
 
 /** Of a token, which has the device's time in it. */
 const MOST_AHEAD = 5 * 60_000;
@@ -31,7 +40,7 @@ export const explainWith =
     const isOpen = { isOpen: true };
     if (error instanceof SignedOut) return { status: "signed-out" };
     if (error instanceof NoAnswer) {
-      return failed(
+      return lost(
         "The Switchboard doesn’t answer. Check your connection. Masthead tries again by itself.",
       );
     }
@@ -40,7 +49,8 @@ export const explainWith =
         .call<string>(TIME, {}, isOpen)
         .catch(() => undefined);
       const trouble = time && clockTrouble(now() - Date.parse(time));
-      return trouble ? failed(trouble) : { status: "signed-out" };
+      if (trouble) return failed(trouble);
+      return { status: "signed-out", isLost: !time };
     }
     const { code, message } =
       error instanceof Refused ? error : { code: "FAILED", message: "" };
@@ -61,7 +71,7 @@ export const explainWith =
         const me = await api
           .call<{ mayCreate: boolean; reason: string | null }>(WHO)
           .catch(() => null);
-        if (!me) return failed(message);
+        if (!me) return lost(message);
         return { status: "no-publication", ...me };
       }
       case "GRAPHQL_VALIDATION_FAILED":
@@ -73,7 +83,7 @@ export const explainWith =
       case "NOT_PROTECTED":
         return failed(message);
       default:
-        return failed(
+        return lost(
           "Something went wrong on the Switchboard. Masthead tries again by itself.",
         );
     }

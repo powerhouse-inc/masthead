@@ -66,6 +66,7 @@ export interface About {
 export interface Refusing {
   /** The copy with all that the server has said until now, if it can be had. */
   latest: () => Promise<PageCopy | null>;
+  isOnline: () => boolean;
 }
 
 /** With the title of the post that the API only has the id of. */
@@ -109,8 +110,10 @@ export async function refusalFrom(
     return refusalOf({ code: "OFFLINE", message });
   }
   if (error instanceof NoAnswer) {
-    const message =
-      "No answer came, so nobody knows whether it worked. Look at it once you are online again.";
+    const next = page.isOnline()
+      ? "Wait a moment, then look at it."
+      : "Look at it once you are online again.";
+    const message = `No answer came, so nobody knows whether it worked. ${next}`;
     return refusalOf({ code: "FAILED", message });
   }
   if (error instanceof Unseen) {

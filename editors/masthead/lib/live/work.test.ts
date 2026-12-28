@@ -29,6 +29,7 @@ function setting({ takes = 25_000 } = {}) {
     isOnline: () => state.isOnline,
     isConfirmed: () => state.isConfirmed,
     lost: vi.fn(() => (state.isOnline = false)),
+    doubtOld: vi.fn(),
     wake: vi.fn(),
     forget: vi.fn(),
     async fresh() {
@@ -100,6 +101,19 @@ describe("a service that takes long", () => {
 });
 
 describe("what is decided on an older copy", () => {
+  it("waits for news after the computer has slept", async () => {
+    const { state, watch, work, has } = setting({ takes: 10 });
+    watch.doubtOld.mockImplementation(() => {
+      Object.assign(state, { isConfirmed: false, next: () => has(2) });
+    });
+    const task = vi.fn(() => Promise.resolve());
+    const answer = work.run(task, { decides: ["p"] });
+    expect(await after(1000, answer)).toMatchObject({
+      error: { code: "REFUSED" },
+    });
+    expect(task).not.toHaveBeenCalled();
+  });
+
   it("isn’t done if the post is another one by now", async () => {
     const { state, work, has } = setting({ takes: 10 });
     Object.assign(state, { isConfirmed: false, next: () => has(2) });
@@ -130,4 +144,18 @@ it("says the server’s no, if it isn’t about a lost answer", async () => {
   expect(await after(1000, work.run(no))).toMatchObject({
     error: { message: "Not here." },
   });
+});
+
+it.each([
+  [true, /Wait a moment/],
+  [false, /once you are online again/],
+])("says what is true after no answer, online: %s", async (isOnline, says) => {
+  const { state, work } = setting({ takes: 10 });
+  const answer = work.run(() => {
+    state.isOnline = isOnline;
+    return Promise.reject(new NoAnswer(""));
+  });
+  const value = await after(1000, answer);
+  expect(value).toMatchObject({ error: { code: "FAILED" } });
+  expect((value as { error: { message: string } }).error.message).toMatch(says);
 });
