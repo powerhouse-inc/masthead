@@ -476,7 +476,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     const key = placeOf(postId, channelId);
     const { from, to } = dueHere(postId, channelId);
     const late = Math.round((askedAt - to) / MINUTE);
-    if (askedAt - to > most) fails(`${said} is sent ${late} minutes late`);
+    // "Publish now" gives a post a time right after its last change, which can be
+    // some milliseconds later than the answer.
+    if (askedAt - to > most + 1000)
+      fails(`${said} is sent ${late} minutes late`);
     if (Date.now() < from) fails(`${said} came before its time`);
     const now = wrote
       .get(key)!
