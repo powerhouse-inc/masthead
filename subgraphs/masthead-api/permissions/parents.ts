@@ -26,17 +26,26 @@ export async function parentsOf(documentId: string): Promise<string[]> {
   return ids;
 }
 
+const notYet = () =>
+  problem(
+    "NOT_NOW",
+    "The Switchboard hasn't read in yet where all parts of this publication belong, so nothing was changed. Try again in a minute.",
+  );
+
 /**
  * Whether the document hangs under anything but this drive that rights could
  * come from. A deleted parent passes none on, and nobody can take its link back.
- * Refuses if it can't be told whether one is deleted.
+ * Refuses if it can't be told whether one is deleted, or if the index still has
+ * a link that was taken away.
  */
 export async function hangsUnderOthers(
   documentId: string,
   driveId?: string,
 ): Promise<boolean> {
   for (const id of await parentsOf(documentId)) {
-    if (id !== driveId && (await isThere(id))) return true;
+    if (id === driveId || !(await isThere(id))) continue;
+    if ((await linkIn(documentId, id)) === "removed") throw notYet();
+    return true;
   }
   return false;
 }
@@ -47,22 +56,28 @@ export async function hangsOnlyUnder(
   driveId: string,
 ): Promise<boolean> {
   if (!(await parentsOf(documentId)).includes(driveId)) {
-    if (!(await isLinked(documentId, driveId))) return false;
-    throw problem(
-      "NOT_NOW",
-      "The Switchboard hasn't read in yet where all parts of this publication belong, so nothing was changed. Try again in a minute.",
-    );
+    const link = await linkIn(documentId, driveId);
+    if (link === "removed" || link === "never") return false;
+    throw notYet();
   }
   return (
     !(await hangsUnderOthers(documentId, driveId)) && (await isThere(driveId))
   );
 }
 
-/** Whether the drive's log says that the document hangs there. */
-async function isLinked(documentId: string, driveId: string): Promise<boolean> {
+/**
+ * What the log of a drive, or of any other parent, says of the document's place
+ * there. "Unknown" if it names no link at all, which no drive of ours does: then
+ * it can't be read just now, or not by us.
+ */
+async function linkIn(
+  documentId: string,
+  parentId: string,
+): Promise<"added" | "removed" | "never" | "unknown"> {
   const { read } = switchboard().client;
   const actionTypes = ["ADD_RELATIONSHIP", "REMOVE_RELATIONSHIP"];
-  let is = false;
+  let link: "added" | "removed" | undefined;
+  let hasAny = false;
   let cursor: string | undefined = "";
   while (cursor !== undefined) {
     const paging = { cursor, limit: 200 };
@@ -70,7 +85,7 @@ async function isLinked(documentId: string, driveId: string): Promise<boolean> {
       await withOwnId(
         () =>
           read.getOperations(
-            driveId,
+            parentId,
             { scopes: ["document"] },
             { actionTypes },
             paging,
@@ -78,14 +93,16 @@ async function isLinked(documentId: string, driveId: string): Promise<boolean> {
         "readable",
       );
     for (const { action, error, deniedReason } of page.results) {
+      hasAny = true;
       const { targetId, relationshipType } = action.input as {
         targetId?: string;
         relationshipType?: string;
       };
       if (targetId !== documentId || relationshipType !== "child") continue;
-      if (!error && !deniedReason) is = action.type === actionTypes[0];
+      if (error || deniedReason) continue;
+      link = action.type === actionTypes[0] ? "added" : "removed";
     }
     cursor = page.nextCursor;
   }
-  return is;
+  return link ?? (hasAny ? "never" : "unknown");
 }

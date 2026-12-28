@@ -3,7 +3,7 @@
  * it finds nothing, it fails, or it answers as things were a while ago. An
  * honest post must not get a final no for that, and a forged one never a yes.
  */
-import { createAction } from "document-model";
+import { createAction, type Operation } from "document-model";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { Post } from "../../../document-models/post/index.js";
 import { PEOPLE } from "../testing.js";
@@ -273,6 +273,101 @@ it("isn't a final no while a deleted drive above the post can't be looked up", a
     ok: false,
     later: expect.any(String) as string,
   });
+});
+
+describe("a log that isn't the one that the post was shown with", () => {
+  /** One scope of the post's log answers like this, in both looks. */
+  const answers = (
+    postId: string,
+    scope: string,
+    answer: (rows: Operation[]) => Operation[],
+  ) => {
+    const { read } = switchboard().client;
+    const original = read.getOperations.bind(read);
+    return vi
+      .spyOn(read, "getOperations")
+      .mockImplementation(async (id, view, ...rest) => {
+        const found = await original(id, view, ...rest);
+        const isIt = id === postId && view?.scopes?.join() === scope;
+        return isIt ? { ...found, results: answer(found.results) } : found;
+      });
+  };
+
+  it.each([
+    ["global", "empty", () => []],
+    ["global", "as it was before", (rows: Operation[]) => rows.slice(0, -1)],
+    ["auth", "empty", () => []],
+  ])("says nothing either way: %s, %s", async (scope, _, answer) => {
+    const room = await reactor.newsroom();
+    const postId = await newPost(room);
+    const check = () => checkHistory(postId, room.publicationId);
+    const spy = answers(postId, scope, answer);
+    await expect(check()).resolves.toMatchObject({
+      later: expect.any(String) as string,
+    });
+    spy.mockRestore();
+    await expect(check()).resolves.toEqual({ ok: true });
+    // Something that was put in before the rest is no yes then, either.
+    await reactor.play(
+      postId,
+      dated(actions.editContent({ title: "Early", by: eli, at }), soon(2)),
+    );
+    const again = answers(postId, scope, answer);
+    await expect(check()).resolves.toMatchObject({ ok: false });
+    again.mockRestore();
+  });
+
+  it("is none if the post was forged between both looks", async () => {
+    const room = await reactor.newsroom();
+    const postId = await newPost(room);
+    const { read } = switchboard().client;
+    const original = read.getMany.bind(read);
+    let looks = 0;
+    vi.spyOn(read, "getMany").mockImplementation(async (ids, ...rest) => {
+      if (ids.includes(postId) && ++looks === 2) {
+        await reactor.play(
+          postId,
+          dated(actions.editContent({ title: "Early", by: eli, at }), soon(2)),
+        );
+      }
+      return original(ids, ...rest);
+    });
+    await expect(
+      checkHistory(postId, room.publicationId),
+    ).resolves.toMatchObject({ later: expect.any(String) as string });
+    expect(looks).toBeGreaterThan(1);
+  });
+});
+
+it("isn't a final no while the index still has a link that was taken away", async () => {
+  const room = await reactor.newsroom();
+  const postId = await newPost(room);
+  const { write } = reactor.client;
+  const other = await reactor.addDrive(PEOPLE.stranger);
+  await (
+    await write.addRelationship(other, postId, "child")
+  ).readable;
+  const check = () => checkHistory(postId, room.publicationId);
+  // It really hangs there, too.
+  await expect(check()).resolves.toMatchObject({
+    reason: expect.stringMatching(/doesn't belong here alone/) as string,
+  });
+  const { relations } = switchboard();
+  const getIncoming = relations.getIncoming.bind(relations);
+  const old = await getIncoming(postId, ["child"], { cursor: "0", limit: 100 });
+  await (
+    await write.removeRelationship(other, postId, "child")
+  ).readable;
+  const spy = vi
+    .spyOn(relations, "getIncoming")
+    .mockImplementation((id, ...rest) =>
+      id === postId ? Promise.resolve(old) : getIncoming(id, ...rest),
+    );
+  await expect(check()).resolves.toMatchObject({
+    later: expect.any(String) as string,
+  });
+  spy.mockRestore();
+  await expect(check()).resolves.toEqual({ ok: true });
 });
 
 it("isn't a final no while the index doesn't know the post's place", async () => {

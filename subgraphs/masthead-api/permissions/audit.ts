@@ -168,8 +168,13 @@ async function problemIn(
   // For a moment, the id can lead to whoever has it as a slug.
   if (madeBy(document) !== postId) throw new Error("Its log couldn't be read");
   const { revision } = post.header;
-  if (log.some(({ index, action }) => index >= (revision[action.scope] ?? 0))) {
-    throw new Error("Its log has more than what was shown of it");
+  for (const [scope, rows] of Object.entries({ document, auth, global })) {
+    const end = rows.reduce((last, { index }) => Math.max(last, index + 1), 0);
+    // More than that, or less: then it isn't the log of what was shown, and says
+    // nothing of it, neither a yes nor a no.
+    if (end !== (revision[scope] ?? 0)) {
+      throw new Error(`Its log of "${scope}" doesn't end where the post does`);
+    }
   }
   const itself = countingRows(document);
   const access = countingRows(auth);
