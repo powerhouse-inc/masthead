@@ -68,7 +68,7 @@ export const forgetFacts = (): void => facts.clear();
 
 /** Waits for all that is being looked up, however long it takes, for tests. */
 export const allFound = async (): Promise<void> => {
-  await Promise.all([...facts.values()].map(({ looking }) => looking));
+  for (const { looking } of [...facts.values()]) await looking;
 };
 
 /** Goes up when somebody changes the key of a publication. */

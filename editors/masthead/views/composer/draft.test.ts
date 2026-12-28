@@ -642,7 +642,10 @@ describe("a verdict", () => {
   describe("counts only for what the page had measured as read", () => {
     const READ_FIRST = {
       ...{ ok: false },
-      error: { code: "REFUSED", message: expect.stringMatching(/Read/) },
+      error: {
+        code: "REFUSED",
+        message: expect.stringMatching(/Read/) as string,
+      },
     };
     /** Presses Approve, with the screen as it was before `change`. */
     async function pressAfter(

@@ -173,8 +173,18 @@ export function useReading({
       ...{ heard, go, goOn, step },
     }),
     [
-      ...[post, isBehind, news, stops, marks, openId, isReviewer, foreign],
-      ...[heard, go, goOn, step],
+      post,
+      isBehind,
+      news,
+      stops,
+      marks,
+      openId,
+      isReviewer,
+      foreign,
+      heard,
+      go,
+      goOn,
+      step,
     ],
   );
 }

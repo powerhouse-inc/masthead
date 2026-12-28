@@ -130,7 +130,7 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
       if (channelId !== null) choose(channelId);
       setShown(isHidden ? "review" : "text");
     },
-    [choose],
+    [choose, setShown],
   );
   const reading = useReading({
     page,
@@ -142,12 +142,12 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     onOpen: openPart,
   });
 
-  const showText = useCallback(() => setShown("text"), []);
+  const showText = useCallback(() => setShown("text"), [setShown]);
   const ways = useWays({
     ...{ draft, page, reading, openId, settled: advice.settled },
     ...{ choose, setWhose },
     onText: showText,
-    onReview: useCallback(() => setShown("review"), []),
+    onReview: useCallback(() => setShown("review"), [setShown]),
   });
   useGoOn(page, ways.goOn);
   const [, uploads] = useUploads(post.id);
