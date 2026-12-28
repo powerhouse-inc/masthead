@@ -35,6 +35,17 @@ export function createDraftsOf(
     if (its?.size === 0) all.delete(newsroom);
   }
 
+  /** Ends them once nothing is left to do. */
+  function tidy(newsroom: Newsroom, key: string, known: Known) {
+    clearInterval(known.timer);
+    known.timer = setInterval(() => {
+      const { drafts } = known;
+      if (!drafts.isOver() && !drafts.isIdle()) return;
+      drafts.end();
+      forget(newsroom, key);
+    }, LOOK);
+  }
+
   /** Null while nobody can work in it: drafts belong to somebody. */
   function find(newsroom: Newsroom): (Known & { key: string }) | null {
     const now = newsroom.snapshot();
@@ -47,6 +58,9 @@ export function createDraftsOf(
       const drafts = createDrafts({ ...options, newsroom });
       known = { drafts, views: 0 };
       its.set(key, known);
+    } else if (known.timer && known.views === 0) {
+      // Whoever asks is about to show them: the next look comes after that.
+      tidy(newsroom, key, known);
     }
     return Object.assign(known, { key });
   }
@@ -64,11 +78,7 @@ export function createDraftsOf(
       return () => {
         if (--known.views > 0) return;
         drafts.flushAll();
-        known.timer = setInterval(() => {
-          if (!drafts.isOver() && !drafts.isIdle()) return;
-          drafts.end();
-          forget(newsroom, key);
-        }, LOOK);
+        tidy(newsroom, key, known);
       };
     },
     /** Before somebody signs out: all of them, wherever they were left. */

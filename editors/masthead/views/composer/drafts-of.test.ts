@@ -161,6 +161,20 @@ describe("whoever leaves Masthead for another part of Connect", () => {
     expect(draftsOf.flushAll()).toBe(false);
   });
 
+  it("gets drafts that last, also just before the look that ends them", async () => {
+    const { draftsOf, newsroomOf } = tab();
+    const { newsroom, turn } = newsroomOf("noor");
+    turn("ready");
+    const drafts = draftsOf.of(newsroom)!;
+    draftsOf.show(newsroom, drafts)();
+    await vi.advanceTimersByTimeAsync(999);
+    // The view is drawn, and its effect comes a moment later.
+    const again = draftsOf.of(newsroom)!;
+    await vi.advanceTimersByTimeAsync(10);
+    draftsOf.show(newsroom, again);
+    expect(again.isOver()).toBe(false);
+  });
+
   it("loses no file that waits for its description", async () => {
     const { draftsOf, newsroomOf } = tab();
     const { newsroom, turn } = newsroomOf("noor");
