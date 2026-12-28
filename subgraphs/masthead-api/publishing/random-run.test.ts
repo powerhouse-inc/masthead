@@ -2,8 +2,10 @@
  * Many posts, places, results, crashes and people at once. Whatever happens:
  *
  * 1. nothing goes out that wasn't approved exactly like that, images included;
- * 2. nothing goes out twice on a channel without a person's word, in all rounds of
- *    a post together, and "failed" and "sent" are true whenever the post says so;
+ * 2. for each post and channel, over all rounds, at most one arrives without a
+ *    person's word in between, and that word counts only from somebody who has
+ *    looked after the last one had arrived. "Failed" and "sent" are true whenever
+ *    the post says so, and nothing is "failed" that can still arrive;
  * 3. nothing gets stuck without a person being told, and everything ends;
  * 4. no post and no channel waits for the trouble of another;
  * 5. if nothing fails, everything ends as sent, and on time. That has runs of
@@ -155,7 +157,7 @@ class Outside {
     const mine = this.runs.filter((run) => run.deliveryId === deliveryId);
     if (mine.length === 0) return undefined;
     const says = mine.map((run): SendResult => run.says ?? { kind: "running" });
-    const of = (kind: string) => says.find((one) => one.kind === kind);
+    const of = (kind: string) => says.findLast((one) => one.kind === kind);
     const newest = says[says.length - 1];
     return (
       of("sent") ??
@@ -222,15 +224,27 @@ class Outside {
     });
   };
 
+  /** Answers that are still on their way to whoever has asked. */
+  readonly answers: (() => void)[] = [];
+
   outcome = (_channelId: string, deliveryId: string): Promise<SendResult> => {
     if (!this.isOn) return Promise.reject(new AskLater("off"));
-    return Promise.resolve(
+    // As it was when somebody asked.
+    const says: SendResult =
       this.known(deliveryId) ??
-        (this.noted.has(deliveryId)
-          ? { kind: "not-sent", reason: "It never began." }
-          : { kind: "unclear", reason: "Nobody has seen it." }),
-    );
+      (this.noted.has(deliveryId)
+        ? { kind: "not-sent", reason: "It never began." }
+        : { kind: "unclear", reason: "Nobody has seen it." });
+    if (this.isCalm || this.random.chance(50)) return Promise.resolve(says);
+    return new Promise((resolve) => {
+      this.answers.push(() => resolve(says));
+    });
   };
+
+  /** The slow answers arrive, all of them or one. */
+  answer(most = Infinity): void {
+    for (const go of this.answers.splice(0, most)) go();
+  }
 
   running = () => this.runs.filter(({ says }) => !says);
   hanging = () => this.running().filter((run) => run.hangsUntil !== undefined);
@@ -264,6 +278,7 @@ class Outside {
   /** Whether this delivery is over at its platform, and nothing goes on. */
   isOver = (channelId: string): boolean =>
     this.isOn &&
+    this.answers.length === 0 &&
     this.line.every((one) => one.channelId !== channelId) &&
     this.running().every((one) => one.channelId !== channelId);
 
@@ -271,6 +286,7 @@ class Outside {
   crash(): void {
     // They had never begun, and nobody goes on with them.
     this.line.length = 0;
+    this.answers.length = 0;
     for (const run of this.running()) {
       run.answer = undefined;
       // It has said when to come back, and nobody has read that.
@@ -351,7 +367,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       }
     }
   }
-  const arrivals: { key: string; round?: number; ops: number }[] = [];
+  const arrivals: { key: string; round?: number; ops: number; at: number }[] =
+    [];
+  /** For each place that somebody wanted again, the times of what they saw. */
+  const looked = new Map<string, number[]>();
 
   // ── what this run has done itself, and when ───────────────────────────
 
@@ -590,7 +609,12 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         );
       });
     if (before && words.length === 0) fails(`${key} went out twice`);
-    arrivals.push({ key, round, ops: ops.length });
+    // Whoever looked before the last one arrived can't have seen it.
+    const seen = looked.get(placeOf(postId, channelId)) ?? [];
+    if (before && !seen.some((at) => at >= before.at)) {
+      fails(`${key} went out twice, and nobody has looked in between`);
+    }
+    arrivals.push({ key, round, ops: ops.length, at: Date.now() });
   }
 
   /** Whether what the posts say of their deliveries is true. */
@@ -612,6 +636,13 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
         );
         if (isOut && status === "FAILED")
           fails(`${key} says failed, and is out`);
+        const isGoing = outside.running().some(({ channelId: to, input }) => {
+          const [name] = (input.markdown || input.text).split(" ");
+          return to === channelId && name === short;
+        });
+        if (isGoing && status === "FAILED") {
+          fails(`${key} says failed, and can still arrive`);
+        }
         if (isOut && status !== "UNCLEAR" && /^Nothing was/.test(error ?? "")) {
           fails(`${key} says that nothing was sent`);
         }
@@ -706,12 +737,17 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   };
   const { available, accountOf, check, outcome, send } = outside;
   const engine = { available, accountOf, check, outcome, send };
-  life.gateAll(engine, ["available", "accountOf", "check", "outcome"]);
+  life.gateAll(engine, ["available", "accountOf", "check"]);
   // Its answer may take long, so it doesn't count as under way.
   engine.send = async (...args) => {
     await life.gate(() => Promise.resolve())();
     // Its own steps have gates, so what it waits for ends with the process.
     const result = await outside.send(...args);
+    return life.gate(() => Promise.resolve(result))();
+  };
+  engine.outcome = async (...args) => {
+    await life.gate(() => Promise.resolve())();
+    const result = await outside.outcome(...args);
     return life.gate(() => Promise.resolve(result))();
   };
 
@@ -791,7 +827,14 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   // The API can miss it, and then the publisher has to notice.
   vi.mocked(runtime.isStillGoing).mockImplementation((row) =>
     chance(50)
-      ? scheduler.isStillGoing(row).catch(() => false)
+      ? Promise.race([
+          scheduler.isStillGoing(row).catch(() => false),
+          // It doesn't wait for long.
+          (async () => {
+            for (let n = 0; n < 20; n++) await turn();
+            return false;
+          })(),
+        ])
       : Promise.resolve(false),
   );
   life.onEnd = () => {
@@ -1056,6 +1099,9 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     const word = args.url ? { hasOpened: true } : {};
     const before = slots.get(postId)!;
     if (name === "mastheadRetryDelivery") {
+      const key = placeOf(postId, channelId);
+      const since = Date.parse(String(args.seenAt));
+      looked.set(key, [...(looked.get(key) ?? []), since]);
       const mine = wants(postId, channelId);
       mine.from = asked.from;
       return api.run(name, args, editor).finally(() => (mine.to = Date.now()));
@@ -1096,7 +1142,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
 
   function decide(postId: string, delivery: Delivery): Asked {
     const { channelId, at: seenAt } = delivery;
-    const args = { postId, channelId, seenAt };
+    const args = { postId, channelId, seenAt, seenStatus: delivery.status };
     const url = `https://daily.substack.com/p/${++version}`;
     return pick<Asked>([
       { name: "mastheadRetryDelivery", args },
@@ -1240,6 +1286,10 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     );
     if (isOff && unsent.length > 0 && chance(50)) {
       const { channelId, at: seenAt } = pick(unsent);
+      if (chance(40)) {
+        const args = { postId, channelId, seenAt };
+        return ask({ name: "mastheadSkipDelivery", args });
+      }
       const url = `https://daily.substack.com/p/${++version}`;
       const args = { postId, channelId, seenAt, url };
       return ask({ name: "mastheadConfirmDelivery", args });
@@ -1379,6 +1429,7 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
 
   /** Something comes to its end at a platform, or to its turn. */
   async function somethingEnds(): Promise<void> {
+    if (outside.answers.length > 0 && chance(60)) return outside.answer(1);
     const running = outside
       .running()
       .filter(({ hangsUntil = 0 }) => hangsUntil <= Date.now());
@@ -1538,6 +1589,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       refresh();
       await scheduler.wake(postId);
       await life.quiet();
+      outside.answer();
+      await life.quiet();
       for (const { go } of outside.line.splice(0)) await go();
       for (const run of outside.running()) outside.finish(run);
       await life.quiet();
@@ -1558,6 +1611,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       for (let n = 0; n < 3; n++) {
         await Promise.all(asking);
         await round();
+        await life.quiet();
+        outside.answer();
         await life.quiet();
         for (const { go } of outside.line.splice(0)) await go();
         for (const run of outside.running()) outside.finish(run, true);
@@ -1604,6 +1659,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
   checkClaims();
   if (wrong.length === 0) for await (const what of stuck()) fails(what);
 
+  /** Where somebody was told once that they had looked too early. */
+  const early = new Set<string>();
   /** Nothing fails any more, so what a person wants to be sent is sent. */
   function checkWish(postId: string, channelId: string): void {
     const { deliveries, destinations } = stateOf(postId);
@@ -1624,6 +1681,13 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
       (one) => one.key === key && one.round !== publishRound,
     );
     if (isOut && /^An earlier version of this post is out/.test(error ?? "")) {
+      return;
+    }
+    // The engine had gone on with it after they looked. They look once more, and
+    // then nothing can have come in between.
+    const isEarly = /somebody looked at this/.test(error ?? "");
+    if (isEarly && !early.has(inRound(postId, channelId))) {
+      early.add(inRound(postId, channelId));
       return;
     }
     // The account was another one at the first try.
