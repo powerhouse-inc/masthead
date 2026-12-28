@@ -362,6 +362,8 @@ export function createWatch(options: WatchOptions) {
     /** Whether the server has answered, so that the copy is no older one. */
     isConfirmed: () => copy !== null && asOf === null,
     asOf: () => asOf,
+    /** The computer may have slept: an old answer doesn't count any more. */
+    doubtOld: () => doubt(OLD),
     isOnline: () => isOnline,
     closed: () => closed,
     trouble: () => trouble,

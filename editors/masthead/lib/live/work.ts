@@ -188,6 +188,7 @@ export function createWork(line: Line) {
         return watch.copy();
       };
       try {
+        watch.doubtOld();
         const { posts } = copy();
         const seen = decides.map(
           (id) => [id, posts.get(id)?.revision] as const,

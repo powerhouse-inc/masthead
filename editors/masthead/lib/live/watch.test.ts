@@ -511,3 +511,14 @@ describe("while there is no publication yet", () => {
     expect(watch.closed()).toEqual({ status: "failed", message: "Close it." });
   });
 });
+
+it("an answer from before the computer slept is doubted when asked", async () => {
+  const { watch, wait } = setting();
+  watch.look(true);
+  await wait(50);
+  watch.doubtOld();
+  expect(watch.isConfirmed()).toBe(true);
+  vi.setSystemTime(Date.now() + 3_600_000);
+  watch.doubtOld();
+  expect(watch.isConfirmed()).toBe(false);
+});
