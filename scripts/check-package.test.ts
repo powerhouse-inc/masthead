@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pathProblem, textProblem } from "./check-package.js";
+import { exportProblems, pathProblem, textProblem } from "./check-package.js";
 
 describe("what the package must not hold", () => {
   it.each([
@@ -47,4 +47,22 @@ describe("what the package must not hold", () => {
   ])("takes the text %s", (text) => {
     expect(textProblem(text)).toBeUndefined();
   });
+});
+
+it("names each export that has no file", () => {
+  const exports = {
+    ".": { types: "./dist/index.d.ts", node: "./dist/node/index.mjs" },
+    "./editors/*": "./dist/editors/*/editor.js",
+    "./scalars": { node: "./dist/node/scalars/index.mjs" },
+    "./pieces/*": "./dist/pieces/*/index.mjs",
+  };
+  const paths = [
+    "dist/index.d.ts",
+    "dist/node/index.mjs",
+    "dist/editors/post/editor.js",
+  ];
+  expect(exportProblems(exports, paths)).toEqual([
+    "./scalars: no file ./dist/node/scalars/index.mjs",
+    "./pieces/*: no file ./dist/pieces/*/index.mjs",
+  ]);
 });

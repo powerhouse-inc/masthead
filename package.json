@@ -40,22 +40,9 @@
       "browser": "./dist/browser/editors/index.js",
       "node": "./dist/node/editors/index.mjs"
     },
-    "./editors/*": {
-      "types": "./dist/types/editors/*/editor.d.ts",
-      "browser": "./dist/browser/editors/*/editor.js",
-      "node": "./dist/node/editors/*/editor.mjs"
-    },
     "./subgraphs": {
       "types": "./dist/types/subgraphs/index.d.ts",
       "node": "./dist/node/subgraphs/index.mjs"
-    },
-    "./scalars": {
-      "types": "./dist/types/scalars/index.d.ts",
-      "browser": "./dist/browser/scalars/index.js",
-      "node": "./dist/node/scalars/index.mjs"
-    },
-    "./connect-routes": {
-      "browser": "./dist/browser/connect-routes.js"
     },
     "./processors": {
       "types": "./dist/types/processors/index.d.ts",
