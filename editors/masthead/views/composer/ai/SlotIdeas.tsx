@@ -16,7 +16,7 @@ import {
   useRoom,
 } from "../../../lib/use-newsroom.js";
 import { goTo } from "../../../lib/use-place.js";
-import { Button } from "../../../ui/index.js";
+import { Button, SidePanel } from "../../../ui/index.js";
 import { KeyLink, Privacy } from "./parts.js";
 
 interface SlotIdeasProps {
@@ -27,6 +27,8 @@ interface SlotIdeasProps {
   mayPlan: boolean;
   /** For a post that is being started: the idea goes into it. */
   onPick?: (idea: Idea) => void;
+  /** Where there is no room for them: they open beside the page, so named. */
+  aside?: string;
   /** What stands beside the button. */
   children?: ReactNode;
 }
@@ -36,6 +38,7 @@ export function SlotIdeas({
   presetId,
   mayPlan,
   onPick,
+  aside,
   children,
 }: SlotIdeasProps) {
   const ready = useReady();
@@ -51,8 +54,8 @@ export function SlotIdeas({
   const search = useAct();
   const create = useAct();
   const why = whyNoAi(ready, room, "text");
+  const [isOpen, setOpen] = useState(false);
   const heading = useRef<HTMLParagraphElement>(null);
-  const trigger = useRef<HTMLDivElement>(null);
   const isAnswered = useRef(false);
   // The focus goes where the button was, and only if it was there.
   useEffect(() => {
@@ -61,7 +64,10 @@ export function SlotIdeas({
   }, [ideas]);
 
   async function find() {
+    setOpen(true);
     if (why !== null) return setTold(true);
+    // Those that have come are paid for, and still there.
+    if (ideas !== null) return;
     const own = new AbortController();
     setWaiting(own);
     request.current ??= newRequest();
@@ -129,8 +135,9 @@ export function SlotIdeas({
       });
   }
 
+  let found: ReactNode = null;
   if (waiting) {
-    return (
+    found = (
       <div className="grid w-full justify-items-start gap-1.5">
         <p role="status" className="text-mh-ink-soft">
           Looking at your style guide and recent titles
@@ -148,9 +155,8 @@ export function SlotIdeas({
         </button>
       </div>
     );
-  }
-  if (ideas !== null) {
-    return (
+  } else if (ideas !== null) {
+    found = (
       <div className="grid w-full justify-items-start gap-1.5">
         <p ref={heading} tabIndex={-1} className="sr-only" role="status">
           {ideas.length === 1
@@ -215,17 +221,33 @@ export function SlotIdeas({
       </div>
     );
   }
+  if (found !== null && !aside) return found;
   return (
-    <div ref={trigger} className="grid justify-items-start gap-1.5">
+    <div className="grid justify-items-start gap-1.5">
       <div className="flex flex-wrap gap-2">
-        <Button
-          look={why === null ? "line" : "quiet"}
-          onClick={() => void find()}
-        >
-          Find ideas for it
-        </Button>
+        {aside ? (
+          <button
+            type="button"
+            className="mh-link"
+            onClick={() => void find()}
+          >
+            Find ideas
+          </button>
+        ) : (
+          <Button
+            look={why === null ? "line" : "quiet"}
+            onClick={() => void find()}
+          >
+            Find ideas for it
+          </Button>
+        )}
         {children}
       </div>
+      {found !== null && isOpen && (
+        <SidePanel title={aside ?? ""} onClose={() => setOpen(false)}>
+          {found}
+        </SidePanel>
+      )}
       {why !== null && isTold && (
         <p role="status" className="text-mh-sm text-mh-ink-soft">
           {why} <KeyLink />

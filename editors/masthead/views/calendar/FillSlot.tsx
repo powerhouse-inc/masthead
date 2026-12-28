@@ -21,9 +21,10 @@ export function FillSlot({ at, slot }: { at: number; slot: Slot }) {
         slot={{ at: new Date(at), slotId: slot.id }}
         presetId={slot.presetId}
         mayPlan={mayPlan}
+        aside={`Ideas for ${capital(times.when(at, now))}`}
       >
         <a
-          className="mh-link self-center"
+          className="mh-link"
           href={hrefOf("new", new Date(at).toISOString(), slot.id)}
           aria-label={`New post for ${capital(times.when(at, now))}`}
         >
