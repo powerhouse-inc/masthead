@@ -3,6 +3,7 @@ import { roomFor, SAMPLE_AT } from "../dev/testing.js";
 import { maybeOutOf, maybeOutSays } from "./may-be-out.js";
 import type { MayBeOut, PostDoc } from "./newsroom.js";
 import { shownOf } from "./outside.js";
+import { plannedSays } from "./said.js";
 import { newSays, whatIsNew } from "./what-is-new.js";
 
 const { room, post } = roomFor("noor");
@@ -55,6 +56,13 @@ describe("a post that may be out already", () => {
     expect(maybeOutOf(doc)).toEqual([]);
     expect(maybeOutOf(doc, "x")).toEqual([unclear]);
     expect(maybeOutOf(doc, "blog")).toEqual([]);
+  });
+
+  it("is said wherever the post is said to go out", () => {
+    const doc = post("sewing");
+    const says = plannedSays({ ...doc, mayBeOut: [unclear] }, room, SAMPLE_AT);
+    expect(says).toMatch(/goes out today at 10:00\. .* asks an editor before/);
+    expect(plannedSays(doc, room, SAMPLE_AT)).not.toMatch(/asks/);
   });
 
   it("comes into a text that somebody is reading already", () => {

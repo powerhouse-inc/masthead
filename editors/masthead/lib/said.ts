@@ -3,6 +3,7 @@
  * the post, so it reads the post as it is after the change, never before. And it
  * names the post: by then, another one may be on the screen.
  */
+import { asksFirst } from "./may-be-out.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
 import { strandedPlaces, upcoming } from "./runsheet.js";
@@ -62,7 +63,7 @@ export function approvedSays(
         `${title} is approved. It still needs a slot.`,
         ...whyHeld(state, room),
       ].join(" ")
-    : `${title} is approved. ${goesOutAt(state, at, "It", room, now)}`;
+    : `${title} is approved. ${goesOutAt(state, at, "It", room, now)}${asksFirst(post, room)}`;
 }
 
 /** After somebody has asked for changes: who has to make them. */
@@ -87,7 +88,7 @@ export function plannedSays(post: PostDoc, room: Room, now: number): string {
     return `${title} has its slot ${room.times.whenAt(at, now)}, and misses it unless it is changed. ${refused}`;
   }
   return isApproved(state, room.rules)
-    ? goesOutAt(state, at, title, room, now)
+    ? `${goesOutAt(state, at, title, room, now)}${asksFirst(post, room)}`
     : `${title} has its slot ${room.times.whenAt(at, now)}. It goes out if it is approved by then.`;
 }
 

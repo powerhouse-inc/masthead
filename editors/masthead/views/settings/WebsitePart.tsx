@@ -34,13 +34,16 @@ export function WebsitePart() {
   const [site, setSite] = useState<Site | null>(null);
   const [why, setWhy] = useState<string | null>(null);
   const isHere = useMounted();
-  const load = useCallback(async () => {
-    const answer = await actions.site();
-    if (!isHere()) return answer;
-    if (answer.ok) setSite(answer.value);
-    setWhy(answer.ok ? null : wordsOf(answer.error));
-    return answer;
-  }, [actions, isHere]);
+  const load = useCallback(
+    () =>
+      actions.site().then((answer) => {
+        if (!isHere()) return answer;
+        if (answer.ok) setSite(answer.value);
+        setWhy(answer.ok ? null : wordsOf(answer.error));
+        return answer;
+      }),
+    [actions, isHere],
+  );
   useEffect(() => void load(), [load]);
   return (
     <Part
@@ -61,6 +64,8 @@ export function WebsitePart() {
     </Part>
   );
 }
+
+const serverTime = (offset: number) => Date.now() + offset;
 
 /** So long, a test waits for what becomes of the first call. */
 const TEST_MS = 25_000;
@@ -134,7 +139,7 @@ function Website({
     setTesting(true);
     // Somebody may have saved others since this page has read them.
     const latest = await load();
-    const since = Date.now() + offset - 1000;
+    const since = serverTime(offset) - 1000;
     if (latest.ok) {
       const { address, refreshUrl } = latest.value;
       const answer = await actions.setSite({ address, refreshUrl });

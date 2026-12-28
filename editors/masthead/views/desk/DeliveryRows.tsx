@@ -227,7 +227,10 @@ export function Unclear({ post, channelId }: Row) {
           </LinkButton>
         )}
       </Do>
-      {known && <LastTry known={known} channelId={channelId} />}
+      {/* The server mostly says it itself. */}
+      {known && !known.error?.includes("It was tried on") && (
+        <LastTry known={known} channelId={channelId} />
+      )}
       {isWaiting && (
         <p role="status" className="mt-2 max-w-[64ch] text-mh-sm">
           <b className="font-semibold">Masthead is still waiting for it.</b>{" "}

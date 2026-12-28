@@ -24,7 +24,9 @@ function setting({
   way = 20,
   isHidden = false,
   keeping = undefined as Parameters<typeof createWatch>[0]["keeping"],
-  explain = undefined as Parameters<typeof createWatch>[0]["explain"] | undefined,
+  explain = undefined as
+    | Parameters<typeof createWatch>[0]["explain"]
+    | undefined,
 } = {}) {
   const server = {
     epoch: "a",

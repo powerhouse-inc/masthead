@@ -3,17 +3,16 @@ import type { Api } from "./api.js";
 import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 import { FEATURES, TIME, WHO } from "./queries.js";
 
-export type Closed =
-  | ((
-      | { status: "signed-out" }
-      | { status: "not-ready"; missing: readonly string[] }
-      | { status: "no-publication"; reason: string | null; mayCreate: boolean }
-      | { status: "not-a-member"; reason: string }
-      | { status: "failed"; message: string }
-    ) & {
-      /** An answer is missing, so this says nothing of the publication. */
-      isLost?: boolean;
-    });
+export type Closed = (
+  | { status: "signed-out" }
+  | { status: "not-ready"; missing: readonly string[] }
+  | { status: "no-publication"; reason: string | null; mayCreate: boolean }
+  | { status: "not-a-member"; reason: string }
+  | { status: "failed"; message: string }
+) & {
+  /** An answer is missing, so this says nothing of the publication. */
+  isLost?: boolean;
+};
 
 const failed = (message: string): Closed => ({ status: "failed", message });
 const lost = (message: string): Closed => ({

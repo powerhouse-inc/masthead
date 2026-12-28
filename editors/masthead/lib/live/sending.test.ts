@@ -195,12 +195,7 @@ it("a slow service that fails at once is asked less and less often", async () =>
   const watch = { lost: vi.fn(), wake: vi.fn(), fresh: async () => {} };
   const call = vi.fn(() => Promise.reject(new NoAnswer("")));
   const end = endOf(
-    untilAnswered(
-      { watch, now: Date.now },
-      Date.now() + 60_000,
-      call,
-      60_000,
-    ),
+    untilAnswered({ watch, now: Date.now }, Date.now() + 60_000, call, 60_000),
   );
   await vi.advanceTimersByTimeAsync(61_000);
   expect(await end).toBeInstanceOf(NoAnswer);

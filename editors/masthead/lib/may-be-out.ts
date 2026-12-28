@@ -6,6 +6,7 @@
 import type { MayBeOut, PostDoc } from "./newsroom.js";
 import { inSentence } from "./places.js";
 import type { Room } from "./room.js";
+import { joined } from "./time.js";
 
 /** Once it is on its way, its places say it by themselves. */
 const ON_ITS_WAY = ["PUBLISHING", "PUBLISHED", "ARCHIVED"];
@@ -51,6 +52,19 @@ export function maybeOutSays(
     ? `This time it doesn’t go to ${name}.`
     : `${status === "IN_REVIEW" ? "You can approve it all the same: " : ""}Masthead asks an editor before it sends anything to ${name} again.`;
   return `${what} ${then}`;
+}
+
+/** To stand after a sentence that says when the post goes out. Empty for most. */
+export function asksFirst(post: PostDoc, room: Room): string {
+  const { destinations } = post.state;
+  const names = maybeOutOf(post)
+    .filter((out) =>
+      destinations.some(({ channelId }) => channelId === out.channelId),
+    )
+    .map(({ channelId }) => inSentence(channelId, room));
+  return names.length === 0
+    ? ""
+    : ` It may be out on ${joined(names)} already, so Masthead asks an editor before it sends anything there.`;
 }
 
 /** Whether both say the same, so that nothing has to be read again. */

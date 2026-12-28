@@ -29,7 +29,7 @@ export function createAsker<T>(
   return {
     get: (id: string): Asked<T> => entries.get(id) ?? NOTHING,
 
-    subscribe(watcher: () => void) {
+    subscribe: (watcher: () => void) => {
       watchers.add(watcher);
       return () => void watchers.delete(watcher);
     },

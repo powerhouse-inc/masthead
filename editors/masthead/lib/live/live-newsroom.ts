@@ -125,7 +125,14 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
         return { ok: true, value };
       } catch (error) {
         const latest = () => Promise.resolve(null);
-        return { ok: false, error: await refusalFrom(error, {}, { latest, isOnline: watch.isOnline }) };
+        return {
+          ok: false,
+          error: await refusalFrom(
+            error,
+            {},
+            { latest, isOnline: watch.isOnline },
+          ),
+        };
       }
     },
     store,
