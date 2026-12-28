@@ -1,12 +1,28 @@
-import type { ReactNode } from "react";
-import { capital } from "../lib/time.js";
+import { useEffect, useState, type ReactNode } from "react";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
+
+/** Most of the time the answer is here before anybody could read that. */
+const LONG = 1000;
+
+function useIsLong(isOn: boolean): boolean {
+  const [isLong, setLong] = useState(false);
+  useEffect(() => {
+    if (!isOn) return;
+    const timer = setTimeout(() => setLong(true), LONG);
+    return () => {
+      clearTimeout(timer);
+      setLong(false);
+    };
+  }, [isOn]);
+  return isLong;
+}
 
 /** Reading goes on without a connection, changing things doesn't. */
 export function Offline() {
   const { online, warning, asOf } = useReady();
   const { times } = useRoom();
   const now = useMinute();
+  const isLong = useIsLong(online && asOf !== undefined);
   const isToday = asOf !== undefined && times.day(asOf) === times.day(now);
   const time =
     asOf === undefined
@@ -23,13 +39,11 @@ export function Offline() {
           back, and until then nothing else can be changed.
         </Note>
       ) : (
-        time !== null && (
-          // Most of the time the answer is here before anybody could read it.
-          <div className="mh-late">
-            <Note>
-              <b>{capital(`as of ${time}.`)}</b> Masthead is looking for news.
-            </Note>
-          </div>
+        time !== null &&
+        isLong && (
+          <Note>
+            <b>As of {time}.</b> Masthead is looking for news.
+          </Note>
         )
       )}
       {warning && <Note>{warning}</Note>}

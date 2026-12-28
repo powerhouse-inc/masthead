@@ -19,7 +19,10 @@ net.Server.prototype.listen = function (this: net.Server, ...args: unknown[]) {
     here = [0, HOST, ...args.filter((one) => one != null)];
   } else if (typeof first === "object" && !OTHER.some((key) => key in first)) {
     here = [{ port: 0, ...first, host: HOST }, second, ...rest];
-  } else if (typeof first === "number" || /^\d+$/.test(String(first))) {
+  } else if (
+    typeof first === "number" ||
+    (typeof first === "string" && /^\d+$/.test(first))
+  ) {
     here = [
       first,
       HOST,

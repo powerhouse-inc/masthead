@@ -106,7 +106,10 @@ describe("what is decided on an older copy", () => {
     const task = vi.fn(() => Promise.resolve());
     const answer = work.run(task, { decides: ["p"] });
     expect(await after(1000, answer)).toMatchObject({
-      error: { code: "REFUSED", message: expect.stringMatching(/changed/) },
+      error: {
+        code: "REFUSED",
+        message: expect.stringMatching(/changed/) as string,
+      },
     });
     expect(task).not.toHaveBeenCalled();
   });

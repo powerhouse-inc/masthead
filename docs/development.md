@@ -6,7 +6,7 @@
 pnpm local
 ```
 
-This builds Masthead and starts all it needs on this computer: a Switchboard with all permissions on, a built Connect, and a stand-in for Renown with three people, Ada, Eli and Bo. It prints the address, and Ctrl+C stops everything. Nothing can reach it from outside, and it asks nobody there.
+This builds Masthead and starts all it needs on this computer: a Switchboard with all permissions on, a built Connect, and a stand-in for Renown with three people, Ada, Eli and Bo. It prints the address, and Ctrl+C stops everything. Nothing can reach it from outside, and it asks nobody there. Only its own page can sign somebody in: scripts press the button there.
 
 1. Open the address, open the drive **Masthead**, and sign in as Ada. She is the one who may create a publication.
 2. In the settings, under **Members**, add Eli and Bo by the addresses that `pnpm local` has printed. Copy the address of the publication there, too.

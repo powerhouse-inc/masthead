@@ -19,7 +19,8 @@ async function device() {
     new Set([...shelf.entries.keys()].map((key) => key.split(" ")[1]));
   return { shelf, whose, here: createHere(shelf) };
 }
-const room = () => ({ close: vi.fn() }) as unknown as LiveNewsroom;
+const closed = vi.fn();
+const room = () => ({ close: () => void closed() }) as unknown as LiveNewsroom;
 const soon = () => new Promise((go) => setTimeout(go, 5));
 
 /** Connect's Renown, which comes a moment after the page. */
@@ -46,7 +47,7 @@ function connect() {
       whenSet: on(looks),
       onStorage: on(others),
     },
-    start(address?: string) {
+    start: (address?: string) => {
       state.user = address === undefined ? undefined : { address };
       state.renown = {
         get user() {
@@ -56,11 +57,11 @@ function connect() {
       };
       tell(looks);
     },
-    turn(address?: string) {
+    turn: (address?: string) => {
       state.user = address === undefined ? undefined : { address };
       tell(users);
     },
-    elsewhere(address?: string) {
+    elsewhere: (address?: string) => {
       state.user = address === undefined ? undefined : { address };
       tell(others);
     },
@@ -121,9 +122,10 @@ describe("a newsroom", () => {
     expect(make).toHaveBeenCalledTimes(2);
     // News of the same person, such as their picture.
     await here.is("0xAda");
-    expect(first.close).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
     await here.is(null);
-    expect(first.close).toHaveBeenCalledOnce();
+    // Both of them.
+    expect(closed).toHaveBeenCalledTimes(2);
     await here.is(ADA);
     expect(at("one")).not.toBe(first);
   });

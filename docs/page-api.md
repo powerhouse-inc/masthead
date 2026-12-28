@@ -186,23 +186,27 @@ mutation Send(
 
 **If no answer comes,** send the very same signed call again, for up to a minute: it counts once, and gets the first answer. Signed anew, it is another one: a comment then needs the same `id`, or it stands there twice.
 
+**A no to a second try can come before the server has looked for the first one:** `NOT_A_MEMBER`, `POST_NOT_FOUND`, `FORBIDDEN`, `BUSY`, `FAILED` and `INTERNAL_SERVER_ERROR`. It says nothing of what became of the first. Ask for the copy, and send the same signed call again. If the no stays, tell the person that nobody knows whether it worked. Never sign anew for it.
+
+**What waits for a service** (connecting and testing a channel, the AI key, ideas and models) gets 60 seconds, and no second call while the first one runs. Without an answer, only that service is away: `online` becomes false only if an ordinary question gets none.
+
 ### What to name
 
 Always as it was on the person's screen when they did it, not as the copy is by now.
 
-| Actions                                                          | Name                                                                                                                                         |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EDIT_CONTENT`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`         | `expectedRevision`: the `contentRevision`. `seenReviews`: `reviews.length`, at least while the post is in review or approved                 |
-| `UPDATE_MEDIA`, `REMOVE_MEDIA`                                   | The same                                                                                                                                     |
-| `SET_DESTINATIONS`                                               | The same, and `seenPlaces`: every place with `channelId` and `delayMinutes`. Leave out the texts that haven't changed                        |
-| `EDIT_BRIEF`                                                     | `seenBrief`: the brief that it was made from, letter by letter. Not taken without it                                                         |
-| `ADD_MEDIA`, `SET_COVER`                                         | `seenReviews`. No revision: they go through whatever others write. The next edit names `contentRevision` only if `madeOn` was the page's own |
-| `SUBMIT`                                                         | Nothing                                                                                                                                      |
-| `WITHDRAW`, also with `SUBMIT` in one call                       | `expectedRevision` and `seenReviews`. Not taken without both                                                                                 |
-| `ARCHIVE`                                                        | `expectedRevision` and `seenReviews`                                                                                                         |
-| `REVIEW`, `REVIEW_DESTINATION`                                   | `seenReviews`. In the action: the hash of what was read (`fingerprint`, `destinationFingerprint`), and `rules` from the copy                 |
-| `REOPEN_DESTINATION`                                             | `seenPlaces`: its `channelId` and the `at` of its delivery. Not taken without it                                                             |
-| `ADD_COMMENT`, `REMOVE_COMMENT`, `REMOVE_OWN_COMMENT`, `RESTORE` | Nothing                                                                                                                                      |
+| Actions                                                          | Name                                                                                                                                                             |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EDIT_CONTENT`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`         | `expectedRevision`: the `contentRevision`. `seenReviews`: `reviews.length`, at least while the post is in review or approved                                     |
+| `UPDATE_MEDIA`, `REMOVE_MEDIA`                                   | The same                                                                                                                                                         |
+| `SET_DESTINATIONS`                                               | The same, and `seenPlaces`: every place with `channelId` and `delayMinutes`. Leave out the texts that haven't changed                                            |
+| `EDIT_BRIEF`                                                     | `seenBrief`: the brief that it was made from, letter by letter. Not taken without it                                                                             |
+| `ADD_MEDIA`, `SET_COVER`                                         | `seenReviews`. No revision: they go through whatever others write. The next edit names `contentRevision` only if `madeOn` was the page's own                     |
+| `SUBMIT`                                                         | `expectedRevision`: the `contentRevision` on the screen. `seenPlaces`: every place with its `delayMinutes`, since another delay gives the text no other revision |
+| `WITHDRAW`, also with `SUBMIT` in one call                       | `expectedRevision` and `seenReviews`. Not taken without both                                                                                                     |
+| `ARCHIVE`                                                        | `expectedRevision` and `seenReviews`                                                                                                                             |
+| `REVIEW`, `REVIEW_DESTINATION`                                   | `seenReviews`. In the action: the hash of what was read (`fingerprint`, `destinationFingerprint`), and `rules` from the copy                                     |
+| `REOPEN_DESTINATION`                                             | `seenPlaces`: its `channelId` and the `at` of its delivery. Not taken without it                                                                                 |
+| `ADD_COMMENT`, `REMOVE_COMMENT`, `REMOVE_OWN_COMMENT`, `RESTORE` | Nothing                                                                                                                                                          |
 
 ### `CONFLICT`
 
@@ -338,10 +342,15 @@ mutation Connect(
 
 What the server has said stays on the device: `PageCopy` with its `mark`, by person, publication and Switchboard, in IndexedDB (`editors/masthead/lib/live/kept-copy.ts`). It is written a few seconds after an answer, never holds a token or a key, and has a format number: another one is thrown away.
 
-- **At the start** the page shows it at once, and asks the server at the same moment, with its `mark` as `since`. `asOf` in `Ready` is the server's time of that copy until the first answer, and `online` is false once that takes more than three seconds, or fails.
-- **Until the first answer** every action waits for it, or ends in `OFFLINE`. Nothing is signed before. What an action names is what was on the screen, so a post that has changed meanwhile ends in `CONFLICT`.
-- **It goes** when the person signs out, when somebody else signs in, when the server says that they are no member, and after 30 days without a visit.
+- **At the start** the page shows it at once, and asks the server at the same moment, with its `mark` as `since`.
+- **`asOf` in `Ready`** is the server's time of its last answer, as long as there may be news: since the page was opened, since somebody came back to it or the computer woke up (if the last answer is older than ten seconds), and since the connection was lost. The next answer takes it away. `online` is another thing: it is false only if a question got no answer.
+- **While `asOf` is there** nothing can be submitted, approved, moved or published, and the buttons say why. Other actions wait for the answer, or end in `OFFLINE`. Nothing is signed before. What an action names is what was on the screen, so a post that has changed meanwhile ends in `CONFLICT`. `mastheadPublishNow`, `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadTakeOffBlog` and `RESTORE` name no revision, so there the page compares the post's `revision` from before that answer with the one after it.
+- **It goes** in the moment in which the person signs out, in Masthead, with Connect's own button or in another tab (`editors/masthead/lib/here.ts`), when the server says that they are no member, and after 30 days without a visit. At each start of Connect the copies of everybody who isn't signed in then are deleted, too.
+- **What can stay until then:** if somebody signs out while Masthead's code isn't loaded, such as in a Connect without the package, or if the browser is closed in the same instant, the copy stays on the device until Connect starts there with Masthead the next time. The app shows it to nobody else, but whoever can look into the browser's storage can read it. On a shared computer, use a browser profile for each person.
+- **Unsaved words** stay for seven days after a sign-out, for the same person only (`editors/masthead/lib/sign-out.ts`).
 - Whoever was removed while they were offline can read their copy until they are online again.
+
+**The newsroom and the drafts live as long as the tab and the sign-in,** not as long as Masthead is on the screen. Words that were typed right before leaving for another part of Connect still go out. If the tab is closed, they are on the device: the next start sends them, or tells of them on the desk if the post was approved or changed meanwhile.
 
 ## Errors
 

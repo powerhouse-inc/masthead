@@ -548,7 +548,7 @@ describe("a review that somebody asks for", () => {
     }));
     void noor.desk
       .snapshot()
-      .actions.setDestinations("zip", later as never, seenIn(state));
+      .actions.setDestinations("zip", later, seenIn(state));
     await settled();
     const asked = ask(mika);
     await settled();
