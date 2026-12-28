@@ -348,7 +348,8 @@
         letter-spacing: normal;
       }
     }
-    & .mh-pv-page li {
+    /* The posts on the front page. Lists in an article have their own look. */
+    & .mh-pv-page > ul:not([class]) > li {
       display: grid;
       gap: 4px;
       padding: 12px 0;
