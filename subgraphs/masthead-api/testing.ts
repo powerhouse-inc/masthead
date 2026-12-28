@@ -255,12 +255,23 @@ class Store {
     getOperations: async (
       id: string,
       { scopes: [scope] = [] }: { scopes?: string[] } = {},
-      { sinceRevision }: { sinceRevision?: number } = {},
+      {
+        sinceRevision,
+        actionTypes: filtered,
+      }: { sinceRevision?: number; actionTypes?: string[] } = {},
     ) => {
       await moment();
       const written = this.revisions.get(id)?.[scope] ?? 0;
       // But it does say whether there is more.
       const isLate = sinceRevision !== undefined && written > sinceRevision;
+      const creation = {
+        index: 0,
+        action: { type: "CREATE_DOCUMENT", input: {} },
+      };
+      const isWhole = !filtered && sinceRevision === undefined;
+      if (isWhole && scope === "document" && this.documents.has(id)) {
+        return { results: [creation] };
+      }
       return { results: isLate ? [{}] : [] };
     },
     newDocument: async (type: string, options?: { name?: string }) => {

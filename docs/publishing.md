@@ -486,7 +486,6 @@ article that is sent once more never disappears meanwhile, and keeps its date.
 | ----------------------- | ----------------------------------------------------------------------- |
 | `articles`              | Which sealed copy is a post's article, and when it first went out       |
 | `files`                 | The names under which readers get an article's files                    |
-| `names`                 | The addresses that blogs had before                                     |
 | `sites`                 | The address of a site of one's own, what to call there, and the secret  |
 | `calls`                 | The calls to it, for 30 days. `articles.told` is what it has heard last |
 
@@ -494,9 +493,11 @@ article that is sent once more never disappears meanwhile, and keeps its date.
 tagline, language and time zone. Its document only says where the blog is and
 whether it is on. Before the first article is out, there is no blog.
 
-**Old addresses** (`names.ts`) go on leading to the blog that had them. Another
-publication gets one only if its admin insists, and a new one never by itself. Its
-own first article then ends the old links.
+**Old addresses.** Which publication has an address is in the API's own table
+`addresses` (`../addresses.ts`), so no two blogs ever answer at one. An address that a
+blog leaves goes on leading to it if anything was ever out there. Another
+publication gets it only if its admin insists, and a new one never by itself. Until
+its own first article is out, the old links still lead to the blog from before.
 
 **What readers may cost.** Everything public, that is pages, files and the public
 subgraph, goes through one gate (`lib/blog/gate.ts`). 4 requests work at once, the

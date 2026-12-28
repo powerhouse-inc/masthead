@@ -67,7 +67,7 @@ export async function hangsOnlyUnder(
 
 /**
  * What the log of a drive, or of any other parent, says of the document's place
- * there. "Unknown" if it names no link at all, which no drive of ours does: then
+ * there. "Unknown" if that log is empty: every document has a creation in it, so
  * it can't be read just now, or not by us.
  */
 export async function linkIn(
@@ -77,7 +77,6 @@ export async function linkIn(
   const { read } = switchboard().client;
   const actionTypes = ["ADD_RELATIONSHIP", "REMOVE_RELATIONSHIP"];
   let link: "added" | "removed" | undefined;
-  let hasAny = false;
   let cursor: string | undefined = "";
   while (cursor !== undefined) {
     const paging = { cursor, limit: 200 };
@@ -93,7 +92,6 @@ export async function linkIn(
         "readable",
       );
     for (const { action, error, deniedReason } of page.results) {
-      hasAny = true;
       const { targetId, relationshipType } = action.input as {
         targetId?: string;
         relationshipType?: string;
@@ -104,5 +102,14 @@ export async function linkIn(
     }
     cursor = page.nextCursor;
   }
-  return link ?? (hasAny ? "never" : "unknown");
+  if (link) return link;
+  const whole = await withOwnId(
+    () =>
+      read.getOperations(parentId, { scopes: ["document"] }, undefined, {
+        cursor: "",
+        limit: 1,
+      }),
+    "readable",
+  );
+  return whole.results.length > 0 ? "never" : "unknown";
 }
