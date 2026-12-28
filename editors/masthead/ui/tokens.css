@@ -177,7 +177,7 @@
     display: flex;
     height: 100%;
   }
-  .mh-page {
+  .mh-beside {
     container: mh / inline-size;
     position: relative;
     flex: 1;

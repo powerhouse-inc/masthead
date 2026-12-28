@@ -198,7 +198,7 @@ export function Primitives() {
   useEffect(() => void loadFonts(), []);
   return (
     <div className="mh">
-      <div className="mh-page">
+      <div className="mh-beside">
         <div className="mh-app">
           <ToastProvider>
             <div className="mh-scroll">

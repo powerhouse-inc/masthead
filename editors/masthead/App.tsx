@@ -7,7 +7,13 @@ import { personIsHere, personLeft } from "./lib/sign-out.js";
 import { PlaceProvider } from "./lib/use-place.js";
 import { ReadyProvider, useSnapshot } from "./lib/use-newsroom.js";
 import { RunProvider } from "./lib/use-run.js";
-import { PHONE, PhoneContext, useWidth } from "./lib/use-width.js";
+import {
+  ColumnsContext,
+  PHONE,
+  PhoneContext,
+  THREE_COLUMNS,
+  useWidth,
+} from "./lib/use-width.js";
 import { cameTo } from "./lib/whose.js";
 import { Gate } from "./shell/Gate.js";
 import { HostContext, type Host } from "./shell/host.js";
@@ -74,28 +80,30 @@ export function App({ newsroom, host }: AppProps) {
       {/* For a click beside everything: see `lib/focus.ts`. */}
       <div className="mh-frame" tabIndex={-1}>
         <div ref={setSide} className="contents" />
-        <div ref={page} className="mh-page">
+        <div ref={page} className="mh-beside">
           <div className="mh-app" tabIndex={-1}>
             <HostContext value={host}>
               <PhoneContext value={width > 0 && width <= PHONE}>
-                <DraftsProvider key={desk} newsroom={newsroom}>
-                  <ToastProvider key={at}>
-                    {snapshot.status === "ready" ? (
-                      <PlaceProvider>
-                        <ReadyProvider newsroom={newsroom} ready={snapshot}>
-                          <RunProvider>
-                            <SureProvider>
-                              <LeftWords />
-                              <Shell root={root} side={side} form={form} />
-                            </SureProvider>
-                          </RunProvider>
-                        </ReadyProvider>
-                      </PlaceProvider>
-                    ) : (
-                      <Gate snapshot={snapshot} />
-                    )}
-                  </ToastProvider>
-                </DraftsProvider>
+                <ColumnsContext value={width > THREE_COLUMNS}>
+                  <DraftsProvider key={desk} newsroom={newsroom}>
+                    <ToastProvider key={at}>
+                      {snapshot.status === "ready" ? (
+                        <PlaceProvider>
+                          <ReadyProvider newsroom={newsroom} ready={snapshot}>
+                            <RunProvider>
+                              <SureProvider>
+                                <LeftWords />
+                                <Shell root={root} side={side} form={form} />
+                              </SureProvider>
+                            </RunProvider>
+                          </ReadyProvider>
+                        </PlaceProvider>
+                      ) : (
+                        <Gate snapshot={snapshot} />
+                      )}
+                    </ToastProvider>
+                  </DraftsProvider>
+                </ColumnsContext>
               </PhoneContext>
             </HostContext>
           </div>
