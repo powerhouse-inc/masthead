@@ -53,6 +53,8 @@ export interface Ledger {
   change(row: Row, to: Change): Promise<Row | undefined>;
   /** The posts with a send whose result isn't in the post yet. */
   unfinished(): Promise<Pick<Row, "post_id" | "publication_id">[]>;
+  /** The posts with a place of which nobody could be sure. */
+  doubtful(): Promise<string[]>;
 
   /** Notes copies, all or none. None that is there is ever replaced. */
   seal(copies: readonly SealedRow[]): Promise<void>;
@@ -298,6 +300,19 @@ function unlimited(open: () => Promise<PublishingTables>): Ledger {
         .distinct()
         .where("noted", "=", false)
         .execute();
+    },
+
+    async doubtful() {
+      const db = await open();
+      const rows = await db
+        .selectFrom("deliveries")
+        .select("post_id")
+        .distinct()
+        .where("state", "=", "known")
+        .where("unsure", "=", true)
+        .where("noted", "=", true)
+        .execute();
+      return rows.map(({ post_id }) => post_id);
     },
 
     async seal(copies) {

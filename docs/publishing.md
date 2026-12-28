@@ -309,6 +309,12 @@ a new `at` and says so, so an older word is a `CONFLICT`. If the engine's journa
 has an end from after `word_at` that the post didn't know of, nothing is sent, and
 they look once more.
 
+A call can also end with the process that made it. So after each start, the engine is
+asked once about every place that is `UNCLEAR` (`askOnce`), as soon as it can answer.
+If the call has ended since the place said so, the place gets a new `at` as well. So
+whoever has the Switchboard restarted, as the text advises, and then looks, is
+heard at the first press.
+
 **`NEEDS_ACTION` becomes `SENT` by itself** if the post is out, only its link was
 missing, and nobody waits for that any more.
 

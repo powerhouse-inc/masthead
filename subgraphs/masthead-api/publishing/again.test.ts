@@ -561,7 +561,7 @@ describe("a person has seen what was on their screen", () => {
     ["refused", REFUSED],
   ])(
     "and not what came of a call that has ended since: %s",
-    async (_, fate) => {
+    async (what, fate) => {
       const { id, comesBack } = await hangs();
       const old = seen(id);
       world.clock("10:12");
@@ -572,6 +572,9 @@ describe("a person has seen what was on their screen", () => {
           /^The call to the channel has ended now.*Look at the channel once more/,
         ) as string,
       });
+      // What the channel itself has said helps them.
+      const hasWords = /The text is too long\./.test(said(id).error ?? "");
+      expect(hasWords).toBe(what === "refused");
       world.clock("10:13");
       await expect(run("mastheadRetryDelivery", old)).rejects.toMatchObject(
         refusal("CONFLICT", /since you looked/),
@@ -579,6 +582,44 @@ describe("a person has seen what was on their screen", () => {
       expect(triesOnX()).toBe(1);
     },
   );
+
+  it("which is new after the restart that they were told to ask for", async () => {
+    const { id } = await hangs();
+    const old = seen(id);
+    expect(said(id).error).toMatch(
+      /ask whoever runs the Switchboard to restart/,
+    );
+    // The engine starts a little later than Masthead.
+    world.engine.isOn = false;
+    // The call is over with its process, and that is what the engine says.
+    world.clock("10:30");
+    await restart("10:30");
+    await scheduler.round();
+    await settle();
+    expect(seen(id)).toEqual(old);
+    world.engine.isOn = true;
+    world.clock("10:31");
+    await scheduler.round();
+    await settle();
+    expect(said(id)).toMatchObject({
+      status: "UNCLEAR",
+      error: expect.stringMatching(
+        /^The call to the channel has ended/,
+      ) as string,
+    });
+    // Once is enough: nothing happens to it any more by itself.
+    const { at } = said(id);
+    world.clock("10:40");
+    await scheduler.round();
+    await settle();
+    expect(said(id).at).toBe(at);
+    // They look, and the first press counts.
+    world.engine.fate = () => SENT;
+    world.clock("10:45");
+    await run("mastheadRetryDelivery", seen(id));
+    expect(said(id).status).toBe("SENT");
+    expect(onX()).toBe(1);
+  });
 
   it("nor what the engine has gone on with by itself after a restart", async () => {
     const id = await killed();

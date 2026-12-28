@@ -256,6 +256,32 @@ export function createScheduler({
     }
   }
 
+  /** Posts with a place that was unclear at the start, until each was asked. */
+  let doubtful: Set<string> | undefined;
+  let lookingBack: Promise<void> | undefined;
+
+  /** Asks once about each. No round waits for it, as the engine may start late. */
+  function lookBack(): void {
+    if (lookingBack || doubtful?.size === 0) return;
+    lookingBack = (async () => {
+      try {
+        doubtful ??= new Set(await publisher.ledger.doubtful());
+        for (const id of doubtful) {
+          if (isStopped) return;
+          if (await publisher.lookBack(id)) doubtful.delete(id);
+        }
+      } catch (error) {
+        logFailure("What was unclear at the start is asked for later", error);
+      }
+    })();
+    const task = lookingBack;
+    working.add(task);
+    void task.finally(() => {
+      working.delete(task);
+      lookingBack = undefined;
+    });
+  }
+
   async function gather(): Promise<void> {
     checkClock();
     if (!(await within(isAllowed(), limit))) return;
@@ -264,6 +290,7 @@ export function createScheduler({
     for (const row of await within(publisher.ledger.unfinished(), limit)) {
       line(row.publication_id, row.post_id);
     }
+    lookBack();
     const db = index();
     try {
       if (db) {

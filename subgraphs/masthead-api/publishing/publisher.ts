@@ -117,7 +117,7 @@ export function createPublisher(
   };
 
   const { startIfDue } = createStart(parts, hold);
-  const { handOver, ask, isStillGoing } = createHandOver(
+  const { handOver, ask, askOnce, isStillGoing } = createHandOver(
     ...([parts, isOn, begun, line, asking] as const),
   );
   const { offBlog, settled } = createSettle(parts, flight, ask);
@@ -317,8 +317,34 @@ export function createPublisher(
     void work.then(() => running.delete(work));
   }
 
+  /**
+   * After a start, for a post with a place that nobody could be sure of: see
+   * `askOnce`. False if that isn't known yet.
+   */
+  async function lookBack(postId: string): Promise<boolean> {
+    const post = await readPost(postId);
+    if (!post) return false;
+    const { deliveries, publishRound } = post.state.global;
+    const outcomes = new Set<string>();
+    for (const row of await ledger.rowsOf(postId)) {
+      const { channel_id, round, state, unsure, noted } = row;
+      const place = deliveries.find(
+        ({ channelId, status }) =>
+          channelId === channel_id && status === "UNCLEAR",
+      );
+      const isDoubtful = state === "known" && unsure && noted;
+      if (!place || !isDoubtful || round !== publishRound) continue;
+      // The blog has no calls that go on by themselves.
+      if (channel_id === "blog") continue;
+      outcomes.add(await askOnce(row, place.at));
+    }
+    if (outcomes.has("news")) await look(postId);
+    return !outcomes.has("later");
+  }
+
   return {
     look,
+    lookBack,
     isStillGoing,
     /** Resolves once nothing is on its way any more, for tests and the end. */
     async idle(): Promise<void> {

@@ -32,7 +32,7 @@ import {
 import {
   BLOG_LATE,
   BLOG_SILENT,
-  ENDED_SINCE,
+  endedSince,
   LOOK_FIRST,
   LOOKED_TOO_EARLY,
   NO_ANSWER_TEXT,
@@ -261,7 +261,7 @@ export function createHandOver(
     } catch (error) {
       // The call is over, and it is asked about. If nobody waits for that any
       // more, whoever has looked by now has looked too early.
-      const ended = noted({ kind: "unclear", reason: ENDED_SINCE });
+      const ended = noted({ kind: "unclear", reason: endedSince(isBlog) });
       const isNews =
         hasBegun && (await knowLate(mine, ended).catch(() => false));
       if (!isNews) throw error;
@@ -292,10 +292,13 @@ export function createHandOver(
     if (row.result === what.result) return true;
     const before = resultIn(row)?.kind;
     if (before === "sent" || before === "earlier") return false;
-    const { kind } = JSON.parse(what.result) as Known;
+    const now = JSON.parse(what.result) as Known;
+    const { kind } = now;
     if (kind === "sent") return know(row, what);
     if (before === "unclear") {
-      return know(row, noted({ kind: "unclear", reason: ENDED_SINCE }));
+      const answer = isNotOut(now) ? now.reason : undefined;
+      const reason = endedSince(row.channel_id === "blog", answer);
+      return know(row, noted({ kind: "unclear", reason }));
     }
     // It was said to be over, and the engine knows of a try that isn't certain.
     return kind === "unclear" && know(row, what);
@@ -362,6 +365,27 @@ export function createHandOver(
     }
   }
 
+  /**
+   * After a start: asks once about a place that nobody could be sure of, as its
+   * call can have ended with the process that made it. Whoever looks from then on
+   * has seen all of it, so the place gets a new time, and their word counts.
+   * "Later" if the engine can't say yet.
+   */
+  async function askOnce(
+    row: Row,
+    /** When the place got the state that people see. */
+    at: string,
+  ): Promise<"news" | "later" | "nothing"> {
+    if (isWaitedFor(row)) return "nothing";
+    const result = await askFor(row, row.claimed_at);
+    if (!result || result.kind === "running") return "later";
+    if (result.kind === "not-sent") return "nothing";
+    const isSince =
+      result.at !== undefined && Date.parse(result.at) > Date.parse(at);
+    if (result.kind !== "sent" && !isSince) return "nothing";
+    return (await knowLate(row, answered(result))) ? "news" : "nothing";
+  }
+
   /** What the blog or the engine says of a delivery that was handed over. */
   async function answerOn(
     row: Row,
@@ -419,5 +443,5 @@ export function createHandOver(
     account: (await engine.accountOf(channelId)) ?? null,
   });
 
-  return { handOver, ask, isStillGoing };
+  return { handOver, ask, askOnce, isStillGoing };
 }

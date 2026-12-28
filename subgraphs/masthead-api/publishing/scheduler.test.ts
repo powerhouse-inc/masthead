@@ -52,7 +52,10 @@ const make = (more: object = {}) =>
         return look(id);
       },
       idle: () => Promise.resolve(),
-      ledger: { unfinished: () => Promise.resolve(unfinished) },
+      ledger: {
+        unfinished: () => Promise.resolve(unfinished),
+        doubtful: () => Promise.resolve([]),
+      },
       engine: { available: () => Promise.resolve(engine) },
     } as unknown as Publisher,
     index: () => ({}) as Index,

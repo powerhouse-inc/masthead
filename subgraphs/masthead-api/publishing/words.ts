@@ -60,9 +60,17 @@ export const BLOG_TAKEN_OFF =
 /** What stays with a post whose article was taken down before it counted as out. */
 export const BLOG_LEFT_OUT =
   "The article was taken off the blog. If you have a site of your own, look whether it is gone there, too. When this post goes out again, Masthead asks you once before it puts the article on the blog.";
-/** Of a call that nobody waited for any more, once it is over. */
-export const ENDED_SINCE =
-  "The call to the channel has ended now, but nobody can say whether the post has arrived. It may have come since you last looked. Look at the channel once more before you send it again.";
+/**
+ * Of a call that nobody waited for any more, once it is over, with a clear no if
+ * it came to that. For the blog, Masthead itself has made the call.
+ */
+export const endedSince = (isBlog: boolean, answer?: string) => {
+  const place = isBlog ? "blog" : "channel";
+  const what = answer
+    ? `and the answer is: ${answer} Masthead had given it up by then, and somebody may have looked too early.`
+    : `but nobody can say whether the post has arrived. It may have come since you last looked.`;
+  return `The call to the ${place} has ended now, ${what} Look at the ${place} once more before you send it again.`;
+};
 export const STILL_WAITING =
   "An earlier send of this post to this channel hasn't ended yet and can still arrive, so Masthead is still waiting for it. Nothing is sent again until it has ended, or whoever runs the Switchboard has restarted it. Then look at the channel, and decide.";
 
