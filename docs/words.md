@@ -27,7 +27,20 @@ A first draft is black until its first review.
 | Going out         | On its way, right now                                                                | publishing, sending               |
 | Out               | Its main place has it. “Out since today, 10:00”, and “It’s out” in the moment itself | published, posted, live, went out |
 | Archived          | Put away. Its text stays as it was                                                   | deleted                           |
-| Failed            | A place refused it, or didn't get it                                                 | not posted                        |
+| Failed            | It is certain that nothing arrived at a place: it refused it, or it wasn't sent      | not posted                        |
+
+A place on its way has one word and one next step, always these. `lib/place-words.ts` has them.
+
+| Beside its name   | It means                                                                      | As something to do           |
+| ----------------- | ----------------------------------------------------------------------------- | ---------------------------- |
+| Going out         | It was handed over, and there is no answer yet                                |                              |
+| Out               | It is there                                                                   |                              |
+| May be out        | Nobody knows whether it arrived. Never “wasn’t sent”                          | Look if it is on LinkedIn    |
+| Failed            | Nothing arrived, and the server has a proof                                   | LinkedIn failed              |
+| Publish it there  | Somebody publishes it by hand                                                 | Publish it on Substack       |
+| Needs its link    | It is there, and gave no link back                                            | Paste the link from LinkedIn |
+| Needs an approval | Its text was changed on its way                                               | LinkedIn needs an approval   |
+| Left out          | Somebody has given up on it. “Leave LinkedIn out” says before what that means |                              |
 
 ## Saved or not
 
@@ -40,16 +53,17 @@ A first draft is black until its first review.
 
 ## Where it goes
 
-| Word        | What it is                                                         | Not                  |
-| ----------- | ------------------------------------------------------------------ | -------------------- |
-| Integration | A service that Masthead can publish to, on the screen Integrations | plugin, connector    |
-| Channel     | One connected account of a service                                 | account, destination |
-| Place       | A channel that a post goes to                                      | destination, target  |
-| Main place  | It gets the full post                                              | primary              |
-| Teaser      | A short text with a link to the main place                         |                      |
-| Copy        | The full post once more, with a link to the original               | crosspost            |
-| Address     | The last part of a post's link on the blog. The title makes it     | slug, URL            |
-| Link        | Where a post can be read                                           | URL                  |
+| Word             | What it is                                                             | Not                  |
+| ---------------- | ---------------------------------------------------------------------- | -------------------- |
+| Integration      | A service that Masthead can publish to, on the screen Integrations     | plugin, connector    |
+| Channel          | One connected account of a service                                     | account, destination |
+| Place            | A channel that a post goes to                                          | destination, target  |
+| Main place       | It gets the full post                                                  | primary              |
+| Teaser           | A short text with a link to the main place                             |                      |
+| Copy             | The full post once more, with a link to the original                   | crosspost            |
+| Address          | The last part of a post's link on the blog. The title makes it         | slug, URL            |
+| Your own website | A site of the publication's own that shows the blog. “Links go there.” | site, frontend       |
+| Link             | Where a post can be read                                               | URL                  |
 
 A channel that gets nothing is one of these, always in these words. `channelStands` and `channelTrouble` in `lib/places.ts` have them.
 
@@ -104,3 +118,5 @@ The sidebar on the left has the places and two groups. On a phone it is behind t
 What one can do something about **needs you**. What only somebody else can do **waits for others**, and has no number.
 
 A sentence at the bottom left names the post that it is about: “How to tell a dead battery” is approved. It goes out today at 16:00.
+
+Publishing can be **switched off** by whoever runs the Switchboard. A post is **held back** if Masthead doesn’t send it although it is due.
