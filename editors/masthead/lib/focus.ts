@@ -5,7 +5,7 @@
  * focus gives it to the app, so that Connect's frame around it doesn't get it:
  * the app's keys count only while the focus is in the app.
  */
-const NOWHERE = "body, .mh-app, .mh-scroll";
+const NOWHERE = "body, .mh-frame, .mh-app, .mh-scroll";
 
 export const isNowhere = (): boolean =>
   document.activeElement?.matches(NOWHERE) ?? true;

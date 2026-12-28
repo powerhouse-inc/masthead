@@ -185,7 +185,7 @@
   }
   @container mh (width <= 760px) {
     .mh-app:has(.mh-go) .mh-toasts {
-      bottom: calc(4.5rem + var(--mh-go, 66px));
+      bottom: calc(6px + var(--mh-go, 66px));
     }
   }
 }

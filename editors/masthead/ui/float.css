@@ -108,7 +108,7 @@
   }
   @container mh (width <= 760px) {
     .mh-toasts {
-      bottom: 4.875rem;
+      bottom: 12px;
     }
   }
   .mh-toast {

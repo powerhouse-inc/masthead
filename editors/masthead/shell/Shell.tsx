@@ -10,6 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { isNowhere } from "../lib/focus.js";
+import type { Form } from "../lib/frame.js";
 import type { Place } from "../lib/place.js";
 import { titleOf } from "../lib/standing.js";
 import { useReady } from "../lib/use-newsroom.js";
@@ -26,7 +27,16 @@ import { Palette } from "./Palette.js";
 import { Shortcuts } from "./Shortcuts.js";
 import { Strip } from "./Strip.js";
 
-export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
+export function Shell({
+  root,
+  side,
+  form,
+}: {
+  root: RefObject<HTMLDivElement | null>;
+  /** Where the sidebar goes, beside the page. Null for a moment at first. */
+  side: HTMLElement | null;
+  form: Form;
+}) {
   const place = usePlace();
   const { undoLast } = useToaster();
   const [isHeroShown, setHeroShown] = useState(place.view === "desk");

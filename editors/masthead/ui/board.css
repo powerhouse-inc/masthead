@@ -259,7 +259,7 @@
   }
   .mh-moving .mh-col {
     --mh-col-back: var(--mh-paper);
-    scroll-margin: 8rem 0 0;
+    scroll-margin: calc(var(--mh-band) + 1.125rem) 0 0;
 
     &[data-open],
     &[data-aim],
@@ -407,15 +407,15 @@
       min-height: 0;
     }
     .mh-moving .mh-col {
-      scroll-margin: 9.5rem 0 0;
+      scroll-margin: calc(var(--mh-band) + 3.25rem) 0 0;
     }
     /* Below the signs of all steps, the name of this one. */
     .mh-col-head {
-      top: calc(6.25rem + 45px);
+      top: calc(var(--mh-band) + 45px);
     }
     .mh-jump {
       position: sticky;
-      top: 6.25rem;
+      top: var(--mh-band);
       z-index: 3;
       display: grid;
       grid-template-columns: repeat(6, minmax(0, 1fr));

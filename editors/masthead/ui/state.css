@@ -24,7 +24,7 @@
     }
   }
   .mh-app:has(.mh-state) .mh-side {
-    max-height: calc(100dvh - 11.5rem);
+    max-height: calc(100dvh - var(--mh-band) - 4.625rem);
   }
   /* The line knows its height. Toasts stand above it. */
   .mh-app:has(.mh-state) .mh-toasts {
@@ -46,7 +46,7 @@
       max-height: none;
     }
     .mh-app:has(.mh-state) .mh-toasts {
-      bottom: 4.875rem;
+      bottom: 12px;
     }
   }
 }

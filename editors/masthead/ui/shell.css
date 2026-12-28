@@ -6,12 +6,20 @@
     z-index: 3;
   }
   /* So high is what stays on top, for what stays below it. */
-  .mh {
-    --mh-band: 6.875rem;
+  .mh-app {
+    --mh-bar: 3.5rem;
+    --mh-strip: 3.375rem;
+    --mh-band: calc(var(--mh-bar) + var(--mh-strip));
+  }
+  @container mh (width <= 760px) {
+    .mh-app {
+      --mh-bar: 3.25rem;
+      --mh-strip: 3rem;
+    }
   }
   /* A phone on its side, or 400% of zoom: the page needs the room. */
   @media (height <= 480px) {
-    .mh {
+    .mh-app {
       --mh-band: 0rem;
     }
     .mh-top {
@@ -32,7 +40,7 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    height: 3.5rem;
+    height: var(--mh-bar);
     padding: 0 var(--mh-gutter);
   }
   .mh-title {
@@ -180,9 +188,6 @@
     }
   }
   @container mh (width <= 760px) {
-    .mh-bar {
-      height: 3.25rem;
-    }
     .mh-nav,
     .mh-only-wide {
       display: none;
