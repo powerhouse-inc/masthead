@@ -39,7 +39,7 @@ Set these, then restart. A new setting always needs a restart.
 
 **The bucket** (**not tried**): `PH_ATTACHMENT_S3_ENDPOINT`, `…_REGION`, `…_BUCKET`, `…_ACCESS_KEY_ID` and `…_SECRET_ACCESS_KEY`. Keep the bucket private. Also set `PH_ATTACHMENT_URL_SIGNING_SECRET` (at least 32 characters). See `09-attachments/05-store-attachments.md` in Powerhouse's docs.
 
-**Sign the Switchboard in:** run `ph login` in its folder. All publications belong to that key, `.ph/.keypair.json`, or to `PH_RENOWN_PRIVATE_KEY`. Keep it.
+**Sign the Switchboard in:** run `ph login` in its folder. Needed only with the four flags; without them its key is enough. All publications belong to that key, `.ph/.keypair.json`, or to `PH_RENOWN_PRIVATE_KEY`. Keep it.
 
 **Never set** `SKIP_CREDENTIAL_VERIFICATION`: Masthead refuses to run with it.
 
@@ -84,20 +84,20 @@ In a shared worker, Powerhouse 6.3.9 can't read publications, and Connect stays 
 In the Switchboard's project, and in Connect's if that is another one:
 
 ```bash
-ph install --local @froid1911/masthead@1.0.0-dev.3
+ph install --local @froid1911/masthead@1.0.0-dev.4
 ```
 
 **Not tried**, since nothing is published yet. Tried instead, with a file made by `npm pack`:
 
 ```bash
-pnpm add ./froid1911-masthead-1.0.0-dev.3.tgz
+pnpm add ./froid1911-masthead-1.0.0-dev.4.tgz
 ```
 
 and in `powerhouse.config.json`:
 
 ```json
 "packages": [
-  { "packageName": "@froid1911/masthead", "version": "1.0.0-dev.3", "provider": "local" }
+  { "packageName": "@froid1911/masthead", "version": "1.0.0-dev.4", "provider": "local" }
 ]
 ```
 

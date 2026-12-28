@@ -6,7 +6,11 @@ import { logFailure } from "./errors.js";
 import { FOUNDERS, uselessFounders } from "./founders.js";
 import { withLock } from "./locks.js";
 import { ifNotGone, isDeleted } from "./permissions/by-id.js";
-import { enforcement, testPermissions } from "./permissions/enforcement.js";
+import {
+  askTheReactor,
+  enforcement,
+  testPermissions,
+} from "./permissions/enforcement.js";
 import { stateOf, writersOf } from "./permissions/drive.js";
 import {
   driveOf,
@@ -22,6 +26,7 @@ import { discardWithDrive } from "./permissions/new-publication.js";
 import { keepFree } from "./permissions/own-id.js";
 import {
   introduced,
+  isEnforcing,
   isIntroduced,
   isSignedIn,
   PATIENCE_MS,
@@ -43,7 +48,8 @@ export async function start(): Promise<void> {
   late.unref();
   await isIntroduced();
   clearTimeout(late);
-  if (!introduced().host?.address) {
+  await askTheReactor();
+  if (isEnforcing() && !introduced().host?.address) {
     await isReady();
     // The one thing that can change while it runs.
     await isSignedIn();

@@ -1,6 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import type { MockInstance } from "vitest";
+import { ENFORCES } from "../testing-reactor.js";
 import { createTestApi, NEW, PEOPLE, refusal } from "../testing.js";
 import { Permissions } from "../testing-permissions.js";
 import {
@@ -33,8 +34,15 @@ describe("the settings", () => {
       [/AUTH_ENABLED=true/, /DOCUMENT_PERMISSIONS_ENABLED=true/],
     ],
     [{ policy: "ADMIN_ONLY" }, [/DOCUMENT_PERMISSIONS_ENABLED=true/]],
-    [{ signedIn: false }, [/`ph login`/]],
-    [{ policy: "ADMIN_ONLY", signedIn: false }, [/DOCUMENT_PERM/, /ph login/]],
+    ...(ENFORCES
+      ? ([
+          [{ signedIn: false }, [/`ph login`/]],
+          [
+            { policy: "ADMIN_ONLY", signedIn: false },
+            [/DOCUMENT_PERM/, /ph login/],
+          ],
+        ] as const)
+      : []),
   ] as const)("say what to do with %o", async (options, expected) => {
     const api = createTestApi({ ...options, admins: [PEOPLE.admin] });
     await expect(missing(api)).resolves.toMatchObject({

@@ -1,3 +1,4 @@
+import { introduce, introduced } from "./permissions/switchboard.js";
 import { start } from "./start.js";
 import { groupDocumentType } from "document-model";
 import {
@@ -110,6 +111,22 @@ describe("at the start", () => {
     await started;
     await expect(features()).resolves.toMatchObject({ ready: true });
     vi.useRealTimers();
+  });
+
+  it("its key is enough where the reactor enforces nothing", async () => {
+    const api = createTestApi({ signedIn: false });
+    const off = Object.assign(new Error("off"), {
+      name: "AuthEnforcementDisabledError",
+    });
+    vi.spyOn(introduced().client!.write, "evaluateActions").mockRejectedValue(
+      off,
+    );
+    await start();
+    await expect(api.run("mastheadFeatures")).resolves.toMatchObject({
+      ready: true,
+      missing: [],
+    });
+    introduce({ isEnforcing: true });
   });
 
   it("one publication that can't be checked doesn't stop the others", async () => {

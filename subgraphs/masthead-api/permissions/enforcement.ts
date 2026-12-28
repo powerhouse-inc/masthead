@@ -19,6 +19,7 @@ import { policyOf } from "./policy.js";
 import {
   introduce,
   introduced,
+  isEnforcing,
   switchboard,
   whatIsAbsent,
 } from "./switchboard.js";
@@ -59,7 +60,8 @@ function missingSettings(): string[] {
   if (policy !== AuthorizationPolicy.DOCUMENT_PERMISSIONS) {
     missing.push(PERMISSIONS);
   }
-  if (!host?.address) missing.push(IDENTITY);
+  // Only policies name an address. Without them, its key is enough.
+  if (!host?.address && isEnforcing()) missing.push(IDENTITY);
   // Powerhouse goes by exactly this value, too.
   if (
     process.env.SKIP_CREDENTIAL_VERIFICATION === "true" &&
@@ -146,12 +148,11 @@ async function probe(): Promise<string | undefined> {
     input: { by: { id } },
   });
   try {
-    const isEnforcing = await enforces();
-    introduce({ isEnforcing });
+    await askTheReactor();
     // Before anything is made with a key that is there by mistake.
     const former = await missingKeys();
     if (former.length > 0) return otherKey(former.join(","));
-    if (!isEnforcing) {
+    if (!isEnforcing()) {
       // The index waits for it. There is nothing else to test.
       await systemDrive();
       return undefined;
@@ -184,18 +185,18 @@ async function missingKeys(): Promise<string[]> {
 }
 
 /**
- * Whether the reactor goes by policies at all, without creating anything. One
- * that doesn't says so before it looks for the document.
+ * Finds out whether the reactor goes by policies at all, without creating
+ * anything. One that doesn't says so before it looks for the document.
  */
-async function enforces(): Promise<boolean> {
+export async function askTheReactor(): Promise<void> {
   try {
-    await switchboard().client.write.evaluateActions("masthead", "main", []);
+    await introduced().client?.write.evaluateActions("masthead", "main", []);
+    introduce({ isEnforcing: true });
   } catch (error) {
-    return !(
-      error instanceof Error && error.name === "AuthEnforcementDisabledError"
-    );
+    const isOff =
+      error instanceof Error && error.name === "AuthEnforcementDisabledError";
+    introduce({ isEnforcing: !isOff });
   }
-  return true;
 }
 
 /** Made once for all starts, whatever its policy says today. */
