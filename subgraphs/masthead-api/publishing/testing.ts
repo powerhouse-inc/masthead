@@ -8,7 +8,7 @@
  *     await world.at("09:00", postId);
  *     world.engine.arrived;
  */
-import type { Action, GlobalStateOf } from "document-model";
+import type { Action, GlobalStateOf, PHDocument } from "document-model";
 import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
@@ -16,6 +16,7 @@ import type { PublishInput } from "../../../integrations/types.js";
 import { rulesOf } from "../../../lib/publication.js";
 import type { SendResult } from "../engine/results.js";
 import { AskLater } from "../engine/runtime.js";
+import { switchboard } from "../permissions/switchboard.js";
 import { createNewsroom, PEOPLE, testDatabase } from "../testing.js";
 import type { BlogArticle, BlogPlace } from "./blog.js";
 import { createCopier, wantForReview } from "./images.js";
@@ -451,4 +452,24 @@ export async function createWorld() {
     },
   };
   return world;
+}
+
+/**
+ * What the reactor shows of a document while it reads its documents in again:
+ * nothing, or `older`, an earlier state. Until the function that comes back is
+ * called.
+ */
+export function unsettledRead(id: string, older?: PHDocument): () => void {
+  const { read } = switchboard().client;
+  const real = read.getMany.bind(read) as (
+    ...args: unknown[]
+  ) => Promise<PHDocument[]>;
+  const spy = vi
+    .spyOn(read, "getMany")
+    .mockImplementation(async (...args: unknown[]) =>
+      (await real(...args)).flatMap((one) =>
+        one.header.id === id ? (older ?? []) : one,
+      ),
+    );
+  return () => spy.mockRestore();
 }

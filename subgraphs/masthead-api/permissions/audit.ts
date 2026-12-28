@@ -65,7 +65,8 @@ const CHANGED =
 const LOST =
   "Something that somebody did to this post, such as an edit or a request for changes, was accepted and no longer counts. So nobody can tell whether it should go out like this. Copy its text into a new post and have it reviewed.";
 
-const UNREAD =
+/** Of a history that nobody could read just now. */
+export const UNREAD =
   "The Switchboard couldn't read all of this post and its publication just now, so it isn't published yet. If this lasts for more than a few minutes, ask whoever runs the Switchboard to look at its log.";
 
 /**

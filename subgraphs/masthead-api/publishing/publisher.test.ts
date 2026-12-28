@@ -1,8 +1,9 @@
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
+import { destinationFingerprint } from "../../../document-models/post/fingerprint.js";
 import { PEOPLE } from "../testing.js";
 import { createPublisher } from "./publisher.js";
-import { createWorld, day, NOT_SENT, type World } from "./testing.js";
+import { createWorld, day, NOT_SENT, REFUSED, type World } from "./testing.js";
 
 let world: World;
 let x: string;
@@ -176,6 +177,86 @@ describe("one look at a post", () => {
       expect(world.history).toHaveBeenCalledTimes(2);
       expect(world.engine.tries).toEqual([]);
       expect((await world.ledger.held(id))?.reason).toBe("Changed.");
+    });
+  });
+
+  describe("whose history is never read to the end", () => {
+    const never = () => {
+      world.publisher = createPublisher(world.parts, () => true, 5, 20);
+      world.history.mockImplementation(() => new Promise(() => {}));
+    };
+    const look = async (time: string, id: string) => {
+      world.clock(time);
+      await world.publisher.look(id);
+      await world.publisher.idle();
+    };
+
+    it("is asked again, told to admins after a while, and goes out", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      never();
+      await look("09:00", id);
+      expect(await world.ledger.held(id)).toBeUndefined();
+      await look("09:06", id);
+      expect(world.history.mock.calls.length).toBeGreaterThan(1);
+      expect(await world.ledger.held(id)).toMatchObject({
+        ...{
+          passes: true,
+          reason: expect.stringMatching(/couldn't read/) as string,
+        },
+      });
+      world.history.mockResolvedValue({ ok: true });
+      await look("09:07", id);
+      expect(world.stateOf(id).status).toBe("PUBLISHED");
+      expect(await world.ledger.held(id)).toBeUndefined();
+    });
+
+    it("is told although others change the publication all the time", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      never();
+      let count = 0;
+      world.history.mockImplementation(async () => {
+        const { driveId } = world;
+        const change = { driveId, tagline: `Day ${++count}` };
+        await world.api.run("mastheadUpdateSettings", change, PEOPLE.admin);
+        return new Promise(() => {});
+      });
+      await look("09:06", id);
+      expect((await world.ledger.held(id))?.reason).toMatch(/couldn't read/);
+      expect(count).toBeLessThan(3);
+    });
+
+    it("ends a place with a changed text two hours after it was due", async () => {
+      world.engine.fate = () => REFUSED;
+      const id = await world.post({ to: [[x, "POST"]] });
+      await world.at("09:00", id);
+      const who = (person: string) => ({
+        ...{ by: { id: person }, at: new Date().toISOString() },
+      });
+      const text = { channelId: x, text: "Shorter." };
+      await world.api.write(
+        id,
+        actions.reopenDestination({ ...text, ...who(PEOPLE.author) }),
+      );
+      await world.api.write(
+        id,
+        actions.reviewDestination({
+          ...{ channelId: x, verdict: "APPROVE", rules: world.rulesNow() },
+          contentHash: destinationFingerprint(world.stateOf(id), x),
+          ...who(PEOPLE.editor),
+        }),
+      );
+      never();
+      const { length } = world.engine.tries;
+      await look("09:05", id);
+      expect(world.deliveryOf(id, x)).toMatchObject({
+        ...{
+          status: "QUEUED",
+          error: expect.stringMatching(/couldn't read/) as string,
+        },
+      });
+      await look("11:10", id);
+      expect(world.deliveryOf(id, x).status).toBe("FAILED");
+      expect(world.engine.tries).toHaveLength(length);
     });
   });
 

@@ -12,6 +12,7 @@ import { publicationLock, settle as settleSlots } from "../access.js";
 import { note, takenBy } from "../claims.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
+import { ifNotGone, requireCurrent } from "../permissions/by-id.js";
 import { madeFor } from "../permissions/create.js";
 import {
   driveOf,
@@ -36,18 +37,28 @@ export type Settled = { isDone: true } | { isDone: false; reason: string };
 const HALF =
   "The times of this post and another one were being swapped when the Switchboard stopped, and now both have the same. Neither goes out like this: give both their times again.";
 
+const UNSURE =
+  "The times of this post and another one were being swapped when the Switchboard stopped, and it can't read both of them at the moment. So this post doesn't go out yet. Masthead tries again all the time. If you don't want to wait, give this post another time.";
+
 const isSame = (one: Schedule, other: Schedule) =>
   one?.slotAt === other?.slotAt && one?.slotId === other?.slotId;
 
+/**
+ * The post, or nothing if it is certainly gone. Refuses while the reactor can't
+ * find it or its place, or shows it as it was a while ago.
+ */
 async function postOf(
   id: string,
   publication: PublicationDocument,
 ): Promise<PostDocument | undefined> {
-  const [found] = await switchboard().client.read.getMany([id]);
-  return Post.utils.isDocumentOfType(found) &&
-    (await isPostOf(found, publication))
-    ? found
-    : undefined;
+  const found = await ifNotGone(id);
+  if (!Post.utils.isDocumentOfType(found)) return undefined;
+  await requireCurrent(found);
+  // Its place can't be told just now, or somebody has moved it: held, too.
+  if (!(await isPostOf(found, publication))) {
+    throw new Error(`Post ${id} isn't in its place`);
+  }
+  return found;
 }
 
 const isFixed = ({ state }: PostDocument) =>
@@ -62,8 +73,11 @@ async function settle(
   const [first, second] = [swap.first, swap.second].map(
     (time) => JSON.parse(time) as Schedule,
   );
-  const [a, b] = await Promise.all(
+  const read = await Promise.allSettled(
     [swap.post_a, swap.post_b].map((id) => postOf(id, publication)),
+  );
+  const [a, b] = read.map((one) =>
+    one.status === "fulfilled" ? one.value : undefined,
   );
   const over = () =>
     db
@@ -71,22 +85,19 @@ async function settle(
       .where("post_a", "=", swap.post_a)
       .where("post_b", "=", swap.post_b)
       .execute();
-  const isHalf =
-    a !== undefined &&
-    b !== undefined &&
-    isSame(a.state.global.schedule, second) &&
-    isSame(b.state.global.schedule, second) &&
-    !isSame(first, second);
-  if (!isHalf) {
-    // Not begun, done, or somebody has given one of them another time since.
-    await over();
-    return undefined;
-  }
+  // Not begun, done, or somebody has given one of them another time since. One
+  // of the two is enough to tell, and one that can't be read tells nothing.
+  const isOver = read.some(
+    (one) =>
+      one.status === "fulfilled" &&
+      !(one.value && isSame(one.value.state.global.schedule, second)),
+  );
   // Without a time, nothing goes out twice.
-  if (second === null) {
+  if (isOver || second === null || isSame(first, second)) {
     await over();
     return undefined;
   }
+  if (!a || !b) return { isDone: false, reason: UNSURE };
   if (isFixed(b)) return { isDone: false, reason: HALF };
   const driveId = driveOf(publication);
   try {

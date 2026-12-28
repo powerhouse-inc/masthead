@@ -16,7 +16,9 @@ import { clockOf } from "../../lib/planned.js";
 import { ownTables } from "./accepted.js";
 import { logFailure, problem } from "./errors.js";
 import { withLock } from "./locks.js";
+import { ifNotGone, requireCurrent } from "./permissions/by-id.js";
 import {
+  driveOf,
   findPublication,
   type DriveId,
   type PublicationDocument,
@@ -48,13 +50,18 @@ export function clockText(
 
 // ── the posts ─────────────────────────────────────────────────────────────
 
-/** The post, if it has this time. Something else may have happened to it. */
+/**
+ * The post, if it has this time. Something else may have happened to it, and
+ * that is for certain: refuses while the reactor can't find the post, or shows
+ * it as it was a while ago.
+ */
 async function postAt(
   postId: string,
   { slotAt, slotId }: Schedule,
 ): Promise<PostDocument | undefined> {
-  const [post] = await switchboard().client.read.getMany([postId]);
+  const post = await ifNotGone(postId);
   if (!Post.utils.isDocumentOfType(post)) return undefined;
+  await requireCurrent(post);
   const { schedule } = post.state.global;
   const isThere =
     schedule?.slotAt === slotAt &&
@@ -117,6 +124,7 @@ const broken = new Map<
   {
     /** Null if not even the note could be read. */
     moves: readonly Move[] | null;
+    since: number;
     triedAt: number;
   }
 >();
@@ -128,7 +136,9 @@ function isSettled(driveId: DriveId): void {
 
 function isBroken(driveId: DriveId, moves: readonly Move[] | null): void {
   settled.delete(driveId);
-  broken.set(driveId, { moves, triedAt: Date.now() });
+  const now = Date.now();
+  const { since = now } = broken.get(driveId) ?? {};
+  broken.set(driveId, { moves, since, triedAt: now });
 }
 
 /** For tests: forgets it, as a restart does. */
@@ -276,6 +286,8 @@ async function putRight(
   const moves = JSON.parse(row.moves) as Move[];
   isBroken(driveId, moves);
   const { id } = publication.header;
+  // An earlier state of it would have the old slots, or once more the new ones.
+  await requireCurrent(publication);
   // Not by its revision: that goes up with every change of anything.
   const isDone = clockText(publication.state.global) === row.clock;
   if (!isDone) {
@@ -325,6 +337,16 @@ export async function settleReplan(
   await withLock(lock, async () => {
     if (!canWait()) await tryPutRight(driveId, false);
   });
+}
+
+/** So long, a change that isn't put right is nobody's trouble. */
+const BROKEN_IS_NEWS = 5 * 60_000;
+
+/** For admins: that a change of the slots isn't put right for a while already. */
+export function brokenWarning(publication: PublicationDocument): string | null {
+  const { since = Infinity } = broken.get(driveOf(publication)) ?? {};
+  if (Date.now() - since < BROKEN_IS_NEWS) return null;
+  return "A change of the slots broke off, and Masthead hasn't put all of its posts back yet. Until then slots, the time zone and the times of these posts can't change, and none of them goes out at a time that it only got by that change. Masthead tries again all the time. If this lasts, ask whoever runs the Switchboard to look into its log.";
 }
 
 // ── what stayed where it was ──────────────────────────────────────────────

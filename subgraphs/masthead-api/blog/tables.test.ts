@@ -31,6 +31,7 @@ async function put(
   slug: string,
   minute = 0,
   copy_id = "first",
+  round = 1,
 ) {
   const files = [{ name: `${post_id.padEnd(24, "x")}.png` }];
   const copy = {
@@ -38,7 +39,7 @@ async function put(
     facts: { publication: { name: "The Daily", slug: "the-daily" } },
   } as unknown as Copy;
   await shelf.put({
-    ...{ post_id, publication_id: "daily", drive_id: "d", round: 1, copy_id },
+    ...{ post_id, publication_id: "daily", drive_id: "d", round, copy_id },
     ...{ slug, blog_slug: "the-daily", main_url: null, out_at: at(minute) },
     copy,
   });
@@ -111,6 +112,20 @@ it("notes everything as told, in the words of a single call", async () => {
   const two = (await shelf.ofPost("p2"))!;
   expect(two.told).toBe(versionOf(two));
   expect((await shelf.ofPost("p1"))?.told).toBe("off");
+});
+
+it("keeps a later round when an old hand-over comes through late", async () => {
+  await put("p1", "one", 5, "second", 2);
+  await put("p1", "one", 0, "first", 1);
+  expect(await shelf.ofPost("p1")).toMatchObject({
+    ...{ round: 2, copy_id: "second" },
+  });
+  // Also if the later one arrives while the old one is being written.
+  await Promise.all([
+    put("p2", "two", 5, "second", 2),
+    put("p2", "two", 0, "first", 1),
+  ]);
+  expect(await shelf.ofPost("p2")).toMatchObject({ round: 2 });
 });
 
 it("keeps the names of files, the tags and a site as they were", async () => {

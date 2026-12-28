@@ -1,7 +1,8 @@
 import { postTables } from "../post-tables.js";
 import { PEOPLE, testDatabase } from "../testing.js";
+import { switchboard } from "../permissions/switchboard.js";
 import { settleSwap, settleSwaps } from "./swaps.js";
-import { createWorld, day, type World } from "./testing.js";
+import { createWorld, day, unsettledRead, type World } from "./testing.js";
 
 let world: World;
 let x: string;
@@ -89,6 +90,47 @@ describe("a swap that was cut in half", () => {
     await world.at("10:01", ids[1]);
     expect(world.stateOf(ids[1]).status).toBe("PUBLISHED");
     expect(await world.ledger.held(ids[1])).toBeUndefined();
+  });
+
+  it.each([
+    ["the first", 0, "can't be found"],
+    ["the second", 1, "can't be found"],
+    ["the first", 0, "is shown as it was"],
+    ["the second", 1, "is shown as it was"],
+  ])(
+    "holds the other one back while %s one (%i) %s for a moment",
+    async (_which, which, how) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { read } = switchboard().client;
+      if (which === 1) await world.schedule(ids[1], day("11:00"));
+      const [before] = await read.getMany([ids[which]]);
+      if (which === 1) await world.schedule(ids[1], day("10:00"));
+      await cutInHalf();
+      const isOlder = how === "is shown as it was";
+      const isRead = unsettledRead(ids[which], isOlder ? before : undefined);
+      await settleSwaps(await postTables({ relationalDb: testDatabase }));
+      expect(await swaps()).toHaveLength(1);
+      const other = ids[1 - which];
+      await world.at("10:00", other);
+      expect(world.engine.tries).toEqual([]);
+      expect(await world.ledger.held(other)).toMatchObject({
+        ...{ passes: true, reason: expect.stringMatching(/swapped/) as string },
+      });
+      isRead();
+      await world.at("10:01", other);
+      expect(times()).toEqual([day("10:00"), day("09:00")]);
+      expect(await swaps()).toEqual([]);
+      log.mockRestore();
+    },
+  );
+
+  it("waits for nobody once a person has given the post another time", async () => {
+    await cutInHalf();
+    await world.schedule(ids[0], day("10:30"));
+    const isRead = unsettledRead(ids[1]);
+    await world.at("10:30", ids[0]);
+    isRead();
+    expect(world.stateOf(ids[0]).status).toBe("PUBLISHED");
   });
 
   it("is over once somebody has given one of them another time", async () => {
