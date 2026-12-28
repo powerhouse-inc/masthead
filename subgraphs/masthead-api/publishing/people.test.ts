@@ -1,3 +1,6 @@
+import { up } from "../../../processors/post-index/migrations.js";
+import { shareIndex } from "../../../processors/post-index/queries.js";
+import type { DB } from "../../../processors/post-index/schema.js";
 import { PEOPLE, refusal, testDatabase } from "../testing.js";
 import {
   beginPublishing,
@@ -1033,4 +1036,34 @@ it("is in mastheadFeatures: whether posts go out, and what may keep them", async
   expect(await run("mastheadFeatures", {})).toMatchObject({
     publishing: false,
   });
+});
+
+it("admins hear of a post that can't be found for long, and nobody else does", async () => {
+  const store = await testDatabase.createNamespace<DB>("lost_posts");
+  await up(store);
+  const ago = (minutes: number) =>
+    new Date(Date.now() - minutes * 60_000).toISOString();
+  const { publicationId: publication_id, driveId } = world;
+  await store
+    .insertInto("missing")
+    .values([
+      { id: "lost", publication_id, since: ago(6) },
+      { id: "just-now", publication_id, since: ago(1) },
+      { id: "theirs", publication_id: "another", since: ago(6) },
+      { id: publication_id, publication_id, since: ago(6) },
+    ])
+    .execute();
+  shareIndex(store);
+  const ask = (who: string) => world.api.run("mastheadHeld", { driveId }, who);
+  try {
+    expect(await ask(PEOPLE.admin)).toEqual([
+      {
+        ...{ postId: "lost", since: ago(6), passes: true },
+        reason: expect.stringMatching(/can't find this post/) as string,
+      },
+    ]);
+    await expect(ask(editor)).rejects.toMatchObject(refusal("FORBIDDEN", /./));
+  } finally {
+    shareIndex(undefined as never);
+  }
 });

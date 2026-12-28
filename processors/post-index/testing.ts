@@ -69,10 +69,26 @@ export async function createIndex({
   const permissions = new Permissions();
   const documents = new Map<string, PHDocument>();
   const links = new Set<string>();
+  /** What was taken out of its drive, as the drive's log says. */
+  const unlinked = new Set<string>();
+  const read = {
+    getOperations: (driveId: string) =>
+      Promise.resolve({
+        results: [...unlinked]
+          .map((link) => link.split(">"))
+          .filter(([from]) => from === driveId)
+          .map(([, targetId]) => ({
+            action: {
+              type: "REMOVE_RELATIONSHIP",
+              input: { targetId, relationshipType: "child" },
+            },
+          })),
+      }),
+  };
   const introduceAll = () =>
     introduce({
       host: { key: KEY, address: null },
-      client: {} as never,
+      client: { read } as never,
       authorization: {} as never,
       permissions,
     });
@@ -82,16 +98,32 @@ export async function createIndex({
   const db: IRelationalDb = createDatabase();
   const namespace = PostIndex.getNamespace(driveId);
   const store = await db.createNamespace<DB>(namespace);
-  /** Drives that are deleted. */
+  /** What is deleted, as the reactor says. */
   const gone = new Set<string>();
+  /** What the reactor can't find at the moment, and doesn't say why. */
+  const hidden = new Set<string>();
   const reactor = {
     documents: {
       getMany: <TDocument extends PHDocument>(ids: string[]) =>
         Promise.resolve(
-          ids.flatMap((id) => documents.get(id) ?? []) as TDocument[],
+          ids.flatMap((id) =>
+            hidden.has(id) || gone.has(id) ? [] : (documents.get(id) ?? []),
+          ) as TDocument[],
         ),
-      exists: (ids: string[]) =>
-        Promise.resolve(ids.map((id) => !gone.has(id))),
+      exists: (ids: string[], existence: string) =>
+        Promise.resolve(
+          ids.map(
+            (id) =>
+              existence === "IncludingDeleted" ||
+              !(hidden.has(id) || gone.has(id)),
+          ),
+        ),
+      get: <TDocument extends PHDocument>(id: string) =>
+        hidden.has(id)
+          ? Promise.reject(new Error(`Document not found: ${id}`))
+          : Promise.resolve({
+              state: { document: { isDeleted: gone.has(id) } },
+            } as unknown as TDocument),
     },
     relations: {
       hasRelationship: (source: string, target: string) =>
@@ -185,7 +217,9 @@ export async function createIndex({
     permissions,
     documents,
     links,
+    unlinked,
     gone,
+    hidden,
     introduceAll,
     close,
     operation,

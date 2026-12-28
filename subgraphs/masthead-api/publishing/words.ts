@@ -8,6 +8,10 @@ export const FOREIGN =
   "This post isn't in its publication any more as Masthead has made it, so it isn't published. Copy its text into a new post.";
 export const OPEN =
   "Others than Masthead can change this publication at the moment, so nothing is published. Open its drive in Masthead: it says why, and what to do. The post then goes out by itself, up to two hours late.";
+export const LOST_FOR_NOW =
+  "The Switchboard can't find this post at the moment, and doesn't say that it was deleted, so nothing of it goes out. It goes on once the post is found, up to two hours late. If this lasts, ask whoever runs the Switchboard to look into its log.";
+export const NO_PUBLICATION =
+  "The Switchboard can't find this post's publication at the moment, so nothing goes out. The post goes on once it is found, up to two hours late. If this lasts, ask whoever runs the Switchboard to look into its log.";
 export const MOVING_BACK =
   "A change of the slots broke off, and Masthead hasn't given this post its old time back yet. It doesn't go out by the time that it has now. Masthead tries again all the time. If that takes long, ask whoever runs the Switchboard to look into its log.";
 export const LOST_NOTES =

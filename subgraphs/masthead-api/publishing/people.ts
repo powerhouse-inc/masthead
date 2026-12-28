@@ -24,6 +24,10 @@ import {
 import { modulesOf } from "../../../lib/publication.js";
 import type { Action } from "../../../lib/roles.js";
 import {
+  missingSince,
+  sharedIndex,
+} from "../../../processors/post-index/queries.js";
+import {
   lookTwice,
   requireDrive,
   requireMember,
@@ -84,7 +88,7 @@ import {
   rowsFor,
 } from "./settle.js";
 import { isFinal, type LeftOut, type PostAction } from "./step.js";
-import { BLOG_LEFT_OUT, STILL_WAITING } from "./words.js";
+import { BLOG_LEFT_OUT, LOST_FOR_NOW, STILL_WAITING } from "./words.js";
 
 const { actions } = Post;
 const BLOG = "blog";
@@ -569,6 +573,9 @@ async function takeOffBlog(call: Asking & { args: { postId: string } }) {
 
 // ── what they need to know ────────────────────────────────────────────────
 
+/** For less than that, nobody needs to know that a post can't be found. */
+const LOST_MS = 5 * 60_000;
+
 const heldOf = ({ post_id, reason, since, passes }: Held) => ({
   ...{ postId: post_id, reason, since, passes },
 });
@@ -785,8 +792,20 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
     type: ph.list(ph.ref(MastheadHeld, { required: true }), { required: true }),
     resolve: async (call) => {
       const { publication } = await requireAdmin(call, "manageMembers");
-      const held = await ledgerOf(call.subgraph).heldIn(publication.header.id);
-      return held.map(heldOf);
+      const { id } = publication.header;
+      const held = await ledgerOf(call.subgraph).heldIn(id);
+      const index = sharedIndex();
+      const since = new Date(Date.now() - LOST_MS);
+      const lost = index ? await missingSince(index, since) : [];
+      return [
+        ...held.map(heldOf),
+        ...lost
+          .filter((one) => one.publication_id === id && one.id !== id)
+          .map((one) => ({
+            ...{ postId: one.id, reason: LOST_FOR_NOW },
+            ...{ since: one.since, passes: true },
+          })),
+      ];
     },
   }),
 ];

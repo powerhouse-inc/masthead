@@ -426,10 +426,18 @@ another round. What may be out goes on in it, see above.
 - `wake(postId)` looks at once, for whoever has just changed something. It must
   not be called while holding a lock, and nobody waits for it.
 
+**The index keeps a row until it is proved that its document is deleted.** That
+something can't be found proves nothing: the reactor can be reading its documents in
+again. Then the row stays, the document is looked for again after 5 seconds and at
+growing distances, and the table `missing` says since when. After five minutes
+admins see such a post in `mastheadHeld`, and whoever runs the Switchboard in the
+troubles below. The publisher reads the post itself before it does anything, so
+nothing goes out by a row alone.
+
 What may keep posts from going out is said once in the log and in
 `mastheadFeatures.publishingTroubles`: an index that hasn't swept for half an
 hour, an engine that is off, a clock that has jumped, posts that can't be looked
-at, a database that doesn't answer, and, whatever the reason, that no round has
+at or found, a database that doesn't answer, and, whatever the reason, that no round has
 ended for five minutes.
 
 With `MASTHEAD_PUBLISHING=off` the timer isn't started, `wake` does nothing, and

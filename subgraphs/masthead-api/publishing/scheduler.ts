@@ -6,6 +6,7 @@
 import {
   duePosts,
   lastSweep,
+  missingSince,
   passedPosts,
   type Index,
 } from "../../../processors/post-index/queries.js";
@@ -33,6 +34,8 @@ const LONGEST_WAIT = 10 * MINUTE;
 const MANY = 4;
 /** The index sweeps every ten minutes. */
 const OLD_SWEEP = 30 * MINUTE;
+/** What can't be found for a moment is nobody's trouble. */
+const LOST = 5 * MINUTE;
 /** What starts beside Masthead gets so long before that is said. */
 const STARTING = 5 * MINUTE;
 const JUMP = MINUTE;
@@ -142,6 +145,14 @@ export function createScheduler({
       "index",
       isOld && !isStarting
         ? "The list of due posts hasn't been checked for half an hour, so a post could be overlooked. Whoever runs the Switchboard finds the reason in its log, and should restart it."
+        : undefined,
+    );
+    const since = new Date(Date.now() - LOST);
+    const lost = db ? (await within(missingSince(db, since), limit)).length : 0;
+    tell(
+      "missing",
+      lost > 0
+        ? `The Switchboard hasn't been able to find ${lost === 1 ? "a post or publication" : `${lost} posts or publications`} for more than five minutes, and doesn't say that they were deleted. What is due there doesn't go out until it does. Whoever runs the Switchboard finds which ones in its log, and should restart it.`
         : undefined,
     );
     const engine = await engineState(publisher.engine, limit);

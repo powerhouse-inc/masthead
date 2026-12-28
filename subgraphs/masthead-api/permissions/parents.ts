@@ -70,7 +70,7 @@ export async function hangsOnlyUnder(
  * there. "Unknown" if it names no link at all, which no drive of ours does: then
  * it can't be read just now, or not by us.
  */
-async function linkIn(
+export async function linkIn(
   documentId: string,
   parentId: string,
 ): Promise<"added" | "removed" | "never" | "unknown"> {

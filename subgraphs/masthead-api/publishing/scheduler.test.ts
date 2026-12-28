@@ -93,6 +93,7 @@ beforeEach(() => {
   vi.mocked(queries.duePosts).mockImplementation(pageOf(false));
   vi.mocked(queries.passedPosts).mockImplementation(pageOf(true));
   vi.mocked(queries.lastSweep).mockImplementation(() => Promise.resolve(swept));
+  vi.mocked(queries.missingSince).mockResolvedValue([]);
   scheduler = make();
 });
 afterEach(async () => {
@@ -184,6 +185,27 @@ describe("a round", () => {
     await round();
     expect(scheduler.troubles()).toEqual([]);
     expect(looks).toEqual(["a"]);
+  });
+
+  it("says that something can't be found for long, and goes on with the rest", async () => {
+    due = [post("a")];
+    const missing = vi.mocked(queries.missingSince);
+    missing.mockImplementation((_, before) =>
+      // Since five minutes, and not before.
+      Promise.resolve(
+        before.getTime() <= Date.now() - 5 * 60_000
+          ? [{ id: "b", publication_id: "p", since: "" }]
+          : [],
+      ),
+    );
+    await round();
+    expect(looks).toEqual(["a"]);
+    expect(scheduler.troubles()).toEqual([
+      expect.stringMatching(/hasn't been able to find a post/),
+    ]);
+    missing.mockResolvedValue([]);
+    await round();
+    expect(scheduler.troubles()).toEqual([]);
   });
 
   it.each(["duePosts", "passedPosts", "lastSweep"] as const)(

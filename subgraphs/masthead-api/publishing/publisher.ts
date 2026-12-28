@@ -8,6 +8,7 @@
  * and `words.ts` what people are told.
  */
 import { TooLate, within } from "../../../processors/post-index/patience.js";
+import { lookAgain } from "../../../processors/post-index/queries.js";
 import { publicationLock, settle } from "../access.js";
 import type { Engine } from "../engine/engine.js";
 import { logFailure } from "../errors.js";
@@ -43,7 +44,7 @@ import {
   type Step,
   type Task,
 } from "./step.js";
-import { ENGINE_SILENT, FOREIGN, OPEN } from "./words.js";
+import { ENGINE_SILENT, FOREIGN, NO_PUBLICATION, OPEN } from "./words.js";
 
 export type { PublisherParts } from "./step.js";
 
@@ -132,7 +133,11 @@ export function createPublisher(
     const named = await readPost(postId);
     const driveId = named && (madeFor(named) as DriveId | undefined);
     // Deleted, or the reactor doesn't find it for a moment.
-    if (!named) return nothing(Date.now() + HELD_AGAIN);
+    if (!named) {
+      // The index tells the two apart, and people if this lasts.
+      lookAgain(postId);
+      return nothing(Date.now() + HELD_AGAIN);
+    }
     // Never set up.
     if (!driveId) return nothing();
     // A change of the slots that broke off: before anything goes by a slot.
@@ -143,7 +148,8 @@ export function createPublisher(
         if (!post) return nothing(Date.now() + HELD_AGAIN);
         const publication = await findPublication(driveId);
         if (!publication || !(await isPostOf(post, publication))) {
-          await hold(post, FOREIGN, true);
+          // Not found is no answer, and the other one is.
+          await hold(post, publication ? FOREIGN : NO_PUBLICATION, true);
           return nothing(Date.now() + HELD_AGAIN);
         }
         const step = await task({ driveId, publication, post });

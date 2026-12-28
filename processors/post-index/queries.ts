@@ -176,6 +176,26 @@ export async function lastSweep(db: Index): Promise<Date | undefined> {
   }
 }
 
+/**
+ * The posts and publications that the reactor hasn't been able to find since
+ * before then, the first ones first. They aren't known to be deleted, so their
+ * rows stay, and nothing of them goes out until they are found.
+ */
+export async function missingSince(db: Index, before: Date) {
+  try {
+    return await db
+      .selectFrom("missing")
+      .selectAll()
+      .where("since", "<=", before.toISOString())
+      .orderBy("since")
+      .orderBy("id")
+      .execute();
+  } catch (error) {
+    if (isMissingTable(error)) return [];
+    throw error;
+  }
+}
+
 /** Whether Postgres says that there is no such table, or schema. */
 export const isMissingTable = (error: unknown) =>
   (error as { code?: string }).code === "42P01";

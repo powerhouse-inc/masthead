@@ -7,7 +7,12 @@ import {
 import { postIndexFactoryBuilder } from "./factory.js";
 import { Post } from "../../document-models/post/index.js";
 import type { PostIndex } from "./processor.js";
-import { lastSweep, lookAgain } from "./queries.js";
+import {
+  lastSweep,
+  lookAgain,
+  missingSince,
+  publicationOfDrive,
+} from "./queries.js";
 import { createDatabase } from "./testing-database.js";
 import {
   apply,
@@ -183,7 +188,7 @@ describe("a sweep", () => {
     await index.add(newPost("post-2"));
     await index.store.deleteFrom("posts").where("id", "=", "post-1").execute();
     await index.store.deleteFrom("publications").execute();
-    index.documents.delete("post-2");
+    index.gone.add("post-2");
 
     await sweepAfresh(index);
 
@@ -502,6 +507,74 @@ describe("a drive that is gone", () => {
     expect(
       await index.store.selectFrom("publications").select("id").execute(),
     ).toEqual([]);
+  });
+});
+
+describe("what can't be found for a moment", () => {
+  const told = async (index: Made) =>
+    (await missingSince(index.store, new Date(Date.now() + 1000))).map(
+      ({ id }) => id,
+    );
+  async function planned() {
+    const index = await start({ soon: 20 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await index.add(newPublication("pub-1", "drive-1"));
+    for (const id of ["post-1", "post-2"]) {
+      await index.add(newPost(id));
+      await index.change(id, scheduled(SLOT));
+    }
+    return index;
+  }
+
+  it("keeps its row, so that a post doesn't go out late", async () => {
+    const index = await planned();
+    const rows = await index.posts();
+    index.hidden.add("post-1");
+    await sweepAfresh(index);
+    lookAgain("post-1");
+    expect(await index.posts()).toEqual(rows);
+    // Somebody hears of it if that lasts.
+    expect(await told(index)).toEqual(["post-1"]);
+    // The list of due posts was checked all the same.
+    expect((await lastSweep(index.store))!.getTime()).toBeGreaterThan(
+      Date.now() - 1000,
+    );
+    index.hidden.clear();
+    // Without a sweep, and without any operation.
+    await vi.waitFor(async () => expect(await told(index)).toEqual([]), {
+      timeout: 2000,
+    });
+    expect(await index.posts()).toEqual(rows);
+  });
+
+  it.each(["drive-1", "pub-1"])("takes no other rows along: %s", async (id) => {
+    const index = await planned();
+    const rows = await index.posts();
+    index.hidden.add(id);
+    await index.processor.onOperations([index.created(id)]);
+    await sweepAfresh(index);
+    expect(await index.posts()).toEqual(rows);
+    expect(await publicationOfDrive(index.store, "drive-1")).toBe("pub-1");
+    expect(await told(index)).toContain("pub-1");
+  });
+
+  it("counts for the link to its drive, too", async () => {
+    const index = await planned();
+    index.links.delete("drive-1>post-1");
+    await sweepAfresh(index);
+    expect(await ids(index)).toEqual(["post-1", "post-2"]);
+    expect(await told(index)).toEqual(["post-1"]);
+  });
+
+  it("is erased once it is certainly deleted", async () => {
+    const index = await planned();
+    index.hidden.add("post-1");
+    await sweepAfresh(index);
+    index.hidden.clear();
+    index.gone.add("post-1");
+    await sweepAfresh(index);
+    expect(await ids(index)).toEqual(["post-2"]);
+    expect(await told(index)).toEqual([]);
   });
 });
 
