@@ -56,6 +56,8 @@ export const PATIENCE = 60_000;
 const LIMIT = 20_000;
 /** Between two tries of what gets a no, though it may be done. */
 const PAUSE = 1000;
+/** For a service that is away: after one try, two, and so on. */
+const PAUSES_SLOW = [1000, 2000, 4000, 8000, 15_000];
 /** So far behind the estimate of the server's clock an action is dated. */
 const BEHIND = 250;
 /** Longer than that nobody waits for a clock that was put back. */
@@ -103,6 +105,11 @@ export async function untilAnswered<T>(
   let isOpen = false;
   /** Asked once more, before anybody hears that they are out. */
   let isAsked = false;
+  let slowTries = 0;
+  const pauseSlow = () => {
+    const usual = PAUSES_SLOW[Math.min(slowTries++, PAUSES_SLOW.length - 1)];
+    return sleep(Math.max(0, Math.min(usual, until - now())));
+  };
   for (;;) {
     const left = until - now();
     if (left <= 0) throw isOpen ? new NoAnswer("") : new NeverSent("");
@@ -112,7 +119,7 @@ export async function untilAnswered<T>(
       if (isOpen && isUnsure(error)) {
         // The copy tells whether they are out. If not, it goes again.
         await watch.fresh(until);
-        await sleep(PAUSE);
+        await (slow === undefined ? sleep(PAUSE) : pauseSlow());
         continue;
       }
       if (!isAsked && isMomentary(error)) {
@@ -129,7 +136,8 @@ export async function untilAnswered<T>(
       }
       isOpen ||= isUnknown;
       if (slow === undefined || isUndone) watch.lost();
-      else watch.wake();
+      // The room may answer at once, and the service still not.
+      else await pauseSlow();
       try {
         await watch.fresh(until);
       } catch (why) {
