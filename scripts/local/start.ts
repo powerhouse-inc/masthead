@@ -39,6 +39,11 @@ const SERVED = join(FOLDER, "connect");
 const PORT = Number(process.env.MASTHEAD_LOCAL_PORT ?? 6790);
 const connect = `http://localhost:${PORT}`;
 const switchboard = `http://localhost:${PORT + 1}`;
+/**
+ * What the Switchboard says that its public address is. Teasers and links only go
+ * out with https, so a name that nobody has shows how that looks.
+ */
+const publicUrl = process.env.MASTHEAD_LOCAL_PUBLIC_URL ?? switchboard;
 const NAMES = ["Ada", "Eli", "Bo"];
 const people = NAMES.map((name) => ({
   name,
@@ -240,7 +245,7 @@ run(
     PH_USER_DATA_DIR: FOLDER,
     RENOWN_URL: renown.url,
     MASTHEAD_FOUNDERS: people[0].address,
-    PUBLIC_URL: switchboard,
+    PUBLIC_URL: publicUrl,
     PH_SWITCHBOARD_PUBLIC_URL: switchboard,
     PH_WORKFLOWS_EGRESS_ALLOW_ADDRESSES: "127.0.0.1",
     PH_WORKFLOWS_SINGLETON_OWNER: "masthead-local",
