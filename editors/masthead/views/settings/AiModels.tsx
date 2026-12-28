@@ -6,7 +6,7 @@ import { useAnswer } from "../../lib/use-answer.js";
 import { useReady, useRoom } from "../../lib/use-newsroom.js";
 import { Button } from "../../ui/index.js";
 import { ModelPanel } from "./ModelPanel.js";
-import { atMost } from "./money.js";
+import { atMost } from "../../lib/money.js";
 import { useMayChange } from "./use-may.js";
 
 const KINDS: readonly { kind: AiKind; name: string }[] = [

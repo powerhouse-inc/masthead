@@ -1,4 +1,5 @@
 /** A free slot with a one-click fix: an approved post, an idea, or a new post. */
+import { newRequest } from "../../lib/asking.js";
 import { undoneFor } from "../../lib/said.js";
 import { useState } from "react";
 import { can } from "../../../../lib/roles.js";
@@ -82,8 +83,10 @@ function Invent({
   const create = useAct();
 
   async function find() {
-    const answer = await search.act(() => actions.findIdeas(choice));
-    if (answer.ok) setIdeas(answer.value);
+    const answer = await search.act(() =>
+      actions.findIdeas({ slot: choice }, { request: newRequest() }),
+    );
+    if (answer.ok) setIdeas(answer.value.ideas.map(({ title }) => title));
   }
   function use(title: string) {
     const preset = publication.presets.find(({ id }) => id === slot.presetId);

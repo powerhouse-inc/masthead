@@ -5,9 +5,13 @@ import { modules } from "../../../../integrations/registry.js";
 import { PEOPLE } from "../../../../subgraphs/masthead-api/testing.js";
 import { createMemoryNewsroom } from "../../lib/memory-newsroom.js";
 import { applied } from "../../lib/memory-posts.js";
+import { IDEAS } from "../sample-publication.js";
+import { SAMPLE_AI } from "../sample-ai.js";
 import { pageOf, type World } from "./world.js";
 
 const { actions, reducer, utils } = Publication;
+
+let skip = (_: number) => {};
 
 export const onMemory: World = {
   open() {
@@ -32,12 +36,17 @@ export const onMemory: World = {
     );
     const room = createMemoryNewsroom({
       ...{ publication, posts: [], me: PEOPLE.admin, modules },
+      ...{ ideas: IDEAS, ai: SAMPLE_AI },
     });
+    skip = (time) => room.skip(time);
     const page = (address: string) => {
       const newsroom = room.deskOf(address);
       const catchUp = () => Promise.resolve();
       const setOnline = (isOnline: boolean) => newsroom.setOnline(isOnline);
-      return pageOf({ address, newsroom, setOnline, catchUp });
+      const loseNextAnswer = () => newsroom.loseNextAnswer();
+      return pageOf({
+        ...{ address, newsroom, setOnline, catchUp, loseNextAnswer },
+      });
     };
     return Promise.resolve({
       ada: page(PEOPLE.admin),
@@ -46,4 +55,5 @@ export const onMemory: World = {
       rae: page(PEOPLE.reader),
     });
   },
+  finishVideos: () => Promise.resolve(skip(60_000)),
 };

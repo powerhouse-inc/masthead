@@ -398,6 +398,8 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `authors` covers the whole history                             | `authors` in `mastheadRoom`                                                                                                                            |
 | Nobody takes back an approval that wasn't on their screen      | `seenReviews`                                                                                                                                          |
 
+**What costs money** takes a `request` and has more time than the rest: 200 seconds for a text, 240 for images, 120 until a video has begun. The page sends the same call again by itself, with the same `request` and the same words, as long as there is time. Then it ends in `UNHEARD`, and the next press sends the very same call once more. What depends on the moment, such as the titles for ideas or the price of a prompt, is worked out for the first try only: another input with the same `request` is `AI_REQUEST_REUSED`. After any other error a new try has a new `request`, since the server keeps errors, too. Whoever stops waiting gets `CANCELLED` at once, and the server goes on.
+
 ## `Snapshot`
 
 | State            | Served by                                                                                                              |
@@ -435,35 +437,43 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 
 `send X` is `mastheadSend` with that action, signed by the person. What an action ends in comes from the answer, or from the copy after it.
 
-| Action                                                              | Served by                                                                                                         |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `createPost`                                                        | `mastheadCreatePost`. `madeOn` is its `contentRevision`                                                           |
-| `editPost`                                                          | send `EDIT_CONTENT`                                                                                               |
-| `setDestinations`, `editDestination`, `removeDestination`           | send `SET_DESTINATIONS`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`                                                 |
-| `editBrief`                                                         | send `EDIT_BRIEF`                                                                                                 |
-| `addMedia`                                                          | See "Files", then send `ADD_MEDIA`                                                                                |
-| `describeMedia`, `removeMedia`, `setCover`                          | send `UPDATE_MEDIA`, `REMOVE_MEDIA`, `SET_COVER`                                                                  |
-| `submit`, `withdraw`, `archive`, `restore`                          | send `SUBMIT`, `WITHDRAW`, `ARCHIVE`, `RESTORE`. The page compares `status` in `SeenStep` itself                  |
-| `resubmit`                                                          | send `WITHDRAW` and `SUBMIT` in one call                                                                          |
-| `comment`, `removeComment`                                          | send `ADD_COMMENT`; `REMOVE_COMMENT` for editors, `REMOVE_OWN_COMMENT` for authors                                |
-| `approve`, `requestChanges`                                         | send `REVIEW`. "approved" if `status` in the answer is `APPROVED`                                                 |
-| `approveDestination`, `requestDestinationChanges`                   | send `REVIEW_DESTINATION`. "approved" if the place's delivery in the copy is `approved`                           |
-| `schedule`, `unschedule`, `swapSlots`, `publishNow`                 | `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadPublishNow`                               |
-| `copyAgain`                                                         | `mastheadCopyImage`. Comes with the publisher                                                                     |
-| `confirmSent`, `sendAgain`, `saveLink`, `skip`, `takeOffBlog`       | Come with the publisher                                                                                           |
-| `changeRefused`                                                     | send `REOPEN_DESTINATION`                                                                                         |
-| `replan`                                                            | `mastheadReplan`                                                                                                  |
-| `updateSettings`, `setReviewRules`, `setAiSettings`                 | `mastheadUpdateSettings`, `mastheadSetReviewRules`, `mastheadSetAiSettings`                                       |
-| `saveSlot`, `removeSlot`, `savePreset`, `removePreset`              | `mastheadSaveSlot`, `mastheadRemoveSlot`, `mastheadSavePreset`, `mastheadRemovePreset`                            |
-| `addChannel`, `renameChannel`, `setChannelEnabled`, `removeChannel` | `mastheadAddChannel`, `mastheadRenameChannel`, `mastheadSetChannelEnabled`, `mastheadRemoveChannel`               |
-| `channelUse`                                                        | `mastheadChannelUse`                                                                                              |
-| `connectForm`, `connectChannel`, `signInToChannel`                  | `mastheadConnectForm`, `mastheadConnect`, `mastheadStartSignIn`                                                   |
-| `testChannel`, `disconnectChannel`                                  | `mastheadCheckChannel`, `mastheadDisconnect`                                                                      |
-| `addMember`, `setMemberRole`, `renameMember`, `removeMember`        | `mastheadAddMember`, `mastheadSetMemberRole`, `mastheadRenameMember`, `mastheadRemoveMember`                      |
-| `findIdeas`                                                         | `mastheadAiIdeas`, with the slot in `theme`, and as `recentTitles` up to 100 titles of the copy, the newest first |
-| `aiModels`                                                          | `mastheadAiModels`. `usualId` is the one with `isDefault`, `mayKeep` is `providerMayKeep`                         |
-| `aiSpending`, `correctVideo`                                        | `mastheadAiBudget`; `mastheadAiCorrect` with the video's `reservationId`, and then the budget again               |
-| `saveAiKey`, `removeAiKey`                                          | `mastheadAiSetKey`, `mastheadAiRemoveKey`                                                                         |
+| Action                                                              | Served by                                                                                                                                |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `createPost`                                                        | `mastheadCreatePost`. `madeOn` is its `contentRevision`                                                                                  |
+| `editPost`                                                          | send `EDIT_CONTENT`                                                                                                                      |
+| `setDestinations`, `editDestination`, `removeDestination`           | send `SET_DESTINATIONS`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`                                                                        |
+| `editBrief`                                                         | send `EDIT_BRIEF`                                                                                                                        |
+| `addMedia`                                                          | See "Files", then send `ADD_MEDIA`                                                                                                       |
+| `describeMedia`, `removeMedia`, `setCover`                          | send `UPDATE_MEDIA`, `REMOVE_MEDIA`, `SET_COVER`                                                                                         |
+| `submit`, `withdraw`, `archive`, `restore`                          | send `SUBMIT`, `WITHDRAW`, `ARCHIVE`, `RESTORE`. The page compares `status` in `SeenStep` itself                                         |
+| `resubmit`                                                          | send `WITHDRAW` and `SUBMIT` in one call                                                                                                 |
+| `comment`, `removeComment`                                          | send `ADD_COMMENT`; `REMOVE_COMMENT` for editors, `REMOVE_OWN_COMMENT` for authors                                                       |
+| `approve`, `requestChanges`                                         | send `REVIEW`. "approved" if `status` in the answer is `APPROVED`                                                                        |
+| `approveDestination`, `requestDestinationChanges`                   | send `REVIEW_DESTINATION`. "approved" if the place's delivery in the copy is `approved`                                                  |
+| `schedule`, `unschedule`, `swapSlots`, `publishNow`                 | `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadPublishNow`                                                      |
+| `copyAgain`                                                         | `mastheadCopyImage`. Comes with the publisher                                                                                            |
+| `confirmSent`, `sendAgain`, `saveLink`, `skip`, `takeOffBlog`       | Come with the publisher                                                                                                                  |
+| `changeRefused`                                                     | send `REOPEN_DESTINATION`                                                                                                                |
+| `replan`                                                            | `mastheadReplan`                                                                                                                         |
+| `updateSettings`, `setReviewRules`, `setAiSettings`                 | `mastheadUpdateSettings`, `mastheadSetReviewRules`, `mastheadSetAiSettings`                                                              |
+| `saveSlot`, `removeSlot`, `savePreset`, `removePreset`              | `mastheadSaveSlot`, `mastheadRemoveSlot`, `mastheadSavePreset`, `mastheadRemovePreset`                                                   |
+| `addChannel`, `renameChannel`, `setChannelEnabled`, `removeChannel` | `mastheadAddChannel`, `mastheadRenameChannel`, `mastheadSetChannelEnabled`, `mastheadRemoveChannel`                                      |
+| `channelUse`                                                        | `mastheadChannelUse`                                                                                                                     |
+| `connectForm`, `connectChannel`, `signInToChannel`                  | `mastheadConnectForm`, `mastheadConnect`, `mastheadStartSignIn`                                                                          |
+| `testChannel`, `disconnectChannel`                                  | `mastheadCheckChannel`, `mastheadDisconnect`                                                                                             |
+| `addMember`, `setMemberRole`, `renameMember`, `removeMember`        | `mastheadAddMember`, `mastheadSetMemberRole`, `mastheadRenameMember`, `mastheadRemoveMember`                                             |
+| `findIdeas`                                                         | `mastheadAiIdeas`, with the slot and the person's words in `theme`, and as `recentTitles` up to 100 titles of the copy, the newest first |
+| `writeDraft`, `rewrite`, `writeTeasers`, `checkText`                | `mastheadAiDraft`, `mastheadAiRewrite`, `mastheadAiTeasers`, `mastheadAiCheck`                                                           |
+| `writeImagePrompt`                                                  | `mastheadAiPlanImagePrompt`, and at its `maxUsd` `mastheadAiImagePrompt`                                                                 |
+| `aiChoices`                                                         | `mastheadAi`. Only once somebody opens the images or videos of the AI                                                                    |
+| `priceImages`, `makeImages`                                         | `mastheadAiPlanImages`, `mastheadAiImages`                                                                                               |
+| `priceVideo`, `makeVideo`, `videosOf`                               | `mastheadAiPlanVideo`, `mastheadAiVideo`, `mastheadAiVideos`                                                                             |
+| `loadMade`                                                          | `mastheadAiFile`, part by part, one file after the other                                                                                 |
+| `addMade`                                                           | send `ADD_MEDIA` with the file's `ref` and `aiGenerated: true`. The page measures a video first                                          |
+| `keptAnswer`                                                        | `mastheadAiAnswer`                                                                                                                       |
+| `aiModels`                                                          | `mastheadAiModels`. `usualId` is the one with `isDefault`, `mayKeep` is `providerMayKeep`                                                |
+| `aiSpending`, `correctVideo`                                        | `mastheadAiBudget`; `mastheadAiCorrect` with the video's `reservationId`, and then the budget again                                      |
+| `saveAiKey`, `removeAiKey`                                          | `mastheadAiSetKey`, `mastheadAiRemoveKey`                                                                                                |
 
 ## What comes with other branches
 

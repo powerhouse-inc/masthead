@@ -14,6 +14,8 @@ import type {
   Snapshot,
 } from "../newsroom.js";
 import { withOneOrigin } from "../once.js";
+import { mediaQuestions } from "./ai-media.js";
+import { textQuestions } from "./ai-writing.js";
 import { createApi, type Desk, type Fetch } from "./api.js";
 import { aiActions } from "./asking-ai.js";
 import { explainWith, type Closed } from "./closed.js";
@@ -92,6 +94,8 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
       ...deliveryActions(work),
       ...publicationActions(work),
       ...aiActions(work),
+      ...textQuestions(work),
+      ...mediaQuestions(work, files),
     },
     loadMedia: (ref) => work.run(() => files.address(ref)),
     loadCopy: (postId, address) =>

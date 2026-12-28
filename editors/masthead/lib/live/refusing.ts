@@ -61,6 +61,8 @@ export interface About {
   named?: Named;
   /** It was a decision about one place of the post. */
   isPlace?: boolean;
+  /** It costs money, and the same call again ends in the first answer. */
+  isPaid?: boolean;
 }
 
 export interface Refusing {
@@ -109,6 +111,7 @@ export async function refusalFrom(
     return refusalOf({ code: "OFFLINE", message });
   }
   if (error instanceof NoAnswer) {
+    if (about.isPaid) return refusalOf({ code: "UNHEARD" });
     const message =
       "No answer came, so nobody knows whether it worked. Look at it once you are online again.";
     return refusalOf({ code: "FAILED", message });
@@ -140,6 +143,9 @@ export async function refusalFrom(
   if (MISTAKES.has(code)) {
     console.error(`[masthead] The page sent something wrong: ${code}`);
     return refusalOf({ code: "FAILED", message });
+  }
+  if (code === "AI_VIDEO_RUNNING") {
+    return { ...refusalOf({ code, message }), postId: String(more.postId) };
   }
   if (typeof more.postId === "string") {
     const says = naming(message, more.postId, await page.latest());

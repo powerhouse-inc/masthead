@@ -50,6 +50,8 @@ export interface Calling<T> {
    * says nothing about the connection.
    */
   limit?: number;
+  /** Aborted, nobody waits for it any more. */
+  signal?: AbortSignal;
 }
 
 export interface Running extends About {
@@ -91,12 +93,13 @@ export function createWork(line: Line) {
     end: number,
     query: string,
     variables: object = {},
-    { find, isOnce = false, limit: slow }: Calling<T> = {},
+    { find, isOnce = false, limit: slow, signal }: Calling<T> = {},
   ): Promise<T> {
     // A service gets all of its time, also if something came before it.
     const until = slow === undefined ? end : Math.max(end, now() + slow);
     const input = { driveId: api.driveId, ...variables };
-    const once = (limit: number) => api.call<T>(query, input, { limit });
+    const once = (limit: number) =>
+      api.call<T>(query, input, { limit, signal });
     if (!isOnce) {
       try {
         return await untilAnswered(line, until, once, slow);

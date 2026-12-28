@@ -248,16 +248,117 @@ export const CHANNEL_USE = `
 
 // ── the AI ────────────────────────────────────────────────────────────────
 
-export const AI_IDEAS = `
-  mutation Ideas(
-    $driveId: String! $request: String! $theme: String!
-    $recentTitles: [String!]! $count: Int!
-  ) {
-    mastheadAiIdeas(
-      driveId: $driveId request: $request theme: $theme
-      recentTitles: $recentTitles count: $count
-    ) { ideas { title } }
+/** A question to the AI, which is paid once for its `request`. */
+function paid(field: string, types: Record<string, string>, gives: string) {
+  const all: Record<string, string> = { request: "String!", ...types };
+  return asking("mutation", field, all, gives);
+}
+function asking(
+  kind: "query" | "mutation",
+  field: string,
+  types: Record<string, string>,
+  gives: string,
+): string {
+  const names = Object.keys(types);
+  const declared = names.map((name) => `$${name}: ${types[name]}`).join(" ");
+  const given = names.map((name) => `${name}: $${name}`).join(" ");
+  return `${kind} Ask($driveId: String! ${declared}) {
+    ${field}(driveId: $driveId ${given}) ${gives}
   }`;
+}
+
+const POST_TEXT = { title: "String!", excerpt: "String!", text: "String!" };
+const DRAFT = "{ title text excerpt tags gaps newLinks notes }";
+const TEASERS = "{ teasers { channelId text gaps newLinks } notes }";
+const REMARKS = "{ remarks { quote remark } notes }";
+const IMAGES = "{ images { ref mimeType bytes width height } problem notes }";
+const VIDEO = `{
+  id postId state message createdAt file { ref mimeType bytes }
+}`;
+const PRICE = `{
+  maxUsd usualUsd limitUsd leftUsd serverLimitReached fits note keyNote
+}`;
+
+export const AI_IDEAS = paid(
+  "mastheadAiIdeas",
+  { theme: "String!", recentTitles: "[String!]!", count: "Int!" },
+  "{ ideas { title brief newLinks } notes }",
+);
+export const AI_DRAFT = paid("mastheadAiDraft", { brief: "String!" }, DRAFT);
+export const AI_REWRITE = paid(
+  "mastheadAiRewrite",
+  { text: "String!", selection: "String", instruction: "String!" },
+  "{ text gaps newLinks notes }",
+);
+export const AI_TEASERS = paid(
+  "mastheadAiTeasers",
+  { ...POST_TEXT, channelIds: "[String!]!", withMedia: "Boolean" },
+  TEASERS,
+);
+export const AI_CHECK = paid("mastheadAiCheck", POST_TEXT, REMARKS);
+export const AI_IMAGE_PROMPT = paid(
+  "mastheadAiImagePrompt",
+  { ...POST_TEXT, acceptedMaxUsd: "Float!" },
+  "{ prompt notes }",
+);
+export const AI_PRICE_IMAGE_PROMPT = asking(
+  ...(["query", "mastheadAiPlanImagePrompt", POST_TEXT, PRICE] as const),
+);
+
+const CHOICE = `{
+  privacy providerMayKeep problem
+  aspectRatios resolutions seconds audioChoice takesImage
+}`;
+export const AI_CHOICES = `
+  query Choices($driveId: String!) {
+    mastheadAi(driveId: $driveId) {
+      text ${CHOICE} image ${CHOICE} video ${CHOICE}
+    }
+  }`;
+const SHAPE = { shape: "String", channelId: "OID", resolution: "String" };
+const LENGTH = { seconds: "Int!", ...SHAPE, audio: "Boolean" };
+export const AI_PRICE_IMAGES = asking(
+  ...(["query", "mastheadAiPlanImages"] as const),
+  { count: "Int!", ...SHAPE, withImage: "Boolean" },
+  PRICE,
+);
+export const AI_IMAGES = paid(
+  "mastheadAiImages",
+  {
+    ...{ count: "Int!", prompt: "String!", acceptedMaxUsd: "Float!" },
+    ...{ ...SHAPE, fromRef: "String", fromPostId: "OID" },
+  },
+  IMAGES,
+);
+export const AI_PRICE_VIDEO = asking(
+  ...(["query", "mastheadAiPlanVideo"] as const),
+  { ...LENGTH, withImage: "Boolean" },
+  PRICE,
+);
+export const AI_VIDEO = paid(
+  "mastheadAiVideo",
+  {
+    ...{ postId: "OID!", prompt: "String!", acceptedMaxUsd: "Float!" },
+    ...{ ...LENGTH, firstFrameRef: "String" },
+  },
+  VIDEO,
+);
+export const AI_VIDEOS = asking(
+  ...(["query", "mastheadAiVideos", { postId: "OID!" }, VIDEO] as const),
+);
+export const AI_FILE = asking(
+  ...(["query", "mastheadAiFile"] as const),
+  { ref: "String!", offset: "Int!" },
+  "{ mimeType data next }",
+);
+export const AI_ANSWER = asking(
+  ...(["query", "mastheadAiAnswer"] as const),
+  { request: "String!" },
+  `{
+    state code error
+    draft ${DRAFT} teasers ${TEASERS} check ${REMARKS} images ${IMAGES}
+  }`,
+);
 export const AI_MODELS = `
   query Models($driveId: String!, $kind: MastheadAiKind!) {
     mastheadAiModels(driveId: $driveId, kind: $kind) {

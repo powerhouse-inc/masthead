@@ -67,6 +67,18 @@ const tooLarge = () =>
     "INVALID",
   );
 
+const bytesOf = (base64: string) =>
+  Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
+
+/** A part of a file, as the API gives it. */
+export interface FilePart {
+  mimeType: string;
+  /** In base64. */
+  data: string;
+  /** Where the next part begins. */
+  next: number | null;
+}
+
 interface Reservation {
   reservationId?: string;
   /** Where the bytes go, if the Switchboard doesn't keep them itself. */
@@ -91,6 +103,10 @@ export function createFiles(options: FilesOptions) {
   /** The addresses of what has come back, by its hash. */
   const loaded = new Map<string, Promise<string>>();
   const addresses: string[] = [];
+  /** What the AI has made for this person. */
+  const made = new Map<string, Promise<{ file: File; address: string }>>();
+  /** The server gives a person only a few parts at once. */
+  let lastMade: Promise<unknown> = Promise.resolve();
 
   function addressOf(file: Blob): string {
     const address = URL.createObjectURL(file);
@@ -296,16 +312,44 @@ export function createFiles(options: FilesOptions) {
       const before = loaded.get(name);
       if (before) return before;
       const loading = ask(now() + STILL).then(({ mimeType: type, data }) => {
-        const bytes = Uint8Array.from(atob(data), (one) => one.charCodeAt(0));
-        return addressOf(new Blob([bytes], { type }));
+        return addressOf(new Blob([bytesOf(data)], { type }));
       });
       loaded.set(name, loading);
       loading.catch(() => loaded.delete(name));
       return loading;
     },
 
+    /**
+     * What the AI has made, and no post shows yet. It comes in parts, and one
+     * file after the other.
+     */
+    made(
+      ref: string,
+      part: (offset: number) => Promise<FilePart>,
+    ): Promise<{ file: File; address: string }> {
+      const before = made.get(ref);
+      if (before) return before;
+      const loading = lastMade.then(async () => {
+        const parts: Uint8Array<ArrayBuffer>[] = [];
+        let type = "";
+        for (let offset: number | null = 0; offset !== null;) {
+          const { mimeType, data, next }: FilePart = await part(offset);
+          parts.push(bytesOf(data));
+          [type, offset] = [mimeType, next];
+        }
+        const file = new File(parts, "made", { type });
+        return { file, address: addressOf(file) };
+      });
+      made.set(ref, loading);
+      lastMade = loading.catch(() => made.delete(ref));
+      return loading;
+    },
+
+    measured: measure,
+
     /** Keeps nothing of this person's in the browser. */
     forget() {
+      made.clear();
       loaded.clear();
       for (const address of addresses.splice(0)) URL.revokeObjectURL(address);
     },

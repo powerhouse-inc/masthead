@@ -99,6 +99,8 @@ const BY_CODE: Record<RefusalCode, string> = {
   OFFLINE: "You are offline, so nothing was changed.",
   BUSY: "Too much is going on right now, so nothing was changed. Try again in a moment.",
   FAILED: "Something went wrong, and nothing was changed. Try again.",
+  UNHEARD:
+    "No answer has come yet. Ask for it again: it is the same question, so it costs nothing more.",
 };
 
 const isCode = (code: string): code is RefusalCode => code in BY_CODE;

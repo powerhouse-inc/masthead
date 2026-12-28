@@ -61,12 +61,10 @@ interface CreatedAnswer {
   withoutSlot: { code: string; message: string } | null;
 }
 
-export function writingActions(work: Work, files: Files): WritingActions {
-  const { address, watch, send, run, change, copy } = work;
-  const who = { by: { id: address }, at: LATER };
-
-  /** What the role allows is known here, too, and nothing has to be sent. */
-  function assertMay({ state }: PostDoc, doing: Doing) {
+/** What the role allows is known here, too, and nothing has to be sent. */
+export const createMay =
+  ({ copy, address }: Work) =>
+  ({ state }: PostDoc, doing: Doing) => {
     const { role } = copy().me;
     if (can(role, doing, state.author?.id === address)) return;
     const isOwn = doing === "editPost" || doing === "submitPost";
@@ -76,7 +74,13 @@ export function writingActions(work: Work, files: Files): WritingActions {
         : "Only editors and admins can do that.",
       "FORBIDDEN",
     );
-  }
+  };
+
+export function writingActions(work: Work, files: Files): WritingActions {
+  const { address, watch, send, run, change, copy } = work;
+  const who = { by: { id: address }, at: LATER };
+
+  const assertMay = createMay(work);
 
   /** Changes a post, and ends in its new `contentRevision`. */
   const edit = (postId: string, step: Step, named: Named) =>

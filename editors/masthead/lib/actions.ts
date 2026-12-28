@@ -20,7 +20,12 @@ export type Refusal =
   | { code: "CONFLICT"; message: string; newer: PostDoc }
   /** What still stands in the way of a review. */
   | { code: "PROBLEMS"; message: string; problems: readonly Problem[] }
-  | { code: RefusalCode; message: string };
+  | {
+      code: RefusalCode;
+      message: string;
+      /** The post that it is about, if that is another one. */
+      postId?: string;
+    };
 
 export type RefusalCode =
   /** Not with this role, or not on somebody else's post. */
@@ -60,7 +65,12 @@ export type RefusalCode =
   | "SIGNED_OUT"
   | "OFFLINE"
   /** Nobody knows whether it was done. */
-  | "FAILED";
+  | "FAILED"
+  /**
+   * No answer came to something that is paid for. The same call once more, with
+   * the same `request`, ends in it, and costs nothing.
+   */
+  | "UNHEARD";
 
 /**
  * A result, or why there is none. Actions never throw.
