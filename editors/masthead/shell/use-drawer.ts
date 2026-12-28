@@ -2,6 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { goTo } from "../lib/use-place.js";
 
+/** Marks the drawer's step, for the page that comes after a reload. */
+const STEP = "mhDrawer";
+const stateNow = () => window.history.state as Record<string, unknown> | null;
+
 export interface DrawerDoor {
   isOpen: boolean;
   open: () => void;
@@ -18,9 +22,17 @@ export function useDrawer(): DrawerDoor {
   const [isOpen, setOpen] = useState(false);
   const hasStep = useRef(false);
 
+  // Reloaded while it was open: it is closed now, and its step goes as well.
+  useEffect(() => {
+    const { [STEP]: isLeft, ...state } = stateNow() ?? {};
+    if (!isLeft || hasStep.current) return;
+    window.history.replaceState(state, "");
+    window.history.back();
+  }, []);
+
   const open = useCallback(() => {
     if (!hasStep.current) {
-      window.history.pushState(window.history.state, "");
+      window.history.pushState({ ...stateNow(), [STEP]: true }, "");
       hasStep.current = true;
     }
     setOpen(true);

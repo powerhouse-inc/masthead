@@ -6,6 +6,7 @@ import {
   draftsOf,
   foldedAfter,
   foldedIn,
+  nextPosts,
   runLook,
   runState,
   runTime,
@@ -54,6 +55,25 @@ describe("what goes out next", () => {
   });
 });
 
+describe("the next five", () => {
+  const teaser = (id: string, at: number) => {
+    const key = `${id} ${at}`;
+    return { ...item(id), key, at, kind: "teaser" as const };
+  };
+
+  it("have each post once, with its next time", () => {
+    const [one, two] = [teaser("sewing", 1), teaser("sewing", 2)];
+    const found = nextPosts([one, two, item("battery"), teaser("sewing", 3)]);
+    expect(found).toEqual([one, item("battery")]);
+  });
+
+  it("aren't filled up by the teasers of one post", () => {
+    const many = Array.from({ length: 6 }, (_, at) => teaser("sewing", at));
+    const ids = nextPosts([...many, ...items]).map(({ post }) => post.id);
+    expect(ids).toEqual(["sewing", "battery", "kettle", "tram", "cafe"]);
+  });
+});
+
 describe("the person's drafts", () => {
   const mine = (
     id: string,
@@ -84,6 +104,14 @@ describe("the person's drafts", () => {
       "noor",
     );
     expect(found.map(({ id }) => id)).toEqual(["new", "back", "old"]);
+  });
+
+  it("begin with those whose words aren't saved, as these are the newest", () => {
+    const all = Array.from({ length: 10 }, (_, day) =>
+      mine(`${day}`, "DRAFT", `2027-01-${10 + day}T10:00:00.000Z`),
+    );
+    const found = draftsOf(all, "noor", new Set(["1"]));
+    expect(found.slice(0, 3).map(({ id }) => id)).toEqual(["1", "9", "8"]);
   });
 
   it("leave out ideas, and what somebody else has to read now", () => {

@@ -49,7 +49,12 @@ export function Drawer({ door, ...does }: SidebarProps & { door: DrawerDoor }) {
     const dialog = inside.current?.closest("dialog");
     if (dialog) dialog.style.translate = x === 0 ? "" : `${x}px`;
   };
-  function onPointerDown({ pointerType, clientX, pointerId }: PointerEvent) {
+  function onPointerDown(event: PointerEvent) {
+    const { pointerType, clientX, pointerId, target } = event;
+    // A menu or a question over it is no part of what is pushed away.
+    const over =
+      target instanceof Element && target.closest("dialog, [popover]");
+    if (over !== inside.current?.closest("dialog")) return;
     if (pointerType !== "mouse") start.current = { x: clientX, id: pointerId };
   }
   function onPointerMove(event: PointerEvent) {
