@@ -6,8 +6,11 @@
  */
 import { Post } from "../../../document-models/post/index.js";
 import { PEOPLE, refusal, testDatabase } from "../testing.js";
+import { noted, type Ready } from "./proof.js";
 import { startPublishing, stopPublishing, type Host } from "./runtime.js";
+import type { SendResult } from "../engine/results.js";
 import type { Scheduler } from "./scheduler.js";
+import { publishingTables } from "./tables.js";
 import {
   askLater,
   createWorld,
@@ -44,6 +47,7 @@ beforeEach(async () => {
   scheduler = await startPublishing(host, world.parts);
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await stopPublishing();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -332,9 +336,8 @@ describe("the same after a send that has ended", () => {
     world.engine.fate = () => REFUSED;
     await world.at("09:00", id);
     await world.ledger.change(await world.row(id, x), {
-      ...{ state: "known", unsure: true, sends: 1 },
-      result: JSON.stringify({ kind: "unclear", reason: "No answer." }),
-      handed_at: day("09:00"),
+      ...noted({ kind: "unclear", reason: "No answer." }),
+      ...{ unsure: true, sends: 1, handed_at: day("09:00") },
     });
     await leaveOut(id, hook);
     world.engine.fate = () => SENT;
@@ -352,7 +355,9 @@ describe("the same after a send that has ended", () => {
     await leaveOut(id, "blog");
     world.blog.says = says;
     await anew(id);
-    await isAsked(id, MAY_BE, "blog");
+    await isAsked(id, /^An earlier version of this article may be on/, "blog");
+    // The blog offers neither to say that it is there, nor to take it down.
+    expect(said(id, "blog").error).not.toMatch(/say so|channel/);
     await run("mastheadRetryDelivery", seen(id, "blog"));
     expect(said(id, "blog").status).toBe("SENT");
   });
@@ -387,7 +392,8 @@ describe("a person's word", () => {
     world.engine.fate = () => SENT;
     // As a row could be that was changed by anything but a person's word.
     await world.ledger.change(await world.row(id, x), {
-      ...{ state: "ready", token: null, word_at: null, due_at: day("09:01") },
+      ...{ state: "ready" as Ready, token: null, word_at: null },
+      due_at: day("09:01"),
     });
     await world.api.write(
       id,
@@ -407,5 +413,320 @@ describe("a person's word", () => {
     expect(await pageOf(id)).toMatchObject({
       ...{ canRetry: true, stillWaiting: null },
     });
+  });
+});
+
+/** The engine's answers wait until they are let go. */
+function slowAnswers(isSlow: (channelId: string) => boolean = () => true) {
+  const { outcome } = world.engine;
+  const gate = Promise.withResolvers<void>();
+  Object.assign(world.engine, {
+    outcome: async (...args: Parameters<typeof outcome>) => {
+      const says = await outcome(...args);
+      if (isSlow(args[0])) await gate.promise;
+      return says;
+    },
+  });
+  return async () => {
+    gate.resolve();
+    await settle();
+  };
+}
+const restart = async (time: string) => {
+  await stopPublishing();
+  world.restart();
+  world.clock(time);
+  scheduler = await startPublishing(host, world.parts);
+};
+/** It arrives at 09:00, and the process is killed before anybody hears of it. */
+async function killed(to: Place[] = [[x, "POST"]]) {
+  const id = await world.post({ to });
+  world.engine.fate = () => new Promise<Fate>(() => {});
+  world.clock("09:00");
+  await scheduler.wake(id);
+  await settle();
+  world.engine.arrived.push(...world.engine.tries);
+  return id;
+}
+
+describe("what is only being asked about may be out", () => {
+  it("although it is hours late, and another place is known by then", async () => {
+    const id = await killed([
+      [x, "POST"],
+      [hook, "POST"],
+    ]);
+    await restart("11:05");
+    const answer = slowAnswers((channelId) => channelId === x);
+    await scheduler.wake(id);
+    await settle();
+    expect(said(id, hook).status).toBe("UNCLEAR");
+    expect(said(id)).toMatchObject({ status: "SENDING", error: null });
+    await answer();
+    expect(said(id).status).toBe("UNCLEAR");
+  });
+
+  it("and so it doesn't go again once it was left out", async () => {
+    const id = await killed();
+    await restart("11:05");
+    const answer = slowAnswers();
+    for (let n = 0; n < 2; n++) await look(id, 0);
+    expect(said(id).status).toBe("SENDING");
+    await answer();
+    await leaveOut(id);
+    expect(world.stateOf(id).returnReason).toMatch(/may be out/);
+    world.engine.fate = () => SENT;
+    await anew(id);
+    await isAsked(id, MAY_BE);
+    expect(onX()).toBe(1);
+  });
+
+  it("nor does it say after an hour that nothing was posted yet", async () => {
+    const id = await killed();
+    await restart("10:30");
+    const answer = slowAnswers();
+    for (let n = 0; n < 2; n++) await look(id, 0);
+    expect(said(id)).toMatchObject({ status: "SENDING", error: null });
+    await answer();
+    expect(said(id).status).toBe("UNCLEAR");
+  });
+
+  it("if the answer never comes, a person is asked, and a late one still counts", async () => {
+    const id = await killed();
+    await restart("10:30");
+    slowAnswers();
+    await look(id, 0);
+    await look(id, 1);
+    expect(said(id).status).toBe("SENDING");
+    await look(id, 2);
+    expect(said(id)).toMatchObject({
+      status: "UNCLEAR",
+      error: expect.stringMatching(/hasn't been able to say/) as string,
+    });
+  });
+
+  it.each<[string, SendResult, string]>([
+    ["sent", { kind: "sent", url: "https://a.example/1" }, "SENT"],
+    ["unclear", { kind: "unclear", reason: "No answer." }, "UNCLEAR"],
+    ["not sent", { kind: "not-sent", reason: "It never began." }, "UNCLEAR"],
+  ])("a late answer after that: %s", async (_, says, status) => {
+    const id = await killed();
+    await restart("10:30");
+    const answer = Promise.withResolvers<SendResult>();
+    Object.assign(world.engine, { outcome: () => answer.promise });
+    await look(id, 0);
+    await look(id, 3);
+    const old = said(id);
+    expect(old.status).toBe("UNCLEAR");
+    world.clock(5);
+    answer.resolve(says);
+    await settle();
+    expect(said(id).status).toBe(status);
+    expect(said(id).at).not.toBe(old.at);
+  });
+});
+
+it("a send whose result is just being written down isn't one that waits in line", async () => {
+  const id = await world.post({ to: [[x, "POST"]] });
+  const end = Promise.withResolvers<Fate>();
+  world.engine.fate = () => end.promise;
+  world.engine.isOn = false;
+  world.clock("09:00");
+  await scheduler.wake(id);
+  world.engine.isOn = true;
+  world.clock("10:50");
+  await look(id, 0);
+  expect(triesOnX()).toBe(1);
+  // It began in time, and ends more than two hours after it was due.
+  world.clock("11:01");
+  const change = world.ledger.change.bind(world.ledger);
+  const slow = Promise.withResolvers<void>();
+  const spy = vi.spyOn(world.ledger, "change");
+  spy.mockImplementation(async (row, to) => {
+    if ("result" in to && /"sent"/.test(to.result ?? "")) await slow.promise;
+    return change(row, to);
+  });
+  end.resolve(SENT);
+  await settle();
+  await look(id, 0);
+  expect(said(id).status).toBe("SENDING");
+  slow.resolve();
+  await settle();
+  expect(said(id).status).toBe("SENT");
+});
+
+describe("a person has seen what was on their screen", () => {
+  it.each<[string, Fate]>([
+    ["unclear", unclear(true)],
+    ["nobody can say", askLater(true)],
+    ["refused", REFUSED],
+  ])(
+    "and not what came of a call that has ended since: %s",
+    async (_, fate) => {
+      const { id, comesBack } = await hangs();
+      const old = seen(id);
+      world.clock("10:12");
+      await comesBack(fate);
+      expect(said(id)).toMatchObject({
+        status: "UNCLEAR",
+        error: expect.stringMatching(
+          /^The call to the channel has ended now.*Look at the channel once more/,
+        ) as string,
+      });
+      world.clock("10:13");
+      await expect(run("mastheadRetryDelivery", old)).rejects.toMatchObject(
+        refusal("CONFLICT", /since you looked/),
+      );
+      expect(triesOnX()).toBe(1);
+    },
+  );
+
+  it("nor what the engine has gone on with by itself after a restart", async () => {
+    const id = await killed();
+    await restart("10:30");
+    const { outcome } = world.engine;
+    let says: SendResult = { kind: "running" };
+    Object.assign(world.engine, { outcome: () => Promise.resolve(says) });
+    await look(id, 0);
+    const { at } = said(id);
+    expect(said(id).status).toBe("UNCLEAR");
+    says = { kind: "unclear", reason: "No answer.", at: day("10:40") };
+    world.clock("10:45");
+    await run("mastheadRetryDelivery", seen(id));
+    expect(said(id)).toMatchObject({
+      status: "UNCLEAR",
+      error: expect.stringMatching(/when somebody looked at this/) as string,
+    });
+    expect(said(id).at).not.toBe(at);
+    expect(triesOnX()).toBe(1);
+    Object.assign(world.engine, { outcome });
+    world.engine.fate = () => SENT;
+    await run("mastheadRetryDelivery", seen(id));
+    expect(triesOnX()).toBe(2);
+  });
+
+  it("nor what only the ledger knows so far", async () => {
+    const { id } = await hangs();
+    await restart("10:20");
+    await stopPublishing();
+    await world.ledger.change(
+      await world.row(id, x),
+      noted({ kind: "unclear", reason: "It has ended." }),
+    );
+    await expect(run("mastheadRetryDelivery", seen(id))).rejects.toMatchObject(
+      refusal("CONFLICT", /since you looked/),
+    );
+  });
+
+  it("with its state, if they say which", async () => {
+    const { id } = await hangs();
+    const args = { ...seen(id), seenStatus: "FAILED" };
+    await expect(run("mastheadSkipDelivery", args)).rejects.toMatchObject(
+      refusal("CONFLICT", /since you looked/),
+    );
+    await run("mastheadSkipDelivery", { ...args, seenStatus: "UNCLEAR" });
+    expect(world.stateOf(id).status).toBe("DRAFT");
+  });
+});
+
+describe("a place on its way can be left out while publishing is off", () => {
+  // The row of a backup can be from right before the hand-over.
+  it.each(["handed", "claimed"] as const)("%s", async (state) => {
+    const id = await killed();
+    await stopPublishing();
+    world.restart();
+    vi.stubEnv("MASTHEAD_PUBLISHING", "off");
+    if (state === "claimed") {
+      const db = await publishingTables(testDatabase);
+      const row = { state, handed_at: null, sends: 0 };
+      await db
+        .updateTable("deliveries")
+        .set(row)
+        .where("post_id", "=", id)
+        .execute();
+    }
+    world.clock("10:00");
+    expect(await pageOf(id)).toMatchObject({ canSkip: true });
+    await leaveOut(id);
+    expect(world.stateOf(id)).toMatchObject({
+      status: "DRAFT",
+      returnReason: expect.stringMatching(/^This may be out on My x/) as string,
+    });
+    vi.unstubAllEnvs();
+    await restart("12:00");
+    world.engine.fate = () => SENT;
+    await anew(id);
+    await isAsked(id, MAY_BE);
+    expect(onX()).toBe(1);
+  });
+
+  it("and not while it is on", async () => {
+    const id = await killed();
+    expect(await pageOf(id)).toMatchObject({ canSkip: false });
+    await expect(run("mastheadSkipDelivery", seen(id))).rejects.toMatchObject(
+      refusal("SENDING", /still on its way/),
+    );
+  });
+});
+
+describe("without its notes, Masthead can't say that nothing was sent", () => {
+  const lose = async (id: string) => {
+    const db = await publishingTables(testDatabase);
+    await db.deleteFrom("deliveries").where("post_id", "=", id).execute();
+  };
+
+  it("of what a person was asked about", async () => {
+    const { id } = await hangs();
+    await lose(id);
+    await restart("10:20");
+    await leaveOut(id);
+    expect(world.stateOf(id).returnReason).toMatch(/may be out/);
+    world.engine.fate = () => SENT;
+    await anew(id);
+    await isAsked(id, MAY_BE);
+  });
+
+  it("nor of a post that was out in an earlier round", async () => {
+    const { id } = await hangs();
+    await leaveOut(id);
+    await lose(id);
+    await restart("10:20");
+    world.engine.fate = () => SENT;
+    await anew(id);
+    await isAsked(id, /lost its notes/);
+  });
+});
+
+it("a start never says 'not sent' of a place that may be out", async () => {
+  const { id } = await hangs();
+  await leaveOut(id);
+  await world.enable(x, false);
+  const begin = vi.spyOn(world.ledger, "begin");
+  begin.mockRejectedValueOnce(new Error("the process is gone"));
+  world.clock(1);
+  await world.api.write(id, actions.submit(who(author)));
+  await world.approve(id);
+  await world.schedule(id, new Date(Date.now() + 60_000).toISOString());
+  await look(id, 2);
+  expect(said(id).status).toBe("QUEUED");
+  await look(id, 1);
+  await isAsked(id, MAY_BE);
+});
+
+it("a teaser that may be out says so when its main place is left out", async () => {
+  const id = await world.post({
+    to: [
+      [hook, "MAIN"],
+      [x, "TEASER"],
+    ],
+  });
+  world.engine.fate = () => REFUSED;
+  await world.at("09:00", id);
+  await world.ledger.change(await world.row(id, x), {
+    ...{ unsure: true, handed_at: day("09:00") },
+  });
+  await leaveOut(id, hook);
+  expect(world.stateOf(id)).toMatchObject({
+    status: "DRAFT",
+    returnReason: expect.stringMatching(/^This may be out on My x/) as string,
   });
 });

@@ -56,6 +56,13 @@ import {
 import { dueOf } from "./due.js";
 import type { Held, Ledger, Row } from "./ledger.js";
 import { checkedLink } from "./links.js";
+import {
+  noted,
+  proofOf,
+  standingOf,
+  type Guarded,
+  type NeverOut,
+} from "./proof.js";
 import type { Known } from "./results.js";
 import {
   isStillGoing,
@@ -68,11 +75,12 @@ import {
 import {
   isAwaited,
   isBlogMain,
-  isUntold,
   leftOutWithNote,
+  noteOf,
   rowsFor,
 } from "./settle.js";
-import { mayBeOut, STILL_WAITING } from "./words.js";
+import type { LeftOut, PostAction } from "./step.js";
+import { STILL_WAITING } from "./words.js";
 
 const { actions } = Post;
 type Delivery = GlobalStateOf<typeof Post>["deliveries"][number];
@@ -82,6 +90,7 @@ interface Deciding extends Asking {
     postId: string;
     channelId: string;
     seenAt: string;
+    seenStatus?: string | null;
     url?: string | null;
     hasOpened?: boolean | null;
   };
@@ -125,8 +134,12 @@ const conflict = () =>
   );
 
 /** What a person decides is about the delivery as they have seen it. */
-function requireSeen(seenAt: string, delivery: Delivery): void {
-  if (!isSame(seenAt, delivery.at)) throw conflict();
+function requireSeen(
+  { seenAt, seenStatus }: Deciding["args"],
+  delivery: Delivery,
+): void {
+  const isSameState = seenStatus == null || seenStatus === delivery.status;
+  if (!isSameState || !isSame(seenAt, delivery.at)) throw conflict();
 }
 
 const onItsWay = () =>
@@ -147,19 +160,17 @@ async function decide(
   /** Whether it can be decided while the post says that it is on its way. */
   isForAll = false,
 ) {
-  const { postId, channelId, seenAt } = call.args;
+  const { postId, channelId } = call.args;
   const ledger = ledgerOf(call.subgraph);
-  const answer = await withPosts(
-    call,
-    [postId],
-    "publication",
-    async ([at]) => {
+  // Also after a refusal: then they are told what they haven't seen yet.
+  try {
+    return await withPosts(call, [postId], "publication", async ([at]) => {
       requireRole(at, "handleDelivery");
       const delivery = deliveryIn(at, channelId);
       const { contentRevision } = at.post.state.global;
       if (!isDone(delivery)) {
         // Before anything else: they may be about to end what they haven't seen.
-        requireSeen(seenAt, delivery);
+        requireSeen(call.args, delivery);
         if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
           throw refusal(new DeliveryFinal(), POST_WORDS);
         }
@@ -172,39 +183,58 @@ async function decide(
         await task({ at, delivery, row, rows, kind, isOut }, ledger);
       }
       return changed(call, postId, contentRevision);
-    },
-  );
-  wake(postId);
-  return answer;
+    });
+  } finally {
+    wake(postId);
+  }
 }
+
+/** What a person makes of a delivery. As in `step.ts`, no doubt is left out. */
+type Decided =
+  | { status: "SENT"; url?: string | null }
+  | { status: "QUEUED"; proof: NeverOut | Guarded }
+  | ({ status: "SKIPPED" } & LeftOut);
 
 const record = (
   { request }: Asking,
   { at, delivery }: AtDelivery,
-  status: "QUEUED" | "SENT" | "SKIPPED",
-  more: { url?: string | null; error?: string } = {},
+  to: Decided,
+  before: PostAction[] = [],
 ) => {
   const { channelId, attempts } = delivery;
+  const { status } = to;
+  const url = status === "SENT" ? to.url : undefined;
+  const error = status === "SKIPPED" ? to.error : undefined;
   const who = { by: { id: at.actor.id }, at: now() };
   return write(request, Post, at.post, [
-    actions.recordDelivery({ channelId, status, attempts, ...more, ...who }),
+    ...before,
+    actions.recordDelivery({ channelId, status, attempts, url, error, ...who }),
   ]);
 };
 
 /**
  * Notes that it is to go from now on. It comes before the post says so: a crash
  * in between leaves a place that nobody sends, and not one that is late already.
+ *
+ * Their word is as old as what was on their screen. Whatever has ended after
+ * that, they can't have seen.
  */
-async function wantNow(ledger: Ledger, row: Row | undefined) {
-  // They haven't been told yet that an earlier version may be out.
-  if (!row || isUntold(row)) throw conflict();
+async function wantNow(
+  ledger: Ledger,
+  row: Row | undefined,
+  { at: seenAt }: Delivery,
+): Promise<NeverOut | Guarded> {
+  // The ledger knows something that the post hasn't told them yet.
+  if (!row?.noted) throw conflict();
   const isReady = row.state === "ready";
   const changedRow = await ledger.change(row, {
-    ...{ due_at: now(), word_at: now() },
+    ...{ due_at: now(), word_at: seenAt },
     // What was left of the tries before is over with that.
     ...(isReady && { not_before: null, failures: 0 }),
   });
-  if (!changedRow) throw conflict();
+  const standing = changedRow && standingOf(changedRow);
+  if (!standing) throw conflict();
+  return standing;
 }
 
 // ── the decisions ─────────────────────────────────────────────────────────
@@ -260,8 +290,8 @@ const retry = async (call: Deciding) => {
       if (!delivery.approved) {
         throw refusal(new DeliveryNotApproved(), POST_WORDS);
       }
-      await wantNow(ledger, found.row);
-      await record(call, found, "QUEUED");
+      const proof = await wantNow(ledger, found.row, delivery);
+      await record(call, found, { status: "QUEUED", proof });
     },
     // Somebody was faster, or pressed twice.
     ({ status }) =>
@@ -271,12 +301,12 @@ const retry = async (call: Deciding) => {
 
 /** The link that the person gives, checked before anything is locked. */
 async function linkFrom(call: Deciding): Promise<string | null> {
-  const { postId, channelId, seenAt, url, hasOpened } = call.args;
+  const { postId, channelId, url, hasOpened } = call.args;
   const at = await requirePostToRead(call, postId);
   requireRole(at, "handleDelivery");
   const delivery = deliveryIn(at, channelId);
   // Before they are asked about the link, which would be for nothing.
-  if (delivery.status !== "SENT") requireSeen(seenAt, delivery);
+  if (delivery.status !== "SENT") requireSeen(call.args, delivery);
   if (url == null || url.trim() === "") return null;
   const { channels } = at.publication.state.global;
   const channel = channels.find(({ id }) => id === channelId);
@@ -351,21 +381,42 @@ async function confirm(call: Deciding) {
         "Other places wait for its link. Paste it, or leave those places out first.",
       );
     }
-    const result: Known = {
+    const result = noted({
       ...{ kind: "sent", at: outAt(found) },
       ...(url !== null && { url }),
-    };
-    await record(call, found, "SENT", { url });
-    if (!row) return;
-    await ledger.change(row, {
-      ...{ state: "known", noted: true, known_at: now() },
-      result: JSON.stringify(result),
     });
+    await record(call, found, { status: "SENT", url });
+    if (row) await ledger.change(row, { ...result, noted: true });
   };
   const isDone = (delivery: Delivery) =>
     delivery.status === "SENT" && (url === null || delivery.url === url);
   return decide(call, task, isDone, isTurnedOff());
 }
+
+/**
+ * That a place which is left out isn't out. If the post itself says that it may
+ * be, the row has to remember that, or a new round would send it again: after a
+ * restore, the row can be from before the send.
+ */
+async function proofFor(
+  ledger: Ledger,
+  row: Row,
+  { status, at }: Delivery,
+): Promise<NeverOut | undefined> {
+  const proof = proofOf(row);
+  if (!proof || !["SENDING", "UNCLEAR"].includes(status)) return proof;
+  const unsure_since = row.handed_at ?? row.claimed_at ?? at;
+  if (!(await ledger.change(row, { unsure: true, unsure_since }))) {
+    throw conflict();
+  }
+  return undefined;
+}
+
+/** What the post leaves out together with its main place, see `recordDelivery`. */
+const isLeftOutWithMain = (role: string, { status }: Delivery) =>
+  status === "WAITING" ||
+  (role === "TEASER" &&
+    ["QUEUED", "FAILED", "NEEDS_ACTION", "NEEDS_APPROVAL"].includes(status));
 
 /**
  * Leaves a place out. What is out can't be left out any more, so it counts as
@@ -374,13 +425,22 @@ async function confirm(call: Deciding) {
 const skip = (call: Deciding) =>
   decide(
     call,
-    async (found) => {
-      const { at, delivery, row, isOut } = found;
+    async (found, ledger) => {
+      const { at, delivery, row, rows, isOut } = found;
+      const state = at.post.state.global;
       const settings = at.publication.state.global;
+      if (!row) throw conflict();
       if (!isOut) {
-        const isUnsure = row?.unsure || delivery.status === "UNCLEAR";
-        const error = row && isUnsure ? mayBeOut(settings, row) : undefined;
-        await record(call, found, "SKIPPED", { error });
+        const proof = await proofFor(ledger, row, delivery);
+        const isMain = state.destinations.some(
+          ({ channelId, role }) =>
+            channelId === delivery.channelId && role === "MAIN",
+        );
+        const others = isMain
+          ? leftOutWithNote(state, settings, rows, isLeftOutWithMain)
+          : [];
+        const note = noteOf(settings, row, proof);
+        await record(call, found, { status: "SKIPPED", ...note }, others);
         return;
       }
       if (isAwaited(at.post.state.global, settings, delivery.channelId)) {
@@ -389,10 +449,12 @@ const skip = (call: Deciding) =>
           "This is out already. Paste its link. Leave out the places that wait for it, if there is none.",
         );
       }
-      await record(call, found, "SENT");
+      await record(call, found, { status: "SENT" });
     },
     ({ status, url }) =>
       status === "SKIPPED" || (status === "SENT" && url === null),
+    // It never gets clear then, and may say so since the moment of a backup.
+    isTurnedOff(),
   );
 
 /**
@@ -531,7 +593,10 @@ async function deliveriesOf(call: Asking & { args: { postId: string } }) {
         stillWaiting: waiting.has(channelId) ? STILL_WAITING : null,
         canConfirm: mayBeThere && approved && channelId !== "blog",
         needsLink: mayBeThere && awaited,
-        canSkip: !isFinal && status !== "SENDING" && !(isOut && awaited),
+        canSkip:
+          !isFinal &&
+          (status !== "SENDING" || isTurnedOff()) &&
+          !(isOut && awaited),
         where:
           channel?.settings.find(({ key }) => key === "address")?.value ??
           byHand?.openUrl ??
@@ -552,6 +617,10 @@ const DELIVERY = {
     required: true,
     description:
       "The delivery's `at` as the person has it before them. If something has happened to it since, the answer is `CONFLICT`: they decide about what they have seen.",
+  }),
+  seenStatus: ph.String({
+    description:
+      "The delivery's `status` as the person has it before them, which is compared as well.",
   }),
 };
 const LINK = {
@@ -611,7 +680,7 @@ export const deliveryEntries = <TSubgraph extends BaseSubgraph>(
 
   schema.mutation("mastheadSkipDelivery", {
     description:
-      "Leaves a place out. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again, and its `returnReason` says what may be out all the same. A place that is out, and only has no link, becomes `SENT` instead.",
+      "Leaves a place out, and while publishing is turned off also one that is on its way. With a main place, its teasers and the copies that wait for it are left out, too. If nothing went out, the post is a draft again, and its `returnReason` says what may be out all the same. A place that is out, and only has no link, becomes `SENT` instead.",
     args: DELIVERY,
     type: CHANGE,
     resolve: skip,

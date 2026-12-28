@@ -7,15 +7,31 @@ import { sql, type Insertable, type Selectable } from "kysely";
 import { createHash } from "node:crypto";
 import { within } from "../../../processors/post-index/patience.js";
 import type { Known } from "./results.js";
+import { noted, proofOf, type Noted, type Ready } from "./proof.js";
 import type { PublishingDB, PublishingTables } from "./tables.js";
-import { EARLIER_OUT, EARLIER_UNSURE } from "./words.js";
+import {
+  BLOG_EARLIER_OUT,
+  BLOG_EARLIER_UNSURE,
+  EARLIER_OUT,
+  EARLIER_UNSURE,
+} from "./words.js";
 
 export type Row = Selectable<PublishingDB["deliveries"]>;
+/** Without a proof, a row neither becomes `ready` nor has a result. */
+type Proved = { state: Ready } | Noted;
 export type NewRow = Pick<
   Row,
   "post_id" | "channel_id" | "publication_id" | "round" | "delivery_id"
 > &
-  Partial<Row>;
+  Omit<Partial<Row>, "state" | "result"> &
+  Proved;
+/**
+ * What may change in a row. Whether it may be out is only ever added to here:
+ * `earlierOut` is the one that takes it away.
+ */
+export type Change = Omit<Partial<Row>, "state" | "result" | "unsure"> & {
+  unsure?: true;
+} & (Proved | { state?: "claimed" | "handed"; result?: undefined });
 export type SealedRow = Selectable<PublishingDB["sealed"]>;
 export type FileRow = Selectable<PublishingDB["media"]>;
 export type ImageRow = Selectable<PublishingDB["images"]>;
@@ -32,7 +48,7 @@ export interface Ledger {
    * Changes the row if nobody else has since it was read, and gives it as it is
    * then. Undefined if somebody has: then nothing has changed.
    */
-  change(row: Row, to: Partial<Row>): Promise<Row | undefined>;
+  change(row: Row, to: Change): Promise<Row | undefined>;
   /** The posts with a send whose result isn't in the post yet. */
   unfinished(): Promise<Pick<Row, "post_id" | "publication_id">[]>;
 
@@ -94,7 +110,6 @@ export const keyOf = (address: string): string =>
   createHash("sha256").update(address).digest("hex");
 
 const FRESH = {
-  state: "ready",
   unsure: false,
   unsure_since: null,
   sends: 0,
@@ -117,6 +132,8 @@ const FRESH = {
   off_by: null,
 } as const satisfies Partial<Insertable<PublishingDB["deliveries"]>>;
 
+const isOnBlog = (row: Row) => row.channel_id === "blog";
+
 /**
  * What a new round takes over from the row of an earlier one. This is the one
  * place where a delivery is forgotten, so it is here that nothing is which may
@@ -133,10 +150,9 @@ export function carriedOver(old: Row): Partial<Row> {
   if (known?.kind === "sent" || known?.kind === "earlier") {
     return earlierOut(old, known.at);
   }
-  const mayBeOut =
-    old.unsure || old.state === "handed" || known?.kind === "unclear";
-  if (!mayBeOut) return {};
-  const unclear: Known = { kind: "unclear", reason: EARLIER_UNSURE };
+  if (proofOf(old)) return {};
+  const reason = isOnBlog(old) ? BLOG_EARLIER_UNSURE : EARLIER_UNSURE;
+  const unclear = { kind: "unclear", reason } as const;
   return {
     ...{ delivery_id: old.delivery_id, token: old.token, unsure: true },
     unsure_since: old.unsure_since ?? old.handed_at,
@@ -145,16 +161,22 @@ export function carriedOver(old: Row): Partial<Row> {
 }
 
 /** Of a row whose round has sent nothing: what an earlier one sent is out. */
-export const earlierOut = (row: Row, at?: string): Partial<Row> => ({
-  delivery_id: crypto.randomUUID(),
-  ...{ unsure: false, unsure_since: null },
-  ...toTell(row, { kind: "earlier", reason: EARLIER_OUT, ...(at && { at }) }),
-});
+export function earlierOut(row: Row, at?: string): Change {
+  const reason = isOnBlog(row) ? BLOG_EARLIER_OUT : EARLIER_OUT;
+  const certain: Partial<Row> = { unsure: false, unsure_since: null };
+  return {
+    delivery_id: crypto.randomUUID(),
+    ...(certain as Change),
+    ...toTell(row, { kind: "earlier", reason, ...(at && { at }) }),
+  };
+}
 
 /** For people, who look for it by its time and its account. */
-const toTell = (old: Row, result: Known): Partial<Row> => ({
-  ...{ state: "known", result: JSON.stringify(result), noted: false },
-  known_at: new Date().toISOString(),
+const toTell = (
+  old: Row,
+  result: Extract<Known, { kind: "unclear" | "earlier" }>,
+) => ({
+  ...noted(result),
   ...{ claimed_at: old.claimed_at, handed_at: old.handed_at },
   ...{ account: old.account, connection: old.connection },
 });
@@ -197,7 +219,10 @@ export function relationalLedger(
 }
 
 function unlimited(open: () => Promise<PublishingTables>): Ledger {
-  const change: Ledger["change"] = async (row, to) => {
+  const change = async (
+    row: Row,
+    to: Partial<Row>,
+  ): Promise<Row | undefined> => {
     const db = await open();
     let query = db.updateTable("deliveries").set(to);
     for (const name of SEEN) {

@@ -25,6 +25,7 @@ import {
 import { dueOf } from "./due.js";
 import type { Wanted } from "./files.js";
 import type { FileRow, ImageRow, Row, SealedRow } from "./ledger.js";
+import { proofOf, standingOf } from "./proof.js";
 import {
   ASK_AGAIN,
   changed,
@@ -46,8 +47,10 @@ import {
   type State,
   type Step,
   type Task,
+  type Told,
 } from "./step.js";
 import {
+  afterDoubt,
   ANOTHER_TEXT,
   FOREIGN_IMAGE,
   LOST_COPY,
@@ -289,23 +292,24 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       }
       if (next.kind === "wait") {
         const { reason: error } = next;
-        if (error && delivery.error !== error) {
-          // Nothing has happened to it, so it is due since the same time.
-          const { at: since } = delivery;
-          steps.push(record(channelId, row, { status, error, at: since }));
+        const proof = standingOf(row);
+        if (error && delivery.error !== error && proof) {
+          // Nothing has happened to it, unless the post still says that it is on
+          // its way: no two states of a place have the same time.
+          const at = isTaken ? undefined : delivery.at;
+          const waits = status === "WAITING" ? status : "QUEUED";
+          steps.push(
+            record(channelId, row, { status: waits, proof, error, at }),
+          );
         }
       } else if (next.kind === "fail") {
         const { reason } = next;
         const where = whereToLook(settings, row);
-        steps.push(
-          record(
-            channelId,
-            row,
-            row.unsure
-              ? { status: "UNCLEAR", error: `${reason} ${where}` }
-              : { status: "FAILED", error: reason },
-          ),
-        );
+        const proof = proofOf(row);
+        const told: Told = proof
+          ? { status: "FAILED", proof, error: reason }
+          : { status: "UNCLEAR", error: `${afterDoubt(reason)} ${where}` };
+        steps.push(record(channelId, row, told));
       } else if (next.kind === "ask") {
         steps.push(record(channelId, row, { status: "NEEDS_ACTION" }));
       } else if ("value" in copy) {

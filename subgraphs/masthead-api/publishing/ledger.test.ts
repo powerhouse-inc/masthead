@@ -1,6 +1,7 @@
 import { createDatabase } from "../../../processors/post-index/testing-database.js";
 import {
   relationalLedger,
+  type Change,
   type Ledger,
   type NewRow,
   type Row,
@@ -13,18 +14,21 @@ const ledger: Ledger = relationalLedger(() => publishingTables(db));
 afterAll(() => db.destroy());
 
 let count = 0;
-const newRow = (rest: Partial<NewRow> = {}): NewRow => ({
-  post_id: `post-${++count}`,
-  channel_id: "blog",
-  publication_id: "publication-1",
-  round: 1,
-  delivery_id: crypto.randomUUID(),
-  ...rest,
-});
+/** Any state, also one that nobody has proved, which the types refuse. */
+const as = (to: Partial<Row>) => to as Change;
+const newRow = (rest: Partial<Row> = {}) =>
+  ({
+    post_id: `post-${++count}`,
+    channel_id: "blog",
+    publication_id: "publication-1",
+    round: 1,
+    delivery_id: crypto.randomUUID(),
+    state: "ready",
+    ...rest,
+  }) as NewRow;
 
-const known = (result: Known): Partial<Row> => ({
-  ...{ state: "known", result: JSON.stringify(result) },
-});
+const known = (result: Known) =>
+  as({ state: "known", result: JSON.stringify(result) });
 /** What a new round has of the row before. */
 const FRESH = { state: "ready", unsure: false, token: null, noted: true };
 const TOLD = { state: "known", noted: false, handed_at: "09", account: "@ada" };
@@ -54,7 +58,7 @@ describe("a row", () => {
     const blog = rows.find((row) => row.channel_id === "blog")!;
     expect(blog).toMatchObject({ ...first, state: "ready", noted: true });
     const result = JSON.stringify({ kind: "refused", reason: "Too long." });
-    await ledger.change(blog, { state: "known", result, sends: 3 });
+    await ledger.change(blog, as({ state: "known", result, sends: 3 }));
     await ledger.begin([{ ...again, round: 2 }]);
     expect(await ledger.rowsOf(first.post_id)).toContainEqual(
       expect.objectContaining({
@@ -82,10 +86,11 @@ describe("a row", () => {
   ])("begins a round after one that was %s", async (_, before, after) => {
     const { post_id, delivery_id } = newRow();
     await ledger.begin([newRow({ post_id, delivery_id })]);
-    const old = await ledger.change(await only(post_id), {
-      ...{ token: "t", handed_at: "09", account: "@ada", sends: 1 },
-      ...before,
-    });
+    const was = { token: "t", handed_at: "09", account: "@ada", sends: 1 };
+    const old = await ledger.change(
+      await only(post_id),
+      as({ ...was, ...before }),
+    );
     const next = newRow({ post_id, round: 2, due_at: "11" });
     await ledger.begin([next]);
     const row = await only(post_id);
@@ -138,7 +143,7 @@ describe("a row", () => {
     });
     expect(await isOpen()).toBe(true);
     row = await ledger.change(row!, { state: "handed" });
-    row = await ledger.change(row!, { state: "known" });
+    row = await ledger.change(row!, as({ state: "known" }));
     expect(await isOpen()).toBe(true);
     await ledger.change(row!, { noted: true });
     expect(await isOpen()).toBe(false);

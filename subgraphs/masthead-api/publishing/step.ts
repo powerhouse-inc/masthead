@@ -14,7 +14,8 @@ import { write } from "../writes.js";
 import type { BlogPlace } from "./blog.js";
 import type { Wanted } from "./files.js";
 import type { FileRow, Ledger, Row } from "./ledger.js";
-import { shortened, type Known, type Meaning } from "./results.js";
+import type { Guarded, Line, NeverOut } from "./proof.js";
+import { shortened, type Known } from "./results.js";
 
 const { actions } = Post;
 export type PostAction = ActionOf<typeof Post>;
@@ -88,11 +89,12 @@ export interface Task {
 export interface Flight {
   /** Whether it is busy with the delivery. */
   isFlying: (row: Row) => boolean;
-  /**
-   * When the send itself began. Until then it waits in its channel's line, and
-   * certainly nothing was sent.
-   */
+  /** When the send itself began. */
   begunAt: (row: Row) => number | undefined;
+  /** When this process began to ask what became of the delivery. */
+  askedAt: (row: Row) => number | undefined;
+  /** What waits in its channel's line, and certainly hasn't begun. */
+  inLine: Line["proofFor"];
 }
 
 export interface Step {
@@ -174,18 +176,26 @@ export async function changed(at: At, steps: PostAction[]): Promise<At> {
   return { ...at, post };
 }
 
+/**
+ * What a place comes to. Whatever says that it wasn't sent, or lets it be sent
+ * again, needs the proof, or says that it may be out.
+ */
+export type Told = (
+  | { status: "SENDING" | "SENT" | "UNCLEAR" | "NEEDS_ACTION" }
+  | { status: "FAILED"; proof: NeverOut; error: string }
+  | { status: "QUEUED" | "WAITING"; proof: NeverOut | Guarded }
+  | ({ status: "SKIPPED" } & LeftOut)
+) & { url?: string; error?: string; at?: string };
+/** A place that is left out is forgotten, unless it says what may be out. */
+export type LeftOut =
+  | { proof: NeverOut; error?: undefined }
+  | { error: string };
+
+/** The only way in which Masthead itself writes into a delivery. */
 export const record = (
   channelId: string,
   { sends }: Pick<Row, "sends">,
-  {
-    status,
-    url,
-    error,
-    at = iso(),
-  }: Pick<Meaning, "url" | "error"> & {
-    status: Delivery["status"];
-    at?: string;
-  },
+  { status, url, error, at = iso() }: Told,
 ) =>
   actions.recordDelivery({
     ...{ channelId, status, attempts: sends, at },

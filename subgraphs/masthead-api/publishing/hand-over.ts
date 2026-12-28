@@ -12,6 +12,14 @@ import { GRACE } from "../../../lib/deliveries.js";
 import type { Copy } from "./copies.js";
 import type { Decision } from "./release.js";
 import { earlierOut, type Row } from "./ledger.js";
+import {
+  isNotOut,
+  neverHanded,
+  noted,
+  saidByEngine,
+  type Line,
+  type Noted,
+} from "./proof.js";
 import type { Known } from "./results.js";
 import {
   iso,
@@ -24,6 +32,7 @@ import {
 import {
   BLOG_LATE,
   BLOG_SILENT,
+  ENDED_SINCE,
   LOOK_FIRST,
   LOOKED_TOO_EARLY,
   NO_ANSWER_TEXT,
@@ -40,6 +49,9 @@ const READY_LIMIT = 120 * SECOND;
 
 const isOnBlog = ({ moduleId }: Copy) =>
   moduleById(moduleId)?.delivery.kind === "blog";
+
+/** Why Masthead itself has stopped a try right before it began. */
+type Over = Extract<Known, { kind: "stopped" | "not-sent" }>;
 
 type Account = Pick<Row, "account" | "connection">;
 
@@ -78,19 +90,19 @@ export function createHandOver(
   isOn: () => boolean,
   /** The sends that have begun and haven't come back, by their claim's token. */
   begun: Map<string, Begun>,
+  /** The hand-overs that wait for their turn, and haven't begun. */
+  line: Line,
+  /** Since when this asks what became of a delivery, by its id. */
+  asking: Map<string, number>,
 ) {
   const { ledger, engine } = parts;
 
   /** Writes a result down. It must not be lost, so this tries again. */
-  async function know(row: Row, result: Known): Promise<boolean> {
+  async function know(row: Row, what: Noted): Promise<boolean> {
+    const result = JSON.parse(what.result) as Known;
     // This round has sent nothing, so what is out is from an earlier one.
     const isEarlier = result.kind === "sent" && row.sends === 0;
-    const to: Partial<Row> = isEarlier
-      ? earlierOut(row, result.at)
-      : {
-          ...{ state: "known", result: JSON.stringify(result) },
-          ...{ known_at: iso(), noted: false },
-        };
+    const to = isEarlier ? earlierOut(row, result.at) : what;
     for (let turn = 0; ; turn++) {
       try {
         return (await ledger.change(row, to)) !== undefined;
@@ -101,6 +113,12 @@ export function createHandOver(
       }
     }
   }
+
+  /** What the engine or the blog has said of a try that is over. */
+  const answered = (result: Exclude<SendResult, { kind: "running" }>): Noted =>
+    result.kind === "not-sent" || result.kind === "refused"
+      ? noted(result, saidByEngine(result))
+      : noted(result);
 
   /**
    * Whether an earlier send of this post to this channel can still arrive: this
@@ -177,10 +195,16 @@ export function createHandOver(
       logFailure(`A delivery to ${channelId} can't be made ready`, error);
       // Certainly: it isn't handed over before all of that is known.
       const reason = `Nothing was sent. ${NOT_READY}`;
-      return know(claim, { kind: "not-sent", reason });
+      const nothing = { kind: "not-sent", reason } as const;
+      return know(claim, noted(nothing, neverHanded(claim)));
     }
     if (ready === undefined) return false;
-    if ("kind" in ready) return know(claim, ready);
+    if ("kind" in ready) {
+      const what = isNotOut(ready)
+        ? noted(ready, neverHanded(claim))
+        : noted(ready);
+      return know(claim, what);
+    }
     const handed = await ledger.change(claim, {
       ...{ state: "handed", handed_at: iso(), sends: claim.sends + 1 },
       word_at: null,
@@ -191,9 +215,10 @@ export function createHandOver(
     const place = placeOf(handed);
     /** The row as it is once the send begins. */
     let mine = handed;
-    let stopped: Known | undefined;
-    let result: SendResult;
+    let stopped: Over | undefined;
+    let hasBegun = isBlog;
     try {
+      let result: SendResult;
       if (isBlog) {
         begun.set(mine.token!, { since: Date.now(), place });
         result = await parts.blog().publish({
@@ -202,6 +227,7 @@ export function createHandOver(
           since: new Date(handed.handed_at!),
         });
       } else {
+        line.enter(mine.token!);
         result = await engine.send(
           ...([channelId, deliveryId] as const),
           { ...input, ...(unsure && { repeat: true }) },
@@ -213,7 +239,11 @@ export function createHandOver(
             try {
               last = await lastLook(driveId, handed, copy, due, token);
             } finally {
-              if (!last || last.over) begun.delete(token);
+              hasBegun = last !== undefined && !last.over;
+              if (!hasBegun) {
+                line.enter(token);
+                begun.delete(token);
+              }
             }
             mine = last.row;
             stopped = last.over;
@@ -221,29 +251,54 @@ export function createHandOver(
           },
         );
       }
+      if (result.kind === "running") return false;
+      // The engine can know of an earlier try that this row doesn't.
+      const known =
+        result.kind === "not-sent" && stopped
+          ? noted(stopped, saidByEngine(result))
+          : answered(result);
+      return (await know(mine, known)) || (await knowLate(mine, known));
+    } catch (error) {
+      // The call is over, and it is asked about. If nobody waits for that any
+      // more, whoever has looked by now has looked too early.
+      const ended = noted({ kind: "unclear", reason: ENDED_SINCE });
+      const isNews =
+        hasBegun && (await knowLate(mine, ended).catch(() => false));
+      if (!isNews) throw error;
+      logFailure(`A late send to ${channelId} has ended without a word`, error);
+      return true;
     } finally {
+      // Only now that the ledger has the result: until then it is under way.
       begun.delete(mine.token!);
+      line.leave(handed.token!);
+      line.leave(mine.token!);
     }
-    if (result.kind === "running") return false;
-    // The engine can know of an earlier try that this row doesn't.
-    const known = (result.kind === "not-sent" && stopped) || result;
-    return (await know(mine, known)) || knowLate(mine, known);
   }
 
   /**
-   * After an hour, nobody waits for a send any more, and it is unclear. If it
-   * comes back all the same and the post is out, people should know, also in a
-   * later round, which has the same delivery id.
+   * An answer for a row that somebody has ended meanwhile, for example because
+   * nobody waits for longer than an hour. People should know if the post is out,
+   * also in a later round, which has the same delivery id. If it still isn't
+   * clear, they have to look once more, as it can have come since they did.
    */
-  async function knowLate(handed: Row, result: Known): Promise<boolean> {
-    if (result.kind !== "sent") return false;
+  async function knowLate(handed: Row, what: Noted): Promise<boolean> {
     const rows = await ledger.rowsOf(handed.post_id);
     const row = rows.find(
       ({ channel_id, delivery_id }) =>
         channel_id === handed.channel_id && delivery_id === handed.delivery_id,
     );
     if (row?.state !== "known") return false;
-    return resultIn(row)?.kind === "unclear" && know(row, result);
+    // It was written down after all, by a query that was given up on.
+    if (row.result === what.result) return true;
+    const before = resultIn(row)?.kind;
+    if (before === "sent" || before === "earlier") return false;
+    const { kind } = JSON.parse(what.result) as Known;
+    if (kind === "sent") return know(row, what);
+    if (before === "unclear") {
+      return know(row, noted({ kind: "unclear", reason: ENDED_SINCE }));
+    }
+    // It was said to be over, and the engine knows of a try that isn't certain.
+    return kind === "unclear" && know(row, what);
   }
 
   /**
@@ -257,7 +312,7 @@ export function createHandOver(
     copy: Copy,
     due: number,
     token: string,
-  ): Promise<{ row: Row; over?: Known & { reason: string } }> {
+  ): Promise<{ row: Row; over?: Over }> {
     const { channel_id } = row;
     const stops = { kind: "not-sent", reason: STOPPING } as const;
     if (!isOn()) return { row, over: stops };
@@ -327,6 +382,17 @@ export function createHandOver(
    * an hour without an answer a person has to look, also if asking fails.
    */
   async function ask(row: Row): Promise<boolean> {
+    asking.set(row.delivery_id, Date.now());
+    try {
+      const what = await answerFor(row);
+      if (!what) return false;
+      return (await know(row, what)) || (await knowLate(row, what));
+    } finally {
+      asking.delete(row.delivery_id);
+    }
+  }
+
+  async function answerFor(row: Row): Promise<Noted | undefined> {
     const isOver =
       Date.now() - Date.parse(row.handed_at ?? "") >= NO_ANSWER ||
       row.handed_at === null;
@@ -341,10 +407,10 @@ export function createHandOver(
       if (!isOver) throw error;
       logFailure(`Nobody can say what became of ${row.delivery_id}`, error);
     }
-    if (result && result.kind !== "running") return know(row, result);
-    if (!isOver) return false;
+    if (result && result.kind !== "running") return answered(result);
+    if (!isOver) return undefined;
     const reason = copy && isOnBlog(copy) ? BLOG_SILENT : NO_ANSWER_TEXT;
-    return know(row, { kind: "unclear", reason });
+    return noted({ kind: "unclear", reason });
   }
 
   /** Whose account the channel posts to, and by which connection. */

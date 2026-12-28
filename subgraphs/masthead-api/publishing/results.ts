@@ -7,6 +7,8 @@ import { GRACE } from "../../../lib/deliveries.js";
 import { postLink } from "../../../lib/post-link.js";
 import type { SendResult } from "../engine/results.js";
 import type { Row } from "./ledger.js";
+import { provedBy, type NeverOut } from "./proof.js";
+import { afterDoubt } from "./words.js";
 
 export type Known =
   | Exclude<SendResult, { kind: "running" }>
@@ -22,19 +24,23 @@ const NOT_SENT_WAITS = [MINUTE / 2, 2 * MINUTE, 5 * MINUTE, 15 * MINUTE];
 /** So often after a channel has said when to come back. */
 const RATE_LIMITS = 5;
 
-export interface Meaning {
-  status: "SENT" | "QUEUED" | "FAILED" | "UNCLEAR" | "NEEDS_ACTION";
+export type Meaning = (
+  | { status: "SENT" | "UNCLEAR" | "NEEDS_ACTION"; again?: undefined }
+  | { status: "FAILED"; proof: NeverOut; error: string; again?: undefined }
+  | { status: "QUEUED"; proof: NeverOut; again: Again }
+) & {
   url?: string;
   error?: string;
-  /** How the row goes on, if it is tried again by itself. */
-  again?: {
-    isNewId: boolean;
-    notBefore: string;
-    /** The channel has said when to come back, so it is due then. */
-    dueAt?: string;
-  };
   /** When it went out, if the engine or the channel says so. */
   at?: string;
+};
+
+/** How the row goes on, if it is tried again by itself. */
+export interface Again {
+  isNewId: boolean;
+  notBefore: string;
+  /** The channel has said when to come back, so it is due then. */
+  dueAt?: string;
 }
 
 /** What else there is to know of a delivery. */
@@ -97,11 +103,9 @@ export function meaningOf(
   if (result.kind === "earlier") {
     return { status: "UNCLEAR", error: `${reason} ${where}` };
   }
-  if (isUnsure(row, result)) {
-    const isNew = result.kind === "unclear";
-    const why = isNew
-      ? reason
-      : `An earlier try may have gone out, and nobody knows. The last one says: ${reason}`;
+  const proof = provedBy(row, result);
+  if (!proof) {
+    const why = result.kind === "unclear" ? reason : afterDoubt(reason);
     return { status: "UNCLEAR", error: `${why} ${where}` };
   }
   const after = (time: string, wait: number) =>
@@ -109,7 +113,7 @@ export function meaningOf(
   if (result.kind === "not-sent" && row.failures < NOT_SENT_WAITS.length) {
     const notBefore = after(knownAt, NOT_SENT_WAITS[row.failures]);
     return {
-      ...{ status: "QUEUED", error: reason },
+      ...{ status: "QUEUED", proof, error: reason },
       again: { isNewId: false, notBefore },
     };
   }
@@ -124,12 +128,12 @@ export function meaningOf(
     const { at = knownAt, retryAfterMs: wait } = result;
     const earliest = result.at ?? row.handed_at;
     return {
-      ...{ status: "QUEUED", error: reason },
+      ...{ status: "QUEUED", proof, error: reason },
       again: {
         ...{ isNewId: true, notBefore: after(at, wait) },
         ...(earliest !== null && { dueAt: after(earliest, wait) }),
       },
     };
   }
-  return { status: "FAILED", error: reason };
+  return { status: "FAILED", proof, error: reason };
 }

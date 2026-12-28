@@ -16,6 +16,7 @@ import type { PublicationDocument } from "../permissions/find.js";
 import { copyOf, sealedRow, withImagesOf } from "./copies.js";
 import { missingImages, outsideImages } from "./images.js";
 import type { SealedRow } from "./ledger.js";
+import { neverNoted, proofOf } from "./proof.js";
 import { shortened } from "./results.js";
 import {
   ASK_AGAIN,
@@ -186,6 +187,14 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     const moduleOf = modulesOf(settings);
     const round = state.publishRound + 1;
     const places = firstDeliveries(state.destinations, moduleOf);
+    const rows = await ledger.rowsOf(id);
+    /** That nothing is out there from an earlier round either. */
+    const proofFor = (channelId: string) => {
+      const row = rows.find(({ channel_id }) => channel_id === channelId);
+      return row
+        ? proofOf(row)
+        : neverNoted({ rows, roundsBefore: state.publishRound });
+    };
     const images = await ledger.imagesOf(id);
     const sealed = state.destinations
       .filter(({ channelId }) => moduleOf(channelId))
@@ -200,7 +209,8 @@ export function createStart(parts: PublisherParts, hold: Hold) {
       actions.startPublishing({
         deliveries: places.map(({ channelId, status }) => {
           const error = troubleOf(settings, channelId);
-          return error
+          // Without a proof, the next look asks a person instead.
+          return error && proofFor(channelId)
             ? { channelId, status: "FAILED", error }
             : { channelId, status };
         }),

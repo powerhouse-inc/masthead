@@ -22,6 +22,7 @@ import {
 } from "../permissions/find.js";
 import { postLock, type PostDocument } from "../post-access.js";
 import { createHandOver, type Begun } from "./hand-over.js";
+import { createLine } from "./proof.js";
 import { createRelease } from "./release.js";
 import { createSettle, rowsFor } from "./settle.js";
 import { createStart } from "./start.js";
@@ -80,9 +81,13 @@ export function createPublisher(
   const flying = new Set<string>();
   const running = new Set<Promise<void>>();
   const begun = new Map<string, Begun>();
+  const line = createLine();
+  const asking = new Map<string, number>();
   const flight: Flight = {
     isFlying: ({ delivery_id }) => flying.has(delivery_id),
     begunAt: ({ token }) => begun.get(token ?? "")?.since,
+    askedAt: ({ delivery_id }) => asking.get(delivery_id),
+    inLine: line.proofFor,
   };
   const { isFlying } = flight;
 
@@ -106,7 +111,9 @@ export function createPublisher(
   };
 
   const { startIfDue } = createStart(parts, hold);
-  const { handOver, ask, isStillGoing } = createHandOver(parts, isOn, begun);
+  const { handOver, ask, isStillGoing } = createHandOver(
+    ...([parts, isOn, begun, line, asking] as const),
+  );
   const { offBlog, settled } = createSettle(parts, flight, ask);
   const { release, nextTime } = createRelease(parts, { hold, handOver });
 
