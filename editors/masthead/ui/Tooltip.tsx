@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { moveBeside } from "./float.js";
+import { moveBeside, type Align } from "./float.js";
 
 export interface TooltipProps {
   text: string;
+  align?: Align;
   /** Spread what it gets on the button or link that needs the explanation. */
   children: (props: { "aria-describedby": string }) => ReactNode;
 }
@@ -11,7 +12,7 @@ export interface TooltipProps {
  * A few more words on hover and on focus. Never the only place for something
  * that people need: on a phone there is no hover.
  */
-export function Tooltip({ text, children }: TooltipProps) {
+export function Tooltip({ text, align = "center", children }: TooltipProps) {
   const id = useId();
   const anchor = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
@@ -23,7 +24,7 @@ export function Tooltip({ text, children }: TooltipProps) {
     const about = anchor.current?.firstElementChild;
     if (!tip.current || !about || tip.current.matches(":popover-open")) return;
     tip.current.showPopover();
-    moveBeside(tip.current, about, "center");
+    moveBeside(tip.current, about, align);
   }
   const hide = () => {
     if (tip.current?.matches(":popover-open")) tip.current.hidePopover();

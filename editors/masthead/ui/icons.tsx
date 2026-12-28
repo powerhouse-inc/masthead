@@ -57,6 +57,7 @@ const ICONS = {
       </>
     ),
   },
+  menu: { d: "M4 6.5h16M4 12h16M4 17.5h16" },
   left: { d: "M14.5 6l-6 6 6 6" },
   right: { d: "M9.5 6l6 6-6 6" },
   down: { d: "M6 9.5l6 6 6-6" },

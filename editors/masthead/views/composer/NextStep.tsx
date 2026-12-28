@@ -73,8 +73,8 @@ function Verdict({ draft, view, reading }: NextStepProps) {
   );
 }
 
-/** The app's bar with the strip on top, and on a phone the bar and the tabs. */
-const UNDER_THE_BARS = "-124px 0px -72px 0px";
+/** What is on top, the strip or a phone's row, and below, this bar itself. */
+const UNDER_THE_STRIP = "-68px 0px -72px 0px";
 const ON_A_PHONE = "-60px 0px -72px 0px";
 
 /** Nearly all of it: a button that is half gone is hard to press. */
@@ -83,7 +83,7 @@ const WHOLE = 0.9;
 /** Whether something can be seen. It counts as seen until that is known. */
 function useIsSeen(element: RefObject<HTMLElement | null>): boolean {
   const [isSeen, setSeen] = useState(true);
-  const rootMargin = useIsPhone() ? ON_A_PHONE : UNDER_THE_BARS;
+  const rootMargin = useIsPhone() ? ON_A_PHONE : UNDER_THE_STRIP;
   useEffect(() => {
     if (!element.current) return;
     const observer = new IntersectionObserver(

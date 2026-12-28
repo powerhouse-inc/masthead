@@ -4,7 +4,7 @@ export { Button, IconButton, LinkButton } from "./Button.js";
 export { ChannelMark } from "./ChannelMark.js";
 export { Checkbox } from "./Checkbox.js";
 export { Chip } from "./Chip.js";
-export { Dialog, SidePanel } from "./Dialog.js";
+export { Dialog, Modal, SidePanel } from "./Dialog.js";
 export { DropZone } from "./DropZone.js";
 export { EmptyState } from "./EmptyState.js";
 export { Field } from "./Field.js";
