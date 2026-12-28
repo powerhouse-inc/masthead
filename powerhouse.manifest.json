@@ -139,12 +139,6 @@
       "required": false
     },
     {
-      "name": "MASTHEAD_WITHOUT_ENFORCEMENT",
-      "type": "var",
-      "description": "Set it to true to run Masthead on a Switchboard whose four REACTOR_ permission flags are off. Then whoever can create workflows on the Switchboard can read, change and delete drafts past Masthead, and delete whole publications.",
-      "required": false
-    },
-    {
       "name": "OPENROUTER_API_KEY",
       "type": "secret",
       "description": "The OpenRouter key that pays for AI in all publications. Without it, a publication needs a key of its own for AI.",

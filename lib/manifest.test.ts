@@ -28,11 +28,7 @@ describe("the settings in the manifest", () => {
     }
   });
 
-  it("keep the key a secret, and leave the weaker mode off", () => {
+  it("keep the key a secret", () => {
     expect(entry("OPENROUTER_API_KEY")?.type).toBe("secret");
-    expect(entry("MASTHEAD_WITHOUT_ENFORCEMENT")).toMatchObject({
-      type: "var",
-    });
-    expect(entry("MASTHEAD_WITHOUT_ENFORCEMENT")?.default).toBeUndefined();
   });
 });
