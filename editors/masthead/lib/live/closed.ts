@@ -79,6 +79,7 @@ export const explainWith =
         );
       case "DRIVE_OPEN":
       case "DRIVE_LINKED":
+      case "OTHER_MODE":
       case "NOT_PROTECTED":
         return failed(message);
       default:

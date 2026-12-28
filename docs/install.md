@@ -25,7 +25,7 @@ Set these, then restart. A new setting always needs a restart.
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `AUTH_ENABLED=true`                              | Sign-in                                                                                                         | Masthead refuses everything and says so                                                                 |
 | `DOCUMENT_PERMISSIONS_ENABLED=true`              | Access per document                                                                                             | The same                                                                                                |
-| The four reactor flags, below                    | The reactor enforces who may do what                                                                            | The same                                                                                                |
+| The four reactor flags, below                    | Optional. The Switchboard itself then checks the roles, too                                                     | Only Masthead checks them, and says so to admins in the settings                                        |
 | `ADMINS`                                         | Wallet addresses of whoever runs the Switchboard                                                                | Nobody is a Switchboard admin, who deletes publications                                                 |
 | `MASTHEAD_FOUNDERS`                              | Wallet addresses that may create a publication, or `*` for everyone signed in                                   | Only `ADMINS` can. Others are told their address and asked to pass it on                                |
 | `PH_REACTOR_DATABASE_URL`, `DATABASE_URL`        | Postgres, for documents and for Masthead's tables                                                               | Folders in `.ph/`                                                                                       |
@@ -43,9 +43,16 @@ Set these, then restart. A new setting always needs a restart.
 
 **Never set** `SKIP_CREDENTIAL_VERIFICATION`: Masthead refuses to run with it.
 
-### The reactor flags, on the Switchboard AND on every Connect
+### The reactor flags are optional
 
-In `powerhouse.config.json`:
+Masthead asks the reactor at the start and runs either way. Turn on all four flags or none.
+
+- **Without them,** documents have no policy. The Switchboard's permission tables let only Masthead change a publication's documents, and Masthead checks sign-in, role and signature for every action. A publication can be created in an empty drive that somebody made. Whoever has a right to such a drive can read what is in it, whether they are a member or not. Let only your team sign in where channels are connected.
+- **With them,** the reactor checks each action against the policy in its document as well, whatever way it comes. A publication always gets a new drive.
+
+Decide before you create publications: one that was made with the flags can't be used without them, nor the other way round. Masthead then says so, and deletes nothing. Set the flags back to use it again.
+
+To turn them on, do it on the Switchboard AND on every Connect. In `powerhouse.config.json`:
 
 ```json
 "connect": {
@@ -129,7 +136,7 @@ In Connect, "Create New Drive" offers **Masthead**. The page itself says what is
 ## 6. The first publication
 
 1. In Connect, choose "Create New Drive" with the app **Masthead**, and sign in.
-2. Under "Create your publication", enter a name, your name, time zone and language, and choose "Create the publication". Masthead makes it in a drive of its own and opens it. You are its admin.
+2. Under "Create your publication", enter a name, your name, time zone and language, and choose "Create the publication". Masthead sets it up in the empty drive that is open, or in a new one if the reactor enforces policies, and opens it. You are its admin.
 3. Add members by wallet address, with a role. **Authors** write and edit their own posts. **Editors** also review, schedule, publish and make videos. **Admins** also change settings, slots, channels and members.
 4. Set how many approvals a post needs, under the review rules.
 

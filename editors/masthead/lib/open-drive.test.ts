@@ -28,7 +28,7 @@ describe("opening a new drive in Connect", () => {
     connect.getPHStore.mockReturnValue(withCopies);
     find.mockResolvedValue({ results: [] });
     const opening = openDrive(drive);
-    await vi.waitFor(() => expect(find).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(find).toHaveBeenCalledTimes(3));
     expect(connect.addRemoteDrive).toHaveBeenCalledWith(
       ...[drive.address, drive.driveId],
     );
@@ -36,6 +36,14 @@ describe("opening a new drive in Connect", () => {
     // However Connect tells of it: only whether it is there counts.
     find.mockResolvedValue({ results: [{}] });
     await opening;
+    expect(connect.openTarget).toHaveBeenCalledWith({ driveSlug: "drive-7" });
+  });
+
+  it("doesn't add one that is there, such as the one that is open", async () => {
+    connect.getPHStore.mockReturnValue(withCopies);
+    find.mockResolvedValue({ results: [{}] });
+    await openDrive(drive);
+    expect(connect.addRemoteDrive).not.toHaveBeenCalled();
     expect(connect.openTarget).toHaveBeenCalledWith({ driveSlug: "drive-7" });
   });
 
@@ -48,6 +56,7 @@ describe("opening a new drive in Connect", () => {
 
   it("stays where it is if the drive doesn't come", async () => {
     connect.getPHStore.mockReturnValue(withCopies);
+    find.mockResolvedValue({ results: [] });
     connect.addRemoteDrive.mockRejectedValue(new Error("Timeout"));
     await expect(openDrive(drive)).rejects.toThrow("Timeout");
     expect(connect.openTarget).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-/** Taking a person to a drive that Masthead has just made for them. */
+/** Taking a person to the drive of a publication that was just made. */
 import {
   addRemoteDrive,
   getPHStore,
@@ -10,6 +10,14 @@ import type { NewDrive } from "./newsroom.js";
 const PATIENCE = 30_000;
 const LOOK_EVERY = 200;
 
+async function isHere(driveId: string): Promise<boolean> {
+  const client = getPHStore()?.reactorClient;
+  const found = await client?.read
+    .find({ ids: [driveId] })
+    .catch(() => undefined);
+  return found !== undefined && found.results.length > 0;
+}
+
 /**
  * Connect's own `awaitInitialSync` waits to hear that the drive was created, and
  * a drive that comes with a policy is only told as changed. So this looks.
@@ -17,11 +25,7 @@ const LOOK_EVERY = 200;
 async function arrived(driveId: string) {
   const until = performance.now() + PATIENCE;
   for (;;) {
-    const client = getPHStore()?.reactorClient;
-    const found = await client?.read
-      .find({ ids: [driveId] })
-      .catch(() => undefined);
-    if (found && found.results.length > 0) return;
+    if (await isHere(driveId)) return;
     if (performance.now() > until) throw new Error("The drive didn't arrive");
     await new Promise((go) => setTimeout(go, LOOK_EVERY));
   }
@@ -36,7 +40,7 @@ async function arrived(driveId: string) {
 export async function openDrive({ driveId, address }: NewDrive) {
   const keepsCopies =
     getPHStore()?.reactorClientModule?.reactorModule?.syncModule !== undefined;
-  if (keepsCopies) {
+  if (keepsCopies && !(await isHere(driveId))) {
     await addRemoteDrive(address, driveId);
     await arrived(driveId);
   }

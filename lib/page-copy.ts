@@ -83,6 +83,7 @@ export interface RoomAnswer {
     };
     workflowsMissing: string | null;
     workflowsNearby: boolean;
+    rolesByMastheadOnly: boolean;
     driveAddress: string | null;
     blogAddress: string | null;
     warning: string | null;
@@ -123,6 +124,7 @@ const AT_FIRST: Partial<Record<string, PageStatus>> = {
   NOT_READY: "not-ready",
   DRIVE_OPEN: "failed",
   DRIVE_LINKED: "failed",
+  OTHER_MODE: "failed",
   NOT_SET_UP: "no-publication",
 };
 

@@ -124,7 +124,7 @@ Open Vetra Studio in a second browser profile with another wallet. An admin adds
 
 ## On another Switchboard
 
-The files in `hosts/` count only in this project. A Switchboard that runs Masthead as a package needs these variables, a sign-in with `ph login`, and the same four flags in every Connect that syncs with it:
+The files in `hosts/` count only in this project. A Switchboard that runs Masthead as a package needs these variables, a sign-in with `ph login`, and, if the reactor is to check the roles as well, the four `REACTOR_` flags, which every Connect that syncs with it needs, too:
 
 ```
 AUTH_ENABLED=true

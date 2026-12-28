@@ -72,7 +72,7 @@ const RECHECK = 60_000;
 /** These don't pass by themselves, but for the first moments after a start. */
 const FOR_GOOD = new Set([
   ...["NOT_READY", "NOT_SET_UP", "DRIVE_OPEN", "DRIVE_LINKED"],
-  ...["NOT_PROTECTED", "GRAPHQL_VALIDATION_FAILED"],
+  ...["OTHER_MODE", "NOT_PROTECTED", "GRAPHQL_VALIDATION_FAILED"],
 ]);
 const OUTSIDE = new Set(["FORBIDDEN", "NOT_A_MEMBER"]);
 

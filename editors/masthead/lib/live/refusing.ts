@@ -38,7 +38,7 @@ const KINDS: Partial<Record<string, RefusalCode>> = {
   // Those that can pass, and those that nobody at the page can do much about.
   ...of("FAILED", [
     ...["BUSY", "CLOCK", "RULES", "INCOMPLETE", "INTERNAL_SERVER_ERROR"],
-    ...["DRIVE_OPEN", "DRIVE_LINKED", "NOT_SET_UP"],
+    ...["DRIVE_OPEN", "DRIVE_LINKED", "OTHER_MODE", "NOT_SET_UP"],
     ...["NOT_PROTECTED", "CONFLICT", "FAILED"],
   ]),
 };

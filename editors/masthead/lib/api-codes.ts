@@ -93,6 +93,12 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   DRIVE_LINKED: refused(
     "This publication’s drive hangs on another one. Ask whoever runs the Switchboard.",
   ),
+  OTHER_MODE: refused(
+    "This publication was made with other permission flags on the Switchboard. Ask whoever runs it.",
+  ),
+  DRIVE_IN_USE: refused(
+    "This drive is in use already. Create the publication in an empty one.",
+  ),
   NOT_PROTECTED: refused(
     "The publication’s drive couldn’t be closed to others. Ask whoever runs the Switchboard.",
   ),

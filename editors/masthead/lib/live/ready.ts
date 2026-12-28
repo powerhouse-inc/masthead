@@ -67,6 +67,7 @@ export function createReady(standing: Standing) {
       ai: aiState,
       workflowsMissing: around.workflowsMissing,
       workflowsNearby: around.workflowsNearby,
+      rolesByMastheadOnly: around.rolesByMastheadOnly,
       driveAddress: around.driveAddress,
       blogAddress: startOf(around.blogAddress),
       // It stands in the same place on the page, and comes first.

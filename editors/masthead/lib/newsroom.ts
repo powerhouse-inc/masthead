@@ -155,7 +155,7 @@ export interface NewPublication {
   language: string;
 }
 
-/** A publication has a drive of its own, which Masthead makes and closes. */
+/** The drive of a publication, which has no other in it. */
 export interface NewDrive {
   driveId: string;
   /** Where Connect gets it from, `https://…/d/…`. */
@@ -207,6 +207,8 @@ export interface Ready {
    * can read every draft, so admins have to be told.
    */
   workflowsNearby: boolean;
+  /** Whether the Switchboard itself doesn't check the roles, for admins. */
+  rolesByMastheadOnly: boolean;
   /**
    * Where Connect gets the publication from. Whoever is added as a member needs
    * it. Null if the Switchboard doesn't know its own address.
@@ -252,8 +254,8 @@ export type Snapshot =
   /** The environment lacks settings. `missing` says what to do, line by line. */
   | { status: "not-ready"; missing: readonly string[]; retry(): void }
   /**
-   * The drive that is open has none, and never will: a new publication gets a
-   * new drive. `createPublication` is null for those who may not, and then
+   * The drive that is open has none. A new publication is set up in it, or gets
+   * a new drive where the Switchboard's reactor enforces policies. `createPublication` is null for those who may not, and then
    * `reason` says whom to ask. Tried again after a failure, it finishes the same
    * publication and doesn't make a second: see `withOneOrigin`.
    */

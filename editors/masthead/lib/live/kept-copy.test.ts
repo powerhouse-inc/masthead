@@ -142,6 +142,7 @@ it("stays for the person who is signed in, and for nobody else", async () => {
 const FORMATS: Record<number, string> = {
   1: "b11edaad218c73f3",
   2: "cbc2e88d94df0542",
+  3: "5f5b558f2baab0eb",
 };
 
 it("has another format as soon as something else is in it", async () => {

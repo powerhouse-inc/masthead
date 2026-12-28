@@ -449,6 +449,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       blogAddress: memory.site.blogAt(state().slug ?? ""),
       workflowsMissing: memory.workflowsMissing(),
       workflowsNearby: workflows,
+      rolesByMastheadOnly: false,
       loadMedia,
       loadCopy,
       syncTime,

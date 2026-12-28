@@ -17,7 +17,8 @@ export const ROOM = `
           text ${AI_USE} image ${AI_USE} video ${AI_USE}
           videosLostOnNewKey videosLostOnKeyRemoval
         }
-        workflowsMissing workflowsNearby driveAddress blogAddress warning
+        workflowsMissing workflowsNearby rolesByMastheadOnly
+        driveAddress blogAddress warning
       }
       posts {
         id revision changedAt state approved authors changedBy
@@ -52,11 +53,12 @@ export const LOOK_AT = `
 
 export const CREATE_PUBLICATION = `
   mutation CreatePublication(
-    $origin: String! $name: String! $timezone: String! $language: String!
-    $me: MastheadFounderInput!
+    $origin: String! $driveId: String $name: String! $timezone: String!
+    $language: String! $me: MastheadFounderInput!
   ) {
     mastheadCreatePublication(
-      origin: $origin name: $name timezone: $timezone language: $language me: $me
+      origin: $origin driveId: $driveId name: $name timezone: $timezone
+      language: $language me: $me
     ) { driveId address }
   }`;
 

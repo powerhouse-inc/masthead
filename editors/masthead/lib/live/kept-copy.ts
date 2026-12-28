@@ -11,7 +11,7 @@ import type { Shelf } from "./shelf.js";
  * Another one is thrown away. Goes up whenever `PageCopy` changes, which
  * `kept-copy.test.ts` looks after.
  */
-export const FORMAT = 2;
+export const FORMAT = 3;
 /** So long a copy stays after the last visit. */
 const DAYS_KEPT = 30;
 const DAY = 86_400_000;

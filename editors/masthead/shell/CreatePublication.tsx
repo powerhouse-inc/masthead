@@ -1,4 +1,4 @@
-/** An empty drive: a publication gets a new one of its own instead. */
+/** An empty drive: a publication is set up in it, or gets a new one of its own. */
 import { useState, type FormEvent } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -33,8 +33,8 @@ export function CreatePublication({
   return (
     <GatePage title="Create your publication">
       <p>
-        It gets a drive of its own, which only its members can open. You can
-        delete this empty one afterwards.
+        Only its members will be able to work in it. You can add them once it is
+        there.
       </p>
       <CreateForm create={createPublication} onMade={setMade} />
     </GatePage>

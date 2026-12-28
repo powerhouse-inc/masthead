@@ -3,11 +3,16 @@ import { curly } from "../../lib/time.js";
 import { useReady } from "../../lib/use-newsroom.js";
 
 export function WhoElse() {
-  const { warning, workflowsNearby } = useReady();
-  if (warning === null && !workflowsNearby) return null;
+  const { warning, workflowsNearby, rolesByMastheadOnly } = useReady();
+  if (warning === null && !workflowsNearby && !rolesByMastheadOnly) return null;
   return (
     <div className="mh-notes max-w-[80ch]" data-look="red">
       {warning !== null && <p>{curly(warning)}</p>}
+      {rolesByMastheadOnly && (
+        <p>
+          Roles are checked by Masthead here, and not by the Switchboard itself.
+        </p>
+      )}
       {workflowsNearby && (
         <>
           <p>

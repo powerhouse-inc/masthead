@@ -113,7 +113,7 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
   const createPublication = withOneOrigin<NewPublication, NewDrive>(
     `masthead:new-publication:${base}:${desk.address}`,
     async ({ name, myName, timezone, language }, { nonce: origin }) => {
-      const variables = { origin, name, timezone, language };
+      const variables = { origin, driveId, name, timezone, language };
       const until = now() + PATIENCE;
       try {
         const value = await untilAnswered<NewDrive>(
@@ -126,6 +126,8 @@ export function createLiveNewsroom(options: LiveOptions): LiveNewsroom {
               { limit },
             ),
         );
+        // It may be in this very drive.
+        watch.wake();
         return { ok: true, value };
       } catch (error) {
         const latest = () => Promise.resolve(null);

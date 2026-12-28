@@ -2,7 +2,11 @@
 
 Every member of a publication can read all of its drafts, comments and settings. Nobody else can open them in Masthead or in Connect.
 
+In a drive that somebody made, whoever has a right to the drive can read them, too: see "The reactor flags are optional" in [Install](install.md).
+
 There is one way around that, and Masthead can't close it. If the workflow engine runs on the same Switchboard, everybody who can sign in there and create workflows can also create one with the trigger `document-event`. The engine then hands it every change to every document, without asking what its owner may read. This was shown on Powerhouse 6.3.9.
+
+Without the reactor's flags, such a workflow can also change or delete documents. Masthead doesn't publish a post that was changed that way.
 
 - **They can read** what changes in a publication: drafts, comments, settings and the names of its members.
 - **They can't publish.** Masthead seals every post that it sends, and its pieces refuse one without a valid seal.
