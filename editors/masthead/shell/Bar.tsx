@@ -2,7 +2,7 @@
 import { useEffect, type ReactNode } from "react";
 import { needsSay } from "../lib/drive-badge.js";
 import { hrefOf, type View } from "../lib/place.js";
-import { useNeedCount } from "../lib/use-need-count.js";
+import { useNeedCount } from "../views/use-need-count.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 import { usePlace } from "../lib/use-place.js";
 import { Icon, IconButton, LinkButton } from "../ui/index.js";

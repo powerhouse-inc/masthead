@@ -268,6 +268,7 @@ export function Plan({
           </div>
           <div className="flex flex-wrap items-start gap-2">
             <Button
+              decides
               look="solid"
               type="submit"
               busy={isBusy || steps.isBusy}

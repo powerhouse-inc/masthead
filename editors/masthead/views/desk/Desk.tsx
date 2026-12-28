@@ -10,9 +10,11 @@ import { quoted, slotOf, standing, titleOf } from "../../lib/standing.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk } from "../../lib/verdicts.js";
 import { EmptyState, LinkButton } from "../../ui/index.js";
+import { useUnsaved } from "../composer/drafts.js";
 import { ReadPanel } from "../ReadPanel.js";
 import { FirstSteps } from "./FirstSteps.js";
 import { Gaps } from "./Gaps.js";
+import { HeldWords } from "./HeldWords.js";
 import { Hero } from "./Hero.js";
 import { NeedRow } from "./NeedRow.js";
 import { OpenRowContext, ReadingContext } from "./open-rows.js";
@@ -39,7 +41,10 @@ function Needs() {
   const needs = useMemo(() => needsOf(posts, room, now), [posts, room, now]);
   const [held, setHeld] = useState<Held<Need>>(new Map());
   const rows = rowsOf(needs, held);
-  const count = needs.length;
+  const unsaved = useUnsaved().flatMap((one) =>
+    one.held === null ? [] : { ...one, held: one.held },
+  );
+  const count = needs.length + unsaved.length;
   const headline = useRef<HTMLHeadingElement>(null);
   const part = useFocusKeeper(headline);
   return (
@@ -52,7 +57,7 @@ function Needs() {
       >
         {count === 0 ? "Nothing needs you" : needsSay(count)}
       </h1>
-      {rows.length === 0 ? (
+      {rows.length + unsaved.length === 0 ? (
         <div className="mt-3">
           <EmptyState
             action={
@@ -67,6 +72,9 @@ function Needs() {
         </div>
       ) : (
         <ul className="mt-3">
+          {unsaved.map((one) => (
+            <HeldWords key={one.postId} one={one} />
+          ))}
           {rows.map(({ row, isGone }) => (
             <KeptRow
               key={row.key}

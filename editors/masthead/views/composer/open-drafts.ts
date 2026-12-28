@@ -6,11 +6,19 @@
  *
  * It knows no React. `drafts.tsx` hands it to the screens.
  */
-import type { Newsroom, Ready } from "../../lib/newsroom.js";
+import type { Newsroom, PostDoc, Ready } from "../../lib/newsroom.js";
+import { fieldsOf, isSaved, type Field } from "../../lib/words.js";
 import { titleOf } from "../../lib/standing.js";
 import { createBeside, type BesideWords } from "./beside.js";
-import { createDraft, type Draft } from "./draft.js";
-import { fitsInto, stillNewIn, textsOf } from "./fields.js";
+import { createDraft, type Draft, type Kept } from "./draft.js";
+import {
+  fitsInto,
+  isLocked,
+  stillNewIn,
+  textsOf,
+  type Texts,
+} from "./fields.js";
+import { isPassing } from "./saver.js";
 import {
   createKeeper,
   openSession,
@@ -32,6 +40,21 @@ export interface DraftsOptions {
   openPage?: typeof openSession;
 }
 
+/**
+ * Why words can't go into their post without the person: it is approved, others
+ * have changed the same text, it is out or put away, it isn't there any more, or
+ * it doesn't take them.
+ */
+export type Held = "approved" | "changed" | "closed" | "gone" | "refused";
+
+/** One text, as the person has it and as the post has it. */
+export interface Version {
+  field: Field;
+  mine: string;
+  /** Null if the post has no such text any more. */
+  theirs: string | null;
+}
+
 /** A post with words of this person that aren't saved, and isn't open. */
 export interface Unsaved {
   postId: string;
@@ -44,6 +67,9 @@ export interface Unsaved {
   beside: readonly BesideWords[];
   /** Whether the device has them. Otherwise they go with the page. */
   isKept: boolean;
+  /** Null if they go out by themselves, now or once there is a connection. */
+  held: Held | null;
+  versions: readonly Version[];
 }
 
 /** Something that couldn't be saved before signing out. */
@@ -62,8 +88,10 @@ export function createDrafts({
   storage,
   openPage = openSession,
 }: DraftsOptions) {
-  const personId = readyIn(newsroom)?.me.id ?? "";
-  const publicationId = readyIn(newsroom)?.publication.id ?? "";
+  const first = readyIn(newsroom);
+  if (!first) throw new Error("Drafts need somebody, and a publication.");
+  const personId = first.me.id;
+  const publicationId = first.publication.id;
   const drafts = new Map<string, Draft>();
   /**
    * Copies of earlier pages whose words are in the draft again. Each goes once
@@ -82,6 +110,7 @@ export function createDrafts({
     for (const listener of [...listeners]) listener();
   };
   let running: { keeper: Keeper; end: () => void } | null = null;
+  let isOver = false;
 
   const ready = () => {
     const next = readyIn(newsroom);
@@ -105,29 +134,40 @@ export function createDrafts({
       isAlive,
     });
     let count = ready()?.posts.length;
-    /** Whether the server has said how things are. */
-    const isSure = () => {
-      const now = ready();
-      return now !== null && now.online && now.asOf === undefined;
-    };
     let wasSure = isSure();
     if (wasSure) queueMicrotask(() => void goOn());
     const unsubscribe = newsroom.subscribe(() => {
+      // Nothing can be saved any more, and the device has all there is.
+      if (newsroom.isOver?.()) return end();
       for (const draft of [...drafts.values()]) draft.look();
       if (isSure() !== wasSure) {
         wasSure = !wasSure;
         if (wasSure) void goOn();
+        changed();
       }
       // One is gone, or is there again.
       const now = ready()?.posts.length;
       if (now !== count) changed();
       count = now;
     });
-    const end = () => {
-      unsubscribe();
-      page.end();
+    return {
+      keeper,
+      end() {
+        unsubscribe();
+        page.end();
+      },
     };
-    return { keeper, end };
+  }
+  /** At once. What isn't saved stays on the device, for the next page. */
+  function end() {
+    if (isOver) return;
+    isOver = true;
+    const all = [...drafts.values()];
+    drafts.clear();
+    for (const draft of all) draft.close();
+    running?.end();
+    running = null;
+    changed();
   }
   const run = () => (running ??= start());
   const isShown = (postId: string) => (shown.get(postId) ?? 0) > 0;
@@ -142,11 +182,44 @@ export function createDrafts({
     taken.delete(postId);
   }
 
+  /** Whether the server has said how things are. */
+  const isSure = () => {
+    const now = ready();
+    return now !== null && now.online && now.asOf === undefined;
+  };
+
+  /** What the post has by now in the place of these. */
+  const versionsOf = (
+    fields: readonly { field: Field; text: string }[],
+    post: PostDoc | undefined,
+  ): Version[] => {
+    const theirs = post ? (textsOf(post.state) as Partial<Texts>) : {};
+    return fields.map(({ field, text }) => ({
+      ...{ field, mine: text, theirs: theirs[field] ?? null },
+    }));
+  };
+  /** Why what a draft has doesn't go out by itself. */
+  function heldIn(draft: Draft): Held | null {
+    const { saving, post, leftovers } = draft.view();
+    if (saving.is === "held") return "approved";
+    if (saving.is === "clash") return "changed";
+    if (leftovers.length > 0)
+      return isLocked(post.state) ? "closed" : "changed";
+    return saving.is === "unsaved" && !isPassing(saving.why) ? "refused" : null;
+  }
+  /** The same for what an earlier page has left. `goOn` takes the others. */
+  function heldFrom(kept: Kept, post: PostDoc, isAlone: boolean): Held | null {
+    if (!isSure()) return null;
+    if (isLocked(post.state)) return "closed";
+    if (isAlone && fitsInto(kept, textsOf(post.state))) return null;
+    return "changed";
+  }
+
   /** The draft of a post, or null if there is no such post here. */
   function draftOf(postId: string): Draft | null {
     const known = drafts.get(postId);
     if (known) return known;
-    if (!postOf(postId)) return null;
+    if (isOver || !postOf(postId)) return null;
     const { keeper } = run();
     // Left there by an Undo while nobody was signed in.
     const own = keeper.own(postId);
@@ -184,6 +257,7 @@ export function createDrafts({
    * when it was written: otherwise the person looks at both, and chooses.
    */
   async function goOn(only?: string) {
+    if (isOver) return;
     const all = await run().keeper.all();
     for (const { isOwn, isKept: _, ...one } of all) {
       const { key, postId, kept } = one;
@@ -242,26 +316,46 @@ export function createDrafts({
   async function unsaved(): Promise<Unsaved[]> {
     // Whoever hasn't written anything here has no page yet.
     const now = ready();
-    if (!now) return [];
+    if (!now || isOver) return [];
     const byPost = new Map<string, Unsaved>();
     for (const [postId, draft] of drafts) {
       if (isShown(postId) || draft.isSaved()) continue;
-      const { post, isKept } = draft.view();
+      const { post, isKept, words, leftovers } = draft.view();
       const about = { postId, title: titleOf(post), isGone: false, isKept };
-      byPost.set(postId, { ...about, copies: [], beside: [] });
+      const saved = textsOf(post.state);
+      const open = fieldsOf(words)
+        .map((field) => ({ field, text: words[field] ?? "" }))
+        .filter(({ field, text }) => !isSaved(field, text, saved[field]));
+      byPost.set(postId, {
+        ...{ ...about, copies: [], beside: [], held: heldIn(draft) },
+        versions: versionsOf([...open, ...leftovers], post),
+      });
     }
-    for (const { isOwn, isKept, ...one } of await run().keeper.all()) {
+    const all = await run().keeper.all();
+    for (const { isOwn, isKept, ...one } of all) {
       const { key, postId, kept } = one;
       const post = postOf(postId);
       if (hidden.has(key) || (isOwn && drafts.has(postId))) continue;
       if (post && stillNewIn(kept, textsOf(post.state)).length === 0) continue;
       const title = post ? titleOf(post) : kept.title || "Untitled post";
       const known = byPost.get(postId);
+      const isAlone = all.filter((some) => some.postId === postId).length < 2;
+      const words = fieldsOf(kept.mine).map((field) => ({
+        ...{ field, text: kept.mine[field] ?? "" },
+      }));
+      const fields = post && stillNewIn(kept, textsOf(post.state));
+      const open = [...words, ...kept.leftovers].filter(
+        ({ field }) => !fields || fields.includes(field),
+      );
       byPost.set(postId, {
         ...{ postId, title, isGone: !post },
         copies: [...(known?.copies ?? []), one],
         beside: [],
         isKept: isKept && (known?.isKept ?? true),
+        held: post
+          ? (known?.held ?? heldFrom(kept, post, isAlone && !known))
+          : "gone",
+        versions: [...(known?.versions ?? []), ...versionsOf(open, post)],
       });
     }
     // Beside a post that is there, they are found where they were typed.
@@ -283,6 +377,8 @@ export function createDrafts({
           },
         ],
         isKept: known?.isKept ?? beside.unsent().get(postId)?.isKept ?? true,
+        held: "gone",
+        versions: known?.versions ?? [],
       });
     }
     return [...byPost.values()];
@@ -322,6 +418,7 @@ export function createDrafts({
     takeIn,
     /** What earlier pages have left of a post and it doesn't have. */
     async older(postId: string): Promise<Older[]> {
+      if (isOver) return [];
       const { keeper } = run();
       const found = await keeper.all();
       const draft = drafts.get(postId);
@@ -394,6 +491,14 @@ export function createDrafts({
       });
       return [...texts, ...files, ...notes];
     },
+    end,
+    isOver: () => isOver,
+    /** Whether nothing is left that could still go out, or would be lost. */
+    isIdle: () =>
+      drafts.size === 0 &&
+      [...uploads.values()].every((one) => one.view().length === 0) &&
+      !beside.isSending() &&
+      !beside.isLoose(),
     /** The app is closed. What is on its way still ends. */
     stop: () => {
       const end = running?.end;

@@ -177,6 +177,7 @@ export function RefusedPart({
       <Problems found={found} spot="media" />
       <div>
         <Button
+          decides
           look="solid"
           busy={isBusy}
           why={

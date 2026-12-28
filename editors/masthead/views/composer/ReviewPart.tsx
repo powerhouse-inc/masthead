@@ -107,7 +107,7 @@ function Next(props: ReviewPartProps) {
   }
   const back = (state.status === "IN_REVIEW" || state.status === "APPROVED") &&
     mayBack && (
-      <Button look="quiet" onClick={() => void takeBack()}>
+      <Button decides look="quiet" onClick={() => void takeBack()}>
         Take it back to draft
       </Button>
     );
@@ -142,6 +142,7 @@ function Next(props: ReviewPartProps) {
             </p>
             {mayBack && (
               <Button
+                decides
                 look="solid"
                 busy={steps.isBusy}
                 onClick={() => void steps.resubmit()}
@@ -194,7 +195,11 @@ function Next(props: ReviewPartProps) {
           <>
             <p>Archived. The text is kept as it was, and nothing goes out.</p>
             {can(room.me.role, "archive", false) && (
-              <Button busy={steps.isBusy} onClick={() => void steps.restore()}>
+              <Button
+                decides
+                busy={steps.isBusy}
+                onClick={() => void steps.restore()}
+              >
                 Restore it
               </Button>
             )}

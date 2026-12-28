@@ -250,6 +250,88 @@ describe("words of a page that is gone", () => {
   });
 });
 
+describe("words that can’t go out by themselves", () => {
+  async function left(before: (all: ReturnType<typeof browser>) => unknown) {
+    const all = browser();
+    all.inside.setOnline(false);
+    const first = all.open("a");
+    first.open("kettle");
+    first.get("kettle")!.write("excerpt", "From the train");
+    first.end();
+    await before(all);
+    await settled();
+    const second = all.open("b");
+    // Nobody is asked while it isn't clear how things are.
+    expect(await second.unsaved()).toMatchObject([{ held: null }]);
+    all.inside.setOnline(true);
+    await settled();
+    return { ...all, second };
+  }
+  const dario = ({ inside }: ReturnType<typeof browser>) =>
+    inside.deskOf("dario").snapshot();
+
+  it("are told with both versions, if the post was approved", async () => {
+    const { second, post } = await left(async (all) => {
+      const { posts, actions } = dario(all);
+      const [answer] = await Promise.all([
+        actions.approve(posts.find(({ id }) => id === "kettle")!),
+        settled(),
+      ]);
+      expect(answer).toMatchObject({ ok: true });
+    });
+    expect(post().status).toBe("APPROVED");
+    const [one, ...others] = await second.unsaved();
+    expect(others).toEqual([]);
+    expect(one).toMatchObject({
+      ...{ postId: "kettle", held: "approved" },
+      versions: [
+        { field: "excerpt", mine: "From the train", theirs: post().excerpt },
+      ],
+    });
+  });
+
+  it("and if somebody has changed the same text", async () => {
+    const { second } = await left(async (all) => {
+      const { contentRevision } = all.post();
+      const words = { excerpt: "By Dario" };
+      await Promise.all([
+        dario(all).actions.editPost("kettle", words, contentRevision),
+        settled(),
+      ]);
+    });
+    expect(await second.unsaved()).toMatchObject([
+      {
+        held: "changed",
+        versions: [{ mine: "From the train", theirs: "By Dario" }],
+      },
+    ]);
+  });
+});
+
+describe("words whose answer got lost", () => {
+  it("are one’s own, so what was typed since goes on by itself", async () => {
+    const all = browser();
+    const first = all.open("a");
+    first.open("kettle");
+    all.inside.loseNextAnswer();
+    first.get("kettle")!.write("excerpt", "Arrived");
+    await vi.advanceTimersByTimeAsync(900);
+    expect(all.post().excerpt).toBe("Arrived");
+    // The page is closed before it hears of it.
+    first.get("kettle")!.write("excerpt", "Arrived, and more");
+    const kept = new Map(all.items);
+    all.alive.delete("a");
+    first.end();
+    all.items.clear();
+    for (const [key, value] of kept) all.items.set(key, value);
+    const second = all.open("b");
+    second.open("tram");
+    await settled();
+    expect(all.post().excerpt).toBe("Arrived, and more");
+    expect(await second.unsaved()).toEqual([]);
+  });
+});
+
 describe("a device that is full", () => {
   it("is never said to keep anything, on no screen and not at the door", async () => {
     const { inside, open, device } = browser();

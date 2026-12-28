@@ -44,6 +44,7 @@ export function NextStep(
       {step === "judge" && view.news.length === 0 && <Verdict {...props} />}
       {step === "submit" && isReady && (
         <Button
+          decides
           look="solid"
           busy={steps.isBusy}
           onClick={() => void steps.submit()}

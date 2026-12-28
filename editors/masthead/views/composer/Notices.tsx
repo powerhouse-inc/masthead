@@ -4,12 +4,13 @@ import type { PostDoc } from "../../lib/newsroom.js";
 import { channelTrouble, inSentence } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { quoted } from "../../lib/standing.js";
-import { capital, joined } from "../../lib/time.js";
+import { joined } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
 import { fieldsOf, type Field } from "../../lib/words.js";
 import { Button, useToaster } from "../../ui/index.js";
 import type { Draft, DraftView, Kept, Leftover } from "./draft.js";
 import { useOlder } from "./drafts.js";
+import { isLocked, textsOf, type Texts } from "./fields.js";
 import { fieldName } from "./naming.js";
 import {
   canRewrite,
@@ -18,6 +19,7 @@ import {
   withRewrite,
 } from "./refused.js";
 import { useRemembered } from "./remember.js";
+import { Versions } from "./Versions.js";
 
 function Notice({
   children,
@@ -87,6 +89,7 @@ export const Notices = memo(function Notices({
         <OlderWords
           key={one.key}
           kept={one.kept}
+          post={view.post}
           fields={draft.stillNew(one.kept)}
           onTake={() => takeIn(one)}
           onForget={() => say({ text: gone, undo: forget(one) })}
@@ -204,53 +207,63 @@ export function leftoverSays(
 /** From a page that crashed, or was closed while it was offline. */
 function OlderWords({
   kept,
+  post,
   fields,
   onTake,
   onForget,
 }: {
   kept: Kept;
+  post: PostDoc;
   fields: readonly Field[];
   onTake: () => void;
   onForget: () => void;
 }) {
   const room = useRoom();
   const now = useMinute();
-  const [isShown, setShown] = useState(false);
+  const [isShown, setShown] = useState(true);
   const { mine, leftovers } = kept;
-  const texts = [
+  const saved = textsOf(post.state) as Partial<Texts>;
+  const versions = [
     ...fieldsOf(mine).map((field) => ({ field, text: mine[field] ?? "" })),
     ...leftovers,
-  ].filter(({ field }) => fields.includes(field));
+  ]
+    .filter(({ field }) => fields.includes(field))
+    .map(({ field, text }) => ({
+      ...{ field, mine: text, theirs: saved[field] ?? null },
+    }));
   const names = joined([...new Set(fields)].map((one) => fieldName(one, room)));
+  const isClosed = isLocked(post.state);
   return (
     <Notice
+      isUrgent
       actions={
         <>
-          <Button look="solid" onClick={onTake}>
-            Put them in
-          </Button>
+          {isClosed ? (
+            versions.map(({ field, mine: text }) => (
+              <CopyButton key={`${field} ${text}`} text={text} />
+            ))
+          ) : (
+            <Button look="solid" onClick={onTake}>
+              Put yours in
+            </Button>
+          )}
           <Button aria-expanded={isShown} onClick={() => setShown(!isShown)}>
-            {isShown ? "Hide them" : "Look at them"}
+            {isShown ? "Hide both" : "Look at both"}
           </Button>
           <Button look="quiet" onClick={onForget}>
-            Throw them away
+            Throw yours away
           </Button>
         </>
       }
     >
       <b className="font-semibold">
-        This device has words of yours that weren’t saved.
+        This device has words of yours that aren’t saved.
       </b>{" "}
-      You wrote them {room.times.when(kept.at, now)}: {names}.
-      {isShown &&
-        texts.map(({ field, text }) => (
-          <div key={`${field} ${text}`} className="mt-2">
-            <span className="text-mh-sm text-mh-ink-soft">
-              {capital(fieldName(field, room))}
-            </span>
-            <Excerpt text={text || "Nothing: you had emptied it."} />
-          </div>
-        ))}
+      You wrote them {room.times.when(kept.at, now)}: {names}.{" "}
+      {isClosed
+        ? "The post can’t be changed any more. Copy what you need."
+        : "The post has changed since, so choose which version it is to have."}
+      {isShown && <Versions versions={versions} />}
     </Notice>
   );
 }

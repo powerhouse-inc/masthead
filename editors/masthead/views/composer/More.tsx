@@ -3,7 +3,7 @@ import { can } from "../../../../lib/roles.js";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { slotOf } from "../../lib/standing.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
-import { Button, Menu, useSure } from "../../ui/index.js";
+import { Button, Menu, useSure, useWaits } from "../../ui/index.js";
 import type { Draft } from "./draft.js";
 import { useSteps } from "./use-steps.js";
 
@@ -12,6 +12,7 @@ export function More({ draft, post }: { draft: Draft; post: PostDoc }) {
   const now = useMinute();
   const steps = useSteps(draft);
   const sure = useSure();
+  const waits = useWaits();
   const { status } = post.state;
   if (status === "ARCHIVED" || !can(room.me.role, "archive", false)) {
     return null;
@@ -44,8 +45,8 @@ export function More({ draft, post }: { draft: Draft; post: PostDoc }) {
         {
           key: "archive",
           label: "Archive",
-          hint,
-          isOff: isGoing,
+          hint: waits ?? hint,
+          isOff: isGoing || waits !== null,
           onSelect: () => void archive(),
         },
       ]}

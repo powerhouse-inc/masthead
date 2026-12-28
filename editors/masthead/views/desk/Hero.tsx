@@ -10,7 +10,7 @@ import { placesOf, stuckPlaces } from "../../lib/places.js";
 import { titleOf, turnOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useRoom } from "../../lib/use-newsroom.js";
-import { useNeedCount } from "../../lib/use-need-count.js";
+import { useNeedCount } from "../use-need-count.js";
 import { useRun } from "../../lib/use-run.js";
 import { awaitsReviewBy } from "../../lib/waiting.js";
 import {

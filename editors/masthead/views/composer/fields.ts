@@ -69,16 +69,22 @@ export function holds(text: string, words: string): boolean {
 
 /**
  * Whether these words can go into the post without asking anybody: nobody has
- * changed what they were made from, and none of them have lost their place.
+ * changed what they were made from, and none of them have lost their place. What
+ * was on its way may have arrived, and then it is one's own.
  */
 export const fitsInto = (
-  { mine, base, leftovers }: Kept,
+  { mine, base, sent, leftovers }: Kept,
   server: Texts,
 ): boolean =>
   leftovers.length === 0 &&
-  fieldsOf(mine).every((field) =>
-    isSaved(field, base[field], at(server, field)),
-  );
+  fieldsOf(mine).every((field) => {
+    const theirs = at(server, field);
+    const last = sent[field];
+    return (
+      isSaved(field, base[field], theirs) ||
+      (last !== undefined && isSaved(field, last, theirs))
+    );
+  });
 
 /** The texts that a device has kept and the post doesn't have. */
 export const stillNewIn = (

@@ -166,6 +166,7 @@ export function After({
       {isOnBlog && can(room.me.role, "takeOffBlog", false) && (
         <div className="mt-2 -ml-2.5">
           <Button
+            decides
             look="quiet"
             busy={steps.isBusy}
             onClick={() => void takeOff()}
