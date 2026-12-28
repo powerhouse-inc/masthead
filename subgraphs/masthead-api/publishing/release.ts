@@ -213,7 +213,9 @@ type Found =
   | { value: Copy; number: number; wanted: Wanted[]; row: Row }
   | { problem: string }
   /** Nobody can say just now, and why. */
-  | { later: string };
+  | { later: string }
+  /** That is asked for now, and the next look knows it. */
+  | "unasked";
 
 interface Sealed {
   copies: SealedRow[];
@@ -271,6 +273,10 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
       let next: Decision;
       try {
         copy = await copyFor(at, delivery, row, sealed, moment);
+        if (copy === "unasked") {
+          step.isLater = true;
+          continue;
+        }
         if ("value" in copy && copy.wanted.length > 0) {
           step.wanted.push(...copy.wanted);
           continue;
@@ -345,7 +351,7 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
     delivery: Delivery,
     row: Row,
     { copies, files, images }: Sealed,
-    { since }: Moment,
+    { since, historyOf }: Moment,
   ): Promise<Found> {
     const { id } = at.post.header;
     const state = at.post.state.global;
@@ -367,7 +373,8 @@ export function createRelease(parts: PublisherParts, { hold, handOver }: Next) {
         return { problem: troubleOf(settings, channelId) ?? why };
       }
       const rules = rulesOf(settings);
-      const history = await parts.checkHistory(id, at.publication.header.id);
+      const history = historyOf(at);
+      if (!history) return "unasked";
       if ("later" in history) {
         const { later } = history;
         sayOnce("A post's history couldn't be read", `${id}: ${later}`);

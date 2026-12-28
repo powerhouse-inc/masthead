@@ -25,6 +25,7 @@ import {
   iso,
   nothing,
   type At,
+  type HistoryOf,
   type Hold,
   type PostAction,
   type PublisherParts,
@@ -61,7 +62,7 @@ export function createStart(parts: PublisherParts, hold: Hold) {
   const { ledger } = parts;
 
   /** Starts the publishing if it is time and everything holds. */
-  async function startIfDue(at: At): Promise<At | Step> {
+  async function startIfDue(at: At, historyOf: HistoryOf): Promise<At | Step> {
     const { post, publication } = at;
     const { id } = post.header;
     const state = post.state.global;
@@ -105,7 +106,8 @@ export function createStart(parts: PublisherParts, hold: Hold) {
     }
     if (Date.now() - slotAt > GRACE) return missed("TOO_LATE");
 
-    const history = await parts.checkHistory(id, publication.header.id);
+    const history = historyOf(at);
+    if (!history) return nothing(Date.now() + ASK_AGAIN);
     if ("later" in history) {
       sayOnce("A post's history couldn't be read", `${id}: ${history.later}`);
       // It is late by now, so admins have to know. It goes on all the same.

@@ -1,6 +1,7 @@
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { PEOPLE } from "../testing.js";
+import { createPublisher } from "./publisher.js";
 import { createWorld, day, NOT_SENT, type World } from "./testing.js";
 
 let world: World;
@@ -120,6 +121,62 @@ describe("one look at a post", () => {
     await world.at("09:05", id);
     expect(world.stateOf(id).status).toBe("PUBLISHED");
     expect(await world.ledger.held(id)).toBeUndefined();
+  });
+
+  describe("whose history takes long to check", () => {
+    const slow = () => {
+      // So long a look waits, and no longer.
+      world.publisher = createPublisher(world.parts, () => true, 20);
+      const answer = Promise.withResolvers<{ ok: true }>();
+      world.history.mockReturnValueOnce(answer.promise);
+      return () => answer.resolve({ ok: true });
+    };
+
+    it("holds up no other post, and nobody who works on the publication", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      const other = await world.post({ to: [[hook, "POST"]] });
+      const isRead = slow();
+      world.clock("09:00");
+      // The look itself ends, so the others in the line get their turn.
+      await world.publisher.look(id);
+      expect(world.history).toHaveBeenCalledTimes(1);
+      const { driveId } = world;
+      const change = { driveId, tagline: "Every day" };
+      await world.api.run("mastheadUpdateSettings", change, PEOPLE.admin);
+      await world.publisher.look(other);
+      await vi.waitFor(() =>
+        expect(world.engine.arrived.map((one) => one.channelId)).toEqual([
+          hook,
+        ]),
+      );
+      // Nobody asks twice at the same time.
+      await world.publisher.look(id);
+      const calls = world.history.mock.calls.filter(([asked]) => asked === id);
+      expect(calls).toHaveLength(1);
+      isRead();
+      await world.publisher.idle();
+      expect(world.deliveryOf(id, x).status).toBe("SENT");
+    });
+
+    it("is asked again if the post has changed meanwhile", async () => {
+      const id = await world.post({ to: [[x, "POST"]] });
+      const isRead = slow();
+      world.clock("09:00");
+      await world.publisher.look(id);
+      const comment = { id: crypto.randomUUID(), text: "Wait" };
+      const who = { by: { id: PEOPLE.editor }, at: new Date().toISOString() };
+      await world.api.write(
+        id,
+        Post.actions.addComment({ ...comment, ...who }),
+      );
+      // What was true of the post before says nothing of it now.
+      world.history.mockResolvedValue({ ok: false, reason: "Changed." });
+      isRead();
+      await world.publisher.idle();
+      expect(world.history).toHaveBeenCalledTimes(2);
+      expect(world.engine.tries).toEqual([]);
+      expect((await world.ledger.held(id))?.reason).toBe("Changed.");
+    });
   });
 
   describe("whose history can't be read just now", () => {

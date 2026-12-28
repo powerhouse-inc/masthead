@@ -1373,21 +1373,37 @@ describe("what still has to hold after the start", () => {
   /** A refused text that somebody has changed, and somebody else approved. */
   async function changedText() {
     const id = await sent(REFUSED);
+    await changesText(id, x);
+    expect(status(id)).toBe("QUEUED");
+    return id;
+  }
+  async function changesText(id: string, channelId: string) {
     const { editor, author } = PEOPLE;
     const at = new Date().toISOString();
     const { reopenDestination, reviewDestination } = Post.actions;
-    const change = { channelId: x, text: "Changed", by: { id: author }, at };
+    const change = { channelId, text: "Changed", by: { id: author }, at };
     await world.api.write(id, reopenDestination(change));
-    const contentHash = destinationFingerprint(world.stateOf(id), x);
-    const review = { channelId: x, verdict: "APPROVE", contentHash } as const;
+    const contentHash = destinationFingerprint(world.stateOf(id), channelId);
+    const review = { channelId, verdict: "APPROVE", contentHash } as const;
     const rules = world.rulesNow();
     await world.api.write(
       id,
       reviewDestination({ ...review, rules, by: { id: editor }, at }),
     );
-    expect(status(id)).toBe("QUEUED");
-    return id;
   }
+
+  it("the history is checked once, however many texts were changed", async () => {
+    const places = [x, await world.channel("x"), await world.channel("x")];
+    world.engine.fate = () => REFUSED;
+    const id = await world.post({ to: places.map((one) => [one, "POST"]) });
+    await world.at("09:00", id);
+    for (const channelId of places) await changesText(id, channelId);
+    world.engine.fate = () => SENT;
+    world.history.mockClear();
+    await world.at("09:05", id);
+    expect(world.engine.arrived).toHaveLength(3);
+    expect(world.history).toHaveBeenCalledTimes(1);
+  });
 
   it("a changed text needs an approval that counts by today's rules", async () => {
     const id = await changedText();

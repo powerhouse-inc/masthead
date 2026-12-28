@@ -115,6 +115,12 @@ What a crash leaves between the steps of line 6:
 - **started, no rows:** the next look adds a row for each delivery without one. It
   names the last copy from before the start that has the hash of what started.
 
+`checkHistory` is asked outside the locks, once for each look: while somebody
+disturbs its reads, it can take more than a minute. The answer counts only for the
+revisions of the post and the publication that it was asked about. A look waits for
+it for 5 seconds. After that others get their turn, and the post is looked at again
+as soon as the answer is there.
+
 `checkHistory` sees only what this reactor has judged again so far. The door is
 the first barrier (`accepted.ts`), and this is the second one, not the only one.
 

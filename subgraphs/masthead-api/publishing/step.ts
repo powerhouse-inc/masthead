@@ -115,8 +115,16 @@ export const nothing = (next: number | null = null): Step => ({
 
 export type IsOn = Awaited<ReturnType<Engine["available"]>>;
 
+/**
+ * What is known of the history of the post as it is now. Undefined if that isn't
+ * known yet: then it is asked for, outside the locks, and the post is looked at
+ * again. It can take more than a minute while somebody disturbs it.
+ */
+export type HistoryOf = (at: At) => History | undefined;
+
 /** What a look knows of the world around the post. */
 export interface Moment {
+  historyOf: HistoryOf;
   /** When the look began. */
   since: string;
   isOn: IsOn;

@@ -7,7 +7,7 @@
  * its deliveries, `release.ts` what may go now, `hand-over.ts` the send itself,
  * and `words.ts` what people are told.
  */
-import { within } from "../../../processors/post-index/patience.js";
+import { TooLate, within } from "../../../processors/post-index/patience.js";
 import { publicationLock, settle } from "../access.js";
 import type { Engine } from "../engine/engine.js";
 import { logFailure } from "../errors.js";
@@ -35,6 +35,7 @@ import {
   SECOND,
   type At,
   type Flight,
+  type History,
   type Hold,
   type IsOn,
   type Moment,
@@ -45,6 +46,8 @@ import {
 import { ENGINE_SILENT, FOREIGN, OPEN } from "./words.js";
 
 export type { PublisherParts } from "./step.js";
+
+const CHECK_LIMIT = 5 * SECOND;
 
 /** An engine that takes longer to say whether it runs counts as off. */
 const ENGINE_LIMIT = 30 * SECOND;
@@ -75,6 +78,8 @@ export function createPublisher(
   parts: PublisherParts,
   /** Whether this process publishes. What waits for its turn then doesn't go. */
   isOn: () => boolean = () => true,
+  /** How long a look waits for the check of a history. */
+  patience = CHECK_LIMIT,
 ) {
   const { ledger, engine } = parts;
   /** The deliveries that this process is busy with, outside the locks. */
@@ -149,6 +154,47 @@ export function createPublisher(
     );
   }
 
+  /** What a check of the history has said, and of which state of the post. */
+  interface Checked {
+    seen: string;
+    history: History;
+  }
+  /** What took too long for the look that asked, for the next one. */
+  const checked = new Map<string, Checked>();
+  /** The posts whose history is being checked. */
+  const checking = new Set<string>();
+
+  /** Everything that the answer depends on. With another one, it is no answer. */
+  const seenIn = ({ post, publication }: At) =>
+    JSON.stringify([post, publication].map(({ header }) => header.revision));
+
+  /**
+   * Checks the history, without a lock. While somebody disturbs it that can take
+   * more than a minute, and others have posts that are due. So a look waits for a
+   * few seconds only, and the next one follows as soon as the answer is there.
+   */
+  async function check(at: At): Promise<Checked | undefined> {
+    const { id } = at.post.header;
+    if (checking.has(id)) return undefined;
+    checking.add(id);
+    const seen = seenIn(at);
+    const task = parts
+      .checkHistory(id, at.publication.header.id)
+      .then((history) => ({ seen, history }))
+      .finally(() => checking.delete(id));
+    try {
+      return await within(task, patience);
+    } catch (error) {
+      if (!(error instanceof TooLate)) throw error;
+      const run = async () => {
+        checked.set(id, await task);
+        return true;
+      };
+      begin(id, { deliveryId: `history ${id}`, run });
+      return undefined;
+    }
+  }
+
   /**
    * Does whatever is to do for the post now, and says when to look again. What
    * is sent goes on after this returns.
@@ -157,11 +203,27 @@ export function createPublisher(
     if (!isOn()) return null;
     // A failure to get a file counts for this look, and older ones don't.
     const since = iso();
+    // One answer for each look. The next one asks anew.
+    let known = checked.get(postId);
+    checked.delete(postId);
     // Everything is had at the first turn, unless the post changes meanwhile.
     for (let turn = 0; turn < 5; turn++) {
       const engineIs = await engineState(engine);
-      const step = await underLocks(postId, (at) => goOn(at, since, engineIs));
+      const unasked: At[] = [];
+      const historyOf = (at: At) => {
+        if (known?.seen === seenIn(at)) return known.history;
+        unasked.push(at);
+        return undefined;
+      };
+      const step = await underLocks(postId, (at) =>
+        goOn(at, { since, isOn: engineIs, historyOf }),
+      );
       for (const task of step.tasks) begin(postId, task);
+      const asks = unasked.at(-1);
+      if (asks) {
+        known = await check(asks);
+        if (known) continue;
+      }
       if (step.wanted.length === 0) return step.next;
       for (let from = 0; from < step.wanted.length; from += 4) {
         const files = await Promise.all(
@@ -175,7 +237,7 @@ export function createPublisher(
     return Date.now() + ASK_AGAIN;
   }
 
-  async function goOn(at: At, since: string, engineIs: IsOn): Promise<Step> {
+  async function goOn(at: At, moment: Omit<Moment, "isClosed">): Promise<Step> {
     const isClosed =
       (await driveIsClosed(at.driveId)) && (await isIntact(at.publication));
     const { status } = at.post.state.global;
@@ -183,11 +245,11 @@ export function createPublisher(
     if (!isDue(at.post)) await ledger.letGo(at.post.header.id);
     else if (!isClosed) await hold(at.post, OPEN, true);
     if (status !== "PUBLISHING" && isClosed) {
-      const started = await startIfDue(at);
+      const started = await startIfDue(at, moment.historyOf);
       if ("next" in started) return started;
       at = started;
     }
-    return deliver(at, { since, isOn: engineIs, isClosed });
+    return deliver(at, { ...moment, isClosed });
   }
 
   async function deliver(at: At, moment: Moment): Promise<Step> {
