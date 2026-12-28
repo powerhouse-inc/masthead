@@ -16,6 +16,11 @@ export const PHONE = 760;
 export const PhoneContext = createContext(false);
 export const useIsPhone = (): boolean => useContext(PhoneContext);
 
+/** Above it, a post has three columns: see `.mh-cols` in ui/composer.css. */
+export const THREE_COLUMNS = 1280;
+export const ColumnsContext = createContext(false);
+export const useHasThreeColumns = (): boolean => useContext(ColumnsContext);
+
 /**
  * Layouts in code count in sixteenths of a `rem`: a pixel, unless the reader has
  * set a larger text in their browser. Then everything on the line grows with it.

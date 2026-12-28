@@ -6,7 +6,7 @@ import type { RunItem } from "../lib/runsheet.js";
 import {
   DRAFTS,
   draftsOf,
-  NEXT,
+  nextPosts,
   runLook,
   runState,
   runTime,
@@ -70,6 +70,14 @@ function useOpenPost(): string | null {
   return view === "post" ? id : null;
 }
 
+/** The posts whose words are only on this device. */
+function useUnsavedIds(): ReadonlySet<string> {
+  const unsaved = useUnsaved();
+  return useMemo(() => new Set(unsaved.map(({ postId }) => postId)), [unsaved]);
+}
+
+const NotSaved = () => <span className="mh-item-red">Not saved yet</span>;
+
 const GoingOut = memo(function GoingOut({
   items,
 }: {
@@ -78,21 +86,24 @@ const GoingOut = memo(function GoingOut({
   const room = useRoom();
   const now = useMinute();
   const open = useOpenPost();
+  const unsaved = useUnsavedIds();
   if (items.length === 0) return null;
   return (
     <Group name="next" title="Going out next">
       <ol className="mh-goingout">
-        {items.slice(0, NEXT).map((item) => (
+        {nextPosts(items).map((item) => (
           <li key={item.key} data-look={runLook(item)}>
             <a
               className="mh-item"
               href={hrefOf("post", item.post.id)}
+              title={runTitle(item, room)}
               aria-current={item.post.id === open ? "page" : undefined}
             >
               <b dir="auto">{runTitle(item, room)}</b>
               <span>
                 {runTime(item, now, room)}. {runState(item, room)}
               </span>
+              {unsaved.has(item.post.id) && <NotSaved />}
             </a>
           </li>
         ))}
@@ -104,8 +115,11 @@ const GoingOut = memo(function GoingOut({
 const Drafts = memo(function Drafts() {
   const { posts, me } = useReady();
   const open = useOpenPost();
-  const unsaved = useUnsaved();
-  const mine = useMemo(() => draftsOf(posts, me.id), [posts, me.id]);
+  const unsaved = useUnsavedIds();
+  const mine = useMemo(
+    () => draftsOf(posts, me.id, unsaved),
+    [posts, me.id, unsaved],
+  );
   if (mine.length === 0) return null;
   return (
     <Group name="drafts" title="Your drafts">
@@ -115,13 +129,12 @@ const Drafts = memo(function Drafts() {
             <a
               className="mh-item"
               href={hrefOf("post", post.id)}
+              title={titleOf(post)}
               aria-current={post.id === open ? "page" : undefined}
             >
               <StatusMark status={post.state.status} bare />
               <b dir="auto">{titleOf(post)}</b>
-              {unsaved.some(({ postId }) => postId === post.id) && (
-                <span className="mh-item-red">Not saved yet</span>
-              )}
+              {unsaved.has(post.id) && <NotSaved />}
             </a>
           </li>
         ))}

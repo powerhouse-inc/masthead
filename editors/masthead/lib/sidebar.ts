@@ -10,6 +10,19 @@ import { capital, joined } from "./time.js";
 
 export const NEXT = 5;
 
+/** Each post once, with what leaves of it next. */
+export function nextPosts(items: readonly RunItem[]): RunItem[] {
+  const seen = new Set<string>();
+  const found: RunItem[] = [];
+  for (const item of items) {
+    if (found.length === NEXT) break;
+    if (seen.has(item.post.id)) continue;
+    seen.add(item.post.id);
+    found.push(item);
+  }
+  return found;
+}
+
 /**
  * How sure it is that it goes out. `trouble` is approved and stays here all the
  * same. Never told by a colour alone: `runState` has the words.
@@ -52,11 +65,13 @@ const parsed = (at: string | null | undefined) => (at ? Date.parse(at) : 0);
 /**
  * Texts of this person that nobody has been asked to read yet, or that came
  * back with changes, the last edited first. Ideas have no text, and stand on
- * the board. As its filter does, it goes by the author.
+ * the board. As its filter does, it goes by the author. Words that aren't saved
+ * are newer than any that are, so they are never cut off.
  */
 export const draftsOf = (
   posts: readonly PostDoc[],
   personId: string,
+  unsaved: ReadonlySet<string> = new Set(),
 ): PostDoc[] =>
   posts
     .filter(
@@ -66,11 +81,14 @@ export const draftsOf = (
     )
     .map((post) => ({
       post,
-      at: parsed(post.state.updatedAt ?? post.state.createdAt),
+      at: unsaved.has(post.id)
+        ? Infinity
+        : parsed(post.state.updatedAt ?? post.state.createdAt),
     }))
     .sort(
       (one, other) =>
-        other.at - one.at || one.post.id.localeCompare(other.post.id),
+        Number(other.at > one.at) - Number(other.at < one.at) ||
+        one.post.id.localeCompare(other.post.id),
     )
     .map(({ post }) => post);
 

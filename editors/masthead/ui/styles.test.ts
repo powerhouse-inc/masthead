@@ -60,6 +60,40 @@ describe("the app's own rules", () => {
     expect(shared.map(([name, files]) => [name, ...files])).toEqual([]);
   });
 
+  it("of the frame are the frame's alone, also with an attribute", () => {
+    // Everything stands in these, so other files say what changes in them.
+    const forAll = new Set([".mh", ".mh-app", ".mh-float", ".mh-slab"]);
+    const alone = /^ {2,4}(\.mh[\w-]*)(?:\[[^\]]*\]|:[\w-]+)*(?: \{|,)$/gm;
+    const namesIn = (file: string) =>
+      new Set([...read(file).matchAll(alone)].map(([, name]) => name));
+    const frame = [...namesIn("ui/tokens.css")].filter(
+      (name) => !forAll.has(name),
+    );
+    const clashes = styles
+      .filter((file) => file !== "ui/tokens.css")
+      .flatMap((file) =>
+        frame
+          .filter((name) => namesIn(file).has(name))
+          .map((name) => `${name} in ${file}`),
+      );
+    expect(clashes).toEqual([]);
+  });
+
+  it("measure one box, which is there once", () => {
+    const measured = styles.flatMap((file) =>
+      [...read(file).matchAll(/(\.mh-[\w-]+) \{\s+container: mh \//g)].map(
+        ([, name]) => name.slice(1),
+      ),
+    );
+    expect(measured).toHaveLength(1);
+    const uses = files.filter(
+      (file) =>
+        file.endsWith(".tsx") &&
+        new RegExp(`(?<![\\w-])${measured[0]}(?![\\w-])`).test(read(file)),
+    );
+    expect(uses).toEqual(["App.tsx"]);
+  });
+
   it("of one screen aren't named by another, where they mean something else", () => {
     // Its pills are everybody's.
     const shared = new Set(["ui/picker.css .mh-pick"]);

@@ -3,7 +3,7 @@ import { roomFor, withChannel } from "../../dev/testing.js";
 import type { PostState } from "../../lib/newsroom.js";
 import { SAMPLE_NOW } from "../../dev/sample.js";
 import { allProblems } from "./advice.js";
-import { obstaclesOf, stepOf, withoutApproval } from "./step.js";
+import { asksHere, obstaclesOf, stepOf, withoutApproval } from "./step.js";
 
 const noor = roomFor("noor");
 const dario = roomFor("dario");
@@ -23,6 +23,33 @@ describe("the next step", () => {
     expect(stepOf(state, noor.room)).toBe("approved");
     const rules = { ...noor.room.rules, requiredApprovals: 3 };
     expect(stepOf(state, { ...noor.room, rules })).toBe("resubmit");
+  });
+});
+
+describe("whether the review asks this person for something", () => {
+  const asks = (who: typeof noor, id: string) =>
+    asksHere(who.post(id), who.room, SAMPLE_NOW);
+
+  it("does while their approval is missing", () => {
+    expect(asks(dario, "kettle")).toBe(true);
+    expect(asks(noor, "kettle")).toBe(false);
+  });
+
+  it("doesn't while they write, also after a request for changes", () => {
+    expect(noor.post("cafe").state.status).toBe("CHANGES_REQUESTED");
+    expect(asks(noor, "cafe")).toBe(false);
+    expect(asks(roomFor("mika"), "zip")).toBe(false);
+  });
+
+  it("does while a place waits for them, and not for those who can't help", () => {
+    expect(asks(dario, "glue")).toBe(true);
+    expect(asks(dario, "letter41")).toBe(true);
+    expect(asks(roomFor("mika"), "glue")).toBe(false);
+  });
+
+  it("doesn't once nobody is asked any more", () => {
+    expect(asks(dario, "sewing")).toBe(false);
+    expect(asks(dario, "hinge")).toBe(false);
   });
 });
 

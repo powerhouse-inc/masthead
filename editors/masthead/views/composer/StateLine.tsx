@@ -34,14 +34,24 @@ function useIsAway(mark: Element | null): boolean {
     const head = mark?.closest("header");
     if (!head) return;
     const page = head.closest(".mh-scroll");
-    // What is under the band isn't in view.
-    const band = page?.querySelector(".mh-top")?.clientHeight ?? 0;
-    const observer = new IntersectionObserver(
-      ([{ isIntersecting }]) => setAway(!isIntersecting),
-      { root: page, rootMargin: `-${band}px 0px 0px` },
-    );
-    observer.observe(head);
-    return () => observer.disconnect();
+    const top = page?.querySelector(".mh-top");
+    if (!top) return;
+    let observer: IntersectionObserver | null = null;
+    // What is under the band isn't in view, and a phone that is turned has
+    // another band.
+    const band = new ResizeObserver(() => {
+      observer?.disconnect();
+      observer = new IntersectionObserver(
+        ([{ isIntersecting }]) => setAway(!isIntersecting),
+        { root: page, rootMargin: `-${top.clientHeight}px 0px 0px` },
+      );
+      observer.observe(head);
+    });
+    band.observe(top);
+    return () => {
+      band.disconnect();
+      observer?.disconnect();
+    };
   }, [mark]);
   return isAway;
 }
