@@ -62,7 +62,7 @@ const run = async (name: string, args: object) => {
 };
 /** Whatever goes on by itself, without a call that hangs. */
 const settle = async () => {
-  for (let n = 0; n < 40; n++) await new Promise((go) => setImmediate(go));
+  for (let n = 0; n < 150; n++) await new Promise((go) => setImmediate(go));
 };
 const look = async (id: string, minutes = 1) => {
   world.clock(minutes);

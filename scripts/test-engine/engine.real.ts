@@ -3,7 +3,7 @@
  * are checked. Run it after every update of Powerhouse: Masthead starts runs
  * with resolvers that aren't documented.
  *
- *     pnpm test:engine
+ *     pnpm test:engine engine.real
  *
  * It works in a copy of the project, on four ports from MASTHEAD_TEST_PORT on
  * (20500), and in MASTHEAD_TEST_FOLDER, or a temporary folder that is deleted

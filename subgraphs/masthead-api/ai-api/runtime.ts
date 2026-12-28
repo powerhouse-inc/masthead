@@ -6,7 +6,7 @@ import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import type { IProcessorHostModule } from "@powerhousedao/reactor-browser";
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
 import { logFailure } from "../errors.js";
-import { switchboard } from "../permissions/switchboard.js";
+import { existing } from "../permissions/by-id.js";
 import { serverBudgetFrom } from "../ai/budget.js";
 import type { AiSettings, Environment } from "../ai/deps.js";
 import { POLL_MS, tick } from "../ai/jobs.js";
@@ -172,7 +172,7 @@ async function start(subgraph?: BaseSubgraph): Promise<Runtime> {
 
 /** As the publication's document says now, read as the Switchboard. */
 async function publicationSettings(publicationId: string): Promise<AiSettings> {
-  const document = await switchboard().client.read.get(publicationId);
+  const document = await existing(publicationId);
   return (document.state as unknown as { global: AiSettings }).global;
 }
 

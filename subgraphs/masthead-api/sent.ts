@@ -5,6 +5,7 @@
 import type { Action, Operation } from "document-model";
 import { createHash } from "node:crypto";
 import { timeOf } from "./door-checks.js";
+import { withOwnId } from "./permissions/own-id.js";
 import { switchboard } from "./permissions/switchboard.js";
 import type { PostTables } from "./post-tables.js";
 
@@ -83,12 +84,18 @@ async function areIn(
   const found: Operation[] = [];
   let cursor: string | undefined = "";
   while (cursor !== undefined) {
-    const page = await read.getOperations(
-      postId,
-      { scopes: ["global"] },
-      { timestampFrom },
-      { cursor, limit: 200 },
-    );
+    const paging = { cursor, limit: 200 };
+    const page: Awaited<ReturnType<typeof read.getOperations>> =
+      await withOwnId(
+        () =>
+          read.getOperations(
+            postId,
+            { scopes: ["global"] },
+            { timestampFrom },
+            paging,
+          ),
+        "readable",
+      );
     found.push(...page.results);
     cursor = page.nextCursor;
   }

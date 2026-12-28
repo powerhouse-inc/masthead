@@ -17,7 +17,7 @@ import { logFailure } from "../../subgraphs/masthead-api/errors.js";
 import { withLock } from "../../subgraphs/masthead-api/locks.js";
 import { remembered } from "../../subgraphs/masthead-api/permissions/create.js";
 import {
-  drivePolicy,
+  policiesOf,
   sameGrants,
 } from "../../subgraphs/masthead-api/permissions/policy.js";
 import {
@@ -53,8 +53,14 @@ export const postIndexFactoryBuilder = (
   patience: Partial<Patience & { hostWait: number; healAfter: number }> = {},
 ) => {
   // A subgraph isn't told the Switchboard's key, and has no client of its own
-  // outside a request. The API needs both.
-  introduce({ host: module.host, client: module.client });
+  // outside a request. The API needs both, and the reactor's own look at the
+  // documents and at what hangs under what, which only processors get.
+  introduce({
+    host: module.host,
+    client: module.client,
+    relations: module.getReadModel<IDocumentIndexer>("document-indexer"),
+    view: module.getReadModel<IDocumentView>("document-view"),
+  });
   // To look at the files of a post before they go out.
   introduceAttachments(module.attachments);
   // For what AI makes: it saves files outside a request, too.
@@ -257,6 +263,8 @@ async function looksLikeOurs(
   return (
     state?.global.name === SYSTEM_DRIVE &&
     state.auth?.creator === key &&
-    sameGrants(state.auth.grants ?? [], drivePolicy(key).grants)
+    policiesOf(driveDocumentType, key).some(({ grants }) =>
+      sameGrants(state.auth?.grants ?? [], grants),
+    )
   );
 }

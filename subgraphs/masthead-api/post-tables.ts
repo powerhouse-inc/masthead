@@ -1,5 +1,5 @@
 /**
- * What the API remembers of posts, in tables of its own. The documents have the
+ * What the API remembers, in tables of its own. The documents have the
  * last word: nothing here decides alone whether something may be published.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
@@ -22,6 +22,15 @@ export interface PostsDB {
     kind: "slot" | "slug";
     value: string;
     post_id: string;
+  };
+  /** Which publication has which address: see `addresses.ts`. */
+  addresses: {
+    /** One publication for each, whatever happens. */
+    slug: string;
+    publication_id: string;
+    drive_id: string;
+    /** It has moved away since, and old links still lead to it. */
+    is_former: boolean;
   };
   /** What the door was about to pass on, for whoever sends it again. */
   sent: {
@@ -139,6 +148,14 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
       "value",
       "post_id",
     ])
+    .execute();
+  await db.schema
+    .createTable("addresses")
+    .ifNotExists()
+    .addColumn("slug", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("drive_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("is_former", "boolean", (col) => col.notNull())
     .execute();
   await db.schema
     .createTable("sent")

@@ -11,6 +11,7 @@ import { lookAgain } from "../../processors/post-index/queries.js";
 import { Publication } from "../../document-models/publication/index.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
 import { problem, refusal, type Words } from "./errors.js";
+import { withOwnId } from "./permissions/own-id.js";
 import { POST_WORDS } from "./post-errors.js";
 import { beforeChange } from "./room/news.js";
 
@@ -81,7 +82,9 @@ export async function apply(
 ) {
   const end = await beforeChange(documentId);
   try {
-    const handle = await write.execute(documentId, "main", actions);
+    const handle = await withOwnId(() =>
+      write.execute(documentId, "main", actions),
+    );
     const { job } = await handle.readable;
     lookAgain(documentId);
     return job.result;

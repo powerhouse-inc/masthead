@@ -219,7 +219,9 @@ export const day = (time: string) => `2099-01-05T${time}:00.000Z`;
 export type World = Awaited<ReturnType<typeof createWorld>>;
 
 export async function createWorld() {
-  const { api, driveId } = await createNewsroom();
+  const { api, driveId } = await createNewsroom({
+    relationalDb: testDatabase,
+  });
   const { admin, editor, author } = PEOPLE;
   const publicationId = api.documents("masthead/publication", driveId)[0].header
     .id;

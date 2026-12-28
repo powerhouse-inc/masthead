@@ -6,10 +6,10 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
-import { createNames } from "./blog/names.js";
+import { moveTo } from "./addresses.js";
+import { hadReaders } from "./blog/readers.js";
 import { tellSiteOfBlog } from "./blog/runtime.js";
-import { problem } from "./errors.js";
-import { withLock } from "./locks.js";
+import { requireStorable } from "./door-checks.js";
 import { renameDrive } from "./permissions/drive.js";
 import { driveOf, type PublicationDocument } from "./permissions/find.js";
 import { requireSettled } from "./replans.js";
@@ -21,10 +21,8 @@ import {
   checkedLanguage,
   checkedTimezone,
   DONE,
-  SLUGS,
-  slugsById,
 } from "./shared.js";
-import { write } from "./writes.js";
+import { rehearse, write } from "./writes.js";
 
 export interface SettingsArgs {
   name?: string | null;
@@ -48,40 +46,31 @@ export const settingsStep = (args: SettingsArgs) =>
   });
 
 /**
- * Saves settings with `write`, while nobody else can take their address, and
- * gives the drive its new name. The address that the blog leaves goes on leading
- * to it.
+ * Saves settings with `write`. An address is entered first, so that no two
+ * publications have one (`addresses.ts`). The drive gets its new name last, as
+ * nobody else has to wait for that.
  */
 export async function savingSettings(
-  { relationalDb }: Pick<BaseSubgraph, "relationalDb">,
-  { name, slug, takeOver }: SettingsArgs,
+  args: SettingsArgs,
   publication: PublicationDocument,
   write: () => Promise<void>,
 ): Promise<true> {
-  const names = createNames(relationalDb);
+  const { name, slug, takeOver } = args;
   const { id } = publication.header;
-  const before = publication.state.global.slug;
-  const save = async () => {
-    const isMoving = slug != null && slug !== before;
-    if (isMoving) await names.leave(id, before);
-    await write();
-    if (isMoving) tellSiteOfBlog(id);
-    if (name != null) await renameDrive(driveOf(publication), name.trim());
-    return true as const;
-  };
-  if (slug == null) return save();
-  return withLock(SLUGS, async () => {
-    const slugs = await slugsById();
-    slugs.delete(id);
-    if ([...slugs.values()].includes(slug)) {
-      throw problem(
-        "SLUG_TAKEN",
-        "This address is taken on this Switchboard. Choose another one.",
-      );
-    }
-    await names.requireUnused(id, slug, takeOver ?? false);
-    return save();
-  });
+  if (slug == null) await write();
+  else {
+    // Refused input must not get as far as the table.
+    const step = settingsStep(args);
+    requireStorable([step]);
+    rehearse(Publication, publication, [step]);
+    await moveTo(publication, slug, write, {
+      takeOver: takeOver ?? false,
+      hadReaders: await hadReaders(id),
+    });
+    if (slug !== publication.state.global.slug) tellSiteOfBlog(id);
+  }
+  if (name != null) await renameDrive(driveOf(publication), name.trim());
+  return true;
 }
 
 export const settingsEntries = <TSubgraph extends BaseSubgraph>(
@@ -113,7 +102,7 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
         if (timezone && timezone !== publication.state.global.timezone) {
           requireSettled(drive.id);
         }
-        return savingSettings(call.subgraph, call.args, publication, () =>
+        return savingSettings(call.args, publication, () =>
           write(call.request, Publication, publication, [step]),
         );
       }),

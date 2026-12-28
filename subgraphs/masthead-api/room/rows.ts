@@ -9,10 +9,15 @@
  */
 import { Post } from "../../../document-models/post/index.js";
 import type { Authors } from "../../../lib/authors.js";
-import { keptTables } from "../accepted.js";
+import { ownTables } from "../accepted.js";
 import { withLock } from "../locks.js";
-import { driveOf, type PublicationDocument } from "../permissions/find.js";
-import { switchboard } from "../permissions/switchboard.js";
+import { ifNotGone } from "../permissions/by-id.js";
+import {
+  documentsIn,
+  driveOf,
+  isPost,
+  type PublicationDocument,
+} from "../permissions/find.js";
 import type { PostsDB } from "../post-tables.js";
 
 export interface Row {
@@ -58,7 +63,7 @@ export async function wakeRow(postId: string): Promise<() => void> {
     else underWay.delete(postId);
   };
   try {
-    const db = await keptTables();
+    const db = await ownTables();
     await inLine(postId, () =>
       db
         .updateTable("room")
@@ -85,7 +90,7 @@ export async function beginRow(
   publicationId: string,
   postId: string,
 ): Promise<void> {
-  const db = await keptTables();
+  const db = await ownTables();
   await db
     .insertInto("room")
     .values(begun(publicationId, postId))
@@ -111,7 +116,7 @@ export async function saveRow(
   const isSame =
     before?.revision === revision && before.rests_since === restsSince;
   if (isSame) return;
-  const db = await keptTables();
+  const db = await ownTables();
   await inLine(postId, async () => {
     const isStill = changesOf(postId) === seen && !underWay.has(postId);
     const now = { ...row, rests_since: isStill ? restsSince : null };
@@ -126,27 +131,18 @@ export async function saveRow(
 /** So many documents are looked at, or rows written, at once. */
 const PAGE = 100;
 
-/** The posts that hang in the publication's drive, without the table. */
+/**
+ * The posts that hang in the publication's drive, without the table. Refuses if
+ * one of them can't be found just now: it would be forgotten for good.
+ */
 async function postIdsIn(publication: PublicationDocument): Promise<string[]> {
-  const { read } = switchboard().client;
   const { id } = publication.header;
+  const type = Post.documentModel.global.id;
   const found: string[] = [];
-  let cursor: string | undefined = "0";
-  while (cursor !== undefined) {
-    const page = await read.getOutgoingRelationshipEdges(
-      ...([driveOf(publication), "child", undefined] as const),
-      { cursor, limit: PAGE },
-    );
-    const documents = await read.getMany(
-      page.results.map(({ targetId }) => targetId),
-    );
-    for (const document of documents) {
-      const isPost = Post.utils.isDocumentOfType(document);
-      if (isPost && document.state.global.publicationId === id) {
-        found.push(document.header.id);
-      }
+  for await (const post of documentsIn(driveOf(publication), type, ifNotGone)) {
+    if (isPost(post) && post.state.global.publicationId === id) {
+      found.push(post.header.id);
     }
-    cursor = page.nextCursor;
   }
   return found;
 }
@@ -160,7 +156,7 @@ export async function rowsFor(
   publication: PublicationDocument,
 ): Promise<Listed[]> {
   const { id } = publication.header;
-  const db = await keptTables();
+  const db = await ownTables();
   const filled = await db
     .selectFrom("room_filled")
     .selectAll()

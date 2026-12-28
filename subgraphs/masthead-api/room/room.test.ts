@@ -38,7 +38,7 @@ const [ada, eli, bo, rae] = [
 let reactor: TestReactor;
 let room: Newsroom;
 beforeAll(async () => {
-  reactor = await createTestReactor();
+  reactor = await createTestReactor({ relationalDb: testDatabase });
 }, 60_000);
 beforeEach(async () => {
   // One test has another Switchboard, and the last one started counts.
@@ -257,7 +257,9 @@ describe("mastheadRoom", () => {
   });
 
   it("waits for the end if it looks right between two groups", async () => {
-    const { api, driveId } = await createNewsroom();
+    const { api, driveId } = await createNewsroom({
+      relationalDb: testDatabase,
+    });
     const enter = () => api.run<RoomAnswer>("mastheadRoom", { driveId }, bo.id);
     await enter();
     // Something that the next question has to read.
@@ -279,7 +281,9 @@ describe("mastheadRoom", () => {
   });
 
   it("knows who is in no group after a change of a role broke off", async () => {
-    const { api, driveId } = await createNewsroom();
+    const { api, driveId } = await createNewsroom({
+      relationalDb: testDatabase,
+    });
     const enter = () => api.run<RoomAnswer>("mastheadRoom", { driveId }, bo.id);
     expect((await enter()).me.role).toBe("AUTHOR");
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -924,7 +928,7 @@ it("begins another reading for what changes the moment one ends", async () => {
 });
 
 it("begins before a trade or after it, and never in the middle", async () => {
-  const { api, driveId } = await createNewsroom();
+  const { api, driveId } = await createNewsroom({ relationalDb: testDatabase });
   const run = <T>(name: string, args: object) =>
     api.run<T>(name, args as Record<string, unknown>, ada.id);
   const pair: string[] = [];

@@ -158,8 +158,7 @@ describe("an address that the blog had before", () => {
     expect(await at(old)).toBe(now);
     await take({ takeOver: true });
     expect(world.api.publication(other.driveId).slug).toBe(old);
-    // Nothing is out there yet, so the old links are still good.
-    expect(await at(old)).toBe(now);
+    expect(await at(old)).toBeNull();
     // Its own old ones are nobody else's.
     await settings({ slug: named() });
     await settings({ slug: now });

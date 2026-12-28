@@ -11,7 +11,9 @@ import { groupDocumentType } from "@powerhousedao/shared/document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { logFailure, problem } from "../errors.js";
 import { makeDocument, remember, remembered } from "./create.js";
-import { groupPolicy, postPolicy } from "./policy.js";
+import { formerKeys } from "./find.js";
+import { withOwnId } from "./own-id.js";
+import { policyOf } from "./policy.js";
 import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
 
@@ -31,6 +33,12 @@ const NO_ANSWER =
   "The Switchboard couldn't test its permissions. Look at its log for the reason, and restart it.";
 const NOT_TESTED =
   "Masthead hasn't tested the Switchboard's permissions yet. Try again in a moment. If that doesn't help, restart it.";
+
+/** The former keys that whoever runs the Switchboard has given up. */
+const LOST_KEYS = "MASTHEAD_LOST_KEYS";
+
+const otherKey = (keys: string) =>
+  `The publications on this Switchboard belong to another key of it, ${keys}, and only that key can change them. Put that key back, as .ph/.keypair.json in the Switchboard's folder or in PH_RENOWN_PRIVATE_KEY, and restart the Switchboard. If it is lost, nobody can work on them again. To go on without them, set ${LOST_KEYS}=${keys} and restart it.`;
 
 /** Set by this project's own tests, which sign nobody in with Renown. */
 const TESTS_WITHOUT_RENOWN = "MASTHEAD_TESTS_TRUST_ANY_SIGN_IN";
@@ -132,18 +140,34 @@ async function probe(): Promise<string | undefined> {
   });
   try {
     if (!(await isEnforcing())) return FLAGS;
-    const { evaluations } = await switchboard().client.write.evaluateActions(
-      (await remembered(PROBE)) ?? (await createProbe()),
-      "main",
-      [comment(MEMBER), comment(SOMEBODY_ELSE)],
-      { address: MEMBER, key: "did:key:probe" },
-    );
+    // Before anything is made with a key that is there by mistake.
+    const former = await missingKeys();
+    if (former.length > 0) return otherKey(former.join(","));
+    const ask = (id: string) =>
+      switchboard().client.write.evaluateActions(
+        id,
+        "main",
+        [comment(MEMBER), comment(SOMEBODY_ELSE)],
+        { address: MEMBER, key: "did:key:probe" },
+      );
+    const probeId = (await remembered(PROBE)) ?? (await createProbe());
+    const { evaluations } = await withOwnId(() => ask(probeId), "readable");
     const [own, forged] = evaluations.map(({ decision }) => decision);
     return own === "allow" && forged === "deny" ? undefined : FLAGS;
   } catch (error) {
     logFailure("The permissions couldn't be tested", error);
     return NO_ANSWER;
   }
+}
+
+/** The keys of older publications, but for those that are lost. */
+async function missingKeys(): Promise<string[]> {
+  const lost = (process.env[LOST_KEYS] ?? "")
+    .split(",")
+    .map((key) => key.trim().toLowerCase());
+  return (await formerKeys()).filter(
+    (key) => !lost.includes(key.toLowerCase()),
+  );
 }
 
 /**
@@ -172,7 +196,7 @@ async function createProbe(): Promise<string> {
   // drive, and nobody looks for them there.
   const group = await makeDocument({
     type: groupDocumentType,
-    policy: groupPolicy(key),
+    policy: policyOf(groupDocumentType, key),
     global: {
       name: "Permission test",
       description: driveId,
@@ -184,9 +208,10 @@ async function createProbe(): Promise<string> {
   const { global } = Post.utils.createDocument().state;
   const probeId = await makeDocument({
     type: Post.documentModel.global.id,
-    policy: postPolicy(key, groups),
+    policy: policyOf(Post.documentModel.global.id, key, groups),
     global: { ...global, driveId },
     driveId,
+    isTest: true,
   });
   await remember(probeId, PROBE);
   return probeId;

@@ -12,9 +12,10 @@ import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { NOBODY, type Authors, type Writers } from "../../../lib/authors.js";
 import type { Role } from "../../../lib/roles.js";
-import { keptTables } from "../accepted.js";
+import { ownTables } from "../accepted.js";
 import { logFailure } from "../errors.js";
 import { approvedWith, type ApprovedVersion } from "../approved.js";
+import { ifNotGone } from "../permissions/by-id.js";
 import { madeFor } from "../permissions/create.js";
 import {
   findPublication,
@@ -118,6 +119,11 @@ export class Room {
   private readonly unnamed = new Map<string, number>();
   /** What changes together at this moment, and isn't read until it is over. */
   private readonly held = new Set<string>();
+  /**
+   * The posts that the reactor couldn't find when they were last read, though
+   * they aren't gone. They stay as they were, and are read again each time.
+   */
+  readonly absent = new Set<string>();
   /** The posts that were made since the copy has begun. */
   private readonly made = new Set<string>();
   /** The publication, once it is known which posts are its own. */
@@ -360,6 +366,7 @@ export class Room {
     const taken = new Set<string>();
     const posts = new Map<string, RoomPost>();
     let publication: Awaited<ReturnType<Room["readPublication"]>> | undefined;
+    const kept = new Set<string>();
     try {
       for (let pass = 0; pass < MOST_PASSES; pass++) {
         const ids = this.due();
@@ -380,6 +387,10 @@ export class Room {
           for (const post of found) posts.set(post.id, post);
         }
       }
+      for (const id of taken) {
+        if (id === publicationId || posts.has(id)) continue;
+        if (await isOnlyAbsent(id)) kept.add(id);
+      }
     } catch (error) {
       // The next one has to, then.
       for (const id of taken) this.stale.add(id);
@@ -389,6 +400,12 @@ export class Room {
     // At once: whoever comes from here on has to begin another one.
     this.running = undefined;
     taken.delete(publicationId);
+    for (const id of kept) {
+      taken.delete(id);
+      this.absent.add(id);
+      // The next one looks again.
+      this.stale.add(id);
+    }
     this.put(taken, posts, publication);
   }
 
@@ -410,6 +427,7 @@ export class Room {
     for (const id of ids) {
       const post = posts.get(id);
       const before = this.entries.get(id);
+      const wasAbsent = this.absent.delete(id);
       if (!post) {
         if (!before) continue;
         this.entries.delete(id);
@@ -418,6 +436,7 @@ export class Room {
         continue;
       }
       const isOther =
+        wasAbsent ||
         before?.revision !== post.revision ||
         (before.post !== null && besides(before.post) !== besides(post));
       this.entries.set(id, {
@@ -474,7 +493,7 @@ export class Room {
     /** Those that this reading has already, to go on from. */
     read: ReadonlyMap<string, RoomPost>,
   ): Promise<RoomPost[]> {
-    const db = await keptTables();
+    const db = await ownTables();
     // Before the documents, so that no change of one is missed.
     const seen = new Map(ids.map((id) => [id, changesOf(id)]));
     const rows = await db
@@ -547,12 +566,22 @@ export class Room {
   }
 }
 
+/** Whether a post that wasn't found isn't gone for certain. */
+async function isOnlyAbsent(id: string): Promise<boolean> {
+  try {
+    await ifNotGone(id);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The version of each post that was approved last, as it was kept. */
 async function lastVersions(
   ids: readonly string[],
 ): Promise<Map<string, ApprovedVersion>> {
   if (ids.length === 0) return new Map();
-  const db = await keptTables();
+  const db = await ownTables();
   const rows = await db
     .selectFrom("approved")
     .innerJoin(

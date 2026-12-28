@@ -131,6 +131,12 @@
       "type": "var",
       "description": "Set it to true if this is so: Everybody who can sign in here and create workflows may read all drafts. Then Masthead doesn't warn admins of it any more. It gives nobody any right.",
       "required": false
+    },
+    {
+      "name": "MASTHEAD_LOST_KEYS",
+      "type": "var",
+      "description": "Only after the Switchboard has lost its key: the former key, a did:key, or several with commas between them. Masthead then goes on without the publications that belong to it.",
+      "required": false
     }
   ]
 }

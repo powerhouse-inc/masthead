@@ -30,7 +30,7 @@ import { publicationLock } from "../access.js";
 import type { SendResult } from "../engine/results.js";
 import { AskLater } from "../engine/runtime.js";
 import { withLock } from "../locks.js";
-import { introduced } from "../permissions/switchboard.js";
+import { introduced, switchboard } from "../permissions/switchboard.js";
 import type { DriveId } from "../permissions/find.js";
 import { postLock } from "../post-access.js";
 import { PEOPLE } from "../testing.js";
@@ -679,10 +679,8 @@ async function play(seed: number, isCalm = false, steps = STEPS) {
     readable.catch(() => {});
     return { ...handle, readable };
   }, "execute");
-  life.gateAll(read, [
-    ...["get", "getMany", "find", "resolveIdOrSlug"],
-    ...["getIncomingRelationships", "getOutgoingRelationshipEdges"],
-  ]);
+  life.gateAll(read, [...["get", "getMany", "find", "resolveIdOrSlug"]]);
+  life.gateAll(switchboard().relations, ["getIncoming", "getOutgoing"]);
   life.gateAll(api.permissions, [
     ...["getDocumentProtection", "getDocumentPermissions"],
     ...["loadPermissionSnapshots"],

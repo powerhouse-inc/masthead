@@ -13,6 +13,7 @@ import {
 import { wordsOf } from "../../../lib/words.js";
 import { logFailure } from "../errors.js";
 import { standingRows } from "../permissions/audit.js";
+import { withOwnId } from "../permissions/own-id.js";
 import { switchboard } from "../permissions/switchboard.js";
 import type { PostDocument } from "../post-access.js";
 
@@ -42,12 +43,14 @@ async function rowsOf(
   const found: Operation[] = [];
   let cursor: string | undefined = String(from);
   while (cursor !== undefined) {
-    const page = await read.getOperations(
-      postId,
-      { scopes: [scope] },
-      undefined,
-      { cursor, limit: 200 },
-    );
+    const paging = { cursor, limit: 200 };
+    const page: Awaited<ReturnType<typeof read.getOperations>> =
+      // Somebody can have taken the post's id as a slug.
+      await withOwnId(
+        () =>
+          read.getOperations(postId, { scopes: [scope] }, undefined, paging),
+        "readable",
+      );
     found.push(...page.results);
     cursor = page.nextCursor;
   }

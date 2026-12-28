@@ -21,7 +21,7 @@ import {
   type Origin,
 } from "./permissions/create.js";
 import { groupsIn } from "./permissions/find.js";
-import { postPolicy } from "./permissions/policy.js";
+import { policyOf } from "./permissions/policy.js";
 import { switchboard } from "./permissions/switchboard.js";
 import {
   asItIs,
@@ -151,7 +151,7 @@ async function make(
   const postId = await createDocument({
     origin,
     type: TYPE,
-    policy: postPolicy(switchboard().host.key, groupsIn(publication)),
+    policy: policyOf(TYPE, switchboard().host.key, groupsIn(publication)),
     global,
     driveId: drive.id,
     listed: true,

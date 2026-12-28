@@ -10,17 +10,22 @@ import {
   type Grant,
   type PHDocument,
 } from "document-model";
+import { problem } from "../errors.js";
 import { datedAfter } from "../writes.js";
 import {
   createDocument,
   forget,
   idOf,
   isOurs,
+  isRemembered,
+  NOT_IN_USE,
   remember,
   remembered,
   unmark,
 } from "../permissions/create.js";
-import { findAll } from "../permissions/find.js";
+import { byId, existing, ifNotGone } from "../permissions/by-id.js";
+import { documentsIn } from "../permissions/find.js";
+import { freeNow, withOwnId } from "../permissions/own-id.js";
 import { hangsOnlyUnder } from "../permissions/parents.js";
 import {
   groupPolicy,
@@ -125,23 +130,50 @@ async function isSound(
   );
 }
 
-/** Reads a document that may be gone. */
-async function read(id: string): Promise<PHDocument | undefined> {
-  return (await switchboard().client.read.getMany([id])).at(0);
-}
-
 /** The channel's document, if it has one that nobody else can use. */
 export async function findDocument<TKind extends Kind>(
   kind: TKind,
   channelId: string,
 ): Promise<Kinds[TKind] | undefined> {
   const id = await remembered(noteFor(kind, channelId));
-  const document = id && (await read(id));
+  const document = id && (await byId(id));
   const driveId = await knownDrive();
   if (!document || !driveId || !(await isSound(document, kind, driveId))) {
     return undefined;
   }
+  // The engine is only told the id, and looks for the document by itself.
+  await freeNow(document.header.id);
   return document as Kinds[TKind];
+}
+
+/**
+ * Refuses while one of the channel's documents, or their drive, only can't be
+ * found. Call it before anything is changed: a workflow that can't be found
+ * doesn't say whether something is going out, and one half would go or be
+ * replaced without the other.
+ */
+export async function requireFindable(channelId: string): Promise<void> {
+  const ids: (string | undefined)[] = [await knownDrive()];
+  for (const kind of KINDS)
+    ids.push(await remembered(noteFor(kind, channelId)));
+  for (const id of ids) if (id) await ifNotGone(id);
+}
+
+/**
+ * Refuses if the channel has a document that may be in use, though it can't be
+ * used now. Whoever connects the channel hasn't asked to delete one.
+ */
+async function requireNone(kind: Kind, channelId: string): Promise<void> {
+  const id = await remembered(noteFor(kind, channelId));
+  if (!id || (await isRemembered(id, NOT_IN_USE))) return;
+  if (!(await ifNotGone(id))) return;
+  // Without its drive it looks wrong, too.
+  const driveId = await knownDrive();
+  if (driveId) await ifNotGone(driveId);
+  throw problem(
+    "CHANGED",
+    "This channel's connection was changed past Masthead, so it can't be used, and nothing was changed now. Disconnect the channel, which deletes the connection, and connect it again.",
+  );
 }
 
 /**
@@ -156,9 +188,11 @@ export async function needDocument(
   const driveId = await lockedDrive();
   const found = await findDocument(kind, channelId);
   if (found) {
+    await forget(found.header.id, NOT_IN_USE);
     await allowOperations(kind, found);
     return found.header.id;
   }
+  await requireNone(kind, channelId);
   await deleteDocument(kind, channelId, beforeDeleting);
 
   const type = TYPES[kind];
@@ -168,6 +202,7 @@ export async function needDocument(
   };
   const id = await idOf(type, origin);
   // Before it exists, so that it is found again, whatever happens.
+  await remember(id, NOT_IN_USE);
   await remember(id, noteFor(kind, channelId));
   const { state } = await switchboard().client.read.newDocument(type);
   const { global } = state as unknown as { global: object };
@@ -179,21 +214,26 @@ export async function needDocument(
     driveId,
     listed: false,
   });
+  await forget(id, NOT_IN_USE);
   return id;
 }
 
 /** Applies actions to one of the documents, all or none. */
 export async function apply(id: string, actions: Action[]): Promise<void> {
   const { client } = switchboard();
-  const document = await client.read.get(id);
+  const document = await existing(id);
   const dated = datedAfter(document, actions);
-  const handle = await client.write.execute(id, "main", dated);
+  const handle = await withOwnId(() => client.write.execute(id, "main", dated));
   const { job } = await handle.readable;
   if (job.result?.allApplied) return;
   throw new Error(`A change of a ${document.header.documentType} was refused`);
 }
 
-/** Deletes the channel's document. Does nothing if there is none. */
+/**
+ * Deletes the channel's document. Does nothing if there is none. Only for a
+ * channel that somebody disconnects or that is certainly gone, and for what
+ * `requireNone` lets through.
+ */
 export async function deleteDocument(
   kind: Kind,
   channelId: string,
@@ -202,14 +242,19 @@ export async function deleteDocument(
   const note = noteFor(kind, channelId);
   const id = await remembered(note);
   if (!id) return;
-  if (await read(id)) {
+  if (await ifNotGone(id)) {
+    // So that this can be finished by whatever comes next.
+    await remember(id, NOT_IN_USE);
     await before(id);
     await unmark(id);
-    const deleted = await switchboard().client.write.deleteDocument(id);
+    const { write } = switchboard().client;
+    const remove = () => write.deleteDocument(id);
+    const deleted = await withOwnId(remove, "written", id);
     await deleted.readable;
   }
   // Last, or a crash before it would leave the document behind for good.
   await forget(id, note);
+  await forget(id, NOT_IN_USE);
 }
 
 /** The workflows of all channels. */
@@ -217,7 +262,7 @@ export async function allWorkflows(): Promise<Workflow[]> {
   const driveId = await knownDrive();
   if (!driveId) return [];
   const found: Workflow[] = [];
-  for (const document of await findAll(TYPES.workflow)) {
+  for await (const document of documentsIn(driveId, TYPES.workflow)) {
     if (await isSound(document, "workflow", driveId)) {
       found.push(document as Workflow);
     }

@@ -4,7 +4,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: true,
-    include: ["scripts/test-engine/engine.real.ts"],
+    include: ["scripts/test-engine/*.real.ts"],
+    // Both use the same ports, and one of them measures.
+    fileParallelism: false,
+    // What they print is a part of the result, also for an agent.
+    silent: false,
     // The tests go on from each other.
     bail: 1,
     testTimeout: 180_000,

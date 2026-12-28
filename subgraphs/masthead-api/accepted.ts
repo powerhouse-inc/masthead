@@ -28,20 +28,25 @@ export function keepAcceptedIn(database: IRelationalDb): void {
   holder[KEY] = database;
 }
 
-/** The API's own tables, also outside a request. */
-export async function keptTables(): Promise<PostTables> {
+/** The Switchboard's database, for whatever has no request to get it from. */
+export function ownDatabase(): IRelationalDb {
   const relationalDb = holder[KEY];
   // A guess would let something be refused later that was let in.
-  if (!relationalDb) throw new Error("Nobody has said where dates are kept");
-  return postTables({ relationalDb });
+  if (!relationalDb)
+    throw new Error("Nobody has said where dates and addresses are kept");
+  return relationalDb;
 }
+
+/** The API's own tables in it. */
+export const ownTables = async (): Promise<PostTables> =>
+  postTables({ relationalDb: ownDatabase() });
 
 /** Notes the date of something before the reactor gets it. */
 export async function noteAccepted(
   { admins }: Groups,
   date: number,
 ): Promise<void> {
-  const db = await keptTables();
+  const db = await ownTables();
   const latest = new Date(date).toISOString();
   await db
     .insertInto("accepted")
@@ -61,7 +66,7 @@ export async function noteAccepted(
  * back does it still lie ahead.
  */
 export async function afterAccepted({ admins }: Groups): Promise<number> {
-  const db = await keptTables();
+  const db = await ownTables();
   const row = await db
     .selectFrom("accepted")
     .select("latest")

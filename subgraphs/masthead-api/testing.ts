@@ -34,6 +34,7 @@ import {
 } from "@powerhousedao/shared/document-drive";
 import { createTestRelationalDb } from "@powerhousedao/shared/processors/testing";
 import {
+  createAction,
   decide,
   documentFromCreation,
   headNewDocument,
@@ -54,7 +55,7 @@ import { keepAcceptedIn } from "./accepted.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { madeFor } from "./permissions/create.js";
 import { testPermissions } from "./permissions/enforcement.js";
-import { introduce } from "./permissions/switchboard.js";
+import { introduce, type Switchboard } from "./permissions/switchboard.js";
 import {
   authorization,
   doorsOf,
@@ -109,6 +110,26 @@ export const testDatabase = {
     (database ??= createTestRelationalDb()).createNamespace(name),
 } as unknown as Database;
 
+const databases = new WeakMap<object, Database>();
+let count = 0;
+
+/**
+ * The same, but with tables that only this Switchboard has. Two in one file
+ * would share the addresses otherwise. One that starts again has the same
+ * permission tables, and goes on with these.
+ */
+export function databaseOf(permissions: Permissions): Database {
+  const known = databases.get(permissions);
+  if (known) return known;
+  const suffix = `_${++count}`;
+  const own = {
+    createNamespace: (name: string) =>
+      testDatabase.createNamespace(`${name}${suffix}`),
+  } as unknown as Database;
+  databases.set(permissions, own);
+  return own;
+}
+
 const MODELS = [
   driveDocumentModelModule,
   ...groupModels,
@@ -129,8 +150,11 @@ const modelFor = (type: string) => {
 class Store {
   /** What the next write builds on. */
   private readonly written = new Map<string, PHDocument>();
+  /** How many operations each has in each scope. */
+  private readonly revisions = new Map<string, Record<string, number>>();
   /** What reads see, a moment after the write. */
   readonly documents = new Map<string, PHDocument>();
+  private readonly deleted = new Map<string, PHDocument>();
   /** Under how many documents each one hangs, and which. */
   readonly parents = new Map<string, Set<string>>();
   /** What hangs under each document, the oldest first. */
@@ -169,28 +193,36 @@ class Store {
   readonly read = {
     get: async (id: string, view?: { subject?: AuthSubject }) => {
       await moment();
-      const document = this.known(id);
-      if (!view?.subject || this.lets(document, view.subject)) return document;
-      const { auth, document: about } = document.state;
-      return { ...document, state: { auth, document: about } };
+      return this.seenBy(this.deleted.get(id) ?? this.known(id), view?.subject);
     },
-    getMany: async (ids: string[]) => {
+    getMany: async (ids: string[], view?: { subject?: AuthSubject }) => {
       await moment();
-      return ids.flatMap((id) => this.documents.get(id) ?? []);
+      return ids
+        .flatMap((id) => this.documents.get(id) ?? [])
+        .map((document) => this.seenBy(document, view?.subject));
     },
     resolveIdOrSlug: async (id: string) => {
       await moment();
       return this.known(id).header.id;
     },
     find: async (
-      search: { parentId?: string; type?: string },
+      search: { ids?: string[]; parentId?: string; type?: string },
       _view?: unknown,
       paging?: { limit: number },
     ) => {
       await moment();
-      const { parentId, type } = search;
+      const { ids, parentId, type } = search;
       const isOfType = ({ header }: PHDocument) =>
         type === undefined || header.documentType === type;
+      if (ids) {
+        // Not by `getMany`: a test that counts or stops calls has this one.
+        const found = ids.flatMap((id) => this.documents.get(id) ?? []);
+        return {
+          results: found
+            .map((document) => this.seenBy(document, undefined))
+            .filter(isOfType),
+        };
+      }
       if (parentId !== undefined) {
         // As the reactor does: it takes the first so many children, whatever
         // their type, and doesn't say that there are more.
@@ -219,10 +251,41 @@ class Store {
         options: { cursor: "0", limit: parents.length },
       };
     },
-    getOutgoingRelationshipEdges: async (
+    /** Nobody signs anything here, so there is nothing to tell from a log. */
+    getOperations: async (
       id: string,
-      _type: string,
-      _view: unknown,
+      { scopes: [scope] = [] }: { scopes?: string[] } = {},
+      { sinceRevision }: { sinceRevision?: number } = {},
+    ) => {
+      await moment();
+      const written = this.revisions.get(id)?.[scope] ?? 0;
+      // But it does say whether there is more.
+      const isLate = sinceRevision !== undefined && written > sinceRevision;
+      return { results: isLate ? [{}] : [] };
+    },
+    newDocument: async (type: string, options?: { name?: string }) => {
+      await moment();
+      return headNewDocument(modelFor(type), options, "v2-required", {
+        "base-reducer": 3,
+      });
+    },
+  };
+
+  /** The reactor's own look at the documents. */
+  readonly view = { get: (id: string) => this.read.get(id) };
+
+  /** The index of what hangs under what. */
+  readonly relations = {
+    getIncoming: async (id: string) => {
+      await moment();
+      const parents = [...(this.parents.get(id) ?? [])];
+      return {
+        results: parents.map((sourceId) => ({ sourceId, targetId: id })),
+      };
+    },
+    getOutgoing: async (
+      id: string,
+      _types: string[],
       { cursor }: { cursor: string },
     ) => {
       await moment();
@@ -234,17 +297,6 @@ class Store {
           .map((targetId) => ({ sourceId: id, targetId })),
         ...(from + PAGE < all.length && { nextCursor: String(from + PAGE) }),
       };
-    },
-    /** Nobody signs anything here, so there is nothing to tell from a log. */
-    getOperations: async () => {
-      await moment();
-      return { results: [] };
-    },
-    newDocument: async (type: string, options?: { name?: string }) => {
-      await moment();
-      return headNewDocument(modelFor(type), options, "v2-required", {
-        "base-reducer": 3,
-      });
     },
   };
 
@@ -259,24 +311,29 @@ class Store {
     executeBatch: async ({
       jobs,
     }: {
-      jobs: { documentId: string; actions: Action[] }[];
+      jobs: { key: string; documentId: string; actions: Action[] }[];
     }) => {
-      const receipts: object[] = [];
-      for (const { documentId, actions } of jobs) {
+      const receipts: Record<string, object> = {};
+      for (const { key, documentId, actions } of jobs) {
         const handle = await this.write.execute(documentId, "main", actions);
-        receipts.push(await handle.readable);
+        receipts[key] = await handle.readable;
       }
-      return {
-        readable: Promise.resolve(Object.fromEntries(receipts.entries())),
-      };
+      return { readable: Promise.resolve(receipts) };
     },
     isDocumentIdTaken: async (id: string) => {
       await moment();
       return this.written.has(id);
     },
     deleteDocument: (id: string) => {
-      this.documents.delete(id);
-      return Promise.resolve({ documentId: id, readable: Promise.resolve() });
+      const type = "DELETE_DOCUMENT";
+      const action = createAction(
+        type,
+        { documentId: id },
+        undefined,
+        undefined,
+        "document",
+      );
+      return Promise.resolve(this.run(id, [action]));
     },
     create: (document: PHDocument) => {
       this.written.set(document.header.id, document);
@@ -330,6 +387,13 @@ class Store {
         outcomes.push({ kind: "applied" });
         continue;
       }
+      if (action.type === "DELETE_DOCUMENT") {
+        const about = { ...document.state.document, isDeleted: true };
+        const state = { ...document.state, document: about };
+        this.written.set(id, { ...document, state });
+        outcomes.push({ kind: "applied" });
+        continue;
+      }
       const { reducer } = modelFor(document.header.documentType);
       const next = reducer(document, action);
       const error = next.operations[action.scope]?.at(-1)?.error;
@@ -341,7 +405,22 @@ class Store {
         outcomes.push({ kind: "applied" });
       }
     }
-    return this.handle(this.written.get(id) as PHDocument, outcomes);
+    const document = this.written.get(id) as PHDocument;
+    const revision = { ...this.revisions.get(id) };
+    for (const { scope } of actions) {
+      revision[scope] = (revision[scope] ?? 0) + 1;
+    }
+    this.revisions.set(id, revision);
+    const counted = { ...document, header: { ...document.header, revision } };
+    this.written.set(id, counted);
+    return this.handle(counted, outcomes);
+  }
+
+  /** Without the content, if its policy doesn't let them read that. */
+  private seenBy(document: PHDocument, subject?: AuthSubject) {
+    if (!subject || this.lets(document, subject)) return document;
+    const { auth, document: about } = document.state;
+    return { ...document, state: { auth, document: about } };
   }
 
   private lets = (document: PHDocument, subject: AuthSubject) =>
@@ -379,14 +458,24 @@ class Store {
     return document;
   }
 
+  /** Puts it where reads see it. Only `get` still finds a deleted one. */
+  private publish(document: PHDocument) {
+    const { id } = document.header;
+    const [to, from] = document.state.document.isDeleted
+      ? [this.deleted, this.documents]
+      : [this.documents, this.deleted];
+    from.delete(id);
+    to.set(id, document);
+  }
+
   private handle(document: PHDocument, actions: object[]) {
     const { id } = document.header;
     const allApplied = actions.every(
       (outcome) => (outcome as { kind: string }).kind === "applied",
     );
     const readable = moment().then(() => {
-      this.documents.set(id, document);
-      return { job: { result: { actions, allApplied } } };
+      this.publish(document);
+      return { documentId: id, job: { result: { actions, allApplied } } };
     });
     return { documentId: id, readable };
   }
@@ -467,7 +556,10 @@ export function createTestApi({
   graphqlManager = {
     hasSubgraphHandler: () => false,
   } as unknown as SubgraphArgs["graphqlManager"],
+  relationalDb: givenDb,
 }: {
+  /** Where it has its own tables, for tests that look into them. */
+  relationalDb?: Database;
   policy?: AuthorizationPolicy;
   /** Who administers the Switchboard, as in `ADMINS`. */
   admins?: string[];
@@ -480,13 +572,14 @@ export function createTestApi({
 } = {}) {
   const store = new Store();
   const permissions = new Permissions();
+  const relationalDb = givenDb ?? databaseOf(permissions);
   const client = store as unknown as IReactorClient;
   const rules = authorization(policy, admins, permissions, client.read);
   const args = {
     graphqlManager,
     readClient: store.read,
     authorizationService: rules,
-    relationalDb: testDatabase,
+    relationalDb,
     http: { baseUrl: "https://switchboard.example/api/@froid1911/masthead" },
     documentPermissionService:
       policy === "DOCUMENT_PERMISSIONS" ? permissions : undefined,
@@ -503,10 +596,12 @@ export function createTestApi({
   /** The last one that was created would count otherwise. */
   const introduceThis = () => {
     process.env.MASTHEAD_FOUNDERS = founders;
-    keepAcceptedIn(testDatabase);
+    keepAcceptedIn(relationalDb);
     introduce({
       host,
       client,
+      relations: store.relations as unknown as Switchboard["relations"],
+      view: store.view as unknown as Switchboard["view"],
       authorization: rules,
       permissions: args.documentPermissionService,
     });

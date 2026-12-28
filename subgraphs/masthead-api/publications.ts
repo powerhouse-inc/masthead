@@ -16,7 +16,7 @@ import {
   requireDrive,
   requirePublication,
 } from "./access.js";
-import { createNames } from "./blog/names.js";
+import { enterMissing } from "./addresses.js";
 import { problem, refusal } from "./errors.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
 import { askToFound, mayFound } from "./founders.js";
@@ -32,11 +32,10 @@ import {
   checkedLanguage,
   checkedOrigin,
   checkedTimezone,
+  CREATIONS,
   DONE,
-  freeSlug,
   now,
-  SLUGS,
-  slugsById,
+  slugsFor,
 } from "./shared.js";
 import { rehearse } from "./writes.js";
 
@@ -102,26 +101,20 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       const origin = checkedOrigin(args.origin);
       requireStorable(args);
       requireRoom([{ type: "SET_UP", ...args }]);
-      return withLock(SLUGS, async () => {
-        const slugs = await slugsById();
-        // Not one that old links lead to, either.
-        const old = await createNames(subgraph.relationalDb).all();
-        const slug = freeSlug(
-          input.name,
-          new Set([...slugs.values(), ...old.map((one) => one.slug)]),
-        );
+      return withLock(CREATIONS, async () => {
         // Refused input must not leave anything behind.
-        const setUp = (driveId: string) =>
+        const setUp = (driveId: string, slug: string) =>
           rehearse(Publication, Publication.utils.createDocument(), [
             actions.setUp({ ...input, driveId, slug, at: now() }),
           ]).state.global;
-        setUp("");
+        setUp("", "publication");
+        await enterMissing();
         const { driveId, publicationId } = await makePublication({
           founder,
           origin,
+          name: input.name,
           setUp,
-          isTaken: (one, id) =>
-            [...slugs].some(([other, its]) => other !== id && its === one),
+          slugsFor,
         });
         lookAgain(publicationId);
         const address = addressOf(driveId, request);

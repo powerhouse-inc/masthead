@@ -3,7 +3,7 @@
  * caller is there, and one change after another.
  */
 import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
-import { ph, type DocumentOf } from "document-model";
+import { ph } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import {
   lookTwice,
@@ -17,16 +17,21 @@ import {
 } from "./access.js";
 import { isAnswer, problem } from "./errors.js";
 import { withLock, withShared } from "./locks.js";
+import { byId } from "./permissions/by-id.js";
 import { madeFor } from "./permissions/create.js";
 import {
+  documentsIn,
   driveOf,
+  isPost,
   isPostOf,
   type DriveId,
+  type PostDocument,
   type PublicationDocument,
 } from "./permissions/find.js";
-import { switchboard } from "./permissions/switchboard.js";
 
-export type PostDocument = DocumentOf<typeof Post>;
+import { keepFree } from "./permissions/own-id.js";
+
+export type { PostDocument };
 
 /** Who is asking, and with what. */
 export interface Asking {
@@ -50,8 +55,8 @@ const notFound = () =>
 
 /** The drive that the post says it was made for. Nothing is checked yet. */
 async function driveNamedBy(postId: string): Promise<DriveId> {
-  const [document] = await switchboard().client.read.getMany([postId]);
-  const driveId = Post.utils.isDocumentOfType(document) && madeFor(document);
+  const document = await byId(postId);
+  const driveId = document && isPost(document) && madeFor(document);
   if (!driveId) throw notFound();
   return driveId as DriveId;
 }
@@ -109,6 +114,7 @@ export async function requirePost(
   const member = await orNotFound(requireMember(subgraph, request, driveId));
   const post = await readFor(request, Post, postId);
   if (!post || !(await isPostOf(post, member.publication))) throw notFound();
+  void keepFree(postId);
   return { ...member, post };
 }
 
@@ -149,9 +155,6 @@ export async function withPosts<T>(
   return hold(publicationLock(driveId), run);
 }
 
-/** So many documents are read at once. */
-const PAGE = 100;
-
 /**
  * All posts of a publication, in the order in which they were made. It reads
  * every one of them, so it isn't for what people wait for often.
@@ -159,27 +162,12 @@ const PAGE = 100;
 export async function postsOf(
   publication: PublicationDocument,
 ): Promise<PostDocument[]> {
-  const { read } = switchboard().client;
   const found: PostDocument[] = [];
-  let cursor: string | undefined = "0";
-  while (cursor !== undefined) {
-    // `find` with a parent only looks at the first hundred, and doesn't say so.
-    const page = await read.getOutgoingRelationshipEdges(
-      driveOf(publication),
-      "child",
-      undefined,
-      { cursor, limit: PAGE },
-    );
-    const ids = page.results.map(({ targetId }) => targetId);
-    for (const document of await read.getMany(ids)) {
-      if (
-        Post.utils.isDocumentOfType(document) &&
-        (await isPostOf(document, publication))
-      ) {
-        found.push(document);
-      }
+  const type = Post.documentModel.global.id;
+  for await (const document of documentsIn(driveOf(publication), type)) {
+    if (isPost(document) && (await isPostOf(document, publication))) {
+      found.push(document);
     }
-    cursor = page.nextCursor;
   }
   return found;
 }

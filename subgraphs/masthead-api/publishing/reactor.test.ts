@@ -41,7 +41,7 @@ let scheduler: Scheduler;
 const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
 beforeAll(async () => {
-  reactor = await createTestReactor();
+  reactor = await createTestReactor({ relationalDb: testDatabase });
   room = await reactor.newsroom();
   hook = (await room.run("mastheadAddChannel", {
     ...{ moduleId: "webhook", name: "Hook" },

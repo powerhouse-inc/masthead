@@ -19,6 +19,12 @@ import {
 } from "../access.js";
 import { isAnswer, logFailure, problem, refusal } from "../errors.js";
 import { withLock } from "../locks.js";
+import {
+  byId,
+  ifNotGone,
+  isDeleted,
+  requireCurrent,
+} from "../permissions/by-id.js";
 import { enforcement } from "../permissions/enforcement.js";
 import {
   driveOf,
@@ -168,12 +174,16 @@ async function tryIt(
   return answer;
 }
 
-/** Whether a post of the publication is going out on the channel right now. */
+/**
+ * Whether a post of the publication is going out on the channel right now.
+ * Refuses if one can't be found at the moment, for that could be the one.
+ */
 async function isPosting(
   publication: PublicationDocument,
   channelId: string,
 ): Promise<boolean> {
   const room = await roomFor(driveOf(publication));
+  for (const id of room.absent) await ifNotGone(id);
   return room
     .unfinished()
     .some(({ state }) =>
@@ -257,25 +267,31 @@ export async function removeConnected<T>(
 }
 
 /**
- * Whether the channel's publication is there and doesn't have it any more. Only
- * that very document can say so. One that isn't found may be hard to find right
- * now, and secrets that are deleted by mistake can't be brought back.
+ * Whether the channel's publication is there and doesn't have it any more, or
+ * was deleted. Only that very document can say so. One that isn't found may be
+ * hard to find right now, and secrets that are deleted by mistake can't be
+ * brought back.
  */
 async function isGone({
   channelId,
   publicationId,
 }: Connected): Promise<boolean> {
-  const { read } = switchboard().client;
-  const found = (await read.getMany([publicationId])).at(0);
+  const found = await byId(publicationId);
+  if (!found) return isDeleted(publicationId);
   if (
     // A name can lead to a document, too, and anybody can give theirs one.
-    found?.header.id !== publicationId ||
+    found.header.id !== publicationId ||
     !Publication.utils.isDocumentOfType(found)
   ) {
     return false;
   }
   const { global } = found.state as Partial<typeof found.state>;
-  return Array.isArray(global?.channels) && !channelIn(found, channelId);
+  if (!Array.isArray(global?.channels) || channelIn(found, channelId)) {
+    return false;
+  }
+  // It may be shown as it was before it got the channel. Refuses then.
+  await requireCurrent(found);
+  return true;
 }
 
 const LOOK_AGAIN_MS = 5000;
@@ -314,7 +330,12 @@ export async function prepareChannels(host: Host): Promise<void> {
       "A connection without a channel is still there",
       whileMine(one.channelId, async () => {
         // A while has passed.
-        if (await isGone(one)) await engine.disconnect(one.channelId);
+        if (!(await isGone(one))) return;
+        await engine.disconnect(one.channelId);
+        logFailure(
+          `Channel ${one.channelId}`,
+          `it isn't there any more in publication ${one.publicationId}, or that was deleted, so its connection and secrets are deleted now as well`,
+        );
       }),
     );
   }

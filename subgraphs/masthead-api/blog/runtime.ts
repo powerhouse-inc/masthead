@@ -14,7 +14,6 @@ import { createArticles } from "./articles.js";
 import { createCalls, type Calls, type CallsParts } from "./calls.js";
 import { createDirectory } from "./directory.js";
 import { mediaHandler } from "./media.js";
-import { createNames } from "./names.js";
 import { pageRoutes } from "./pages.js";
 import { createBlogPlace } from "./place.js";
 import { createShelf } from "./shelf.js";
@@ -45,8 +44,7 @@ export async function startBlog(
   const base = () => blogBaseOf(host);
   const shelf = createShelf(relationalDb);
   const sites = createSites(relationalDb);
-  const names = createNames(relationalDb);
-  const directory = createDirectory({ relationalDb, sites, names });
+  const directory = createDirectory({ relationalDb, sites });
   const ledger = ledgerOf(host);
   const calls = createCalls({
     ...{ relationalDb, shelf, directory, sites, base, ...parts },

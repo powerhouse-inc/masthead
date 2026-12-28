@@ -8,13 +8,13 @@
  * that hasn't is the same as none, also by the time that the answer takes.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
+import { allAddresses } from "../addresses.js";
 import { logFailure } from "../errors.js";
 import {
   findPublication,
   type DriveId,
   type PublicationDocument,
 } from "../permissions/find.js";
-import type { Names } from "./names.js";
 import { BLOG } from "./shelf.js";
 import type { Sites } from "./sites.js";
 import { blogTables } from "./tables.js";
@@ -45,15 +45,15 @@ export type Directory = ReturnType<typeof createDirectory>;
 export function createDirectory({
   relationalDb,
   sites,
-  names,
 }: {
   relationalDb: IRelationalDb;
   sites: Sites;
-  names: Names;
 }) {
   let entries: Promise<Map<string, Entry>> | undefined;
-  /** Whose each old address is. */
-  let old: Promise<Map<string, string>> | undefined;
+  /** Whose each address is, or was last. */
+  let addresses:
+    | { all: Promise<Map<string, string>>; since: number }
+    | undefined;
 
   /** The task's result for all who ask, and again after a failure. */
   const all = () =>
@@ -75,20 +75,22 @@ export function createDirectory({
       throw error;
     }));
 
-  const oldOnes = () =>
-    (old ??= names
-      .all()
-      .then(
-        // Whoever had it last is the first, and stays.
-        (found) =>
-          new Map(
-            found.toReversed().map((one) => [one.slug, one.publication_id]),
-          ),
-      )
-      .catch((error: unknown) => {
-        old = undefined;
-        throw error;
-      }));
+  /**
+   * All of them at once: so nobody can tell an address that nobody has from that
+   * of a blog without articles, and a flood of made-up ones costs nothing.
+   */
+  function whose(): Promise<Map<string, string>> {
+    if (addresses && performance.now() - addresses.since < OLD_MS) {
+      return addresses.all;
+    }
+    const all = allAddresses({ relationalDb });
+    const mine = { all, since: performance.now() };
+    addresses = mine;
+    all.catch(() => {
+      if (addresses === mine) addresses = undefined;
+    });
+    return all;
+  }
 
   async function look(
     publicationId: string,
@@ -131,15 +133,15 @@ export function createDirectory({
   return {
     of,
 
-    /** The blog at an address, or the one that had it before. */
+    /**
+     * The blog at an address, or the one that had it last. The table says whose
+     * it is, so that no two publications can ever answer at one.
+     */
     async at(slug: string): Promise<Where | undefined> {
-      const known = await Promise.all(
-        [...(await all())].map(([id, entry]) => whereIs(id, entry)),
-      );
-      const now = known.find((one) => one?.slug === slug);
-      if (now) return now;
-      const before = (await oldOnes()).get(slug);
-      return known.find((one) => one && one.publicationId === before);
+      // Both, or the first question would tell the two apart.
+      const [addresses] = await Promise.all([whose(), all()]);
+      const publicationId = addresses.get(slug);
+      return publicationId === undefined ? undefined : of(publicationId);
     },
 
     /** For a publication whose first article may have just gone out. */
@@ -152,7 +154,7 @@ export function createDirectory({
 
     /** After any change of the publication or its site: the next one looks. */
     forget: (publicationId: string): void => {
-      old = undefined;
+      addresses = undefined;
       void entries?.then(
         (found) => {
           const entry = found.get(publicationId);

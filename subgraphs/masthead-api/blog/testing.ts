@@ -8,12 +8,10 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { AddressInfo } from "node:net";
-import { Publication } from "../../../document-models/publication/index.js";
-import { testDatabase } from "../testing.js";
+import { PEOPLE, testDatabase } from "../testing.js";
 import { createWorld } from "../publishing/testing.js";
 import { createArticles } from "./articles.js";
 import { createDirectory } from "./directory.js";
-import { createNames } from "./names.js";
 import { createBlogPlace, type SiteParts } from "./place.js";
 import { createShelf } from "./shelf.js";
 import { createSites } from "./sites.js";
@@ -45,7 +43,6 @@ export async function createBlogWorld() {
   const sites = createSites(testDatabase);
   const directory = createDirectory({
     relationalDb: testDatabase,
-    names: createNames(testDatabase),
     sites: {
       ...sites,
       of: async (id) => {
@@ -81,12 +78,8 @@ export async function createBlogWorld() {
       directory.forget(publicationId);
     },
     change: async (update: { slug?: string; name?: string }) => {
-      const { slug } = world.api.publication(driveId);
-      if (update.slug) {
-        await createNames(testDatabase).leave(publicationId, slug);
-      }
-      const action = Publication.actions.updateSettings(update);
-      await world.api.write(publicationId, action);
+      const args = { driveId, ...update };
+      await world.api.run("mastheadUpdateSettings", args, PEOPLE.admin);
       directory.forget(publicationId);
     },
     /** The blog as a reader finds it. */

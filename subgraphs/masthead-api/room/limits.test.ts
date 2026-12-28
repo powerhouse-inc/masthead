@@ -17,7 +17,7 @@ let api: Awaited<ReturnType<typeof createNewsroom>>["api"];
 let driveId: string;
 beforeEach(async () => {
   forgetRooms();
-  ({ api, driveId } = await createNewsroom());
+  ({ api, driveId } = await createNewsroom({ relationalDb: testDatabase }));
 });
 afterEach(() => {
   setSiteAddress(undefined);

@@ -13,6 +13,7 @@ import { withLock } from "../locks.js";
 import { postPolicy } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { hasPost } from "../room/news.js";
+import { start } from "../start.js";
 import {
   breakNextWrite,
   createNewsroom,
@@ -360,6 +361,66 @@ describe("mastheadDisconnect", () => {
     expect(await call()).toBe(true);
   });
 
+  it("is refused while it can't be told whether one is", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const sending = await postTo(channelId, "SENDING");
+    const [post] = api.documents("masthead/post");
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    const gap = vi.spyOn(read, "getMany").mockImplementation((ids, ...rest) =>
+      getMany(
+        ids.filter((id) => id !== post.header.id),
+        ...rest,
+      ),
+    );
+    const call = () => run("mastheadDisconnect", { channelId });
+    await expect(call()).rejects.toMatchObject(
+      refusal("NOT_NOW", /Try again in a minute/),
+    );
+    expect(double.secrets.size).toBe(3);
+    gap.mockRestore();
+    sending.deliveries[0].status = "UNCLEAR";
+    // One that is certainly gone holds up nobody.
+    await (
+      await switchboard().client.write.deleteDocument(post.header.id)
+    ).readable;
+    expect(await call()).toBe(true);
+  });
+
+  it.each(["powerhouse/workflow", "powerhouse/connection"])(
+    "changes nothing while the channel's %s can't be found",
+    async (type) => {
+      const channelId = await addChannel();
+      await connect(channelId);
+      const [{ header }] = api.documents(type);
+      const before = JSON.stringify([...double.secrets]);
+      const sealKey = await sealKeys().get(channelId);
+      const { read } = switchboard().client;
+      const getMany = read.getMany.bind(read);
+      const gap = vi.spyOn(read, "getMany").mockImplementation((ids, ...rest) =>
+        getMany(
+          ids.filter((id) => id !== header.id),
+          ...rest,
+        ),
+      );
+      // Without the workflow, nobody can tell whether something is going out.
+      const later = refusal("NOT_NOW", /nothing was changed/);
+      await expect(
+        run("mastheadDisconnect", { channelId }),
+      ).rejects.toMatchObject(later);
+      await expect(connect(channelId)).rejects.toMatchObject(later);
+      gap.mockRestore();
+      expect(api.documents("powerhouse/connection")).toHaveLength(1);
+      expect(api.documents("powerhouse/workflow")).toHaveLength(1);
+      expect(JSON.stringify([...double.secrets])).toBe(before);
+      await expect(sealKeys().get(channelId)).resolves.toBe(sealKey);
+      expect(channel(channelId)?.connectionState).toBe("CONNECTED");
+      expect(await run("mastheadDisconnect", { channelId })).toBe(true);
+      expect(double.secrets.size).toBe(0);
+    },
+  );
+
   it("isn't held up by a post that somebody else has made", async () => {
     const channelId = await addChannel();
     await connect(channelId);
@@ -609,6 +670,102 @@ describe("a connection whose channel is gone", () => {
       state: "CONNECTED",
       account: "@ada",
     });
+  });
+
+  it("is taken down at the start if its whole publication was deleted", async () => {
+    await connect(await addChannel());
+    const { driveId: other } = await api.create(stranger);
+    const theirs = { driveId: other, moduleId: "webhook", name: "Theirs" };
+    const channelId = await api.run<string>(
+      "mastheadAddChannel",
+      theirs,
+      stranger,
+    );
+    await api.run(
+      "mastheadConnect",
+      { driveId: other, channelId, fields: FIELDS },
+      stranger,
+    );
+    expect(leftOver()).toEqual({ secrets: 6, connections: 2, workflows: 2 });
+    const { write } = switchboard().client;
+    await (
+      await write.deleteDocument(driveId)
+    ).readable;
+    // The start deletes the publication, and then its connections go.
+    await start();
+    await prepareChannels(host());
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(
+      await api.run(
+        "mastheadCheckChannel",
+        { driveId: other, channelId },
+        stranger,
+      ),
+    ).toMatchObject({ state: "CONNECTED" });
+  });
+
+  it("stays if the start sees its publication as it was before", async () => {
+    const { read } = switchboard().client;
+    const id = api.documents("masthead/publication")[0].header.id;
+    const [old] = await read.getMany([id]);
+    const channelId = await addChannel();
+    await connect(channelId);
+    const getMany = read.getMany.bind(read);
+    const late = vi
+      .spyOn(read, "getMany")
+      .mockImplementation(async (ids, ...rest) =>
+        (await getMany(ids, ...rest)).map((one) =>
+          one.header.id === id ? old : one,
+        ),
+      );
+    await prepareChannels(host());
+    late.mockRestore();
+    expect(leftOver()).toEqual(ONE_LEFT);
+    expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
+      /earlier state/,
+    );
+    expect(await run("mastheadCheckChannel", { channelId })).toMatchObject({
+      state: "CONNECTED",
+    });
+  });
+
+  it("is named in the log when it is taken down", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    await lose(channelId);
+    await prepareChannels(host());
+    expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
+      new RegExp(`${channelId}.*isn't there any more.*deleted`),
+    );
+  });
+
+  it("is looked for among Masthead's own documents only", async () => {
+    const channelId = await addChannel();
+    await connect(channelId);
+    const { read } = switchboard().client;
+    const planted: string[] = [];
+    for (const type of ["masthead/post", "powerhouse/workflow"]) {
+      const document = await read.newDocument(type);
+      api.addDocument(api.addDrive({ owner: stranger }), document);
+      planted.push(document.header.id);
+    }
+    const loaded: string[] = [];
+    for (const name of ["find", "getMany"] as const) {
+      const original = read[name].bind(read) as (
+        ...args: unknown[]
+      ) => Promise<PHDocument[] | { results: PHDocument[] }>;
+      vi.spyOn(read, name).mockImplementation((async (...args: unknown[]) => {
+        const result = await original(...args);
+        const found = "results" in result ? result.results : result;
+        loaded.push(...found.map(({ header }) => header.id));
+        return result;
+      }) as never);
+    }
+    await prepareChannels(host());
+    await run("mastheadDisconnect", { channelId });
+    expect(leftOver()).toMatchObject({ secrets: 0, connections: 0 });
+    expect(loaded.length).toBeGreaterThan(0);
+    for (const id of planted) expect(loaded).not.toContain(id);
   });
 
   it("is taken down once the engine runs, which takes a while", async () => {

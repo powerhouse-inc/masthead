@@ -19,21 +19,19 @@ import { afterAccepted } from "../accepted.js";
 import { logFailure, problem } from "../errors.js";
 import { afterChange } from "../room/news.js";
 import { datedAfter, rehearse, write } from "../writes.js";
-import { makeDocument, type Origin } from "./create.js";
+import { existing } from "./by-id.js";
+import type { NewDocument, Origin } from "./create.js";
 import { driveIsClosed, limitToReading, readersOf } from "./drive.js";
 import {
   driveOf,
   groupsIn,
   isIntact,
+  isPublication,
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
-import {
-  GROUP_OF,
-  groupPolicy,
-  type GroupName,
-  type Groups,
-} from "./policy.js";
+import { withOwnId } from "./own-id.js";
+import { GROUP_OF, policyOf, type GroupName, type Groups } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const { actions } = Publication;
@@ -53,28 +51,27 @@ const NAMES: Record<GroupName, string> = {
   authors: "Authors",
 };
 
-/** Makes one of the three groups of a drive, with its first members. */
-export const makeGroup = (
+/** One of the three groups of a drive, with its first members, to be made. */
+export const newGroup = (
   group: GroupName,
   driveId: string,
   origin: Origin,
   members: string[] = [],
-): Promise<string> =>
-  makeDocument({
-    origin,
-    type: groupDocumentType,
-    policy: groupPolicy(switchboard().host.key),
-    // The description says which drive it is for: see `madeFor`.
-    global: { name: NAMES[group], description: driveId, members: [] },
-    // By an operation, so that the reactor knows since when.
-    first: members.map((address) => changeGroup("ADD_MEMBER", address)),
-    driveId,
-  });
+): NewDocument => ({
+  origin,
+  type: groupDocumentType,
+  policy: policyOf(groupDocumentType, switchboard().host.key),
+  // The description says which drive it is for: see `madeFor`.
+  global: { name: NAMES[group], description: driveId, members: [] },
+  // By an operation, so that the reactor knows since when.
+  first: members.map((address) => changeGroup("ADD_MEMBER", address)),
+  driveId,
+});
 
 const readGroup = (groups: Groups, role: Role) =>
-  switchboard().client.read.get<
-    PHDocument<PHBaseState & { global: PHGroupState }>
-  >(groups[GROUP_OF[role]]);
+  existing<PHDocument<PHBaseState & { global: PHGroupState }>>(
+    groups[GROUP_OF[role]],
+  );
 
 /** Who is in the group of a role, in lower case. */
 export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
@@ -87,9 +84,8 @@ export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
  * it, or the reactor may judge it by the roles they had before.
  */
 export async function lastChangeOf(groups: Groups): Promise<string> {
-  const { read } = switchboard().client;
   const all = await Promise.all(
-    Object.values(groups).map((id) => read.get(id)),
+    Object.values(groups).map((id) => existing(id)),
   );
   return all.map(({ header }) => header.lastModifiedAtUtcIso).sort()[2];
 }
@@ -103,10 +99,9 @@ async function moveTo(
   const change = async (of: Role, type: "ADD_MEMBER" | "REMOVE_MEMBER") => {
     const from = await afterAccepted(groups);
     const group = await readGroup(groups, of);
-    const handle = await switchboard().client.write.execute(
-      group.header.id,
-      "main",
-      datedAfter(group, [changeGroup(type, person)], from),
+    const actions = datedAfter(group, [changeGroup(type, person)], from);
+    const handle = await withOwnId(() =>
+      switchboard().client.write.execute(group.header.id, "main", actions),
     );
     const { job } = await handle.readable;
     if (!job.result?.allApplied) throw new Error(`${type} was refused`);
@@ -194,8 +189,8 @@ export const reconcileMembers = (publicationId: string): Promise<void> =>
 
 async function reconcile(publicationId: string): Promise<void> {
   const { client } = switchboard();
-  const publication = await client.read.get(publicationId);
-  if (!Publication.utils.isDocumentOfType(publication)) return;
+  const publication = await existing(publicationId);
+  if (!isPublication(publication)) return;
   const driveId = driveOf(publication);
   // The grants on an open drive say nothing about who should have access.
   if (!(await driveIsClosed(driveId)) || !(await isIntact(publication))) return;

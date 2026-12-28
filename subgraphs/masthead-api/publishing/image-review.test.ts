@@ -50,7 +50,7 @@ const fetchImage = vi.fn(async (address: string): Promise<Fetched> => {
 
 beforeAll(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  reactor = await createTestReactor();
+  reactor = await createTestReactor({ relationalDb: testDatabase });
   room = await reactor.newsroom();
   letter = (await room.run("mastheadAddChannel", {
     ...{ moduleId: "substack", name: "Letter" },

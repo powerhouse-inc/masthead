@@ -139,9 +139,7 @@ function replan(call: Replanning) {
         { moves, after: clockText(after), by: actor.id },
         () => write(request, Publication, publication, [step]),
       );
-    await (settings
-      ? savingSettings(subgraph, settings, publication, move)
-      : move());
+    await (settings ? savingSettings(settings, publication, move) : move());
     return true;
   });
 }

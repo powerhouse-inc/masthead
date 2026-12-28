@@ -6,11 +6,7 @@ import type { Action } from "../../lib/roles.js";
 import { languageTag, timezoneName } from "../../lib/typed.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { problem } from "./errors.js";
-import {
-  findPublications,
-  type DriveId,
-  type PublicationDocument,
-} from "./permissions/find.js";
+import type { DriveId, PublicationDocument } from "./permissions/find.js";
 import { write } from "./writes.js";
 
 export const { actions } = Publication;
@@ -92,19 +88,11 @@ export function checkedLanguage(typed: string): string {
 
 const SLUG_LENGTH = 60;
 
-/** Held while a slug is compared with all others and then stored. */
-export const SLUGS = "publication-slugs";
-
-/** The slug of each publication on this Switchboard, by its id. */
-export async function slugsById(): Promise<Map<string, string>> {
-  const publications = await findPublications();
-  return new Map(
-    publications.map(({ header, state }) => [
-      header.id,
-      state.global.slug ?? "",
-    ]),
-  );
-}
+/**
+ * Held while a publication is made, or what is left of one is deleted. A change
+ * of address doesn't wait for it: see `addresses.ts`.
+ */
+export const CREATIONS = "publication-slugs";
 
 function slugFrom(name: string): string {
   const slug = name
@@ -120,12 +108,12 @@ function slugFrom(name: string): string {
 const cut = (slug: string, length: number) =>
   slug.slice(0, length).replace(/-$/, "");
 
-export function freeSlug(name: string, taken: ReadonlySet<unknown>): string {
+/** The addresses for a publication with this name, the best one first. */
+export function* slugsFor(name: string): Generator<string> {
   const slug = slugFrom(name);
-  let free = slug;
-  for (let n = 2; taken.has(free); n++) {
+  yield slug;
+  for (let n = 2; ; n++) {
     const suffix = `-${n}`;
-    free = cut(slug, SLUG_LENGTH - suffix.length) + suffix;
+    yield cut(slug, SLUG_LENGTH - suffix.length) + suffix;
   }
-  return free;
 }

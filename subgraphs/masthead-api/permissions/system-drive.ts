@@ -2,7 +2,7 @@
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
 import { withLock } from "../locks.js";
 import { idOf, makeDocument, remember, remembered } from "./create.js";
-import { drivePolicy } from "./policy.js";
+import { policyOf } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 const NAME = "masthead-system";
@@ -22,7 +22,7 @@ export const systemDrive = (): Promise<string> =>
     const driveId = await makeDocument({
       origin,
       type: driveDocumentType,
-      policy: drivePolicy(switchboard().host.key),
+      policy: policyOf(driveDocumentType, switchboard().host.key),
       global: { name: NAME, icon: null, nodes: [] },
       driveId: await idOf(driveDocumentType, origin),
     });

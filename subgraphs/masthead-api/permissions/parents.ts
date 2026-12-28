@@ -2,27 +2,43 @@
  * What a document hangs under. The Switchboard passes on every right to a
  * document to whatever hangs under it, so a second parent is a second way in.
  */
+import { problem } from "../errors.js";
+import { isThere } from "./by-id.js";
+import { withOwnId } from "./own-id.js";
 import { switchboard } from "./switchboard.js";
 
-export interface Parents {
-  /** Those that the Switchboard may see. */
-  ids: string[];
-  /** All of them, also the hidden ones. */
-  count: number;
+/**
+ * The ids of a document's parents, by the reactor's own index. That goes by ids
+ * and knows no slugs. It also names a parent whose policy hides it from the
+ * Switchboard, and one that is deleted.
+ */
+export async function parentsOf(documentId: string): Promise<string[]> {
+  const { relations } = switchboard();
+  const ids: string[] = [];
+  let cursor: string | undefined = "0";
+  while (cursor !== undefined) {
+    const paging = { cursor, limit: 100 };
+    const page: Awaited<ReturnType<typeof relations.getIncoming>> =
+      await relations.getIncoming(documentId, ["child"], paging);
+    ids.push(...page.results.map(({ sourceId }) => sourceId));
+    cursor = page.nextCursor;
+  }
+  return ids;
 }
 
 /**
- * The parents of a document. One can be hidden: the policy of a stranger's
- * document may keep the Switchboard from reading it, and stop doing so later.
- * Such a parent is missing in the results, but the page still counts it.
+ * Whether the document hangs under anything but this drive that rights could
+ * come from. A deleted parent passes none on, and nobody can take its link back.
+ * Refuses if it can't be told whether one is deleted.
  */
-export async function parentsOf(documentId: string): Promise<Parents> {
-  const page = await switchboard().client.read.getIncomingRelationships(
-    documentId,
-    "child",
-  );
-  const ids = page.results.map(({ header }) => header.id);
-  return { ids, count: Math.max(ids.length, page.options.limit) };
+export async function hangsUnderOthers(
+  documentId: string,
+  driveId?: string,
+): Promise<boolean> {
+  for (const id of await parentsOf(documentId)) {
+    if (id !== driveId && (await isThere(id))) return true;
+  }
+  return false;
 }
 
 /** Whether the document hangs under this drive, and under nothing else. */
@@ -30,6 +46,46 @@ export async function hangsOnlyUnder(
   documentId: string,
   driveId: string,
 ): Promise<boolean> {
-  const { ids, count } = await parentsOf(documentId);
-  return count === 1 && ids[0] === driveId;
+  if (!(await parentsOf(documentId)).includes(driveId)) {
+    if (!(await isLinked(documentId, driveId))) return false;
+    throw problem(
+      "NOT_NOW",
+      "The Switchboard hasn't read in yet where all parts of this publication belong, so nothing was changed. Try again in a minute.",
+    );
+  }
+  return (
+    !(await hangsUnderOthers(documentId, driveId)) && (await isThere(driveId))
+  );
+}
+
+/** Whether the drive's log says that the document hangs there. */
+async function isLinked(documentId: string, driveId: string): Promise<boolean> {
+  const { read } = switchboard().client;
+  const actionTypes = ["ADD_RELATIONSHIP", "REMOVE_RELATIONSHIP"];
+  let is = false;
+  let cursor: string | undefined = "";
+  while (cursor !== undefined) {
+    const paging = { cursor, limit: 200 };
+    const page: Awaited<ReturnType<typeof read.getOperations>> =
+      await withOwnId(
+        () =>
+          read.getOperations(
+            driveId,
+            { scopes: ["document"] },
+            { actionTypes },
+            paging,
+          ),
+        "readable",
+      );
+    for (const { action, error, deniedReason } of page.results) {
+      const { targetId, relationshipType } = action.input as {
+        targetId?: string;
+        relationshipType?: string;
+      };
+      if (targetId !== documentId || relationshipType !== "child") continue;
+      if (!error && !deniedReason) is = action.type === actionTypes[0];
+    }
+    cursor = page.nextCursor;
+  }
+  return is;
 }
