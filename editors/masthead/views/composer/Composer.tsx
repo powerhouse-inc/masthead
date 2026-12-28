@@ -107,12 +107,9 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
     post.state.author?.id === room.me.id,
   );
   const locked = !mayEdit || isLocked(post.state);
-  // In two columns they lie one below the other, and this one can't wait.
   const now = useMinute();
   const hasThreeColumns = useHasThreeColumns();
   const isPhone = useIsPhone();
-  const isStacked = !hasThreeColumns && !isPhone;
-  const isReviewFirst = isStacked && asksHere(post, room, now);
   const isOut =
     post.state.status === "PUBLISHING" || post.state.status === "PUBLISHED";
 
@@ -259,7 +256,8 @@ function Writing({ draft, tab }: { draft: Draft; tab: string | null }) {
                 input={input}
               />
               <Side
-                isReviewFirst={isReviewFirst}
+                isStacked={!hasThreeColumns && !isPhone}
+                isAsked={asksHere(post, room, now)}
                 preview={
                   place && (
                     <PreviewPart post={previewed} place={place} caret={caret} />

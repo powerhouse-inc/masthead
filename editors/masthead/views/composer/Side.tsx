@@ -1,20 +1,29 @@
 /** The preview and the review, in the order in which somebody needs them. */
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useHandsOff } from "./use-hands-off.js";
 
 /**
  * They change places in the page itself, so the keyboard and a screen reader go
  * the way that one sees. Both stay as they are: nothing in them is made anew.
+ *
+ * **The order never changes under somebody's hand.** It is chosen when the post
+ * is opened, and later only follows once nobody has a hand on either of them.
  */
 export function Side({
-  isReviewFirst,
+  isStacked,
+  isAsked,
   preview,
   review,
 }: {
-  isReviewFirst: boolean;
+  /** One lies below the other, in two columns. Elsewhere the preview is first. */
+  isStacked: boolean;
+  /** The review asks this person for something, which can't wait below. */
+  isAsked: boolean;
   preview: ReactNode;
   review: ReactNode;
 }) {
   const side = useRef<HTMLDivElement>(null);
+  const isReviewFirst = useHandsOff(side, isAsked) && isStacked;
   const tops = useRef(new Map<Element, number>());
   useEffect(() => {
     const element = side.current;
@@ -32,12 +41,12 @@ export function Side({
       if (!element.isConnected) tops.current.delete(element);
       else if (element !== side.current) element.scrollTo({ top });
     }
-    // By then the focus has also left a button that is gone.
+    // The focus is in it only if the width has changed. One that isn't seen, as
+    // after a tap, must not pull the page along.
     const frame = requestAnimationFrame(() => {
-      const { activeElement } = document;
-      if (activeElement && side.current?.contains(activeElement)) {
-        activeElement.scrollIntoView({ block: "nearest" });
-      }
+      side.current
+        ?.querySelector(":focus-visible")
+        ?.scrollIntoView({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
   }, [isReviewFirst]);
