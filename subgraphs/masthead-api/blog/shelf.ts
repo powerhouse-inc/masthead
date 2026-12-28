@@ -197,6 +197,8 @@ export function createShelf(relationalDb: IRelationalDb) {
       const { copy, ...given } = article;
       const { post_id, round, copy_id } = given;
       const before = await ofPost(post_id);
+      // An old hand-over that comes through late: a later round is there.
+      if (before && before.round > round) return;
       const isSameRound = before?.round === round;
       if (isSameRound && before.copy_id === copy_id) return;
       const db = await own();
@@ -225,7 +227,12 @@ export function createShelf(relationalDb: IRelationalDb) {
       await db
         .insertInto("articles")
         .values({ ...row, told: null })
-        .onConflict((clash) => clash.column("post_id").doUpdateSet(row))
+        .onConflict((clash) =>
+          clash
+            .column("post_id")
+            .doUpdateSet(row)
+            .where("articles.round", "<=", round),
+        )
         .execute();
       lists.delete(given.publication_id);
     },
