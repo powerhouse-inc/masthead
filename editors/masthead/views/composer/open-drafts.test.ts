@@ -310,24 +310,30 @@ describe("words that can’t go out by themselves", () => {
 
 describe("words whose answer got lost", () => {
   it("are one’s own, so what was typed since goes on by itself", async () => {
-    const all = browser();
-    const first = all.open("a");
-    first.open("kettle");
-    all.inside.loseNextAnswer();
-    first.get("kettle")!.write("excerpt", "Arrived");
-    await vi.advanceTimersByTimeAsync(900);
-    expect(all.post().excerpt).toBe("Arrived");
-    // The page is closed before it hears of it.
-    first.get("kettle")!.write("excerpt", "Arrived, and more");
-    const kept = new Map(all.items);
-    all.alive.delete("a");
-    first.end();
-    all.items.clear();
-    for (const [key, value] of kept) all.items.set(key, value);
-    const second = all.open("b");
+    const { inside, items, open, post } = browser();
+    const { publication, me } = inside.snapshot();
+    const base = { excerpt: post().excerpt };
+    // It arrived, and the page was closed before it heard of it.
+    const sent = { excerpt: "Arrived" };
+    const saved = inside
+      .snapshot()
+      .actions.editPost("kettle", sent, post().contentRevision);
+    await settled();
+    expect((await saved).ok).toBe(true);
+    createKeeper({
+      storage: shelfOf(items),
+      publicationId: publication.id,
+      personId: me.id,
+      session: "a",
+      isAlive: () => Promise.resolve(false),
+    }).keep("kettle", {
+      ...{ at: Date.now(), title: "", base, sent, leftovers: [] },
+      mine: { excerpt: "Arrived, and more" },
+    });
+    const second = open("b");
     second.open("tram");
     await settled();
-    expect(all.post().excerpt).toBe("Arrived, and more");
+    expect(post().excerpt).toBe("Arrived, and more");
     expect(await second.unsaved()).toEqual([]);
   });
 });
