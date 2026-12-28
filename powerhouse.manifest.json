@@ -137,6 +137,46 @@
       "type": "var",
       "description": "Only after the Switchboard has lost its key: the former key, a did:key, or several with commas between them. Masthead then goes on without the publications that belong to it.",
       "required": false
+    },
+    {
+      "name": "MASTHEAD_WITHOUT_ENFORCEMENT",
+      "type": "var",
+      "description": "Set it to true to run Masthead on a Switchboard whose four REACTOR_ permission flags are off. Then whoever can create workflows on the Switchboard can read, change and delete drafts past Masthead, and delete whole publications.",
+      "required": false
+    },
+    {
+      "name": "OPENROUTER_API_KEY",
+      "type": "secret",
+      "description": "The OpenRouter key that pays for AI in all publications. Without it, a publication needs a key of its own for AI.",
+      "required": false
+    },
+    {
+      "name": "MASTHEAD_AI_MONTHLY_USD",
+      "type": "var",
+      "description": "The most that all publications together may spend on the Switchboard's AI key in a calendar month, in dollars.",
+      "required": false,
+      "default": "50"
+    },
+    {
+      "name": "MASTHEAD_AI_MODEL",
+      "type": "var",
+      "description": "The model for text, unless a publication chooses another.",
+      "required": false,
+      "default": "anthropic/claude-sonnet-5.6"
+    },
+    {
+      "name": "MASTHEAD_IMAGE_MODEL",
+      "type": "var",
+      "description": "The model for images, unless a publication chooses another.",
+      "required": false,
+      "default": "microsoft/mai-image-2.7"
+    },
+    {
+      "name": "MASTHEAD_VIDEO_MODEL",
+      "type": "var",
+      "description": "The model for videos, unless a publication chooses another.",
+      "required": false,
+      "default": "bytedance/seedance-2.6-flash"
     }
   ]
 }
