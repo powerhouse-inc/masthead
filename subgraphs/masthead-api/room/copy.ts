@@ -10,7 +10,13 @@
 import { randomUUID } from "node:crypto";
 import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
-import { NOBODY, type Authors, type Writers } from "../../../lib/authors.js";
+import {
+  fits,
+  NOBODY,
+  type Authors,
+  type Writers,
+} from "../../../lib/authors.js";
+import { wordsOf } from "../../../lib/words.js";
 import type { Role } from "../../../lib/roles.js";
 import { ownTables } from "../accepted.js";
 import { logFailure } from "../errors.js";
@@ -266,10 +272,13 @@ export class Room {
     return rest.some((at) => at < reached) ? reached : 0;
   }
 
-  /** What `since` would give, and isn't here: `fetch` reads it. */
+  /**
+   * What `since` would give, and isn't here: `fetch` reads it. Nobody waits for
+   * what the reactor can't find.
+   */
   missing(version: number, had: number, from: number): string[] {
     return this.newsSince(version, had, from).flatMap(([id, { post }]) =>
-      post ? [] : [id],
+      post || this.absent.has(id) ? [] : [id],
     );
   }
 
@@ -385,11 +394,12 @@ export class Room {
           const found = await this.readPosts(page, document, posts);
           for (const id of page) posts.delete(id);
           for (const post of found) posts.set(post.id, post);
+          // Here, as nothing may be waited for once nothing is due any more.
+          for (const id of page) {
+            kept.delete(id);
+            if (!posts.has(id) && (await isOnlyAbsent(id))) kept.add(id);
+          }
         }
-      }
-      for (const id of taken) {
-        if (id === publicationId || posts.has(id)) continue;
-        if (await isOnlyAbsent(id)) kept.add(id);
       }
     } catch (error) {
       // The next one has to, then.
@@ -524,13 +534,18 @@ export class Room {
         return undefined;
       }
       const { global: revision = 0 } = document.header.revision;
-      const isUpToDate = isKnown && row.revision === revision;
-      const writers = isUpToDate
-        ? {
-            authors: JSON.parse(row.authors) as Authors,
-            changedBy: row.changed_by,
-          }
-        : await this.writersIn(document, read);
+      const noted: Writers | undefined =
+        isKnown && row.revision === revision
+          ? {
+              authors: JSON.parse(row.authors) as Authors,
+              changedBy: row.changed_by,
+            }
+          : undefined;
+      // A post can say something else at the same revision, if what somebody did
+      // doesn't count any more.
+      const isUpToDate =
+        noted && fits(noted.authors, wordsOf(document.state.global));
+      const writers = isUpToDate ? noted : await this.writersIn(document, read);
       if (writers) {
         await saveRow(
           {

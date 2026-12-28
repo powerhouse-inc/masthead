@@ -114,7 +114,9 @@ export async function saveRow(
     changed_by: changedBy,
   };
   const isSame =
-    before?.revision === revision && before.rests_since === restsSince;
+    before?.revision === revision &&
+    before.rests_since === restsSince &&
+    before.authors === row.authors;
   if (isSame) return;
   const db = await ownTables();
   await inLine(postId, async () => {

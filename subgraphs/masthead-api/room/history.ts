@@ -6,6 +6,7 @@ import type { GlobalStateOf, Operation } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import {
   authorsAfter,
+  fits,
   NOBODY,
   writersAfter,
   type Writers,
@@ -127,7 +128,9 @@ export async function writersOf(
     );
 
   if (known && known.revision <= revision) {
-    if (known.revision === revision) return known;
+    if (known.revision === revision && fits(known.authors, wordsOf(now))) {
+      return known;
+    }
     const rows = until(await rowsOf(id, "global", known.revision));
     // Something was put in before what is known already.
     const goesBack = rows.some(

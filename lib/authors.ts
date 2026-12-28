@@ -77,6 +77,14 @@ export function authorsAfter(
   return next;
 }
 
+/** Whether these can be the authors of this text: each character has one. */
+export const fits = (authors: Authors, words: Words): boolean =>
+  fieldsOf(words).every((field) => {
+    const stretches = authors[field] ?? [];
+    const length = stretches.reduce((sum, one) => sum + one.length, 0);
+    return length === (words[field] ?? "").length;
+  });
+
 /** Whose words a post holds, and who made the last change that counts. */
 export interface Writers {
   authors: Authors;

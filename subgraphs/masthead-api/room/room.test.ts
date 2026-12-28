@@ -779,6 +779,52 @@ describe("after a restart", () => {
     expect(now.changedBy).toBe(eli.id);
   });
 
+  it("looks at the history again if the names aren't those of this text", async () => {
+    const postId = await post();
+    await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
+    const { authors } = (await first()).posts.get(postId)!;
+    // As if the text had been another one when the names were noted.
+    const db = await postTables({ relationalDb: testDatabase });
+    await db
+      .updateTable("room")
+      .set({ authors: JSON.stringify({ body: [{ by: null, length: 3 }] }) })
+      .where("post_id", "=", postId)
+      .execute();
+    for (const _ of ["at once", "and from then on"]) {
+      forgetRooms();
+      expect((await first()).posts.get(postId)!.authors).toEqual(authors);
+    }
+    const { authors: kept } = await db
+      .selectFrom("room")
+      .select("authors")
+      .where("post_id", "=", postId)
+      .executeTakeFirstOrThrow();
+    expect(JSON.parse(kept)).toEqual(authors);
+  });
+
+  it("keeps a post that the reactor can't find for a moment", async () => {
+    const postId = await post();
+    let copy = await first();
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    const gap = vi.spyOn(read, "getMany").mockImplementation((ids, ...rest) =>
+      getMany(
+        ids.filter((id) => id !== postId),
+        ...rest,
+      ),
+    );
+    afterChange(postId);
+    copy = await next(copy);
+    expect(copy.posts.has(postId)).toBe(true);
+    // For somebody who comes only now, it is there as soon as it is found.
+    forgetRooms();
+    copy = await first();
+    expect(copy.posts.has(postId)).toBe(false);
+    gap.mockRestore();
+    copy = await next(copy);
+    expect(copy.posts.get(postId)?.state.title).toBe("Hello");
+  });
+
   it("names nobody for words whose history can't be read, and shows the post", async () => {
     const postId = await post();
     await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
