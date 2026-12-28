@@ -22,6 +22,7 @@ import {
   type Step,
   type TestReactor,
 } from "../testing-reactor.js";
+import { allFound, forgetFacts } from "./facts.js";
 import { afterChange, heardOf, together } from "./news.js";
 import { setOutsideImages, type OutsideImage } from "./outside.js";
 import { forgetRooms, roomFor } from "./rooms.js";
@@ -528,6 +529,9 @@ describe("what surrounds the publication", () => {
     await reactor.permissions.grantPermission(
       ...([room.driveId, PEOPLE.stranger, "WRITE", ada.id] as const),
     );
+    // An answer doesn't wait long for what surrounds it, so it is found first.
+    await Promise.all([ask(ada), ask(bo)]);
+    await allFound();
     const [mine, theirs] = [await ask(ada), await ask(bo)];
     expect(mine.around).toMatchObject({
       workflowsMissing: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
@@ -553,6 +557,13 @@ describe("what surrounds the publication", () => {
     const { api, driveId } = await createNewsroom({ graphqlManager });
     const enter = (who: string) =>
       api.run<RoomAnswer>("mastheadRoom", { driveId }, who);
+    // What surrounds it is kept for 15 seconds, also from the Switchboard of
+    // the other tests, and then looked up anew beside an answer. So it is found
+    // here first, and no time passes: only the variable may change anything.
+    vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    forgetFacts();
+    await enter(ada.id);
+    await allFound();
     const { around: without } = await enter(ada.id);
     expect(without!.workflowsNearby).toBe(true);
     // Only this very word vouches for it.
