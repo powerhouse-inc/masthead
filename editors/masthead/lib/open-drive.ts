@@ -6,6 +6,27 @@ import {
 } from "@powerhousedao/reactor-browser";
 import type { NewDrive } from "./newsroom.js";
 
+/** So long, a new drive may need to arrive. */
+const PATIENCE = 30_000;
+const LOOK_EVERY = 200;
+
+/**
+ * Connect's own `awaitInitialSync` waits to hear that the drive was created, and
+ * a drive that comes with a policy is only told as changed. So this looks.
+ */
+async function arrived(driveId: string) {
+  const until = performance.now() + PATIENCE;
+  for (;;) {
+    const client = getPHStore()?.reactorClient;
+    const found = await client?.read
+      .find({ ids: [driveId] })
+      .catch(() => undefined);
+    if (found && found.results.length > 0) return;
+    if (performance.now() > until) throw new Error("The drive didn't arrive");
+    await new Promise((go) => setTimeout(go, LOOK_EVERY));
+  }
+}
+
 /**
  * Adds the drive to this Connect and opens it. Throws if it doesn't arrive.
  *
@@ -16,7 +37,8 @@ export async function openDrive({ driveId, address }: NewDrive) {
   const keepsCopies =
     getPHStore()?.reactorClientModule?.reactorModule?.syncModule !== undefined;
   if (keepsCopies) {
-    await addRemoteDrive(address, driveId, { awaitInitialSync: true });
+    await addRemoteDrive(address, driveId);
+    await arrived(driveId);
   }
   openTarget({ driveSlug: driveId });
 }

@@ -132,13 +132,37 @@ export const newPublication = () => founded();
 /** What the pretended AI finds. */
 export const IDEAS = [
   [
-    "What the lint in your pockets does to a phone",
-    "One drawer, forty batteries: which ones still work?",
-    "A chair, a clamp and a night’s sleep",
+    {
+      title: "What the lint in your pockets does to a phone",
+      brief:
+        "The socket at the bottom fills up, and the cable falls out. How to clean it with a wooden pick, what not to use, and how to tell a dirty socket from a broken one. Ask the workshop how many of its phones only needed that.",
+    },
+    {
+      title: "One drawer, forty batteries: which ones still work?",
+      brief:
+        "A short test for a whole drawer: drop them, measure them, sort them. Say what the drop test can’t tell, and where the empty ones go.",
+    },
+    {
+      title: "A chair, a clamp and a night’s sleep",
+      brief:
+        "A loose chair leg needs glue, pressure and patience, and most people skip the last. Step by step for one evening, with what to do if there is old glue in the joint.",
+    },
   ],
   [
-    "The button box: how to match a lost button",
-    "Why a wobbly table is never the table’s fault",
-    "Ask the workshop: can you wash a lampshade?",
+    {
+      title: "The button box: how to match a lost button",
+      brief:
+        "Size, holes and thread before color. How to find a button that nobody will notice, and why to move a hidden one to the front instead.",
+    },
+    {
+      title: "Why a wobbly table is never the table’s fault",
+      brief:
+        "It is mostly the floor. How to find out with a sheet of paper, and three ways to put it right that aren’t a beer mat.",
+    },
+    {
+      title: "Ask the workshop: can you wash a lampshade?",
+      brief:
+        "A reader has asked. Fabric, paper and glass each need another answer. Find out from the workshop what goes wrong most often.",
+    },
   ],
 ];

@@ -78,6 +78,7 @@ export function Submit({
         </p>
       )}
       <Button
+        decides
         look="solid"
         busy={steps.isBusy}
         busyLabel="Asking"
@@ -180,6 +181,7 @@ export function Approve({
   };
   return (
     <Button
+      decides
       look="solid"
       aria-describedby={describedBy}
       busy={steps.isBusy}

@@ -471,7 +471,7 @@ describe("the last lists", () => {
       await of().save("text", { models: [one, two], isWhole: true });
       await of().save("text", { models: [two], isWhole: false });
       await expect(of().read("text")).resolves.toEqual({
-        ...{ models: [one, two], isWhole: true },
+        ...{ models: [one, two], isWhole: true, isOld: false },
       });
       await of().save("text", { models: [two], isWhole: true });
       expect((await of().read("text"))?.models).toEqual([two]);

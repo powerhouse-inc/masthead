@@ -20,7 +20,10 @@ export function LeftWords() {
   const isOpen = (postId: string) => view === "post" && id === postId;
   const all = useUnsaved();
   const here = all.find(({ postId }) => isOpen(postId));
-  const others = all.filter(({ postId }) => !isOpen(postId));
+  // The desk has a row for each that waits for the person.
+  const others = all.filter(
+    ({ postId, held }) => !isOpen(postId) && (view !== "desk" || held === null),
+  );
   return (
     <div role="status">
       {others.length > 0 && (

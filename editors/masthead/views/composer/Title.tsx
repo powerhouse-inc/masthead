@@ -3,7 +3,6 @@ import { memo, type RefObject } from "react";
 import type { PostDoc } from "../../lib/newsroom.js";
 import { outOf } from "../../lib/payoff.js";
 import { useRoom } from "../../lib/use-newsroom.js";
-import { useAddress } from "./address.js";
 import { Clashes } from "./Clashes.js";
 import type { Draft } from "./draft.js";
 import { InkField } from "./InkField.js";
@@ -15,6 +14,7 @@ export const Title = memo(function Title({
   isLocked: locked,
   whose,
   next,
+  onType,
 }: {
   draft: Draft;
   view: ReturnType<Draft["view"]>;
@@ -23,8 +23,9 @@ export const Title = memo(function Title({
   whose: string | null;
   /** Where Enter goes. */
   next: RefObject<HTMLTextAreaElement | null>;
+  /** Its address goes with it. */
+  onType: (typed: string, before: string) => void;
 }) {
-  const follow = useAddress(draft, view, locked);
   const refusal = view.refused.get("title");
   return (
     <>
@@ -45,7 +46,7 @@ export const Title = memo(function Title({
           whose={whose}
           spellCheck
           onEnter={() => next.current?.focus()}
-          onType={follow}
+          onType={onType}
         />
       </h1>
       {refusal && (

@@ -93,6 +93,18 @@ export interface OutsideImage {
   why: string | null;
 }
 
+/** A channel on which a post is out already, or may be. */
+export interface MayBeOut {
+  channelId: string;
+  /**
+   * `SENT`: it is there, in this version or an earlier one. `SENDING`: it was
+   * handed over, and there is no answer yet. `UNCLEAR`: nobody knows.
+   */
+  state: "SENT" | "SENDING" | "UNCLEAR";
+  at: string | null;
+  url: string | null;
+}
+
 export interface PostDoc {
   id: string;
   /** Goes up with every action, a comment included. */
@@ -118,6 +130,12 @@ export interface PostDoc {
    * `REFUSED`, with the words of `whyImagesWait`.
    */
   outside: readonly OutsideImage[];
+  /**
+   * Where it may be out already, whatever `state` says: a draft that was
+   * published before looks like any other one. Like `outside`, it can change
+   * without a new `revision`. Whoever approves has to see it.
+   */
+  mayBeOut: readonly MayBeOut[];
 }
 
 export interface Me {
@@ -163,6 +181,15 @@ export interface Ready {
   /** The server's clock minus this device's, in milliseconds. */
   offset: number;
   online: boolean;
+  /**
+   * The server's time of its last answer, in milliseconds, as long as there may
+   * be news since: the page was opened with a copy from an earlier visit, somebody
+   * has come back to it, or the connection was lost. The next answer takes it
+   * away. Until then people can read and write. Nothing can be submitted,
+   * approved, moved or published: see `whyWait`. Every action waits for the
+   * server, or ends in `OFFLINE`.
+   */
+  asOf?: number;
   /** What the publication's channels can be. */
   modules: readonly IntegrationModule[];
   /** Whether the AI has a key. Without one nothing offers it. */
@@ -238,11 +265,22 @@ export type Snapshot =
         | null;
     }
   | { status: "not-a-member"; reason: string; address: string }
-  | { status: "failed"; message: string; retry(): void }
+  | {
+      status: "failed";
+      /** If it is something else than that it didn’t load. */
+      title?: string;
+      message: string;
+      retry(): void;
+    }
   | Ready;
 
 export interface Newsroom {
   /** The same object until something changes. */
   snapshot(): Snapshot;
   subscribe(onChange: () => void): () => void;
+  /**
+   * The person has gone, and it never comes back to life. If they sign in again,
+   * there is another newsroom.
+   */
+  isOver?(): boolean;
 }

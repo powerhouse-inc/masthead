@@ -1,15 +1,26 @@
 /** Once it is on its way: where it is by now, and what needs a person. */
+import { useEffect, useState } from "react";
 import { can } from "../../../../lib/roles.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
 import { liveLink, shortAddress } from "../../lib/page-address.js";
+import { placeWord } from "../../lib/place-words.js";
 import { inSentence, placesOf, whyStuck } from "../../lib/places.js";
 import type { Room } from "../../lib/room.js";
 import { strandedPlaces, upcoming } from "../../lib/runsheet.js";
-import { capital } from "../../lib/time.js";
-import { useMinute, useRoom } from "../../lib/use-newsroom.js";
+import { capital, curly } from "../../lib/time.js";
+import { useKnown } from "../../lib/use-known.js";
+import { isOnBlog } from "../../lib/standing.js";
+import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
+import { removalSays } from "../../lib/website.js";
 import { awaitsPlace, noWay, waitsFor } from "../../lib/waiting.js";
 import { Button, ChannelMark, useSure } from "../../ui/index.js";
-import { Failed, LeaveOut, NoLink, Unclear } from "../desk/DeliveryRows.js";
+import {
+  Failed,
+  LeaveOut,
+  NoLink,
+  Unclear,
+  WhenKnown,
+} from "../desk/DeliveryRows.js";
 import { HandOff } from "../desk/HandOff.js";
 import { ReviewHere } from "../desk/ReviewHere.js";
 import type { Draft } from "./draft.js";
@@ -44,13 +55,10 @@ export function deliverySays(
     case "SKIPPED":
       return "Left out";
     case "UNCLEAR":
-      return "Nobody knows if it is there";
     case "FAILED":
-      return "It failed";
     case "NEEDS_ACTION":
-      return "Waits for a person";
     case "NEEDS_APPROVAL":
-      return "Its new text needs an approval";
+      return placeWord(delivery, room);
     case "WAITING":
     case "QUEUED": {
       const stuck = whyStuck(state, channelId, room);
@@ -80,14 +88,11 @@ export function After({
   const now = useMinute();
   const steps = useSteps(draft);
   const sure = useSure();
+  /** Just now, by this person, who has to know whether a website heard of it. */
+  const [isTaken, setTaken] = useState(false);
   const { state } = post;
   const mayHandle = can(room.me.role, "handleDelivery", false);
   const stranded = strandedPlaces(state, room, now);
-  const isOnBlog =
-    state.offBlogAt === null &&
-    state.deliveries.some(
-      (one) => one.channelId === "blog" && one.status === "SENT",
-    );
   const isMainBlog = state.destinations.some(
     (one) => one.channelId === "blog" && one.role === "MAIN",
   );
@@ -102,7 +107,7 @@ export function After({
       ],
       yes: "Take it off the blog",
     });
-    if (isWanted) await steps.takeOffBlog();
+    if (isWanted && (await steps.takeOffBlog()).ok) setTaken(true);
   }
   return (
     <div>
@@ -153,7 +158,8 @@ export function After({
                 ) : (
                   isRed && (
                     <p className="text-mh-sm text-mh-ink-soft">
-                      {delivery.error} An editor sees to it.
+                      {delivery.error && curly(delivery.error)} An editor sees
+                      to it.
                     </p>
                   )
                 )}
@@ -163,9 +169,11 @@ export function After({
         })}
       </ul>
       {mayHandle && stranded.length > 0 && <NoLink post={post} />}
-      {isOnBlog && can(room.me.role, "takeOffBlog", false) && (
+      <div role="status">{isTaken && <WebsiteHeard />}</div>
+      {isOnBlog(state) && can(room.me.role, "takeOffBlog", false) && (
         <div className="mt-2 -ml-2.5">
           <Button
+            decides
             look="quiet"
             busy={steps.isBusy}
             onClick={() => void takeOff()}
@@ -176,6 +184,35 @@ export function After({
       )}
     </div>
   );
+}
+
+const LOOK_EVERY = 4000;
+const LOOKS = 8;
+
+/** Whether one's own website has heard that an article is gone. */
+function WebsiteHeard() {
+  const { actions } = useReady();
+  const [says, setSays] = useState<string | null>(null);
+  useEffect(() => {
+    let isWanted = true;
+    void (async () => {
+      for (let look = 0; look < LOOKS && isWanted; look++) {
+        const answer = await actions.site();
+        if (!isWanted) return;
+        if (answer.ok) {
+          const { address, lastCall } = answer.value;
+          setSays(removalSays({ address, lastCall }));
+          if (address === null) return;
+          if (lastCall?.event === "article.removed" && lastCall.ok) return;
+        }
+        await new Promise((go) => setTimeout(go, LOOK_EVERY));
+      }
+    })();
+    return () => {
+      isWanted = false;
+    };
+  }, [actions]);
+  return says && <p className="mt-2 text-mh-sm wrap-anywhere">{says}</p>;
 }
 
 /** What an editor can do about one place. The Desk has the same parts. */
@@ -208,16 +245,48 @@ function ToDo({
       return <ChangedPlace post={post} channelId={channelId} />;
     case "WAITING":
     case "QUEUED":
-      return isHeld ? (
-        <div className="mt-2">
-          <LeaveOut post={post} channelId={channelId} />
-        </div>
-      ) : null;
+    case "SENDING":
+      return <OnItsWay post={post} channelId={channelId} isHeld={isHeld} />;
     default:
       return room.channel(channelId) ? null : (
         <p className="text-mh-sm">Its channel is gone.</p>
       );
   }
+}
+
+/**
+ * It goes on by itself. Whoever doesn't want that can leave it out for as long as
+ * the server says that this is possible.
+ */
+function OnItsWay({
+  post,
+  channelId,
+  isHeld,
+}: {
+  post: PostDoc;
+  channelId: string;
+  isHeld: boolean;
+}) {
+  const { placeOf, why } = useKnown(post);
+  const known = placeOf(channelId);
+  const delivery = post.state.deliveries.find(
+    (one) => one.channelId === channelId,
+  );
+  // What waits can nearly always be left out, and what is being sent hardly ever.
+  if (!(known?.canSkip ?? delivery?.status !== "SENDING")) return null;
+  return (
+    <WhenKnown known={known} why={why}>
+      {/* Why it is late, or what the last try has said. */}
+      {delivery?.error && <p className="text-mh-sm">{curly(delivery.error)}</p>}
+      <div className={isHeld ? "mt-2" : "mt-1 -ml-2.5"}>
+        <LeaveOut
+          post={post}
+          channelId={channelId}
+          look={isHeld ? "line" : "quiet"}
+        />
+      </div>
+    </WhenKnown>
+  );
 }
 
 /** A text that was changed after a channel had refused it. */

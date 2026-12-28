@@ -73,10 +73,6 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   SLUG_USED_BEFORE: invalid(
     "Another publication had this address before. Choose another.",
   ),
-  SITE_ADDRESS: invalid("The site’s address can’t be right. Check it."),
-  REFRESH_URL: invalid(
-    "The address to call after a change can’t be right. Check it.",
-  ),
   ADDRESS_NOT_USED: invalid("This channel takes no address. Leave it out."),
   HAND_OVER_NEEDED: refused(
     "Masthead alone has to decide who may open the drive. Agree to that first.",

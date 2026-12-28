@@ -11,9 +11,6 @@ import config from "../../powerhouse.config.json" with { type: "json" };
 import switchboard from "../switchboard/host.js";
 import connect from "../connect/host.js";
 
-// Here everybody who is signed in may create a publication.
-process.env.MASTHEAD_FOUNDERS ??= "*";
-
 /** @satisfies {PHHost} */
 export default {
   name: "vetra",
@@ -29,6 +26,7 @@ export default {
       runner: {
         plugins: [
           ...switchboard.runner.plugins,
+          "./hosts/vetra/plugins/everybody-may-create.js",
           { module: "@powerhousedao/vetra-studio/switchboard", verbs: ["dev"] },
         ],
       },

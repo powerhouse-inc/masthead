@@ -13,7 +13,6 @@ import type { PublishingDB, PublishingTables } from "./tables.js";
 import {
   BLOG_EARLIER_OUT,
   BLOG_EARLIER_UNSURE,
-  BLOG_TAKEN_OFF,
   EARLIER_OUT,
   EARLIER_UNSURE,
 } from "./words.js";
@@ -155,8 +154,10 @@ export function carriedOver(old: Row): Partial<Row> {
     return earlierOut(old, known.at);
   }
   if (proofOf(old)) return {};
-  const ofBlog = old.off_at === null ? BLOG_EARLIER_UNSURE : BLOG_TAKEN_OFF;
-  const reason = isOnBlog(old) ? ofBlog : EARLIER_UNSURE;
+  // Taken down before it counted as out. Readers' pages go by the row, and the
+  // new article replaces it there, so nobody has to look for a second one.
+  if (isOnBlog(old) && old.off_at !== null) return {};
+  const reason = isOnBlog(old) ? BLOG_EARLIER_UNSURE : EARLIER_UNSURE;
   const unclear = { kind: "unclear", reason } as const;
   return {
     ...{ delivery_id: old.delivery_id, token: old.token, unsure: true },

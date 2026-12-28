@@ -15,7 +15,7 @@ import {
 } from "../../lib/use-newsroom.js";
 import { settingBack } from "../../lib/setting-back.js";
 import { Button, Field } from "../../ui/index.js";
-import { budgetIn, usd } from "./money.js";
+import { budgetIn, usd } from "../../lib/money.js";
 import { Save } from "./Part.js";
 import { useMayChange } from "./use-may.js";
 

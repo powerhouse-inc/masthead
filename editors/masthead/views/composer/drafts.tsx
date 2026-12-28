@@ -8,49 +8,59 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { Newsroom } from "../../lib/newsroom.js";
-import { onDevice } from "../../lib/device.js";
+import { isOpenIn, type Videos } from "../../lib/made-videos.js";
+import { newestOf } from "../../lib/newest.js";
+import { useReady } from "../../lib/use-newsroom.js";
+import type { AiVideo, Newsroom, Ready } from "../../lib/newsroom.js";
 import type { Field } from "../../lib/words.js";
 import type { Draft, DraftView } from "./draft.js";
+import type { Asked, Form, Questions } from "./ai/questions.js";
 import type { Older } from "./keeper.js";
-import { createDrafts, type Drafts, type Unsaved } from "./open-drafts.js";
+import { createDraftsOf } from "./drafts-of.js";
+import type { Drafts, Unsaved } from "./open-drafts.js";
 import type { Outbox } from "./outbox.js";
 import type { Upload, Uploads } from "./uploads.js";
 
 const DraftsContext = createContext<Drafts | null>(null);
 
+/** One for the tab. The page can be closed while no view is there, too. */
+const draftsOf = createDraftsOf();
+if (typeof window !== "undefined") {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) draftsOf.flushAll();
+  });
+  // The words are on the device, but only there.
+  window.addEventListener("beforeunload", (event) => {
+    if (draftsOf.flushAll()) event.preventDefault();
+  });
+}
+
+/** Saves all that this person has written in this tab. */
+export const saveAllDrafts = () => draftsOf.saveAll();
+
 /**
- * Give it a `key` of the publication and the person: nobody gets the drafts of
- * another. It stays where it is while nobody is signed in, and goes on once the
- * same person is back.
+ * Gives the drafts of whoever works in this newsroom, once it is `ready`. While
+ * it isn't, there are none: they belong to a person and a publication, and
+ * nobody gets those of another.
  */
 export function DraftsProvider({
   newsroom,
+  ready,
   children,
 }: {
   newsroom: Newsroom;
+  ready: Ready | null;
   children: ReactNode;
 }) {
+  const whose = ready && `${ready.publication.id} ${ready.me.id}`;
   const drafts = useMemo(
-    () => createDrafts({ newsroom, storage: onDevice }),
-    [newsroom],
+    () => (whose === null ? null : draftsOf.of(newsroom)),
+    [newsroom, whose],
   );
-  useEffect(() => {
-    const onHide = () => {
-      if (document.hidden) drafts.flushAll();
-    };
-    /** The words are on the device, but only there. */
-    const onUnload = (event: BeforeUnloadEvent) => {
-      if (drafts.flushAll()) event.preventDefault();
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("beforeunload", onUnload);
-    return () => {
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("beforeunload", onUnload);
-      drafts.stop();
-    };
-  }, [drafts]);
+  useEffect(
+    () => (drafts ? draftsOf.show(newsroom, drafts) : undefined),
+    [newsroom, drafts],
+  );
   return <DraftsContext value={drafts}>{children}</DraftsContext>;
 }
 
@@ -80,6 +90,24 @@ export function useUploads(postId: string): [readonly Upload[], Uploads] {
   return [useSyncExternalStore(uploads.subscribe, uploads.view), uploads];
 }
 
+/** What somebody has asked the AI about the post, and what came. */
+export function useQuestions(postId: string): [Asked, Questions] {
+  const questions = useDrafts().questions(postId);
+  return [useSyncExternalStore(questions.subscribe, questions.view), questions];
+}
+/** What is filled in for the next question. */
+export const useAiForm = (questions: Questions): Form =>
+  useSyncExternalStore(questions.subscribe, questions.form);
+
+/** The videos that the AI makes for this person, for all posts. */
+export function useVideos(): [readonly AiVideo[], Videos] {
+  const { videos } = useDrafts();
+  const { posts } = useReady();
+  const all = useSyncExternalStore(videos.subscribe, videos.view);
+  const open = useMemo(() => all.filter(isOpenIn(posts)), [all, posts]);
+  return [open, videos];
+}
+
 /** The notes about a post that are on their way. */
 export function useOutbox(postId: string): [readonly string[], Outbox] {
   const outbox = useDrafts().outbox(postId);
@@ -98,15 +126,11 @@ export function useUnsaved(): readonly Unsaved[] {
   const drafts = useDrafts();
   const [found, setFound] = useState<readonly Unsaved[]>([]);
   useEffect(() => {
-    let isOpen = true;
-    const look = () =>
-      void drafts.unsaved().then((next) => {
-        if (isOpen) setFound(next);
-      });
-    look();
-    const stop = drafts.subscribe(look);
+    const looks = newestOf(() => drafts.unsaved(), setFound);
+    looks.ask();
+    const stop = drafts.subscribe(looks.ask);
     return () => {
-      isOpen = false;
+      looks.stop();
       stop();
     };
   }, [drafts]);
@@ -123,15 +147,11 @@ export function useOlder(draft: Draft): {
   const drafts = useDrafts();
   const [older, setOlder] = useState<readonly Older[]>([]);
   useEffect(() => {
-    let isOpen = true;
-    const look = () =>
-      void drafts.older(draft.postId).then((found) => {
-        if (isOpen) setOlder(found);
-      });
-    look();
-    const stop = drafts.subscribe(look);
+    const looks = newestOf(() => drafts.older(draft.postId), setOlder);
+    looks.ask();
+    const stop = drafts.subscribe(looks.ask);
     return () => {
-      isOpen = false;
+      looks.stop();
       stop();
     };
   }, [drafts, draft]);

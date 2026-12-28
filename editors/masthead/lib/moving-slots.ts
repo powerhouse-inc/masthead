@@ -28,14 +28,12 @@ const FROZEN: Partial<Record<PostState["status"], string>> = {
   ARCHIVED: "was put away. Take it back first, and then give it a slot.",
 };
 
-export const OFFLINE =
-  "You are offline. You can move posts once the connection is back.";
-
 /** Why this person can't move the post at this moment, or null if they can. */
 export function whyFixed(
   post: PostDoc | undefined,
   { me }: Room,
-  isOnline: boolean,
+  /** Why nothing can be moved right now: `whyStill`. */
+  waits: string | null,
 ): string | null {
   if (!post) return "This post isn’t there any more.";
   const frozen = FROZEN[post.state.status];
@@ -43,7 +41,7 @@ export function whyFixed(
   if (!can(me.role, "schedule", false)) {
     return "Editors and admins choose the slot.";
   }
-  return isOnline ? null : OFFLINE;
+  return waits;
 }
 
 export type SlotRules = Omit<MoveRules, "drop"> & {
@@ -58,7 +56,8 @@ export function slotRules(
   posts: readonly PostDoc[],
   room: Room,
   now: number,
-  isOnline: boolean,
+  /** Why nothing can be moved right now: `whyStill`. */
+  waits: string | null,
 ): SlotRules {
   const { times, publication } = room;
   const { slots } = publication;
@@ -88,7 +87,7 @@ export function slotRules(
       return `${others.length} posts have this time already. Move one of them first.`;
     }
     const [other] = others;
-    const fixed = whyFixed(other, room, isOnline);
+    const fixed = whyFixed(other, room, waits);
     if (fixed !== null) return fixed;
     if (mine !== null && mine <= now) {
       return `Its own slot has passed, so ${quoted(other)} can’t have it. Choose a free one.`;
@@ -201,8 +200,8 @@ export function slotRules(
         ? `“${is.name}” has just taken this slot.`
         : `“${was?.name}” has just left this slot.`;
     },
-    whyNot: (id) => whyFixed(byId.get(id), room, isOnline),
-    paused: isOnline ? null : OFFLINE,
+    whyNot: (id) => whyFixed(byId.get(id), room, waits),
+    paused: waits,
     nowhere:
       "There is no slot to move it to. An admin can add slots in the settings.",
     startOf,
@@ -223,7 +222,7 @@ export function slotRules(
     moveTo(id, key) {
       const post = byId.get(id);
       const at = timeOf(key);
-      if (!post || whyFixed(post, room, isOnline) !== null) return null;
+      if (!post || whyFixed(post, room, waits) !== null) return null;
       if (at === null) {
         return { kind: slotOf(post.state) === null ? "stay" : "leave" };
       }

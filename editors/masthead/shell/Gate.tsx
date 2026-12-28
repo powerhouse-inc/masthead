@@ -97,7 +97,7 @@ export function Gate({ snapshot }: { snapshot: Closed }) {
       );
     case "failed":
       return (
-        <GatePage title="The publication didn’t load">
+        <GatePage title={snapshot.title ?? "The publication didn’t load"}>
           <p>{snapshot.message}</p>
           <Button look="solid" onClick={() => snapshot.retry()}>
             Try again

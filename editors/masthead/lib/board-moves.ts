@@ -21,7 +21,6 @@ import {
 } from "./board.js";
 import { freeSlots } from "./gaps.js";
 import type { Arrow, MoveRules, Target } from "./moving.js";
-import { OFFLINE } from "./moving-slots.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import { whyHeld, whyRefused } from "./places.js";
 import { needsSlot } from "./plan-look.js";
@@ -82,7 +81,8 @@ export function boardRules(
   posts: readonly PostDoc[],
   room: Room,
   now: number,
-  isOnline: boolean,
+  /** Why nothing can be moved right now: `whyStill`. */
+  waits: string | null,
   /** How many columns stand side by side. */
   perRow: number,
 ): BoardRules {
@@ -217,7 +217,7 @@ export function boardRules(
     if (!post || !isColumn(key)) return null;
     const { status } = post.state;
     const place = COLUMN_NAMES[key];
-    const stays = whyStays(post, room, isOnline);
+    const stays = whyStays(post, room, waits);
     const move = stays ?? look(post, key);
     if (typeof move === "string") {
       return { key, verb: "", place, says: "", why: move, status };
@@ -244,8 +244,8 @@ export function boardRules(
       const post = byId.get(id);
       return post ? titleOf(post) : "This post";
     },
-    whyNot: (id) => whyStays(byId.get(id), room, isOnline),
-    paused: isOnline ? null : OFFLINE,
+    whyNot: (id) => whyStays(byId.get(id), room, waits),
+    paused: waits,
     nowhere: "This post isn’t there any more.",
     startOf,
     next(_, from, arrow: Arrow) {
@@ -274,7 +274,7 @@ export function boardRules(
     moveTo(id, key) {
       const post = byId.get(id);
       if (!post || !isColumn(key)) return null;
-      if (whyStays(post, room, isOnline) !== null) return null;
+      if (whyStays(post, room, waits) !== null) return null;
       const move = look(post, key);
       return typeof move === "string" ? null : move;
     },

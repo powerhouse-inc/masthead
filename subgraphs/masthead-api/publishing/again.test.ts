@@ -346,7 +346,7 @@ describe("the same after a send that has ended", () => {
     await isAsked(id, MAY_BE);
   });
 
-  it("on the blog, too, where it is sent again", async () => {
+  it("but not on the blog, where a page replaces itself", async () => {
     const { says } = world.blog;
     world.blog.says = () => ({ kind: "unclear", reason: "No answer." });
     const id = await world.post({ to: [["blog", "MAIN"]] });
@@ -355,10 +355,6 @@ describe("the same after a send that has ended", () => {
     await leaveOut(id, "blog");
     world.blog.says = says;
     await anew(id);
-    await isAsked(id, /^An earlier version .* was taken off the blog/, "blog");
-    // The blog offers neither to say that it is there, nor to take it down.
-    expect(said(id, "blog").error).not.toMatch(/say so|channel/);
-    await run("mastheadRetryDelivery", seen(id, "blog"));
     expect(said(id, "blog").status).toBe("SENT");
   });
 });

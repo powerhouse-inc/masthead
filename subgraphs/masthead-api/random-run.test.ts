@@ -22,8 +22,12 @@ import {
 } from "./testing-reactor.js";
 
 const ROUNDS = Number(process.env.MASTHEAD_ROUNDS ?? 14);
-/** One with which many calls get in, also while the computer is busy. */
 const SEED = Number(process.env.MASTHEAD_SEED ?? 26);
+/**
+ * How many calls get in depends on the moment as well. It goes on until enough
+ * have, or the run would say nothing.
+ */
+const MOST_ROUNDS = 2 * ROUNDS;
 
 const { actions } = Post;
 const at = "2026-01-01T00:00:00.000Z";
@@ -301,7 +305,12 @@ it(
         );
       }
 
-      for (let round = 1; round <= ROUNDS; round++) {
+      const countIn = () => calls.filter(({ isIn }) => isIn).length;
+      for (
+        let round = 1;
+        round <= ROUNDS || (countIn() <= ROUNDS && round <= MOST_ROUNDS);
+        round++
+      ) {
         const calling = Array.from({ length: 4 }, () =>
           pick([
             () => honest(),
@@ -319,9 +328,8 @@ it(
           vi.setSystemTime(Date.now() - 300 - upTo(700));
           await changeRole();
         }
-        if (round % 7 === 0 || round === ROUNDS) await check();
+        if (round % 7 === 0 || round >= ROUNDS) await check();
       }
-      const count = calls.filter(({ isIn }) => isIn).length;
       if (process.env.MASTHEAD_ROUNDS) {
         const tally = Object.groupBy(calls, ({ isIn, what }) =>
           isIn ? "in" : (what.split(" ").pop() ?? ""),
@@ -331,13 +339,12 @@ it(
         );
         process.stdout.write(`${counts.join(", ")}\n`);
       }
-      // Otherwise the run would say nothing.
-      expect(count).toBeGreaterThan(ROUNDS);
+      expect(countIn()).toBeGreaterThan(ROUNDS);
     } finally {
       vi.useRealTimers();
       for (const spy of silent) spy.mockRestore();
       await reactor.stop();
     }
   },
-  60_000 + ROUNDS * 10_000,
+  60_000 + MOST_ROUNDS * 10_000,
 );

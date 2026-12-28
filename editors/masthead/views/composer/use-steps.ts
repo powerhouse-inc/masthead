@@ -2,7 +2,7 @@
 import { goneOnSays, movedSays } from "../../lib/board-after.js";
 import type { BoardMove } from "../../lib/board-moves.js";
 import type { Answer, Answering, PostDoc, Ready } from "../../lib/newsroom.js";
-import { stepSeen } from "../../lib/revision.js";
+import { seenIn, stepSeen } from "../../lib/revision.js";
 import { approvedSays, plannedSays } from "../../lib/said.js";
 import { quoted } from "../../lib/standing.js";
 import {
@@ -46,7 +46,7 @@ export function useSteps(draft: Draft) {
     const posts = now.status === "ready" ? now.posts : [];
     const message = goneOnSays(left, latest(posts));
     return message === null
-      ? actions.submit(postId)
+      ? actions.submit(postId, seenIn(left.state))
       : Promise.resolve(refusal(message));
   };
 
@@ -54,7 +54,7 @@ export function useSteps(draft: Draft) {
     isBusy,
     losesNothing,
     submit: () =>
-      act(() => draft.step(() => actions.submit(postId)), {
+      act(() => draft.submit((on) => actions.submit(postId, on)), {
         done: says("submit"),
       }),
     withdraw() {

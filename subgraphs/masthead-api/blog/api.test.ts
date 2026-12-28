@@ -474,7 +474,6 @@ describe("an article that readers have before its site shows it", () => {
     // Nothing is out, so people can correct it and send it again.
     expect(world.stateOf(id)).toMatchObject({
       ...{ status: "DRAFT", deliveries: [] },
-      // Whoever publishes it again knows that they are asked once more.
       returnReason: expect.stringMatching(
         /^The article was taken off the blog\./,
       ) as string,
@@ -544,7 +543,7 @@ describe("an article that readers have before its site shows it", () => {
   });
 
   it.each(["on its way", "asked about"])(
-    "asks once before it goes out corrected, if it was %s",
+    "goes out corrected without another question, if it was %s",
     async (when) => {
       const id = await slow();
       if (when === "asked about") await look(id, "09:10");
@@ -562,14 +561,7 @@ describe("an article that readers have before its site shows it", () => {
       await world.schedule(id, day("09:30"));
       expect(await read()).toBeNull();
       await look(id, "09:30");
-      // The rule for every channel: what nobody knew needs a person's word.
-      expect(world.deliveryOf(id, "blog")).toMatchObject({
-        status: "UNCLEAR",
-        error: expect.stringMatching(/was taken off the blog/) as string,
-      });
-      expect(await read()).toBeNull();
-      await run("mastheadRetryDelivery", seen(id));
-      await look(id, "09:31");
+      // Its page replaces itself, so there can't be two of it.
       expect([status(id), status(id, x)]).toEqual(["SENT", "SENT"]);
       expect((await read())?.title).toBe("Corrected");
     },

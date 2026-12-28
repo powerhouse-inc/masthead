@@ -102,6 +102,7 @@ export function asDoc(stored: StoredPost): PostDoc {
     authors,
     changedBy,
     outside: [],
+    mayBeOut: [],
   };
   docs.set(stored, doc);
   return doc;

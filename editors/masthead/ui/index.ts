@@ -1,10 +1,16 @@
 /** The app's primitives. Views take them from here. */
 export { Avatar } from "./Avatar.js";
-export { Button, IconButton, LinkButton } from "./Button.js";
+export {
+  Button,
+  IconButton,
+  LinkButton,
+  useWaits,
+  WaitsContext,
+} from "./Button.js";
 export { ChannelMark } from "./ChannelMark.js";
 export { Checkbox } from "./Checkbox.js";
 export { Chip } from "./Chip.js";
-export { Dialog, SidePanel } from "./Dialog.js";
+export { Dialog, Modal, SidePanel } from "./Dialog.js";
 export { DropZone } from "./DropZone.js";
 export { EmptyState } from "./EmptyState.js";
 export { Field } from "./Field.js";

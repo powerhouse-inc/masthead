@@ -3,9 +3,11 @@ import { fingerprint } from "../../../document-models/post/fingerprint.js";
 import { Post } from "../../../document-models/post/index.js";
 import { blocking, problems } from "../../../lib/compose.js";
 import { firstDeliveries, releasable } from "../../../lib/deliveries.js";
+import { EARLIER_UNSURE } from "./memory-known.js";
+import { publishInput } from "../../../lib/publish-input.js";
 import type { Memory } from "./memory-newsroom.js";
 import { played, Refused, type PostStep } from "./memory-posts.js";
-import type { Channel, PostDoc } from "./newsroom.js";
+import type { Channel, PostDoc, PostState } from "./newsroom.js";
 import { GRACE } from "./runsheet.js";
 import { isApproved } from "./standing.js";
 
@@ -16,7 +18,7 @@ const SENDING = 1300;
 
 /** Starts what is due, and sends to every place whose time has come. */
 export function lookForDue(memory: Memory) {
-  if (!memory.isOnline()) return;
+  if (!memory.isOnline() || !memory.isPublishing()) return;
   for (const post of memory.posts()) {
     if (isDue(post, memory.now())) start(memory, post);
   }
@@ -60,6 +62,13 @@ function start(memory: Memory, { id, state }: PostDoc) {
           at,
         }),
       );
+      // Nothing goes there before somebody has looked: see `mayBeOut`.
+      const goes = state.destinations.map(({ channelId }) => channelId);
+      for (const channelId of memory.unclearBefore(id)) {
+        if (!goes.includes(channelId)) continue;
+        const result = { status: "UNCLEAR", error: EARLIER_UNSURE } as const;
+        record(memory, id, channelId, { ...result, attempts: 0 });
+      }
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       // Approved, but after the slot.
@@ -116,10 +125,17 @@ function finish(memory: Memory, { id, state }: PostDoc) {
     if (status !== "SENDING") continue;
     if (memory.now() - Date.parse(since) < SENDING) continue;
     const channel = memory.channel(channelId);
-    if (channel && memory.isRefusing(channelId)) {
+    const isBlog = channel?.moduleId === "blog";
+    if (channel && !isBlog && memory.isRefusing(channelId)) {
       const error = `${channel.name} didn’t take it: it has had these words already. Nothing was posted.`;
       record(memory, id, channelId, { status: "FAILED", error, attempts });
     } else if (channel?.enabled && channel.connectionState === "CONNECTED") {
+      if (!isBlog) memory.arrive(channelId, sentText(memory, state, channelId));
+      if (!isBlog && memory.fate() === "unclear") {
+        const error = `${channel.name} stopped answering while this was being sent. Look at the channel. Then say what you see.`;
+        record(memory, id, channelId, { status: "UNCLEAR", error, attempts });
+        continue;
+      }
       const url = linkOf(channel, state.slug ?? id, memory);
       record(memory, id, channelId, { status: "SENT", url, attempts });
     } else {
@@ -130,6 +146,17 @@ function finish(memory: Memory, { id, state }: PostDoc) {
       record(memory, id, channelId, { status: "FAILED", error, attempts });
     }
   }
+}
+
+/** What the channel gets, as every piece does. */
+function sentText(memory: Memory, state: PostState, channelId: string) {
+  const module = memory.moduleOf(channelId);
+  const main = state.destinations.find(({ role }) => role === "MAIN");
+  const link =
+    state.deliveries.find((one) => one.channelId === main?.channelId)?.url ??
+    null;
+  const to = { link, addressOf: () => "", deliveryId: channelId };
+  return module ? publishInput(state, channelId, module, to).text : "";
 }
 
 function linkOf(channel: Channel, slug: string, memory: Memory) {

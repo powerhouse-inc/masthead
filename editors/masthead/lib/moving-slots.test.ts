@@ -1,3 +1,4 @@
+import { whyStill } from "./looking.js";
 import { stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dice as diceOf, type Dice } from "../dev/random-newsroom.js";
@@ -23,7 +24,7 @@ const key = (text: string) => keyOf(at(text));
 function rulesOf(newsroom: MemoryNewsroom) {
   const ready = newsroom.snapshot();
   const now = Date.now() + ready.offset;
-  return slotRules(ready.posts, roomOf(ready), now, ready.online);
+  return slotRules(ready.posts, roomOf(ready), now, whyStill(ready));
 }
 
 /** Carries it out, as the screen does. */

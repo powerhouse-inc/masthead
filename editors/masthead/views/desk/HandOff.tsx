@@ -1,12 +1,20 @@
 /** What a person publishes by hand, and the link that they bring back. */
 import { useState, type FormEvent } from "react";
+import type { CopyMedia } from "../../lib/newsroom.js";
 import { addressOf, shortAddress } from "../../lib/page-address.js";
 import { quoted } from "../../lib/standing.js";
-import { delayText, joined } from "../../lib/time.js";
+import { curly, delayText, joined } from "../../lib/time.js";
+import { useKnown } from "../../lib/use-known.js";
 import { useAct, useReady, useRoom } from "../../lib/use-newsroom.js";
-import { Button, Field, LinkButton, MediaView } from "../../ui/index.js";
-import { seenAtOf, useFollowers, type Row } from "./DeliveryRows.js";
-import { fileName, handOver, type HandedOver } from "./hand-over.js";
+import { Button, Field, LinkButton } from "../../ui/index.js";
+import {
+  LeaveOut,
+  seenAtOf,
+  useFollowers,
+  WhenKnown,
+  type Row,
+} from "./DeliveryRows.js";
+import { fileName, handedOver, type HandedOver } from "./hand-over.js";
 import { Do, Why } from "./Row.js";
 
 const COPIED_FOR = 4000;
@@ -37,7 +45,9 @@ export function HandOff({
   const module = room.moduleOf(channelId);
   const byHand = module?.delivery.kind === "handoff" ? module.delivery : null;
 
-  const taken = byHand ? handOver(post.state, channelId, room) : null;
+  const { placeOf, why } = useKnown(post);
+  const known = placeOf(channelId);
+  const taken = known?.copy ? handedOver(known.copy) : null;
   const names = followers.map((place) => room.channelName(place.channelId));
   return (
     <>
@@ -50,15 +60,36 @@ export function HandOff({
       </Why>
       {byHand && hasSteps && (
         <ol className="mt-2 grid list-decimal gap-1 pl-5 text-mh-sm">
-          {byHand.steps.map((step) => (
+          {(known?.steps ?? byHand.steps).map((step) => (
             <li key={step}>{step}</li>
           ))}
         </ol>
       )}
       {byHand && taken && (
-        <Taken post={post} taken={taken} name={name} openUrl={byHand.openUrl} />
+        <Taken
+          post={post}
+          taken={taken}
+          name={name}
+          openUrl={known?.where ?? byHand.openUrl}
+        />
       )}
-      <LinkForm post={post} channelId={channelId} label="Save the link" />
+      {byHand && !taken && (
+        // The approved text or nothing: nobody pastes what may be another one.
+        <p role="status" className="mt-2 text-mh-sm">
+          {why ??
+            (known
+              ? "The approved text can’t be shown here now. If it needs the main post’s link, it comes with that. Otherwise ask whoever runs the Switchboard."
+              : "Masthead gets the approved text.")}
+        </p>
+      )}
+      <WhenKnown known={known} why={why}>
+        <LinkForm post={post} channelId={channelId} label="Save the link" />
+        {(known?.canSkip ?? true) && (
+          <Do>
+            <LeaveOut post={post} channelId={channelId} look="quiet" />
+          </Do>
+        )}
+      </WhenKnown>
     </>
   );
 }
@@ -77,9 +108,8 @@ function Taken({
   name: string;
   openUrl: string;
 }) {
-  const { loadMedia } = useReady();
   const [copied, setCopied] = useState<Part | "failed" | null>(null);
-  const { title, summary, text, html, image, link, lacksLink } = taken;
+  const { title, summary, text, html, image, link } = taken;
 
   function take(what: Part, words: string, formatted?: string) {
     copy(words, formatted)
@@ -88,11 +118,9 @@ function Taken({
       .finally(() => setTimeout(() => setCopied(null), COPIED_FOR));
   }
   /** As a file, since not every browser copies one. */
-  async function save(file: NonNullable<HandedOver["image"]>) {
-    const answer = await loadMedia(file.ref);
-    if (!answer.ok) return setCopied("failed");
+  function save(file: NonNullable<HandedOver["image"]>) {
     const anchor = document.createElement("a");
-    anchor.href = answer.value;
+    anchor.href = file.url;
     anchor.download = fileName(post.state, file);
     anchor.target = "_blank";
     anchor.rel = "noreferrer";
@@ -122,17 +150,11 @@ function Taken({
       {image && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
           <span className="w-24 flex-none">
-            <MediaView media={image} />
+            <CopiedFile key={image.url} file={image} />
           </span>
-          <Button onClick={() => void save(image)}>Save the {noun}</Button>
+          <Button onClick={() => save(image)}>Save the {noun}</Button>
           {button("description", image.alt.trim() || null)}
         </div>
-      )}
-      {lacksLink && (
-        <p className="mt-2 border-l-4 border-mh-red pl-3 text-mh-sm">
-          The text has {"{link}"} in it, where the main post’s link goes, and
-          there is none yet. Wait for it, or put it in on {name}.
-        </p>
       )}
       {copied === "failed" && (
         <p role="alert" className="mt-2 font-semibold text-mh-red">
@@ -143,14 +165,36 @@ function Taken({
   );
 }
 
+/** The very file that belongs to the approved text, by its own address. */
+function CopiedFile({ file: { url, alt, kind } }: { file: CopyMedia }) {
+  const [isBroken, setBroken] = useState(false);
+  if (isBroken) {
+    return (
+      <span className="block text-mh-xs text-mh-red">
+        It doesn’t load here. Save it, and look at it.
+      </span>
+    );
+  }
+  return kind === "VIDEO" ? (
+    <video className="mh-media" src={url} onError={() => setBroken(true)} />
+  ) : (
+    <img
+      className="mh-media"
+      src={url}
+      alt={alt}
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
 export function LinkForm({ post, channelId, label }: Row & { label: string }) {
   const { actions } = useReady();
   const room = useRoom();
   const { act, isBusy } = useAct(post);
   const [url, setUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
-  /** The server can't open it, so the person has to. */
-  const [isUnsure, setUnsure] = useState(false);
+  /** The server can't tell, and says what the person has to look at. */
+  const [unsure, setUnsure] = useState<string | null>(null);
   const [first] = useFollowers({ post, channelId }).toSorted(
     (one, other) => one.delayMinutes - other.delayMinutes,
   );
@@ -173,7 +217,7 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
           ? `Saved the link to ${quoted(post)}. ${follow.name} follows now.`
           : `Saved the link to ${quoted(post)}. ${follow.name} follows in ${delayText(follow.delay)}.`,
       refused({ code, message }) {
-        setUnsure(code === "LINK_UNSURE");
+        setUnsure(code === "LINK_UNSURE" ? message : null);
         if (code !== "LINK_UNSURE") setError(message);
       },
     });
@@ -202,21 +246,24 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
           error={error}
           onChange={(event) => {
             setUrl(event.target.value);
-            setUnsure(false);
+            setUnsure(null);
           }}
         />
       </div>
-      <Button look="solid" type="submit" busy={isBusy} busyLabel="Saving">
+      <Button
+        decides
+        look="solid"
+        type="submit"
+        busy={isBusy}
+        busyLabel="Saving"
+      >
         {label}
       </Button>
-      {isUnsure && (
+      {unsure !== null && (
         <div role="alert" className="w-full border-l-4 border-mh-red pl-3">
-          <p>
-            The server can’t open this link. Open it in a private window. Can
-            everybody read the post there?
-          </p>
+          <p>{curly(unsure)}</p>
           <Do>
-            <Button busy={isBusy} onClick={() => save(true)}>
+            <Button decides busy={isBusy} onClick={() => save(true)}>
               Yes, everybody can read it
             </Button>
             <LinkButton href={url.trim()} away>

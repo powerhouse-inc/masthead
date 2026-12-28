@@ -206,7 +206,7 @@ describe("a post that is being sent", () => {
     expect(liveWords(live, room, TEN)).toBe(
       "Going out now. The text is locked.",
     );
-    expect(liveLine(live, room, TEN)).toContain("Substack: paste it now");
+    expect(liveLine(live, room, TEN)).toContain("Substack: publish it there");
   });
 });
 

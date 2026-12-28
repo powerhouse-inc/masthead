@@ -1,4 +1,5 @@
-import { stepSeen } from "./revision.js";
+import { newRequest } from "./asking.js";
+import { seenIn, stepSeen } from "./revision.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blocking, problems } from "../../../lib/compose.js";
 import { goesTo } from "../dev/build-post.js";
@@ -73,7 +74,7 @@ describe("reviews", () => {
         destinations: [goesTo.alone("x", "My words.")],
       }),
     );
-    await value(actions.submit(id));
+    await value(actions.submit(id, seenIn(post(id).state)));
     expect(await refusal(actions.approve(post(id)))).toMatchObject({
       code: "REFUSED",
     });
@@ -105,7 +106,9 @@ describe("reviews", () => {
     await value(
       actions.editDestination("zip", "x", { text: "No link" }, contentRevision),
     );
-    const error = await refusal(actions.submit("zip"));
+    const error = await refusal(
+      actions.submit("zip", seenIn(post("zip").state)),
+    );
     expect(error).toMatchObject({ code: "PROBLEMS" });
     if (error.code !== "PROBLEMS") throw new Error("unreachable");
     expect("problems" in error && error.problems[0].code).toBe("link-missing");
@@ -275,12 +278,20 @@ describe("the rest", () => {
 
   it("finds ideas that the publication hasn't had", async () => {
     const { actions } = atDesk(sampleNewsroom());
-    const first = await value(actions.findIdeas(sunday));
+    const find = async () => {
+      const asking = { request: newRequest() };
+      return (await value(actions.findIdeas({ slot: sunday }, asking))).ideas;
+    };
+    const first = await find();
     expect(first).toHaveLength(3);
-    const post = { title: first[0], status: "IDEA", destinations: [] } as const;
+    const post = {
+      title: first[0].title,
+      status: "IDEA",
+      destinations: [],
+    } as const;
     await value(actions.createPost(post));
-    await value(actions.findIdeas(sunday));
-    expect(await value(actions.findIdeas(sunday))).toEqual(first.slice(1));
+    await find();
+    expect(await find()).toEqual(first.slice(1));
   });
 
   it("has an empty publication, too", () => {

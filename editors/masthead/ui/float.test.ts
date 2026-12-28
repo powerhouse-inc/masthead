@@ -34,4 +34,13 @@ describe("where a menu goes", () => {
     const low = { width: 1000, height: 230 };
     expect(placeBeside(box(400, 100), menu, low, "start").top).toBe(18);
   });
+
+  it("goes to the right of a sign, level with it, and stays in the window", () => {
+    const tip = { width: 80, height: 24 };
+    expect(placeBeside(box(10, 100), tip, screen, "beside")).toEqual({
+      left: 118,
+      top: 108,
+    });
+    expect(placeBeside(box(10, 780), tip, screen, "beside").top).toBe(764);
+  });
 });

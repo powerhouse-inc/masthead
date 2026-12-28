@@ -31,6 +31,7 @@ import type {
   WritingActions,
 } from "./newsroom.js";
 import { refusalOf } from "./refusals.js";
+import { isSameOut, OUT_MEANWHILE } from "./may-be-out.js";
 import { whyImagesWait } from "./outside.js";
 import { arePlacesAsSeen, conflictWith, stepSeen } from "./revision.js";
 import { factsOf, isUsed, upload } from "./memory-media.js";
@@ -131,10 +132,12 @@ function assertStep({ state }: PostDoc, seen: SeenStep = stepSeen(state)) {
   if (state.status !== seen.status) throw new Refused("WrongStatus");
 }
 
-export function writingActions(memory: Memory): WritingActions {
-  const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
-  /** Whatever the text is by now, which is why it says what it was. */
-  const revised = (
+type Who = Parameters<Parameters<typeof change>[3]>[0];
+
+/** Whatever the text is by now, which is why it says what it was. */
+export const revisedIn =
+  (memory: Memory) =>
+  (
     postId: string,
     step: (who: Who) => PostStep,
     seenReviews?: number,
@@ -145,7 +148,10 @@ export function writingActions(memory: Memory): WritingActions {
     const { state } = change(memory, postId, "editPost", steps, on);
     return { madeOn, contentRevision: state.contentRevision };
   };
-  type Who = Parameters<Parameters<typeof change>[3]>[0];
+
+export function writingActions(memory: Memory): WritingActions {
+  const run = <T>(task: () => T | Promise<T>) => answer(memory, task);
+  const revised = revisedIn(memory);
   const edited = (
     postId: string,
     steps: (who: Who) => PostStep[],
@@ -273,12 +279,13 @@ export function writingActions(memory: Memory): WritingActions {
         const step = ({ by, at }: Who) => actions.setCover({ mediaId, by, at });
         return revised(postId, step, seenReviews);
       }),
-    submit: (postId) =>
+    submit: (postId, on) =>
       run(() => {
-        change(memory, postId, "submitPost", ({ by, at, post }) => {
+        const steps = ({ by, at, post }: Who) => {
           assertReady(memory, post);
           return [actions.submit({ by, at })];
-        });
+        };
+        change(memory, postId, "submitPost", steps, on);
       }),
     resubmit: (postId, seen) =>
       run(() => {
@@ -342,6 +349,11 @@ export function reviewActions(memory: Memory): ReviewActions {
     const waits =
       comment === undefined ? whyImagesWait(memory.post(read.id)) : null;
     if (waits !== null) throw fail("REFUSED", waits);
+    const now = memory.post(read.id).mayBeOut;
+    const isYes = comment === undefined && channelId === undefined;
+    if (isYes && !isSameOut(read.mayBeOut, now)) {
+      throw fail("REFUSED", OUT_MEANWHILE);
+    }
     // As the server does: a yes says that this may go out.
     if (comment === undefined) {
       assertReady(memory, memory.post(read.id), channelId);

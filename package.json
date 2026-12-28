@@ -90,6 +90,7 @@
     "connect": "ph-cli run connect",
     "build": "ph-cli build && node scripts/check-build-imports.ts && node scripts/check-package.ts",
     "vetra": "ph-cli run vetra",
+    "local": "node scripts/local/index.mjs",
     "app": "vite --config editors/masthead/dev/vite.config.ts --open /editors/masthead/dev/",
     "mcp": "ph-cli mcp"
   },

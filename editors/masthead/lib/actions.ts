@@ -6,10 +6,18 @@ import type { SeenPost } from "../../../lib/planned.js";
 import type { Role } from "../../../lib/roles.js";
 import type { AiActions } from "./ai-actions.js";
 import type { ChannelCheck, ChannelUse, ConnectForm } from "./connecting.js";
+import type {
+  KnownPost,
+  PublishingState,
+  SavedSite,
+  Site,
+  SiteChoice,
+} from "./known-places.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 
 export type * from "./ai-actions.js";
 export type * from "./connecting.js";
+export type * from "./known-places.js";
 export type { SeenPost } from "../../../lib/planned.js";
 
 // ── answers ───────────────────────────────────────────────────────────────
@@ -20,7 +28,12 @@ export type Refusal =
   | { code: "CONFLICT"; message: string; newer: PostDoc }
   /** What still stands in the way of a review. */
   | { code: "PROBLEMS"; message: string; problems: readonly Problem[] }
-  | { code: RefusalCode; message: string };
+  | {
+      code: RefusalCode;
+      message: string;
+      /** The post that it is about, if that is another one. */
+      postId?: string;
+    };
 
 export type RefusalCode =
   /** Not with this role, or not on somebody else's post. */
@@ -31,6 +44,15 @@ export type RefusalCode =
   | "SLOT_TAKEN"
   /** What was typed can't be right, such as a link to another site. */
   | "INVALID"
+  /**
+   * Another publication had this address before, and old links to it would lead
+   * here. Ask the person. If they want it all the same, the same call goes once
+   * more, with `takeOver`.
+   */
+  | "USED_BEFORE"
+  /** One of the two addresses of one's own website can't be right. */
+  | "SITE_ADDRESS"
+  | "REFRESH_URL"
   /** The person stopped it, such as an upload. */
   | "CANCELLED"
   /** This can't be the link of the published post. The message says why. */
@@ -54,7 +76,12 @@ export type RefusalCode =
   | "SIGNED_OUT"
   | "OFFLINE"
   /** Nobody knows whether it was done. */
-  | "FAILED";
+  | "FAILED"
+  /**
+   * No answer came to something that is paid for. The same call once more, with
+   * the same `request`, ends in it, and costs nothing.
+   */
+  | "UNHEARD";
 
 /**
  * A result, or why there is none. Actions never throw.
@@ -169,6 +196,8 @@ export interface SeenWithPlaces extends Seen {
 /** Where a post was when somebody saw it: `stepSeen` in `revision.ts`. */
 export interface SeenStep extends Seen {
   status: PostState["status"];
+  /** The places with their delays. No revision tells of another delay. */
+  seenPlaces?: readonly SeenPlace[];
 }
 
 /** The address of something that a person has published. */
@@ -279,7 +308,12 @@ export interface WritingActions {
    * changes. Once it is `ok`, the image is `COPYING` or `COPIED`.
    */
   copyAgain(postId: string, url: string): Answering;
-  submit(postId: string): Answering;
+  /**
+   * `on` is the post as it was on the screen: `seenIn` in `revision.ts`. If it
+   * has another text or other places by now, it ends in `CONFLICT`, so nobody
+   * asks for a review of words that they haven't seen.
+   */
+  submit(postId: string, on: SeenWithPlaces): Answering;
   /**
    * Also takes an approved post back, and its approval with it. `seen` is what
    * was on the screen, not the newest: if there is another text or review by now
@@ -346,6 +380,8 @@ export interface PlanActions {
  * third time, though nobody has looked for it.
  */
 export interface DeliveryActions {
+  /** What can be done about each of its places, for editors and admins. */
+  knownPlaces(postId: string): Answering<KnownPost>;
   /**
    * After a look at the channel: the post is there. `LINK_NEEDED` if others wait
    * for its link and none is given. With one, it is looked at as in `saveLink`.
@@ -371,6 +407,11 @@ export interface DeliveryActions {
     seenAt: string,
     link: PostLink,
   ): Answering;
+  /**
+   * Leaves a place out. What is out already counts as `SENT` then. If nothing
+   * has gone out, the post is a draft again: its `returnReason` and `mayBeOut`
+   * say where it may be all the same.
+   */
   skip(postId: string, channelId: string, seenAt: string): Answering;
   /** Changes the one text that a channel refused. */
   changeRefused(
@@ -382,8 +423,26 @@ export interface DeliveryActions {
   takeOffBlog(postId: string): Answering;
 }
 
+export interface SettingsOptions {
+  /** Said by the person after a `USED_BEFORE`: they want the address anyway. */
+  takeOver?: boolean;
+}
+
 /** For admins. */
 export interface PublicationActions {
+  /** What may keep posts from going out. Everybody may ask. */
+  publishing(): Answering<PublishingState>;
+  /** Where the blog's articles live. Everybody may ask. */
+  site(): Answering<Site>;
+  /**
+   * Both addresses at once, in place of what was there. The site is called each
+   * time, so the same ones once more are a test. `SITE_ADDRESS` and
+   * `REFRESH_URL` say what is wrong with one of them.
+   */
+  setSite(
+    choice: SiteChoice,
+    options?: { newSecret?: boolean },
+  ): Answering<SavedSite>;
   /**
    * Changes a slot, or settings with another time zone, and moves the planned
    * posts along with their slots: all of it or nothing. `seen` is every post in
@@ -396,8 +455,12 @@ export interface PublicationActions {
       | { settings: SettingInput<"updateSettings"> }
       | { slot: Saved<SettingInput<"saveSlot">> },
     seen: readonly SeenPost[],
+    options?: SettingsOptions,
   ): Answering;
-  updateSettings(change: SettingInput<"updateSettings">): Answering;
+  updateSettings(
+    change: SettingInput<"updateSettings">,
+    options?: SettingsOptions,
+  ): Answering;
   setReviewRules(rules: SettingInput<"setReviewRules">): Answering;
   setAiSettings(change: SettingInput<"setAiSettings">): Answering;
   /** A slot or preset without an id is a new one. Ends in its id. */

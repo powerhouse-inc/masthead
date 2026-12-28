@@ -5,7 +5,6 @@
 import { blocking } from "../../../lib/compose.js";
 import { can } from "../../../lib/roles.js";
 import { problemsIn } from "./channel-state.js";
-import { OFFLINE } from "./moving-slots.js";
 import { problemSays } from "./now.js";
 import type { PostDoc, PostState } from "./newsroom.js";
 import type { Room } from "./room.js";
@@ -21,7 +20,7 @@ export const mayArchive = ({ me }: Room) => can(me.role, "archive", false);
 export function whyStays(
   post: PostDoc | undefined,
   room: Room,
-  isOnline: boolean,
+  waits: string | null,
 ): string | null {
   if (!post) return "This post isn’t there any more.";
   const { state } = post;
@@ -29,15 +28,14 @@ export function whyStays(
   if (state.status === "PUBLISHING") {
     return `${title} is going out, so nothing can move it now.`;
   }
-  const paused = isOnline ? null : OFFLINE;
-  if (mayArchive(room)) return paused;
+  if (mayArchive(room)) return waits;
   if (state.status === "PUBLISHED") {
     return `${title} is out. Only editors and admins can put it away.`;
   }
   if (state.status === "ARCHIVED") {
     return `${title} was put away. Only editors and admins can bring it back.`;
   }
-  if (mayWork(state, room)) return paused;
+  if (mayWork(state, room)) return waits;
   const writer = state.author ? room.shortName(state.author.id) : "somebody";
   return `This is ${writer}’s post. ${state.author ? writer : "They"} and the editors can move it.`;
 }

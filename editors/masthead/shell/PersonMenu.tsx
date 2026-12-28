@@ -1,7 +1,6 @@
 import type { Role } from "../../../lib/roles.js";
 import { hrefOf } from "../lib/place.js";
 import { useReady } from "../lib/use-newsroom.js";
-import { usePlace } from "../lib/use-place.js";
 import { initialsOf } from "../ui/Avatar.js";
 import { Icon, Menu, type MenuItem } from "../ui/index.js";
 import { useHost } from "./host.js";
@@ -14,7 +13,14 @@ export const ROLE_NAMES: Record<Role, string> = {
 };
 
 /** Who one is here, and what belongs to a person rather than to a post. */
-export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
+export function PersonMenu({
+  onShortcuts,
+  isRail,
+}: {
+  onShortcuts: () => void;
+  /** Only the initials. The menu has the rest. */
+  isRail?: boolean;
+}) {
   const { me } = useReady();
   const { extras = [] } = useHost();
   const { start: signOut, dialog } = useSignOut();
@@ -39,12 +45,10 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
       ? [{ key: "sign-out", label: "Sign out", onSelect: signOut }]
       : []),
   ];
-  const isInSettings = usePlace().view === "settings";
   return (
     <>
       <Menu
         label="You"
-        align="end"
         note={
           <>
             <b className="block text-mh-md font-semibold text-mh-ink">
@@ -60,10 +64,17 @@ export function PersonMenu({ onShortcuts }: { onShortcuts: () => void }) {
             {...trigger}
             type="button"
             className="mh-me"
-            aria-current={isInSettings ? "page" : undefined}
             aria-label={`You are ${me.name}. Open your menu`}
           >
-            {initialsOf(me.name)}
+            <span className="mh-me-sign" aria-hidden="true">
+              {initialsOf(me.name)}
+            </span>
+            {!isRail && (
+              <span className="min-w-0">
+                <b dir="auto">{me.name}</b>
+                <small>{ROLE_NAMES[me.role]}</small>
+              </span>
+            )}
           </button>
         )}
       </Menu>

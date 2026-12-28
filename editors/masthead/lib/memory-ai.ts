@@ -2,13 +2,17 @@
 import { can } from "../../../lib/roles.js";
 import { answer, fail } from "./memory-actions.js";
 import type { Memory } from "./memory-newsroom.js";
+import { memoryQuestions } from "./memory-suggestions.js";
 import type {
   AiActions,
+  AiAnswers,
   AiKind,
   AiOffer,
   AiSpending,
   AiState,
   AiUse,
+  AiVideo,
+  Answer,
   FailedVideo,
 } from "./newsroom.js";
 
@@ -19,6 +23,8 @@ export interface SampleAi {
   failedVideos: readonly FailedVideo[];
   /** Being made at this moment. */
   runningVideos: number;
+  /** What every video that is made shows. */
+  film?: () => Promise<Blob>;
 }
 
 const KINDS = [
@@ -45,18 +51,58 @@ const WRONG = "wrong";
 export const createAiServer = (
   isOnSwitchboard: boolean,
   sample: SampleAi = NO_AI,
-) => ({
-  sample,
-  isOnSwitchboard,
-  hasOwn: false,
-  failedVideos: sample.failedVideos,
-});
+  limitUsd: () => number = () => 0,
+) => {
+  let paidUsd = sample.usedUsd;
+  const server = {
+    ...{ sample, isOnSwitchboard, limitUsd },
+    hasOwn: false,
+    failedVideos: sample.failedVideos,
+    /** Each question by who asked and its request. */
+    asked: new Map<string, Asked>(),
+    made: new Map<string, { by: string; file: File }>(),
+    /** The newest first. */
+    videos: [] as Video[],
+    /** How many images there were. */
+    drawn: 0,
+    pay: (usd: number) => void (paidUsd += usd),
+    spentUsd: () =>
+      server.failedVideos.reduce(
+        (sum, { countedUsd, correctedUsd }) =>
+          sum + (correctedUsd ?? countedUsd),
+        paidUsd,
+      ),
+    reservedUsd: () =>
+      server.videos
+        .filter(({ shown }) => shown.state === "RUNNING")
+        .reduce((sum, { maxUsd }) => sum + maxUsd, 0),
+    async film(): Promise<File> {
+      const film = (await sample.film?.()) ?? new Blob(["a film"]);
+      return new File([film], "made.mp4", { type: "video/mp4" });
+    },
+  };
+  return server;
+};
+export type AiServer = ReturnType<typeof createAiServer>;
+
+interface Asked {
+  /** Which kind of answer it is, for whoever comes back for it. */
+  kind: keyof AiAnswers | null;
+  isOver: boolean;
+  answering: Promise<Answer<unknown>>;
+}
+interface Video {
+  by: string;
+  startedAt: number;
+  maxUsd: number;
+  shown: AiVideo;
+}
 
 /** For the person at one desk. */
 export function memoryAi(
   memory: Memory,
   changed: () => void,
-  server: ReturnType<typeof createAiServer>,
+  server: AiServer,
 ) {
   const { sample } = server;
 
@@ -96,12 +142,9 @@ export function memoryAi(
   };
   const spending = (): AiSpending => ({
     month: memory.iso().slice(0, 7),
-    usedUsd: server.failedVideos.reduce(
-      (sum, { countedUsd, correctedUsd }) => sum + (correctedUsd ?? countedUsd),
-      sample.usedUsd,
-    ),
-    reservedUsd: 0,
-    limitUsd: memory.publication().state.monthlyBudgetUsd,
+    usedUsd: server.spentUsd(),
+    reservedUsd: server.reservedUsd(),
+    limitUsd: server.limitUsd(),
     serverLimitReached: false,
     failedVideos: server.failedVideos,
   });
@@ -114,15 +157,10 @@ export function memoryAi(
     });
 
   const actions: AiActions = {
-    findIdeas: () =>
-      answer(memory, async () => {
-        await memory.wait();
-        await memory.wait();
-        const had = new Set(
-          memory.posts().map(({ state: { title } }) => title),
-        );
-        return memory.ideas().filter((title) => !had.has(title));
-      }),
+    ...memoryQuestions(memory, server, {
+      key: () => state().key !== null,
+      missing: NO_KEY,
+    }),
     aiModels: (kind) =>
       forAdmins(() => {
         const { missing } = state();

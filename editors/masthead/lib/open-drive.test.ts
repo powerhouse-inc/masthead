@@ -13,7 +13,9 @@ const drive = {
   address: "https://switchboard.example/d/drive-7",
 };
 /** Connect with a reactor of its own, which keeps copies of drives. */
+const find = vi.fn();
 const withCopies = {
+  reactorClient: { read: { find } },
   reactorClientModule: {
     reactorModule: { syncModule: { syncManager: {} } },
   },
@@ -24,20 +26,15 @@ beforeEach(() => vi.resetAllMocks());
 describe("opening a new drive in Connect", () => {
   it("adds it by its address, waits until it is there, and goes to it", async () => {
     connect.getPHStore.mockReturnValue(withCopies);
-    let arrive = () => {};
-    connect.addRemoteDrive.mockReturnValue(
-      new Promise<void>((resolve) => {
-        arrive = resolve;
-      }),
-    );
+    find.mockResolvedValue({ results: [] });
     const opening = openDrive(drive);
+    await vi.waitFor(() => expect(find).toHaveBeenCalledTimes(2));
     expect(connect.addRemoteDrive).toHaveBeenCalledWith(
-      drive.address,
-      drive.driveId,
-      { awaitInitialSync: true },
+      ...[drive.address, drive.driveId],
     );
     expect(connect.openTarget).not.toHaveBeenCalled();
-    arrive();
+    // However Connect tells of it: only whether it is there counts.
+    find.mockResolvedValue({ results: [{}] });
     await opening;
     expect(connect.openTarget).toHaveBeenCalledWith({ driveSlug: "drive-7" });
   });

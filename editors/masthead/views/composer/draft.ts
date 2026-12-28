@@ -16,7 +16,7 @@ import type {
   Revised,
   SeenWithPlaces,
 } from "../../lib/newsroom.js";
-import { revisionAfter } from "../../lib/revision.js";
+import { arePlacesAsSeen, revisionAfter, seenIn } from "../../lib/revision.js";
 import { isSaved, wordsOf, type Field } from "../../lib/words.js";
 import {
   approvalOf,
@@ -206,6 +206,23 @@ export function createDraft({ postId, ready, keep, again }: DraftOptions) {
           ? task()
           : refusal("Somebody was faster. Look where the post is now.");
       });
+    },
+
+    /**
+     * Asks for a review of exactly the text and the places on the screen when it
+     * was pressed, and of one's own words, which are saved first.
+     */
+    submit(task: (on: SeenWithPlaces) => Answering): Answering {
+      const { post, foreign } = seenNow();
+      const { seenPlaces } = seenIn(post.state);
+      return this.step(() =>
+        texts.foreign() === foreign &&
+        arePlacesAsSeen(texts.post().state, seenPlaces)
+          ? task(saver.on())
+          : Promise.resolve(
+              refusal("The post has changed. Look at it again, then ask."),
+            ),
+      );
     },
 
     /**

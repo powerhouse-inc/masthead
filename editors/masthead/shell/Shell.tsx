@@ -1,4 +1,4 @@
-/** What stays while the screens change: the band, the keys and the palette. */
+/** What stays while the screens change: the sidebar, the band and the keys. */
 import {
   Suspense,
   useCallback,
@@ -9,24 +9,38 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { createPortal } from "react-dom";
 import { isNowhere } from "../lib/focus.js";
+import type { Form } from "../lib/frame.js";
 import type { Place } from "../lib/place.js";
 import { titleOf } from "../lib/standing.js";
 import { useReady } from "../lib/use-newsroom.js";
 import { usePlace } from "../lib/use-place.js";
 import { useRun } from "../lib/use-run.js";
 import { useShortcuts } from "../lib/use-shortcuts.js";
-import { useIsPhone } from "../lib/use-width.js";
 import { useToaster } from "../ui/index.js";
 import { loadScreens, VIEWS } from "../views/views.js";
-import { Bar, TabBar, TellNeeds } from "./Bar.js";
+import { Bar, TellNeeds } from "./Bar.js";
+import { Drawer } from "./Drawer.js";
 import { HeroShownContext } from "./hero-shown.js";
 import { Offline } from "./Offline.js";
 import { Palette } from "./Palette.js";
 import { Shortcuts } from "./Shortcuts.js";
+import { Rail, Sidebar } from "./Sidebar.js";
 import { Strip } from "./Strip.js";
+import { useDrawer } from "./use-drawer.js";
+import { usePageKeys } from "./use-page-keys.js";
 
-export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
+export function Shell({
+  root,
+  side,
+  form,
+}: {
+  root: RefObject<HTMLDivElement | null>;
+  /** Where the sidebar goes, beside the page. Null for a moment at first. */
+  side: HTMLElement | null;
+  form: Form;
+}) {
   const place = usePlace();
   const { undoLast } = useToaster();
   const [isHeroShown, setHeroShown] = useState(place.view === "desk");
@@ -43,26 +57,55 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
   }, []);
   useEffect(loadScreens, []);
   const isDesk = place.view === "desk";
-  const isPhone = useIsPhone();
+  const isPhone = form === "phone";
   // On a phone, the text of a post needs the room more.
   const showsStrip =
     !(isDesk && isHeroShown) && !(isPhone && place.view === "post");
   const { Component } = VIEWS[place.view];
+  usePageKeys(root, scroller);
+
+  const door = useDrawer();
+  const { isOpen: isDrawerOpen, close: closeDrawer } = door;
+  // Beside the whole sidebar there is nothing to open.
+  useEffect(() => {
+    if (isDrawerOpen && form === "wide") closeDrawer();
+  }, [isDrawerOpen, form, closeDrawer]);
+  /** What the sidebar opens. From the drawer, that takes its place. */
+  const show = (what: "palette" | "shortcuts") => () => {
+    if (isDrawerOpen) closeDrawer();
+    setOpen(what);
+  };
+  const does = { onFind: show("palette"), onShortcuts: show("shortcuts") };
 
   return (
     <>
       <Moment root={root} />
       <TellNeeds />
-      <a
-        className="mh-skip"
-        href="#main"
-        onClick={(event) => {
-          event.preventDefault();
-          main.current?.focus();
-        }}
-      >
-        Skip to the page
-      </a>
+      {side &&
+        createPortal(
+          <>
+            <a
+              className="mh-skip"
+              href="#main"
+              onClick={(event) => {
+                event.preventDefault();
+                main.current?.focus();
+              }}
+            >
+              Skip to the page
+            </a>
+            {form !== "phone" && (
+              <aside className="mh-sidebar" aria-label="Sidebar">
+                {form === "wide" ? (
+                  <Sidebar {...does} />
+                ) : (
+                  <Rail {...does} onWiden={door.open} />
+                )}
+              </aside>
+            )}
+          </>,
+          side,
+        )}
       <Offline />
       {/* So that Page Down scrolls after a click on the band, too. */}
       <div ref={scroller} className="mh-scroll" tabIndex={-1}>
@@ -71,7 +114,7 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
           data-over={isDesk || undefined}
           data-bare={(!isDesk && !showsStrip) || undefined}
         >
-          <Bar onFind={openPalette} onShortcuts={() => setOpen("shortcuts")} />
+          {isPhone && <Bar onMenu={door.open} />}
           {showsStrip && <Strip />}
         </header>
         <Arrival place={place} main={main} scroller={scroller} />
@@ -83,7 +126,7 @@ export function Shell({ root }: { root: RefObject<HTMLDivElement | null> }) {
           </HeroShownContext>
         </main>
       </div>
-      <TabBar />
+      {isDrawerOpen && form !== "wide" && <Drawer {...does} door={door} />}
       {open === "palette" && <Palette onClose={close} />}
       {open === "shortcuts" && <Shortcuts onClose={close} />}
     </>

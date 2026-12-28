@@ -44,6 +44,7 @@ export function Reapprove({ post }: { post: PostDoc }) {
       </Why>
       <Do>
         <Button
+          decides
           look="solid"
           busy={isBusy}
           busyLabel="Sending"
@@ -105,6 +106,7 @@ export function Missed({ post }: { post: PostDoc }) {
         )}
         {next && (
           <Button
+            decides
             look={isRefused ? "line" : "solid"}
             busy={isBusy}
             onClick={() =>

@@ -9,8 +9,10 @@ import {
   type Context,
   type ReactNode,
 } from "react";
+import { WaitsContext } from "../ui/Button.js";
 import { useToaster } from "../ui/Toasts.js";
 import { createClock, type Clock } from "./clock.js";
+import { whyWait } from "./looking.js";
 import type {
   Answer,
   Answering,
@@ -84,7 +86,9 @@ export function ReadyProvider({
   return (
     <ClockContext value={clock}>
       <RoomContext value={room}>
-        <DeskContext value={desk}>{children}</DeskContext>
+        <DeskContext value={desk}>
+          <WaitsContext value={whyWait(ready)}>{children}</WaitsContext>
+        </DeskContext>
       </RoomContext>
     </ClockContext>
   );

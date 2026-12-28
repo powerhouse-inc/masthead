@@ -4,10 +4,12 @@
  * the moment of the press.
  */
 import type { Action } from "document-model";
+import { approvalState } from "../../../document-models/post/approval.js";
 import { after } from "./after.js";
 import { verdictsChanged, type Line } from "./consequences.js";
 import type {
   Answering,
+  PostDoc,
   PublicationState,
   Ready,
   Snapshot,
@@ -66,14 +68,19 @@ export function settingBack({
 }
 
 /**
- * The posts that would lose or get their approval by this, or that nobody could
- * approve any more. Who else can approve one is no reason for a question.
+ * The posts that would lose or get their approval by this, that would need one
+ * from more people than now, or that nobody could approve any more. Who else can
+ * approve one is no reason for a question.
  */
 function approvalsAfter(ready: Ready, step: Action): Line[] {
   const end = after(ready, step);
   if (!end.ok) return [];
+  const [now, then] = [roomOf(ready).rules, end.room.rules];
+  const needsMore = ({ state }: PostDoc) =>
+    approvalState(state, then).missing > approvalState(state, now).missing;
   return verdictsChanged(ready.posts, roomOf(ready), end.room).filter(
-    ({ isWorse, post }) => isWorse || post.state.status === "APPROVED",
+    ({ isWorse, post }) =>
+      isWorse || post.state.status === "APPROVED" || needsMore(post),
   );
 }
 

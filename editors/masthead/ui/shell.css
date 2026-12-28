@@ -1,17 +1,26 @@
-/* The bar on top, and the tabs at the bottom of a phone. */
+/* What stays on top of the page: a row on a phone, and the strip. */
 @layer external-packages {
   .mh-top {
     position: sticky;
     top: 0;
     z-index: 3;
   }
-  /* So high is what stays on top, for what stays below it. */
+  /* So high is what stays on top, for what stays below it. The row is there on
+     a phone, and where somebody can't get in. */
   .mh {
-    --mh-band: 6.875rem;
+    --mh-bar: 3.5rem;
+    --mh-strip: 3.375rem;
+    --mh-band: var(--mh-strip);
+  }
+  .mh[data-form="phone"] {
+    --mh-bar: 3.25rem;
+    --mh-strip: 3rem;
+    --mh-band: calc(var(--mh-bar) + var(--mh-strip));
   }
   /* A phone on its side, or 400% of zoom: the page needs the room. */
   @media (height <= 480px) {
-    .mh {
+    .mh,
+    .mh[data-form="phone"] {
       --mh-band: 0rem;
     }
     .mh-top {
@@ -31,19 +40,27 @@
   .mh-bar {
     display: flex;
     align-items: center;
-    gap: 16px;
-    height: 3.5rem;
+    gap: 12px;
+    height: var(--mh-bar);
     padding: 0 var(--mh-gutter);
+
+    & > .mh-btn {
+      flex: none;
+      min-height: 2.375rem;
+    }
   }
   .mh-title {
     display: grid;
+    flex: 1;
     min-width: 0;
-    margin-right: 12px;
+    text-decoration: none;
   }
   /* As a newspaper has it under its name: whose time all this is in. */
   .mh-dateline {
+    overflow: hidden;
     font-size: 0.78125rem;
     line-height: 1.2;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
   .mh-name {
@@ -53,38 +70,6 @@
     text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .mh-nav {
-    display: flex;
-    gap: 2px;
-
-    & a {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 13px;
-      border-radius: 999px;
-      font-weight: 600;
-      text-decoration: none;
-    }
-    & a:hover {
-      background: var(--mh-slab-press);
-    }
-    & a[aria-current="page"] {
-      background: var(--mh-on-slab);
-      color: var(--mh-slab);
-    }
-    /* A post is open, and Back leads there. */
-    & a[data-from] {
-      position: relative;
-    }
-    & a[data-from]::after {
-      content: "";
-      position: absolute;
-      inset: auto 13px 3px;
-      height: 3px;
-      background: var(--mh-on-slab);
-    }
   }
   .mh-count {
     display: inline-grid;
@@ -98,47 +83,6 @@
     font-weight: 600;
     font-size: 0.78125rem;
     line-height: 1;
-  }
-
-  .mh-find {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    min-height: 2.25rem;
-    padding: 0 12px;
-    border: 1.5px solid var(--mh-on-slab);
-    border-radius: 999px;
-    font-weight: 600;
-    font-size: 0.84375rem;
-    white-space: nowrap;
-
-    &:hover {
-      background: var(--mh-slab-press);
-    }
-    & svg {
-      width: 17px;
-      height: 17px;
-    }
-  }
-  .mh-me {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 36px;
-    height: 36px;
-    border: 1.5px solid var(--mh-on-slab);
-    border-radius: 50%;
-    font-weight: 600;
-    font-size: 0.78125rem;
-
-    &:hover {
-      background: var(--mh-slab-press);
-    }
-    /* The settings are open, which are in its menu. */
-    &[aria-current] {
-      background: var(--mh-on-slab);
-      color: var(--mh-slab);
-    }
   }
 
   .mh-skip {
@@ -156,98 +100,12 @@
     }
   }
 
-  .mh-tabbar {
-    display: none;
+  /* Below the page there is what a phone keeps for itself. */
+  .mh[data-form="phone"] .mh-app {
+    padding-bottom: env(safe-area-inset-bottom);
   }
   .mh-late {
     animation: mh-fade 200ms 400ms backwards;
-  }
-
-  @container mh (width <= 1100px) {
-    .mh-bar {
-      gap: 12px;
-    }
-    .mh-nav a {
-      padding-inline: 11px;
-    }
-  }
-  @container mh (width <= 880px) {
-    .mh-nav a {
-      padding-inline: 9px;
-    }
-    .mh-title {
-      margin-right: 0;
-    }
-  }
-  @container mh (width <= 760px) {
-    .mh-bar {
-      height: 3.25rem;
-    }
-    .mh-nav,
-    .mh-only-wide {
-      display: none;
-    }
-    .mh-find {
-      justify-content: center;
-      width: 38px;
-      height: 38px;
-      padding: 0;
-      border: 0;
-    }
-    .mh-tabbar {
-      flex: none;
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      height: calc(4.125rem + env(safe-area-inset-bottom));
-      padding-bottom: env(safe-area-inset-bottom);
-      border-top: 3px solid var(--mh-ink);
-      background: var(--mh-paper);
-
-      & a {
-        position: relative;
-        display: grid;
-        align-content: center;
-        justify-items: center;
-        gap: 4px;
-        font-weight: 600;
-        font-size: 0.78125rem;
-        letter-spacing: -0.01em;
-        text-decoration: none;
-      }
-      & a:focus-visible {
-        outline-offset: -4px;
-      }
-      & svg {
-        width: 21px;
-        height: 21px;
-      }
-      & a[aria-current="page"] {
-        box-shadow: inset 0 5px 0 var(--mh-ink);
-      }
-      & a[data-from] {
-        box-shadow: inset 0 2px 0 var(--mh-ink);
-      }
-      & .mh-count {
-        position: absolute;
-        left: calc(50% + 7px);
-        top: 6px;
-      }
-      & a[data-new] svg {
-        width: 34px;
-        height: 34px;
-        margin: -4px 0 -5px;
-        padding: 7px;
-        border-radius: 50%;
-        background: var(--mh-ink);
-        color: var(--mh-on-ink);
-      }
-    }
-  }
-  /* The longest name is cut off otherwise. */
-  @container mh (width <= 350px) {
-    .mh-tabbar a {
-      font-size: 0.6875rem;
-    }
   }
 }
 

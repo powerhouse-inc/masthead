@@ -357,7 +357,7 @@ describe("what a card says", () => {
     });
     expect(says("tram")?.text).toBe("LinkedIn needs a new sign-in");
     expect(says("solder")?.text).toBe("Missed its slot");
-    expect(says("letter41")?.text).toBe("Waits for a link");
+    expect(says("letter41")?.text).toBe("Publish it on Substack");
   });
 
   it("knows what time it is", () => {

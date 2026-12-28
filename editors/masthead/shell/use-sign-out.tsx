@@ -4,7 +4,7 @@ import { DAYS_KEPT } from "../lib/sign-out.js";
 import { Button, Dialog } from "../ui/index.js";
 import { openIn } from "../lib/tray.js";
 import { useTray } from "../lib/use-tray.js";
-import { useDrafts } from "../views/composer/drafts.js";
+import { saveAllDrafts } from "../views/composer/drafts.js";
 import type { Open } from "../views/composer/open-drafts.js";
 import { useHost } from "./host.js";
 
@@ -16,7 +16,6 @@ export function useSignOut(): {
   dialog: ReactNode;
 } {
   const { signOut } = useHost();
-  const drafts = useDrafts();
   const { tray } = useTray();
   const [step, setStep] = useState<Step | null>(null);
   /** Goes up whenever somebody presses or closes it. */
@@ -27,7 +26,7 @@ export function useSignOut(): {
     const mine = ++count.current;
     setStep({ is: "saving" });
     // Drafts and ideas of New post last: they can't be saved without the person.
-    const open = [...(await drafts.saveAll()), ...openIn(tray)];
+    const open = [...(await saveAllDrafts()), ...openIn(tray)];
     // Closed meanwhile, so the person stays.
     if (mine !== count.current) return;
     if (open.length > 0) return setStep({ is: "asking", open });

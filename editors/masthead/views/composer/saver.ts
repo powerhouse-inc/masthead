@@ -45,7 +45,7 @@ const TOO_BUSY: Refusal = {
 };
 
 /** It may work in a moment, without anybody changing the text. */
-const isPassing = ({ code }: Refusal) =>
+export const isPassing = ({ code }: Refusal) =>
   code === "OFFLINE" ||
   code === "FAILED" ||
   code === "SIGNED_OUT" ||

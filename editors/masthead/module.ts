@@ -7,6 +7,9 @@ import type { EditorModule } from "document-model";
 import { lazy } from "react";
 import { useDriveBadge } from "./lib/drive-badge.js";
 
+// Not on a Switchboard, which loads this file, too.
+if (typeof window !== "undefined") void import("./lib/here.js");
+
 /** Document editor module for the "powerhouse/document-drive" document type */
 export const Masthead: EditorModule = {
   Component: lazy(() => import("./editor.js")),

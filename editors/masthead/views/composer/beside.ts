@@ -89,6 +89,9 @@ export function createBeside(options: {
     },
     /** Whether something is only on this page. */
     isLoose: () => [...texts.values()].some((one) => !one.isKept()),
+    /** Whether a note is on its way. */
+    isSending: () =>
+      [...outboxes.values()].some((one) => one.view().length > 0),
     /** Words that somebody has typed on this page and not sent, by post. */
     unsent: (): ReadonlyMap<string, { isKept: boolean }> => {
       const found = new Map<string, { isKept: boolean }>();

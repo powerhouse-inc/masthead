@@ -124,7 +124,7 @@ it("says what is wrong as long as it has no copy, and goes on by itself", async 
     [refusal("NOT_READY"), "not-ready"],
     [refusal("DRIVE_OPEN"), "failed"],
     [refusal("DRIVE_LINKED"), "failed"],
-    [refusal("NOT_SET_UP"), "failed"],
+    [refusal("NOT_SET_UP"), "no-publication"],
   ] as const) {
     replies = [reply];
     await expect(page.ask()).rejects.toThrow();

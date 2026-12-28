@@ -2,7 +2,7 @@
 @layer external-packages {
   .mh-strip {
     position: relative;
-    height: 3.375rem;
+    height: var(--mh-strip);
     padding: 0 var(--mh-gutter);
     overflow: hidden;
 
@@ -75,9 +75,6 @@
   }
 
   @container mh (width <= 760px) {
-    .mh-strip {
-      height: 3rem;
-    }
     .mh-strip .mh-clock {
       font-size: 1.75rem;
     }

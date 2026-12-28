@@ -49,7 +49,7 @@ export function compareBoard(
   const state = stateOf(stored);
   const { me } = room;
   const doc = asDoc(stored);
-  const board = boardRules([doc], room, now, true, 6);
+  const board = boardRules([doc], room, now, null, 6);
   const isOwn = state.author?.id === me.id;
   const from = placeOf(state);
   const base = { by: { id: me.id }, at: iso(now) };

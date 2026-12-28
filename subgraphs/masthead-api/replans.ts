@@ -369,14 +369,15 @@ async function noteLeft(
   { slotAt }: Schedule,
 ): Promise<void> {
   const db = await ownTables();
+  const note = {
+    ...{ title: state.global.title, slot_at: slotAt },
+    noted_at: new Date().toISOString(),
+  };
   await db
     .insertInto("left_behind")
-    .values({
-      ...{ post_id: header.id, publication_id: publicationId },
-      ...{ title: state.global.title, slot_at: slotAt },
-      noted_at: new Date().toISOString(),
-    })
-    .onConflict((conflict) => conflict.column("post_id").doNothing())
+    .values({ post_id: header.id, publication_id: publicationId, ...note })
+    // It can stay behind a second time, and admins hear of that as well.
+    .onConflict((conflict) => conflict.column("post_id").doUpdateSet(note))
     .execute();
   left.delete(publicationId);
 }

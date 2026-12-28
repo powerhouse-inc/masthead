@@ -109,6 +109,7 @@ export type PageStatus =
   | "signed-out"
   | "not-a-member"
   | "not-ready"
+  | "no-publication"
   | "failed";
 
 const LEAVES: Partial<Record<string, PageStatus>> = {
@@ -122,7 +123,7 @@ const AT_FIRST: Partial<Record<string, PageStatus>> = {
   NOT_READY: "not-ready",
   DRIVE_OPEN: "failed",
   DRIVE_LINKED: "failed",
-  NOT_SET_UP: "failed",
+  NOT_SET_UP: "no-publication",
 };
 
 /**

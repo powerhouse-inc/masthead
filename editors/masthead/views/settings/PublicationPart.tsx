@@ -4,6 +4,7 @@ import { after, changes } from "../../lib/after.js";
 import { meanwhileSays } from "../../lib/edits.js";
 import { LANGUAGES, TIMEZONES } from "../../lib/new-publication.js";
 import { timesIn } from "../../lib/time.js";
+import type { PostDoc, SettingsOptions } from "../../lib/newsroom.js";
 import { useEdits } from "../../lib/use-edits.js";
 import {
   useAct,
@@ -12,7 +13,7 @@ import {
   useRoom,
   wordsOf,
 } from "../../lib/use-newsroom.js";
-import { Field } from "../../ui/index.js";
+import { Field, useSure } from "../../ui/index.js";
 import { postCount } from "../Affected.js";
 import { Part, Save } from "./Part.js";
 import {
@@ -36,6 +37,8 @@ export function PublicationPart() {
   const { state } = ready.publication;
   const mayChange = useMayChange();
   const { act, isBusy } = useAct();
+  const sure = useSure();
+  const hasReaders = onBlog(ready.posts) > 0;
   const [choice, setChoice] = useState<Choice>("stay");
   const [error, setError] = useState<string | null>(null);
   const { value, changed, isChanged, theirs, set, reset } = useEdits(
@@ -68,16 +71,43 @@ export function PublicationPart() {
     event.preventDefault();
     if (!isChanged) return;
     const isAlong = choice === "along" && found.canMove > 0;
-    const answer = await act(
-      () =>
-        isAlong
-          ? ready.actions.replan({ settings: changed }, found.seen)
-          : ready.actions.updateSettings(changed),
-      {
-        done: `The settings are saved.${movedSays(found, choice)}`,
-        refused: (refusal) => setError(wordsOf(refusal)),
-      },
-    );
+    const send = (options?: SettingsOptions) => {
+      let isUsed = false;
+      const sent = act(
+        () =>
+          isAlong
+            ? ready.actions.replan({ settings: changed }, found.seen, options)
+            : ready.actions.updateSettings(changed, options),
+        {
+          done: `The settings are saved.${movedSays(found, choice)}`,
+          refused(refusal) {
+            isUsed = refusal.code === "USED_BEFORE";
+            if (!isUsed) setError(wordsOf(refusal));
+          },
+        },
+      );
+      return sent.then((answer) => ({ answer, isUsed }));
+    };
+    let { answer, isUsed } = await send();
+    if (isUsed) {
+      // Never by itself: links of others would lead here.
+      const isWanted = await sure({
+        title: "Take this address over?",
+        says: [
+          `Another publication’s blog was at “${changed.slug ?? ""}” before, and links to its articles are still out there.`,
+          hasReaders
+            ? "Those links lead to your blog from now on, and whoever follows one doesn’t find the article they wanted."
+            : "Those links go on leading to that blog until your first article is out. From then on they lead to yours, and whoever follows one doesn’t find the article they wanted.",
+        ],
+        yes: "Take it over",
+      });
+      if (!isWanted) {
+        return setError(
+          "Nothing was saved. Choose another address for the blog.",
+        );
+      }
+      ({ answer, isUsed } = await send({ takeOver: true }));
+    }
     if (answer.ok) {
       reset();
       setChoice("stay");
@@ -131,7 +161,7 @@ export function PublicationPart() {
               onChange={(event) => change({ slug: event.target.value })}
             />
             {changed.slug !== undefined ? (
-              <LinksBreak />
+              <LinksMove />
             ) : (
               ready.blogAddress !== null && (
                 <p className="-mt-2 text-mh-sm wrap-anywhere">
@@ -243,22 +273,25 @@ function OtherClock({ timezone }: { timezone: string }) {
   );
 }
 
-/** Addresses that are out in the world. */
-function LinksBreak() {
-  const { posts } = useReady();
-  const count = posts.filter(
+const onBlog = (posts: readonly PostDoc[]) =>
+  posts.filter(
     ({ state }) =>
       state.offBlogAt === null &&
       state.deliveries.some(
         ({ channelId, status }) => channelId === "blog" && status === "SENT",
       ),
   ).length;
+
+/** Addresses that are out in the world. */
+function LinksMove() {
+  const count = onBlog(useReady().posts);
   if (count === 0) return null;
   return (
-    <p className="mh-notes" data-look="red">
+    <p className="mh-notes">
       {postCount(count)} {count === 1 ? "is" : "are"} on the blog under the old
-      address. Links to {count === 1 ? "it" : "them"}, also in teasers that are
-      out, stop working.
+      address. Links to {count === 1 ? "it" : "them"} go on working: they lead
+      on to the new address, unless another publication takes the old one over.
+      Feed readers show all articles as new.
     </p>
   );
 }

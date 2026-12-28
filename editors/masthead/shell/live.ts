@@ -1,6 +1,7 @@
 /** How far a post and its places have got while it is going out. */
 import type { Destination, PostState } from "../lib/newsroom.js";
 import type { Room } from "../lib/room.js";
+import { placeWord } from "../lib/place-words.js";
 import { routeOf } from "../lib/route.js";
 import {
   GRACE,
@@ -33,19 +34,13 @@ export function progressOf(
   const delivery = state.deliveries.find((one) => one.channelId === channelId);
   switch (delivery?.status) {
     case "SENDING":
-      return `${name}: sending`;
     case "SENT":
-      return `${name}: out`;
     case "FAILED":
-      return `${name}: failed`;
     case "UNCLEAR":
-      return `${name}: nobody knows, look at it`;
     case "NEEDS_ACTION":
-      return `${name}: paste it now`;
     case "NEEDS_APPROVAL":
-      return `${name}: waits for an approval`;
     case "SKIPPED":
-      return `${name}: left out`;
+      return `${name}: ${placeWord(delivery, room).toLowerCase()}`;
     case "WAITING":
     case "QUEUED": {
       if (stuckPlaces(state, room).includes(channelId)) {

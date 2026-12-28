@@ -12,11 +12,19 @@ import {
 } from "@renown/sdk/node";
 import type { Action } from "document-model";
 import { createHash } from "node:crypto";
-import { realpathSync } from "node:fs";
-import { createServer } from "node:http";
+import {
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
 import { createRequire, findPackageJSON } from "node:module";
-import { pathToFileURL } from "node:url";
-import { signed } from "../../subgraphs/masthead-api/testing-reactor.js";
 
 interface Wallet {
   address: `0x${string}`;
@@ -24,11 +32,10 @@ interface Wallet {
 }
 
 /** Renown's own library for wallets. The project has none. */
-const { privateKeyToAccount } = await (async () => {
+const { privateKeyToAccount } = (() => {
   const sdk = findPackageJSON("@renown/sdk", import.meta.url);
   if (!sdk) throw new Error("There is no @renown/sdk");
-  const file = createRequire(realpathSync(sdk)).resolve("viem/accounts");
-  return (await import(/* @vite-ignore */ pathToFileURL(file).href)) as {
+  return createRequire(realpathSync(sdk))("viem/accounts") as {
     privateKeyToAccount: (key: `0x${string}`) => Wallet;
   };
 })();
@@ -49,13 +56,40 @@ export interface Person {
   sign: (documentId: string, actions: Action[]) => Promise<Action[]>;
 }
 
-export async function startRenown(port: number) {
-  const credentials = new Map<string, object>();
+export interface RenownOptions {
+  /** A file in which sign-ins outlast a restart. */
+  keep?: string;
+  /** So long a sign-in counts. */
+  days?: number;
+  /** Answers what isn't asked by a program, such as a page to sign in on. */
+  page?: (
+    url: URL,
+    response: ServerResponse,
+    request: IncomingMessage,
+  ) => Promise<boolean>;
+}
+
+export type Renown = Awaited<ReturnType<typeof startRenown>>;
+
+export async function startRenown(
+  port: number,
+  { keep, days = 1, page }: RenownOptions = {},
+) {
+  const credentials = new Map<string, object>(
+    keep && existsSync(keep)
+      ? (JSON.parse(readFileSync(keep, "utf8")) as [string, object][])
+      : [],
+  );
   const keyOf = (address: string | null, appKey: string | null) =>
     `${address?.toLowerCase()} ${appKey}`;
 
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? "/", "http://renown.test");
+  async function answer(request: IncomingMessage, response: ServerResponse) {
+    const url = new URL(request.url ?? "/", `http://127.0.0.1:${port}`);
+    // Connect asks from its own address.
+    response.setHeader("access-control-allow-origin", "*");
+    response.setHeader("access-control-allow-headers", "content-type");
+    if (request.method === "OPTIONS") return void response.writeHead(204).end();
+    if (await page?.(url, response, request)) return;
     const { searchParams: asked, pathname } = url;
     const credential =
       pathname === "/api/auth/credential"
@@ -72,6 +106,9 @@ export async function startRenown(port: number) {
     response
       .writeHead(credential ? 200 : 404)
       .end(JSON.stringify({ credential: credential ?? null }));
+  }
+  const server = createServer((request, response) => {
+    answer(request, response).catch(() => response.writeHead(500).end());
   });
   await new Promise<void>((go) => server.listen(port, "127.0.0.1", go));
 
@@ -84,13 +121,19 @@ export async function startRenown(port: number) {
       chainId: 1,
       app: "masthead-test",
       appId: appKey,
-      expiresInDays: 1,
+      expiresInDays: days,
     });
     credentials.set(keyOf(address, appKey), credential);
+    if (keep) {
+      writeFileSync(`${keep}.new`, JSON.stringify([...credentials]));
+      renameSync(`${keep}.new`, keep);
+    }
   }
 
   return {
     url: `http://127.0.0.1:${port}`,
+    /** Lets a key sign for somebody, as a sign-in in a browser does. */
+    issue,
 
     /** Somebody who is signed in. */
     async person(name: string): Promise<Person> {
@@ -101,6 +144,9 @@ export async function startRenown(port: number) {
       const address = addressOf(name);
       const user = { address, networkId: "eip155", chainId: 1 };
       const signer = new RenownCryptoSigner(crypto, "masthead", user);
+      // Only for this one, so that plain Node can run the rest.
+      const { signed } =
+        await import("../../subgraphs/masthead-api/testing-reactor.js");
       return {
         address,
         token: () => crypto.getBearerToken(address),

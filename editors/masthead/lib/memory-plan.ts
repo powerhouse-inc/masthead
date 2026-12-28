@@ -5,13 +5,19 @@ import { whereLeads } from "../../../lib/new-channel.js";
 import { can } from "../../../lib/roles.js";
 import { slotAt } from "../../../lib/slots.js";
 import { answer, change, Failed, fail } from "./memory-actions.js";
+import {
+  canBeThere,
+  canSkip,
+  isAwaited,
+  knownOf,
+  STILL_WAITING,
+} from "./memory-known.js";
 import type { Memory } from "./memory-newsroom.js";
 import { Refused } from "./memory-posts.js";
 import type {
   DeliveryActions,
   PlanActions,
   PostLink,
-  PostState,
   SlotChoice,
 } from "./newsroom.js";
 import { arePlacesAsSeen, conflictWith } from "./revision.js";
@@ -146,55 +152,86 @@ export function deliveryActions(memory: Memory): DeliveryActions {
     );
     if (!delivery) throw new Refused("DestinationNotFound");
     const seen = { seenPlaces: [{ channelId, at: seenAt }] };
+    if (!arePlacesAsSeen(state, seen.seenPlaces)) {
+      throw new Failed(conflictWith(memory.post(postId), "place"));
+    }
+    if (delivery.status === "SENT" || delivery.status === "SKIPPED") {
+      throw new Refused("DeliveryFinal");
+    }
     return { state, seen, delivery };
+  };
+  const assertMay = () => {
+    if (!can(memory.me().role, "handleDelivery", false)) {
+      throw fail("FORBIDDEN", "Only editors and admins can do that.");
+    }
+  };
+  type Recorded = {
+    status: "SENT" | "QUEUED" | "SKIPPED";
+    url?: string;
+    error?: string;
   };
   const record = (
     postId: string,
     channelId: string,
     seenAt: string,
-    status: "SENT" | "QUEUED" | "SKIPPED",
-    url?: string,
+    result: Recorded,
   ) => {
     const { seen, delivery } = seenOf(postId, channelId, seenAt);
     const { attempts } = delivery;
     const steps = ({ by, at }: { by: { id: string }; at: string }) => [
-      actions.recordDelivery({ channelId, status, url, attempts, by, at }),
+      actions.recordDelivery({ channelId, ...result, attempts, by, at }),
     ];
     change(memory, postId, "handleDelivery", steps, seen);
   };
-  /** The places that wait for the link of this one. */
-  const waitingFor = (state: PostState, channelId: string) =>
-    state.destinations.some(
-      (one) => one.channelId === channelId && one.role === "MAIN",
-    ) &&
-    state.destinations.some(
-      (place) =>
-        waitsForLink(place, memory.moduleOf) &&
-        state.deliveries.some(
-          (one) =>
-            one.channelId === place.channelId &&
-            (one.status === "WAITING" || one.status === "QUEUED"),
-        ),
-    );
-  const assertFresh = (postId: string, channelId: string, seenAt: string) => {
-    const { state, seen } = seenOf(postId, channelId, seenAt);
-    if (!arePlacesAsSeen(state, seen.seenPlaces)) {
-      throw new Failed(conflictWith(memory.post(postId), "place"));
+  /** Leaves it out, and keeps in mind if it may be there all the same. */
+  const leaveOut = (postId: string, channelId: string, seenAt: string) => {
+    const { delivery } = seenOf(postId, channelId, seenAt);
+    const isUnclear = ["UNCLEAR", "SENDING"].includes(delivery.status);
+    if (isUnclear && channelId !== "blog") {
+      memory.noteUnclear(postId, channelId, delivery.at);
     }
-    return state;
+    const name = memory.channel(channelId)?.name ?? "the channel";
+    const error =
+      channelId === "blog"
+        ? "The article was taken off the blog."
+        : `This may be out on ${name}, as nobody can say what became of it. Look there before you publish the post again.`;
+    const about = isUnclear ? { error } : {};
+    record(postId, channelId, seenAt, { status: "SKIPPED", ...about });
   };
+  const confirm = (
+    postId: string,
+    channelId: string,
+    seenAt: string,
+    link?: PostLink,
+  ) =>
+    answer(memory, () => {
+      assertMay();
+      const { state, delivery } = seenOf(postId, channelId, seenAt);
+      if (!canBeThere(memory, delivery)) {
+        const message =
+          "This hasn’t been sent yet, so it can’t be there. Reload the page.";
+        throw fail("INVALID", message);
+      }
+      if (link) assertLink(memory, channelId, link);
+      else if (isAwaited(memory, state, channelId)) throw fail("LINK_NEEDED");
+      record(postId, channelId, seenAt, { status: "SENT", url: link?.url });
+    });
   return {
-    confirmSent: (postId, channelId, seenAt, link) =>
+    knownPlaces: (postId) =>
       answer(memory, () => {
-        const state = assertFresh(postId, channelId, seenAt);
-        if (link) assertLink(memory, channelId, link);
-        else if (waitingFor(state, channelId)) throw fail("LINK_NEEDED");
-        record(postId, channelId, seenAt, "SENT", link?.url);
+        assertMay();
+        return knownOf(memory, memory.post(postId));
       }),
+    confirmSent: confirm,
+    saveLink: confirm,
     sendAgain: (postId, channelId, seenAt) =>
       answer(memory, () => {
+        assertMay();
         assertPublishing(memory);
-        const state = assertFresh(postId, channelId, seenAt);
+        const { state, delivery } = seenOf(postId, channelId, seenAt);
+        if (delivery.status === "UNCLEAR" && memory.isStillWaiting(channelId)) {
+          throw fail("REFUSED", STILL_WAITING);
+        }
         const place = state.destinations.find(
           (one) => one.channelId === channelId,
         );
@@ -204,15 +241,18 @@ export function deliveryActions(memory: Memory): DeliveryActions {
           place !== undefined &&
           waitsForLink(place, memory.moduleOf);
         if (pointsNowhere) throw fail("ONLY_SKIP");
-        record(postId, channelId, seenAt, "QUEUED");
+        record(postId, channelId, seenAt, { status: "QUEUED" });
       }),
     skip: (postId, channelId, seenAt) =>
-      answer(memory, () => record(postId, channelId, seenAt, "SKIPPED")),
-    saveLink: (postId, channelId, seenAt, link) =>
       answer(memory, () => {
-        assertFresh(postId, channelId, seenAt);
-        assertLink(memory, channelId, link);
-        record(postId, channelId, seenAt, "SENT", link.url);
+        assertMay();
+        const { delivery } = seenOf(postId, channelId, seenAt);
+        if (!canSkip(memory, delivery)) {
+          const message =
+            "This is still on its way. Wait until it is clear what became of it.";
+          throw fail("REFUSED", message);
+        }
+        leaveOut(postId, channelId, seenAt);
       }),
     changeRefused: (postId, channelId, input, seenAt) =>
       answer(memory, () => {
@@ -222,9 +262,16 @@ export function deliveryActions(memory: Memory): DeliveryActions {
         ];
         change(memory, postId, "handleDelivery", steps, seen);
       }),
+    // Also while publishing is stopped: readers must be able to lose it.
     takeOffBlog: (postId) =>
       answer(memory, () => {
-        assertPublishing(memory);
+        const { deliveries } = memory.post(postId).state;
+        const its = deliveries.find(({ channelId }) => channelId === "blog");
+        const isThere = its && ["SENDING", "UNCLEAR"].includes(its.status);
+        if (isThere && can(memory.me().role, "takeOffBlog", false)) {
+          // It hasn't counted as out yet, so the post can be corrected.
+          return leaveOut(postId, "blog", its.at);
+        }
         change(memory, postId, "takeOffBlog", ({ by, at }) => [
           actions.takeOffBlog({ by, at }),
         ]);

@@ -1,17 +1,25 @@
 /** Masthead. Where its data comes from and where it runs is handed in. */
 import { useEffect, useState } from "react";
 import { forTheTab, onDevice } from "./lib/device.js";
+import { formAt } from "./lib/frame.js";
 import type { Newsroom, Snapshot } from "./lib/newsroom.js";
 import { personIsHere, personLeft } from "./lib/sign-out.js";
 import { PlaceProvider } from "./lib/use-place.js";
 import { ReadyProvider, useSnapshot } from "./lib/use-newsroom.js";
 import { RunProvider } from "./lib/use-run.js";
-import { PHONE, PhoneContext, useWidth } from "./lib/use-width.js";
+import {
+  ColumnsContext,
+  PHONE,
+  PhoneContext,
+  THREE_COLUMNS,
+  useWidth,
+} from "./lib/use-width.js";
 import { cameTo } from "./lib/whose.js";
 import { Gate } from "./shell/Gate.js";
 import { HostContext, type Host } from "./shell/host.js";
 import { Shell } from "./shell/Shell.js";
 import { loadFonts } from "./ui/fonts.js";
+import { AiNews } from "./views/composer/ai/AiNews.js";
 import { DraftsProvider } from "./views/composer/drafts.js";
 import { isPageOpen } from "./views/composer/keeper.js";
 import { LeftWords } from "./views/composer/LeftWords.js";
@@ -35,7 +43,12 @@ const personAt = (snapshot: Snapshot): string =>
 
 export function App({ newsroom, host }: AppProps) {
   const snapshot = useSnapshot(newsroom);
-  const [root, width] = useWidth<HTMLDivElement>("px");
+  const [root, whole] = useWidth<HTMLDivElement>("px");
+  /** What the frame leaves the screens. They go by this, and by nothing else. */
+  const [page, width] = useWidth<HTMLDivElement>("px");
+  const form = formAt(whole);
+  /** Beside the page: the sidebar is drawn there, by the shell. */
+  const [side, setSide] = useState<HTMLElement | null>(null);
   useEffect(() => void loadFonts(), []);
   // Before anything below reads the address.
   if (snapshot.status === "ready") cameTo(snapshot.me.id);
@@ -44,10 +57,8 @@ export function App({ newsroom, host }: AppProps) {
   /** Who was here last. Their words are still theirs while nobody is. */
   const [person, setPerson] = useState(here);
   if (here !== null && here !== person) setPerson(here);
-  /** The same with the publication, whose posts they are about. */
   const at = personAt(snapshot);
-  const [desk, setDesk] = useState(at);
-  if (here !== null && at !== desk) setDesk(at);
+  const ready = snapshot.status === "ready" ? snapshot : null;
   useEffect(() => {
     for (const storage of [onDevice, forTheTab]) {
       if (here !== null) {
@@ -64,31 +75,39 @@ export function App({ newsroom, host }: AppProps) {
     if (isClosed) tellNeeds?.(0);
   }, [isClosed, tellNeeds]);
   return (
-    <div ref={root} className="mh">
+    <div ref={root} className="mh" data-form={form}>
       {/* For a click beside everything: see `lib/focus.ts`. */}
-      <div className="mh-app" tabIndex={-1}>
-        <HostContext value={host}>
-          <PhoneContext value={width > 0 && width <= PHONE}>
-            <DraftsProvider key={desk} newsroom={newsroom}>
-              <ToastProvider key={at}>
-                {snapshot.status === "ready" ? (
-                  <PlaceProvider>
-                    <ReadyProvider newsroom={newsroom} ready={snapshot}>
-                      <RunProvider>
-                        <SureProvider>
-                          <LeftWords />
-                          <Shell root={root} />
-                        </SureProvider>
-                      </RunProvider>
-                    </ReadyProvider>
-                  </PlaceProvider>
-                ) : (
-                  <Gate snapshot={snapshot} />
-                )}
-              </ToastProvider>
-            </DraftsProvider>
-          </PhoneContext>
-        </HostContext>
+      <div className="mh-frame" tabIndex={-1}>
+        <div ref={setSide} className="contents" />
+        <div ref={page} className="mh-beside">
+          <div className="mh-app" tabIndex={-1}>
+            <HostContext value={host}>
+              <PhoneContext value={width > 0 && width <= PHONE}>
+                <ColumnsContext value={width > THREE_COLUMNS}>
+                  <DraftsProvider newsroom={newsroom} ready={ready}>
+                    <ToastProvider key={at}>
+                      {snapshot.status === "ready" ? (
+                        <PlaceProvider>
+                          <ReadyProvider newsroom={newsroom} ready={snapshot}>
+                            <RunProvider>
+                              <SureProvider>
+                                <LeftWords />
+                                <AiNews />
+                                <Shell root={root} side={side} form={form} />
+                              </SureProvider>
+                            </RunProvider>
+                          </ReadyProvider>
+                        </PlaceProvider>
+                      ) : (
+                        <Gate snapshot={snapshot} />
+                      )}
+                    </ToastProvider>
+                  </DraftsProvider>
+                </ColumnsContext>
+              </PhoneContext>
+            </HostContext>
+          </div>
+        </div>
       </div>
     </div>
   );

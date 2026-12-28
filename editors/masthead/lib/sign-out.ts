@@ -28,6 +28,9 @@ const OWNERS: Record<string, (rest: string) => Owned> = {
   "masthead:tray:": (rest) => ({ personId: afterPublication(rest) }),
   "masthead:made:": (rest) => ({ personId: afterPublication(rest) }),
   "masthead:no-address:": (rest) => ({ personId: afterPublication(rest) }),
+  /** Which questions to the AI were asked, and which posts have a video. */
+  "masthead:asked:": (rest) => ({ personId: afterPublication(rest) }),
+  "masthead:videos:": (rest) => ({ personId: afterPublication(rest) }),
   "masthead:last-post:": (rest) => ({ personId: afterPublication(rest) }),
 };
 const afterPublication = (rest: string) => rest.slice(rest.indexOf(":") + 1);

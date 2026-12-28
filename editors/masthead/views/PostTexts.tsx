@@ -9,11 +9,13 @@ import {
 } from "../lib/coverage.js";
 import { isMarked } from "../lib/ink.js";
 import type { PostDoc } from "../lib/newsroom.js";
+import { maybeOutOf } from "../lib/may-be-out.js";
 import { onePlaceOf } from "../lib/one-place.js";
 import { capital, joined } from "../lib/time.js";
 import { useRoom } from "../lib/use-newsroom.js";
 import { useHost } from "../shell/host.js";
 import { ChannelMark, InkText, MediaView } from "../ui/index.js";
+import { MaybeOutList } from "./MayBeOut.js";
 import { OutsideImages } from "./OutsideImages.js";
 
 export function PostTexts({
@@ -47,6 +49,11 @@ export function PostTexts({
   return (
     <div className="mt-2.5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-2.5">
       {isMarked(post.state) && <Key hasApproved={version !== null} />}
+      {maybeOutOf(post, only).length > 0 && (
+        <div className="col-span-full">
+          <MaybeOutList post={post} only={only} />
+        </div>
+      )}
       {!firstLong && isWhole && (title.text || title.approved) && (
         <p className="col-span-full wrap-anywhere">
           <span className="text-mh-sm text-mh-ink-soft">

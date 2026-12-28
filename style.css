@@ -13,6 +13,7 @@
 @import "./editors/masthead/ui/marks.css";
 @import "./editors/masthead/ui/float.css";
 @import "./editors/masthead/ui/shell.css";
+@import "./editors/masthead/ui/sidebar.css";
 @import "./editors/masthead/ui/run.css";
 @import "./editors/masthead/ui/strip.css";
 @import "./editors/masthead/ui/post.css";
@@ -24,5 +25,6 @@
 @import "./editors/masthead/ui/board.css";
 @import "./editors/masthead/ui/example.css";
 @import "./editors/masthead/ui/composer.css";
+@import "./editors/masthead/ui/ai.css";
 @import "./editors/masthead/ui/state.css";
 @import "./editors/masthead/ui/previews.css";

@@ -33,7 +33,7 @@ export interface Advice {
   foreign: number;
 }
 
-const lengthAt = ({ state }: PostDoc, channelId: string, room: Room) => {
+export const lengthAt = ({ state }: PostDoc, channelId: string, room: Room) => {
   const module = room.moduleOf(channelId);
   const settings = room.channel(channelId)?.settings ?? [];
   return (

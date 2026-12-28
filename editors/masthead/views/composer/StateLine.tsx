@@ -15,14 +15,17 @@ import { createPortal } from "react-dom";
 import { missedSlotOf, quoted, slotOf, titleOf } from "../../lib/standing.js";
 import { capital } from "../../lib/time.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
-import { fieldsOf, type Field } from "../../lib/words.js";
+import { fieldsOf, isSaved, type Field } from "../../lib/words.js";
 import { Button, StatusMark, useToaster } from "../../ui/index.js";
 import { keepCaretInView } from "./caret.js";
 import { isStuck, type Draft, type DraftView } from "./draft.js";
 import { useUploads } from "./drafts.js";
+import { textsOf, type Texts } from "./fields.js";
 import { fieldName, namesOf } from "./naming.js";
 import { writersOf } from "./news.js";
 import { CopyButton, NOTICES } from "./Notices.js";
+import type { Version } from "./open-drafts.js";
+import { Versions } from "./Versions.js";
 
 /** Whether the header, in which `mark` is, has been scrolled out of view. */
 function useIsAway(mark: Element | null): boolean {
@@ -30,13 +33,25 @@ function useIsAway(mark: Element | null): boolean {
   useEffect(() => {
     const head = mark?.closest("header");
     if (!head) return;
-    const observer = new IntersectionObserver(
-      ([{ isIntersecting }]) => setAway(!isIntersecting),
-      // What is under the band isn't in view.
-      { root: head.closest(".mh-scroll"), rootMargin: "-110px 0px 0px" },
-    );
-    observer.observe(head);
-    return () => observer.disconnect();
+    const page = head.closest(".mh-scroll");
+    const top = page?.querySelector(".mh-top");
+    if (!top) return;
+    let observer: IntersectionObserver | null = null;
+    // What is under the band isn't in view, and a phone that is turned has
+    // another band.
+    const band = new ResizeObserver(() => {
+      observer?.disconnect();
+      observer = new IntersectionObserver(
+        ([{ isIntersecting }]) => setAway(!isIntersecting),
+        { root: page, rootMargin: `-${top.clientHeight}px 0px 0px` },
+      );
+      observer.observe(head);
+    });
+    band.observe(top);
+    return () => {
+      band.disconnect();
+      observer?.disconnect();
+    };
   }, [mark]);
   return isAway;
 }
@@ -181,15 +196,25 @@ const Says = ({
   actions: ReactNode;
 }) => (
   <>
-    <p
+    <div
       role={isUrgent ? "alert" : "status"}
       className="min-w-0 flex-[1_1_18rem] wrap-anywhere"
     >
       {children}
-    </p>
+    </div>
     <div className="flex flex-wrap items-center gap-2">{actions}</div>
   </>
 );
+
+/** Each text that isn't saved, beside the one that is. */
+function versionsIn({ words, post }: DraftView): Version[] {
+  const saved = textsOf(post.state) as Partial<Texts>;
+  return fieldsOf(words)
+    .map((field) => ({
+      ...{ field, mine: words[field] ?? "", theirs: saved[field] ?? null },
+    }))
+    .filter(({ field, mine, theirs }) => !isSaved(field, mine, theirs ?? ""));
+}
 
 /** What isn't saved and why, and what a person can do about it. */
 function Trouble({
@@ -238,6 +263,14 @@ function Trouble({
         <b className="font-semibold">Your change isn’t saved yet.</b> The post
         is approved{goes}. With your change, somebody has to approve it again
         first.
+        <details>
+          <summary className="mh-link w-fit cursor-pointer">
+            Look at both versions
+          </summary>
+          <div className="max-h-[40vh] overflow-y-auto">
+            <Versions versions={versionsIn(view)} />
+          </div>
+        </details>
       </Says>
     );
   }

@@ -98,7 +98,7 @@ query Room($driveId: String!, $since: String, $from: DateTime) {
 
 What holds for every answer:
 
-- All of it was so at one moment. `approved`, `authors`, `changedBy`, `outside` and `mayBeOut` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all.
+- All of it was so at one moment. `approved`, `authors`, `changedBy`, `outside` and `mayBeOut` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all, but for what couldn't be put back yet: see `mastheadReplan`.
 - `revision` never goes back. `outside` and `mayBeOut` can change without a new one.
 - **Whatever was answered before the question is in the answer.** So after each change the page asks once more, and ends the action when that answer is in the copy. Nothing has to be compared. A question that was on its way already doesn't count.
 - What the answer doesn't name hasn't changed: `publication` and `around` are null then, and `posts` is short. `withAnswer` leaves those the same objects.
@@ -135,7 +135,8 @@ What it leads to depends on whether the page has a copy already. **Once it is `r
 | `UNAUTHENTICATED`, or Connect has nobody signed in any more                           | `signed-out`                             | `signed-out`                                                |
 | `FORBIDDEN`, `NOT_A_MEMBER`                                                           | `not-a-member`                           | `not-a-member`                                              |
 | `NOT_READY`: it is starting, or lacks settings                                        | `not-ready`, with `mastheadFeatures`     | Stays `ready`, `online` is false                            |
-| `DRIVE_OPEN`, `DRIVE_LINKED`, `NOT_SET_UP`                                            | `failed`, with the message               | Stays `ready`, `online` is true. Actions end in the message |
+| `NOT_SET_UP`: this drive has no publication                                           | `no-publication`, with `mastheadMe`      | Stays `ready`, `online` is true. Actions end in the message |
+| `DRIVE_OPEN`, `DRIVE_LINKED`                                                          | `failed`, with the message               | Stays `ready`, `online` is true. Actions end in the message |
 | No answer, or one that isn't from this API: no JSON, no `data` and no `errors`, a 401 | Stays `loading`, `failed` after a minute | Stays `ready`, `online` is false                            |
 | `GRAPHQL_VALIDATION_FAILED`: right after a start the API can be missing for a moment  | The same                                 | The same                                                    |
 | Every other code                                                                      | The same                                 | Stays `ready`, `online` is true                             |
@@ -191,23 +192,27 @@ mutation Send(
 
 **If no answer comes,** send the very same signed call again, for up to a minute: it counts once, and gets the first answer. Signed anew, it is another one: a comment then needs the same `id`, or it stands there twice.
 
+**A no to a second try can come before the server has looked for the first one:** `NOT_A_MEMBER`, `POST_NOT_FOUND`, `FORBIDDEN`, `BUSY`, `FAILED` and `INTERNAL_SERVER_ERROR`. It says nothing of what became of the first. Ask for the copy, and send the same signed call again. If the no stays, tell the person that nobody knows whether it worked. Never sign anew for it.
+
+**What waits for a service** (connecting and testing a channel, the AI key, ideas and models) gets 60 seconds, and no second call while the first one runs. Without an answer, only that service is away: `online` becomes false only if an ordinary question gets none.
+
 ### What to name
 
 Always as it was on the person's screen when they did it, not as the copy is by now.
 
-| Actions                                                          | Name                                                                                                                                         |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EDIT_CONTENT`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`         | `expectedRevision`: the `contentRevision`. `seenReviews`: `reviews.length`, at least while the post is in review or approved                 |
-| `UPDATE_MEDIA`, `REMOVE_MEDIA`                                   | The same                                                                                                                                     |
-| `SET_DESTINATIONS`                                               | The same, and `seenPlaces`: every place with `channelId` and `delayMinutes`. Leave out the texts that haven't changed                        |
-| `EDIT_BRIEF`                                                     | `seenBrief`: the brief that it was made from, letter by letter. Not taken without it                                                         |
-| `ADD_MEDIA`, `SET_COVER`                                         | `seenReviews`. No revision: they go through whatever others write. The next edit names `contentRevision` only if `madeOn` was the page's own |
-| `SUBMIT`                                                         | Nothing                                                                                                                                      |
-| `WITHDRAW`, also with `SUBMIT` in one call                       | `expectedRevision` and `seenReviews`. Not taken without both                                                                                 |
-| `ARCHIVE`                                                        | `expectedRevision` and `seenReviews`                                                                                                         |
-| `REVIEW`, `REVIEW_DESTINATION`                                   | `seenReviews`. In the action: the hash of what was read (`fingerprint`, `destinationFingerprint`), and `rules` from the copy                 |
-| `REOPEN_DESTINATION`                                             | `seenPlaces`: its `channelId` and the `at` of its delivery. Not taken without it                                                             |
-| `ADD_COMMENT`, `REMOVE_COMMENT`, `REMOVE_OWN_COMMENT`, `RESTORE` | Nothing                                                                                                                                      |
+| Actions                                                          | Name                                                                                                                                                             |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EDIT_CONTENT`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`         | `expectedRevision`: the `contentRevision`. `seenReviews`: `reviews.length`, at least while the post is in review or approved                                     |
+| `UPDATE_MEDIA`, `REMOVE_MEDIA`                                   | The same                                                                                                                                                         |
+| `SET_DESTINATIONS`                                               | The same, and `seenPlaces`: every place with `channelId` and `delayMinutes`. Leave out the texts that haven't changed                                            |
+| `EDIT_BRIEF`                                                     | `seenBrief`: the brief that it was made from, letter by letter. Not taken without it                                                                             |
+| `ADD_MEDIA`, `SET_COVER`                                         | `seenReviews`. No revision: they go through whatever others write. The next edit names `contentRevision` only if `madeOn` was the page's own                     |
+| `SUBMIT`                                                         | `expectedRevision`: the `contentRevision` on the screen. `seenPlaces`: every place with its `delayMinutes`, since another delay gives the text no other revision |
+| `WITHDRAW`, also with `SUBMIT` in one call                       | `expectedRevision` and `seenReviews`. Not taken without both                                                                                                     |
+| `ARCHIVE`                                                        | `expectedRevision` and `seenReviews`                                                                                                                             |
+| `REVIEW`, `REVIEW_DESTINATION`                                   | `seenReviews`. In the action: the hash of what was read (`fingerprint`, `destinationFingerprint`), and `rules` from the copy                                     |
+| `REOPEN_DESTINATION`                                             | `seenPlaces`: its `channelId` and the `at` of its delivery. Not taken without it                                                                                 |
+| `ADD_COMMENT`, `REMOVE_COMMENT`, `REMOVE_OWN_COMMENT`, `RESTORE` | Nothing                                                                                                                                                          |
 
 ### `CONFLICT`
 
@@ -439,13 +444,13 @@ mutation CopyAgain($postId: OID!, $address: String!) {
 
 `mayBeOut` of a post in the copy lists the channels on which it is out, or may be: `SENT`, `SENDING` (there is no answer yet) or `UNCLEAR` (nobody knows whether it arrived), each with the time and the link if they are known. It is empty for most posts.
 
-**It also counts for a draft, a post in review and an approved one.** Those were published before: some place was left out although nobody knew whether it had arrived, and then the post became a draft again. `returnReason` says so only until the post is sent for a review. So show `mayBeOut` to whoever reviews it, beside `outside` and before the button that approves: "This may be out on LinkedIn already, since 5 January, 10:00. Look there first." An approval works all the same. At its time Masthead asks about these places before it sends anything there.
+**It also counts for a draft, a post in review and an approved one.** Those were published before: some place was left out although nobody knew whether it had arrived, and then the post became a draft again. `returnReason` says so only until the post is sent for a review. So show `mayBeOut` to whoever reviews it, beside `outside` and before the button that approves: "This may be out on LinkedIn already, since 5 January, 10:00. Look there first." The page makes it a part of what has to be read (`lib/may-be-out.ts`). Nothing that somebody signs names it, so `approve` asks for the copy once more, and ends in `REFUSED` if there is something new in it. An approval works all the same. At its time Masthead asks about these places before it sends anything there.
 
 An article that was taken off the blog isn't in the list.
 
 ### A place that needs a decision
 
-What the person can do is in `mastheadDeliveries`, for editors and admins. Ask when somebody opens a post that is going out, and again when its `revision` goes up. `held` says why the whole post isn't sent.
+What the person can do is in `mastheadDeliveries`, for editors and admins. The page asks while a post that is going out is on the screen: again when its `revision` or its `mayBeOut` changes, and every 15 seconds (`editors/masthead/lib/use-known.ts`). An answer counts only for a delivery with the same `at` and `status`, and until it is there, the buttons wait. `held` says why the whole post isn't sent.
 
 ```graphql
 query Deliveries($postId: OID!) {
@@ -485,6 +490,8 @@ query Deliveries($postId: OID!) {
   }
 }
 ```
+
+`copy` is what somebody publishes by hand: the sealed copy, with Masthead's own files. The page never makes that text anew from the post, and shows none if there is none.
 
 `stillWaiting` says why a place can't be sent again yet: an earlier send of the post can still arrive there. Show it in place of the button, and ask again after a while. A place can be `UNCLEAR` the moment a post goes out anew, because an earlier version of it may be out there: `error` says so.
 
@@ -590,7 +597,7 @@ mutation TakeOffBlog($postId: OID!) {
 }
 ```
 
-An archived post stays on the blog. Say so where a post is archived, or offer to take it down.
+An archived post stays on the blog, and the page says so where a post is archived.
 
 ### Posts that are held back
 
@@ -607,7 +614,23 @@ query Held($driveId: String!) {
 }
 ```
 
+## Offline
+
+What the server has said stays on the device: `PageCopy` with its `mark`, by person, publication and Switchboard, in IndexedDB (`editors/masthead/lib/live/kept-copy.ts`). It is written a few seconds after an answer, never holds a token or a key, and has a format number: another one is thrown away.
+
+- **At the start** the page shows it at once, and asks the server at the same moment, with its `mark` as `since`.
+- **`asOf` in `Ready`** is the server's time of its last answer, as long as there may be news: since the page was opened, since somebody came back to it or the computer woke up (if the last answer is older than ten seconds), and since the connection was lost. The next answer takes it away. `online` is another thing: it is false only if a question got no answer.
+- **While `asOf` is there** nothing can be submitted, approved, moved or published, and the buttons say why. Other actions wait for the answer, or end in `OFFLINE`. Nothing is signed before. What an action names is what was on the screen, so a post that has changed meanwhile ends in `CONFLICT`. `mastheadPublishNow`, `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadTakeOffBlog` and `RESTORE` name no revision, so there the page compares the post's `revision` from before that answer with the one after it.
+- **It goes** in the moment in which the person signs out, in Masthead, with Connect's own button or in another tab (`editors/masthead/lib/here.ts`), when the server says that they are no member, and after 30 days without a visit. At each start of Connect the copies of everybody who isn't signed in then are deleted, too.
+- **What can stay until then:** if somebody signs out while Masthead's code isn't loaded, such as in a Connect without the package, or if the browser is closed in the same instant, the copy stays on the device until Connect starts there with Masthead the next time. The app shows it to nobody else, but whoever can look into the browser's storage can read it. On a shared computer, use a browser profile for each person.
+- **Unsaved words** stay for seven days after a sign-out, for the same person only (`editors/masthead/lib/sign-out.ts`).
+- Whoever was removed while they were offline can read their copy until they are online again.
+
+**The newsroom and the drafts live as long as the tab and the sign-in,** not as long as Masthead is on the screen. Words that were typed right before leaving for another part of Connect still go out. If the tab is closed, they are on the device: the next start sends them, or tells of them on the desk if the post was approved or changed meanwhile.
+
 ## Errors
+
+**If a call that asks a service gets no answer,** such as one for the list of AI models, the page waits longer before each repeat: 1, 2, 4, 8 and then 15 seconds. All others go again after a second, once the copy could be asked for. After a minute the page says that nobody knows.
 
 Each error has a `code` in `extensions`, and a message for people that says what to do. `errorName` is the name of a declared error, such as `OwnWords`, for `refusalOf({ name })`. No message has a title or a text in it.
 
@@ -624,7 +647,7 @@ Each error has a `code` in `extensions`, and a message for people that says what
 | `REFUSED`                                                                                                                                                                   | `REFUSED`. With `extensions.postId`, the page names that post                                                                            |
 | `INVALID`, `INVALID_ADDRESS`, `INVALID_FIELD`, `ADDRESS_NOT_USED`, `BLANK_NAME`, `FIELD_MISSING`, `UNKNOWN_FIELD`, `UNKNOWN_LANGUAGE`, `UNKNOWN_MODULE`, `UNKNOWN_TIMEZONE` | `INVALID` with the message                                                                                                               |
 | `SLUG_USED_BEFORE`                                                                                                                                                          | Asks the person, and sends it again with `takeOver`: see above                                                                           |
-| `SITE_ADDRESS`, `REFRESH_URL`                                                                                                                                               | `INVALID` with the message, at the field that it names                                                                                   |
+| `SITE_ADDRESS`, `REFRESH_URL`                                                                                                                                               | The refusal of the same name, with the message, at the field that it names                                                               |
 | `LINK`, `LINK_UNSURE`, `LINK_NEEDED`, `ONLY_SKIP`, `PUBLISHING_OFF`                                                                                                         | The refusal of the same name: see "A place that needs a decision"                                                                        |
 | `OUT_ALREADY`, `IMAGE_NOT_FOUND`, `STILL_WAITING`                                                                                                                           | `REFUSED` with the message, and asks for the copy                                                                                        |
 | `SLUG_TAKEN`                                                                                                                                                                | `INVALID` with the message                                                                                                               |
@@ -659,6 +682,8 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `authors` covers the whole history                             | `authors` in `mastheadRoom`                                                                                                                            |
 | Nobody takes back an approval that wasn't on their screen      | `seenReviews`                                                                                                                                          |
 
+**What costs money** takes a `request` and has more time than the rest: 200 seconds for a text, 240 for images, 120 until a video has begun. The page sends the same call again by itself, with the same `request` and the same words, as long as there is time. Then it ends in `UNHEARD`, and the next press sends the very same call once more. What depends on the moment, such as the titles for ideas or the price of a prompt, is worked out for the first try only: another input with the same `request` is `AI_REQUEST_REUSED`. After any other error a new try has a new `request`, since the server keeps errors, too. Whoever stops waiting gets `CANCELLED` at once, and the server goes on.
+
 ## `Snapshot`
 
 | State            | Served by                                                                                                              |
@@ -674,7 +699,7 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | Field of `Ready`     | From `mastheadRoom`                                                                                                                                                                                                                                                                                                                                                           |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `publication`        | `publication.id`, `publication.state`. Settings of a channel that only admins need are missing for others                                                                                                                                                                                                                                                                     |
-| `posts`              | `posts`, as they are: each has the fields of a `PostDoc`                                                                                                                                                                                                                                                                                                                      |
+| `posts`              | `posts`, as they are: each has the fields of a `PostDoc`, `outside` and `mayBeOut` included                                                                                                                                                                                                                                                                                   |
 | `me`                 | `me`                                                                                                                                                                                                                                                                                                                                                                          |
 | `rules`              | `publication.rules`                                                                                                                                                                                                                                                                                                                                                           |
 | `offset`, `syncTime` | `time`                                                                                                                                                                                                                                                                                                                                                                        |
@@ -696,34 +721,45 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 
 `send X` is `mastheadSend` with that action, signed by the person. What an action ends in comes from the answer, or from the copy after it.
 
-| Action                                                              | Served by                                                                                                         |
-| ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `createPost`                                                        | `mastheadCreatePost`. `madeOn` is its `contentRevision`                                                           |
-| `editPost`                                                          | send `EDIT_CONTENT`                                                                                               |
-| `setDestinations`, `editDestination`, `removeDestination`           | send `SET_DESTINATIONS`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`                                                 |
-| `editBrief`                                                         | send `EDIT_BRIEF`                                                                                                 |
-| `addMedia`                                                          | See "Files", then send `ADD_MEDIA`                                                                                |
-| `describeMedia`, `removeMedia`, `setCover`                          | send `UPDATE_MEDIA`, `REMOVE_MEDIA`, `SET_COVER`                                                                  |
-| `submit`, `withdraw`, `archive`, `restore`                          | send `SUBMIT`, `WITHDRAW`, `ARCHIVE`, `RESTORE`. The page compares `status` in `SeenStep` itself                  |
-| `resubmit`                                                          | send `WITHDRAW` and `SUBMIT` in one call                                                                          |
-| `comment`, `removeComment`                                          | send `ADD_COMMENT`; `REMOVE_COMMENT` for editors, `REMOVE_OWN_COMMENT` for authors                                |
-| `approve`, `requestChanges`                                         | send `REVIEW`. "approved" if `status` in the answer is `APPROVED`                                                 |
-| `approveDestination`, `requestDestinationChanges`                   | send `REVIEW_DESTINATION`. "approved" if the place's delivery in the copy is `approved`                           |
-| `schedule`, `unschedule`, `swapSlots`, `publishNow`                 | `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadPublishNow`                               |
-| `copyAgain`                                                         | `mastheadCopyImage`: see "Images from other servers"                                                              |
-| `confirmSent`, `saveLink`                                           | `mastheadConfirmDelivery`, `mastheadSaveLink`: see "A place that needs a decision"                                |
-| `sendAgain`, `skip`                                                 | `mastheadRetryDelivery`, `mastheadSkipDelivery`: the same place                                                   |
-| `takeOffBlog`                                                       | `mastheadTakeOffBlog`: see "Taking an article down"                                                               |
-| `changeRefused`                                                     | send `REOPEN_DESTINATION`                                                                                         |
-| `replan`                                                            | `mastheadReplan`                                                                                                  |
-| `updateSettings`, `setReviewRules`, `setAiSettings`                 | `mastheadUpdateSettings`, `mastheadSetReviewRules`, `mastheadSetAiSettings`                                       |
-| `saveSlot`, `removeSlot`, `savePreset`, `removePreset`              | `mastheadSaveSlot`, `mastheadRemoveSlot`, `mastheadSavePreset`, `mastheadRemovePreset`                            |
-| `addChannel`, `renameChannel`, `setChannelEnabled`, `removeChannel` | `mastheadAddChannel`, `mastheadRenameChannel`, `mastheadSetChannelEnabled`, `mastheadRemoveChannel`               |
-| `channelUse`                                                        | `mastheadChannelUse`                                                                                              |
-| `connectForm`, `connectChannel`, `signInToChannel`                  | `mastheadConnectForm`, `mastheadConnect`, `mastheadStartSignIn`                                                   |
-| `testChannel`, `disconnectChannel`                                  | `mastheadCheckChannel`, `mastheadDisconnect`                                                                      |
-| `addMember`, `setMemberRole`, `renameMember`, `removeMember`        | `mastheadAddMember`, `mastheadSetMemberRole`, `mastheadRenameMember`, `mastheadRemoveMember`                      |
-| `findIdeas`                                                         | `mastheadAiIdeas`, with the slot in `theme`, and as `recentTitles` up to 100 titles of the copy, the newest first |
-| `aiModels`                                                          | `mastheadAiModels`. `usualId` is the one with `isDefault`, `mayKeep` is `providerMayKeep`                         |
-| `aiSpending`, `correctVideo`                                        | `mastheadAiBudget`; `mastheadAiCorrect` with the video's `reservationId`, and then the budget again               |
-| `saveAiKey`, `removeAiKey`                                          | `mastheadAiSetKey`, `mastheadAiRemoveKey`                                                                         |
+| Action                                                              | Served by                                                                                                                                |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `createPost`                                                        | `mastheadCreatePost`. `madeOn` is its `contentRevision`                                                                                  |
+| `editPost`                                                          | send `EDIT_CONTENT`                                                                                                                      |
+| `setDestinations`, `editDestination`, `removeDestination`           | send `SET_DESTINATIONS`, `EDIT_DESTINATION`, `REMOVE_DESTINATION`                                                                        |
+| `editBrief`                                                         | send `EDIT_BRIEF`                                                                                                                        |
+| `addMedia`                                                          | See "Files", then send `ADD_MEDIA`                                                                                                       |
+| `describeMedia`, `removeMedia`, `setCover`                          | send `UPDATE_MEDIA`, `REMOVE_MEDIA`, `SET_COVER`                                                                                         |
+| `submit`, `withdraw`, `archive`, `restore`                          | send `SUBMIT`, `WITHDRAW`, `ARCHIVE`, `RESTORE`. The page compares `status` in `SeenStep` itself                                         |
+| `resubmit`                                                          | send `WITHDRAW` and `SUBMIT` in one call                                                                                                 |
+| `comment`, `removeComment`                                          | send `ADD_COMMENT`; `REMOVE_COMMENT` for editors, `REMOVE_OWN_COMMENT` for authors                                                       |
+| `approve`, `requestChanges`                                         | send `REVIEW`. "approved" if `status` in the answer is `APPROVED`                                                                        |
+| `approveDestination`, `requestDestinationChanges`                   | send `REVIEW_DESTINATION`. "approved" if the place's delivery in the copy is `approved`                                                  |
+| `schedule`, `unschedule`, `swapSlots`, `publishNow`                 | `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadPublishNow`                                                      |
+| `copyAgain`                                                         | `mastheadCopyImage`: see "Images from other servers"                                                                                     |
+| `confirmSent`, `saveLink`                                           | `mastheadConfirmDelivery`, `mastheadSaveLink`: see "A place that needs a decision"                                                       |
+| `sendAgain`, `skip`                                                 | `mastheadRetryDelivery`, `mastheadSkipDelivery`: the same place                                                                          |
+| `takeOffBlog`                                                       | `mastheadTakeOffBlog`: see "Taking an article down"                                                                                      |
+| `changeRefused`                                                     | send `REOPEN_DESTINATION`                                                                                                                |
+| `replan`                                                            | `mastheadReplan`                                                                                                                         |
+| `updateSettings`, `setReviewRules`, `setAiSettings`                 | `mastheadUpdateSettings`, `mastheadSetReviewRules`, `mastheadSetAiSettings`                                                              |
+| `saveSlot`, `removeSlot`, `savePreset`, `removePreset`              | `mastheadSaveSlot`, `mastheadRemoveSlot`, `mastheadSavePreset`, `mastheadRemovePreset`                                                   |
+| `addChannel`, `renameChannel`, `setChannelEnabled`, `removeChannel` | `mastheadAddChannel`, `mastheadRenameChannel`, `mastheadSetChannelEnabled`, `mastheadRemoveChannel`                                      |
+| `channelUse`                                                        | `mastheadChannelUse`                                                                                                                     |
+| `connectForm`, `connectChannel`, `signInToChannel`                  | `mastheadConnectForm`, `mastheadConnect`, `mastheadStartSignIn`                                                                          |
+| `testChannel`, `disconnectChannel`                                  | `mastheadCheckChannel`, `mastheadDisconnect`                                                                                             |
+| `addMember`, `setMemberRole`, `renameMember`, `removeMember`        | `mastheadAddMember`, `mastheadSetMemberRole`, `mastheadRenameMember`, `mastheadRemoveMember`                                             |
+| `knownPlaces`                                                       | `mastheadDeliveries`: see "A place that needs a decision"                                                                                |
+| `publishing`                                                        | `mastheadFeatures`, and `mastheadHeld` for admins. Asked every minute. Publishing that is off stands above every screen                  |
+| `site`, `setSite`                                                   | `mastheadSite`, `mastheadSetSite`. The same addresses once more are a test: the site is opened, and called                               |
+| `findIdeas`                                                         | `mastheadAiIdeas`, with the slot and the person's words in `theme`, and as `recentTitles` up to 100 titles of the copy, the newest first |
+| `writeDraft`, `rewrite`, `writeTeasers`, `checkText`                | `mastheadAiDraft`, `mastheadAiRewrite`, `mastheadAiTeasers`, `mastheadAiCheck`                                                           |
+| `writeImagePrompt`                                                  | `mastheadAiPlanImagePrompt`, and at its `maxUsd` `mastheadAiImagePrompt`                                                                 |
+| `aiChoices`                                                         | `mastheadAi`. Only once somebody opens the images or videos of the AI                                                                    |
+| `priceImages`, `makeImages`                                         | `mastheadAiPlanImages`, `mastheadAiImages`                                                                                               |
+| `priceVideo`, `makeVideo`, `videosOf`                               | `mastheadAiPlanVideo`, `mastheadAiVideo`, `mastheadAiVideos`                                                                             |
+| `loadMade`                                                          | `mastheadAiFile`, part by part, one file after the other                                                                                 |
+| `addMade`                                                           | send `ADD_MEDIA` with the file's `ref` and `aiGenerated: true`. The page measures a video first                                          |
+| `keptAnswer`                                                        | `mastheadAiAnswer`                                                                                                                       |
+| `aiModels`                                                          | `mastheadAiModels`. `usualId` is the one with `isDefault`, `mayKeep` is `providerMayKeep`                                                |
+| `aiSpending`, `correctVideo`                                        | `mastheadAiBudget`; `mastheadAiCorrect` with the video's `reservationId`, and then the budget again                                      |
+| `saveAiKey`, `removeAiKey`                                          | `mastheadAiSetKey`, `mastheadAiRemoveKey`                                                                                                |

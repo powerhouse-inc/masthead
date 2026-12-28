@@ -43,8 +43,8 @@
   --shadow-mh-lift: var(--mh-lift);
 }
 
-/* The app's own width decides, not the window's: in Connect there is a sidebar
-   beside it. A class that switches another one needs a trailing `!`, see
+/* A screen's own width decides, not the window's: the app's sidebar stands beside
+   it, and in Connect another one. A class that switches another one needs a trailing `!`, see
    styles.test.ts. */
 @custom-variant mh-mid (@container mh (width <= 1280px));
 @custom-variant mh-narrow (@container mh (width <= 1100px));
@@ -162,7 +162,6 @@
   /* ── base ─────────────────────────────────────────────────────────────── */
 
   .mh {
-    container: mh / inline-size;
     position: relative;
     height: 100%;
     min-height: 0;
@@ -172,6 +171,18 @@
     letter-spacing: normal;
     text-align: left;
     -webkit-text-size-adjust: 100%;
+  }
+  /* The sidebar, and beside it the page that everything else measures. */
+  .mh-frame {
+    display: flex;
+    height: 100%;
+  }
+  .mh-beside {
+    container: mh / inline-size;
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
   }
   .mh-app {
     display: flex;
@@ -194,6 +205,7 @@
     outline-offset: 2px;
   }
   /* They get the focus only so that nothing around the app has it. */
+  .mh-frame:focus,
   .mh-app:focus,
   .mh-scroll:focus {
     outline: none;

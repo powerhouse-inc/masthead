@@ -1,5 +1,6 @@
 /** The new post on the screen, and what this person has begun besides. */
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { aiDoor } from "../../lib/ai-door.js";
 import { withoutOurs } from "../../lib/create-once.js";
 import { keepIn, onDevice, readKept } from "../../lib/device.js";
 import { openDraft } from "../../lib/new-draft.js";
@@ -92,7 +93,7 @@ export function useDraft(
 
   /** Sends what is on the screen. It goes on without the screen. */
   async function make() {
-    const sent = sheet.get().draft.id;
+    const { id: sent, start } = sheet.get().draft;
     // From here on, one writes.
     typeAhead.begin();
     const answer = await sheet.send();
@@ -120,6 +121,8 @@ export function useDraft(
     }
     const { postId, withoutSlot } = answer.value;
     typeAhead.isFor(postId, isShown);
+    // It stands there with its brief. Nothing is asked before a press.
+    if (start === "ai") aiDoor.open(postId, "draft");
     const href = hrefOf("post", postId);
     const link = isShown ? undefined : { label: "Open it", href };
     const ready = latest();

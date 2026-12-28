@@ -291,12 +291,12 @@
   }
   /* Its button is in sight before anybody has scrolled, too. */
   .mh-cx-review {
-    max-height: max(24rem, calc(100dvh - 19.5rem));
+    max-height: max(24rem, calc(100dvh - var(--mh-band) - 12.625rem));
     overflow-y: auto;
     scrollbar-width: thin;
   }
   .mh-cx-frame {
-    max-height: calc(100dvh - 12rem);
+    max-height: calc(100dvh - var(--mh-band) - 5.125rem);
     overflow-y: auto;
     border-radius: 4px;
     scrollbar-width: thin;
@@ -317,7 +317,7 @@
       position: sticky;
       top: calc(var(--mh-band) + 0.875rem);
       min-width: 0;
-      max-height: calc(100dvh - 8.5rem);
+      max-height: calc(100dvh - var(--mh-band) - 1.625rem);
       overflow-y: auto;
       scrollbar-width: thin;
     }
@@ -385,8 +385,9 @@
       overflow: visible;
     }
     .mh-cols[data-view="text"] .mh-side,
-    .mh-cols[data-view="preview"] :is(.mh-cx-text, .mh-cx-review),
-    .mh-cols[data-view="review"] :is(.mh-cx-text, .mh-cx-preview) {
+    .mh-cols[data-view="preview"] :is(.mh-cx-text, .mh-cx-review, .mh-cx-ai),
+    .mh-cols[data-view="review"] :is(.mh-cx-text, .mh-cx-preview, .mh-cx-ai),
+    .mh-cols[data-view="ai"] :is(.mh-cx-text, .mh-cx-preview, .mh-cx-review) {
       display: none;
     }
     .mh-cx-body {

@@ -9,6 +9,11 @@ interface Box {
   top: number;
   bottom: number;
 }
+/**
+ * Which edges or middles are in line. `beside` is to the right of the anchor, for
+ * what has others below it.
+ */
+export type Align = "start" | "center" | "end" | "beside";
 interface Size {
   width: number;
   height: number;
@@ -16,14 +21,19 @@ interface Size {
 
 /**
  * Below the anchor and inside the window, or above it where there is more room.
- * `align` says which edges or middles are in line.
  */
 export function placeBeside(
   anchor: Box,
   { width, height }: Size,
   window: Size,
-  align: "start" | "center" | "end",
+  align: Align,
 ): { left: number; top: number } {
+  const lowest = window.height - height - EDGE;
+  if (align === "beside") {
+    const middle = (anchor.top + anchor.bottom - height) / 2;
+    const top = Math.max(EDGE, Math.min(middle, lowest));
+    return { left: anchor.right + GAP, top };
+  }
   const wanted = {
     start: anchor.left,
     center: (anchor.left + anchor.right - width) / 2,
@@ -34,9 +44,7 @@ export function placeBeside(
   const above = anchor.top - GAP - height;
   const isTooLow = below + height > window.height - EDGE;
   const top =
-    isTooLow && above >= EDGE
-      ? above
-      : Math.max(EDGE, Math.min(below, window.height - height - EDGE));
+    isTooLow && above >= EDGE ? above : Math.max(EDGE, Math.min(below, lowest));
   return { left, top };
 }
 
@@ -44,7 +52,7 @@ export function placeBeside(
 export function moveBeside(
   floating: HTMLElement,
   anchor: Element,
-  align: "start" | "center" | "end",
+  align: Align,
 ) {
   const { left, top } = placeBeside(
     anchor.getBoundingClientRect(),

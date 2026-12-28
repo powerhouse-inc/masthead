@@ -84,6 +84,10 @@ const BY_CODE: Record<RefusalCode, string> = {
   REFUSED: "The publication’s rules don’t allow that now. Reload the page.",
   SLOT_TAKEN: "Another post has this slot now. Choose another one.",
   INVALID: "That can’t be right. Check it and try again.",
+  USED_BEFORE:
+    "Another publication had this address before, so old links to it would lead here. Choose another one, or say that you want it all the same.",
+  SITE_ADDRESS: "The website’s address can’t be right. Check it.",
+  REFRESH_URL: "The address to call can’t be right. Check it.",
   CANCELLED: "It was cancelled, and nothing was changed.",
   LINK: "This can’t be the link of the post. Copy it from the published post.",
   LINK_UNSURE:
@@ -97,6 +101,8 @@ const BY_CODE: Record<RefusalCode, string> = {
   OFFLINE: "You are offline, so nothing was changed.",
   BUSY: "Too much is going on right now, so nothing was changed. Try again in a moment.",
   FAILED: "Something went wrong, and nothing was changed. Try again.",
+  UNHEARD:
+    "No answer has come yet. Ask for it again: it is the same question, so it costs nothing more.",
 };
 
 const isCode = (code: string): code is RefusalCode => code in BY_CODE;

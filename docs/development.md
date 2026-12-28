@@ -1,5 +1,23 @@
 # Developing Masthead
 
+## For real, without accounts
+
+```bash
+pnpm local
+```
+
+This builds Masthead and starts all it needs on this computer: a Switchboard with all permissions on, a built Connect, and a stand-in for Renown with three people, Ada, Eli and Bo. It prints the address, and Ctrl+C stops everything. Nothing can reach it from outside, and it asks nobody there. Only its own page can sign somebody in: scripts press the button there.
+
+1. Open the address, open the drive **Masthead**, and sign in as Ada. She is the one who may create a publication.
+2. In the settings, under **Members**, add Eli and Bo by the addresses that `pnpm local` has printed. Copy the address of the publication there, too.
+3. For Bo, open Connect in another browser profile, sign in, and add the publication's drive by its address. `http://localhost:6790/?driveUrl=<address>` does that as well.
+
+What it keeps is in `.ph/local/`, with the logs. Delete that folder to begin afresh, and Connect's data in the browser with it. Do that also if something fails after an update: until the first release, tables can change without a way over. After a change of the code, start it again: it builds only if something has changed. `MASTHEAD_LOCAL_PORT` moves its three ports, which begin at 6790. Teasers of articles need a public https address, which `localhost` isn't: with `MASTHEAD_LOCAL_PUBLIC_URL=https://masthead.example` they go out, with links to that name. The same paths answer at the local port.
+
+Scripts and other tools can sign in there as well: see `scripts/test-engine/renown.ts`. The rest of this page is about working with real accounts.
+
+## With accounts
+
 Everyone signs in, also on your own computer. The reactor checks each action against the policy in its document, so it has to know who signed it. There is no mode without sign-in.
 
 You need a wallet in your browser, such as MetaMask, and an internet connection. Signing in goes through Renown, at `https://www.renown.id`. It costs nothing.

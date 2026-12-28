@@ -10,7 +10,12 @@ import type { Kind } from "./tables.js";
 
 /** What people are told of a model. */
 export type NamedModel = Pick<ModelOf<Kind>, "id" | "name" | "providerMayKeep">;
-export type LastList = Loaded<NamedModel>;
+export type LastList = Loaded<NamedModel> & {
+  /** Too long ago to say of a model that it isn't offered any more. */
+  isOld: boolean;
+};
+
+const DAY = 24 * 60 * 60_000;
 
 export function createLastLists(
   { db, now }: Pick<AiDeps, "db" | "now">,
@@ -23,7 +28,7 @@ export function createLastLists(
   async function read(kind: Kind): Promise<LastList | undefined> {
     const row = await db
       .selectFrom("last_lists")
-      .select(["models", "is_whole"])
+      .select(["models", "is_whole", "loaded_at"])
       .where("kind", "=", kind)
       .where("service", "=", service())
       .executeTakeFirst();
@@ -31,13 +36,14 @@ export function createLastLists(
       row && {
         models: JSON.parse(row.models) as NamedModel[],
         isWhole: row.is_whole,
+        isOld: now().getTime() - Date.parse(row.loaded_at) > DAY,
       }
     );
   }
 
   async function save(
     kind: Kind,
-    { models, isWhole }: LastList,
+    { models, isWhole }: Loaded<NamedModel>,
   ): Promise<void> {
     // One with holes says less than the one before.
     if (!isWhole && (await read(kind))?.isWhole) return;

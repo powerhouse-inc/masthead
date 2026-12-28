@@ -325,6 +325,7 @@ export async function createTestReactor({
     authorizationService: rules,
     documentPermissionService: permissions,
     relationalDb,
+    http: { baseUrl: "https://switchboard.example/api/@froid1911/masthead" },
   } as unknown as SubgraphArgs;
   /** Makes the API work on this reactor. The last one started counts. */
   const activate = () => {
@@ -622,6 +623,8 @@ export async function createTestReactor({
     signer,
     key: signer.app.key,
     run: api.run,
+    /** Answers a whole query, as a page sends it. */
+    execute: api.execute,
     person,
     newPerson,
     addDrive,

@@ -32,7 +32,9 @@ describe("what the API will refuse, too", () => {
     const { actions, post } = desk();
     const { contentRevision } = post("kettle").state;
     await value(actions.editPost("kettle", { slug: null }, contentRevision));
-    expect(await refusal(actions.submit("kettle"))).toMatchObject({
+    expect(
+      await refusal(actions.submit("kettle", seenIn(post("kettle").state))),
+    ).toMatchObject({
       code: "PROBLEMS",
       problems: [{ code: "address-missing" }],
     });
@@ -42,7 +44,7 @@ describe("what the API will refuse, too", () => {
     const { actions, post } = desk();
     const { contentRevision } = post("zip").state;
     await value(actions.editPost("zip", { slug: null }, contentRevision));
-    await value(actions.submit("zip"));
+    await value(actions.submit("zip", seenIn(post("zip").state)));
     expect(post("zip").state.status).toBe("IN_REVIEW");
   });
 
@@ -382,9 +384,9 @@ describe("a decision about a place", () => {
       await refusal(actions.sendAgain("glue", "bluesky", seenAt)),
     ).toMatchObject(off);
     expect(await refusal(actions.publishNow("bulb"))).toMatchObject(off);
-    expect(await refusal(actions.takeOffBlog("glue"))).toMatchObject(off);
-    // What sends nothing is still possible.
+    // What sends nothing is still possible, and readers can lose an article.
     await value(actions.confirmSent("glue", "bluesky", seenAt));
+    await value(actions.takeOffBlog("glue"));
   });
 });
 

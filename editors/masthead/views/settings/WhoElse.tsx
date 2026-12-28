@@ -1,4 +1,5 @@
 /** For admins: who can read or change things past the list of members. */
+import { curly } from "../../lib/time.js";
 import { useReady } from "../../lib/use-newsroom.js";
 
 export function WhoElse() {
@@ -6,7 +7,7 @@ export function WhoElse() {
   if (warning === null && !workflowsNearby) return null;
   return (
     <div className="mh-notes max-w-[80ch]" data-look="red">
-      {warning !== null && <p>{warning}</p>}
+      {warning !== null && <p>{curly(warning)}</p>}
       {workflowsNearby && (
         <>
           <p>

@@ -1,4 +1,6 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useId,
   useState,
@@ -25,7 +27,16 @@ export interface ButtonProps
   busyLabel?: string;
   /** Why it can't be pressed now. Shown below it, and read out with it. */
   why?: string | null;
+  /**
+   * It decides something about what is on the screen. So it waits as long as
+   * there may be news, and says so. See `WaitsContext`.
+   */
+  decides?: boolean;
 }
+
+/** Why nothing can be decided right now, or null. */
+export const WaitsContext = createContext<string | null>(null);
+export const useWaits = (): string | null => useContext(WaitsContext);
 
 /** An answer that comes at once needs no words in between. */
 const SLOW = 400;
@@ -49,14 +60,20 @@ export function Button({
   wrap,
   busy = false,
   busyLabel,
-  why,
+  why: own,
+  decides = false,
   children,
   onClick,
   type = "button",
   ...rest
 }: ButtonProps) {
   const reason = useId();
-  const isBlocked = busy || Boolean(why);
+  const waits = useWaits();
+  const isWaiting = decides && !own && waits !== null;
+  // Most of the time the news is here before anybody could read that.
+  const isLong = useIsSlow(isWaiting);
+  const why = isWaiting && isLong ? waits : own;
+  const isBlocked = busy || isWaiting || Boolean(why);
   const isSlow = useIsSlow(busy);
   const button = (
     <button
@@ -75,13 +92,16 @@ export function Button({
       {isSlow && busyLabel ? busyLabel : children}
     </button>
   );
-  if (!why) return button;
+  // The same around it all the time, or the button would lose its focus.
+  if (!why && !decides) return button;
   return (
     <span className="grid justify-items-start gap-1.5">
       {button}
-      <span id={reason} className="text-mh-sm text-mh-ink-soft">
-        {why}
-      </span>
+      {why && (
+        <span id={reason} className="text-mh-sm text-mh-ink-soft">
+          {why}
+        </span>
+      )}
     </span>
   );
 }
