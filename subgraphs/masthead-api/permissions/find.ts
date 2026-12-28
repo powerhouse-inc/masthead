@@ -175,16 +175,8 @@ const asPublicationOf = async (
     ? document
     : undefined;
 
-/**
- * What hangs under a drive of ours and has this type, a few at a time, the first
- * link first. That it hangs there says nothing of who has made it: `isPostOf`
- * does, for posts. `whenAbsent` is as in `inPages`, for ids of any type.
- */
-export async function* documentsIn(
-  driveId: DriveId,
-  type: string,
-  whenAbsent?: (id: string) => Promise<unknown>,
-): AsyncGenerator<PHDocument> {
+/** The ids of all that hangs under a drive, the first link first. */
+export async function idsIn(driveId: DriveId): Promise<string[]> {
   const { relations } = switchboard();
   const ids: string[] = [];
   // `find` with a parent looks at the first hundred only, and doesn't say so.
@@ -196,6 +188,20 @@ export async function* documentsIn(
     ids.push(...page.results.map(({ targetId }) => targetId));
     cursor = page.nextCursor;
   }
+  return ids;
+}
+
+/**
+ * What hangs under a drive of ours and has this type, a few at a time, the first
+ * link first. That it hangs there says nothing of who has made it: `isPostOf`
+ * does, for posts. `whenAbsent` is as in `inPages`, for ids of any type.
+ */
+export async function* documentsIn(
+  driveId: DriveId,
+  type: string,
+  whenAbsent?: (id: string) => Promise<unknown>,
+): AsyncGenerator<PHDocument> {
+  const ids = await idsIn(driveId);
   for await (const document of inPages(ids, undefined, whenAbsent)) {
     if (document.header.documentType === type) yield document;
   }

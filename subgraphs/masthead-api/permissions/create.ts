@@ -277,9 +277,10 @@ export async function place(
     applied(await linked.readable, driveId);
   }
   if (!listed) return;
-  const { nodes } = (await existing<DocumentDriveDocument>(driveId)).state
-    .global;
-  if (nodes.some((node) => node.id === id)) return;
+  const drive = await existing<DocumentDriveDocument>(driveId);
+  // Somebody's can be of the other kind, which has no list: the link is enough.
+  if (drive.header.documentType !== driveDocumentType) return;
+  if (drive.state.global.nodes.some((node) => node.id === id)) return;
   const file = addFile({ id, name: NAMES[type], documentType: type });
   const added = await withOwnId(() => write.execute(driveId, "main", [file]));
   applied(await added.readable, driveId);

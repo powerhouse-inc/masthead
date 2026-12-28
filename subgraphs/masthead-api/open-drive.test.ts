@@ -9,6 +9,10 @@ import {
   setDriveIcon,
   type DocumentDriveDocument,
 } from "@powerhousedao/shared/document-drive";
+import type { DocumentModelModule } from "document-model";
+import { realpathSync } from "node:fs";
+import { findPackageJSON } from "node:module";
+import { pathToFileURL } from "node:url";
 import { Post } from "../../document-models/post/index.js";
 import { ICON } from "./permissions/icon.js";
 import { checkHistory } from "./permissions/audit.js";
@@ -33,9 +37,30 @@ const { admin: ada, author: bo, editor: eli, stranger: sam } = PEOPLE;
 const { actions } = Post;
 const at = "2026-01-01T00:00:00.000Z";
 
+/** The other kind of drive, which the Switchboard and Connect make today. */
+const REACTOR_DRIVE = "powerhouse/reactor-drive";
+/** Its package comes with the Switchboard's. */
+const inPackage = (name: string, from: string) => {
+  const manifest = findPackageJSON(name, from);
+  if (!manifest) throw new Error(`There is no ${name}`);
+  return pathToFileURL(realpathSync(manifest)).href;
+};
+const reactorDrive = new URL(
+  "dist/index.js",
+  inPackage(
+    "@powerhousedao/reactor-drive",
+    inPackage("@powerhousedao/switchboard", import.meta.url),
+  ),
+).href;
+
 let reactor: TestReactor;
 beforeAll(async () => {
-  reactor = await createTestReactor();
+  const { reactorDriveDocumentModelModule } = (await import(reactorDrive)) as {
+    reactorDriveDocumentModelModule: DocumentModelModule;
+  };
+  reactor = await createTestReactor({
+    models: [reactorDriveDocumentModelModule],
+  });
 });
 afterAll(() => reactor.stop());
 afterEach(() => vi.restoreAllMocks());
@@ -110,6 +135,34 @@ describe.runIf(!ENFORCES)("a drive that somebody made", () => {
     await expect(authorization.canRead(postId as DriveId, bo)).resolves.toBe(
       false,
     );
+  });
+
+  it("can be of the kind that has no list of its files", async () => {
+    const { read, write } = reactor.client;
+    const drive = await read.newDocument(REACTOR_DRIVE, { name: "Mine" });
+    await (
+      await write.create(drive)
+    ).readable;
+    const { id } = drive.header;
+    const made = await reactor.create(ada, { driveId: id, name: "News" });
+    expect(made.driveId).toBe(id);
+    const { header, state } = await read.get<DocumentDriveDocument>(id);
+    expect(header.name).toBe("Mine");
+    expect(state.global).toMatchObject({ name: "", icon: ICON });
+    await expect(reactor.create(ada, { driveId: id })).rejects.toMatchObject(
+      refusal("DRIVE_IN_USE", /a publication already/),
+    );
+    const other = await read.newDocument(REACTOR_DRIVE, { name: "Plans" });
+    await (
+      await write.create(other)
+    ).readable;
+    const theirs = await reactor.addDrive(ada);
+    await (
+      await write.addRelationship(other.header.id, theirs, "child")
+    ).readable;
+    await expect(
+      reactor.create(ada, { driveId: other.header.id }),
+    ).rejects.toMatchObject(refusal("DRIVE_IN_USE", /other documents/));
   });
 
   it("keeps the icon that somebody chose", async () => {

@@ -36,6 +36,7 @@ import {
   finish,
   groupsIn,
   hasPublication,
+  idsIn,
   isFinished,
   type DriveId,
   type PublicationDocument,
@@ -263,9 +264,11 @@ async function requireEmpty({ driveId, publicationId }: Plan): Promise<void> {
       "This drive has a publication already. Reload the page. If you can't open it, ask one of its admins to add you.",
     );
   }
-  const { nodes } = (await existing<DocumentDriveDocument>(driveId)).state
-    .global;
-  for (const { id } of nodes) {
+  const { global } = (await existing<DocumentDriveDocument>(driveId)).state;
+  // The kind of drive that Connect makes today has no such list.
+  const { nodes = [] } = global as Partial<typeof global>;
+  const inIt = [...(await idsIn(driveId)), ...nodes.map(({ id }) => id)];
+  for (const id of new Set(inIt)) {
     // What an earlier try has left does no harm.
     if ((await isMarked(id)) || (await isDeleted(id))) continue;
     throw problem(

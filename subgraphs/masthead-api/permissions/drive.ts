@@ -55,10 +55,13 @@ export const isSomebodys = (driveId: DriveId): Promise<boolean> =>
 /** Takes in a drive that somebody made. What it has of its own, it keeps. */
 export async function takeIn(driveId: DriveId, name: string): Promise<void> {
   await remember(driveId, SOMEBODYS);
-  const { global } = (await existing<DocumentDriveDocument>(driveId)).state;
+  const { header, state } = await existing<DocumentDriveDocument>(driveId);
+  const { global } = state;
   const actions: Action[] = [];
   if (!global.icon?.trim()) actions.push(setDriveIcon({ icon: ICON }));
-  if (!global.name.trim()) actions.push(setDriveName({ name }));
+  // One of the two kinds of drives has its name in the header only.
+  if (!global.name.trim() && !header.name.trim())
+    actions.push(setDriveName({ name }));
   if (actions.length === 0) return;
   const { write } = switchboard().client;
   await (
