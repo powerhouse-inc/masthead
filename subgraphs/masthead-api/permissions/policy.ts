@@ -23,6 +23,7 @@ import {
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import type { Role } from "../../../lib/roles.js";
+import { isEnforcing } from "./switchboard.js";
 
 /** The ids of a publication's three groups. */
 export type Groups = Record<GroupName, string>;
@@ -33,6 +34,13 @@ export const GROUP_OF = {
   EDITOR: "editors",
   AUTHOR: "authors",
 } as const satisfies Record<Role, GroupName>;
+
+/** Of a publication without policies, which has none: its list says it all. */
+export const NO_GROUPS: Groups = { admins: "", editors: "", authors: "" };
+
+/** The ids of those that there are. */
+export const idsOf = (groups: Groups): string[] =>
+  Object.values(groups).filter(Boolean);
 
 export interface Policy {
   version: 1;
@@ -83,6 +91,12 @@ export const SERVER_ONLY = [
   "RECORD_DELIVERY",
   "TAKE_OFF_BLOG",
 ];
+
+/** What the policy of a post says of people, for the door to say it, too. */
+export const mayDo = (role: Role, type: string, isTheirPost: boolean) =>
+  DISCUSS.includes(type) ||
+  (WRITE_POST.includes(type) && (isTheirPost || role !== "AUTHOR")) ||
+  (EDIT_POSTS.includes(type) && role !== "AUTHOR");
 
 // ── the operations of the other documents, all the Switchboard's ──────────
 
@@ -339,8 +353,18 @@ export function serverOperations({ grants }: Policy): string[] {
   return operations;
 }
 
+/** Every operation that a policy allows anybody. */
+export const allOperations = ({ grants }: Policy): string[] => [
+  ...new Set(
+    grants.flatMap(({ capability }) =>
+      capability.can === "execute" ? (capability.operation ?? []) : [],
+    ),
+  ),
+];
+
 /** The groups that a publication's or a post's policy names. */
 export function groupsOf(grants: Grant[]): Groups | undefined {
+  if (!isEnforcing()) return NO_GROUPS;
   const named = (name: GroupName) => {
     const grant = grants.find(({ id }) => id === `${name}-read`);
     return grant && "group" in grant.principal

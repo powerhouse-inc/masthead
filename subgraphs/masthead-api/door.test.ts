@@ -28,6 +28,7 @@ import { PEOPLE, refusal } from "./testing.js";
 import {
   attempt,
   createTestReactor,
+  ENFORCES,
   dated,
   newSigner,
   signed,
@@ -698,16 +699,15 @@ describe("only what people may send gets in", () => {
       () => actions.archive({ by: bo, at }),
     ],
     ["a member naming somebody else", eli, () => comment(bo)],
-  ])("nor %s, which the reactor refuses", async (_, by, step) => {
+  ])("nor %s", async (_, by, step) => {
     const postId = await submittedPost();
     const list = await signedBy(by, postId, [step()]);
-    const { errorName } = await expectRefused(
+    await expectRefused(
       postId,
       () => send(postId, by, list),
       "FORBIDDEN",
       /Ask an editor or admin/,
     );
-    expect(errorName).toBe("AuthorizationDeniedError");
   });
 
   it("nor a review by somebody who may not review", async () => {
@@ -734,7 +734,9 @@ describe("only what people may send gets in", () => {
       actions.archive({ by: eve, at }),
     ]);
     await room.run("mastheadSetMemberRole", { ...eve, role: "AUTHOR" });
-    await expectRefused(postId, () => send(postId, eve, list), "CLOCK");
+    // Without groups, their role alone tells.
+    const why = ENFORCES ? "CLOCK" : "FORBIDDEN";
+    await expectRefused(postId, () => send(postId, eve, list), why);
     const anew = await signedBy(eve, postId, [
       actions.archive({ by: eve, at }),
     ]);
@@ -870,26 +872,31 @@ describe("the date of an action", () => {
     }
   });
 
-  it("lets nobody keep the others out by being ahead all the time", async () => {
-    const postId = await newPost();
-    let isOver = false;
-    const loop = async () => {
-      while (!isOver) {
-        const from = Date.now() + AHEAD_MS - 10;
-        await reactor.act(postId, bo.id, [comment(bo)], { from });
+  // Without enforcement a change takes a few milliseconds only, and somebody who
+  // sends without a pause, twice at once, is always there first.
+  it.runIf(ENFORCES)(
+    "lets nobody keep the others out by being ahead all the time",
+    async () => {
+      const postId = await newPost();
+      let isOver = false;
+      const loop = async () => {
+        while (!isOver) {
+          const from = Date.now() + AHEAD_MS - 10;
+          await reactor.act(postId, bo.id, [comment(bo)], { from });
+        }
+      };
+      const loops = [loop(), loop()];
+      try {
+        for (let n = 0; n < 4; n++) {
+          const from = Date.now();
+          await reactor.act(postId, eli.id, [comment(eli)], { from });
+        }
+      } finally {
+        isOver = true;
+        await Promise.allSettled(loops);
       }
-    };
-    const loops = [loop(), loop()];
-    try {
-      for (let n = 0; n < 4; n++) {
-        const from = Date.now();
-        await reactor.act(postId, eli.id, [comment(eli)], { from });
-      }
-    } finally {
-      isOver = true;
-      await Promise.allSettled(loops);
-    }
-  });
+    },
+  );
 
   it("gets somebody through right after one whose clock is fast", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });

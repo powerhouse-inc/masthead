@@ -37,7 +37,7 @@ import {
   WRITE_POST,
   type Policy,
 } from "./policy.js";
-import { switchboard } from "./switchboard.js";
+import { isEnforcing, switchboard } from "./switchboard.js";
 
 export type HistoryCheck =
   | { ok: true }
@@ -274,6 +274,7 @@ const versionIn = ({ input }: Action): number =>
  * Whether the post has only ever had policies of ours: the one of its creation,
  * and then newer ones, as an update of the package gives them. Opened for a
  * moment and closed again, a policy looks as it should, and has let somebody in.
+ * Without enforcement, it has never had any.
  */
 function hadOnlyOurPolicies(
   post: PHDocument,
@@ -281,6 +282,7 @@ function hadOnlyOurPolicies(
   auth: Operation[],
   policies: Policy[],
 ): boolean {
+  if (!isEnforcing()) return auth.length === 0 && !post.state.auth.version;
   const created = creationState(document)?.auth.grants ?? [];
   const oldest = policies.findIndex(({ grants }) =>
     sameGrants(grants, created),

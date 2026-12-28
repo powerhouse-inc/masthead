@@ -27,6 +27,7 @@ import { start } from "../start.js";
 import { createTestApi, PEOPLE } from "../testing.js";
 import {
   createTestReactor,
+  ENFORCES,
   signed,
   type Newsroom,
   type Person,
@@ -45,6 +46,9 @@ import { introduce, introduced } from "./switchboard.js";
 // Some tests let somebody loop for seconds, and wait until it is over.
 vi.setConfig({ testTimeout: 60_000 });
 
+const PARTS = (["drive", "publication", "group", "post"] as const).filter(
+  (part) => ENFORCES || part !== "group",
+);
 const { admin: ada, stranger } = PEOPLE;
 
 let reactor: TestReactor;
@@ -221,7 +225,7 @@ describe("a stranger's document whose slug is one of our ids", () => {
     return { ...mine, postId, ids, work };
   }
 
-  it.each(["drive", "publication", "group", "post"] as const)(
+  it.each(PARTS)(
     "is in nobody's way, and only loses the slug, if it is that of the %s",
     async (what) => {
       const { driveId, ids, work } = await atWork();
@@ -269,7 +273,7 @@ describe("a stranger's document whose slug is one of our ids", () => {
     }
   });
 
-  it.each(["drive", "publication", "group", "post"] as const)(
+  it.each(PARTS)(
     "isn't either once it is deleted, though its slug was kept (%s)",
     async (what) => {
       const { ids, work } = await atWork();

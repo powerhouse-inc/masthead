@@ -14,6 +14,7 @@ import {
   publicationLock,
   requireCaller,
   requireDrive,
+  requireOwnDrive,
   requirePublication,
 } from "./access.js";
 import { enterMissing } from "./addresses.js";
@@ -22,6 +23,7 @@ import { requireRoom, requireStorable } from "./door-checks.js";
 import { askToFound, mayFound } from "./founders.js";
 import { withLock } from "./locks.js";
 import { closeAgain, writersOf } from "./permissions/drive.js";
+import { isEnforcing } from "./permissions/switchboard.js";
 import { findPublication, type DriveId } from "./permissions/find.js";
 import { reconcileMembers } from "./permissions/groups.js";
 import { makePublication } from "./permissions/new-publication.js";
@@ -68,12 +70,16 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadCreatePublication", {
     description:
-      "Creates a publication in a new drive of its own, with the caller as its admin. A drive that exists already can't become one.",
+      "Creates a publication with the caller as its admin: in the empty drive that `driveId` names, or else in a new one. Where the Switchboard's reactor enforces policies, it always makes a new one.",
     args: {
       origin: ph.String({
         required: true,
         description:
           "Something random that the app makes for each new publication. Sent again, it never makes a second one: it finishes the first, or returns it.",
+      }),
+      driveId: ph.String({
+        description:
+          "An empty drive that the caller may change. It keeps its name, its icon and whoever has rights to it, and is never deleted.",
       }),
       name: ph.String({ required: true }),
       timezone: ph.String({
@@ -100,6 +106,10 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       };
       const origin = checkedOrigin(args.origin);
       requireStorable(args);
+      const inDrive =
+        args.driveId == null || isEnforcing()
+          ? undefined
+          : await requireOwnDrive(subgraph, request, args.driveId);
       requireRoom([{ type: "SET_UP", ...args }]);
       return withLock(CREATIONS, async () => {
         // Refused input must not leave anything behind.
@@ -112,6 +122,7 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
         const { driveId, publicationId } = await makePublication({
           founder,
           origin,
+          inDrive,
           name: input.name,
           setUp,
           slugsFor,

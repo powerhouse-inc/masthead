@@ -8,7 +8,7 @@ import type { ViewFilter } from "@powerhousedao/reactor";
 import { createAction, type PHDocument } from "document-model";
 import { logFailure, problem } from "../errors.js";
 import { withOwnId } from "./own-id.js";
-import { switchboard } from "./switchboard.js";
+import { isEnforcing, switchboard } from "./switchboard.js";
 
 /** What is in the log already. */
 const logged = new Set<string>();
@@ -56,8 +56,22 @@ export async function isDeleted(id: string): Promise<boolean> {
     });
     return state.document.isDeleted === true;
   } catch {
-    return false;
+    // Where it decides nothing, the view never shows one that is deleted.
+    return !isEnforcing() && isDeletedForWrites(id);
   }
+}
+
+/** The same by what the reactor's writes go by, which it never reads in again. */
+async function isDeletedForWrites(id: string): Promise<boolean> {
+  const { write } = switchboard().client;
+  try {
+    // A deleted one's id leads to whoever has it as a slug.
+    if ((await write.describe(id)).documentId === id) return false;
+  } catch (error) {
+    const { name } = error as Error;
+    if (name !== "DocumentNotFoundError") return false;
+  }
+  return write.isDocumentIdTaken(id);
 }
 
 /**

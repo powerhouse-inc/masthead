@@ -11,6 +11,7 @@ import { PEOPLE, refusal } from "../testing.js";
 import {
   claimSlug,
   createTestReactor,
+  ENFORCES,
   type Newsroom,
   type TestReactor,
 } from "../testing-reactor.js";
@@ -67,7 +68,7 @@ describe("a drive that somebody has deleted", () => {
         (state as unknown as { global: { description: string } }).global
           .description === driveId,
     );
-    expect(groups).toHaveLength(3);
+    expect(groups).toHaveLength(ENFORCES ? 3 : 0);
     const postId = await reactor.newPost(driveId, ada);
     await remove(driveId);
     const parts = [publicationId, ...groups.map(({ header }) => header.id)];
@@ -140,7 +141,7 @@ describe("a drive that somebody has deleted", () => {
     const stranger = await reactor.person(sam);
     // One of the groups was deleted by hand, too.
     const [, group] = parts;
-    await removeAlone(group);
+    if (group) await removeAlone(group);
     const theirs: string[] = [];
     for (const id of [driveId, ...parts]) {
       theirs.push(await claimSlug(stranger, id));
@@ -186,7 +187,7 @@ describe("a drive that somebody has deleted", () => {
       spy.mockRestore();
       counts.push(await left(parts));
     }
-    expect(counts).toEqual([3, 2, 1, 0, 0]);
+    expect(counts).toEqual(ENFORCES ? [3, 2, 1, 0, 0] : [0, 0, 0, 0, 0]);
   });
 
   it.each([
@@ -294,15 +295,18 @@ describe("somebody with a right to write from an administrator", () => {
 
     // Without one of its groups, a publication stands still.
     const other = await room.post(bo);
-    await deleteAs(sam, groups.editors);
-    await expect(
-      room.run("mastheadUpdateSettings", { name: "New" }),
-    ).rejects.toMatchObject(refusal("DRIVE_LINKED", /changed past Masthead/));
-    await expect(checkHistory(other, publicationId)).resolves.toMatchObject({
-      ok: false,
-      reason: expect.stringMatching(/Open its drive/) as string,
-    });
-    await expect(peopleIn(groups, "ADMIN")).resolves.toEqual([ada]);
+    if (ENFORCES) {
+      await deleteAs(sam, groups.editors);
+      await expect(
+        room.run("mastheadUpdateSettings", { name: "New" }),
+      ).rejects.toMatchObject(refusal("DRIVE_LINKED", /changed past Masthead/));
+      await expect(checkHistory(other, publicationId)).resolves.toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(/Open its drive/) as string,
+      });
+    }
+    const left = (await findPublication(driveId))!;
+    await expect(peopleIn(left, "ADMIN")).resolves.toEqual([ada]);
 
     // Without the publication, its drive is none any more.
     await deleteAs(sam, publicationId);

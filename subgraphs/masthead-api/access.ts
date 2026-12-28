@@ -19,8 +19,8 @@ import { isMarked } from "./permissions/create.js";
 import { linkedProblem, stateOf } from "./permissions/drive.js";
 import {
   findPublication,
-  groupsIn,
   isIntact,
+  isOfOtherMode,
   type DriveId,
   type PublicationDocument,
 } from "./permissions/find.js";
@@ -126,6 +126,23 @@ export async function requireDrive(
   return driveId;
 }
 
+/** The same for somebody who wants to set up a publication in the drive. */
+export async function requireOwnDrive(
+  subgraph: BaseSubgraph,
+  request: Context,
+  named: string,
+): Promise<DriveId> {
+  const driveId = await requireDrive(subgraph, request, named);
+  const { authorization } = switchboard();
+  if (await authorization.canWrite(driveId, request.user?.address)) {
+    return driveId;
+  }
+  throw problem(
+    "FORBIDDEN",
+    "You can read this drive, but not change it, so you can't create a publication in it. Ask whoever made the drive, or create one of your own.",
+  );
+}
+
 /** Whether the person may protect a publication's drive again. */
 export const mayProtect = (person: string): boolean =>
   switchboard().authorization.isSupremeAdmin(person);
@@ -145,6 +162,12 @@ async function requireClosed(driveId: DriveId, person: string): Promise<void> {
   );
 }
 
+const otherModeProblem = () =>
+  problem(
+    "OTHER_MODE",
+    "This publication was made with other permission flags on the Switchboard's reactor, so it can't be used with today's. Ask whoever runs the Switchboard to set the four flags back as they were, or create a new publication.",
+  );
+
 /**
  * The drive's publication, if Masthead alone decides who gets in, and nobody
  * could have changed it otherwise.
@@ -154,7 +177,11 @@ export async function requirePublication(
   person: string,
 ): Promise<PublicationDocument> {
   const found = await findPublication(driveId);
-  if (!found) throw refusal(new NotSetUp());
+  if (!found) {
+    throw (await isOfOtherMode(driveId))
+      ? otherModeProblem()
+      : refusal(new NotSetUp());
+  }
   await requireClosed(driveId, person);
   if (await isIntact(found)) return found;
   throw linkedProblem();
@@ -178,7 +205,7 @@ export async function requireMember(
   const actor = publication?.state.global.members.find((one) => one.id === id);
   if (!publication || !actor) throw notAMember(request);
   // The reactor goes by the group, and the API must never allow more.
-  if (!(await peopleIn(groupsIn(found), actor.role)).includes(id)) {
+  if (!(await peopleIn(found, actor.role)).includes(id)) {
     throw problem(
       "NOT_A_MEMBER",
       "A change of your role didn't finish. Ask an admin of the publication to set it again.",

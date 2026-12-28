@@ -1,6 +1,8 @@
 /**
- * Whether the Switchboard enforces the policies. Masthead refuses to run where
- * it doesn't: the documents would look protected, and wouldn't be.
+ * Whether Masthead can run on the Switchboard: people sign in, and the
+ * permission tables say who gets at a document. If the reactor enforces the
+ * policies in documents as well, it has to do it completely: they would look
+ * protected otherwise, and wouldn't be.
  */
 import {
   AuthorizationPolicy,
@@ -14,7 +16,12 @@ import { makeDocument, remember, remembered } from "./create.js";
 import { formerKeys } from "./find.js";
 import { withOwnId } from "./own-id.js";
 import { policyOf } from "./policy.js";
-import { introduced, switchboard, whatIsAbsent } from "./switchboard.js";
+import {
+  introduce,
+  introduced,
+  switchboard,
+  whatIsAbsent,
+} from "./switchboard.js";
 import { systemDrive } from "./system-drive.js";
 
 export type Enforcement = { ok: true } | { ok: false; missing: string[] };
@@ -28,7 +35,7 @@ const IDENTITY =
 const UNVERIFIED =
   "Let the Switchboard check who signs in: take away SKIP_CREDENTIAL_VERIFICATION, and restart it. Until then anybody can sign in as anybody.";
 const FLAGS =
-  "Turn on the reactor's permissions: set documentDecisions, authEnforcement, authGroups and authConditions to true in connect.reactor.featureFlags of powerhouse.config.json. Without that file, set REACTOR_DOCUMENT_DECISIONS, REACTOR_AUTH_ENFORCEMENT, REACTOR_AUTH_GROUPS and REACTOR_AUTH_CONDITIONS to true on the Switchboard. Then restart it.";
+  "The reactor's permissions are on in part only. Turn on all of them: set documentDecisions, authEnforcement, authGroups and authConditions to true in connect.reactor.featureFlags of powerhouse.config.json. Without that file, set REACTOR_DOCUMENT_DECISIONS, REACTOR_AUTH_ENFORCEMENT, REACTOR_AUTH_GROUPS and REACTOR_AUTH_CONDITIONS to true on the Switchboard. Then restart it.";
 const NO_ANSWER =
   "The Switchboard couldn't test its permissions. Look at its log for the reason, and restart it.";
 const NOT_TESTED =
@@ -79,7 +86,7 @@ export async function testPermissions(): Promise<void> {
   await test;
 }
 
-/** Tells whether the reactor does what the policies say, or what is missing. */
+/** Whether Masthead can run here, or what is missing. */
 export async function enforcement(): Promise<Enforcement> {
   const absent = whatIsAbsent();
   if (absent) return { ok: false, missing: [absent] };
@@ -93,7 +100,7 @@ export async function enforcement(): Promise<Enforcement> {
   return missing.length === 0 ? { ok: true } : { ok: false, missing };
 }
 
-/** Refuses the call where the policies aren't enforced. */
+/** Refuses the call where Masthead can't run. */
 export async function requireEnforcement(): Promise<void> {
   const state = await enforcement();
   if (state.ok) return;
@@ -139,10 +146,16 @@ async function probe(): Promise<string | undefined> {
     input: { by: { id } },
   });
   try {
-    if (!(await isEnforcing())) return FLAGS;
+    const isEnforcing = await enforces();
+    introduce({ isEnforcing });
     // Before anything is made with a key that is there by mistake.
     const former = await missingKeys();
     if (former.length > 0) return otherKey(former.join(","));
+    if (!isEnforcing) {
+      // The index waits for it. There is nothing else to test.
+      await systemDrive();
+      return undefined;
+    }
     const ask = (id: string) =>
       switchboard().client.write.evaluateActions(
         id,
@@ -174,7 +187,7 @@ async function missingKeys(): Promise<string[]> {
  * Whether the reactor goes by policies at all, without creating anything. One
  * that doesn't says so before it looks for the document.
  */
-async function isEnforcing(): Promise<boolean> {
+async function enforces(): Promise<boolean> {
   try {
     await switchboard().client.write.evaluateActions("masthead", "main", []);
   } catch (error) {

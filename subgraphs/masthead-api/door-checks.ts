@@ -2,7 +2,7 @@
  * What the door looks at in the actions themselves: their form, who signed
  * them, what they are, when they say they were made, and the rules they name.
  *
- * The reactor checks signatures and roles, too. But it judges an action by the
+ * The reactor checks signatures, too, and roles where it enforces policies. But it judges an action by the
  * date its sender wrote on it, and signs what comes unsigned with the
  * Switchboard's own key. So neither may get past here.
  */
@@ -16,7 +16,14 @@ import { z } from "zod";
 import type { ReviewRules } from "../../document-models/post/approval.js";
 import { LIMITS, tooLongIn, WHAT_TO_DO, type Limit } from "../../lib/limits.js";
 import { problem } from "./errors.js";
-import { DISCUSS, EDIT_POSTS, WRITE_POST } from "./permissions/policy.js";
+import {
+  DISCUSS,
+  EDIT_POSTS,
+  mayDo,
+  WRITE_POST,
+} from "./permissions/policy.js";
+import { switchboard } from "./permissions/switchboard.js";
+import type { Role } from "../../lib/roles.js";
 import { hasOnlyItsFields } from "./inputs.js";
 
 // ── how much ──────────────────────────────────────────────────────────────
@@ -189,6 +196,31 @@ export function requirePeoplesActions(actions: readonly Action[]): void {
     );
   }
   if (!actions.every(hasOnlyItsFields)) throw badAction();
+}
+
+export const notAllowed = (more?: Record<string, unknown>) =>
+  problem(
+    "FORBIDDEN",
+    "You may not do this to this post. Authors change their own posts, and editors all of them. Ask an editor or admin.",
+    more,
+  );
+
+/**
+ * Refuses what the policy of a post forbids, since a reactor that doesn't
+ * enforce it won't: what the caller's role doesn't allow, what they do in
+ * somebody else's name, and what is signed with the Switchboard's own key.
+ */
+export function requireRights(
+  actions: readonly Action[],
+  { id, role }: { id: string; role: Role },
+  author: string | undefined,
+): void {
+  const { key } = switchboard().host;
+  const isAllowed = (action: Action) =>
+    mayDo(role, action.type, author === id) &&
+    (action.input as { by?: { id?: unknown } }).by?.id === id &&
+    signerOf(action)?.app.key !== key;
+  if (!actions.every(isAllowed)) throw notAllowed();
 }
 
 // ── date ──────────────────────────────────────────────────────────────────

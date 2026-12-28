@@ -28,9 +28,11 @@ import {
   clockProblem,
   isCurrent,
   namesRules,
+  notAllowed,
   requireActions,
   requireFew,
   requirePeoplesActions,
+  requireRights,
   requireRoom,
   requireRules,
   requireSignatures,
@@ -117,6 +119,7 @@ async function send(call: Sending) {
     requireStorable(actions);
     requireRoom(actions);
     const states = await play(actions, at, db, ledger);
+    requireRights(actions, at.actor, state.global.author?.id);
     const latest = states[states.length - 1];
     const { contentRevision } = latest;
     // Before the text is in, so that a crash can't forget them.
@@ -404,11 +407,7 @@ function reasonOf(error: unknown): Error {
   const errorName = job?.error?.name ?? (error as Error | undefined)?.name;
   switch (errorName) {
     case "AuthorizationDeniedError":
-      return problem(
-        "FORBIDDEN",
-        "You may not do this to this post. Authors change their own posts, and editors all of them. Ask an editor or admin.",
-        { errorName },
-      );
+      return notAllowed({ errorName });
     case "InvalidSignatureError":
       return signatureProblem({ errorName });
     default:

@@ -15,6 +15,7 @@ import { PEOPLE, refusal } from "../testing.js";
 import {
   attempt,
   createTestReactor,
+  ENFORCES,
   type Newsroom,
   type Person,
   type TestReactor,
@@ -51,9 +52,9 @@ const joinList = (id: string) =>
 
 /** Neither the groups nor the list have the person. */
 async function expectOutside(room: Newsroom, person: string) {
-  await expect(peopleIn(room.groups, "ADMIN")).resolves.not.toContain(person);
-  const publication = await findPublication(room.driveId);
-  expect(publication?.state.global.members.map(({ id }) => id)).not.toContain(
+  const publication = (await findPublication(room.driveId))!;
+  await expect(peopleIn(publication, "ADMIN")).resolves.not.toContain(person);
+  expect(publication.state.global.members.map(({ id }) => id)).not.toContain(
     person,
   );
 }
@@ -126,11 +127,13 @@ describe("a drive that hung under another one, which is deleted", () => {
       await write.execute(above, "main", [deletion])
     ).readable;
     // The reactor still knows of the link, and nobody can take it back.
-    await expect(
-      write
-        .removeRelationship(above, driveId, "child")
-        .then(({ readable }) => readable),
-    ).rejects.toThrow();
+    if (ENFORCES) {
+      await expect(
+        write
+          .removeRelationship(above, driveId, "child")
+          .then(({ readable }) => readable),
+      ).rejects.toThrow();
+    }
     await expect(settings()).resolves.toBe(true);
     await expect(checkHistory(postId, publicationId)).resolves.toEqual({
       ok: true,
@@ -200,19 +203,22 @@ describe("a drive that hangs under another one", () => {
       expect(seen.results).toHaveLength(hides ? 0 : 1);
       const { doors } = reactor;
       await expect(
-        doors.send(sam, room.groups.admins, joinAdmins(sam)),
-      ).rejects.toThrow("FORBIDDEN");
-      await expect(
         doors.send(sam, room.publicationId, joinList(sam)),
       ).rejects.toThrow("FORBIDDEN");
-      const [grant] = (await read.get(room.groups.admins)).state.auth.grants;
-      await expect(
-        doors.send(
-          sam,
-          room.groups.admins,
-          setGrant({ grant: { ...grant, principal: { address: sam } } }),
-        ),
-      ).rejects.toThrow("FORBIDDEN");
+      if (ENFORCES) {
+        const { admins } = room.groups;
+        await expect(doors.send(sam, admins, joinAdmins(sam))).rejects.toThrow(
+          "FORBIDDEN",
+        );
+        const [grant] = (await read.get(admins)).state.auth.grants;
+        await expect(
+          doors.send(
+            sam,
+            admins,
+            setGrant({ grant: { ...grant, principal: { address: sam } } }),
+          ),
+        ).rejects.toThrow("FORBIDDEN");
+      }
       await expect(
         doors.send(sam, room.driveId, renameDrive("Sam's")),
       ).rejects.toThrow("FORBIDDEN");
@@ -237,9 +243,11 @@ describe("somebody who was removed", () => {
     await expect(doors.protect(ada, driveId, false)).rejects.toThrow(
       "FORBIDDEN",
     );
-    await expect(
-      doors.send(ada, groups.admins, joinAdmins(ada)),
-    ).rejects.toThrow("FORBIDDEN");
+    if (ENFORCES) {
+      await expect(
+        doors.send(ada, groups.admins, joinAdmins(ada)),
+      ).rejects.toThrow("FORBIDDEN");
+    }
     await expect(doors.send(ada, publicationId, joinList(ada))).rejects.toThrow(
       "FORBIDDEN",
     );
@@ -255,10 +263,17 @@ describe("a right to write to the drive", () => {
     const itself = (type: string, documentId: string) =>
       createAction(type, { documentId }, undefined, undefined, "document");
     for (const [id, action] of [
-      [room.groups.admins, joinAdmins(sam)],
+      ...(ENFORCES
+        ? ([
+            [room.groups.admins, joinAdmins(sam)],
+            [
+              room.groups.admins,
+              itself("UPGRADE_DOCUMENT", room.groups.admins),
+            ],
+          ] as const)
+        : []),
       [room.publicationId, joinList(sam)],
       // Nor to replace or delete what says so.
-      [room.groups.admins, itself("UPGRADE_DOCUMENT", room.groups.admins)],
       [room.publicationId, itself("DELETE_DOCUMENT", room.publicationId)],
     ] as const) {
       await expect(reactor.doors.send(sam, id, action)).rejects.toThrow(
@@ -357,7 +372,7 @@ describe("genuine documents of another publication", () => {
     await expect(checkHistory(moved, publicationId)).resolves.toEqual(FOREIGN);
   });
 
-  it.each(["the publication", "a group"])(
+  it.each(["the publication", ...(ENFORCES ? ["a group"] : [])])(
     "stop everything if %s hangs under another drive as well",
     async (what) => {
       const room = await reactor.newsroom();
@@ -378,7 +393,7 @@ describe("genuine documents of another publication", () => {
     },
   );
 
-  it.each(["has got other rules", "was given away"])(
+  it.each(["was given away", ...(ENFORCES ? ["has got other rules"] : [])])(
     "stop everything if the publication %s",
     async (what) => {
       const room = await reactor.newsroom();
@@ -406,27 +421,33 @@ describe("genuine documents of another publication", () => {
     },
   );
 
-  it("stop everything if a group has got other rules", async () => {
-    const room = await reactor.newsroom();
-    const { editors } = room.groups;
-    const [grant] = (await reactor.client.read.get(editors)).state.auth.grants;
-    const everyone = { ...grant, principal: { anyone: true } } as Grant;
-    await expect(
-      attempt(reactor.client, editors, [setGrant({ grant: everyone })]),
-    ).resolves.toBe("applied");
-    await expect(
-      room.run("mastheadUpdateSettings", { name: "New" }),
-    ).rejects.toMatchObject(refusal("DRIVE_LINKED", /changed past Masthead/));
-  });
+  it.runIf(ENFORCES)(
+    "stop everything if a group has got other rules",
+    async () => {
+      const room = await reactor.newsroom();
+      const { editors } = room.groups;
+      const [grant] = (await reactor.client.read.get(editors)).state.auth
+        .grants;
+      const everyone = { ...grant, principal: { anyone: true } } as Grant;
+      await expect(
+        attempt(reactor.client, editors, [setGrant({ grant: everyone })]),
+      ).resolves.toBe("applied");
+      await expect(
+        room.run("mastheadUpdateSettings", { name: "New" }),
+      ).rejects.toMatchObject(refusal("DRIVE_LINKED", /changed past Masthead/));
+    },
+  );
 });
 
 it("uses attempts that work where nothing stands in their way", async () => {
   const room = await reactor.newsroom();
   const { client } = reactor;
   // Else the tests above would prove nothing: the Switchboard signs these.
-  await expect(
-    attempt(client, room.groups.admins, [joinAdmins(sam)]),
-  ).resolves.toBe("applied");
+  if (ENFORCES) {
+    await expect(
+      attempt(client, room.groups.admins, [joinAdmins(sam)]),
+    ).resolves.toBe("applied");
+  }
   await expect(
     attempt(client, room.publicationId, [joinList(sam)]),
   ).resolves.toBe("applied");

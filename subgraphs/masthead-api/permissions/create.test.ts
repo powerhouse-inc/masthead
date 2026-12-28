@@ -13,6 +13,7 @@ import { PEOPLE } from "../testing.js";
 import {
   attempt,
   createTestReactor,
+  ENFORCES,
   dated,
   type Newsroom,
   type TestReactor,
@@ -64,65 +65,71 @@ const groupAction = (type: string, address: string) =>
   createAction(type, { address }, undefined, undefined, "global");
 
 describe("a new document", () => {
-  it("has its policy and its first state from the start", async () => {
-    const postId = await room.post(ada.id);
-    const post = await reactor.readPost(postId);
-    expect(post.state.auth.creator).toBe(reactor.key);
-    const { publicKey } = post.header.sig;
-    expect(isDocumentCreator(publicKey, reactor.key)).toBe(true);
-    expect(post.state.global).toMatchObject({ title: "Hello", author: ada });
-    await expect(reactor.operations(postId)).resolves.toEqual([]);
-    const policy = postPolicy(reactor.key, room.groups);
-    await expect(isOurs(post, policy, room.driveId)).resolves.toBe(true);
-    const [create, upgrade] = await reactor.operations(postId, "document");
-    expect(create.action.type).toBe("CREATE_DOCUMENT");
-    expect(upgrade.action.input).toMatchObject({
-      initialState: { auth: { creator: reactor.key, grants: policy.grants } },
-    });
-  });
+  it.runIf(ENFORCES)(
+    "has its policy and its first state from the start",
+    async () => {
+      const postId = await room.post(ada.id);
+      const post = await reactor.readPost(postId);
+      expect(post.state.auth.creator).toBe(reactor.key);
+      const { publicKey } = post.header.sig;
+      expect(isDocumentCreator(publicKey, reactor.key)).toBe(true);
+      expect(post.state.global).toMatchObject({ title: "Hello", author: ada });
+      await expect(reactor.operations(postId)).resolves.toEqual([]);
+      const policy = postPolicy(reactor.key, room.groups);
+      await expect(isOurs(post, policy, room.driveId)).resolves.toBe(true);
+      const [create, upgrade] = await reactor.operations(postId, "document");
+      expect(create.action.type).toBe("CREATE_DOCUMENT");
+      expect(upgrade.action.input).toMatchObject({
+        initialState: { auth: { creator: reactor.key, grants: policy.grants } },
+      });
+    },
+  );
 
-  it("can't be changed with a date before its policy, its members or itself", async () => {
-    const postId = await room.post(ada.id);
-    const { state } = await reactor.readPost(postId);
-    const stranger = await reactor.person(PEOPLE.stranger);
-    const mine = { by: stranger.by, at };
-    const setUp = {
-      publicationId: "p",
-      driveId: "d",
-      title: "Mine",
-      status: "DRAFT",
-    } as const;
-    const attempts: Action[] = [
-      actions.setUp({ ...setUp, ...mine }),
-      actions.editContent({ body: "Mine", ...mine }),
-      actions.editContent({ body: "Mine", by: ada, at }),
-      actions.submit({ by: ada, at }),
-      initializeAuth({ version: 1, grants: [] }),
-    ];
-    const year = 365 * 86_400_000;
-    for (const when of [
-      Date.now(),
-      Date.now() - year,
-      0,
-      "0001-01-01T00:00:00Z",
-    ]) {
-      for (const action of attempts) {
-        const outcome = await stranger.attempt(postId, [
-          { ...dated(action, when), id: crypto.randomUUID() },
-        ]);
-        expect([action.type, when, outcome]).toEqual([
-          action.type,
-          when,
-          action.type === "INITIALIZE_AUTH"
-            ? expect.stringMatching(/^(denied|refused)/)
-            : "denied",
-        ]);
+  it.runIf(ENFORCES)(
+    "can't be changed with a date before its policy, its members or itself",
+    async () => {
+      const postId = await room.post(ada.id);
+      const { state } = await reactor.readPost(postId);
+      const stranger = await reactor.person(PEOPLE.stranger);
+      const mine = { by: stranger.by, at };
+      const setUp = {
+        publicationId: "p",
+        driveId: "d",
+        title: "Mine",
+        status: "DRAFT",
+      } as const;
+      const attempts: Action[] = [
+        actions.setUp({ ...setUp, ...mine }),
+        actions.editContent({ body: "Mine", ...mine }),
+        actions.editContent({ body: "Mine", by: ada, at }),
+        actions.submit({ by: ada, at }),
+        initializeAuth({ version: 1, grants: [] }),
+      ];
+      const year = 365 * 86_400_000;
+      for (const when of [
+        Date.now(),
+        Date.now() - year,
+        0,
+        "0001-01-01T00:00:00Z",
+      ]) {
+        for (const action of attempts) {
+          const outcome = await stranger.attempt(postId, [
+            { ...dated(action, when), id: crypto.randomUUID() },
+          ]);
+          expect([action.type, when, outcome]).toEqual([
+            action.type,
+            when,
+            action.type === "INITIALIZE_AUTH"
+              ? expect.stringMatching(/^(denied|refused)/)
+              : "denied",
+          ]);
+        }
       }
-    }
-    expect((await reactor.readPost(postId)).state).toEqual(state);
-  });
+      expect((await reactor.readPost(postId)).state).toEqual(state);
+    },
+  );
 
-  it("can't be joined with an old date", async () => {
+  it.runIf(ENFORCES)("can't be joined with an old date", async () => {
     const group = await createGroup();
     const stranger = await reactor.person(PEOPLE.stranger);
     const join = groupAction("ADD_MEMBER", stranger.address);
@@ -261,6 +268,7 @@ describe("a new document", () => {
       (await reactor.client.read.get(id)).header.name;
     await expect(nameOf(await room.post(ada.id))).resolves.toBe("Post");
     await expect(nameOf(room.publicationId)).resolves.toBe("Publication");
+    if (!ENFORCES) return;
     await expect(nameOf(room.groups.admins)).resolves.toBe("Group");
   });
 
@@ -344,15 +352,18 @@ describe("a document that only looks like ours", () => {
     await expect(isMarked(postId)).resolves.toBe(false);
   });
 
-  it("is one of ours whose policy has been changed", async () => {
-    const postId = await room.post(ada.id);
-    const policy = postPolicy(reactor.key, room.groups);
-    const [grant] = policy.grants;
-    await attempt(reactor.client, postId, [
-      setGrant({ grant: { ...grant, principal: { anyone: true } } }),
-    ]);
-    await expect(
-      isOurs(await reactor.readPost(postId), policy, room.driveId),
-    ).resolves.toBe(false);
-  });
+  it.runIf(ENFORCES)(
+    "is one of ours whose policy has been changed",
+    async () => {
+      const postId = await room.post(ada.id);
+      const policy = postPolicy(reactor.key, room.groups);
+      const [grant] = policy.grants;
+      await attempt(reactor.client, postId, [
+        setGrant({ grant: { ...grant, principal: { anyone: true } } }),
+      ]);
+      await expect(
+        isOurs(await reactor.readPost(postId), policy, room.driveId),
+      ).resolves.toBe(false);
+    },
+  );
 });

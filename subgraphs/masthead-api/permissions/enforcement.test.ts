@@ -165,17 +165,17 @@ describe("the reactor", () => {
   });
 
   it.each([off, { ...off, documentDecisions: true }])(
-    "doesn't with %o, and nothing is created to find that out",
+    "passes with %o, too, and makes nothing but the API's own drive",
     async (flags) => {
       const reactor = await start({ flags });
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       await testPermissions();
       // Anybody may ask, as often as they like.
       for (let n = 0; n < 3; n++) {
-        await expect(enforcement()).resolves.toEqual(REFUSES);
+        await expect(enforcement()).resolves.toEqual({ ok: true });
         await reactor.run("mastheadFeatures");
       }
-      expect(count(reactor)).toBe(0);
+      expect(count(reactor)).toBe(1);
       expect(log).not.toHaveBeenCalled();
       log.mockRestore();
     },

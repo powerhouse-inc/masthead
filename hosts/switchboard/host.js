@@ -18,9 +18,9 @@ export default {
     ],
   },
 
-  // Masthead refuses to run without both. The reactor enforces the policies in
-  // its documents, by the four flags in connect.reactor.featureFlags, and this
-  // keeps everyone out who has no grant on a drive. `vetra`, `desktop` and
+  // Masthead refuses to run without both: they keep everyone out who has no grant
+  // on a drive. With the four flags in connect.reactor.featureFlags, the reactor
+  // enforces the policies in its documents as well. `vetra`, `desktop` and
   // `cli` include it. Whoever administers the Switchboard is in ADMINS.
   config: {
     switchboard: {

@@ -71,6 +71,20 @@ export const ALL_FLAGS = {
   authConditions: true,
 };
 
+/** As where nobody has set any. */
+export const NO_FLAGS = {
+  documentDecisions: false,
+  authEnforcement: false,
+  authGroups: false,
+  authConditions: false,
+};
+
+/**
+ * Whether the tests run on a reactor that enforces policies. Those of the
+ * project "unenforced" in `vitest.config.ts` run once more without.
+ */
+export const ENFORCES = process.env.MASTHEAD_TESTS_UNENFORCED !== "true";
+
 /** A signer with a new key. Without an address, nobody is signed in. */
 export async function newSigner(address?: string, app = "masthead") {
   const crypto = await new RenownCryptoBuilder()
@@ -239,7 +253,7 @@ export interface Newsroom {
 export type TestReactor = Awaited<ReturnType<typeof createTestReactor>>;
 
 export async function createTestReactor({
-  flags = ALL_FLAGS,
+  flags = ENFORCES ? ALL_FLAGS : NO_FLAGS,
   server,
   admins = [],
   permissions = new Permissions(),
@@ -338,6 +352,7 @@ export async function createTestReactor({
       view: documentView,
       authorization: rules,
       permissions,
+      isEnforcing: flags.authEnforcement,
     });
   };
   activate();

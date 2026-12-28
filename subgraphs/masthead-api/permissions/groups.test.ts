@@ -6,6 +6,7 @@ import { PEOPLE, refusal } from "../testing.js";
 import {
   attempt,
   createTestReactor,
+  ENFORCES,
   type Newsroom,
   type TestReactor,
 } from "../testing-reactor.js";
@@ -37,15 +38,15 @@ afterAll(() => {
 
 /** What each of the three places says about a person. */
 async function placesOf(person: string) {
-  const publication = await findPublication(room.driveId);
+  const publication = (await findPublication(room.driveId))!;
   const groups: Role[] = [];
   for (const role of ROLES) {
-    if ((await peopleIn(room.groups, role)).includes(person)) groups.push(role);
+    if ((await peopleIn(publication, role)).includes(person)) groups.push(role);
   }
   return {
     grant: reactor.permissions.grant(room.driveId, person),
     groups,
-    listed: publication?.state.global.members.find(({ id }) => id === person)
+    listed: publication.state.global.members.find(({ id }) => id === person)
       ?.role,
   };
 }
@@ -65,7 +66,9 @@ describe("set-up", () => {
   });
 });
 
-describe("a member", () => {
+// The reactor itself refuses it. Without enforcement the door does, and its
+// tests show that.
+describe.runIf(ENFORCES)("a member", () => {
   const canRead = async (postId: string, address: string) =>
     Post.utils.isDocumentOfType(
       await reactor.client.read.get(postId, { subject: { address } }),
@@ -128,6 +131,7 @@ describe("a change that a crash has cut short", () => {
     await permissions.grantPermission(room.driveId, stranger, "READ", admin);
     await reconcileMembers(room.publicationId);
     await expect(placesOf(stranger)).resolves.toEqual(NOTHING);
+    if (!ENFORCES) return;
     await permissions.grantPermission(room.driveId, stranger, "READ", admin);
     await group("ADD_MEMBER", "EDITOR", stranger);
     await reconcileMembers(room.publicationId);
@@ -138,13 +142,14 @@ describe("a change that a crash has cut short", () => {
     await reactor.permissions.revokePermission(room.driveId, editor);
     await reconcileMembers(room.publicationId);
     await expect(placesOf(editor)).resolves.toEqual(NOTHING);
+    if (!ENFORCES) return;
     await reactor.permissions.revokePermission(room.driveId, author);
     await group("REMOVE_MEMBER", "AUTHOR", author);
     await reconcileMembers(room.publicationId);
     await expect(placesOf(author)).resolves.toEqual(NOTHING);
   });
 
-  it.each([
+  it.runIf(ENFORCES).each([
     ["EDITOR", "AUTHOR"],
     ["EDITOR", "ADMIN"],
   ] as [Role, Role][])(
@@ -172,7 +177,7 @@ describe("a change that a crash has cut short", () => {
     },
   );
 
-  it("counts for nothing until it is repaired", async () => {
+  it.runIf(ENFORCES)("counts for nothing until it is repaired", async () => {
     // The list says more than the group, and the API writes by the list.
     await list(setMemberRole({ id: editor, role: "ADMIN" }));
     await expect(
@@ -237,42 +242,47 @@ describe("a change of which one step fails", () => {
     );
   }
 
-  it.each([
-    ["mastheadAddMember", GRANT, SAM, NOTHING, ALL("EDITOR")],
-    ["mastheadAddMember", 1, SAM, NOTHING, ALL("EDITOR")],
-    ["mastheadAddMember", 2, SAM, NOTHING, ALL("EDITOR")],
-    ["mastheadRemoveMember", GRANT, { id: editor }, ALL("EDITOR"), NOTHING],
-    ["mastheadRemoveMember", 1, { id: editor }, NOTHING, null],
-    ["mastheadRemoveMember", 2, { id: editor }, NOTHING, null],
-    [
-      "mastheadSetMemberRole",
-      1,
-      { id: author, role: "ADMIN" },
-      ALL("AUTHOR"),
-      ALL("ADMIN"),
-    ],
-    [
-      "mastheadSetMemberRole",
-      2,
-      { id: author, role: "ADMIN" },
-      POWERLESS,
-      ALL("ADMIN"),
-    ],
-    [
-      "mastheadSetMemberRole",
-      3,
-      { id: author, role: "ADMIN" },
-      POWERLESS,
-      ALL("ADMIN"),
-    ],
-    [
-      "mastheadSetMemberRole",
-      3,
-      { id: editor, role: "AUTHOR" },
-      ALL("AUTHOR"),
-      ALL("AUTHOR"),
-    ],
-  ] as const)("%s, step %i", async (name, step, args, left, again) => {
+  // Without groups, the list is the first step after the grant.
+  it.each(
+    (
+      [
+        ["mastheadAddMember", GRANT, SAM, NOTHING, ALL("EDITOR")],
+        ["mastheadAddMember", 1, SAM, NOTHING, ALL("EDITOR")],
+        ["mastheadAddMember", 2, SAM, NOTHING, ALL("EDITOR")],
+        ["mastheadRemoveMember", GRANT, { id: editor }, ALL("EDITOR"), NOTHING],
+        ["mastheadRemoveMember", 1, { id: editor }, NOTHING, null],
+        ["mastheadRemoveMember", 2, { id: editor }, NOTHING, null],
+        [
+          "mastheadSetMemberRole",
+          1,
+          { id: author, role: "ADMIN" },
+          ALL("AUTHOR"),
+          ALL("ADMIN"),
+        ],
+        [
+          "mastheadSetMemberRole",
+          2,
+          { id: author, role: "ADMIN" },
+          POWERLESS,
+          ALL("ADMIN"),
+        ],
+        [
+          "mastheadSetMemberRole",
+          3,
+          { id: author, role: "ADMIN" },
+          POWERLESS,
+          ALL("ADMIN"),
+        ],
+        [
+          "mastheadSetMemberRole",
+          3,
+          { id: editor, role: "AUTHOR" },
+          ALL("AUTHOR"),
+          ALL("AUTHOR"),
+        ],
+      ] as const
+    ).filter(([, step]) => ENFORCES || step <= 1),
+  )("%s, step %i", async (name, step, args, left, again) => {
     fail(step);
     await expect(room.run(name, args)).rejects.toMatchObject(
       refusal("INCOMPLETE", /Reload the page.*try again/),

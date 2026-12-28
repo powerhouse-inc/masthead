@@ -25,7 +25,6 @@ import { ifNotGone } from "../permissions/by-id.js";
 import { madeFor } from "../permissions/create.js";
 import {
   findPublication,
-  groupsIn,
   isPostOf,
   type DriveId,
   type PublicationDocument,
@@ -465,9 +464,8 @@ export class Room {
   private async readPublication() {
     const document = await findPublication(this.driveId);
     if (!document) throw new Error(`Drive ${this.driveId} has no publication`);
-    const groups = groupsIn(document);
     const [authors, editors, admins] = await Promise.all(
-      ROLES.map((role) => peopleIn(groups, role)),
+      ROLES.map((role) => peopleIn(document, role)),
     );
     const people = { AUTHOR: authors, EDITOR: editors, ADMIN: admins };
     return { document, people };

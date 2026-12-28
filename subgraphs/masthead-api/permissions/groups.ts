@@ -3,6 +3,8 @@
  * group is what the reactor goes by, and the publication's list has the names
  * and the roles for people and for the API.
  *
+ * Without enforcement there are no groups, and the list alone has the roles.
+ *
  * Everything that changes them runs while the publication's lock is held.
  */
 import {
@@ -21,7 +23,7 @@ import { afterChange } from "../room/news.js";
 import { datedAfter, rehearse, write } from "../writes.js";
 import { existing } from "./by-id.js";
 import type { NewDocument, Origin } from "./create.js";
-import { driveIsClosed, limitToReading, readersOf } from "./drive.js";
+import { driveIsClosed, letIn, limitToReading, readersOf } from "./drive.js";
 import {
   driveOf,
   groupsIn,
@@ -31,8 +33,14 @@ import {
   type PublicationDocument,
 } from "./find.js";
 import { withOwnId } from "./own-id.js";
-import { GROUP_OF, policyOf, type GroupName, type Groups } from "./policy.js";
-import { switchboard } from "./switchboard.js";
+import {
+  GROUP_OF,
+  idsOf,
+  policyOf,
+  type GroupName,
+  type Groups,
+} from "./policy.js";
+import { isEnforcing, switchboard } from "./switchboard.js";
 
 const { actions } = Publication;
 
@@ -74,9 +82,19 @@ const readGroup = (groups: Groups, role: Role) =>
   );
 
 /** Who is in the group of a role, in lower case. */
-export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
+async function inGroup(groups: Groups, role: Role): Promise<string[]> {
   const { state } = await readGroup(groups, role);
   return state.global.members.map((address) => address.toLowerCase());
+}
+
+/** Who has a role in the publication, by whatever the reactor goes by. */
+export async function peopleIn(
+  publication: PublicationDocument,
+  role: Role,
+): Promise<string[]> {
+  if (isEnforcing()) return inGroup(groupsIn(publication), role);
+  const { members } = publication.state.global;
+  return members.filter((one) => one.role === role).map(({ id }) => id);
 }
 
 /**
@@ -84,10 +102,9 @@ export async function peopleIn(groups: Groups, role: Role): Promise<string[]> {
  * it, or the reactor may judge it by the roles they had before.
  */
 export async function lastChangeOf(groups: Groups): Promise<string> {
-  const all = await Promise.all(
-    Object.values(groups).map((id) => existing(id)),
-  );
-  return all.map(({ header }) => header.lastModifiedAtUtcIso).sort()[2];
+  const all = await Promise.all(idsOf(groups).map((id) => existing(id)));
+  const dates = all.map(({ header }) => header.lastModifiedAtUtcIso);
+  return dates.sort().at(-1) ?? "";
 }
 
 /** Puts the person in the group of the role, and in no other; or in none. */
@@ -96,6 +113,7 @@ async function moveTo(
   person: string,
   role: Role | null,
 ): Promise<void> {
+  if (!isEnforcing()) return;
   const change = async (of: Role, type: "ADD_MEMBER" | "REMOVE_MEMBER") => {
     const from = await afterAccepted(groups);
     const group = await readGroup(groups, of);
@@ -108,11 +126,11 @@ async function moveTo(
   };
   // Out before in: nobody has two roles, not even for a moment.
   for (const other of ROLES) {
-    if (other !== role && (await peopleIn(groups, other)).includes(person)) {
+    if (other !== role && (await inGroup(groups, other)).includes(person)) {
       await change(other, "REMOVE_MEMBER");
     }
   }
-  if (role && !(await peopleIn(groups, role)).includes(person)) {
+  if (role && !(await inGroup(groups, role)).includes(person)) {
     await change(role, "ADD_MEMBER");
   }
 }
@@ -163,7 +181,7 @@ async function changeIt(
   try {
     if (role === null) await permissions.revokePermission(driveId, person);
     // Replaces a right to write, which nobody but the Switchboard should have.
-    else await permissions.grantPermission(driveId, person, "READ", by);
+    else await letIn(driveId, person, by);
     await moveTo(groupsIn(publication), person, role);
     await write({ clients: client }, Publication, publication, [record]);
   } catch (error) {
@@ -201,9 +219,9 @@ async function reconcile(publicationId: string): Promise<void> {
   await limitToReading(driveId, isListed);
   const grants = await readersOf(driveId);
   const inGroups = {
-    AUTHOR: await peopleIn(groups, "AUTHOR"),
-    EDITOR: await peopleIn(groups, "EDITOR"),
-    ADMIN: await peopleIn(groups, "ADMIN"),
+    AUTHOR: await peopleIn(publication, "AUTHOR"),
+    EDITOR: await peopleIn(publication, "EDITOR"),
+    ADMIN: await peopleIn(publication, "ADMIN"),
   };
   const admins = members.filter(
     ({ id, role }) =>

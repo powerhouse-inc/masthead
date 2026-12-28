@@ -9,6 +9,7 @@ import { can } from "../../../lib/roles.js";
 import { aiStateFor, noAiYet, type AiState } from "../ai-api/state.js";
 import { available } from "../engine/runtime.js";
 import type { DriveId } from "../permissions/find.js";
+import { isEnforcing } from "../permissions/switchboard.js";
 import { addressOf } from "../publications.js";
 import { brokenWarning, leftWarning } from "../replans.js";
 import type { Actor, Room } from "./copy.js";
@@ -19,6 +20,7 @@ export interface Around {
   ai: AiState;
   workflowsMissing: string | null;
   workflowsNearby: boolean;
+  rolesByMastheadOnly: boolean;
   driveAddress: string | null;
   blogAddress: string | null;
   warning: string | null;
@@ -96,6 +98,7 @@ export async function aroundOf(
   return {
     ...{ ai, workflowsMissing },
     workflowsNearby: hasWorkflowsNearby(subgraph),
+    rolesByMastheadOnly: !isEnforcing(),
     driveAddress: request.headers.host ? addressOf(driveId, request) : null,
     blogAddress:
       site ?? (base && slug ? blogUrl({ slug }, `${base}/blog`) : null),

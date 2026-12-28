@@ -32,7 +32,7 @@ import {
   serverOperations,
   type Policy,
 } from "../permissions/policy.js";
-import { switchboard } from "../permissions/switchboard.js";
+import { isEnforcing, switchboard } from "../permissions/switchboard.js";
 import { knownDrive, lockedDrive } from "./drive.js";
 import { SYSTEM } from "./runtime.js";
 import { OPERATIONS, type Connection, type Workflow } from "./workflows.js";
@@ -112,7 +112,7 @@ export async function allowOperations(
     );
   }
   const grant = policyOf(operations).grants.find((one) => one.id === "server");
-  if (grant) await apply(id, [setGrant({ grant })]);
+  if (grant && isEnforcing()) await apply(id, [setGrant({ grant })]);
 }
 
 const noteFor = (kind: Kind, channelId: string) => `${kind}:${channelId}`;

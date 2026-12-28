@@ -126,11 +126,8 @@ describe("a new publication", () => {
     expect(written.size).toBe(5);
   });
 
-  it("never takes over a drive that is there already", async () => {
+  it("never takes over what somebody put in a drive", async () => {
     const api = createTestApi({ admins: [admin] });
-    expect(api.argumentsOf("mastheadCreatePublication")).not.toContain(
-      "driveId",
-    );
     const theirs = api.addDrive({ owner: admin });
     api.addDocument(theirs, publicationOf(admin, theirs));
     for (const [name, args] of [

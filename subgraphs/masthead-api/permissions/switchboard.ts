@@ -29,6 +29,8 @@ export interface Switchboard {
   authorization: IAuthorizationService;
   /** Only where the Switchboard decides access per document. */
   permissions?: DocumentPermissionService;
+  /** Whether its reactor enforces the policies in documents. */
+  isEnforcing: boolean;
 }
 
 interface Holder {
@@ -51,6 +53,13 @@ export function introduce(parts: Partial<Switchboard>): void {
     for (const go of holder.waiting.splice(0)) go();
   }
 }
+
+/**
+ * Whether the reactor enforces policies. Where it doesn't, documents are made
+ * without: the permission tables keep others out, and the API alone goes by the
+ * roles. The test at the start finds it out, before anything is made.
+ */
+export const isEnforcing = (): boolean => holder.parts.isEnforcing ?? true;
 
 /** What is known so far. */
 export const introduced = (): Partial<Switchboard> => holder.parts;

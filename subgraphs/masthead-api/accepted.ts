@@ -46,6 +46,8 @@ export async function noteAccepted(
   { admins }: Groups,
   date: number,
 ): Promise<void> {
+  // No groups, so nothing is ever judged by their dates.
+  if (!admins) return;
   const db = await ownTables();
   const latest = new Date(date).toISOString();
   await db

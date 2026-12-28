@@ -23,6 +23,7 @@ import {
 import {
   introduce,
   introduced,
+  isEnforcing,
   isIntroduced,
   publicKeyOf,
 } from "../../subgraphs/masthead-api/permissions/switchboard.js";
@@ -257,14 +258,19 @@ async function looksLikeOurs(
   const view = module.getReadModel<IDocumentView>("document-view");
   const drive = (await view.getMany([id])).at(0);
   const state = drive?.state as unknown as
-    | { global: { name?: string }; auth?: { creator?: string; grants?: [] } }
+    | {
+        global: { name?: string };
+        auth?: { version?: number; creator?: string; grants?: [] };
+      }
     | undefined;
   const { key } = module.host!;
   return (
     state?.global.name === SYSTEM_DRIVE &&
-    state.auth?.creator === key &&
-    policiesOf(driveDocumentType, key).some(({ grants }) =>
-      sameGrants(state.auth?.grants ?? [], grants),
-    )
+    (isEnforcing()
+      ? state.auth?.creator === key &&
+        policiesOf(driveDocumentType, key).some(({ grants }) =>
+          sameGrants(state.auth?.grants ?? [], grants),
+        )
+      : !state.auth?.version)
   );
 }

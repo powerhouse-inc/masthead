@@ -82,7 +82,7 @@ export class MastheadApiSubgraph extends Subgraph {
     // Not waited for: the Switchboard serves other things, too.
     start()
       .then(async () => {
-        // Nothing goes out where the roles aren't enforced.
+        // Nothing goes out where Masthead can't run.
         const isReady = (await enforcement()).ok;
         if (isReady && !this.isOver) {
           startCopying(this);

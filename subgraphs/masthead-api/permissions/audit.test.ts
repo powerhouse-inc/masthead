@@ -14,6 +14,7 @@ import { Permissions } from "../testing-permissions.js";
 import {
   attempt,
   createTestReactor,
+  ENFORCES,
   dated,
   newSigner,
   SWITCHBOARD_WALLET,
@@ -272,7 +273,7 @@ describe("a history that somebody wrote into", () => {
     await check(postId).toEqual(REFUSED);
   }, 30_000);
 
-  it("isn't changed by what the reactor refused", async () => {
+  it.runIf(ENFORCES)("isn't changed by what the reactor refused", async () => {
     const { postId, comment } = await approved();
     const stranger = await reactor.person(PEOPLE.stranger);
     await reactor.sync(postId, stranger, comment("9:02:30"));
@@ -281,16 +282,19 @@ describe("a history that somebody wrote into", () => {
     await check(postId).toEqual({ ok: true });
   });
 
-  it("isn't changed by a refused action that names two dates either", async () => {
-    const { postId, comment } = await approved();
-    const stranger = await reactor.person(PEOPLE.stranger);
-    const claimed = comment("9:04");
-    (claimed.input as { at: string }).at = "2020-01-01T00:00:00.000Z";
-    await reactor.sync(postId, stranger, claimed);
-    const rows = await reactor.operations(postId);
-    expect(rows.at(-1)?.deniedReason).toBeTruthy();
-    await check(postId).toEqual({ ok: true });
-  });
+  it.runIf(ENFORCES)(
+    "isn't changed by a refused action that names two dates either",
+    async () => {
+      const { postId, comment } = await approved();
+      const stranger = await reactor.person(PEOPLE.stranger);
+      const claimed = comment("9:04");
+      (claimed.input as { at: string }).at = "2020-01-01T00:00:00.000Z";
+      await reactor.sync(postId, stranger, claimed);
+      const rows = await reactor.operations(postId);
+      expect(rows.at(-1)?.deniedReason).toBeTruthy();
+      await check(postId).toEqual({ ok: true });
+    },
+  );
 
   it("is found when a review claims another date than it has", async () => {
     const { postId, on, play } = await newPost();
@@ -425,50 +429,59 @@ describe("a post of which something was taken back", () => {
   /** Past the door, which lets nobody be that far ahead. */
   const soon = (ms = 0) => Date.now() + 60_000 + ms;
 
-  it("is found when somebody was removed just after they did something", async () => {
-    const postId = await room.post(ada.id);
-    const hello = actions.addComment({ id: "1", text: "Hello", by: eve, at });
-    const bye = actions.addComment({ id: "2", text: "Bye", by: ada, at });
-    await reactor.play(postId, dated(hello, soon()));
-    await reactor.play(postId, dated(bye, soon(10)));
-    // By Eve's clock, that was before what she wrote. The reactor takes it back.
-    await room.run("mastheadRemoveMember", eve);
-    await reactor.quiet();
-    const { comments } = (await reactor.readPost(postId)).state.global;
-    expect(comments).toMatchObject([{ id: "2" }]);
-    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
-      LOST,
-    );
-    // Which one it was, and not a word of it.
-    expect(log).toHaveBeenLastCalledWith(
-      expect.stringMatching(/ADD_COMMENT .*doesn't any more/),
-    );
-    expect(JSON.stringify(log.mock.calls)).not.toContain("Hello");
-  });
+  it.runIf(ENFORCES)(
+    "is found when somebody was removed just after they did something",
+    async () => {
+      const postId = await room.post(ada.id);
+      const hello = actions.addComment({ id: "1", text: "Hello", by: eve, at });
+      const bye = actions.addComment({ id: "2", text: "Bye", by: ada, at });
+      await reactor.play(postId, dated(hello, soon()));
+      await reactor.play(postId, dated(bye, soon(10)));
+      // By Eve's clock, that was before what she wrote. The reactor takes it back.
+      await room.run("mastheadRemoveMember", eve);
+      await reactor.quiet();
+      const { comments } = (await reactor.readPost(postId)).state.global;
+      expect(comments).toMatchObject([{ id: "2" }]);
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+        LOST,
+      );
+      // Which one it was, and not a word of it.
+      expect(log).toHaveBeenLastCalledWith(
+        expect.stringMatching(/ADD_COMMENT .*doesn't any more/),
+      );
+      expect(JSON.stringify(log.mock.calls)).not.toContain("Hello");
+    },
+  );
 
-  it("is found when a request for changes falls with it", async () => {
-    const { postId, on, play } = await newPost();
-    await play(
-      on("9:01", goTo(ada, "Ada's")),
-      on("9:02", actions.submit({ by: ada, at })),
-      on("9:03", review(cy)),
-      on("9:04", actions.editDestination({ ...x, text: "Eve's", by: eve, at })),
-      on("9:05", review(bo, "REQUEST_CHANGES")),
-    );
-    const { status } = (await reactor.readPost(postId)).state.global;
-    expect(status).toBe("CHANGES_REQUESTED");
-    // Dated before the last two.
-    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 210_000 });
-    await room.run("mastheadRemoveMember", eve);
-    vi.useRealTimers();
-    await reactor.quiet();
-    const { global } = (await reactor.readPost(postId)).state;
-    expect(global.status).toBe("APPROVED");
-    await expect(mayStart(postId)).resolves.toBe(true);
-    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
-      LOST,
-    );
-  });
+  it.runIf(ENFORCES)(
+    "is found when a request for changes falls with it",
+    async () => {
+      const { postId, on, play } = await newPost();
+      await play(
+        on("9:01", goTo(ada, "Ada's")),
+        on("9:02", actions.submit({ by: ada, at })),
+        on("9:03", review(cy)),
+        on(
+          "9:04",
+          actions.editDestination({ ...x, text: "Eve's", by: eve, at }),
+        ),
+        on("9:05", review(bo, "REQUEST_CHANGES")),
+      );
+      const { status } = (await reactor.readPost(postId)).state.global;
+      expect(status).toBe("CHANGES_REQUESTED");
+      // Dated before the last two.
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 210_000 });
+      await room.run("mastheadRemoveMember", eve);
+      vi.useRealTimers();
+      await reactor.quiet();
+      const { global } = (await reactor.readPost(postId)).state;
+      expect(global.status).toBe("APPROVED");
+      await expect(mayStart(postId)).resolves.toBe(true);
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+        LOST,
+      );
+    },
+  );
 });
 
 describe("a post that isn't what it seems", () => {
@@ -488,10 +501,12 @@ describe("a post that isn't what it seems", () => {
       await write.addRelationship(room.driveId, copy.header.id, "child")
     ).readable;
     // And its creator can have the Switchboard sign operations on its policy.
-    const [grant] = original.state.auth.grants;
-    await expect(
-      attempt(reactor.client, copy.header.id, [setGrant({ grant })]),
-    ).resolves.toBe("applied");
+    if (ENFORCES) {
+      const [grant] = original.state.auth.grants;
+      await expect(
+        attempt(reactor.client, copy.header.id, [setGrant({ grant })]),
+      ).resolves.toBe("applied");
+    }
     await expect(
       checkHistory(copy.header.id, room.publicationId),
     ).resolves.toMatchObject({
@@ -514,46 +529,55 @@ describe("a post that isn't what it seems", () => {
     capability: { can: "execute" },
   };
 
-  it("is found when its policy was opened and closed again, and nothing else", async () => {
-    const postId = await room.post(ada.id);
-    await reactor.play(postId, await later(postId, goTo(ada, "One")));
-    const { auth } = (await reactor.readPost(postId)).state;
-    const check = () => checkHistory(postId, room.publicationId);
-    await expect(check()).resolves.toEqual({ ok: true });
-    // What an unsigned action does that gets through an open door.
-    await attempt(reactor.client, postId, [setGrant({ grant: hole })]);
-    await expect(check()).resolves.toEqual(REFUSED);
-    await attempt(reactor.client, postId, [removeGrant({ id: "hole" })]);
-    expect((await reactor.readPost(postId)).state.auth.grants).toEqual(
-      auth.grants,
-    );
-    await expect(check()).resolves.toEqual(REFUSED);
-  });
+  it.runIf(ENFORCES)(
+    "is found when its policy was opened and closed again, and nothing else",
+    async () => {
+      const postId = await room.post(ada.id);
+      await reactor.play(postId, await later(postId, goTo(ada, "One")));
+      const { auth } = (await reactor.readPost(postId)).state;
+      const check = () => checkHistory(postId, room.publicationId);
+      await expect(check()).resolves.toEqual({ ok: true });
+      // What an unsigned action does that gets through an open door.
+      await attempt(reactor.client, postId, [setGrant({ grant: hole })]);
+      await expect(check()).resolves.toEqual(REFUSED);
+      await attempt(reactor.client, postId, [removeGrant({ id: "hole" })]);
+      expect((await reactor.readPost(postId)).state.auth.grants).toEqual(
+        auth.grants,
+      );
+      await expect(check()).resolves.toEqual(REFUSED);
+    },
+  );
 
-  it("is found when its creation has left out the first grants", async () => {
-    const postId = await room.post(ada.id);
-    // Without them, the reactor doesn't look at the policy for old dates. No
-    // creation ends like that any more, so they are taken out of the log here.
-    await database.query(
-      `delete from reactor."Operation" where "documentId" = $1 and scope = 'auth'`,
-      [postId],
-    );
-    await expect(reactor.operations(postId, "auth")).resolves.toEqual([]);
-    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
-      REFUSED,
-    );
-  });
+  it.runIf(ENFORCES)(
+    "is found when its creation has left out the first grants",
+    async () => {
+      const postId = await room.post(ada.id);
+      // Without them, the reactor doesn't look at the policy for old dates. No
+      // creation ends like that any more, so they are taken out of the log here.
+      await database.query(
+        `delete from reactor."Operation" where "documentId" = $1 and scope = 'auth'`,
+        [postId],
+      );
+      await expect(reactor.operations(postId, "auth")).resolves.toEqual([]);
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+        REFUSED,
+      );
+    },
+  );
 
-  it("is found when a grant was only set once more", async () => {
-    const postId = await room.post(ada.id);
-    const [grant] = (await reactor.readPost(postId)).state.auth.grants;
-    await expect(
-      attempt(reactor.client, postId, [setGrant({ grant })]),
-    ).resolves.toBe("applied");
-    await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
-      REFUSED,
-    );
-  });
+  it.runIf(ENFORCES)(
+    "is found when a grant was only set once more",
+    async () => {
+      const postId = await room.post(ada.id);
+      const [grant] = (await reactor.readPost(postId)).state.auth.grants;
+      await expect(
+        attempt(reactor.client, postId, [setGrant({ grant })]),
+      ).resolves.toBe("applied");
+      await expect(checkHistory(postId, room.publicationId)).resolves.toEqual(
+        REFUSED,
+      );
+    },
+  );
 
   it("is found when somebody hung something under it", async () => {
     const postId = await room.post(ada.id);

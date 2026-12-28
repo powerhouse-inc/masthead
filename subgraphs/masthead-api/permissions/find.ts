@@ -14,7 +14,13 @@ import {
   publicationOfDrive,
   sharedIndex,
 } from "../../../processors/post-index/queries.js";
-import { byId, ifNotGone, inPages, requireCurrent } from "./by-id.js";
+import {
+  byId,
+  ifNotGone,
+  inPages,
+  isDeleted,
+  requireCurrent,
+} from "./by-id.js";
 import {
   allRemembered,
   isMarked,
@@ -26,8 +32,8 @@ import {
   rememberedByOtherKeys,
 } from "./create.js";
 import { hangsOnlyUnder } from "./parents.js";
-import { groupsOf, policyOf, type Groups } from "./policy.js";
-import { switchboard } from "./switchboard.js";
+import { groupsOf, idsOf, policyOf, type Groups } from "./policy.js";
+import { isEnforcing, switchboard } from "./switchboard.js";
 
 export type PublicationDocument = DocumentOf<typeof Publication>;
 
@@ -88,7 +94,7 @@ export const finishedIds = (): Promise<string[]> => allRemembered(FINISHED);
 /** Whether it was finished by this Switchboard, now or with an earlier key. */
 export const isKnown = async (publicationId: string): Promise<boolean> =>
   (await isFinished(publicationId)) ||
-  (await rememberedByOtherKeys(FINISHED)).includes(publicationId);
+  (await rememberedByOtherKeys(FINISHED)).has(publicationId);
 
 /**
  * All publications on this Switchboard, a few at a time. The permission tables
@@ -137,6 +143,25 @@ async function fromIndex(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * Whether the drive's publication was made while the reactor enforced policies
+ * and it doesn't now, or the other way round.
+ */
+export async function isOfOtherMode(driveId: DriveId): Promise<boolean> {
+  const id = await remembered(ofDrive(driveId));
+  const found = id && (await byId(id, { scopes: ["auth"] }));
+  return Boolean(found && Boolean(found.state.auth.version) !== isEnforcing());
+}
+
+/** Whether the drive has a publication, usable or not, other than this one. */
+export async function hasPublication(
+  driveId: DriveId,
+  besides: string,
+): Promise<boolean> {
+  const id = await remembered(ofDrive(driveId));
+  return id !== undefined && id !== besides && !(await isDeleted(id));
 }
 
 /** The document, if it is the publication of this drive, and finished. */
@@ -189,9 +214,12 @@ export async function* withoutNote(): AsyncGenerator<PHDocument> {
 /** The other keys whose publications are still on this Switchboard. */
 export async function formerKeys(): Promise<string[]> {
   const keys = new Set<string>();
-  const ids = await rememberedByOtherKeys(FINISHED);
-  for await (const { state } of inPages(ids, { scopes: ["auth"] })) {
-    if (state.auth.creator) keys.add(state.auth.creator);
+  const ofOthers = await rememberedByOtherKeys(FINISHED);
+  const view = { scopes: ["auth"] };
+  for await (const { header, state } of inPages([...ofOthers.keys()], view)) {
+    // Without a policy, only the tables have it, in lower case.
+    const key = state.auth.creator ?? ofOthers.get(header.id);
+    if (key) keys.add(key);
   }
   return [...keys];
 }
@@ -235,7 +263,7 @@ export async function isIntact(
   };
   const checks = await Promise.all([
     hangsOnlyUnder(publication.header.id, driveId),
-    ...Object.values(groupsIn(publication)).flatMap((id) => [
+    ...idsOf(groupsIn(publication)).flatMap((id) => [
       hangsOnlyUnder(id, driveId),
       isGroup(id),
     ]),

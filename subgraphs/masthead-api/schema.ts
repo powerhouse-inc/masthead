@@ -10,7 +10,7 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
     ready: ph.Boolean({
       required: true,
       description:
-        "Whether the Switchboard enforces who may do what. If not, everything is refused.",
+        "Whether the Switchboard has what Masthead needs. If not, everything is refused.",
     }),
     missing: ph.list(ph.String({ required: true }), {
       required: true,
@@ -749,6 +749,11 @@ export const MastheadRoomAround = ph.object("MastheadRoomAround", {
     workflowsMissing: ph.String({
       description:
         "Why no channel with a service behind it works, and what to do about it.",
+    }),
+    rolesByMastheadOnly: ph.Boolean({
+      required: true,
+      description:
+        "Whether only Masthead checks the roles, because the Switchboard's reactor doesn't enforce policies.",
     }),
     workflowsNearby: ph.Boolean({
       required: true,

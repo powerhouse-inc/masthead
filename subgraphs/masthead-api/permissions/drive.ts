@@ -3,11 +3,22 @@
  * the Switchboard change it, the tables say the same, and it hangs under
  * nothing. Only an admin of the Switchboard could undo that, by hand: this
  * notices it, and closes the drive again.
+ *
+ * Without the reactor's enforcement, a publication can also be in a drive that
+ * somebody made. That one stays theirs: Masthead never deletes, closes or
+ * renames it, nor takes away rights to it. Its own documents are closed anyway.
  */
-import { setDriveName } from "@powerhousedao/shared/document-drive";
+import {
+  setDriveIcon,
+  setDriveName,
+  type DocumentDriveDocument,
+} from "@powerhousedao/shared/document-drive";
+import type { Action } from "document-model";
 import { logFailure, problem } from "../errors.js";
-import { mark } from "./create.js";
+import { existing } from "./by-id.js";
+import { isRemembered, mark, remember } from "./create.js";
 import type { DriveId } from "./find.js";
+import { ICON } from "./icon.js";
 import { withOwnId } from "./own-id.js";
 import { hangsUnderOthers } from "./parents.js";
 import { switchboard } from "./switchboard.js";
@@ -35,11 +46,46 @@ async function accessTo(driveId: DriveId) {
   };
 }
 
+const SOMEBODYS = "somebodys-drive";
+
+/** Whether somebody made the drive, and not Masthead. */
+export const isSomebodys = (driveId: DriveId): Promise<boolean> =>
+  isRemembered(driveId, SOMEBODYS);
+
+/** Takes in a drive that somebody made. What it has of its own, it keeps. */
+export async function takeIn(driveId: DriveId, name: string): Promise<void> {
+  await remember(driveId, SOMEBODYS);
+  const { global } = (await existing<DocumentDriveDocument>(driveId)).state;
+  const actions: Action[] = [];
+  if (!global.icon?.trim()) actions.push(setDriveIcon({ icon: ICON }));
+  if (!global.name.trim()) actions.push(setDriveName({ name }));
+  if (actions.length === 0) return;
+  const { write } = switchboard().client;
+  await (
+    await withOwnId(() => write.execute(driveId, "main", actions))
+  ).readable;
+}
+
+/** Lets a member read the drive, and so what is in it. */
+export async function letIn(
+  driveId: DriveId,
+  person: string,
+  by: string,
+): Promise<void> {
+  // This would replace a right to do more, which is theirs in their own drive.
+  if ((await isSomebodys(driveId)) && (await readersOf(driveId)).has(person)) {
+    return;
+  }
+  const { permissions } = switchboard();
+  await permissions.grantPermission(driveId, person, "READ", by);
+}
+
 /** `open`: others than Masthead let people in. `linked`: rights reach it. */
 export type DriveState = "closed" | "open" | "linked";
 
 /** Whether Masthead alone decides who gets into the drive. */
 export async function stateOf(driveId: DriveId): Promise<DriveState> {
+  if (await isSomebodys(driveId)) return "closed";
   if (await hangsUnderOthers(driveId)) return "linked";
   const { isProtected, isOwned } = await accessTo(driveId);
   return isProtected && isOwned ? "closed" : "open";
@@ -64,6 +110,7 @@ export async function closeAgain(
   driveId: DriveId,
   keeps: (address: string) => boolean,
 ): Promise<void> {
+  if (await isSomebodys(driveId)) return;
   const { permissions, host } = switchboard();
   try {
     await permissions.setDocumentProtection(driveId, true);
@@ -88,6 +135,7 @@ export async function renameDrive(
   driveId: DriveId,
   name: string,
 ): Promise<void> {
+  if (await isSomebodys(driveId)) return;
   const { write } = switchboard().client;
   try {
     const action = setDriveName({ name });
@@ -113,6 +161,7 @@ export async function limitToReading(
   driveId: DriveId,
   keeps: (address: string) => boolean,
 ): Promise<void> {
+  if (await isSomebodys(driveId)) return;
   const { permissions, host } = switchboard();
   for (let round = 0; round < ROUNDS; round++) {
     const { grants, operations } = await accessTo(driveId);
@@ -136,8 +185,9 @@ export async function limitToReading(
 export const readersOf = async (driveId: DriveId): Promise<Set<string>> =>
   new Set((await accessTo(driveId)).grants.map(([address]) => address));
 
-/** Everyone who may change the drive itself, past this API. */
+/** Everyone who may change the drive itself, past this API, and shouldn't. */
 export async function writersOf(driveId: DriveId): Promise<string[]> {
+  if (await isSomebodys(driveId)) return [];
   const { grants, operations } = await accessTo(driveId);
   const byGrant = grants.flatMap(([address, level]) =>
     level === "READ" ? [] : [address],

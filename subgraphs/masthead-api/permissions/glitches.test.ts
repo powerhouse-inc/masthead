@@ -9,6 +9,7 @@ import { Post } from "../../../document-models/post/index.js";
 import { PEOPLE } from "../testing.js";
 import {
   createTestReactor,
+  ENFORCES,
   dated,
   type Newsroom,
   type TestReactor,
@@ -240,40 +241,44 @@ describe("never gives a yes", () => {
   });
 });
 
-it("isn't a final no while a deleted drive above the post can't be looked up", async () => {
-  const room = await reactor.newsroom();
-  const postId = await newPost(room);
-  const { write } = reactor.client;
-  const above = await reactor.addDrive(PEOPLE.stranger);
-  await (
-    await write.addRelationship(above, postId, "child")
-  ).readable;
-  // Past the client, which would take the link back first.
-  const deletion = createAction(
-    "DELETE_DOCUMENT",
-    { documentId: above },
-    undefined,
-    undefined,
-    "document",
-  );
-  await (
-    await write.execute(above, "main", [deletion])
-  ).readable;
-  const check = () => checkHistory(postId, room.publicationId);
-  await expect(check()).resolves.toEqual({ ok: true });
-  const { view } = switchboard();
-  const get = view.get.bind(view);
-  // Not only once: for as long as this takes.
-  vi.spyOn(view, "get").mockImplementation((id, ...rest) =>
-    id === above
-      ? Promise.reject(new Error("the database is gone"))
-      : get(id, ...rest),
-  );
-  await expect(check()).resolves.toMatchObject({
-    ok: false,
-    later: expect.any(String) as string,
-  });
-});
+// Without enforcement, what the writes go by still tells.
+it.runIf(ENFORCES)(
+  "isn't a final no while a deleted drive above the post can't be looked up",
+  async () => {
+    const room = await reactor.newsroom();
+    const postId = await newPost(room);
+    const { write } = reactor.client;
+    const above = await reactor.addDrive(PEOPLE.stranger);
+    await (
+      await write.addRelationship(above, postId, "child")
+    ).readable;
+    // Past the client, which would take the link back first.
+    const deletion = createAction(
+      "DELETE_DOCUMENT",
+      { documentId: above },
+      undefined,
+      undefined,
+      "document",
+    );
+    await (
+      await write.execute(above, "main", [deletion])
+    ).readable;
+    const check = () => checkHistory(postId, room.publicationId);
+    await expect(check()).resolves.toEqual({ ok: true });
+    const { view } = switchboard();
+    const get = view.get.bind(view);
+    // Not only once: for as long as this takes.
+    vi.spyOn(view, "get").mockImplementation((id, ...rest) =>
+      id === above
+        ? Promise.reject(new Error("the database is gone"))
+        : get(id, ...rest),
+    );
+    await expect(check()).resolves.toMatchObject({
+      ok: false,
+      later: expect.any(String) as string,
+    });
+  },
+);
 
 describe("a log that isn't the one that the post was shown with", () => {
   /** One scope of the post's log answers like this, in both looks. */
@@ -298,6 +303,8 @@ describe("a log that isn't the one that the post was shown with", () => {
     ["global", "as it was before", (rows: Operation[]) => rows.slice(0, -1)],
     ["auth", "empty", () => []],
   ])("says nothing either way: %s, %s", async (scope, _, answer) => {
+    // Without a policy it is empty anyway.
+    if (!ENFORCES && scope === "auth") return;
     const room = await reactor.newsroom();
     const postId = await newPost(room);
     const check = () => checkHistory(postId, room.publicationId);

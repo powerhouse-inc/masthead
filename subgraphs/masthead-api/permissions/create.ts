@@ -28,10 +28,11 @@ import {
   groupsOf,
   policiesOf,
   sameGrants,
+  allOperations,
   serverOperations,
   type Policy,
 } from "./policy.js";
-import { publicKeyOf, switchboard } from "./switchboard.js";
+import { isEnforcing, publicKeyOf, switchboard } from "./switchboard.js";
 
 export { allMarked, isMarked, mark, unmark } from "./marks.js";
 
@@ -207,7 +208,7 @@ async function prepare({
   // Binds the creator: nobody else can ever give the document a policy.
   header.sig.publicKey = publicKeyOf(key);
   if (preferredEditor) header.meta = { preferredEditor };
-  state.auth = { ...policy, creator: key };
+  if (isEnforcing()) state.auth = { ...policy, creator: key };
   const creation = creationActions(document, protocolVersions);
   return { id, policy, creation, first, isTest, isNew };
 }
@@ -254,6 +255,7 @@ async function requireOnly(
  * the reactor lets in whatever has an old date.
  */
 export async function requireGrants(ids: string[]): Promise<void> {
+  if (!isEnforcing()) return;
   for (const id of ids) {
     if ((await operationsIn(id)).auth > 0) continue;
     throw new NotOurs(`${id} has no operation on its policy`);
@@ -300,6 +302,7 @@ function applied({ job, documentId }: WriteReceipt, expected: string) {
  * first grant of all, and the first for each group, are set once more.
  */
 export function grantsAgain({ grants }: Policy): Action[] {
+  if (!isEnforcing()) return [];
   const named = new Set<string>();
   return grants
     .filter(({ principal }, index) => {
@@ -348,7 +351,9 @@ export async function reserve(
 ): Promise<void> {
   const { permissions, host } = switchboard();
   const operations = [
-    ...serverOperations(policy),
+    // Without a policy, nothing but the tables refuses what people do past the
+    // API, whatever rights to the drive they have.
+    ...(isEnforcing() ? serverOperations(policy) : allOperations(policy)),
     ...AUTH_ACTION_TYPES,
     ...DOCUMENT_SCOPE_ACTION_TYPES,
   ];
@@ -385,7 +390,7 @@ export function madeFor({ header, state }: PHDocument): string | undefined {
 
 /**
  * Whether the API has made the document for this drive, and it still has this
- * policy, or an earlier one for the same groups. Whether it hangs there, and only
+ * policy, or an earlier one for the same groups; or none, where none counts. Whether it hangs there, and only
  * there, is another question.
  */
 export async function isOurs(
@@ -393,7 +398,7 @@ export async function isOurs(
   policy: Policy,
   driveId: string,
 ): Promise<boolean> {
-  const { creator, grants } = document.state.auth;
+  const { creator, grants, version } = document.state.auth;
   const { key } = switchboard().host;
   const { documentType } = document.header;
   const counting = [
@@ -402,8 +407,10 @@ export async function isOurs(
   ];
   return (
     madeFor(document) === driveId &&
-    creator === key &&
-    counting.some((one) => sameGrants(grants, one.grants)) &&
+    (isEnforcing()
+      ? creator === key &&
+        counting.some((one) => sameGrants(grants, one.grants))
+      : !version) &&
     (await isMarked(document.header.id))
   );
 }
@@ -446,18 +453,23 @@ export async function allRemembered(what: string): Promise<string[]> {
 }
 
 /**
- * The ids of all documents for which another key has noted this. That was this
- * Switchboard with another key: people sign in with a wallet's address.
+ * The ids of all documents for which another key has noted this, with that key.
+ * It was this Switchboard's: people sign in with a wallet's address.
  */
-export async function rememberedByOtherKeys(what: string): Promise<string[]> {
+export async function rememberedByOtherKeys(
+  what: string,
+): Promise<Map<string, string>> {
   const { permissions, host } = switchboard();
   const own = host.key.toLowerCase();
   const noted = await permissions.getUserDocuments(noteFor(what));
-  return noted
-    .filter(
-      ({ grantedBy }) => grantedBy !== own && grantedBy.startsWith("did:key:"),
-    )
-    .map(({ documentId }) => documentId);
+  return new Map(
+    noted
+      .filter(
+        ({ grantedBy }) =>
+          grantedBy !== own && grantedBy.startsWith("did:key:"),
+      )
+      .map(({ documentId, grantedBy }) => [documentId, grantedBy]),
+  );
 }
 
 /** Whether `remember` has noted this for the document. */

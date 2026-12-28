@@ -1,9 +1,14 @@
 /**
- * Making a publication: its three groups, the publication and the drive, each of
+ * Making a publication: its three groups where the reactor enforces policies,
+ * the publication and the drive, each of
  * them closed before it exists, and then their places in the drive. The drive is
- * new as well. One that somebody else has made was open to everyone at first.
+ * new as well: one that somebody else has made was open to everyone at first.
+ * Without enforcement it can be theirs all the same, see `drive.ts`.
  */
-import { driveDocumentType } from "@powerhousedao/shared/document-drive";
+import {
+  driveDocumentType,
+  type DocumentDriveDocument,
+} from "@powerhousedao/shared/document-drive";
 import { groupDocumentType } from "document-model";
 import { createHash } from "node:crypto";
 import { Publication } from "../../../document-models/publication/index.js";
@@ -26,17 +31,25 @@ import {
   unmark,
   type Origin,
 } from "./create.js";
+import { letIn, takeIn } from "./drive.js";
 import {
   finish,
   groupsIn,
+  hasPublication,
   isFinished,
   type DriveId,
   type PublicationDocument,
 } from "./find.js";
 import { newGroup } from "./groups.js";
 import { ICON } from "./icon.js";
-import { policyOf, type GroupName, type Groups } from "./policy.js";
-import { switchboard } from "./switchboard.js";
+import {
+  idsOf,
+  NO_GROUPS,
+  policyOf,
+  type GroupName,
+  type Groups,
+} from "./policy.js";
+import { isEnforcing, switchboard } from "./switchboard.js";
 
 const PUBLICATION = Publication.documentModel.global.id;
 
@@ -46,6 +59,8 @@ export interface NewPublication {
   /** Random, from the caller. The same one never makes a second publication. */
   origin: string;
   name: string;
+  /** Somebody's empty drive to set it up in, instead of a new one. */
+  inDrive?: DriveId;
   /** The publication's first state, once its drive and address are known. */
   setUp: (
     driveId: string,
@@ -59,6 +74,8 @@ export interface NewPublication {
 interface Plan {
   seed: string;
   driveId: DriveId;
+  /** Whether the drive is somebody's. */
+  inTheirs: boolean;
   publicationId: string;
   groups: Groups;
   /** What each of these ids is made of. */
@@ -76,7 +93,7 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex");
  */
 const newSeed = () => `masthead-seed:${crypto.randomUUID()}:${Date.now()}`;
 
-async function planFrom(seed: string): Promise<Plan> {
+async function planFrom(seed: string, inDrive?: DriveId): Promise<Plan> {
   const createdAtUtcIso = new Date(Number(seed.split(":")[2])).toISOString();
   const from = (part: string): Origin => ({
     nonce: hash(`${seed} ${part}`),
@@ -91,21 +108,31 @@ async function planFrom(seed: string): Promise<Plan> {
   };
   return {
     seed,
-    driveId: (await idOf(driveDocumentType, origins.drive)) as DriveId,
+    driveId:
+      inDrive ?? ((await idOf(driveDocumentType, origins.drive)) as DriveId),
+    inTheirs: inDrive !== undefined,
     publicationId: await idOf(PUBLICATION, origins.publication),
-    groups: {
-      admins: await idOf(groupDocumentType, origins.admins),
-      editors: await idOf(groupDocumentType, origins.editors),
-      authors: await idOf(groupDocumentType, origins.authors),
-    },
+    groups: isEnforcing()
+      ? {
+          admins: await idOf(groupDocumentType, origins.admins),
+          editors: await idOf(groupDocumentType, origins.editors),
+          authors: await idOf(groupDocumentType, origins.authors),
+        }
+      : NO_GROUPS,
     origins,
   };
 }
 
-const partsOf = ({ driveId, publicationId, groups }: Plan): string[] => [
+/** What Masthead has made, and may delete. */
+const partsOf = ({
   driveId,
+  inTheirs,
   publicationId,
-  ...Object.values(groups),
+  groups,
+}: Plan): string[] => [
+  ...(inTheirs ? [] : [driveId]),
+  publicationId,
+  ...idsOf(groups),
 ];
 
 /** So often in one call, if somebody disturbs it. */
@@ -119,10 +146,11 @@ export async function makePublication(
   input: NewPublication,
 ): Promise<Pick<Plan, "driveId" | "publicationId">> {
   // With the founder's address, so that nobody can finish somebody else's.
-  const note = `publication:${hash(`${input.founder} ${input.origin}`)}`;
+  const note = `publication:${hash([input.founder, input.origin, input.inDrive].filter(Boolean).join(" "))}`;
   for (let tries = 1; ; tries++) {
     const plan = await planFrom(
       (await remembered(note)) ?? (await begin(note)),
+      input.inDrive,
     );
     const isOver =
       (await isFinished(plan.publicationId)) && (await isDeleted(plan.driveId));
@@ -167,8 +195,9 @@ async function make(
   plan: Plan,
   { founder, name: newName, setUp, slugsFor }: NewPublication,
 ): Promise<Plan> {
-  const { client, host, permissions } = switchboard();
-  const { seed, driveId, publicationId, groups, origins } = plan;
+  const { host } = switchboard();
+  const { seed, driveId, inTheirs, publicationId, groups, origins } = plan;
+  if (inTheirs) await requireEmpty(plan);
   // It may be from an earlier call, with another name.
   const known = (await isMarked(publicationId))
     ? await byId<PublicationDocument>(publicationId)
@@ -180,9 +209,13 @@ async function make(
   const slug = await free(known?.state.global.slug);
   const global = known?.state.global ?? setUp(driveId, slug);
   await makeDocuments([
-    newGroup("admins", driveId, origins.admins, [founder]),
-    newGroup("editors", driveId, origins.editors),
-    newGroup("authors", driveId, origins.authors),
+    ...(isEnforcing()
+      ? [
+          newGroup("admins", driveId, origins.admins, [founder]),
+          newGroup("editors", driveId, origins.editors),
+          newGroup("authors", driveId, origins.authors),
+        ]
+      : []),
     {
       origin: origins.publication,
       type: PUBLICATION,
@@ -190,17 +223,22 @@ async function make(
       global,
       driveId,
     },
-    {
-      origin: origins.drive,
-      type: driveDocumentType,
-      policy: policyOf(driveDocumentType, host.key, groups),
-      global: { name: global.name ?? "", icon: ICON, nodes: [] },
-      preferredEditor: "masthead",
-      driveId,
-    },
+    ...(inTheirs
+      ? []
+      : [
+          {
+            origin: origins.drive,
+            type: driveDocumentType,
+            policy: policyOf(driveDocumentType, host.key, groups),
+            global: { name: global.name ?? "", icon: ICON, nodes: [] },
+            preferredEditor: "masthead",
+            driveId,
+          },
+        ]),
   ]);
+  if (inTheirs) await takeIn(driveId, name);
   await writeSlug(publicationId, slug);
-  for (const id of Object.values(groups)) {
+  for (const id of idsOf(groups)) {
     await place(id, groupDocumentType, driveId, false);
   }
   await place(publicationId, PUBLICATION, driveId, true);
@@ -208,13 +246,33 @@ async function make(
   const { members } = (await existing<PublicationDocument>(publicationId)).state
     .global;
   if (members.some(({ id }) => id === founder)) {
-    await permissions.grantPermission(driveId, founder, "READ", host.key);
+    await letIn(driveId, founder, host.key);
   }
   await requireGrants(partsOf(plan));
   await finish(publicationId, driveId, () => forget(seed, NOT_IN_USE));
   // Up to the last step, somebody could still take it.
   await writeSlug(publicationId, await free(slug));
   return plan;
+}
+
+/** Refuses somebody's drive that is in use, for a publication or otherwise. */
+async function requireEmpty({ driveId, publicationId }: Plan): Promise<void> {
+  if (await hasPublication(driveId, publicationId)) {
+    throw problem(
+      "DRIVE_IN_USE",
+      "This drive has a publication already. Reload the page. If you can't open it, ask one of its admins to add you.",
+    );
+  }
+  const { nodes } = (await existing<DocumentDriveDocument>(driveId)).state
+    .global;
+  for (const { id } of nodes) {
+    // What an earlier try has left does no harm.
+    if ((await isMarked(id)) || (await isDeleted(id))) continue;
+    throw problem(
+      "DRIVE_IN_USE",
+      "This drive has other documents or folders in it, and a publication needs a drive of its own. Create a new, empty drive, and set it up there.",
+    );
+  }
 }
 
 function* before(first: string, rest: Iterable<string>) {
@@ -267,7 +325,7 @@ async function discardDocument(id: string): Promise<void> {
 export async function discardWithDrive(
   publication: PublicationDocument,
 ): Promise<void> {
-  const groups = Object.values(groupsIn(publication));
+  const groups = idsOf(groupsIn(publication));
   for (const id of [...groups, publication.header.id]) await erase(id);
   await giveUpAll(publication.header.id);
 }
