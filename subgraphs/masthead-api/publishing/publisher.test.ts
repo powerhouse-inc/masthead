@@ -199,7 +199,10 @@ describe("one look at a post", () => {
       await look("09:06", id);
       expect(world.history.mock.calls.length).toBeGreaterThan(1);
       expect(await world.ledger.held(id)).toMatchObject({
-        ...{ passes: true, reason: expect.stringMatching(/couldn't read/) },
+        ...{
+          passes: true,
+          reason: expect.stringMatching(/couldn't read/) as string,
+        },
       });
       world.history.mockResolvedValue({ ok: true });
       await look("09:07", id);
@@ -246,7 +249,10 @@ describe("one look at a post", () => {
       const { length } = world.engine.tries;
       await look("09:05", id);
       expect(world.deliveryOf(id, x)).toMatchObject({
-        ...{ status: "QUEUED", error: expect.stringMatching(/couldn't read/) },
+        ...{
+          status: "QUEUED",
+          error: expect.stringMatching(/couldn't read/) as string,
+        },
       });
       await look("11:10", id);
       expect(world.deliveryOf(id, x).status).toBe("FAILED");

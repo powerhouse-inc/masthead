@@ -178,20 +178,20 @@ describe("a post that the reactor doesn't show as it is", () => {
     ) => Promise<never[]>;
     let isLost = false;
     // Every check before finds it, and the one that is to move it doesn't.
-    vi.spyOn(read, "getMany").mockImplementation((async (
-      ...args: [string[]]
-    ) => {
-      const notes = await db
-        .selectFrom("replans")
-        .selectAll()
-        .where("publication_id", "=", world.publicationId)
-        .execute();
-      if (!isLost && notes.length > 0 && args[0].includes(id)) {
-        isLost = true;
-        return [];
-      }
-      return real(...args);
-    }) as never);
+    vi.spyOn(read, "getMany").mockImplementation(
+      async (...args: [string[]]) => {
+        const notes = await db
+          .selectFrom("replans")
+          .selectAll()
+          .where("publication_id", "=", world.publicationId)
+          .execute();
+        if (!isLost && notes.length > 0 && args[0].includes(id)) {
+          isLost = true;
+          return [];
+        }
+        return real(...args);
+      },
+    );
     const slot = { id: slotId, weekday: 1, time: "10:00" };
     const seen = [{ postId: id, at: day("12:00"), to: day("10:00") }];
     await expect(run("mastheadReplan", { slot, seen })).rejects.toThrow();

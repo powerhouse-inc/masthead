@@ -466,9 +466,10 @@ export function unsettledRead(id: string, older?: PHDocument): () => void {
   ) => Promise<PHDocument[]>;
   const spy = vi
     .spyOn(read, "getMany")
-    .mockImplementation((async (...args: unknown[]) =>
+    .mockImplementation(async (...args: unknown[]) =>
       (await real(...args)).flatMap((one) =>
         one.header.id === id ? (older ?? []) : one,
-      )) as never);
+      ),
+    );
   return () => spy.mockRestore();
 }
