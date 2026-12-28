@@ -124,6 +124,7 @@ export function Unclear({ post, channelId }: Row) {
       <Do>
         {!asksLink && (
           <Button
+            decides
             look="solid"
             busy={isBusy}
             onClick={() =>
@@ -148,7 +149,7 @@ export function Unclear({ post, channelId }: Row) {
           </Button>
         )}
         {!again.isOver && (
-          <Button busy={isBusy} onClick={again.sendAgain}>
+          <Button decides busy={isBusy} onClick={again.sendAgain}>
             It isn’t there, send it again
           </Button>
         )}
@@ -226,7 +227,13 @@ export function Failed({
         return change("Choose another image, or none", look);
       case "again":
         return (
-          <Button key={help} look={look} busy={isBusy} onClick={sendAgain}>
+          <Button
+            decides
+            key={help}
+            look={look}
+            busy={isBusy}
+            onClick={sendAgain}
+          >
             Send it again
           </Button>
         );
@@ -259,6 +266,7 @@ export function LeaveOut({
   const names = joined(followers.map((one) => room.channelName(one.channelId)));
   return (
     <Button
+      decides
       look={look}
       busy={isBusy}
       onClick={() =>
@@ -298,7 +306,12 @@ export function NoLink({ post }: { post: PostDoc }) {
         out: {names}.
       </Why>
       <Do>
-        <Button look="solid" busy={isBusy} onClick={() => void leaveOut()}>
+        <Button
+          decides
+          look="solid"
+          busy={isBusy}
+          onClick={() => void leaveOut()}
+        >
           Leave {waiting.length > 1 ? "them" : "it"} out
         </Button>
         <LinkButton href={hrefOf("post", post.id)}>Open the post</LinkButton>

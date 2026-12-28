@@ -1,16 +1,36 @@
 import type { ReactNode } from "react";
-import { useReady } from "../lib/use-newsroom.js";
+import { capital } from "../lib/time.js";
+import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 
 /** Reading goes on without a connection, changing things doesn't. */
 export function Offline() {
-  const { online, warning } = useReady();
+  const { online, warning, asOf } = useReady();
+  const { times } = useRoom();
+  const now = useMinute();
+  const isToday = asOf !== undefined && times.day(asOf) === times.day(now);
+  const time =
+    asOf === undefined
+      ? null
+      : isToday
+        ? times.clockName(asOf)
+        : times.when(asOf, now);
   return (
     <div role="status">
-      {!online && (
+      {!online ? (
         <Note>
-          <b>You are offline.</b> You can go on reading, but the plan may have
-          changed, and nothing you change is saved until the connection is back.
+          <b>Offline.{time !== null && ` As of ${time}.`}</b> You can go on
+          reading and writing. What you write is saved once the connection is
+          back, and until then nothing else can be changed.
         </Note>
+      ) : (
+        time !== null && (
+          // Most of the time the answer is here before anybody could read it.
+          <div className="mh-late">
+            <Note>
+              <b>{capital(`as of ${time}.`)}</b> Masthead is looking for news.
+            </Note>
+          </div>
+        )
       )}
       {warning && <Note>{warning}</Note>}
     </div>

@@ -1,4 +1,5 @@
 /** Moves posts from column to column: the one action that each move means. */
+import { whyStill } from "../../lib/looking.js";
 import { useCallback, useMemo, useState } from "react";
 import {
   goneOnSays,
@@ -11,7 +12,7 @@ import { boardRules, type BoardMove } from "../../lib/board-moves.js";
 import { columnOf, type Column } from "../../lib/board.js";
 import type { MoveRules } from "../../lib/moving.js";
 import type { Answering, PostDoc } from "../../lib/newsroom.js";
-import { stepSeen } from "../../lib/revision.js";
+import { seenIn, stepSeen } from "../../lib/revision.js";
 import {
   useAct,
   useLatest,
@@ -35,7 +36,9 @@ export interface Moved {
 }
 
 export function useBoardMoves(perRow: number) {
-  const { posts, online, actions } = useReady();
+  const ready = useReady();
+  const { posts, actions } = ready;
+  const waits = whyStill(ready);
   const room = useRoom();
   const now = useMinute();
   const latest = useLatest();
@@ -59,7 +62,9 @@ export function useBoardMoves(perRow: number) {
       }
       return back === "withdraw" || back === "archive"
         ? actions[back](id, stepSeen(state))
-        : actions[back](id);
+        : back === "submit"
+          ? actions.submit(id, seenIn(state))
+          : actions.restore(id);
     },
     [actions, latest],
   );
@@ -78,8 +83,9 @@ export function useBoardMoves(perRow: number) {
           case "archive":
             return actions[move.kind](id, stepSeen(state));
           case "submit":
+            return actions.submit(id, seenIn(state));
           case "restore":
-            return actions[move.kind](id);
+            return actions.restore(id);
           default:
             throw new Error(`${move.kind} is nothing to carry out.`);
         }
@@ -101,7 +107,7 @@ export function useBoardMoves(perRow: number) {
   );
 
   const rules = useMemo(() => {
-    const board = boardRules(posts, room, now, online, perRow);
+    const board = boardRules(posts, room, now, waits, perRow);
     async function drop(id: string, key: string): Promise<boolean> {
       const post = posts.find((one) => one.id === id);
       const move = board.moveTo(id, key);
@@ -118,7 +124,7 @@ export function useBoardMoves(perRow: number) {
       return carryOut(post, move);
     }
     return { ...board, drop } satisfies MoveRules;
-  }, [posts, room, now, online, perRow, carryOut]);
+  }, [posts, room, now, waits, perRow, carryOut]);
 
   const close = useCallback(() => setOpened(null), []);
   return { rules, opened, moved, close, carryOut };

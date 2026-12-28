@@ -1,4 +1,5 @@
 /** Moves posts between the slots, and out of them. */
+import { whyStill } from "../../lib/looking.js";
 import { useMemo } from "react";
 import type { MoveRules } from "../../lib/moving.js";
 import { slotRules } from "../../lib/moving-slots.js";
@@ -6,12 +7,14 @@ import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { usePlan } from "../../lib/use-plan.js";
 
 export function useSlotMoves(): MoveRules {
-  const { posts, online } = useReady();
+  const ready = useReady();
+  const { posts } = ready;
+  const waits = whyStill(ready);
   const room = useRoom();
   const now = useMinute();
   const { moveTo, swap, takeOff } = usePlan();
   return useMemo(() => {
-    const rules = slotRules(posts, room, now, online);
+    const rules = slotRules(posts, room, now, waits);
     async function drop(id: string, key: string): Promise<boolean> {
       const post = posts.find((one) => one.id === id);
       const move = rules.moveTo(id, key);
@@ -30,5 +33,5 @@ export function useSlotMoves(): MoveRules {
       }
     }
     return { ...rules, drop };
-  }, [posts, room, now, online, moveTo, swap, takeOff]);
+  }, [posts, room, now, waits, moveTo, swap, takeOff]);
 }

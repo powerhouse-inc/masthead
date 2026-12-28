@@ -206,7 +206,13 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
           }}
         />
       </div>
-      <Button look="solid" type="submit" busy={isBusy} busyLabel="Saving">
+      <Button
+        decides
+        look="solid"
+        type="submit"
+        busy={isBusy}
+        busyLabel="Saving"
+      >
         {label}
       </Button>
       {isUnsure && (
@@ -216,7 +222,7 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
             everybody read the post there?
           </p>
           <Do>
-            <Button busy={isBusy} onClick={() => save(true)}>
+            <Button decides busy={isBusy} onClick={() => save(true)}>
               Yes, everybody can read it
             </Button>
             <LinkButton href={url.trim()} away>

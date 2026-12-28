@@ -51,7 +51,12 @@ function PutIn({
   const { moveTo, isBusy } = usePlan();
   return (
     <div className="grid justify-items-start gap-1.25">
-      <Button wrap busy={isBusy} onClick={() => void moveTo(post, slot)}>
+      <Button
+        decides
+        wrap
+        busy={isBusy}
+        onClick={() => void moveTo(post, slot)}
+      >
         Put in “{titleOf(post)}”
       </Button>
       <p className="text-mh-sm text-mh-ink-soft">Approved, and has no slot.</p>

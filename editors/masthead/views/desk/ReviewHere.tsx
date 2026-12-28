@@ -275,6 +275,7 @@ function Approve({
         </Button>
       ) : (
         <Button
+          decides
           look="solid"
           busy={isBusy}
           busyLabel="Approving"

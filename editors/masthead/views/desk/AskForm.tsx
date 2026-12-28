@@ -137,6 +137,7 @@ export function AskForm({
         ) : (
           <>
             <Button
+              decides
               look="solid"
               type="submit"
               busy={isBusy}

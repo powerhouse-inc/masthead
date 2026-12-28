@@ -29,6 +29,15 @@ A first draft is black until its first review.
 | Archived          | Put away. Its text stays as it was                                                   | deleted                           |
 | Failed            | A place refused it, or didn't get it                                                 | not posted                        |
 
+## Saved or not
+
+| Word             | What it is                                                                                                                              | Not              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Saved            | The server has it                                                                                                                       | synced, stored   |
+| Not saved        | It is on this page or this device only. Words that wait for their person are on the desk, with “Yours, not saved” and “In the post now” | draft, pending   |
+| Offline          | No connection. “Offline. As of 14:05.” names the last answer of the server                                                              | disconnected     |
+| Looking for news | The page was opened or woken up, and the server hasn't answered yet. Until then nothing can be decided                                  | loading, syncing |
+
 ## Where it goes
 
 | Word        | What it is                                                         | Not                  |

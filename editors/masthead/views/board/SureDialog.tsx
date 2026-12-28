@@ -63,7 +63,7 @@ export function SureDialog({
     <Dialog title={title} onClose={onClose}>
       <p>{says}</p>
       <div className="mt-5 flex flex-wrap gap-2">
-        <Button look="solid" busy={isBusy} onClick={() => void yes()}>
+        <Button decides look="solid" busy={isBusy} onClick={() => void yes()}>
           {label}
         </Button>
         <Button onClick={onClose}>

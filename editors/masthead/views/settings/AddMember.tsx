@@ -1,4 +1,4 @@
-/** Somebody new, from the link they need to the address that they send back. */
+/** Somebody new, from the address that they send to the link they need. */
 import { useState, type FormEvent } from "react";
 import type { Role } from "../../../../lib/roles.js";
 import { walletAddress } from "../../../../lib/typed.js";
@@ -44,10 +44,21 @@ export function AddMember({ onClose }: { onClose: () => void }) {
       <form className="grid gap-5" noValidate onSubmit={save}>
         <ol className="mh-steps">
           <li>
+            <span>
+              They sign in in Connect, with the button at the bottom left. The
+              same button then shows their address, which starts with 0x. They
+              copy it and send it to you.
+            </span>
+          </li>
+          <li>
+            <span>Enter it here, and add them.</span>
+          </li>
+          <li>
             <div className="grid gap-2">
               <span>
-                Send them the address of this publication. In Connect, they add
-                it as a drive and sign in.
+                Then send them the address of this publication. In Connect, they
+                add it as a drive. It doesn’t open for them before they are a
+                member.
               </span>
               {driveAddress !== null && (
                 <CopyAddress
@@ -56,15 +67,6 @@ export function AddMember({ onClose }: { onClose: () => void }) {
                 />
               )}
             </div>
-          </li>
-          <li>
-            <span>
-              Masthead then shows them an address of their own, which starts
-              with 0x. They copy it and send it to you.
-            </span>
-          </li>
-          <li>
-            <span>Enter it here.</span>
           </li>
         </ol>
         <Field
