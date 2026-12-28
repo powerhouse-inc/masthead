@@ -31,6 +31,14 @@ export interface PostsDB {
     drive_id: string;
     /** It has moved away since, and old links still lead to it. */
     is_former: boolean;
+    /** It is about to get the address, and may never have had it. */
+    is_pending: boolean;
+    /**
+     * Whose former address it was, taken over on purpose. That one gets it back
+     * if the move breaks off, or if nothing was ever out here.
+     */
+    before_publication_id: string | null;
+    before_drive_id: string | null;
   };
   /** What the door was about to pass on, for whoever sends it again. */
   sent: {
@@ -156,6 +164,9 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
     .addColumn("drive_id", "varchar(255)", (col) => col.notNull())
     .addColumn("is_former", "boolean", (col) => col.notNull())
+    .addColumn("is_pending", "boolean", (col) => col.notNull())
+    .addColumn("before_publication_id", "varchar(255)")
+    .addColumn("before_drive_id", "varchar(255)")
     .execute();
   await db.schema
     .createTable("sent")

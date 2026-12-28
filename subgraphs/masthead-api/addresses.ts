@@ -5,7 +5,9 @@
  *
  * An address is entered before a publication gets it, and the one that it had is
  * given up afterwards. So whatever breaks off leaves one too many at most, never
- * one that is missing, and the next start gives that up (`settleAddress`).
+ * one that is missing, and the next start gives that up (`settleAddress`). An
+ * address is `is_pending` until then, so nobody takes one that was never used for
+ * an earlier address with links to it.
  */
 import { isAnswer, logFailure, problem } from "./errors.js";
 import { ownTables } from "./accepted.js";
@@ -33,6 +35,14 @@ export interface Holder {
   driveId: string;
 }
 
+const beforeIn = (row: Row): Holder | null =>
+  row.before_publication_id === null || row.before_drive_id === null
+    ? null
+    : {
+        publicationId: row.before_publication_id,
+        driveId: row.before_drive_id,
+      };
+
 const holderOf = (publication: PublicationDocument): Holder => ({
   publicationId: publication.header.id,
   driveId: driveOf(publication),
@@ -42,11 +52,16 @@ const holderOf = (publication: PublicationDocument): Holder => ({
  * Which publication has this address, or had it last, for whoever shows
  * something at it. `isFormer` if it has moved away since. Nothing if nobody has.
  * Whether the publication still is there, or is switched on, is another question.
+ *
+ * `before` is whose links led there until this one took it over, as long as it
+ * is known. They can go on until something is out here.
  */
 export async function publicationAt(
   { relationalDb }: Parameters<typeof postTables>[0],
   slug: string,
-): Promise<(Holder & { isFormer: boolean }) | undefined> {
+): Promise<
+  (Holder & { isFormer: boolean; before: Holder | null }) | undefined
+> {
   const db = await postTables({ relationalDb });
   const row = await db
     .selectFrom("addresses")
@@ -58,23 +73,33 @@ export async function publicationAt(
       publicationId: row.publication_id,
       driveId: row.drive_id,
       isFormer: row.is_former,
+      before: beforeIn(row),
     }
   );
 }
 
+/** Whoever has an address, and then whoever had it before, by their ids. */
+export type Holders = readonly string[];
+
 /**
- * The publication of every address, for whoever is asked too often to look each
- * time. As `publicationAt` has it.
+ * The same for every address, for whoever is asked too often to look each time.
  */
 export async function allAddresses({
   relationalDb,
-}: Parameters<typeof postTables>[0]): Promise<Map<string, string>> {
+}: Parameters<typeof postTables>[0]): Promise<Map<string, Holders>> {
   const db = await postTables({ relationalDb });
   const rows = await db
     .selectFrom("addresses")
-    .select(["slug", "publication_id"])
+    .select(["slug", "publication_id", "before_publication_id"])
     .execute();
-  return new Map(rows.map((row) => [row.slug, row.publication_id]));
+  return new Map(
+    rows.map((row) => [
+      row.slug,
+      [row.publication_id, row.before_publication_id].filter(
+        (id) => id !== null,
+      ),
+    ]),
+  );
 }
 
 // ── rows ──────────────────────────────────────────────────────────────────
@@ -97,10 +122,26 @@ async function replace(was: Row, next: Omit<Row, "slug">): Promise<boolean> {
     .where("slug", "=", was.slug)
     .where("publication_id", "=", was.publication_id)
     .where("is_former", "=", was.is_former)
+    .where("is_pending", "=", was.is_pending)
     .returning("slug")
     .execute();
   return done.length > 0;
 }
+
+/** Takes the row away if it still is as it was read. */
+async function drop(was: Row): Promise<void> {
+  const db = await ownTables();
+  await db
+    .deleteFrom("addresses")
+    .where("slug", "=", was.slug)
+    .where("publication_id", "=", was.publication_id)
+    .where("is_former", "=", was.is_former)
+    .where("is_pending", "=", was.is_pending)
+    .execute();
+}
+
+const isOf = (row: Row, { publicationId }: Holder) =>
+  row.publication_id === publicationId;
 
 /** Whether nobody needs the address any more, for certain. */
 const isFree = async ({ publication_id, drive_id }: Row): Promise<boolean> =>
@@ -118,15 +159,16 @@ type Taken =
  * lets one of two through who want the same at once.
  */
 async function take(
-  { publicationId, driveId }: Holder,
+  holder: Holder,
   slug: string,
-  takeOver = false,
+  { takeOver = false, isPending = false } = {},
 ): Promise<Taken> {
   const db = await ownTables();
   const next = {
-    publication_id: publicationId,
-    drive_id: driveId,
-    is_former: false,
+    publication_id: holder.publicationId,
+    drive_id: holder.driveId,
+    ...{ is_former: false, is_pending: isPending },
+    ...{ before_publication_id: null, before_drive_id: null },
   };
   for (let tries = 0; tries < 5; tries++) {
     const entered = await db
@@ -138,13 +180,56 @@ async function take(
     if (entered.length > 0) return { outcome: "ours", before: undefined };
     const before = await rowAt(slug);
     if (!before) continue;
-    const isOurs = before.publication_id === publicationId;
-    if (!isOurs && !(before.is_former && takeOver) && !(await isFree(before))) {
+    if (isOf(before, holder)) {
+      // One that it has, or had, needn't be given back if this breaks off.
+      const kept = {
+        before_publication_id: before.before_publication_id,
+        before_drive_id: before.before_drive_id,
+      };
+      const isNew = isPending && before.is_pending;
+      const mine = { ...next, ...kept, is_pending: isNew };
+      if (await replace(before, mine)) return { outcome: "ours", before };
+      continue;
+    }
+    const wasFree = await isFree(before);
+    if (!wasFree && !(before.is_former && takeOver)) {
       return { outcome: before.is_former ? "former" : "taken" };
     }
-    if (await replace(before, next)) return { outcome: "ours", before };
+    const mine: Row = {
+      ...{ slug, ...next },
+      ...(!wasFree && {
+        before_publication_id: before.publication_id,
+        before_drive_id: before.drive_id,
+      }),
+    };
+    if (!(await replace(before, mine))) continue;
+    // It can have been finished since it was looked at, and count on its address.
+    if (!wasFree || (await isFree(before))) return { outcome: "ours", before };
+    const { slug: _, ...back } = before;
+    await replace(mine, back);
+    return { outcome: "taken" };
   }
   return { outcome: "taken" };
+}
+
+/** The publication doesn't have this address, or not any more. */
+async function giveUp(row: Row, hadReaders: boolean): Promise<void> {
+  const { slug: _, ...rest } = row;
+  // It never had it, or nobody can have a link to it there.
+  if (row.is_pending || !hadReaders) {
+    const before = beforeIn(row);
+    if (!before) return drop(row);
+    await replace(row, {
+      ...{ publication_id: before.publicationId, drive_id: before.driveId },
+      ...{ is_former: true, is_pending: false },
+      ...{ before_publication_id: null, before_drive_id: null },
+    });
+    return;
+  }
+  await replace(row, {
+    ...{ ...rest, is_former: true },
+    ...{ before_publication_id: null, before_drive_id: null },
+  });
 }
 
 /** The publication has the address `slug`, so it gives up the others. */
@@ -154,21 +239,19 @@ async function giveUpOthers(
   hadReaders: boolean,
 ): Promise<void> {
   const db = await ownTables();
-  if (hadReaders) {
-    await db
-      .updateTable("addresses")
-      .set({ is_former: true })
-      .where("publication_id", "=", publicationId)
-      .where("slug", "!=", slug)
-      .execute();
-    return;
-  }
-  await db
-    .deleteFrom("addresses")
+  const rows = await db
+    .selectFrom("addresses")
+    .selectAll()
     .where("publication_id", "=", publicationId)
-    .where("slug", "!=", slug)
     .where("is_former", "=", false)
     .execute();
+  for (const row of rows) {
+    if (row.slug !== slug) await giveUp(row, hadReaders);
+    else if (row.is_pending) {
+      const { slug: _, ...rest } = row;
+      await replace(row, { ...rest, is_pending: false });
+    }
+  }
 }
 
 /** For a publication that is deleted, or was never finished. */
@@ -195,8 +278,16 @@ async function enter(publication: PublicationDocument): Promise<void> {
   await requireCurrent(publication);
   const holder = holderOf(publication);
   // It uses the address, whoever had it before.
-  const { outcome } = await take(holder, slug, true);
-  if (outcome === "ours") return;
+  const { outcome } = await take(holder, slug, { takeOver: true });
+  if (outcome === "ours") {
+    // It can have moved away since it was read, and given up what it had then.
+    const now = await ifNotGone(holder.publicationId);
+    if (now && isPublication(now) && now.state.global.slug !== slug) {
+      const row = await rowAt(slug);
+      if (row && isOf(row, holder) && !row.is_former) await giveUp(row, false);
+    }
+    return;
+  }
   const other = await rowAt(slug);
   if (other) tellShared(holder.publicationId, slug, other.publication_id);
 }
@@ -257,11 +348,12 @@ export async function settleAddress(
   const db = await ownTables();
   const rows = await db
     .selectFrom("addresses")
-    .select("slug")
+    .select(["slug", "is_pending"])
     .where("publication_id", "=", holder.publicationId)
     .where("is_former", "=", false)
     .execute();
-  if (rows.length === 1 && rows[0].slug === slug) return;
+  const [first] = rows;
+  if (rows.length === 1 && first.slug === slug && !first.is_pending) return;
   await enter(publication);
   await giveUpOthers(holder, slug, hadReaders);
 }
@@ -319,7 +411,7 @@ export async function moveTo(
 ): Promise<void> {
   const holder = holderOf(publication);
   await enterMissing();
-  const taken = await take(holder, slug, takeOver);
+  const taken = await take(holder, slug, { takeOver, isPending: true });
   if (taken.outcome !== "ours") {
     throw taken.outcome === "taken"
       ? problem(
@@ -355,20 +447,13 @@ export async function moveTo(
 
 /** Puts back what was there before the publication was entered. */
 async function undo(
-  { publicationId, driveId }: Holder,
+  holder: Holder,
   slug: string,
   before: Row | undefined,
 ): Promise<void> {
-  if (before) {
-    const { slug: _, ...rest } = before;
-    const now = { slug, publication_id: publicationId, drive_id: driveId };
-    await replace({ ...now, is_former: false }, rest);
-    return;
-  }
-  const db = await ownTables();
-  await db
-    .deleteFrom("addresses")
-    .where("slug", "=", slug)
-    .where("publication_id", "=", publicationId)
-    .execute();
+  const row = await rowAt(slug);
+  if (!row || !isOf(row, holder)) return;
+  if (!before) return drop(row);
+  const { slug: _, ...rest } = before;
+  await replace(row, rest);
 }

@@ -82,7 +82,7 @@ describe("an address", () => {
     const one = await api.create(admin);
     await expect(at("the-daily")).resolves.toEqual({
       ...holderOf(one),
-      isFormer: false,
+      ...{ isFormer: false, before: null },
     });
     await expect(at("nobodys")).resolves.toBeUndefined();
     await change(one, { slug: "news" });
@@ -236,7 +236,67 @@ it("is another one if somebody got it just before the publication was finished",
   await expect(at("the-daily-2")).resolves.toMatchObject(holderOf(one));
 });
 
+it("stays with a publication that is finished while somebody else asks for it", async () => {
+  const other = await api.create(stranger, { name: "Other" });
+  const { permissions } = api;
+  const grant = permissions.grantPermission.bind(permissions);
+  const users = permissions.getUserDocuments.bind(permissions);
+  const isOver = Promise.withResolvers<void>();
+  let asking: Promise<unknown> | undefined;
+  vi.spyOn(permissions, "grantPermission").mockImplementation(
+    async (id, address, ...rest) => {
+      if (address === "masthead:all-publications" && !asking) {
+        const isHeld = Promise.withResolvers<void>();
+        // Whoever asks has heard that it isn't finished, and goes on too late.
+        const second = vi.spyOn(permissions, "getUserDocuments");
+        let count = 0;
+        second.mockImplementation(async (...args) => {
+          const answer = await users(...args);
+          const isTheirs = args[0].endsWith("publications") && ++count === 2;
+          if (isTheirs) {
+            isHeld.resolve();
+            await isOver.promise;
+          }
+          return answer;
+        });
+        asking = change(other, { slug: "the-daily" }, stranger).catch(
+          (error: unknown) => error,
+        );
+        await isHeld.promise;
+        second.mockRestore();
+      }
+      return grant(id, address, ...rest);
+    },
+  );
+  const one = await api.create(admin);
+  isOver.resolve();
+  await expect(asking).resolves.toMatchObject(refusal("SLUG_TAKEN", /./));
+  expect([slugOf(one), slugOf(other)]).toEqual(["the-daily", "other"]);
+  await expect(at("the-daily")).resolves.toMatchObject(holderOf(one));
+});
+
 describe("publications from before the table", () => {
+  it("don't keep an address that they leave while they are entered", async () => {
+    const one = await api.create(admin);
+    const other = await api.create(stranger, { name: "Other" });
+    await giveUpAll(one.publicationId);
+    let isMoved = false;
+    // It moves right after somebody else's call has read it.
+    const { read } = switchboard().client;
+    const log = read.getOperations.bind(read);
+    vi.spyOn(read, "getOperations").mockImplementation(async (id, ...rest) => {
+      const answer = await log(id, ...rest);
+      if (id === one.publicationId && !isMoved) {
+        isMoved = true;
+        await change(one, { slug: "news" });
+      }
+      return answer;
+    });
+    await change(other, { slug: "elsewhere" }, stranger);
+    expect(isMoved).toBe(true);
+    await expect(slugs()).resolves.toEqual(["elsewhere", "news"]);
+  });
+
   it("are entered before anybody else gets an address, the oldest first", async () => {
     const one = await api.create(admin);
     await forgetAll();
@@ -306,7 +366,7 @@ describe("an address that somebody had before", () => {
     const one = await moved();
     await expect(at("the-daily")).resolves.toEqual({
       ...holderOf(one),
-      isFormer: true,
+      ...{ isFormer: true, before: null },
     });
     const two = await api.create(stranger);
     expect(slugOf(two)).toBe("the-daily-2");
@@ -331,14 +391,64 @@ describe("an address that somebody had before", () => {
     ).rejects.toBe(no);
     await expect(at("the-daily")).resolves.toEqual({
       ...holderOf(one),
-      isFormer: true,
+      ...{ isFormer: true, before: null },
     });
     const write = () => writeSlug(two, "the-daily");
     await moveTo(publication, "the-daily", write, takeOver);
     await expect(at("the-daily")).resolves.toEqual({
       ...holderOf(two),
-      isFormer: false,
+      ...{ isFormer: false, before: holderOf(one) },
     });
+  });
+
+  it("goes back to whoever had it if the new one leaves, and nothing was ever out there", async () => {
+    const one = await moved();
+    const two = await api.create(stranger);
+    await change(two, { slug: "the-daily", takeOver: true }, stranger);
+    await change(two, { slug: "elsewhere" }, stranger);
+    await expect(at("the-daily")).resolves.toEqual({
+      ...holderOf(one),
+      ...{ isFormer: true, before: null },
+    });
+  });
+
+  it("goes back to whoever had it if a takeover breaks off", async () => {
+    const one = await moved();
+    const two = await api.create(stranger);
+    const lost = new Error("the process is gone");
+    await expect(
+      moveTo(
+        ...([await publicationIn(two), "the-daily"] as const),
+        () => Promise.reject(lost),
+        { takeOver: true },
+      ),
+    ).rejects.toBe(lost);
+    await settleAddress(await publicationIn(two), true);
+    await expect(at("the-daily")).resolves.toEqual({
+      ...holderOf(one),
+      ...{ isFormer: true, before: null },
+    });
+  });
+
+  it("is never one that the publication never had", async () => {
+    const one = await api.create(admin);
+    const lost = new Error("the process is gone");
+    const publication = await publicationIn(one);
+    await expect(
+      moveTo(publication, "never-had", () => Promise.reject(lost), {
+        hadReaders: true,
+      }),
+    ).rejects.toBe(lost);
+    await settleAddress(publication, true);
+    await expect(slugs()).resolves.toEqual(["the-daily"]);
+    // The same without a restart, by the next change.
+    await expect(
+      moveTo(publication, "never-had", () => Promise.reject(lost)),
+    ).rejects.toBe(lost);
+    await moveTo(publication, "news", () => writeSlug(one, "news"), {
+      hadReaders: true,
+    });
+    await expect(slugs()).resolves.toEqual(["news", "the-daily"]);
   });
 });
 

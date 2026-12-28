@@ -8,7 +8,7 @@
  * that hasn't is the same as none, also by the time that the answer takes.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
-import { allAddresses } from "../addresses.js";
+import { allAddresses, type Holders } from "../addresses.js";
 import { logFailure } from "../errors.js";
 import {
   findPublication,
@@ -52,7 +52,7 @@ export function createDirectory({
   let entries: Promise<Map<string, Entry>> | undefined;
   /** Whose each address is, or was last. */
   let addresses:
-    | { all: Promise<Map<string, string>>; since: number }
+    | { all: Promise<Map<string, Holders>>; since: number }
     | undefined;
 
   /** The task's result for all who ask, and again after a failure. */
@@ -79,7 +79,7 @@ export function createDirectory({
    * All of them at once: so nobody can tell an address that nobody has from that
    * of a blog without articles, and a flood of made-up ones costs nothing.
    */
-  function whose(): Promise<Map<string, string>> {
+  function whose(): Promise<Map<string, Holders>> {
     if (addresses && performance.now() - addresses.since < OLD_MS) {
       return addresses.all;
     }
@@ -139,9 +139,10 @@ export function createDirectory({
      */
     async at(slug: string): Promise<Where | undefined> {
       // Both, or the first question would tell the two apart.
-      const [addresses] = await Promise.all([whose(), all()]);
-      const publicationId = addresses.get(slug);
-      return publicationId === undefined ? undefined : of(publicationId);
+      const [addresses, blogs] = await Promise.all([whose(), all()]);
+      // Until something is out there, old links go on leading to whoever had it.
+      const holder = addresses.get(slug)?.find((id) => blogs.has(id));
+      return holder === undefined ? undefined : of(holder);
     },
 
     /** For a publication whose first article may have just gone out. */
