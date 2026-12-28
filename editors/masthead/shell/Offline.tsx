@@ -1,4 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { can } from "../../../lib/roles.js";
+import { adminsOf } from "../lib/room.js";
+import { curly } from "../lib/time.js";
+import { usePublishing } from "../lib/use-known.js";
 import { useMinute, useReady, useRoom } from "../lib/use-newsroom.js";
 
 /** Most of the time the answer is here before anybody could read that. */
@@ -20,7 +24,11 @@ function useIsLong(isOn: boolean): boolean {
 /** Reading goes on without a connection, changing things doesn't. */
 export function Offline() {
   const { online, warning, asOf } = useReady();
-  const { times } = useRoom();
+  const room = useRoom();
+  const { times, me } = room;
+  // Every sentence about a time would be wrong without it.
+  const publishing = usePublishing();
+  const isAdmin = can(me.role, "manageMembers", false);
   const now = useMinute();
   const isLong = useIsLong(online && asOf !== undefined);
   const isToday = asOf !== undefined && times.day(asOf) === times.day(now);
@@ -46,7 +54,19 @@ export function Offline() {
           </Note>
         )
       )}
-      {warning && <Note>{warning}</Note>}
+      {publishing?.isOff && (
+        <Note>
+          {isAdmin ? (
+            curly(publishing.troubles.join(" "))
+          ) : (
+            <>
+              <b>Publishing is switched off,</b> so nothing goes out, whatever
+              its slot says. Ask {adminsOf(room)}.
+            </>
+          )}
+        </Note>
+      )}
+      {warning && <Note>{curly(warning)}</Note>}
     </div>
   );
 }

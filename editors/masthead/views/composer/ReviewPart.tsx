@@ -13,6 +13,8 @@ import { useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk } from "../../lib/verdicts.js";
 import { Button, useSure } from "../../ui/index.js";
 import { AskForm } from "../desk/AskForm.js";
+import { HeldBack } from "../PublishingNotes.js";
+import { MaybeOutList } from "../MayBeOut.js";
 import type { Draft, DraftView } from "./draft.js";
 import type { Goal } from "./goal.js";
 import { Ledger } from "./Ledger.js";
@@ -52,7 +54,10 @@ export const ReviewPart = memo(function ReviewPart(props: ReviewPartProps) {
   const part = useFocusKeeper<HTMLDivElement>(headline);
   return (
     <div ref={part} className="mh-sign">
+      <HeldBack post={post} />
       {children}
+      {/* In a review, it is among what has to be read. */}
+      {!isOut && status !== "IN_REVIEW" && <MaybeOutList post={post} />}
       {!isOut && isMarked(post.state) && (
         <WhatIsNew reading={reading} post={typed} />
       )}

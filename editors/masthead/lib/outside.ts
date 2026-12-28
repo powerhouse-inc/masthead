@@ -57,13 +57,16 @@ export const isSameText = (one: PostDoc, other: PostDoc) =>
   one === other || fingerprintOf(one.state) === fingerprintOf(other.state);
 
 /**
- * A post as somebody has opened it, with what has become of its images since:
- * a copy can arrive while they read, and that changes nothing in the text.
+ * A post as somebody has opened it, with what the server has found out since: a
+ * copy of an image can arrive while they read, or that it may be out somewhere,
+ * and that changes nothing in the text.
  */
 export const shownOf = (read: PostDoc | null, now: PostDoc): PostDoc | null =>
-  read === null || read.outside === now.outside || !isSameText(read, now)
+  read === null ||
+  (read.outside === now.outside && read.mayBeOut === now.mayBeOut) ||
+  !isSameText(read, now)
     ? read
-    : { ...read, outside: now.outside };
+    : { ...read, outside: now.outside, mayBeOut: now.mayBeOut };
 
 export const hostOf = (url: string): string =>
   URL.parse(url)?.host ?? "another server";

@@ -32,7 +32,7 @@ export const TIME = "{ mastheadTime }";
 export const FEATURES = "{ mastheadFeatures { ready missing } }";
 /** What keeps posts from going out. Everybody may ask for it. */
 export const PUBLISHING =
-  "{ mastheadFeatures { publishingTroubles publicAddressMissing } }";
+  "{ mastheadFeatures { publishing publishingTroubles publicAddressMissing } }";
 const HELD_POST = "{ postId reason since passes }";
 /** For admins. */
 export const HELD = `

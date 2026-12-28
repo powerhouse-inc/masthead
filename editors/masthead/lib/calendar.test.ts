@@ -353,7 +353,7 @@ describe("a teaser on the next day", () => {
     expect(as("SENDING")).toEqual({ ...calm, stage: "sending" });
     expect(as("SENT")).toEqual(calm);
     expect(as("FAILED")).toEqual({ ...calm, trouble: "X failed" });
-    expect(as("UNCLEAR")).toEqual({ ...calm, trouble: "Check X" });
+    expect(as("UNCLEAR")).toEqual({ ...calm, trouble: "Look if it is on X" });
   });
 });
 

@@ -96,6 +96,7 @@ export function publicationActions(
   return {
     publishing: () =>
       answer(memory, () => ({
+        isOff: !memory.isPublishing(),
         troubles: memory.isPublishing() ? [] : [TURNED_OFF],
         publicAddressMissing: memory.publicAddressMissing(),
         held: can(memory.me().role, "manageMembers", false)

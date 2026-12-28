@@ -9,6 +9,7 @@ import { Post } from "../../../../document-models/post/index.js";
 import type { Problem } from "../../../../lib/compose.js";
 import type { PostDoc, ReviewActions } from "../newsroom.js";
 import { whyImagesWait } from "../outside.js";
+import { isSameOut, OUT_MEANWHILE } from "../may-be-out.js";
 import { Refused } from "./errors.js";
 import type { Change, Step } from "./sending.js";
 import type { Work } from "./work.js";
@@ -74,10 +75,19 @@ export function reviewActions(work: Work): ReviewActions {
     isYes: boolean,
     stepWith: (rules: ReviewRules) => Step,
     ended: (change: Change) => T,
+    channelId?: string,
   ) =>
     run(
       async (until) => {
         const waits = () => (isYes ? whyImagesWait(work.post(read.id)) : null);
+        // Nothing that the person signs says where it may be out. So the page
+        // looks once more, and they read what has come in since.
+        if (isYes && channelId === undefined) {
+          await watch.fresh(until);
+          if (!isSameOut(read.mayBeOut, work.post(read.id).mayBeOut)) {
+            throw new Refused(OUT_MEANWHILE, "REFUSED");
+          }
+        }
         const why = waits();
         if (why !== null) throw new Refused(why, "REFUSED");
         try {
@@ -121,11 +131,17 @@ export function reviewActions(work: Work): ReviewActions {
     requestChanges: (read, comment) =>
       answered(read, false, ofPost(read, comment), () => undefined),
     approveDestination: (read, channelId) =>
-      answered(read, true, ofPlace(read, channelId), () => {
-        const { deliveries } = work.post(read.id).state;
-        const place = deliveries.find((one) => one.channelId === channelId);
-        return place?.approved ? "approved" : "waiting";
-      }),
+      answered(
+        read,
+        true,
+        ofPlace(read, channelId),
+        () => {
+          const { deliveries } = work.post(read.id).state;
+          const place = deliveries.find((one) => one.channelId === channelId);
+          return place?.approved ? "approved" : "waiting";
+        },
+        channelId,
+      ),
     requestDestinationChanges: (read, channelId, comment) =>
       answered(read, false, ofPlace(read, channelId, comment), () => undefined),
   };

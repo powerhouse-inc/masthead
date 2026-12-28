@@ -118,8 +118,8 @@ describe("where a post stands, in a few words", () => {
     expect(says("kettle")).toBe("Waits for Dario");
     expect(says("cafe")).toBe("Changes asked for!");
     expect(says("tram")).toBe("LinkedIn needs a new sign-in!");
-    expect(says("letter41")).toBe("Waits for a link!");
-    expect(says("glue")).toBe("Check a channel!");
+    expect(says("letter41")).toBe("Publish it on Substack!");
+    expect(says("glue")).toBe("Look if it is on Bluesky!");
     expect(says("solder")).toBe("Missed its slot!");
     expect(says("zip")).toBe("Draft");
     expect(says("piano")).toBe("Idea");

@@ -3,13 +3,14 @@
  * this also knows what time it is: once its slot has come, a post is about to go
  * out, late, or in need of another slot, before anything in it has changed.
  */
-import type { Delivery, PostState } from "./newsroom.js";
+import type { PostState } from "./newsroom.js";
 import {
   heldPlaces,
   placeTrouble,
   refusalTrouble,
   whyRefused,
 } from "./places.js";
+import { placeToDo } from "./place-words.js";
 import type { Room } from "./room.js";
 import { GRACE, isLate } from "./runsheet.js";
 import {
@@ -66,14 +67,6 @@ export function planLook(
     : { ...plain, text: "Goes out any moment" };
 }
 
-/** What a person has to do about a place that was tried already. */
-const TROUBLE: Partial<Record<Delivery["status"], (name: string) => string>> = {
-  FAILED: (name) => `${name} failed`,
-  UNCLEAR: (name) => `Check ${name}`,
-  NEEDS_ACTION: (name) => `Publish it on ${name}`,
-  NEEDS_APPROVAL: (name) => `${name} needs an approval`,
-};
-
 export interface FollowingLook {
   /** Black, if they get it by themselves, and calm once they have been tried. */
   tone: "ink" | "pencil" | "held" | "out";
@@ -95,10 +88,7 @@ export function followingLook(
       status !== "QUEUED",
   );
   const wentWrong = tried
-    .flatMap(
-      ({ channelId, status }) =>
-        TROUBLE[status]?.(room.channelName(channelId)) ?? [],
-    )
+    .flatMap((delivery) => placeToDo(delivery, room) ?? [])
     .at(0);
   if (tried.length === channels.length) {
     const isSending = tried.some(({ status }) => status === "SENDING");

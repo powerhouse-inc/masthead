@@ -1,3 +1,4 @@
+import { FORMAT } from "./kept-copy.js";
 import { describe, expect, it, vi } from "vitest";
 import type { LiveNewsroom } from "./live-newsroom.js";
 import { memoryShelf } from "./shelf.js";
@@ -9,7 +10,7 @@ const BO = "0xbo";
 async function device() {
   const shelf = memoryShelf();
   for (const address of [ADA, BO]) {
-    const about = { format: 1, visitedAt: Date.now(), time: 1, offset: 0 };
+    const about = { format: FORMAT, visitedAt: Date.now(), time: 1, offset: 0 };
     await shelf.set({
       [`copy ${address} drive base`]: { posts: "All of them" },
       [`about ${address} drive base`]: about,

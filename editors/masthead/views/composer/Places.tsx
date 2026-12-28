@@ -8,11 +8,13 @@ import {
 } from "react";
 import type { Problem } from "../../../../lib/compose.js";
 import type { Delivery, PostDoc } from "../../lib/newsroom.js";
+import { placeToDo, placeWord } from "../../lib/place-words.js";
 import { channelStands, placesOf } from "../../lib/places.js";
 import { delayText } from "../../lib/time.js";
 import type { WhatIsNew } from "../../lib/what-is-new.js";
 import { isMarked } from "../../lib/ink.js";
 import { isOfPost } from "../../lib/now.js";
+import type { Room } from "../../lib/room.js";
 import { useRoom } from "../../lib/use-newsroom.js";
 import { ChannelMark } from "../../ui/index.js";
 import { spotOf } from "./advice.js";
@@ -45,17 +47,13 @@ const SHORT: Partial<Record<Problem["code"], string>> = {
 };
 
 /** Once it is on its way, that matters more than its length. */
-const OUT: Partial<
-  Record<Delivery["status"], { text: string; isBad?: boolean }>
-> = {
-  SENT: { text: "Out" },
-  SENDING: { text: "Going out" },
-  SKIPPED: { text: "Left out" },
-  FAILED: { text: "Failed", isBad: true },
-  UNCLEAR: { text: "Look if it is there", isBad: true },
-  NEEDS_ACTION: { text: "Waits for a person", isBad: true },
-  NEEDS_APPROVAL: { text: "Needs an approval", isBad: true },
-};
+const outOf = (delivery: Delivery, room: Room) =>
+  delivery.status === "WAITING" || delivery.status === "QUEUED"
+    ? undefined
+    : {
+        text: placeWord(delivery, room),
+        isBad: placeToDo(delivery, room) !== null,
+      };
 
 /** The channel comes first: without it, nothing of the rest matters. */
 function stateOf(
@@ -160,7 +158,7 @@ export const Places = memo(function Places({
           const delivery = post.state.deliveries.find(
             (one) => one.channelId === channelId,
           );
-          const gone = delivery && OUT[delivery.status];
+          const gone = delivery && outOf(delivery, room);
           const isTrouble = delivery
             ? gone?.isBad
             : found.some(

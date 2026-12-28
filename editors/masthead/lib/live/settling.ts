@@ -89,13 +89,17 @@ export function publicationActions(work: Work): PublicationActions {
       ),
     publishing: () =>
       run(async (until) => {
-        const { publishingTroubles, publicAddressMissing } = await call<{
+        const features = await call<{
+          publishing: boolean;
           publishingTroubles: string[];
           publicAddressMissing: string | null;
         }>(until, queries.PUBLISHING);
         const isAdmin = can(copy().me.role, "manageMembers", false);
         const held = isAdmin ? await call<HeldPost[]>(until, queries.HELD) : [];
-        return { troubles: publishingTroubles, publicAddressMissing, held };
+        const { publishingTroubles: troubles, publicAddressMissing } = features;
+        // Right after a start it isn't on yet, and nothing is wrong.
+        const isOff = !features.publishing && troubles.length > 0;
+        return { isOff, troubles, publicAddressMissing, held };
       }),
     setReviewRules: (rules) => done(queries.SET_REVIEW_RULES, rules),
     setAiSettings: (input) => done(queries.SET_AI_SETTINGS, input),

@@ -14,9 +14,10 @@ import type {
   PostState,
 } from "./newsroom.js";
 import { hostOf, outsideIn } from "./outside.js";
-import { placesOf } from "./places.js";
+import { MAYBE_OUT, maybeOutKey, maybeOutOf } from "./may-be-out.js";
+import { inSentence, placesOf } from "./places.js";
 import type { Room } from "./room.js";
-import { joined } from "./time.js";
+import { capital, joined } from "./time.js";
 import type { Field } from "./words.js";
 
 export type PartKey =
@@ -28,7 +29,9 @@ export type PartKey =
   /** An image or a video, with its description. */
   | `file:${string}`
   /** Masthead's copy of an image from another server, by its address. */
-  | `outside:${string}`;
+  | `outside:${string}`
+  /** That it may be out on a channel already. */
+  | `out:${string}`;
 
 export interface NewPart {
   key: PartKey;
@@ -247,6 +250,18 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
     }
   }
 
+  const onlySpace =
+    parts.length === 0 && gone.length === 0 && hasNews(coverage);
+  // It belongs to what somebody says yes to, though it is none of its words.
+  for (const one of state.status === "IN_REVIEW" ? maybeOutOf(post) : []) {
+    const { channelId } = one;
+    add({
+      ...{ key: `out:${channelId}`, name: inSentence(channelId, room) },
+      ...{ text: "", approved: "", isHidden: true },
+      ...{ what: MAYBE_OUT[one.state], fileId: maybeOutKey(one) },
+    });
+  }
+
   const keys = new Set(parts.map(({ key }) => key));
   const isNewIn = (place: Destination) =>
     parts.some(({ channelId }) => channelId === place.channelId) ||
@@ -257,7 +272,7 @@ export function whatIsNew(post: PostDoc, room: Room): WhatIsNew {
     parts,
     places: new Set(places.filter(isNewIn).map(({ channelId }) => channelId)),
     gone,
-    onlySpace: parts.length === 0 && gone.length === 0 && hasNews(coverage),
+    onlySpace,
   };
 }
 
@@ -338,7 +353,10 @@ export function newSays(
   { isFirst, parts, gone, onlySpace }: WhatIsNew,
   most = Infinity,
 ): string {
-  if (onlySpace) return "Only the space between words has changed.";
+  const isOut = ({ key }: NewPart) => key.startsWith("out:");
+  if (onlySpace && !parts.some(isOut)) {
+    return "Only the space between words has changed.";
+  }
   if (parts.length === 0 && gone.length === 0) {
     return "Nothing is new since it was approved.";
   }
@@ -349,7 +367,10 @@ export function newSays(
       ...(parts.some(({ key }) => key === "title") ? ["the title"] : []),
       counted(texts.length, "text"),
     ];
-    return `None of it is approved yet: ${joined(what)}, ${counted(words, "word")}.`;
+    const out = parts
+      .filter(isOut)
+      .map((part) => ` ${capital(partSays(part))}.`);
+    return `None of it is approved yet: ${joined(what)}, ${counted(words, "word")}.${out.join("")}`;
   }
   const were = gone.length > 1 ? "were" : "was";
   const more = parts.length > most ? `; and ${parts.length - most} more` : "";

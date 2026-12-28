@@ -10,6 +10,7 @@ import {
   type NewPart,
 } from "../../lib/what-is-new.js";
 import { ChannelMark, Icon, IconButton, MediaView } from "../../ui/index.js";
+import { MaybeOutLine } from "../MayBeOut.js";
 import { linesOf, marksOf } from "./marks.js";
 import { goneName } from "./on-screen.js";
 import { ReadArea } from "./ReadArea.js";
@@ -79,6 +80,7 @@ function Row({
   const file = isHidden
     ? post.state.media.find(({ id }) => key === `file:${id}`)
     : undefined;
+  const out = post.mayBeOut.find((one) => key === `out:${one.channelId}`);
   const content = (
     <>
       <span className="grid w-6 flex-none place-items-center">
@@ -124,6 +126,7 @@ function Row({
           part={key}
           className="mt-1 ml-10 max-h-80 overflow-y-auto"
         >
+          {out && <MaybeOutLine one={out} post={post} />}
           {file && <MediaView media={file} />}
           <Lines part={part} />
           {gone.length > 0 && <Gone part={part} isWhole />}

@@ -66,6 +66,8 @@ export interface KnownPost {
 
 /** What may keep posts from going out, whichever they are. */
 export interface PublishingState {
+  /** Whoever runs the Switchboard has switched it off. */
+  isOff: boolean;
   /** In sentences, with what to do. Empty if all is well. */
   troubles: readonly string[];
   /** Why links and images lead nowhere, or null. */

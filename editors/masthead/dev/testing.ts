@@ -4,7 +4,10 @@ import type { ReviewRules } from "../../../document-models/post/approval.js";
 import type { MemoryNewsroom } from "../lib/memory-newsroom.js";
 import type { Answer } from "../lib/newsroom.js";
 import { roomOf, type Room } from "../lib/room.js";
-import { sampleNewsroom, type Person } from "./sample.js";
+import { SAMPLE_NOW, sampleNewsroom, type Person } from "./sample.js";
+
+/** What time it is in the sample. */
+export const SAMPLE_AT = SAMPLE_NOW;
 
 export function roomFor(me: Person) {
   const ready = sampleNewsroom({ me }).snapshot();

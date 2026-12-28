@@ -205,3 +205,6 @@ export function joined(items: readonly string[]): string {
 
 export const capital = (text: string) =>
   text.slice(0, 1).toUpperCase() + text.slice(1);
+
+/** The server writes with plain apostrophes, and the app doesn't. */
+export const curly = (text: string) => text.replaceAll("'", "’");

@@ -13,6 +13,7 @@ import {
   stuckPlaces,
   whyRefused,
 } from "./places.js";
+import { placeToDo } from "./place-words.js";
 import type { Room } from "./room.js";
 import { DAY, joined } from "./time.js";
 import { awaitsReviewBy, noWay, waitsFor } from "./waiting.js";
@@ -78,11 +79,12 @@ export interface Standing {
   urgent: boolean;
 }
 
+/** What needs somebody, the most pressing first. */
 const DELIVERY_TROUBLE = [
-  ["NEEDS_ACTION", "Waits for a link"],
-  ["UNCLEAR", "Check a channel"],
-  ["FAILED", "One place failed"],
-  ["NEEDS_APPROVAL", "A change needs approval"],
+  "NEEDS_ACTION",
+  "UNCLEAR",
+  "FAILED",
+  "NEEDS_APPROVAL",
 ] as const;
 
 /** The shortest true sentence about where the post stands. */
@@ -94,10 +96,11 @@ export function standing(state: PostState, room: Room): Standing {
     refusalTrouble(state, room) ??
     (first === undefined ? null : placeTrouble(state, first, room));
   if (state.status === "PUBLISHING") {
-    const trouble = DELIVERY_TROUBLE.find(([status]) =>
-      state.deliveries.some((delivery) => delivery.status === status),
-    );
-    if (trouble) return urgent(trouble[1]);
+    const trouble = DELIVERY_TROUBLE.flatMap((wanted) =>
+      state.deliveries.filter(({ status }) => status === wanted),
+    ).at(0);
+    const toDo = trouble && placeToDo(trouble, room);
+    if (toDo) return urgent(toDo);
     return stuck ? urgent(stuck) : calm(STATUS_NAMES.PUBLISHING);
   }
   if (state.status === "PUBLISHED" || state.status === "ARCHIVED") {
@@ -160,7 +163,7 @@ export function look(state: PostState, room: Room, now: number): Look {
     return { ...plain, tone: "out" };
   }
   if (status === "PUBLISHING") {
-    const needsSomebody = DELIVERY_TROUBLE.some(([trouble]) =>
+    const needsSomebody = DELIVERY_TROUBLE.some((trouble) =>
       state.deliveries.some((delivery) => delivery.status === trouble),
     );
     return { ...plain, tone: "out", red: needsSomebody || isStuck };

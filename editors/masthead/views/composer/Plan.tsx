@@ -17,6 +17,7 @@ import { capital } from "../../lib/time.js";
 import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { usePlan } from "../../lib/use-plan.js";
 import { Button, Dialog } from "../../ui/index.js";
+import { PublishingNotes } from "../PublishingNotes.js";
 import { Choice, Group } from "./Choice.js";
 import type { Draft } from "./draft.js";
 import { alsoThen, hasPassed, keyOf, type Option } from "./planning.js";
@@ -134,6 +135,7 @@ export function Plan({
           void go();
         }}
       >
+        <PublishingNotes onlyAddress />
         <div className="mh-options">
           <Group name="Free slots">
             {free.slice(0, count).map(({ at: when, slot }) => (

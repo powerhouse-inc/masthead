@@ -11,6 +11,7 @@ import { useMinute, useReady, useRoom } from "../../lib/use-newsroom.js";
 import { mayAsk } from "../../lib/verdicts.js";
 import { EmptyState, LinkButton } from "../../ui/index.js";
 import { useUnsaved } from "../composer/drafts.js";
+import { PublishingNotes } from "../PublishingNotes.js";
 import { ReadPanel } from "../ReadPanel.js";
 import { FirstSteps } from "./FirstSteps.js";
 import { Gaps } from "./Gaps.js";
@@ -26,6 +27,9 @@ export function Desk() {
     <ReadingContext value={reading}>
       <Hero />
       <FirstSteps />
+      <div className="px-(--mh-gutter) not-empty:pt-6">
+        <PublishingNotes />
+      </div>
       <div className="grid grid-cols-[minmax(0,7fr)_minmax(0,5fr)] gap-12 px-(--mh-gutter) pt-8 pb-20 mh-narrow:gap-8! mh-phone:grid-cols-1!">
         <Needs />
         <Gaps />

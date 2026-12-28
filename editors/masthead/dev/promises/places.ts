@@ -131,7 +131,15 @@ export function placesPromises(name: string, start: () => Promise<World>) {
       expect(bo.post(id).state.status).toBe("DRAFT");
       expect(bo.post(id).state.returnReason).toMatch(/may be out/);
       outside.says("sent");
-      await again(id);
+      const seen = seenIn(bo.post(id).state);
+      await value(bo.actions.submit(id, seen));
+      await all();
+      // Somebody who hasn't had it on their screen can't say yes to it.
+      const unaware = { ...eli.post(id), mayBeOut: [] };
+      const no = await refusal(eli.actions.approve(unaware));
+      expect(no.code).toBe("REFUSED");
+      expect(no.message).toMatch(/may be out already/);
+      await value(eli.actions.approve(eli.post(id)));
       await all();
       expect(eli.post(id).state.status).toBe("APPROVED");
       expect(eli.post(id).mayBeOut).toMatchObject([
