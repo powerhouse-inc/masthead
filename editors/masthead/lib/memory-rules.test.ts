@@ -384,9 +384,9 @@ describe("a decision about a place", () => {
       await refusal(actions.sendAgain("glue", "bluesky", seenAt)),
     ).toMatchObject(off);
     expect(await refusal(actions.publishNow("bulb"))).toMatchObject(off);
-    expect(await refusal(actions.takeOffBlog("glue"))).toMatchObject(off);
-    // What sends nothing is still possible.
+    // What sends nothing is still possible, and readers can lose an article.
     await value(actions.confirmSent("glue", "bluesky", seenAt));
+    await value(actions.takeOffBlog("glue"));
   });
 });
 

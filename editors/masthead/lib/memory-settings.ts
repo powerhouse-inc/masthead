@@ -13,9 +13,16 @@ import type { ChannelSteps } from "./memory-channels.js";
 import type { Memory } from "./memory-newsroom.js";
 import { Refused } from "./memory-posts.js";
 import { replan } from "./memory-replan.js";
-import type { ChannelUse, PublicationActions } from "./newsroom.js";
+import type {
+  ChannelUse,
+  PublicationActions,
+  SettingsOptions,
+} from "./newsroom.js";
 
 const { actions } = Publication;
+
+const TURNED_OFF =
+  "Publishing is turned off on this Switchboard with MASTHEAD_PUBLISHING, so nothing goes out or is sent again. Whoever runs it takes the setting away, and restarts it.";
 
 /** The id for something to save. It has to exist, or to be a new one. */
 function savedId(
@@ -72,9 +79,46 @@ export function publicationActions(
     if (!channel) throw new Refused("ChannelNotFound");
     return channel;
   };
+  const slug = () => state().slug ?? "";
+  /** Old links to the blog that was there would lead here. */
+  const assertUnused = (
+    next: string | null | undefined,
+    { takeOver = false }: SettingsOptions = {},
+  ) => {
+    if (next == null || next === slug() || takeOver) return;
+    if (memory.wasUsed(next)) {
+      throw fail(
+        "USED_BEFORE",
+        "Another publication’s blog had this address before, and old links to it would lead to yours. Choose another one, or take it all the same.",
+      );
+    }
+  };
   return {
-    updateSettings: (input) =>
-      change("manageSettings", () => settingsStep(input)),
+    publishing: () =>
+      answer(memory, () => ({
+        troubles: memory.isPublishing() ? [] : [TURNED_OFF],
+        publicAddressMissing: memory.publicAddressMissing(),
+        held: can(memory.me().role, "manageMembers", false)
+          ? memory.held()
+          : [],
+      })),
+    site: () =>
+      answer(memory, () => {
+        const isAdmin = can(memory.me().role, "manageSettings", false);
+        return memory.site.of(slug(), isAdmin);
+      }),
+    setSite: (choice, { newSecret = false } = {}) =>
+      allowed("manageSettings", () => {
+        const site = memory.site.set(slug(), choice, newSecret);
+        // For the address that all pages show.
+        memory.changePublication();
+        return site;
+      }),
+    updateSettings: (input, options) =>
+      change("manageSettings", () => {
+        assertUnused(input.slug, options);
+        return settingsStep(input);
+      }),
     setReviewRules: (input) =>
       change("manageSettings", () => actions.setReviewRules(input)),
     setAiSettings: (input) =>
@@ -85,16 +129,15 @@ export function publicationActions(
         memory.changePublication(step);
         return id;
       }),
-    replan: (what, seen) =>
-      allowed("settings" in what ? "manageSettings" : "manageSlots", () =>
-        replan(
-          memory,
+    replan: (what, seen, options) =>
+      allowed("settings" in what ? "manageSettings" : "manageSlots", () => {
+        if ("settings" in what) assertUnused(what.settings.slug, options);
+        const step =
           "settings" in what
             ? settingsStep(what.settings)
-            : slotStep(what.slot).step,
-          seen,
-        ),
-      ),
+            : slotStep(what.slot).step;
+        replan(memory, step, seen);
+      }),
     removeSlot: (id) => change("manageSlots", () => actions.removeSlot({ id })),
     savePreset: ({ id: old, ...preset }) =>
       allowed("manageSlots", () => {

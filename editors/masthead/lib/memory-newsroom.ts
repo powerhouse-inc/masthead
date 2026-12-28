@@ -27,7 +27,9 @@ import {
   type PostStep,
   type StoredPost,
 } from "./memory-posts.js";
+import { createNotes } from "./memory-known.js";
 import { createCopies } from "./memory-outside.js";
+import { createSite } from "./memory-site.js";
 import { finishSends, lookForDue } from "./memory-scheduler.js";
 import { channelSteps, type Broken } from "./memory-channels.js";
 import { publicationActions } from "./memory-settings.js";
@@ -37,6 +39,7 @@ import type {
   Answering,
   Channel,
   ConnectForm,
+  HeldPost,
   Me,
   Newsroom,
   PostDoc,
@@ -67,7 +70,11 @@ export interface MemoryOptions {
   ai?: SampleAi;
   /** Where the pretended services let people sign in. */
   signInPage?: string;
+  /** Addresses that blogs of other publications had before. */
+  usedBefore?: readonly string[];
 }
+
+export type Fate = "sent" | "refused" | "unclear";
 
 /** What the files beside this one work with. */
 export interface Memory {
@@ -109,8 +116,25 @@ export interface Memory {
   isPublishing(): boolean;
   /** Whether a channel says no this once, for a reason nobody could know. */
   isRefusing(channelId: string): boolean;
+  /** What comes of a send, unless the channel is in the way. */
+  fate(): Fate;
+  /** Notes what has arrived at a channel. */
+  arrive(channelId: string, text: string): void;
   /** Has an outside image copied again. False if the post doesn't show it. */
   copyAgain(postId: string, url: string): boolean;
+  /** Whether an earlier send to this channel can still arrive. */
+  isStillWaiting(channelId: string): boolean;
+  /** Notes that the post may be there, whatever becomes of its places. */
+  noteUnclear(postId: string, channelId: string, at: string): void;
+  /** Where nobody knows of a send in an earlier round. */
+  unclearBefore(postId: string): string[];
+  /** The posts that aren't sent although they are due. */
+  held(): readonly HeldPost[];
+  publicAddressMissing(): string | null;
+  /** Whether another publication's blog was there before. */
+  wasUsed(slug: string): boolean;
+  site: ReturnType<typeof createSite>;
+  fileAddress(ref: string): string | undefined;
   /** Why channels with a service behind them don't work, or null. */
   workflowsMissing(): string | null;
   signInPage(channelId: string): string;
@@ -137,6 +161,15 @@ export interface MemoryNewsroom extends Newsroom {
   setWorkflows(areOn: boolean): void;
   /** This channel refuses the next post that it gets. */
   refuseNext(channelId: string): void;
+  /** What comes of every send from now on. */
+  setFate(fate: Fate): void;
+  arrived(): { channelId: string; text: string }[];
+  /** Lets the last send to a channel hang, or ends it. */
+  setWaiting(channelId: string, isWaiting: boolean): void;
+  /** What the server says of posts that it can't send, for admins. */
+  setHeld(held: readonly HeldPost[]): void;
+  /** Whether others can reach the pretended Switchboard. */
+  setPublic(isPublic: boolean): void;
   /** Stops all publishing, or goes on with it, as whoever runs the server can. */
   setPublishing(isOn: boolean): void;
   /** The person has signed in on the page of a pretended service. */
@@ -169,6 +202,9 @@ function neverThrowing(actions: Actions): Actions {
 const NO_WORKFLOWS =
   "Workflows are switched off on this Switchboard, and they are what sends posts to other services. Ask whoever runs it to switch them on.";
 
+const NOT_PUBLIC =
+  "This Switchboard has no public https address. Links to the blog lead nowhere, teasers of blog posts don’t go out, and channels can’t load images. Whoever runs it has to set PUBLIC_URL to its public address, and restart it.";
+
 /** So often the real server looks for what is due. */
 const LOOK = 15_000;
 /** So often the pretended channels answer. */
@@ -187,6 +223,12 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
   let workflows = true;
   let publishing = true;
   const refusing = new Set<string>();
+  const waiting = new Set<string>();
+  let fate: Fate = "sent";
+  const arrived: { channelId: string; text: string }[] = [];
+  const usedBefore = new Set(options.usedBefore);
+  let held: readonly HeldPost[] = [];
+  let isPublic = true;
   let asked = 0;
   /** Goes up with every change, so each desk knows if its snapshot is old. */
   let version = 0;
@@ -216,6 +258,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     );
 
   const copies = createCopies(() => shared.now());
+  const notes = createNotes();
+  const docOf = (one: StoredPost) => notes.with(copies.with(asDoc(one)));
   /** Looks if a copy is there by now, which nobody has done anything for. */
   let copied = "";
   function lookAtCopies() {
@@ -253,8 +297,8 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
         (time) => time.slotId === slotId,
       );
     },
-    posts: () => [...stored.values()].map((one) => copies.with(asDoc(one))),
-    post: (postId) => copies.with(asDoc(find(postId))),
+    posts: () => [...stored.values()].map(docOf),
+    post: (postId) => docOf(find(postId)),
     create(...steps) {
       const post = played(emptyPost(), ...steps);
       stored.set(post.document.header.id, post);
@@ -266,7 +310,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       stored.set(postId, post);
       changed();
       // The copying begins when a post is sent for a review.
-      return copies.with(asDoc(post));
+      return docOf(post);
     },
     changePublication: (...steps) => shared.commit(steps, []),
     tried: (...steps) => after(steps).state.global,
@@ -283,12 +327,22 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
     keepFile: (ref, file) => void files.set(ref, URL.createObjectURL(file)),
     ideas: () => ideas[asked++ % ideas.length] ?? [],
     isPublishing: () => publishing,
-    isRefusing: (id) => refusing.delete(id),
+    isRefusing: (id) => refusing.delete(id) || fate === "refused",
+    fate: () => fate,
+    arrive: (channelId, text) => void arrived.push({ channelId, text }),
     copyAgain(postId, url) {
       const isShown = copies.again(shared.post(postId), url);
       changed();
       return isShown;
     },
+    isStillWaiting: (id) => waiting.has(id),
+    noteUnclear: (postId, id, at) => notes.note(postId, id, at),
+    unclearBefore: (postId) => notes.of(postId),
+    held: () => held,
+    publicAddressMissing: () => (isPublic ? null : NOT_PUBLIC),
+    wasUsed: (slug) => usedBefore.has(slug),
+    site: createSite(() => shared.iso()),
+    fileAddress: (ref) => files.get(ref),
     workflowsMissing: () => (workflows ? null : NO_WORKFLOWS),
     signInPage: (id) => `${signInPage}?channel=${encodeURIComponent(id)}`,
   };
@@ -386,7 +440,7 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       ai: memory.as(myId, () => ai.state()),
       warning: null,
       driveAddress: "https://switchboard.example/d/put-right",
-      blogAddress: `https://switchboard.example/blog/${state().slug}`,
+      blogAddress: memory.site.blogAt(state().slug ?? ""),
       workflowsMissing: memory.workflowsMissing(),
       workflowsNearby: workflows,
       loadMedia,
@@ -437,6 +491,21 @@ export function createMemoryNewsroom(options: MemoryOptions): MemoryNewsroom {
       finishSignIn: (id) => channels.finishSignIn(id),
       breakChannel: (id, what) => channels.break(id, what),
       refuseNext: (id) => void refusing.add(id),
+      setFate: (next) => void (fate = next),
+      arrived: () => [...arrived],
+      setWaiting(id, isWaiting) {
+        if (isWaiting) waiting.add(id);
+        else waiting.delete(id);
+        changed();
+      },
+      setHeld(next) {
+        held = next;
+        changed();
+      },
+      setPublic(next) {
+        isPublic = next;
+        changed();
+      },
       setPublishing(next) {
         publishing = next;
         changed();
