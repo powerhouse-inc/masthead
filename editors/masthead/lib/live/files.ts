@@ -3,6 +3,7 @@
  * from there. See "Files" in `docs/page-api.md`.
  */
 import type { PageCopy, PagePost } from "../../../../lib/page-copy.js";
+import { hashIn, pathOfFile } from "../../../../lib/post-files.js";
 import type { UploadOptions } from "../newsroom.js";
 import type { Api } from "./api.js";
 import { Cancelled, NoAnswer, NotLetIn, Refused } from "./errors.js";
@@ -23,7 +24,7 @@ export type Put = (
 ) => Promise<{ status: number }>;
 
 export interface FilesOptions {
-  api: Pick<Api, "base" | "headers" | "request">;
+  api: Pick<Api, "base" | "driveId" | "headers" | "request">;
   watch: Pick<Watch, "copy" | "lost" | "fresh">;
   now: () => number;
   put: Put;
@@ -44,8 +45,6 @@ const LOAD = 120_000;
 const LOOKS = 6;
 const LOOK_AGAIN = 700;
 const TRIES = 3;
-
-const REFERENCE = /^attachment:\/\/v\d+:([a-f0-9]{64})$/i;
 
 const hashOf = async (file: Blob): Promise<string> => {
   const bytes = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
@@ -87,13 +86,6 @@ interface Reservation {
     url: string;
     headers: Record<string, string>;
   };
-}
-
-/** Where the bytes of a file are. */
-interface Target {
-  kind: string;
-  url: string;
-  headers: Record<string, string>;
 }
 
 export function createFiles(options: FilesOptions) {
@@ -190,42 +182,31 @@ export function createFiles(options: FilesOptions) {
     throw new NoAnswer("It didn't go up");
   }
 
-  /** Where it is for the next few minutes, or null if it isn't there. */
-  async function find(hash: string, postId: string): Promise<Target | null> {
-    const path = `/attachments/${hash}/download-target?documentId=${encodeURIComponent(postId)}`;
-    const headers = await api.headers();
-    return api.request(path, { headers }, 20_000, async (response) => {
-      if (response.status === 401) throw new NotLetIn("401");
-      if (response.status !== 200) return null;
-      return (await response.json()) as Target;
-    });
+  async function load(hash: string, postId: string): Promise<string> {
+    const path = pathOfFile(api.driveId, postId, hash);
+    for (let looks = 1; ; looks++) {
+      const headers = await api.headers();
+      const file = await api.request(
+        ...([path, { headers }, LOAD] as const),
+        async (response): Promise<Blob | string> => {
+          if (response.status === 401) throw new NotLetIn("401");
+          return response.ok ? response.blob() : whyNot(response);
+        },
+      );
+      if (typeof file !== "string") return addressOf(file);
+      if (looks === LOOKS) throw new Refused(file, "FAILED");
+      await new Promise((go) => setTimeout(go, LOOK_AGAIN));
+    }
   }
 
-  async function load(hash: string, postId: string): Promise<string> {
-    let target = await find(hash, postId);
-    for (let looks = 1; !target; looks++) {
-      if (looks === LOOKS) {
-        const message = "This file couldn’t be loaded. Reload the page.";
-        throw new Refused(message, "FAILED");
-      }
-      await new Promise((go) => setTimeout(go, LOOK_AGAIN));
-      target = await find(hash, postId);
-    }
-    const { kind, url, headers } = target;
-    const isElsewhere = kind === "presigned-get";
-    // The Switchboard doesn't know of a path that it is behind.
-    const at = isElsewhere ? url : `/attachments/${hash}${new URL(url).search}`;
-    try {
-      const file = await api.request(at, { headers }, LOAD, (response) => {
-        if (response.status !== 200) throw new Error("It isn't there");
-        return response.blob();
-      });
-      return addressOf(file);
-    } catch (error) {
-      // Some stores let a page show a file, but not read it.
-      if (isElsewhere) return url;
-      throw error;
-    }
+  /** In the API's words, if it was the API that answered. */
+  async function whyNot(response: Response): Promise<string> {
+    const said = (await response.json().catch(() => null)) as {
+      error?: unknown;
+    } | null;
+    return typeof said?.error === "string"
+      ? said.error
+      : "The Switchboard doesn’t send this file. Reload the page.";
   }
 
   /** A post that has the file: it opens the way to it. */
@@ -289,7 +270,7 @@ export function createFiles(options: FilesOptions) {
 
     /** An address that an `<img>` or a `<video>` can show at once. */
     address(ref: string): Promise<string> {
-      const hash = REFERENCE.exec(ref)?.[1];
+      const hash = hashIn(ref);
       const before = hash && loaded.get(hash);
       if (before) return before;
       const postId = whereIs(watch.copy(), ref);

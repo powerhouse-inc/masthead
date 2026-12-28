@@ -357,7 +357,8 @@ export async function createTestReactor({
   };
   activate();
   if (isTested) await testPermissions();
-  const api = callerOf(new MastheadApiSubgraph(args), client);
+  const subgraph = new MastheadApiSubgraph(args);
+  const api = callerOf(subgraph, client);
 
   // ── people ──────────────────────────────────────────────────────────────
 
@@ -640,6 +641,8 @@ export async function createTestReactor({
     run: api.run,
     /** Answers a whole query, as a page sends it. */
     execute: api.execute,
+    /** The API itself, for what doesn't come by GraphQL. */
+    subgraph,
     person,
     newPerson,
     addDrive,

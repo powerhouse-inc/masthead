@@ -21,6 +21,7 @@ import { fingerprint } from "../../document-models/post/fingerprint.js";
 import { Post } from "../../document-models/post/index.js";
 import type { PagePost, RoomAnswer } from "../../lib/page-copy.js";
 import { clockOf, plannedIn, seenIn } from "../../lib/planned.js";
+import { pathOfFile } from "../../lib/post-files.js";
 import { replanned } from "../../lib/replan.js";
 import { slotTimes } from "../../lib/slots.js";
 import { Page, Refused, ROOM, type Undated } from "../page-example/page.js";
@@ -54,6 +55,8 @@ const start = async () => {
       DOCUMENT_PERMISSIONS_ENABLED: "true",
       MASTHEAD_FOUNDERS: people.ada.address,
       PUBLIC_URL: server,
+      // As in production, where nobody has set a secret for signed addresses.
+      NODE_ENV: "production",
     },
   });
 };
@@ -300,7 +303,7 @@ it("takes an image, and shows it to members only", async () => {
   );
   expect(change.madeOn).toBe(state.contentRevision);
 
-  const address = `${server}/attachments/${hash}/download-target?documentId=${postId}`;
+  const address = server + pathOfFile(driveId, postId, hash);
   const show = async (page: { desk: Pick<Person, "token"> }) =>
     fetch(address, { headers: await as(page) });
   let shown = await show(eli);
@@ -309,10 +312,14 @@ it("takes an image, and shows it to members only", async () => {
     await sleep(250);
     shown = await show(eli);
   }
-  const { url } = (await shown.json()) as { url: string };
-  const image = await fetch(new URL(url, server));
-  expect(Buffer.from(await image.arrayBuffer()).equals(png)).toBe(true);
+  expect(shown.status).toBe(200);
+  expect(shown.headers.get("content-type")).toBe("image/png");
+  expect(Buffer.from(await shown.arrayBuffer()).equals(png)).toBe(true);
   expect((await show({ desk: people.sam })).status).toBe(404);
+  expect((await fetch(address)).status).toBe(401);
+  // This Switchboard can't sign addresses, as many can't. It works without.
+  const signed = `${server}/attachments/${hash}/download-target?documentId=${postId}`;
+  expect((await fetch(signed, { headers: await as(eli) })).status).toBe(503);
 });
 
 it("lets nobody approve words that they haven't read", async () => {

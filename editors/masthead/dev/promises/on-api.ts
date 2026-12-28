@@ -42,6 +42,9 @@ import {
   createLiveNewsroom,
   type LiveNewsroom,
 } from "../../lib/live/live-newsroom.js";
+import { API_PATH, hashIn } from "../../../../lib/post-files.js";
+import { introduceAttachments } from "../../../../subgraphs/masthead-api/publishing/files.js";
+import { sendFile } from "../../../../subgraphs/masthead-api/room/files.js";
 import { pretendAi } from "./pretend-ai.js";
 import { pageOf, type Outside, type TestPage, type World } from "./world.js";
 
@@ -51,7 +54,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
 /** The API as a page reaches it, and the Switchboard's routes for files. */
-export function switchboardOn(reactor: Pick<TestReactor, "execute">) {
+export function switchboardOn(
+  reactor: Pick<TestReactor, "execute" | "subgraph">,
+) {
   const files = new Map<string, { type: string; bytes?: Blob }>();
   const callerOf = (init: RequestInit) =>
     new Headers(init.headers).get("authorization")?.replace(/^Bearer /, "");
@@ -76,16 +81,26 @@ export function switchboardOn(reactor: Pick<TestReactor, "execute">) {
       files.set(clientHash, { type: mimeType });
       return json({ reservationId: clientHash }, 201);
     }
-    const [, hash = "", isTarget] =
-      /^\/attachments\/([a-f0-9]{64})(\/download-target)?$/.exec(pathname) ??
-      [];
-    const file = files.get(hash);
-    if (!file?.bytes) return json({ error: "Attachment not found" }, 404);
-    if (!isTarget) return new Response(file.bytes);
-    return json({
-      ...{ kind: "switchboard", method: "GET", headers: {} },
-      url: `http://elsewhere/attachments/${hash}?signature=s`,
-    });
+    const [driveId, postId, hash] = pathname
+      .slice(`${API_PATH}/files/`.length)
+      .split("/")
+      .map(decodeURIComponent);
+    // The last page that asks is the one whose files are there.
+    introduceAttachments({
+      download({ ref }) {
+        const file = files.get(hashIn(ref) ?? "")?.bytes;
+        if (file) {
+          const header = { sizeBytes: file.size };
+          return Promise.resolve({ header, body: file.stream() });
+        }
+        const name = "AttachmentNotFound";
+        return Promise.reject(Object.assign(new Error("gone"), { name }));
+      },
+    } as Parameters<typeof introduceAttachments>[0]);
+    const user = caller
+      ? { ...{ address: caller, chainId: 1 }, networkId: "eip155", appKey: "" }
+      : undefined;
+    return sendFile(reactor.subgraph, user, { driveId, postId, hash });
   };
   const put: Put = async (url, headers, bytes, onProgress, signal) => {
     const hash = url.split("/").at(-1)!;

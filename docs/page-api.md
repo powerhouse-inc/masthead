@@ -236,7 +236,7 @@ Nothing was changed. Ask for the copy, and take `newer` from it: that is the one
 
 After a `CONFLICT` only step 3 is repeated. Keep the reference for each `File`.
 
-**To show one,** for `loadMedia`: `GET /attachments/<hash>/download-target?documentId=<postId>` gives `{ url }`, which an `<img>` or a `<video>` can open for five minutes. The post has to have the file, so find one in the copy that does. Right after `ADD_MEDIA` it can be missing for a moment: try again a few times. What AI has made and is in no post yet comes from `mastheadAiFile`.
+**To show one,** for `loadMedia`: `GET /api/@froid1911/masthead/files/<driveId>/<postId>/<hash>` with the bearer token gives the file itself, to members of the publication only. The post has to have the file, now or in its approved version, so find one in the copy that does. Load it with `fetch`, and show it from a `blob:` address: an `<img>` can't send the token. 404 and 503 say why in `{ error }`. Right after `ADD_MEDIA` it can be missing for a moment: try again a few times. The Switchboard's own `/attachments/<hash>/download-target` isn't used, since it needs a secret that not every Switchboard has. What AI has made and is in no post yet comes from `mastheadAiFile`.
 
 ## Everything else
 

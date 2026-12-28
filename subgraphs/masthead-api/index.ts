@@ -33,6 +33,7 @@ import {
 } from "./publishing/runtime.js";
 import { replanEntries } from "./replan.js";
 import { roomEntries } from "./room/api.js";
+import { closeFiles, openFiles } from "./room/files.js";
 import { scheduleEntries } from "./schedule.js";
 import { settingsEntries } from "./settings.js";
 import { slotEntries } from "./slots.js";
@@ -79,6 +80,7 @@ export class MastheadApiSubgraph extends Subgraph {
     connectRooms(this);
     // What is out stays out, also if nothing new may go.
     await startBlog(this);
+    openFiles(this);
     // Not waited for: the Switchboard serves other things, too.
     start()
       .then(async () => {
@@ -101,6 +103,7 @@ export class MastheadApiSubgraph extends Subgraph {
     this.isOver = true;
     disconnectRooms();
     stopCopying();
+    closeFiles();
     await Promise.all([stopPublishing(), stopAiApi()]);
     await stopBlog();
   }

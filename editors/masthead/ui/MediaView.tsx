@@ -9,19 +9,27 @@ type Media = PostState["media"][number];
 export function MediaView({ media }: { media: Media }) {
   const { loadMedia } = useReady();
   const { ref, alt, kind, width, height } = media;
-  const [found, setFound] = useState<{ ref: string; address: string | null }>();
+  const [found, setFound] = useState<{
+    ref: string;
+    address: string | null;
+    why?: string;
+  }>();
   useEffect(() => {
     let isWanted = true;
     void loadMedia(ref).then((answer) => {
       if (!isWanted) return;
-      setFound({ ref, address: answer.ok ? answer.value : null });
+      setFound(
+        answer.ok
+          ? { ref, address: answer.value }
+          : { ref, address: null, why: answer.error.message },
+      );
     });
     return () => {
       isWanted = false;
     };
   }, [ref, loadMedia]);
 
-  const address = found?.ref === ref ? found.address : undefined;
+  const { address, why } = found?.ref === ref ? found : {};
   const { state, onLoad, onError } = useLoaded(address);
   // Only what can be seen can be approved, and an address shows nothing yet.
   const seen = state === "there" || undefined;
@@ -29,8 +37,9 @@ export function MediaView({ media }: { media: Media }) {
   if (state === "broken") {
     return (
       <p className="mh-media p-3 text-mh-sm text-mh-red" style={shape}>
-        This {kind === "IMAGE" ? "image" : "video"} didn’t load, so you can’t
-        see what you would approve. Reload the page.
+        {why ??
+          `This ${kind === "IMAGE" ? "image" : "video"} can’t be shown here. Upload it again as another kind.`}{" "}
+        You can’t approve what you can’t see.
       </p>
     );
   }
