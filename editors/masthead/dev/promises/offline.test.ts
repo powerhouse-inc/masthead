@@ -166,7 +166,7 @@ it("is gone after a month, and there is nothing to see without a network", async
   const visiting = visit(shelf, driveId, PEOPLE.author, {
     ...{ isCut: true, later: 31 * DAY },
   });
-  await expect(visiting).rejects.toThrow("It is failed");
+  await expect(visiting).rejects.toThrow('"status":"failed"');
   expect(shelf.entries.size).toBe(0);
 });
 
@@ -186,7 +186,7 @@ it("goes with somebody who is no member any more", async () => {
 it("is for nobody else who signs in on this device", async () => {
   const { shelf, driveId } = await before();
   const visiting = visit(shelf, driveId, PEOPLE.editor, { isCut: true });
-  await expect(visiting).rejects.toThrow("It is failed");
+  await expect(visiting).rejects.toThrow('"status":"failed"');
   await tidyCopies(shelf, PEOPLE.editor, Date.now());
   expect(shelf.entries.size).toBe(0);
 });
