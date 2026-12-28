@@ -3,7 +3,7 @@
  * the tab, like the drafts: whoever looks at another screen meanwhile finds the
  * answer when they are back. Nothing here changes the post.
  */
-import { mayRepeat, newRequest } from "../../../lib/asking.js";
+import { GIVEN_UP, mayRepeat, newRequest } from "../../../lib/asking.js";
 import { keepIn } from "../../../lib/device.js";
 import type {
   Actions,
@@ -58,6 +58,8 @@ export interface Question<K extends Kind> {
   why: Refusal | null;
   /** The parts of the answer that somebody has taken or thrown away. */
   done: ReadonlySet<string>;
+  /** Asked before the page was loaded, and nobody has said yet what became of it. */
+  isLooking?: boolean;
 }
 export type Asked = { readonly [K in Kind]?: Question<K> | undefined };
 
@@ -79,14 +81,21 @@ const ASK: {
   video: (to, order, asking) => to.makeVideo(order, asking),
 };
 
-/** Those that make sense without knowing what they were made from. */
+/** What each answer is kept for: all of it is paid for. */
 const KEPT: readonly (keyof AiAnswers & Kind)[] = [
-  ...(["draft", "teasers", "check", "images"] as const),
+  ...(["draft", "rewrite", "teasers", "check"] as const),
+  ...(["prompt", "images", "video"] as const),
 ];
+/** Those that people order at a price. */
+const PRICED: readonly Kind[] = ["images", "video"];
 /** Where the tab keeps the requests: random characters, and nothing else. */
 export const KEPT_IN = "masthead:asked:";
 /** So often a page that comes back looks for an answer. */
 const LOOK = 5000;
+/** After one failure after the other, it takes longer, up to this. */
+const SLOWEST = 60_000;
+/** An order can still be on its way to the server when the first look is there. */
+const GONE = 2;
 
 type Requests = Partial<Record<Kind, string>>;
 
@@ -139,10 +148,14 @@ export function createQuestions({
   onAnswer,
 }: QuestionsOptions) {
   let asked: Asked = {};
-  const isThere = (kind: Kind) => asked[kind] !== undefined;
   let form = EMPTY;
   /** Of each open question. */
   const open = new Map<Kind, { request: string; stop: AbortController }>();
+  /** The last request of each kind, until it is known what became of it. */
+  const unsure = new Map<Kind, string>();
+  const isSure = (kind: Kind, request: string) => {
+    if (unsure.get(kind) === request) unsure.delete(kind);
+  };
   const listeners = new Set<() => void>();
   const kept = `${KEPT_IN}${key}`;
 
@@ -165,7 +178,6 @@ export function createQuestions({
     }
   }
   function remember(kind: Kind, request: string | undefined) {
-    if (!(KEPT as readonly Kind[]).includes(kind)) return;
     const { [postId]: own, ...others } = allRequests();
     const next = { ...own, [kind]: request };
     const isEmpty = Object.values(next).filter(Boolean).length === 0;
@@ -184,6 +196,7 @@ export function createQuestions({
     if (!to) return;
     const own = { request, stop: new AbortController() };
     open.set(kind, own);
+    unsure.set(kind, request);
     remember(kind, request);
     const next = {
       wish,
@@ -195,6 +208,7 @@ export function createQuestions({
     set(kind, { ...next, state: "asking" });
     const { signal } = own.stop;
     const answer = await ASK[kind](to, wish, { request, signal });
+    if (answer.ok || !mayRepeat(answer.error.code)) isSure(kind, request);
     // Discarded, or something else was asked since.
     if (open.get(kind) !== own) return;
     if (answer.ok) change(kind, { state: "there", value: answer.value });
@@ -207,21 +221,55 @@ export function createQuestions({
     onAnswer?.(kind, answer.ok);
   }
 
-  /** What an earlier page has asked, and nobody has seen. */
+  /** What an earlier page has asked. It looks until it knows, or is stopped. */
   async function comeBack(kind: keyof AiAnswers & Kind, request: string) {
-    const answer = await actions()?.keptAnswer(request);
-    if (!answer || isThere(kind)) return;
-    const forget = () => remember(kind, undefined);
-    if (!answer.ok) return;
-    const { value } = answer;
-    if (value.is === "running") {
-      setTimeout(() => void comeBack(kind, request), LOOK);
-    } else if (value.is === "there" && value.answers[kind]) {
-      const nothing = { wish: null, seen: null, why: null };
-      const its = { value: value.answers[kind], done: new Set<string>() };
-      set(kind, { ...nothing, ...its, state: "there" } as never);
-      onAnswer?.(kind, true);
-    } else forget();
+    const own = { request, stop: new AbortController() };
+    const isOver = () => open.get(kind) !== own || own.stop.signal.aborted;
+    open.set(kind, own);
+    unsure.set(kind, request);
+    const nothing = { wish: null, seen: null, value: null, why: null };
+    const its = { ...nothing, done: new Set<string>() };
+    set(kind, { ...its, state: "asking", isLooking: true });
+    own.stop.signal.addEventListener("abort", () => {
+      if (open.get(kind) !== own) return;
+      change(kind, { state: "stopped", why: GIVEN_UP });
+    });
+    let failures = 0;
+    let gone = 0;
+    const wait = () =>
+      new Promise((go) =>
+        setTimeout(
+          go,
+          Math.min(LOOK * 2 ** Math.max(0, failures - 1), SLOWEST),
+        ),
+      );
+    for (; ; await wait()) {
+      if (isOver()) return;
+      const answer = await actions()?.keptAnswer(request);
+      if (isOver()) return;
+      if (!answer?.ok) {
+        failures++;
+        continue;
+      }
+      failures = 0;
+      const { value } = answer;
+      if (value.is === "running") {
+        change(kind, { isLooking: false });
+        continue;
+      }
+      const found = value.is === "there" ? value.answers[kind] : undefined;
+      if (found) {
+        isSure(kind, request);
+        change(kind, { state: "there", value: found, isLooking: false });
+        return onAnswer?.(kind, true);
+      }
+      if (value.is !== "failed" && ++gone < GONE) continue;
+      isSure(kind, request);
+      remember(kind, undefined);
+      if (value.is !== "failed") return set(kind, undefined);
+      change(kind, { state: "failed", why: value.why, isLooking: false });
+      return onAnswer?.(kind, false);
+    }
   }
   const before = allRequests()[postId] ?? {};
   for (const kind of KEPT) {
@@ -248,9 +296,13 @@ export function createQuestions({
     /** The same question. It is paid twice only if the first try got a no. */
     again<K extends Kind>(kind: K) {
       const now: Question<K> | undefined = asked[kind];
-      if (!now?.wish || now.state === "asking") return;
+      if (!now || now.state === "asking") return;
       const last = open.get(kind)?.request;
       const isSame = now.why !== null && mayRepeat(now.why.code);
+      if (!now.wish) {
+        if (isSame && last !== undefined) void comeBack(kind, last);
+        return;
+      }
       const request = (isSame ? last : undefined) ?? newRequest();
       void send(kind, now.wish, now.seen, request);
     },
@@ -261,7 +313,10 @@ export function createQuestions({
       const own = open.get(kind);
       open.delete(kind);
       own?.stop.abort();
-      remember(kind, undefined);
+      // What may still come at a price is found again by the next page.
+      if (!PRICED.includes(kind) || !unsure.has(kind)) {
+        remember(kind, undefined);
+      }
       set(kind, undefined);
       return () => {
         if (asked[kind] || was?.state !== "there") return;
@@ -283,9 +338,16 @@ export function createQuestions({
         change(kind, { done: new Set(left) });
       };
     },
-    /** Whether something is on its way. */
+    /**
+     * Whether an earlier order may still be made and paid for. Nobody should
+     * order anew without knowing that.
+     */
+    mayStillRun: (kind: Kind) => unsure.has(kind),
+    /** Whether something is on its way that this page has asked for. */
     isAsking: () =>
-      Object.values(asked).some(({ state }) => state === "asking"),
+      Object.values(asked).some(
+        ({ state, wish }) => state === "asking" && wish !== null,
+      ),
     /** Nobody is here for the answers any more. */
     end() {
       for (const { stop } of open.values()) stop.abort();

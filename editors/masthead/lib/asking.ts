@@ -17,8 +17,11 @@ const REPEATED: readonly RefusalCode[] = [
 export const mayRepeat = (code: string): boolean =>
   (REPEATED as readonly string[]).includes(code);
 
-const GIVEN_UP =
-  "You stopped waiting. The answer may be on its way all the same, and then it is paid for.";
+export const GIVEN_UP = {
+  code: "CANCELLED",
+  message:
+    "You stopped waiting. The answer may be on its way all the same, and then it is paid for.",
+} as const;
 
 /** Ends as soon as the person has given up, whatever the server does. */
 export function unlessGivenUp<T>(
@@ -27,10 +30,7 @@ export function unlessGivenUp<T>(
 ): Answering<T> {
   if (!signal) return answering;
   return new Promise((resolve) => {
-    const giveUp = () => {
-      const error = { code: "CANCELLED", message: GIVEN_UP } as const;
-      resolve({ ok: false, error });
-    };
+    const giveUp = () => resolve({ ok: false, error: GIVEN_UP });
     if (signal.aborted) return giveUp();
     signal.addEventListener("abort", giveUp, { once: true });
     void answering

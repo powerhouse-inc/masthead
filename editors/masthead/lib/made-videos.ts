@@ -57,6 +57,8 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const end = new AbortController();
   let shown: readonly AiVideo[] = [];
+  /** Whether the last look at the videos of a post has got an answer. */
+  const looks = new Map<string, boolean>();
 
   const known = (): AllKnown => {
     const found = Object.entries(readKept(store, kept, isKnown) ?? {});
@@ -86,19 +88,23 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
   }
   async function look(postId: string) {
     const answer = await ask()?.(postId);
-    if (end.signal.aborted || !answer?.ok) return;
-    for (const video of answer.value) take(video);
-    if (answer.value.length > 0) changed();
+    if (end.signal.aborted) return;
+    looks.set(postId, answer?.ok === true);
+    if (answer?.ok) {
+      for (const video of answer.value) take(video);
+      if (answer.value.length > 0) changed();
+    }
     plan();
   }
 
-  /** The posts with a video that isn't over, as far as this page knows. */
+  /** The posts with a video that isn't over, or where that isn't known. */
   const openPosts = () => {
     const open = Object.entries(known()).flatMap(([id, one]) => {
       const state = all.get(id)?.state ?? "RUNNING";
       return one && !one.isSeenTo && state === "RUNNING" ? [one.postId] : [];
     });
-    return [...new Set(open)];
+    const missed = [...looks].flatMap(([id, isOk]) => (isOk ? [] : [id]));
+    return [...new Set([...open, ...missed])];
   };
   function plan() {
     clearTimeout(timer);
@@ -129,6 +135,8 @@ export function createVideos({ key, store, ask, onOver }: VideosOptions) {
     },
     /** For a post that is open: one may come from another device. */
     look,
+    /** Whether the page knows if a video of the post is still being made. */
+    isKnown: (postId: string) => looks.get(postId) === true,
     /** Used, or thrown away. Ends in the way back. */
     dismiss(id: string): () => void {
       const postId = all.get(id)?.postId ?? known()[id]?.postId;

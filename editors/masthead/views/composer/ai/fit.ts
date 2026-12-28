@@ -13,6 +13,8 @@ export type Fit =
   | "beside"
   /** The same words have changed. */
   | "changed"
+  /** The page was loaded anew since, and nobody knows what it was made from. */
+  | "unknown"
   /** It stands there already. */
   | "there";
 

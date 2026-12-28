@@ -302,6 +302,8 @@ function asking(
 
 const POST_TEXT = { title: "String!", excerpt: "String!", text: "String!" };
 const DRAFT = "{ title text excerpt tags gaps newLinks notes }";
+const REWRITE = "{ text gaps newLinks notes }";
+const PROMPT = "{ prompt notes }";
 const TEASERS = "{ teasers { channelId text gaps newLinks } notes }";
 const REMARKS = "{ remarks { quote remark } notes }";
 const IMAGES = "{ images { ref mimeType bytes width height } problem notes }";
@@ -321,7 +323,7 @@ export const AI_DRAFT = paid("mastheadAiDraft", { brief: "String!" }, DRAFT);
 export const AI_REWRITE = paid(
   "mastheadAiRewrite",
   { text: "String!", selection: "String", instruction: "String!" },
-  "{ text gaps newLinks notes }",
+  REWRITE,
 );
 export const AI_TEASERS = paid(
   "mastheadAiTeasers",
@@ -332,7 +334,7 @@ export const AI_CHECK = paid("mastheadAiCheck", POST_TEXT, REMARKS);
 export const AI_IMAGE_PROMPT = paid(
   "mastheadAiImagePrompt",
   { ...POST_TEXT, acceptedMaxUsd: "Float!" },
-  "{ prompt notes }",
+  PROMPT,
 );
 export const AI_PRICE_IMAGE_PROMPT = asking(
   ...(["query", "mastheadAiPlanImagePrompt", POST_TEXT, PRICE] as const),
@@ -389,7 +391,8 @@ export const AI_ANSWER = asking(
   { request: "String!" },
   `{
     state code error
-    draft ${DRAFT} teasers ${TEASERS} check ${REMARKS} images ${IMAGES}
+    draft ${DRAFT} rewrite ${REWRITE} teasers ${TEASERS} check ${REMARKS}
+    prompt: imagePrompt ${PROMPT} images ${IMAGES} video ${VIDEO}
   }`,
 );
 export const AI_MODELS = `

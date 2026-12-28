@@ -96,7 +96,9 @@ export function Status<K extends Kind>({
   if (state === "asking") {
     return (
       <div>
-        <p className="font-semibold">{doing}</p>
+        <p className="font-semibold">
+          {question.isLooking ? "Looking for what you asked for before" : doing}
+        </p>
         <div className="mh-writing" aria-hidden="true">
           <i style={{ width: "92%" }} />
           <i style={{ width: "74%" }} />
@@ -127,7 +129,7 @@ export function Status<K extends Kind>({
       </p>
       <div className="flex flex-wrap gap-2">
         {/* What has a price is ordered anew, at the price of then. */}
-        {(isUnheard || !hasPrice) && (
+        {(isUnheard || (!hasPrice && question.wish !== null)) && (
           <Button onClick={() => questions.again(kind)}>
             {isUnheard ? "Get the answer" : "Try again"}
           </Button>
@@ -219,6 +221,8 @@ const FIT_SAYS: Record<Fit, string | null> = {
   beside: "The text has changed elsewhere since you asked. Those changes stay.",
   changed:
     "These words have changed since you asked, so this can’t take their place. Copy what you need, or ask again.",
+  unknown:
+    "The page was loaded again since you asked, so this can’t find its place. Copy what you need.",
   there: "It stands in the post.",
 };
 
@@ -243,7 +247,7 @@ export function Slip({
   onDiscard: () => void;
   children?: ReactNode;
 }) {
-  const isStale = fit === "changed";
+  const isStale = fit === "changed" || fit === "unknown";
   const says = FIT_SAYS[fit];
   return (
     <section className="mh-slip" aria-label={label}>

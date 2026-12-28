@@ -1,6 +1,13 @@
-import { expect, it, vi } from "vitest";
-import type { Actions, AiDraft, Answer, Kept } from "../../../lib/newsroom.js";
-import { createQuestions, KEPT_IN } from "./questions.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  Actions,
+  AiDraft,
+  AiImages,
+  AiVideo,
+  Answer,
+  Kept,
+} from "../../../lib/newsroom.js";
+import { createQuestions, KEPT_IN, type Kind } from "./questions.js";
 
 const DRAFT: AiDraft = {
   ...{ title: "Gulls", text: "They are back.", excerpt: "", tags: [] },
@@ -23,20 +30,32 @@ function memoryStore() {
 function open({
   store = memoryStore(),
   kept = { is: "gone" },
-}: { store?: ReturnType<typeof memoryStore>; kept?: Kept } = {}) {
+  looks = [],
+}: {
+  store?: ReturnType<typeof memoryStore>;
+  /** What each look for an answer finds, or the last ones after `looks`. */
+  kept?: Kept;
+  looks?: Answer<Kept>[];
+} = {}) {
   const ends: ((answer: Answer<AiDraft>) => void)[] = [];
   const writeDraft = vi.fn<Actions["writeDraft"]>(
     () => new Promise((resolve) => ends.push(resolve)),
   );
   const keptAnswer = vi.fn<Actions["keptAnswer"]>(() =>
-    Promise.resolve({ ok: true, value: kept }),
+    Promise.resolve(looks.shift() ?? { ok: true, value: kept }),
+  );
+  const made: ((answer: Answer<AiImages>) => void)[] = [];
+  const makeImages = vi.fn<Actions["makeImages"]>(
+    () => new Promise((resolve) => made.push(resolve)),
   );
   const onAnswer = vi.fn();
   const questions = createQuestions({
     ...{ postId: "kettle", key: "the-daily:bo", store, onAnswer },
-    actions: () => ({ writeDraft, keptAnswer }) as unknown as Actions,
+    actions: () =>
+      ({ writeDraft, makeImages, keptAnswer }) as unknown as Actions,
   });
-  return { questions, writeDraft, keptAnswer, onAnswer, ends, store };
+  const calls = { writeDraft, makeImages, keptAnswer, onAnswer };
+  return { questions, ...calls, ends, made, store };
 }
 const settle = () => new Promise((go) => setTimeout(go, 0));
 const requestOf = (call: Parameters<Actions["writeDraft"]>) => call[1].request;
@@ -156,11 +175,151 @@ it("asks nobody where nothing was asked before", async () => {
   expect(it.keptAnswer).not.toHaveBeenCalled();
 });
 
-it("forgets a request whose answer is gone", async () => {
-  const before = open();
-  ask(before);
-  const next = open({ store: before.store });
-  await settle();
-  expect(next.questions.view().draft).toBeUndefined();
-  expect(before.store.all.size).toBe(0);
+describe("on a page that is loaded anew", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const LOST = {
+    ok: false,
+    error: { code: "OFFLINE", message: "No." },
+  } as const;
+  const IMAGES = { images: [], problem: null, notes: [] };
+  const order = ({ questions }: ReturnType<typeof open>, prompt = "Gulls") =>
+    questions.ask("images", { prompt, count: 4, acceptedMaxUsd: 1 }, {});
+
+  /** Images are ordered, and the page is loaded again before they come. */
+  function reloaded(...looks: Answer<Kept>[]) {
+    const before = open();
+    order(before);
+    const next = open({ store: before.store, looks });
+    return { ...next, first: before.makeImages.mock.calls[0][1].request };
+  }
+
+  it("shows what is still being made, and then what came", async () => {
+    const it = reloaded(
+      { ok: true, value: { is: "running" } },
+      { ok: true, value: { is: "running" } },
+      { ok: true, value: { is: "there", answers: { images: IMAGES } } },
+    );
+    const { questions } = it;
+    expect(questions.view().images).toMatchObject({
+      ...{ state: "asking", wish: null, isLooking: true },
+    });
+    await pass(0);
+    expect(questions.view().images).toMatchObject({
+      ...{ state: "asking", isLooking: false },
+    });
+    // No second order goes out beside it.
+    order(it);
+    expect(it.makeImages).not.toHaveBeenCalled();
+    await pass(10_000);
+    expect(it.keptAnswer.mock.calls).toEqual([
+      [it.first],
+      [it.first],
+      [it.first],
+    ]);
+    expect(questions.view().images).toMatchObject({
+      ...{ state: "there", value: IMAGES },
+    });
+    expect(it.onAnswer).toHaveBeenCalledExactlyOnceWith("images", true);
+    expect(questions.mayStillRun("images")).toBe(false);
+  });
+
+  it("looks again after a look that failed", async () => {
+    const it = reloaded(LOST, LOST, LOST, {
+      ...{ ok: true, value: { is: "there", answers: { images: IMAGES } } },
+    });
+    await pass(1000);
+    expect(it.questions.view().images?.state).toBe("asking");
+    expect(it.store.all.size).toBe(1);
+    await pass(60_000);
+    expect(it.questions.view().images?.state).toBe("there");
+  });
+
+  it("can stop waiting, and go on after all", async () => {
+    const it = reloaded(
+      { ok: true, value: { is: "running" } },
+      { ok: true, value: { is: "there", answers: { images: IMAGES } } },
+    );
+    await pass(0);
+    it.questions.stop("images");
+    expect(it.questions.view().images).toMatchObject({
+      ...{ state: "stopped", why: { code: "CANCELLED" } },
+    });
+    await pass(60_000);
+    expect(it.keptAnswer).toHaveBeenCalledTimes(1);
+    expect(it.questions.mayStillRun("images")).toBe(true);
+    it.questions.again("images");
+    await pass(0);
+    expect(it.questions.view().images?.state).toBe("there");
+    expect(it.makeImages).not.toHaveBeenCalled();
+  });
+
+  it("says why it came to nothing", async () => {
+    const why = { code: "REFUSED", message: "The model said no." } as const;
+    const it = reloaded({ ok: true, value: { is: "failed", why } });
+    await pass(0);
+    expect(it.questions.view().images).toMatchObject({ state: "failed", why });
+    expect(it.questions.mayStillRun("images")).toBe(false);
+    expect(it.store.all.size).toBe(0);
+  });
+
+  it("forgets a request only once it is gone at a second look", async () => {
+    // The first look can be faster than the order itself.
+    const it = reloaded({ ok: true, value: { is: "gone" } });
+    await pass(0);
+    expect(it.questions.view().images?.state).toBe("asking");
+    await pass(5000);
+    expect(it.keptAnswer).toHaveBeenCalledTimes(2);
+    expect(it.questions.view().images).toBeUndefined();
+    expect(it.questions.mayStillRun("images")).toBe(false);
+    expect(it.store.all.size).toBe(0);
+  });
+
+  it("finds a video that was being ordered, a prompt and a rewrite, too", async () => {
+    const video = { id: "one", state: "RUNNING" } as AiVideo;
+    const rewrite = { text: "Gulls.", gaps: [], newLinks: [], notes: [] };
+    const prompt = { prompt: "A gull", notes: [] };
+    for (const [kind, value] of Object.entries({ video, rewrite, prompt })) {
+      const store = memoryStore();
+      const kept = JSON.stringify({ kettle: { [kind]: "a-request" } });
+      store.setItem(`${KEPT_IN}the-daily:bo`, kept);
+      const answers = { [kind]: value };
+      const it = open({ store, kept: { is: "there", answers } });
+      await pass(0);
+      expect(it.questions.view()[kind as Kind]?.value).toBe(value);
+    }
+  });
+});
+
+describe("whether an earlier order may still run", () => {
+  const order = ({ questions }: ReturnType<typeof open>) =>
+    questions.ask("images", { prompt: "", count: 1, acceptedMaxUsd: 1 }, {});
+  const end = async (code: "UNHEARD" | "REFUSED" | null) => {
+    const it = open();
+    expect(it.questions.mayStillRun("images")).toBe(false);
+    order(it);
+    expect(it.questions.mayStillRun("images")).toBe(true);
+    const value = { images: [], problem: null, notes: [] };
+    it.made[0](code === null ? { ok: true, value } : refused(code));
+    await settle();
+    return it;
+  };
+
+  it("is known after an answer or a no", async () => {
+    for (const code of [null, "REFUSED"] as const) {
+      const { questions } = await end(code);
+      expect(questions.mayStillRun("images")).toBe(false);
+    }
+  });
+
+  it("isn't known if nobody heard, also once that is discarded", async () => {
+    const { questions, store } = await end("UNHEARD");
+    expect(questions.mayStillRun("images")).toBe(true);
+    questions.discard("images");
+    expect(questions.view().images).toBeUndefined();
+    expect(questions.mayStillRun("images")).toBe(true);
+    // They may be paid for, so another page finds them.
+    expect(store.all.size).toBe(1);
+  });
 });

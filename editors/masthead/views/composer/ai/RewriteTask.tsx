@@ -131,7 +131,20 @@ function Rewritten({ draft, view, follow }: AiProps) {
   const room = useRoom();
   const apply = useApply(draft, follow);
   const { value, wish, state } = question ?? {};
-  if (!value || !wish || state !== "there") return null;
+  if (!value || state !== "there") return null;
+  if (!wish) {
+    return (
+      <Slip
+        label="The other version"
+        text={value.text.trim()}
+        fit="unknown"
+        onApply={() => undefined}
+        onDiscard={() => void questions.discard("rewrite")}
+      >
+        <LookFirst {...value} />
+      </Slip>
+    );
+  }
   const { field, from, text: was, selection } = wish;
   const next = withPart(was, from, selection, value.text);
   const now = view.words[field] ?? "";

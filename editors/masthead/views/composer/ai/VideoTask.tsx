@@ -32,7 +32,7 @@ export function VideoTask(props: AiProps) {
   const room = useRoom();
   const sure = useSure();
   const [{ video: question }, questions] = useQuestions(draft.postId);
-  const [videos] = useVideos();
+  const [videos, all] = useVideos();
   const own = videos.filter(({ postId }) => postId === draft.postId);
   const form = useAiForm(questions);
   const { videoPrompt: prompt, videoShape, videoSize, hasSound } = form;
@@ -76,9 +76,13 @@ export function VideoTask(props: AiProps) {
 
   async function order() {
     if (why !== null || !price || !model) return;
+    const mayRun = questions.mayStillRun("video") || !all.isKnown(draft.postId);
     const isWanted = await sure({
       title: "Make this video?",
       says: [
+        mayRun
+          ? "Nobody knows yet whether a video that you ordered before is still being made. If it is, you pay for both."
+          : "",
         priceSays(price),
         privacySays(model.privacy),
         ...price.notes,

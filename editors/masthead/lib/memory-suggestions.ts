@@ -233,7 +233,7 @@ export function memoryQuestions(
         return draftFrom(brief);
       }),
     rewrite: (wish, asking) =>
-      text(asking, null, () => ({
+      text(asking, "rewrite", () => ({
         text: rewritten(wish.selection ?? wish.text, wish.instruction),
         ...{ gaps: [], newLinks: [] },
       })),
@@ -249,7 +249,7 @@ export function memoryQuestions(
     checkText: (post, asking) =>
       text(asking, "check", () => ({ remarks: remarksOn(post.text) })),
     writeImagePrompt: (post, asking) =>
-      text(asking, null, () => ({ prompt: promptFor(post) })),
+      text(asking, "prompt", () => ({ prompt: promptFor(post) })),
 
     aiChoices: () =>
       answer(memory, async () => {
@@ -303,7 +303,7 @@ export function memoryQuestions(
         const { postId } = running.shown;
         return { ok: false, error: { code: "BUSY", message, postId } };
       }
-      return paid(asking, null, async () => {
+      return paid(asking, "video", async () => {
         assertMayUse("video");
         memory.post(order.postId);
         const { maxUsd } = videoPrice(order);

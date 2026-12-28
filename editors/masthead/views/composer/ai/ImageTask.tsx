@@ -2,7 +2,7 @@
 import type { AiChoice } from "../../../lib/newsroom.js";
 import { useReady, useRoom } from "../../../lib/use-newsroom.js";
 import { atMost } from "../../../lib/money.js";
-import { Button, Field as Input } from "../../../ui/index.js";
+import { Button, Field as Input, useSure } from "../../../ui/index.js";
 import { useAiForm, useQuestions } from "../drafts.js";
 import { MadeCard } from "./MadeCard.js";
 import {
@@ -26,6 +26,7 @@ export function ImageTask(props: AiProps) {
   const { draft, typed, place } = props;
   const { actions } = useReady();
   const room = useRoom();
+  const sure = useSure();
   const [{ images: question, prompt: drafted }, questions] = useQuestions(
     draft.postId,
   );
@@ -75,6 +76,31 @@ export function ImageTask(props: AiProps) {
   const whyNoPrompt =
     none ?? (text.trim() === "" ? "Write something in the post first." : null);
 
+  async function order() {
+    if (why !== null || price === null) return;
+    if (questions.mayStillRun("images")) {
+      const isWanted = await sure({
+        title: "Order images once more?",
+        says: [
+          "Nobody knows yet what became of your last order. It may still be on its way, and then you pay for both.",
+          "If you order again, you won’t see the images of the last order.",
+        ],
+        yes: `Make ${what}, for ${atMost(price.maxUsd)} at most`,
+      });
+      if (!isWanted) return;
+    }
+    const { postId } = draft;
+    questions.ask(
+      "images",
+      {
+        ...{ ...wish, prompt: prompt.trim() },
+        acceptedMaxUsd: price.maxUsd,
+        ...(from && { from: { ref: from.ref, postId } }),
+      },
+      draft.view().words,
+    );
+  }
+
   return (
     <>
       <Status
@@ -91,17 +117,7 @@ export function ImageTask(props: AiProps) {
             className="grid gap-4"
             onSubmit={(event) => {
               event.preventDefault();
-              if (why !== null || price === null) return;
-              const { postId } = draft;
-              questions.ask(
-                "images",
-                {
-                  ...{ ...wish, prompt: prompt.trim() },
-                  acceptedMaxUsd: price.maxUsd,
-                  ...(from && { from: { ref: from.ref, postId } }),
-                },
-                draft.view().words,
-              );
+              void order();
             }}
           >
             <div className="grid gap-2">

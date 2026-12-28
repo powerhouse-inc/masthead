@@ -187,9 +187,12 @@ export type AiChoices = Readonly<Record<AiKind, AiChoice | null>>;
 
 export interface AiAnswers {
   draft: AiDraft;
+  rewrite: AiRewrite;
   teasers: AiTeasers;
   check: AiCheck;
+  prompt: AiPrompt;
   images: AiImages;
+  video: AiVideo;
 }
 /** What has come of a question that this person asked some time ago. */
 export type Kept =

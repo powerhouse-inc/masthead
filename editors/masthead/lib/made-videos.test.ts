@@ -109,3 +109,16 @@ it("forgets what somebody has seen to, for good", async () => {
   expect(next.videosOf).toHaveBeenCalledTimes(1);
   expect(store.has(`${VIDEOS_KEPT_IN}the-daily:eli`)).toBe(true);
 });
+
+it("looks again for the videos of an open post after a failure", async () => {
+  const { videos, videosOf, answer, lose } = open();
+  lose();
+  await videos.look("kettle");
+  // Whether one is still being made isn't known.
+  expect(videos.isKnown("kettle")).toBe(false);
+  answer(video("RUNNING"));
+  await pass(EVERY);
+  expect(videosOf).toHaveBeenCalledTimes(2);
+  expect(videos.isKnown("kettle")).toBe(true);
+  expect(videos.of("kettle")).toEqual([video("RUNNING")]);
+});
