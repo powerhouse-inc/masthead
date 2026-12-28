@@ -78,7 +78,7 @@
     --mh-pencil-on-ink: light-dark(#8cd3f7, #00608d);
 
     /* red pencil: needs a person */
-    --mh-red: light-dark(#cf1f0d, #ff8370);
+    --mh-red: light-dark(#c81d0b, #ff8370);
     --mh-on-red: light-dark(#ffffff, #24100c);
     --mh-red-wash: light-dark(#ffefec, #38211f);
     --mh-red-on-ink: light-dark(#ff9d8c, #b3190a);

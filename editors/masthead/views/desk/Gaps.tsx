@@ -85,7 +85,7 @@ export function Gaps() {
               appear as the days move on.
             </EmptyState>
           )}
-          <ul ref={list} className="mt-4">
+          <ul ref={list}>
             {listed.map((gap) => (
               <GapRow key={gap.at} gap={gap} />
             ))}
@@ -193,7 +193,7 @@ function Square({
 const Legend = () => (
   <ul
     aria-label="What the squares mean"
-    className="flex flex-wrap gap-x-4 gap-y-1.5 text-mh-xs text-mh-ink-soft"
+    className="mb-4 flex flex-wrap gap-x-4 gap-y-1.5 text-mh-xs text-mh-ink-soft"
   >
     {(
       [

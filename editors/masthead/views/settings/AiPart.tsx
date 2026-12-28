@@ -6,9 +6,14 @@ import { AiSpent } from "./AiSpent.js";
 import { Part } from "./Part.js";
 import { useMayChange } from "./use-may.js";
 
+const ADD_ONE =
+  "AI needs an OpenRouter key. Add yours below, or ask whoever runs the Switchboard to set OPENROUTER_API_KEY.";
+
 export function AiPart() {
   const { ai } = useReady();
   const mayChange = useMayChange();
+  /** All that is missing is a key, and the button for it is right below. */
+  const canAdd = mayChange && ai.key === null && ai.ownKeyMissing === null;
   return (
     <Part
       id="ai"
@@ -18,7 +23,7 @@ export function AiPart() {
       {ai.missing !== null && (
         <div className="mh-notes max-w-160">
           <p className="font-semibold">There is no AI here yet.</p>
-          <p>{ai.missing}</p>
+          <p>{canAdd ? ADD_ONE : ai.missing}</p>
         </div>
       )}
       {ai.key !== null && <AiModels />}

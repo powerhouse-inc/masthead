@@ -120,7 +120,6 @@ export function Strip() {
                   key={item.key}
                   item={item}
                   now={now}
-                  isFirst={index === 0}
                   x={line.places[index]}
                   width={Math.min(
                     WIDEST,
@@ -174,13 +173,11 @@ export function Strip() {
 function StripItem({
   item,
   now,
-  isFirst,
   x,
   width,
 }: {
   item: RunItem;
   now: number;
-  isFirst: boolean;
   x: number;
   width: number;
 }) {
@@ -188,7 +185,7 @@ function StripItem({
   const { times } = room;
   const { post, at } = item;
   const isToday = times.day(at) === times.day(now);
-  const day = isFirst || isToday ? "" : `${capital(times.dayName(at, now))}, `;
+  const day = isToday ? "" : `${capital(times.dayName(at, now))}, `;
   return (
     <a
       className="mh-strip-item mh-moves"

@@ -1,5 +1,5 @@
 /** What all parts of the AI are put together from. */
-import type { ReactNode, RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import type { AiKind } from "../../../lib/newsroom.js";
 import { privacySays, whyNoAi } from "../../../lib/ai-says.js";
 import { mayRepeat } from "../../../lib/asking.js";
@@ -69,10 +69,34 @@ export function PrivacyNote({
           It goes to <b className="font-semibold">{model}</b>.{" "}
         </>
       )}
-      <span className={mayKeep ? "font-semibold text-mh-ink" : undefined}>
-        {privacySays(privacy)}
-      </span>
+      {mayKeep ? (
+        <span className="font-semibold text-mh-ink">
+          {privacySays(privacy)}
+        </span>
+      ) : (
+        <InShort text={privacySays(privacy)} />
+      )}
     </p>
+  );
+}
+
+/** The first sentence, which is what counts, and the rest for who asks. */
+function InShort({ text }: { text: string }) {
+  const [isOpen, setOpen] = useState(false);
+  const end = text.indexOf(". ") + 1;
+  if (end === 0) return text;
+  return (
+    <>
+      {isOpen ? text : text.slice(0, end)}{" "}
+      <button
+        type="button"
+        className="mh-link"
+        aria-expanded={isOpen}
+        onClick={() => setOpen(!isOpen)}
+      >
+        {isOpen ? "Less" : "Details"}
+      </button>
+    </>
   );
 }
 
