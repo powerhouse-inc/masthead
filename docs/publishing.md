@@ -100,11 +100,14 @@ none, or is archived.
 
 Before any lock, a change of the slots that broke off is taken back (`settle` in
 `access.ts`). As long as that fails, a post that may lose its time again is held
-(`mayMoveBack` in `replans.ts`), and nothing goes out by that time.
+(`mayMoveBack` in `replans.ts`), and nothing goes out by that time. A post that the
+reactor can't find, or shows as it was a while ago, counts as a failure, too: only
+a deletion takes it off the note. After 5 minutes the page tells admins.
 
 Before line 3, a swap of times that a crash has cut in half is finished
 (`swaps.ts`), unless one of its times is about to be taken back. If that isn't certain, both posts are held until a person has given
-them a time.
+them a time. While one of the two can't be read, the other one is held, and it is
+tried again every minute.
 
 A channel that is off, disconnected or gone stops only its own place, which
 starts as `FAILED`.
@@ -154,7 +157,8 @@ barrier, a copy with an image that isn't Masthead's own never goes.
 - A copy gets the next number when its files are in it, and when a **changed text**
   was approved. The old ones stay. Before a changed text is sealed, the history
   and the approval are checked again.
-- If the history can't be read just now, that is no answer: the place stays
+- If the history can't be read just now, or its check takes longer than 2 minutes,
+  that is no answer: the place stays
   `QUEUED`, says why after 2 minutes, and is asked for again. Two hours after it
   was due it is `FAILED`, as everything is.
 - A post that says something else than its copy, without a change that people

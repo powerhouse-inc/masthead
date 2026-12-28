@@ -13,6 +13,7 @@ import { publicationLock, settle } from "../access.js";
 import type { Engine } from "../engine/engine.js";
 import { logFailure } from "../errors.js";
 import { withLock } from "../locks.js";
+import { UNREAD } from "../permissions/audit.js";
 import { madeFor } from "../permissions/create.js";
 import { driveIsClosed } from "../permissions/drive.js";
 import {
@@ -50,6 +51,12 @@ export type { PublisherParts } from "./step.js";
 
 const CHECK_LIMIT = 5 * SECOND;
 
+/**
+ * After that, a check of a history counts as "not now", and is asked for again.
+ * While somebody disturbs it, it can honestly take 75 seconds.
+ */
+const ANSWER_LIMIT = 120 * SECOND;
+
 /** An engine that takes longer to say whether it runs counts as off. */
 const ENGINE_LIMIT = 30 * SECOND;
 
@@ -81,6 +88,8 @@ export function createPublisher(
   isOn: () => boolean = () => true,
   /** How long a look waits for the check of a history. */
   patience = CHECK_LIMIT,
+  /** How long the check itself may take. */
+  limit = ANSWER_LIMIT,
 ) {
   const { ledger, engine } = parts;
   /** The deliveries that this process is busy with, outside the locks. */
@@ -184,8 +193,13 @@ export function createPublisher(
     if (checking.has(id)) return undefined;
     checking.add(id);
     const seen = seenIn(at);
-    const task = parts
-      .checkHistory(id, at.publication.header.id)
+    const answer = parts.checkHistory(id, at.publication.header.id);
+    const task = within(answer, limit)
+      .catch((error: unknown): History => {
+        if (!(error instanceof TooLate)) throw error;
+        logFailure(`The check of post ${id} doesn't end`, error);
+        return { ok: false, later: UNREAD };
+      })
       .then((history) => ({ seen, history }))
       .finally(() => checking.delete(id));
     try {
@@ -217,7 +231,11 @@ export function createPublisher(
       const engineIs = await engineState(engine);
       const unasked: At[] = [];
       const historyOf = (at: At) => {
-        if (known?.seen === seenIn(at)) return known.history;
+        // That nobody could read it says nothing of any state, and never lets
+        // anything out. So it counts, whatever has changed meanwhile.
+        if (known && ("later" in known.history || known.seen === seenIn(at))) {
+          return known.history;
+        }
         unasked.push(at);
         return undefined;
       };
