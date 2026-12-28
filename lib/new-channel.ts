@@ -52,6 +52,9 @@ export function newChannel(
   return { settings: [{ key: "address", value }], isReady: true };
 }
 
+/** WordPress names a post like this at the start page if it is set so. */
+const NAMES_A_POST = ["p", "page_id"];
+
 /** Whether a link leads to something on the page, to the page itself, or away. */
 export function whereLeads(
   link: string,
@@ -61,6 +64,11 @@ export function whereLeads(
   if (!url || !page || url.origin !== page.origin) return "elsewhere";
   const folder = (path: string) => path.replace(/\/*$/, "/");
   const start = folder(page.pathname);
-  if (folder(url.pathname) === start) return "start";
+  if (folder(url.pathname) === start) {
+    const isPost = NAMES_A_POST.some((name) =>
+      /^\d+$/.test(url.searchParams.get(name) ?? ""),
+    );
+    return isPost ? "there" : "start";
+  }
   return url.pathname.startsWith(start) ? "there" : "elsewhere";
 }

@@ -172,3 +172,16 @@ describe("sitemap.xml", () => {
     expect(texts(map, "loc")).toHaveLength(2);
   });
 });
+
+it("has a video in the feeds as what it is", () => {
+  const url = "https://media.example/m/film.mp4";
+  const cover = { ...COVER, url, mimeType: "video/mp4" };
+  const rss = rssFeed(blog(), [article({ cover })], { base: BASE });
+  const full = xml(rss).find(({ tag }) => tag === "content:encoded")!.text;
+  expect(full).toMatch(/^<p><video [^>]*src="https:[^"]*film\.mp4"/);
+  const feed = JSON.parse(
+    jsonFeed(blog(), [article({ cover })], { base: BASE }),
+  ) as { items: { image?: string; attachments?: object[] }[] };
+  expect(feed.items[0].image).toBeUndefined();
+  expect(feed.items[0].attachments).toEqual([{ url, mime_type: "video/mp4" }]);
+});

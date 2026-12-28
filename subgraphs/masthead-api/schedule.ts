@@ -30,6 +30,7 @@ import {
 } from "./post-access.js";
 import { POST_WORDS } from "./post-errors.js";
 import { postTables, type PostTables } from "./post-tables.js";
+import { requireTurnedOn, wake } from "./publishing/runtime.js";
 import { requireReady } from "./ready.js";
 import { requireSettled } from "./replans.js";
 import { together } from "./room/news.js";
@@ -288,6 +289,7 @@ async function trade(
   const times = {
     first: JSON.stringify(first),
     second: JSON.stringify(second),
+    by_id: a.actor.id,
   };
   await db
     .insertInto("swaps")
@@ -310,6 +312,16 @@ async function trade(
   }
 }
 
+/**
+ * Gives the answer, and has the publisher look at the posts: one goes out now,
+ * or what held it back is over.
+ */
+async function wakened<T>(postIds: string[], task: Promise<T>): Promise<T> {
+  const answer = await task;
+  for (const postId of postIds) wake(postId);
+  return answer;
+}
+
 // ── GraphQL ───────────────────────────────────────────────────────────────
 
 export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
@@ -324,7 +336,11 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
       slotId: ph.OID({ description: "The weekly slot that the time is from." }),
     },
     type: ph.ref(MastheadPostChange, { required: true }),
-    resolve: (call) => asEditor(call, (at) => take(call, at, call.args)),
+    resolve: (call) =>
+      wakened(
+        [call.args.postId],
+        asEditor(call, (at) => take(call, at, call.args)),
+      ),
   }),
 
   schema.mutation("mastheadUnschedule", {
@@ -332,9 +348,12 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
     args: { postId: POST_ID },
     type: ph.ref(MastheadPostChange, { required: true }),
     resolve: (call) =>
-      asEditor(call, async (at) => {
-        if (timeOf(at)) await change(call, at, unscheduled(at));
-      }),
+      wakened(
+        [call.args.postId],
+        asEditor(call, async (at) => {
+          if (timeOf(at)) await change(call, at, unscheduled(at));
+        }),
+      ),
   }),
 
   schema.mutation("mastheadPublishNow", {
@@ -342,7 +361,14 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
       "Gives an approved post without problems the time that it is now. It goes out within seconds.",
     args: { postId: POST_ID },
     type: ph.ref(MastheadPostChange, { required: true }),
-    resolve: (call) => asEditor(call, (at) => publishNow(call, at)),
+    resolve: (call) =>
+      wakened(
+        [call.args.postId],
+        asEditor(call, (at) => {
+          requireTurnedOn();
+          return publishNow(call, at);
+        }),
+      ),
   }),
 
   schema.mutation("mastheadSwapSlots", {
@@ -359,6 +385,6 @@ export const scheduleEntries = <TSubgraph extends BaseSubgraph>(
     type: ph.list(ph.ref(MastheadPostChange, { required: true }), {
       required: true,
     }),
-    resolve: swap,
+    resolve: (call) => wakened([call.args.postA, call.args.postB], swap(call)),
   }),
 ];

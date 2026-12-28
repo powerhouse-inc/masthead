@@ -17,6 +17,7 @@ import {
   requireMember,
   requireRole,
 } from "./access.js";
+import { tellSiteOfBlog } from "./blog/runtime.js";
 import { removeConnected } from "./engine/connections.js";
 import { problem, refusal } from "./errors.js";
 import { driveOf, type PublicationDocument } from "./permissions/find.js";
@@ -137,13 +138,16 @@ export const channelEntries = <TSubgraph extends BaseSubgraph>(
       enabled: ph.Boolean({ required: true }),
     },
     type: DONE,
-    resolve: (call) =>
-      change(call, "manageChannels", () => [
-        actions.setChannelEnabled({
-          id: call.args.id,
-          enabled: call.args.enabled,
-        }),
-      ]),
+    resolve: async (call) => {
+      const { id, enabled } = call.args;
+      let publicationId = "";
+      const done = await change(call, "manageChannels", ({ header }) => {
+        publicationId = header.id;
+        return [actions.setChannelEnabled({ id, enabled })];
+      });
+      if (id === "blog") tellSiteOfBlog(publicationId);
+      return done;
+    },
   }),
 
   schema.mutation("mastheadRemoveChannel", {

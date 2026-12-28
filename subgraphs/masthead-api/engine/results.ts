@@ -7,8 +7,12 @@
  * tells them apart is the error's name.
  */
 
+/**
+ * With `at`, the engine's journal says when the channel answered, or when the run
+ * broke off. It can be days before anybody asks.
+ */
 export type SendResult =
-  | { kind: "sent"; url?: string }
+  | { kind: "sent"; url?: string; at?: string }
   /** It may still go out by itself. */
   | { kind: "running" }
   /** Safe to send again. */
@@ -19,15 +23,17 @@ export type SendResult =
       reason: string;
       retryAfterMs?: number;
       reconnect?: boolean;
+      at?: string;
     }
   /** Nobody knows. A person looks at the channel first. */
-  | { kind: "unclear"; reason: string };
+  | { kind: "unclear"; reason: string; at?: string };
 
 export interface Step {
   status: string;
   error?: string | null;
   errorName?: string | null;
   output?: unknown;
+  endedAt?: string | null;
 }
 
 /** As both the engine's `fire` and its journal give it. */
@@ -35,6 +41,7 @@ export interface Run {
   status: string;
   error?: string | null;
   errorName?: string | null;
+  endedAt?: string | null;
   /** A channel's workflow has one step. None means that it isn't known. */
   steps: Step[];
   /** Whether it was started because an earlier try may have gone out. */
@@ -43,6 +50,7 @@ export interface Run {
 
 const LOOK = "Look at the channel before you send it again.";
 const NOTHING = "Nothing was sent.";
+const WENT_WRONG = "Something went wrong while sending.";
 
 const unclear = (what: string): SendResult => ({
   kind: "unclear",
@@ -197,9 +205,9 @@ function ofFailedStep(step: Step, isRepeat: boolean): SendResult {
   // Also when nobody answered, which says nothing about the sign-in.
   if (name === "OAuthError") return notSent(notRenewed("Send it again"));
   const before = BEFORE_THE_PIECE.get(name);
-  return before
-    ? notSent(before)
-    : unclear(words || "Something went wrong while sending.");
+  if (before) return notSent(before);
+  // Our pieces write for people. Whatever else fails doesn't.
+  return unclear(name === "Unclear" && words ? words : WENT_WRONG);
 }
 
 // ── the whole run ─────────────────────────────────────────────────────────
@@ -222,6 +230,13 @@ function linkIn(output: unknown): { url?: string } {
  * already when the Switchboard stops before the run is closed.
  */
 export function resultOf(run: Run): SendResult {
+  const result = saidBy(run);
+  const at = run.steps.at(0)?.endedAt ?? run.endedAt;
+  if (result.kind === "running" || result.kind === "not-sent") return result;
+  return at ? { ...result, at } : result;
+}
+
+function saidBy(run: Run): SendResult {
   const step = run.steps.at(0);
   if (step?.status === "SUCCEEDED") {
     return { kind: "sent", ...linkIn(step.output) };
@@ -229,10 +244,7 @@ export function resultOf(run: Run): SendResult {
   if (step?.status === "FAILED") {
     return ofFailedStep(step, run.isRepeat ?? false);
   }
-  if (step?.status === "INDETERMINATE") {
-    return unclear(wordsOf(step) || "Something went wrong while sending.");
-  }
-  if (step) return unclear("Something went wrong while sending.");
+  if (step) return unclear(WENT_WRONG);
 
   switch (run.status) {
     case "SUCCEEDED":
@@ -251,7 +263,25 @@ export function resultOf(run: Run): SendResult {
       }
     }
   }
-  return unclear("Something went wrong while sending.");
+  return unclear(WENT_WRONG);
+}
+
+/**
+ * What the engine says of a run that people are only told went wrong, for the
+ * log. Undefined if they are told more.
+ */
+export function unexplained(run: Run): string | undefined {
+  const result = resultOf(run);
+  if (result.kind !== "unclear" || !result.reason.startsWith(WENT_WRONG)) {
+    return undefined;
+  }
+  const step = run.steps.at(0);
+  const words = [
+    step?.errorName ?? run.errorName,
+    step ? wordsOf(step) : run.error,
+  ];
+  // Enough to know it by. The run itself is in the engine's journal.
+  return words.filter(Boolean).join(": ").slice(0, 300) || run.status;
 }
 
 /**
@@ -263,10 +293,11 @@ export function outcomeOf(results: SendResult[]): SendResult | undefined {
     results.find((result) => result.kind === kind);
   const newest = results.at(0);
   const known = of("sent") ?? of("running");
-  if (known || !of("unclear")) return known ?? newest;
+  const unclear = results.find((result) => result.kind === "unclear");
+  if (known || !unclear) return known ?? newest;
   if (newest?.kind !== "refused" && newest?.kind !== "not-sent") return newest;
   return {
-    kind: "unclear",
+    ...{ kind: "unclear", ...(unclear.at && { at: unclear.at }) },
     reason: `An earlier try may have gone out. ${LOOK} The last try failed: ${newest.reason}`,
   };
 }

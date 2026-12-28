@@ -5,7 +5,13 @@ import {
   RateLimited,
   SignInExpired,
 } from "../../../pieces/shared/errors.js";
-import { outcomeOf, resultOf, type Run, type SendResult } from "./results.js";
+import {
+  outcomeOf,
+  resultOf,
+  unexplained,
+  type Run,
+  type SendResult,
+} from "./results.js";
 
 const STOPPED =
   "Reactor stopped before the run finished; steps completed before then were journaled";
@@ -238,13 +244,14 @@ describe("everything else is unclear", () => {
       ),
       /broke off/,
     ],
-    [failed("TypeError", "TypeError: fetch failed"), /fetch failed/],
-    [failed("HttpError", "HttpError: slow down"), /slow down/],
+    // Words that nobody has written for people stay out.
+    [failed("TypeError", "TypeError: fetch failed"), /^Something went wrong/],
+    [failed("Error", "connect ECONNREFUSED 10.0.0.3:5432"), /^Something went/],
     [
       thrown(new Unclear("Example answered with status 502.")),
       /^Example answered with status 502\. /,
     ],
-    [failed("SomethingNew", "What is this?"), /What is this\?/],
+    [failed("SomethingNew", "What is this?"), /^Something went wrong/],
     [{ status: "FAILED", steps: [] }, /went wrong/],
     [{ status: "WAITING", steps: [{ status: "WAITING" }] }, /went wrong/],
     [{ status: "SOMETHING_NEW", steps: [] }, /went wrong/],
@@ -253,7 +260,7 @@ describe("everything else is unclear", () => {
         status: "FAILED",
         steps: [{ status: "INDETERMINATE", error: "timed out" }],
       },
-      /timed out/,
+      /^Something went wrong/,
     ],
     // A name that is certain counts only where the engine itself puts it.
     [
@@ -261,7 +268,7 @@ describe("everything else is unclear", () => {
         status: "CANCELLED",
         steps: [{ status: "FAILED", errorName: "Error", error: "Error: no" }],
       },
-      /no/,
+      /^Something went wrong/,
     ],
   ])("such as %o", (run, words) => {
     expect(resultOf(run)).toEqual({
@@ -312,4 +319,14 @@ describe("a delivery with several runs, the newest first", () => {
       });
     },
   );
+});
+
+it("keeps for the log what people aren't told", () => {
+  const words = "connect ECONNREFUSED 10.0.0.3:5432";
+  expect(unexplained(failed("Error", words))).toBe(`Error: ${words}`);
+  expect(unexplained({ status: "SOMETHING_NEW", steps: [] })).toBe(
+    "SOMETHING_NEW",
+  );
+  expect(unexplained(thrown(new Unclear("No answer.")))).toBeUndefined();
+  expect(unexplained(succeeded({ id: "1" }))).toBeUndefined();
 });

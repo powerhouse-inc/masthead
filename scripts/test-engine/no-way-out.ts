@@ -4,6 +4,10 @@
  * catalogues for the names of pieces, and nobody there needs to hear of our
  * tests. The pieces run in processes of their own, without this, but those of
  * the test contact only the receiver.
+ *
+ * One name is played by the test itself, as `NAME:PORT` in
+ * `MASTHEAD_TEST_STAND_IN`: it has a public address here, or Masthead wouldn't
+ * open it, and the connection goes to that port of this computer.
  */
 import dns from "node:dns";
 import { appendFileSync } from "node:fs";
@@ -15,6 +19,11 @@ const isHere = (host: string) =>
     ? host === "localhost"
     : /^(?:127\.|::1$|::ffff:127\.)/.test(host);
 
+const [standIn, standInPort] = (
+  process.env.MASTHEAD_TEST_STAND_IN ?? ":"
+).split(":");
+const PUBLIC = { address: "93.184.215.14", family: 4 };
+
 function refusal(host: string): Error {
   const file = process.env.MASTHEAD_OUTSIDE_LOG;
   if (file) appendFileSync(file, `${host}\n`);
@@ -22,9 +31,13 @@ function refusal(host: string): Error {
   return Object.assign(new Error(message), { code: "ENETUNREACH" });
 }
 
+type LookedUp = (error: Error | null, ...found: unknown[]) => void;
+
 interface Target {
   host?: string;
-  path?: string;
+  path?: string | null;
+  /** How whoever connects looks the name up, and what they think of it. */
+  lookup?: (name: string, options: object, done: LookedUp) => void;
 }
 
 /** Whom `connect` is asked for: it takes options, or a port and a host. */
@@ -37,9 +50,21 @@ function targetOf([first, second]: unknown[]): Target {
 type Connect = (this: net.Socket, ...args: unknown[]) => net.Socket;
 const connect: unknown = Reflect.get(net.Socket.prototype, "connect");
 net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
-  const { path, host = "localhost" } = targetOf(args);
-  if (path !== undefined || isHere(host)) {
+  const target = targetOf(args);
+  const { path, host = "localhost", lookup } = target;
+  if (path != null || isHere(host)) {
     return (connect as Connect).apply(this, args);
+  }
+  if (host === standIn && lookup) {
+    lookup(host, {}, (error) => {
+      if (error) return this.destroy(error);
+      const there = { ...target, host: "127.0.0.1", port: Number(standInPort) };
+      // With whom to tell once it is connected, wherever that stands.
+      const rest = (Array.isArray(args[0]) ? args[0] : args).slice(1);
+      const to = { ...there, lookup: undefined };
+      return (connect as Connect).call(this, to, ...(rest as unknown[]));
+    });
+    return this;
   }
   process.nextTick(() => this.destroy(refusal(host)));
   return this;
@@ -51,7 +76,15 @@ dns.lookup = ((name: string, ...rest: unknown[]) => {
     lookup(name, ...rest);
     return;
   }
-  const done = rest.at(-1) as (error: Error) => void;
+  const done = rest.at(-1) as LookedUp;
+  if (name === standIn) {
+    const { all } = Object(rest[0]) as { all?: boolean };
+    const { address, family } = PUBLIC;
+    process.nextTick(() =>
+      all ? done(null, [PUBLIC]) : done(null, address, family),
+    );
+    return;
+  }
   process.nextTick(() => done(refusal(name)));
 }) as typeof dns.lookup;
 

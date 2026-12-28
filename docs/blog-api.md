@@ -6,7 +6,7 @@ The address is `<switchboard>/graphql/masthead-blog`. The same queries work at `
 
 **The promise:** fields are added, and not changed or removed. A query that works today keeps working.
 
-A query about a blog that doesn't exist, or whose Blog module is off, answers `null`.
+A query about a blog that doesn't exist, whose Blog module is off, or that has published nothing yet, answers `null`.
 
 ## What one request can ask for
 
@@ -19,6 +19,8 @@ Anyone can call this API, so one request is limited. Past a limit, the field ans
 - A blog or article slug of at most 80 characters, a tag of 200, a cursor of 1,000.
 
 Requests can't be batched.
+
+**When many ask at once,** some fields answer with the error code `TOO_BUSY`, and the answer has status 503 and `Retry-After`. Ask again after so many seconds. A site that keeps answers, as the example below does, seldom sees it.
 
 ## A Switchboard that refuses strangers
 
@@ -156,6 +158,9 @@ query {
 - `html` is safe to put in a page: raw HTML in a post is escaped. Everything else is plain text, so escape it as usual.
 - `canonicalUrl` is the address to name as canonical. It is the main place's when the blog has a copy, and otherwise the article's own page: on your site, once the site's address is set.
 - `author` and `cover` can be `null`.
+- **A cover can be a video.** Then its `mimeType` starts with `video/`, and it belongs in a `<video>`.
+- Pictures and videos, also those in `html`, come from the Switchboard. Their addresses never change what they show. Once the article is taken down, they answer with 404, so a site that keeps copies should ask again now and then.
+- If the publication gets another slug, the old one still answers, with the new one in `slug`. That ends only if somebody gives the old one to another publication on purpose, and that publishes something.
 
 ## Tags
 
@@ -183,7 +188,24 @@ query {
 
 An admin sets the site's address in Masthead, such as `https://blog.example.com/{slug}`. From then on teasers, copies and feeds link to your site.
 
-When an article goes out or is taken down, Masthead calls your site. The header `X-Masthead-Signature` is `sha256=` and the HMAC-SHA-256 of the raw body in hexadecimal, made with a secret that only Masthead and your site know.
+**Masthead calls your site** when an article goes out, changes or is taken down, if the admin has set an address for that, such as `https://blog.example.com/api/masthead`. The header `X-Masthead-Signature` is `sha256=` and the HMAC-SHA-256 of the raw body in hexadecimal. Masthead makes the secret and shows it to the admin once.
+
+```json
+{
+  "id": "5f0c1d1e-8a43-4b0e-9d57-6b1f5a3c2e10",
+  "event": "article.published",
+  "blog": "the-daily",
+  "slug": "blue-pencil",
+  "url": "https://blog.example.com/blue-pencil",
+  "at": "2027-01-12T23:30:00.000Z"
+}
+```
+
+- `event` is `article.published`, `article.changed`, `article.removed`, or `blog.changed`, which has no `slug` and `url` and means all of it. There may be more one day.
+- Answer with a status from 200 to 299 within 10 seconds. Otherwise Masthead tries twice more, after 10 seconds and after a minute, with the same `id`, and for `article.removed` every hour for a day. It follows no redirects.
+- The body is a hint and not the article. Ask the API for what is there now.
+
+**Teasers wait for your site.** Masthead loads the article's address there until it answers without an error, for up to 10 minutes, and then asks an editor. A site that lets only browsers in, or is slow to build, holds back teasers, but not the article: the API has it before the call.
 
 The App Router example below needs three settings:
 
@@ -208,7 +230,13 @@ export interface Article {
   title: string;
   excerpt: string;
   html: string;
-  cover: { url: string; alt: string; width: number; height: number } | null;
+  cover: {
+    url: string;
+    alt: string;
+    width: number;
+    height: number;
+    mimeType: string;
+  } | null;
   author: string | null;
   publishedAt: string;
   canonicalUrl: string;
@@ -331,7 +359,7 @@ async function get(params: Props["params"]) {
     `query ($blog: String!, $slug: String!) {
       mastheadArticle(blog: $blog, slug: $slug) {
         slug title excerpt html author publishedAt canonicalUrl
-        cover { url alt width height }
+        cover { url alt width height mimeType }
       }
     }`,
     { slug },
@@ -352,7 +380,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     alternates: { canonical: article.canonicalUrl },
     openGraph: {
       type: "article",
-      images: article.cover ? [article.cover] : [],
+      images: article.cover?.mimeType.startsWith("image/")
+        ? [article.cover]
+        : [],
     },
   };
 }
@@ -370,12 +400,19 @@ export default async function Page({ params }: Props) {
           })}
         </time>
       </p>
-      {article.cover && (
+      {article.cover?.mimeType.startsWith("image/") && (
         <img
           src={article.cover.url}
           alt={article.cover.alt}
           width={article.cover.width}
           height={article.cover.height}
+        />
+      )}
+      {article.cover?.mimeType.startsWith("video/") && (
+        <video
+          src={article.cover.url}
+          aria-label={article.cover.alt}
+          controls
         />
       )}
       {/* Masthead's HTML is safe: raw HTML in a post is escaped. */}
@@ -391,7 +428,7 @@ export default async function Page({ params }: Props) {
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { revalidatePath, revalidateTag } from "next/cache";
 
-/** Masthead calls this when an article goes out or is taken down. */
+/** Masthead calls this when an article goes out, changes or is taken down. */
 export async function POST(request: Request) {
   const secret = process.env.MASTHEAD_SECRET;
   if (!secret) return new Response("No secret set", { status: 500 });

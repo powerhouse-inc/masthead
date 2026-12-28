@@ -7,35 +7,56 @@
  * or undo a request for changes. This finds it, and compares who signed with
  * who is named.
  */
-import { canonicalJson, type Action, type Operation } from "document-model";
-import { logFailure } from "../errors.js";
+import {
+  canonicalJson,
+  creationState,
+  type Action,
+  type Operation,
+  type PHDocument,
+} from "document-model";
+import { isAnswer, logFailure } from "../errors.js";
+import { ifNotGone, requireCurrent } from "./by-id.js";
 import { grantsAgain, isOurs, madeFor } from "./create.js";
 import { driveIsClosed } from "./drive.js";
 import {
   driveOf,
-  findPublication,
   groupsIn,
+  isInPlace,
   isIntact,
   isPostOf,
-  type DriveId,
+  isPublication,
 } from "./find.js";
+import { withOwnId } from "./own-id.js";
 import {
   DISCUSS,
   EDIT_POSTS,
-  postPolicy,
+  grantsFrom,
+  policiesOf,
+  sameGrants,
   SERVER_ONLY,
   WRITE_POST,
   type Policy,
 } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
-export type HistoryCheck = { ok: true } | { ok: false; reason: string };
+export type HistoryCheck =
+  | { ok: true }
+  /** A no, for as long as nobody changes the post. */
+  | { ok: false; reason: string }
+  /**
+   * It couldn't be checked just now, which says nothing of the post. Ask again,
+   * and never make a final no of it. The text says why. It has a name of its own
+   * so that nobody takes it for a `reason`.
+   */
+  | { ok: false; later: string };
 
 const BY_PEOPLE = new Set([...WRITE_POST, ...DISCUSS, ...EDIT_POSTS]);
 const BY_THE_SWITCHBOARD = new Set(SERVER_ONLY);
 
 const FOREIGN =
   "This post wasn't created with Masthead for this publication, or doesn't belong here alone, so it can't be published. Copy its text into a new post.";
+const GONE =
+  "This post doesn't exist any more, so it can't be published. Write a new one.";
 const OPEN =
   "Others than Masthead can change this publication at the moment, so nothing is published. Open its drive in Masthead: it says why, and what to do.";
 const CHANGED =
@@ -43,6 +64,9 @@ const CHANGED =
 
 const LOST =
   "Something that somebody did to this post, such as an edit or a request for changes, was accepted and no longer counts. So nobody can tell whether it should go out like this. Copy its text into a new post and have it reviewed.";
+
+const UNREAD =
+  "The Switchboard couldn't read all of this post and its publication just now, so it isn't published yet. If this lasts for more than a few minutes, ask whoever runs the Switchboard to look at its log.";
 
 /**
  * Whether the post was made for this publication, and everything in its history
@@ -52,7 +76,27 @@ export async function checkHistory(
   postId: string,
   publicationId: string,
 ): Promise<HistoryCheck> {
-  const problem = await problemOf(postId, publicationId);
+  let problem: Problem | undefined;
+  try {
+    // For both looks at once: while somebody claims the post's id in a loop,
+    // each read is a race, and those that run together win it together.
+    let logs: Promise<Log[]> | undefined;
+    const read = async (look: number) => {
+      logs ??= Promise.all([logOf(postId), logOf(postId)]);
+      return (await logs)[look];
+    };
+    problem = await problemOf(postId, publicationId, () => read(0), true);
+    // Any single look can be wrong for a moment, in both directions.
+    const again = await problemOf(postId, publicationId, () => read(1));
+    if (problem?.detail !== again?.detail) {
+      throw new Error("Two looks at it didn't say the same");
+    }
+  } catch (error) {
+    // The log has these already.
+    if (isAnswer(error)) return { ok: false, later: error.message };
+    logFailure(`Post ${postId} couldn't be checked`, error);
+    return { ok: false, later: UNREAD };
+  }
   if (!problem) return { ok: true };
   logFailure(`Post ${postId} can't be published`, problem.detail);
   return { ok: false, reason: problem.reason };
@@ -64,25 +108,43 @@ interface Problem {
   detail: string;
 }
 
-/** The publication, if it is the one that counts in its drive. */
-async function findIfInUse(publicationId: string) {
-  const document = await switchboard().client.read.get(publicationId);
-  const driveId = madeFor(document) as DriveId | undefined;
-  const publication = driveId && (await findPublication(driveId));
-  return publication?.header.id === publicationId ? publication : undefined;
-}
-
+/**
+ * What speaks against the post, if anything does. Refuses if a part of it only
+ * can't be found, or was shown in an earlier state: that proves nothing.
+ */
 async function problemOf(
   postId: string,
   publicationId: string,
+  readLog: () => Promise<Log>,
+  /** Whether to ask the logs if both are as they are now. Once does for both. */
+  mustBeCurrent = false,
 ): Promise<Problem | undefined> {
-  const {
-    client: { read },
-    host: { key },
-  } = switchboard();
-  const post = await read.get(postId);
-  const publication = await findIfInUse(publicationId);
-  if (!publication || !(await isPostOf(post, publication))) {
+  const post = await ifNotGone(postId);
+  if (!post) return { reason: GONE, detail: "it is gone" };
+  const publication = await ifNotGone(publicationId);
+  if (!publication) {
+    return { reason: FOREIGN, detail: "its publication is gone" };
+  }
+  const problem = await problemIn(post, publication, readLog);
+  if (!mustBeCurrent) return problem;
+  await requireCurrent(publication, ["auth", "global"]);
+  // Without a problem, its log was read, and compared with it.
+  if (problem) await requireCurrent(post, ["document", "auth", "global"]);
+  return problem;
+}
+
+async function problemIn(
+  post: PHDocument,
+  publication: PHDocument,
+  readLog: () => Promise<Log>,
+): Promise<Problem | undefined> {
+  const { key } = switchboard().host;
+  const postId = post.header.id;
+  if (
+    !isPublication(publication) ||
+    !(await isInPlace(publication)) ||
+    !(await isPostOf(post, publication))
+  ) {
     return {
       reason: FOREIGN,
       detail: "it isn't one of the publication's posts, or is in other places",
@@ -92,21 +154,39 @@ async function problemOf(
   if (!(await driveIsClosed(driveId)) || !(await isIntact(publication))) {
     return { reason: OPEN, detail: "its publication's drive isn't closed" };
   }
-  const policy = postPolicy(key, groupsIn(publication));
-  if (!(await isOurs(post, policy, driveId))) {
+  const policies = policiesOf(
+    post.header.documentType,
+    key,
+    groupsIn(publication),
+  );
+  if (!(await isOurs(post, policies[0], driveId))) {
     return { reason: CHANGED, detail: "its policy isn't ours" };
   }
 
-  const [document, auth, global] = await Promise.all(
-    ["document", "auth", "global"].map((scope) => operationsOf(postId, scope)),
-  );
-  if (!isJustCreated(countingRows(document), countingRows(auth), policy)) {
+  const { document, auth, global } = await readLog();
+  const log = [...document, ...auth, ...global];
+  // For a moment, the id can lead to whoever has it as a slug.
+  if (madeBy(document) !== postId) throw new Error("Its log couldn't be read");
+  const { revision } = post.header;
+  for (const [scope, rows] of Object.entries({ document, auth, global })) {
+    const end = rows.reduce((last, { index }) => Math.max(last, index + 1), 0);
+    // More than that, or less: then it isn't the log of what was shown, and says
+    // nothing of it, neither a yes nor a no.
+    if (end !== (revision[scope] ?? 0)) {
+      throw new Error(`Its log of "${scope}" doesn't end where the post does`);
+    }
+  }
+  const itself = countingRows(document);
+  const access = countingRows(auth);
+  if (
+    !isOnlyUpgraded(post, itself) ||
+    !hadOnlyOurPolicies(post, itself, access, policies)
+  ) {
     return { reason: CHANGED, detail: "its policy or itself was replaced" };
   }
   const forged =
-    [...countingRows(document), ...countingRows(auth)].find(
-      (one) => signerOf(one)?.app.key !== key,
-    ) ?? countingRows(global).find((one) => !isGenuine(one, key));
+    [...itself, ...access].find((one) => signerOf(one)?.app.key !== key) ??
+    countingRows(global).find((one) => !isGenuine(one, key));
   if (forged) {
     return {
       reason: CHANGED,
@@ -137,23 +217,87 @@ async function problemOf(
   );
 }
 
+type Plain = Pick<Action, "type" | "input">;
+
+/** The same text for the same actions, whoever signed them and when. */
+const textOf = ({ type, input }: Plain) => canonicalJson({ type, input });
+
+const startsWith = (log: string[], first: string[]) =>
+  first.every((text, index) => log[index] === text);
+
 /**
- * Whether nothing has touched the post itself or its policy since its creation:
- * see `createDocument`. Opened for a moment and closed again, a policy looks as
- * it should, and has let somebody in.
+ * Whether nothing but the package has touched the post itself since its
+ * creation. It may have been upgraded to the next versions of its model, one
+ * after the other. The first state comes with the creation: an upgrade that
+ * brings one, too, would replace everything that people wrote and approved.
  */
-function isJustCreated(
+function isOnlyUpgraded(
+  { header }: PHDocument,
+  document: Operation[],
+): boolean {
+  const types = document.map(({ action }) => action.type).join();
+  if (!types.startsWith("CREATE_DOCUMENT,UPGRADE_DOCUMENT")) return false;
+  const [, first, ...upgrades] = document.map(({ action }) => action);
+  let version = versionIn(first);
+  for (const upgrade of upgrades) {
+    const toVersion = versionIn(upgrade);
+    // Where the document was at then. The reactor has compared that.
+    const { revision } = upgrade.input as { revision?: unknown };
+    const expected = {
+      type: "UPGRADE_DOCUMENT",
+      input: {
+        documentId: header.id,
+        model: header.documentType,
+        fromVersion: version,
+        toVersion,
+        ...(revision !== undefined && { revision }),
+      },
+    };
+    if (!(toVersion > version) || textOf(upgrade) !== textOf(expected)) {
+      return false;
+    }
+    version = toVersion;
+  }
+  return true;
+}
+
+/** The id of the document that a log is about. */
+const madeBy = (document: Operation[]) =>
+  (document.at(0)?.action.input as { documentId?: string } | undefined)
+    ?.documentId;
+
+const versionIn = ({ input }: Action): number =>
+  (input as { toVersion: number }).toVersion;
+
+/**
+ * Whether the post has only ever had policies of ours: the one of its creation,
+ * and then newer ones, as an update of the package gives them. Opened for a
+ * moment and closed again, a policy looks as it should, and has let somebody in.
+ */
+function hadOnlyOurPolicies(
+  post: PHDocument,
   document: Operation[],
   auth: Operation[],
-  policy: Policy,
+  policies: Policy[],
 ): boolean {
-  const typesOf = (rows: Operation[]) => rows.map(({ action }) => action.type);
-  const inputsOf = (actions: Pick<Action, "type" | "input">[]) =>
-    canonicalJson(actions.map(({ type, input }) => ({ type, input })));
-  return (
-    typesOf(document).join() === "CREATE_DOCUMENT,UPGRADE_DOCUMENT" &&
-    inputsOf(auth.map(({ action }) => action)) === inputsOf(grantsAgain(policy))
+  const created = creationState(document)?.auth.grants ?? [];
+  const oldest = policies.findIndex(({ grants }) =>
+    sameGrants(grants, created),
   );
+  if (oldest < 0) return false;
+  /** Whether the rest of the log leads from this policy to the present one. */
+  const leadsOn = (from: number, log: string[]): boolean =>
+    log.length === 0
+      ? sameGrants(policies[from].grants, post.state.auth.grants)
+      : policies.slice(0, from).some((newer, index) => {
+          const change = grantsFrom(policies[from], newer).map(textOf);
+          return (
+            startsWith(log, change) && leadsOn(index, log.slice(change.length))
+          );
+        });
+  const log = auth.map(({ action }) => textOf(action));
+  const first = grantsAgain(policies[oldest]).map(textOf);
+  return startsWith(log, first) && leadsOn(oldest, log.slice(first.length));
 }
 
 /**
@@ -258,6 +402,22 @@ function isGenuine(operation: Operation, serverKey: string): boolean {
   );
 }
 
+/** Every scope of a post's log. */
+interface Log {
+  document: Operation[];
+  auth: Operation[];
+  global: Operation[];
+}
+
+async function logOf(documentId: string): Promise<Log> {
+  const [document, auth, global] = await Promise.all(
+    ["document", "auth", "global"].map((scope) =>
+      operationsOf(documentId, scope),
+    ),
+  );
+  return { document, auth, global };
+}
+
 /** All rows of a scope, oldest first, also those that were replaced. */
 async function operationsOf(
   documentId: string,
@@ -268,12 +428,17 @@ async function operationsOf(
   let cursor: string | undefined = "";
   while (cursor !== undefined) {
     const paging = { cursor, limit: 200 };
-    const page = await read.getOperations(
-      documentId,
-      { scopes: [scope] },
-      undefined,
-      paging,
-    );
+    const page: Awaited<ReturnType<typeof read.getOperations>> =
+      await withOwnId(
+        () =>
+          read.getOperations(
+            documentId,
+            { scopes: [scope] },
+            undefined,
+            paging,
+          ),
+        "readable",
+      );
     found.push(...page.results);
     cursor = page.nextCursor;
   }

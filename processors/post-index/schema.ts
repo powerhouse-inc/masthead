@@ -2,6 +2,13 @@ export interface AgainTable {
   id: string;
 }
 
+export interface MissingTable {
+  id: string;
+  /** Null if the index never knew it. */
+  publication_id: string | null;
+  since: string;
+}
+
 export interface NotesTable {
   name: string;
   value: string;
@@ -37,6 +44,7 @@ export interface UnplacedTable {
 
 export interface DB {
   again: AgainTable;
+  missing: MissingTable;
   notes: NotesTable;
   posts: PostsTable;
   publications: PublicationsTable;

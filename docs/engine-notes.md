@@ -171,8 +171,9 @@ installed piece, and not only to its name.
   `repeat` only gives the old refusal back.
 - **`send` can take 15 minutes and more**, because it waits for the other posts of
   the channel. Don't let one channel hold up the others.
-- **Look before each send whether the channel is still there and switched on.** The
-  engine knows neither. A channel that was removed has no connection any more, but
+- **Look before each send whether the channel is still there and switched on,** in
+  `stop`, the last argument of `send`. It is asked when it is the post's turn,
+  right before the engine is told to start. The engine knows neither. A channel that was removed has no connection any more, but
   one that is switched off still sends.
 - **A new sign-in counts before `mastheadCheckChannel` runs**, so the account's
   name in the publication can be old. Compare it with `accountOf`, which knows no
@@ -186,10 +187,16 @@ installed piece, and not only to its name.
 
 ## Trying the real engine
 
-`pnpm test:engine` builds a copy of the project and runs it on this computer. By
+`pnpm test:engine engine.real` builds a copy of the project and runs it on this computer. By
 itself, a Switchboard asks others: at the start it loads the lists of pieces from
 the registry (`registry.vetra.io`) and from `cloud.activepieces.com`, and it asks
 them and npm by name for every piece that isn't installed in the version that a
 step pins. The test gives it a registry where nobody answers, refuses every other
 connection that would leave the computer (`scripts/test-engine/no-way-out.ts`),
 and prints whom it refused.
+
+It also plays two others: a channel's webhook, and a server on the internet whose
+images people show in their posts. That one has a public address for the
+Switchboard only, and a certificate made for the run. For an outage nobody waits:
+the Switchboard starts with its clock ahead (`clock.ts`), and so do the processes
+of the pieces, or they would refuse Masthead's seal.

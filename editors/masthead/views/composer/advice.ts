@@ -37,6 +37,7 @@ const SPOTS: Record<ProblemCode, Spot> = {
   "link-not-clickable": "text",
   "image-address": "text",
   "image-copied": "text",
+  "image-not-copied": "text",
   "image-left-out": "text",
   "media-missing": "media",
   "media-type": "media",

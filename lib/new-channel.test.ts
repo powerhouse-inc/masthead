@@ -79,6 +79,13 @@ describe("a pasted link", () => {
     for (const link of [page, `${page}/`, `${page}/?a=1#top`]) {
       expect(whereLeads(link, page), link).toBe("start");
     }
+    // As WordPress names a post if its links are plain.
+    expect(whereLeads("https://a.example/?p=12", "https://a.example")).toBe(
+      "there",
+    );
+    for (const link of ["https://a.example/?p=", "https://a.example/?page=2"]) {
+      expect(whereLeads(link, "https://a.example"), link).toBe("start");
+    }
     for (const link of [
       "https://example.com/@meg/a-post",
       "https://example.com/a-post",

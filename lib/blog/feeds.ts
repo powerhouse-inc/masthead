@@ -2,7 +2,15 @@
 import { escape, json } from "./escape.js";
 import { articleUrl, blogUrl, feedUrl, safeUrl } from "./links.js";
 import { localeOf } from "./locale.js";
-import { coverOf, image, summaryOf, tidyArticle, tidyBlog } from "./pages.js";
+import {
+  coverOf,
+  isVideo,
+  pictureOf,
+  shown,
+  summaryOf,
+  tidyArticle,
+  tidyBlog,
+} from "./pages.js";
 import type { Article, Blog } from "./types.js";
 
 const element = (name: string, text: string) =>
@@ -12,10 +20,12 @@ const element = (name: string, text: string) =>
 const idOf = (blog: Blog, article: Article) =>
   `urn:masthead:${encodeURIComponent(blog.slug.toWellFormed())}:${encodeURIComponent(article.slug.toWellFormed())}`;
 
-const latest = (articles: Article[]) =>
+const latest = (articles: Pick<Article, "updatedAt">[]) =>
   articles.length === 0
     ? null
-    : new Date(Math.max(...articles.map((a) => a.updatedAt.getTime())));
+    : new Date(
+        articles.reduce((last, a) => Math.max(last, a.updatedAt.getTime()), 0),
+      );
 
 /** RSS 2.0, with the full text of each article. */
 export function rssFeed(
@@ -30,7 +40,7 @@ export function rssFeed(
     const cover = coverOf(article);
     // The cover is part of the article, and RSS has no good place of its own.
     const full = cover
-      ? `<p>${image(cover)}</p>\n${article.html}`
+      ? `<p>${shown(cover)}</p>\n${article.html}`
       : article.html;
     return [
       "<item>",
@@ -62,6 +72,14 @@ export function rssFeed(
   ].join("\n");
 }
 
+/** What a player finds beside the text. */
+function filmsOf(article: Article) {
+  const cover = coverOf(article);
+  return cover && isVideo(cover)
+    ? [{ url: cover.url, mime_type: cover.mimeType }]
+    : undefined;
+}
+
 /** JSON Feed 1.1. */
 export function jsonFeed(
   given: Blog,
@@ -83,7 +101,8 @@ export function jsonFeed(
       title: article.title,
       summary: summaryOf(article) || undefined,
       content_html: article.html,
-      image: coverOf(article)?.url,
+      image: pictureOf(article)?.url,
+      attachments: filmsOf(article),
       date_published: article.publishedAt.toISOString(),
       date_modified: article.updatedAt.toISOString(),
       authors: article.author ? [{ name: article.author }] : undefined,
@@ -98,7 +117,7 @@ export function jsonFeed(
  */
 export function sitemap(
   blog: Blog,
-  articles: Article[],
+  articles: Pick<Article, "slug" | "updatedAt" | "canonicalUrl">[],
   { base }: { base: string },
 ): string {
   const url = (address: string, changed: Date | null) =>

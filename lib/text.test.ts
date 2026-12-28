@@ -310,6 +310,25 @@ describe("fit", () => {
 });
 
 describe("fillLink", () => {
+  it.each([
+    [
+      "https://a.de/?to={link}&t=1",
+      "https://a.de/?to=https%3A%2F%2Fb.de%2F%3Fx%3D1%26y&t=1",
+    ],
+    [
+      "https://a.de/?a={link}&b={link}",
+      "https://a.de/?a=https%3A%2F%2Fb.de%2F%3Fx%3D1%26y&b=https%3A%2F%2Fb.de%2F%3Fx%3D1%26y",
+    ],
+    [
+      "[a](https://a.de/{link})",
+      "[a](https://a.de/https%3A%2F%2Fb.de%2F%3Fx%3D1%26y)",
+    ],
+    ["[https://a.de]({link})", "[https://a.de](https://b.de/?x=1&y)"],
+    ["https://a.de {link}", "https://a.de https://b.de/?x=1&y"],
+  ])("encodes it inside another address only: %s", (text, filled) => {
+    expect(fillLink(text, "https://b.de/?x=1&y")).toBe(filled);
+  });
+
   it("replaces every {link}", () => {
     expect(fillLink("{link} and {link}.", "https://a.de/x?a=$&")).toBe(
       "https://a.de/x?a=$& and https://a.de/x?a=$&.",

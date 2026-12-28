@@ -26,7 +26,7 @@ const api = join(project, "subgraphs/masthead-api");
 const docs = readFileSync(join(project, "docs/page-api.md"), "utf8");
 const subgraph = new MastheadApiSubgraph({} as unknown as SubgraphArgs);
 const schema = createSchema([], subgraph.resolvers, subgraph.typeDefs);
-/** The blocks of this kind: `graphql`, or `graphql later`. */
+/** The blocks of this kind. */
 const examples = (kind: string) =>
   [...docs.matchAll(/```([a-z ]+)\n([\s\S]*?)```/g)].flatMap(
     ([, its, source]) => (its === kind ? [source] : []),
@@ -54,13 +54,9 @@ it("asks for everything that a room has", () => {
   visit(room!.type);
 });
 
-it("marks what comes later for as long as it isn't there", () => {
-  const later = examples("graphql later");
-  expect(later.length).toBeGreaterThan(0);
-  for (const source of later) {
-    // Once this fails: the example fits now, so take "later" away.
-    expect(validate(schema, parse(source))).not.toEqual([]);
-  }
+it("promises nothing that isn't there yet", () => {
+  expect(examples("graphql later")).toEqual([]);
+  expect(docs).not.toMatch(/\bcomes? with the (?:blog|publisher)/i);
 });
 
 it("has a row for each action of the app", () => {

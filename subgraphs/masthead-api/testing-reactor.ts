@@ -24,17 +24,25 @@ import {
 } from "@powerhousedao/reactor";
 import type { SubgraphArgs } from "@powerhousedao/reactor-api";
 import { documentModels as groupModels } from "@powerhousedao/reactor-group";
-import { driveDocumentModelModule } from "@powerhousedao/shared/document-drive";
+import {
+  driveDocumentModelModule,
+  driveDocumentType,
+} from "@powerhousedao/shared/document-drive";
 import {
   MemoryKeyStorage,
   RenownCryptoBuilder,
   RenownCryptoSigner,
 } from "@renown/sdk/node";
-import type {
-  Action,
-  DocumentOf,
-  GlobalStateOf,
-  Operation,
+import {
+  creationActions,
+  type Action,
+  type DocumentModelModule,
+  type DocumentOf,
+  type GlobalStateOf,
+  type Grant,
+  type Operation,
+  type PHDocument,
+  type UpgradeManifest,
 } from "document-model";
 import { Kysely } from "kysely";
 import { documentModels } from "../../document-models/document-models.js";
@@ -43,15 +51,16 @@ import { keepAcceptedIn } from "./accepted.js";
 import { MastheadApiSubgraph } from "./index.js";
 import { createDocument } from "./permissions/create.js";
 import { findPublication, groupsIn, type DriveId } from "./permissions/find.js";
-import { postPolicy, SERVER_ONLY, type Groups } from "./permissions/policy.js";
+import { policyOf, SERVER_ONLY, type Groups } from "./permissions/policy.js";
 import { testPermissions } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import {
   callerOf,
+  databaseOf,
   NEW,
   PEOPLE,
-  testDatabase,
   type Created,
+  type testDatabase,
 } from "./testing.js";
 import { authorization, doorsOf, Permissions } from "./testing-permissions.js";
 
@@ -159,6 +168,39 @@ export interface Person {
   ) => Promise<Outcome>;
 }
 
+/**
+ * A drive of this person's, open to everyone unless `grants` says otherwise,
+ * with any slug that they like: `createDocument` refuses one that is a
+ * document's id, and `executeBatch` doesn't look. With `own`, they choose its id
+ * as well, as whoever made a document once did.
+ */
+export async function claimSlug(
+  { client: { read, write } }: Person,
+  slug: string,
+  { own, grants }: { own?: string; grants?: Grant[] } = {},
+): Promise<string> {
+  const document = await read.newDocument(driveDocumentType);
+  const { header, state } = document;
+  header.slug = slug;
+  if (own !== undefined) {
+    header.id = own;
+    header.protocolVersions = { "base-reducer": 1 };
+  }
+  if (grants) state.auth = { ...state.auth, version: 1, grants };
+  const job = {
+    key: "0",
+    documentId: header.id,
+    scope: "document",
+    branch: "main",
+    actions: creationActions(document, header.protocolVersions ?? {}),
+    dependsOn: [],
+  };
+  await (
+    await write.executeBatch({ jobs: [job] })
+  ).readable;
+  return header.id;
+}
+
 /** What a post is like after a change through the API. */
 export interface Changed {
   postId: string;
@@ -203,7 +245,9 @@ export async function createTestReactor({
   permissions = new Permissions(),
   database,
   kysely,
-  relationalDb = testDatabase,
+  relationalDb = databaseOf(permissions),
+  models = [],
+  upgradeManifests = [],
   isTested = true,
 }: {
   flags?: typeof ALL_FLAGS;
@@ -218,6 +262,9 @@ export async function createTestReactor({
   kysely?: Kysely<never>;
   /** Where the API has its own tables. */
   relationalDb?: typeof testDatabase;
+  /** Later versions of the package's models, and the ways to them. */
+  models?: DocumentModelModule[];
+  upgradeManifests?: UpgradeManifest<readonly number[]>[];
   /** Whether the API has tested the reactor's permissions, as at its start. */
   isTested?: boolean;
 } = {}) {
@@ -242,7 +289,9 @@ export async function createTestReactor({
         driveDocumentModelModule,
         ...groupModels,
         ...documentModels,
+        ...models,
       ])
+      .withUpgradeManifests(upgradeManifests)
       .withExecutorConfig({ featureFlags: flags });
     if (stored) {
       builder.withKysely(
@@ -284,6 +333,8 @@ export async function createTestReactor({
     introduce({
       host: { key: signer.app.key, address: signer.user?.address ?? null },
       client,
+      relations: documentIndexer,
+      view: documentView,
       authorization: rules,
       permissions,
     });
@@ -380,7 +431,11 @@ export async function createTestReactor({
     return createDocument({
       type: Post.documentModel.global.id,
       listed: true,
-      policy: postPolicy(signer.app.key, groupsIn(publication)),
+      policy: policyOf(
+        Post.documentModel.global.id,
+        signer.app.key,
+        groupsIn(publication),
+      ),
       global: state.global,
       driveId,
     });
@@ -388,7 +443,8 @@ export async function createTestReactor({
 
   /** The post, as the Switchboard sees it. */
   async function readPost(postId: string): Promise<DocumentOf<typeof Post>> {
-    const post = await client.read.get(postId);
+    // By its id only, whoever has that as a slug.
+    const [post] = await client.read.getMany([postId]);
     if (Post.utils.isDocumentOfType(post)) return post;
     throw new Error(`${postId} is no post`);
   }
@@ -506,6 +562,12 @@ export async function createTestReactor({
     if (error) throw new Error(error.message);
   }
 
+  /** Every document of a type, whoever has made it. */
+  async function findAll(type: string): Promise<PHDocument[]> {
+    const all = { cursor: "0", limit: 1000 };
+    return (await client.read.find({ type }, undefined, all)).results;
+  }
+
   /** All rows of the log, also those that were replaced later. */
   const operations = async (
     documentId: string,
@@ -570,6 +632,7 @@ export async function createTestReactor({
     /** A new post by this author, for whichever publication the drive has. */
     newPost,
     readPost,
+    findAll,
     play,
     made,
     send,

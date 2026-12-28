@@ -3,7 +3,7 @@
  * the document has only references. Masthead saves them as itself: only whoever
  * saved a secret can delete it, and an admin may leave.
  */
-import { switchboard } from "../permissions/switchboard.js";
+import { existing } from "../permissions/by-id.js";
 import { apply } from "./documents.js";
 import { ask, tell, type Host } from "./runtime.js";
 import { act, type Connection } from "./workflows.js";
@@ -59,8 +59,7 @@ export async function replaceSecrets(
     });
     saved.set(name, ref);
   }
-  const { read } = switchboard().client;
-  const { state } = await read.get<Connection>(connectionId);
+  const { state } = await existing<Connection>(connectionId);
   await apply(connectionId, [
     ...state.global.secretRefs.map(({ id }) =>
       act("REMOVE_SECRET_REF", { id }),

@@ -142,8 +142,12 @@ function endRound(state: State, at: string) {
     state.publishedAt = at;
     return;
   }
-  // Nothing went out, so the post is a draft again. If a destination was
-  // changed meanwhile, the post's approvals don't cover its text.
+  // Nothing is known to be out, so the post is a draft again. What may be out
+  // was skipped with a note, which nobody would see any more.
+  const notes = state.deliveries.flatMap(({ error }) => error ?? []);
+  state.returnReason = notes.length > 0 ? notes.join(" ") : null;
+  // If a destination was changed meanwhile, the post's approvals don't cover its
+  // text.
   const reopened = state.deliveries.filter(
     ({ contributors }) => contributors.length > 0,
   );
@@ -276,7 +280,7 @@ export const postPublishing = postModel.module("publishing", {
     recordDelivery: global({
       input: ph.input({
         description:
-          "Skipping the main place also skips its teasers, and the copies that wait for its link.",
+          "Skipping the main place also skips its teasers, and the copies that wait for its link. With `SKIPPED`, `error` says that it may be out all the same.",
         fields: {
           channelId: ph.OID({ required: true }),
           status: ph.ref(DeliveryStatus, { required: true }),

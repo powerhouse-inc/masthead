@@ -37,7 +37,9 @@ const monday = (weeks: number, hour = 9) => {
 
 /** The Daily, with a slot on Mondays at nine and two posts in it. */
 async function planned(count = 2) {
-  const { api, driveId, slotId } = await furnished();
+  const { api, driveId, slotId } = await furnished({
+    relationalDb: testDatabase,
+  });
   const run = <T = boolean>(name: string, args: object, who: string = admin) =>
     api.run<T>(name, { driveId, ...args }, who);
   const newPost = async (slotAt?: string, inSlot = true) => {

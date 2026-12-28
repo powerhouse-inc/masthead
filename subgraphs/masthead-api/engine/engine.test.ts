@@ -550,6 +550,46 @@ describe("sending", () => {
     await Promise.all(sends);
   });
 
+  it("asks once more when it is its turn, and doesn't go if nobody wants it", async () => {
+    const { channelId } = await connected();
+    const held = hold();
+    const first = engine.send(channelId, newId("delivery"), POST);
+    const deliveryId = newId("delivery");
+    let reason: string | undefined;
+    const isStopped = vi.fn(() => Promise.resolve(reason));
+    const second = engine.send(channelId, deliveryId, POST, isStopped);
+    await held.until(1);
+    // Switched off while it waits.
+    reason = "The channel is off.";
+    expect(isStopped).not.toHaveBeenCalled();
+    held.letGo();
+    await first;
+    expect(await second).toMatchObject({
+      ...{ kind: "not-sent", reason: `Nothing was sent. ${reason}` },
+    });
+    expect(isStopped).toHaveBeenCalledTimes(1);
+    expect(double.sent).toHaveLength(1);
+    // It certainly didn't begin, and can go later.
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "not-sent",
+    });
+    reason = undefined;
+    const third = engine.send(channelId, deliveryId, POST, isStopped);
+    await held.until(1);
+    held.letGo();
+    expect(await third).toMatchObject({ kind: "sent" });
+  });
+
+  it("doesn't go if nobody can say whether it is still wanted", async () => {
+    const { channelId } = await connected();
+    const deliveryId = newId("delivery");
+    const fails = () => Promise.reject(new Error("no database"));
+    expect(await engine.send(channelId, deliveryId, POST, fails)).toMatchObject(
+      { kind: "not-sent" },
+    );
+    expect(double.sent).toEqual([]);
+  });
+
   it("waits for what the engine sends by itself after a restart", async () => {
     const { channelId, workflowId } = await connected();
     const other = double.begin(workflowId, { deliveryId: "other" }, "PENDING");
@@ -754,6 +794,22 @@ describe("after the end of the process", () => {
     crash();
     expect(await engine.outcome(channelId, waiting, later)).toMatchObject({
       kind: "not-sent",
+    });
+  });
+
+  it("a repeat that waited for its turn is unclear, as the try before it may be out", async () => {
+    const { channelId } = await connected();
+    const held = hold();
+    void engine.send(channelId, newId("delivery"), POST);
+    await held.until(1);
+    const deliveryId = newId("delivery");
+    void engine.send(channelId, deliveryId, { ...POST, repeat: true });
+    await vi.waitFor(async () =>
+      expect(await tries().runsOf(channelId, deliveryId)).toBeDefined(),
+    );
+    crash();
+    expect(await engine.outcome(channelId, deliveryId, later)).toMatchObject({
+      kind: "unclear",
     });
   });
 

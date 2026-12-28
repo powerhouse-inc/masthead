@@ -295,7 +295,7 @@ describe("PostIndex", () => {
   });
 
   it("drops the row of a deleted document", async () => {
-    const { add, close, documents, operation, processor, posts, store } =
+    const { add, close, gone, operation, processor, posts, store } =
       await room();
     await close("drive-1");
     await add(newPost("post-1"));
@@ -307,16 +307,16 @@ describe("PostIndex", () => {
       });
 
     const first = deletion("post-1");
-    documents.delete("post-1");
+    gone.add("post-1");
     await processor.onOperations([first, first]);
     expect((await posts()).map(({ id }) => id)).toEqual(["post-2"]);
 
-    const gone = deletion("pub-1");
-    documents.delete("pub-1");
-    await processor.onOperations([gone]);
+    gone.add("pub-1");
+    await processor.onOperations([deletion("pub-1")]);
     expect(await publicationOfDrive(store, "drive-1")).toBeUndefined();
 
     // Its drive takes the rest along.
+    gone.add("drive-1");
     await processor.onOperations([deletion("drive-1")]);
     expect(await posts()).toEqual([]);
   });
@@ -336,7 +336,8 @@ describe("PostIndex", () => {
   });
 
   it("gives a post its row once it is in its drive", async () => {
-    const { add, links, linked, operation, processor, posts } = await room();
+    const { add, links, linked, operation, processor, posts, unlinked } =
+      await room();
     await add(newPost("post-1"), { parent: null });
     expect(await posts()).toEqual([]);
 
@@ -345,6 +346,7 @@ describe("PostIndex", () => {
     expect(await posts()).toHaveLength(1);
 
     links.delete("drive-1>post-1");
+    unlinked.add("drive-1>post-1");
     await processor.onOperations([
       operation("drive-1", "REMOVE_RELATIONSHIP", {
         scope: "document",

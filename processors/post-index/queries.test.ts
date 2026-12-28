@@ -1,8 +1,16 @@
 /** Edges of what the index is asked, and of when it looks again. */
 import { afterEach, describe, expect, it } from "vitest";
-import { duePosts, scheduledPosts, slotTaken, slugTaken } from "./queries.js";
+import {
+  duePosts,
+  passedPosts,
+  scheduledPosts,
+  slotTaken,
+  slugTaken,
+} from "./queries.js";
+import { Post } from "../../document-models/post/index.js";
 import { nextLook } from "./rows.js";
 import {
+  apply,
   approval,
   createIndex,
   newPost,
@@ -51,6 +59,54 @@ describe("the edges", () => {
     };
 
     expect(nextLook(state as never)).toBe(later(7));
+  });
+
+  it("looks at a teaser whose article was taken off the blog, to end it", () => {
+    const state = {
+      ...newPost("post-1").state.global,
+      ...{ status: "PUBLISHING", publishingStartedAt: SLOT },
+      offBlogAt: later(2),
+      destinations: [
+        { channelId: "blog", role: "MAIN", delayMinutes: 0 },
+        { channelId: "x", role: "TEASER", delayMinutes: 60 },
+      ],
+      deliveries: [
+        { channelId: "blog", status: "SENT", url: "https://a.de", at: SLOT },
+        { channelId: "x", status: "QUEUED", at: later(3), approved: true },
+      ],
+    };
+
+    expect(nextLook(state as never)).toBe(later(3));
+  });
+
+  it("finds posts whose slot has passed without an approval, page by page", async () => {
+    const index = await start();
+    const { created, documents, processor, store } = index;
+    for (let n = 0; n < 5; n++) {
+      const id = `post-${n}`;
+      const slot = scheduled(later(n === 4 ? 1 : 0));
+      await index.add(apply(Post.reducer, newPost(id), slot));
+      await processor.onOperations([created(id)]);
+    }
+    const draft = apply(Post.reducer, newPost("approved"), ...written());
+    const steps = [...approval(draft), scheduled(SLOT)];
+    await index.add(apply(Post.reducer, draft, ...steps));
+    await index.add(newPost("without"));
+    for (const id of ["approved", "without"]) {
+      await processor.onOperations([created(id)]);
+    }
+    expect(documents.size).toBeGreaterThan(6);
+    const found: string[] = [];
+    let after: { scheduleAt: string; id: string } | undefined;
+    for (;;) {
+      const page = await passedPosts(store, SLOT, 3, after);
+      if (page.length === 0) break;
+      found.push(...page.map(({ id }) => id));
+      const last = page[page.length - 1];
+      after = { scheduleAt: last.schedule_at!, id: last.id };
+    }
+    expect(found).toEqual(["post-0", "post-1", "post-2", "post-3"]);
+    await expect(passedPosts(store, "nonsense", 1)).rejects.toThrow("time");
   });
 
   it("throws at a time that is none", async () => {

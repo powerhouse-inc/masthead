@@ -1,5 +1,5 @@
 /**
- * What the API remembers of posts, in tables of its own. The documents have the
+ * What the API remembers, in tables of its own. The documents have the
  * last word: nothing here decides alone whether something may be published.
  */
 import type { IRelationalDb } from "@powerhousedao/shared/processors";
@@ -23,6 +23,23 @@ export interface PostsDB {
     value: string;
     post_id: string;
   };
+  /** Which publication has which address: see `addresses.ts`. */
+  addresses: {
+    /** One publication for each, whatever happens. */
+    slug: string;
+    publication_id: string;
+    drive_id: string;
+    /** It has moved away since, and old links still lead to it. */
+    is_former: boolean;
+    /** It is about to get the address, and may never have had it. */
+    is_pending: boolean;
+    /**
+     * Whose former address it was, taken over on purpose. That one gets it back
+     * if the move breaks off, or if nothing was ever out here.
+     */
+    before_publication_id: string | null;
+    before_drive_id: string | null;
+  };
   /** What the door was about to pass on, for whoever sends it again. */
   sent: {
     post_id: string;
@@ -45,6 +62,8 @@ export interface PostsDB {
     /** The time that the first post had, as JSON. */
     first: string;
     second: string;
+    /** Who wanted it, for whoever finishes it. */
+    by_id: string;
   };
   /**
    * What the page's answer says of a post that its document doesn't, for every
@@ -139,6 +158,17 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     ])
     .execute();
   await db.schema
+    .createTable("addresses")
+    .ifNotExists()
+    .addColumn("slug", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("publication_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("drive_id", "varchar(255)", (col) => col.notNull())
+    .addColumn("is_former", "boolean", (col) => col.notNull())
+    .addColumn("is_pending", "boolean", (col) => col.notNull())
+    .addColumn("before_publication_id", "varchar(255)")
+    .addColumn("before_drive_id", "varchar(255)")
+    .execute();
+  await db.schema
     .createTable("sent")
     .ifNotExists()
     .addColumn("post_id", "varchar(255)", (col) => col.notNull())
@@ -161,6 +191,7 @@ async function open(relationalDb: IRelationalDb): Promise<PostTables> {
     .addColumn("post_b", "varchar(255)", (col) => col.notNull())
     .addColumn("first", "text", (col) => col.notNull())
     .addColumn("second", "text", (col) => col.notNull())
+    .addColumn("by_id", "varchar(255)", (col) => col.notNull())
     .addPrimaryKeyConstraint("swaps_key", ["post_a", "post_b"])
     .execute();
   await db.schema

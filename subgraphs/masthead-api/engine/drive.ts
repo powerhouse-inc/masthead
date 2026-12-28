@@ -18,7 +18,7 @@ import {
   writersOf,
 } from "../permissions/drive.js";
 import type { DriveId } from "../permissions/find.js";
-import { drivePolicy } from "../permissions/policy.js";
+import { policyOf } from "../permissions/policy.js";
 import { switchboard } from "../permissions/switchboard.js";
 import { SYSTEM } from "./runtime.js";
 
@@ -71,7 +71,7 @@ export const lockedDrive = (): Promise<DriveId> =>
     const driveId = (await makeDocument({
       origin,
       type: driveDocumentType,
-      policy: drivePolicy(switchboard().host.key),
+      policy: policyOf(driveDocumentType, switchboard().host.key),
       global: { name: NAME, icon: null, nodes: [] },
       driveId: await idOf(driveDocumentType, origin),
     })) as DriveId;

@@ -20,6 +20,7 @@ import {
   isMarked,
   madeFor,
 } from "../../subgraphs/masthead-api/permissions/create.js";
+import { linkIn } from "../../subgraphs/masthead-api/permissions/parents.js";
 import {
   introduced,
   isIntroduced,
@@ -42,7 +43,7 @@ import { notedDrive } from "./system-drive.js";
 
 /** What the processor looks up in the reactor, past anybody's permissions. */
 export interface Reactor {
-  documents: Pick<IDocumentView, "getMany" | "exists">;
+  documents: Pick<IDocumentView, "getMany" | "exists" | "get">;
   relations: Pick<IDocumentIndexer, "hasRelationship">;
 }
 
@@ -75,6 +76,15 @@ export const PATIENCE: Patience = {
   tellAfter: 60_000,
 };
 
+/**
+ * The reactor can't find something, and doesn't say that it was deleted. That can
+ * be so for a moment, for example while it reads its documents in again. So it
+ * proves nothing, and nothing is erased for it.
+ */
+class Missing extends Error {
+  override name = "Missing";
+}
+
 /** How many documents a sweep looks at before deliveries get their turn. */
 const PORTION = 25;
 /** So many failures in a row, and a sweep gives up: the database is gone. */
@@ -91,6 +101,15 @@ const says = (stored: object | undefined, row: object) =>
   Object.entries(row).every(
     ([column, value]) => (stored as Record<string, unknown>)[column] === value,
   );
+
+/** Whether the drive's log says that the document was taken out of it. */
+async function wasRemoved(id: string, driveId: string): Promise<boolean> {
+  try {
+    return (await linkIn(id, driveId)) === "removed";
+  } catch {
+    return false;
+  }
+}
 
 /** The rooms hear of what is done past the API, too, such as a deletion. */
 function tellRooms(operations: OperationWithContext[]): void {
@@ -131,6 +150,11 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   private timer?: { at: number; handle: NodeJS.Timeout };
   private sweeping?: Promise<void>;
   private failedSweeps = 0;
+  /** What is missing, with how often it was looked for, and the next time. */
+  private readonly missing = new Map<
+    string,
+    { tries: number; timer?: NodeJS.Timeout }
+  >();
   /** Whether this is the noted drive's processor, once that can be told. */
   private chosen?: boolean;
   private readonly patience: Patience;
@@ -340,6 +364,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       "publications",
       "unplaced",
       "again",
+      "missing",
     ] as const) {
       const rows = await db.selectFrom(table).select("id").execute();
       for (const { id } of rows) ids.add(id);
@@ -350,7 +375,9 @@ export class PostIndex extends RelationalDbProcessor<DB> {
   /** Takes an id that was looked at off the lists of those that wait. */
   private async doneWith(id: string): Promise<void> {
     try {
-      for (const table of ["unplaced", "again"] as const) {
+      const isFound = !this.missing.has(id);
+      const lists = ["unplaced", "again", ...(isFound ? ["missing"] : [])];
+      for (const table of lists as ("unplaced" | "again" | "missing")[]) {
         await within(
           this.relationalDb.deleteFrom(table).where("id", "=", id).execute(),
           this.patience.limit,
@@ -394,6 +421,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     this.takeBack?.();
     this.takeBack = undefined;
     this.clearTimer();
+    for (const { timer } of this.missing.values()) clearTimeout(timer);
   }
 
   /**
@@ -430,6 +458,9 @@ export class PostIndex extends RelationalDbProcessor<DB> {
    * Looks at one document, and again if that fails. If it goes on failing, the
    * id is noted and a sweep is due: that one is in memory, should even the note
    * be impossible to write.
+   *
+   * What is missing isn't a failure of the index. It is noted since when, and
+   * looked for by itself, so it holds up nothing else.
    */
   private async lookAt(
     id: string,
@@ -440,8 +471,10 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     if (typeof id !== "string" || !ID.test(id)) return true;
     try {
       await patiently(() => this.refreshInTime(id), waits);
+      await this.isFound(id);
       return true;
     } catch (error) {
+      if (error instanceof Missing && (await this.isMissing(id))) return true;
       sayOnce("The index couldn't look at a document", error);
       try {
         await within(
@@ -460,9 +493,77 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     }
   }
 
+  /** Notes since when it is missing, and looks for it again. */
+  private async isMissing(id: string): Promise<boolean> {
+    const { tries = 0, timer } = this.missing.get(id) ?? {};
+    clearTimeout(timer);
+    try {
+      const known = await this.publicationOf(id);
+      await within(
+        this.relationalDb
+          .insertInto("missing")
+          .values({
+            ...{ id, publication_id: known ?? null },
+            since: new Date().toISOString(),
+          })
+          .onConflict((oc) => oc.doNothing())
+          .execute(),
+        this.patience.limit,
+      );
+    } catch (error) {
+      sayOnce("The index couldn't note what is missing", error);
+      return false;
+    }
+    if (tries === 0) {
+      logFailure(
+        `Document ${id}`,
+        "the reactor can't find it or its place, and doesn't say that it was deleted. Masthead keeps looking for it",
+      );
+    }
+    if (this.isClosed()) return true;
+    const { soon, sweepEvery } = this.patience;
+    const again = setTimeout(
+      () => this.lookAgain(id),
+      Math.min(soon * 2 ** tries, sweepEvery),
+    );
+    again.unref();
+    this.missing.set(id, { tries: tries + 1, timer: again });
+    return true;
+  }
+
+  private async isFound(id: string): Promise<void> {
+    const before = this.missing.get(id);
+    if (!before) return;
+    clearTimeout(before.timer);
+    await within(
+      this.relationalDb.deleteFrom("missing").where("id", "=", id).execute(),
+      this.patience.limit,
+    );
+    this.missing.delete(id);
+  }
+
+  /** As far as the index knows. */
+  private async publicationOf(id: string): Promise<string | undefined> {
+    const db = this.relationalDb;
+    const post = await db
+      .selectFrom("posts")
+      .select("publication_id")
+      .where("id", "=", id)
+      .executeTakeFirst();
+    if (post) return post.publication_id;
+    const own = await db
+      .selectFrom("publications")
+      .select("id")
+      .where("id", "=", id)
+      .executeTakeFirst();
+    return own?.id;
+  }
+
   /**
    * `refresh`, within the limit. One that ran out of time goes on, and may
-   * write what it read long ago: then the document is looked at once more.
+   * write what it read long ago: then the document is looked at once more. If it
+   * wrote nothing, there is nothing to put right, and a document that is always
+   * too slow would keep the index busy for good.
    */
   private async refreshInTime(id: string): Promise<void> {
     const task = this.refresh(id);
@@ -470,15 +571,19 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       await within(task, this.patience.limit);
     } catch (error) {
       if (error instanceof TooLate) {
-        const again = () => this.lookAgain(id);
-        void task.then(again, again);
+        void task.then(
+          (hasWritten) => {
+            if (hasWritten) this.lookAgain(id);
+          },
+          () => {},
+        );
       }
       throw error;
     }
   }
 
-  /** Writes what there is now to say of a document. */
-  private async refresh(id: string): Promise<void> {
+  /** Writes what there is now to say of a document, and whether it had to. */
+  private async refresh(id: string): Promise<boolean> {
     // Nothing can be told yet, so nothing is loaded or taken away: whoever it
     // was may have sent a big document. The sweep looks, and at the mark first.
     if (!introduced().permissions) {
@@ -487,7 +592,7 @@ export class PostIndex extends RelationalDbProcessor<DB> {
         .values({ id })
         .onConflict((oc) => oc.doNothing())
         .execute();
-      return;
+      return false;
     }
     // The mark first: a stranger's document isn't even read.
     if (!(await isMarked(id))) return this.removeRow(id);
@@ -496,27 +601,36 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       scopes: ["global"],
     });
     const document = found.at(0);
-    if (!document) return this.removeGone(id);
+    if (!document) {
+      await this.requireGone(id);
+      return this.removeGone(id);
+    }
     const type = document.header.documentType;
-    if (type !== POST && type !== PUBLICATION) return;
+    if (type !== POST && type !== PUBLICATION) return false;
     // Anybody can name our drive. Only the API can put a marked document in it.
     const driveId = madeFor(document);
+    if (typeof driveId !== "string" || !ID.test(driveId)) {
+      return this.removeRow(id);
+    }
+    if (!(await this.isThere(driveId))) {
+      await this.requireGone(driveId);
+      return this.removeRow(id);
+    }
     if (
-      typeof driveId !== "string" ||
-      !ID.test(driveId) ||
-      !(await this.isThere(driveId)) ||
       !(await this.reactor.relations.hasRelationship(driveId, id, ["child"]))
     ) {
+      // Without a row it never had a place that the index knows of.
+      if ((await this.publicationOf(id)) === undefined) return false;
+      if (!(await wasRemoved(id, driveId))) throw new Missing(id);
       return this.removeRow(id);
     }
     // Ours, so its state is what the model says.
     if (type === POST) {
       const row = postRow(document as DocumentOf<typeof Post>);
-      if (row) await this.write("posts", row);
-    } else {
-      const row = publicationRow(document as DocumentOf<typeof Publication>);
-      if (row) await this.write("publications", row);
+      return row ? this.write("posts", row) : false;
     }
+    const row = publicationRow(document as DocumentOf<typeof Publication>);
+    return row ? this.write("publications", row) : false;
   }
 
   /** Whether the document is there, and not deleted. */
@@ -528,27 +642,45 @@ export class PostIndex extends RelationalDbProcessor<DB> {
     return there;
   }
 
+  /** Refuses unless the reactor says that the document is deleted. */
+  private async requireGone(id: string): Promise<void> {
+    const { documents } = this.reactor;
+    try {
+      const { state } = await documents.get(id, { scopes: ["document"] });
+      if (state.document.isDeleted === true) return;
+    } catch {
+      // Then its log has to say that there never was one.
+      const [isTaken] = await documents.exists(
+        [id],
+        "IncludingDeleted" as DocumentExistence,
+      );
+      if (!isTaken) return;
+    }
+    throw new Missing(id);
+  }
+
   private async write(
     ...[table, row]:
       | ["posts", Insertable<PostsTable>]
       | ["publications", Insertable<PublicationsTable>]
-  ): Promise<void> {
+  ): Promise<boolean> {
     const db = this.relationalDb;
     const stored = await db
       .selectFrom(table)
       .selectAll()
       .where("id", "=", row.id)
       .executeTakeFirst();
-    if (says(stored, row)) return;
+    if (says(stored, row)) return false;
     await db
       .insertInto(table)
       .values(row)
       .onConflict((oc) => oc.column("id").doUpdateSet(row))
       .execute();
+    return true;
   }
 
   /** Erases a document's row. Writes nothing if it has none. */
-  private async removeRow(id: string): Promise<void> {
+  private async removeRow(id: string): Promise<boolean> {
     const db = this.relationalDb;
     const found = await db
       .selectFrom("posts")
@@ -556,21 +688,23 @@ export class PostIndex extends RelationalDbProcessor<DB> {
       .where("id", "=", id)
       .union(db.selectFrom("publications").select("id").where("id", "=", id))
       .executeTakeFirst();
-    if (!found) return;
+    if (!found) return false;
     await db.deleteFrom("posts").where("id", "=", id).execute();
     await db.deleteFrom("publications").where("id", "=", id).execute();
+    return true;
   }
 
   /** Erases what a document that is gone has left, as a drive's rows too. */
-  private async removeGone(id: string): Promise<void> {
-    const db = this.relationalDb;
-    await db
-      .deleteFrom("posts")
-      .where((eb) => eb.or([eb("id", "=", id), eb("drive_id", "=", id)]))
-      .execute();
-    await db
-      .deleteFrom("publications")
-      .where((eb) => eb.or([eb("id", "=", id), eb("drive_id", "=", id)]))
-      .execute();
+  private async removeGone(id: string): Promise<boolean> {
+    let removed = 0;
+    for (const table of ["posts", "publications"] as const) {
+      const rows = await this.relationalDb
+        .deleteFrom(table)
+        .where((eb) => eb.or([eb("id", "=", id), eb("drive_id", "=", id)]))
+        .returning("id")
+        .execute();
+      removed += rows.length;
+    }
+    return removed > 0;
   }
 }

@@ -5,8 +5,9 @@
  * and what it has given up is forgotten at the next look.
  */
 import type { GlobalStateOf } from "document-model";
-import { Post } from "../../document-models/post/index.js";
-import { switchboard } from "./permissions/switchboard.js";
+import type { Post } from "../../document-models/post/index.js";
+import { ifNotGone, requireCurrent } from "./permissions/by-id.js";
+import { isPost } from "./permissions/find.js";
 import type { PostsDB, PostTables } from "./post-tables.js";
 
 type State = GlobalStateOf<typeof Post>;
@@ -46,14 +47,14 @@ export async function takenBy(
     .execute();
   for (const { post_id: other } of rows) {
     if (other === postId || apart.includes(other)) continue;
-    const [post] = await switchboard().client.read.getMany([other]);
-    if (
-      Post.utils.isDocumentOfType(post) &&
-      HAS[kind](post.state.global, value)
-    ) {
+    // One that only can't be found at the moment still has it.
+    const post = await ifNotGone(other);
+    if (post && isPost(post) && HAS[kind](post.state.global, value)) {
       if (counts(post.state.global)) return other;
       continue;
     }
+    // It may be shown as it was before it got this. Refuses then.
+    if (post) await requireCurrent(post);
     await db
       .deleteFrom("claims")
       .where("publication_id", "=", publicationId)

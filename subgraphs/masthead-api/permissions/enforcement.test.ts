@@ -1,5 +1,6 @@
 import { PGlite } from "@electric-sql/pglite";
 import { driveDocumentType } from "@powerhousedao/shared/document-drive";
+import type { MockInstance } from "vitest";
 import { createTestApi, NEW, PEOPLE, refusal } from "../testing.js";
 import { Permissions } from "../testing-permissions.js";
 import {
@@ -8,9 +9,11 @@ import {
   newSigner,
   SWITCHBOARD_WALLET,
   type TestReactor,
+  type TestSigner,
 } from "../testing-reactor.js";
+import { start as begin } from "../start.js";
 import { enforcement, testPermissions } from "./enforcement.js";
-import { findAll } from "./find.js";
+import { findPublication } from "./find.js";
 import { systemDrive } from "./system-drive.js";
 
 describe("the settings", () => {
@@ -65,12 +68,18 @@ describe("the settings", () => {
       postId: "1",
       postA: "1",
       postB: "2",
+      seenAt: "2099-01-05T08:00:00.000Z",
+      url: "https://a.example/1",
+      address: "https://a.example/a.png",
       fields: [],
     };
     expect(api.mutations.length).toBeGreaterThan(15);
     // Those of the AI are tried in `ai-api`.
     const others = api.mutations.filter((one) => !one.startsWith("mastheadAi"));
-    const queries = ["mastheadChannelUse", "mastheadApproved", "mastheadRoom"];
+    const queries = [
+      ...["mastheadChannelUse", "mastheadApproved", "mastheadRoom"],
+      ...["mastheadOutsideImages", "mastheadOutsideImage"],
+    ];
     for (const name of [...others, ...queries]) {
       const args = Object.fromEntries(
         api.argumentsOf(name).map((key) => [key, values[key]]),
@@ -259,7 +268,7 @@ describe("the reactor", () => {
     const driveId = await systemDrive();
     expect(driveId).not.toBe(decoy.header.id);
     expect(permissions.protected.has(driveId)).toBe(true);
-    const [probe, ...others] = await findAll("masthead/post");
+    const [probe, ...others] = await reactor.findAll("masthead/post");
     expect(others).toEqual([]);
     expect(permissions.protected.has(probe.header.id)).toBe(true);
     // Not even its name, wherever somebody asks.
@@ -268,5 +277,114 @@ describe("the reactor", () => {
     expect(JSON.stringify([seen.header, seen.state])).not.toMatch(
       /masthead-system/,
     );
+  });
+});
+
+describe("a new key of the Switchboard", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const running: TestReactor[] = [];
+  let log: MockInstance<typeof console.error>;
+  beforeEach(() => {
+    log = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(async () => {
+    log.mockRestore();
+    for (const reactor of running.splice(0)) await reactor.stop();
+  });
+
+  /** A Switchboard with a publication, and the same one with whichever key. */
+  async function withPublication() {
+    const same = { database: new PGlite(), permissions: new Permissions() };
+    const server = await newSigner(SWITCHBOARD_WALLET, "switchboard");
+    const start = async (signer: TestSigner) => {
+      await running.pop()?.stop();
+      const options = { ...same, server: signer, isTested: false };
+      const reactor = await createTestReactor(options);
+      running.push(reactor);
+      await testPermissions();
+      return reactor;
+    };
+    const reactor = await start(server);
+    const { driveId } = await reactor.create(PEOPLE.admin);
+    return { ...same, server, start, reactor, driveId };
+  }
+  const another = () => newSigner(SWITCHBOARD_WALLET, "switchboard");
+
+  it("isn't ready where the publications belong to another one", async () => {
+    const { server, start, permissions, driveId } = await withPublication();
+    const before = permissions.protected.size;
+    const reactor = await start(await another());
+    const features = await reactor.run<{ missing: string[] }>(
+      "mastheadFeatures",
+    );
+    expect(features).toMatchObject({
+      ready: false,
+      missing: [expect.stringContaining(server.app.key) as string],
+    });
+    expect(features.missing[0]).toMatch(
+      /belong to another key.*[Pp]ut that key back.*keypair\.json.*restart.*lost.*MASTHEAD_LOST_KEYS/,
+    );
+    await begin();
+    expect(log.mock.calls.join()).toContain(server.app.key);
+    await expect(reactor.create(PEOPLE.admin)).rejects.toMatchObject(
+      refusal("NOT_READY", /another key/),
+    );
+    // Nothing was made with the wrong key.
+    expect(permissions.protected.size).toBe(before);
+
+    // With the right one, all is as it was.
+    const again = await start(server);
+    await expect(
+      again.run("mastheadMe", { driveId }, PEOPLE.admin),
+    ).resolves.toMatchObject({ member: { role: "ADMIN" } });
+  });
+
+  it("goes on without them once somebody says that the old one is lost", async () => {
+    const { server, start, driveId } = await withPublication();
+    const signer = await another();
+    vi.stubEnv("MASTHEAD_LOST_KEYS", "did:key:zSomethingElse");
+    await start(signer);
+    await expect(enforcement()).resolves.toMatchObject({ ok: false });
+    vi.stubEnv(
+      "MASTHEAD_LOST_KEYS",
+      `did:key:zSomethingElse, ${server.app.key}`,
+    );
+    const reactor = await start(signer);
+    await expect(enforcement()).resolves.toEqual({ ok: true });
+    await expect(
+      reactor.run("mastheadMe", { driveId }, PEOPLE.admin),
+    ).resolves.toMatchObject({
+      member: null,
+      reason: expect.stringMatching(/isn't a publication/) as string,
+    });
+    await reactor.create(PEOPLE.admin);
+    // A third key is a new question.
+    await start(await another());
+    await expect(enforcement()).resolves.toMatchObject({
+      missing: [expect.stringContaining(signer.app.key) as string],
+    });
+  });
+
+  it("is no matter where there are none, or a stranger only says so", async () => {
+    const { reactor, start, permissions, driveId } = await withPublication();
+    const publication = await findPublication(driveId);
+    const { id } = publication!.header;
+    await (
+      await reactor.client.write.deleteDocument(id)
+    ).readable;
+    // Somebody's own document, with the note that ours have.
+    const theirs = await reactor.addDrive(PEOPLE.stranger);
+    for (const { userAddress } of await permissions.getDocumentPermissions(
+      id,
+    )) {
+      await permissions.grantPermission(
+        theirs,
+        userAddress,
+        "READ",
+        PEOPLE.stranger,
+      );
+    }
+    await start(await another());
+    await expect(enforcement()).resolves.toEqual({ ok: true });
   });
 });

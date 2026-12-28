@@ -114,6 +114,8 @@ Masthead tests at the start whether the permissions work, and refuses everything
 - **Connect stays at "Loading editor"**: it keeps its reactor in a shared worker, and Powerhouse 6.3.9 leaves the model of groups out of that worker. Without the groups Connect can't tell who may read, and shows nothing of a publication. This project's own Connect keeps its reactor on the main thread, by the `kind` `in-process` of the backend in `hosts/connect/host.js`. Do the same in the other one, or open it with `?reactorClient=in-process`. Vetra Studio isn't affected.
 - **Restart after changing a setting.** Masthead tests the permissions once, at the start, and remembers the answer.
 - **Don't delete `.ph/.keypair.json` alone.** Only the key that made the documents can change their members, and the drives belong to it. To start afresh, stop Vetra and delete all of `.ph/`.
+- **"The publications on this Switchboard belong to another key of it"**: the key is a new one, for example because `.ph/` wasn't kept when the Switchboard moved. See "A new key of the Switchboard" in `operations.md`.
+- **"Document … had its id as a slug"** in the log: somebody has given a document of theirs the id of one of Masthead's as its slug, which Powerhouse 6.3.9 doesn't prevent. Masthead has taken the slug away again, and nothing has to be done. See `operations.md` if it goes on.
 - **Coding agents** aren't signed in. Through `reactor-mcp` they can use drives that are open, and see nothing of a publication.
 
 ## Working with several people
@@ -138,11 +140,33 @@ MASTHEAD_FOUNDERS=0x…,0x…
 
 `MASTHEAD_FOUNDERS` says who may create a publication, besides `ADMINS`. With `*`, everybody who is signed in may, and each publication spends the AI budget of the Switchboard's key.
 
-Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory.
+Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody, and Masthead refuses to run. Run one Switchboard process only. Two at once on the same database aren't supported, since the locks are in memory. A rolling deployment is two at once: see `operations.md`.
 
 ## How pages see changes
 
 `mastheadRoom` answers from one copy of each publication in memory (`subgraphs/masthead-api/room/`). It reads a document again only after somebody has told it of a change. So **everything that changes a post, a publication or a group goes through `write` or `apply` in `writes.ts`**, or calls `beforeChange` of `room/news.ts` itself, and what that gives once the change is over. What changes beside the document, such as a copy of an image, is told with `afterChange`. What changes several documents at once is wrapped in `together`, so that no answer holds half of it. `MASTHEAD_ROUNDS=100 pnpm exec vitest run subgraphs/masthead-api/room/random-run.test.ts` looks for what was forgotten.
+
+## Deleting a publication
+
+Masthead has no button for it. An administrator of the Switchboard deletes the publication's drive. Nobody can open the publication then, and its slug is free. The next start deletes the publication and its groups, and says so in the log. The posts stay in the database.
+
+Masthead deletes finished documents by itself in this case and in one other: the connection of a channel that its publication certainly doesn't have any more. For everything else that you write: that something can't be found proves nothing. Ask `isDeleted` or `ifNotGone` in `permissions/by-id.ts`, or look for the note `NOT_IN_USE`, which a document has until it is finished.
+
+And what is found can be shown as it was a while ago. So before something goes because a document doesn't have it any more, call `requireCurrent` with that very document: it asks the log.
+
+## Which publication has an address
+
+`publicationAt` in `subgraphs/masthead-api/addresses.ts` says it, also for an address that a publication had before. Never compare the addresses in the publications themselves. `moveTo` changes one: it enters the new address first, and gives the old one up afterwards.
+
+## Whether a post may go out
+
+`checkHistory` has three answers: yes, no with a `reason`, and `later`, when it couldn't read something. `later` says nothing of the post. Ask again after a while, and never hold a post for good because of it.
+
+## Changing a policy, or the model of a document
+
+Each document keeps the policy that it was made with, and the history of a post is checked against it before the post is published. So a policy in `permissions/policy.ts` isn't edited once a version with it is released. `POLICIES` there has every policy of each kind, today's first, and says how to add one. At the next start, the documents that exist get the new one.
+
+For a new version of a model, follow Powerhouse's guide. A post that the Switchboard has upgraded can still be published. Masthead doesn't upgrade documents by itself yet: whoever adds the first version 2 decides when that happens.
 
 ## Tests
 
@@ -153,7 +177,13 @@ Never set `SKIP_CREDENTIAL_VERIFICATION`: anybody could then sign in as anybody,
 
 Both decide on the Switchboard's grants with Powerhouse's own rules, from `testing-permissions.ts`. Its `doors` are what somebody can do past Masthead.
 
-`pnpm test:engine` and `pnpm test:page` start a real Switchboard, in a copy of the project and with nothing outside this computer. The second one lets two people work on a post, each with a page that knows nothing but `docs/page-api.md`. Run it after a change of that contract.
+Some more start a real Switchboard with the built package, in a copy of the project and with nothing outside this computer. They aren't part of `pnpm test`, and take some minutes. Run them after every update of Powerhouse:
+
+- `pnpm test:engine engine.real`: connecting a channel and sending. See `docs/engine-notes.md`.
+- `pnpm test:engine claims.real`: somebody who takes the ids of Masthead's documents as slugs, while a publication is being made and in a loop. It prints a table of what that costs both sides. Run it also after a change of `permissions/own-id.ts` or `permissions/create.ts`.
+- `pnpm test:page`: two people work on a post, each with a page that knows nothing but `docs/page-api.md`. Run it also after a change of that contract.
+
+`pnpm test:engine` runs the first two.
 
 A test that has to run with `SKIP_CREDENTIAL_VERIFICATION` sets `MASTHEAD_TESTS_TRUST_ANY_SIGN_IN=true` as well. Nothing else may.
 

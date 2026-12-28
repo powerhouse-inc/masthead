@@ -57,7 +57,7 @@ it(
       vi.spyOn(console, "warn").mockImplementation(() => {}),
       vi.spyOn(console, "error").mockImplementation(() => {}),
     ];
-    const reactor = await createTestReactor();
+    const reactor = await createTestReactor({ relationalDb: testDatabase });
     try {
       const { upTo, pick } = randomFrom(SEED);
       const room = await reactor.newsroom();

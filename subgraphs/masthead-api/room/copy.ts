@@ -10,11 +10,18 @@
 import { randomUUID } from "node:crypto";
 import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
-import { NOBODY, type Authors, type Writers } from "../../../lib/authors.js";
+import {
+  fits,
+  NOBODY,
+  type Authors,
+  type Writers,
+} from "../../../lib/authors.js";
+import { wordsOf } from "../../../lib/words.js";
 import type { Role } from "../../../lib/roles.js";
-import { keptTables } from "../accepted.js";
+import { ownTables } from "../accepted.js";
 import { logFailure } from "../errors.js";
 import { approvedWith, type ApprovedVersion } from "../approved.js";
+import { ifNotGone } from "../permissions/by-id.js";
 import { madeFor } from "../permissions/create.js";
 import {
   findPublication,
@@ -27,6 +34,7 @@ import { peopleIn } from "../permissions/groups.js";
 import { switchboard } from "../permissions/switchboard.js";
 import type { PostDocument } from "../post-access.js";
 import { writersOf } from "./history.js";
+import { mayBeOutOf, type MayBeOut } from "./out.js";
 import { outsideImagesOf, type OutsideImage } from "./outside.js";
 import { Presence } from "./presence.js";
 import { changesOf, rowsFor, saveRow } from "./rows.js";
@@ -44,6 +52,7 @@ export interface RoomPost {
   authors: Authors;
   changedBy: string | null;
   outside: OutsideImage[];
+  mayBeOut: MayBeOut[];
 }
 
 interface Entry {
@@ -84,8 +93,10 @@ const isResting = ({ status }: State) =>
   status === "PUBLISHED" || status === "ARCHIVED";
 
 /** What can change without a new revision. */
-const besides = ({ approved, authors, changedBy, outside }: RoomPost) =>
-  JSON.stringify([approved, authors, changedBy, outside]);
+const besides = (post: RoomPost) => {
+  const { approved, authors, changedBy, outside, mayBeOut } = post;
+  return JSON.stringify([approved, authors, changedBy, outside, mayBeOut]);
+};
 
 export class Room {
   /** Another one after a restart: then everybody gets everything once. */
@@ -114,6 +125,11 @@ export class Room {
   private readonly unnamed = new Map<string, number>();
   /** What changes together at this moment, and isn't read until it is over. */
   private readonly held = new Set<string>();
+  /**
+   * The posts that the reactor couldn't find when they were last read, though
+   * they aren't gone. They stay as they were, and are read again each time.
+   */
+  readonly absent = new Set<string>();
   /** The posts that were made since the copy has begun. */
   private readonly made = new Set<string>();
   /** The publication, once it is known which posts are its own. */
@@ -256,10 +272,13 @@ export class Room {
     return rest.some((at) => at < reached) ? reached : 0;
   }
 
-  /** What `since` would give, and isn't here: `fetch` reads it. */
+  /**
+   * What `since` would give, and isn't here: `fetch` reads it. Nobody waits for
+   * what the reactor can't find.
+   */
   missing(version: number, had: number, from: number): string[] {
     return this.newsSince(version, had, from).flatMap(([id, { post }]) =>
-      post ? [] : [id],
+      post || this.absent.has(id) ? [] : [id],
     );
   }
 
@@ -356,6 +375,7 @@ export class Room {
     const taken = new Set<string>();
     const posts = new Map<string, RoomPost>();
     let publication: Awaited<ReturnType<Room["readPublication"]>> | undefined;
+    const kept = new Set<string>();
     try {
       for (let pass = 0; pass < MOST_PASSES; pass++) {
         const ids = this.due();
@@ -374,6 +394,11 @@ export class Room {
           const found = await this.readPosts(page, document, posts);
           for (const id of page) posts.delete(id);
           for (const post of found) posts.set(post.id, post);
+          // Here, as nothing may be waited for once nothing is due any more.
+          for (const id of page) {
+            kept.delete(id);
+            if (!posts.has(id) && (await isOnlyAbsent(id))) kept.add(id);
+          }
         }
       }
     } catch (error) {
@@ -385,6 +410,12 @@ export class Room {
     // At once: whoever comes from here on has to begin another one.
     this.running = undefined;
     taken.delete(publicationId);
+    for (const id of kept) {
+      taken.delete(id);
+      this.absent.add(id);
+      // The next one looks again.
+      this.stale.add(id);
+    }
     this.put(taken, posts, publication);
   }
 
@@ -406,6 +437,7 @@ export class Room {
     for (const id of ids) {
       const post = posts.get(id);
       const before = this.entries.get(id);
+      const wasAbsent = this.absent.delete(id);
       if (!post) {
         if (!before) continue;
         this.entries.delete(id);
@@ -414,6 +446,7 @@ export class Room {
         continue;
       }
       const isOther =
+        wasAbsent ||
         before?.revision !== post.revision ||
         (before.post !== null && besides(before.post) !== besides(post));
       this.entries.set(id, {
@@ -470,7 +503,7 @@ export class Room {
     /** Those that this reading has already, to go on from. */
     read: ReadonlyMap<string, RoomPost>,
   ): Promise<RoomPost[]> {
-    const db = await keptTables();
+    const db = await ownTables();
     // Before the documents, so that no change of one is missed.
     const seen = new Map(ids.map((id) => [id, changesOf(id)]));
     const rows = await db
@@ -489,6 +522,7 @@ export class Room {
     const versions = await lastVersions(
       documents.map(({ header }) => header.id),
     );
+    const out = await mayBeOutOf(documents.map(({ header }) => header.id));
     const readOne = async (
       document: PostDocument,
     ): Promise<RoomPost | undefined> => {
@@ -500,13 +534,18 @@ export class Room {
         return undefined;
       }
       const { global: revision = 0 } = document.header.revision;
-      const isUpToDate = isKnown && row.revision === revision;
-      const writers = isUpToDate
-        ? {
-            authors: JSON.parse(row.authors) as Authors,
-            changedBy: row.changed_by,
-          }
-        : await this.writersIn(document, read);
+      const noted: Writers | undefined =
+        isKnown && row.revision === revision
+          ? {
+              authors: JSON.parse(row.authors) as Authors,
+              changedBy: row.changed_by,
+            }
+          : undefined;
+      // A post can say something else at the same revision, if what somebody did
+      // doesn't count any more.
+      const isUpToDate =
+        noted && fits(noted.authors, wordsOf(document.state.global));
+      const writers = isUpToDate ? noted : await this.writersIn(document, read);
       if (writers) {
         await saveRow(
           {
@@ -528,6 +567,7 @@ export class Room {
         approved: approvedWith(document.state.global, last) ?? null,
         ...{ authors, changedBy },
         outside: await outsideImagesOf(document, publication),
+        mayBeOut: out.get(id) ?? [],
       };
     };
     const found: RoomPost[] = [];
@@ -541,12 +581,22 @@ export class Room {
   }
 }
 
+/** Whether a post that wasn't found isn't gone for certain. */
+async function isOnlyAbsent(id: string): Promise<boolean> {
+  try {
+    await ifNotGone(id);
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 /** The version of each post that was approved last, as it was kept. */
 async function lastVersions(
   ids: readonly string[],
 ): Promise<Map<string, ApprovedVersion>> {
   if (ids.length === 0) return new Map();
-  const db = await keptTables();
+  const db = await ownTables();
   const rows = await db
     .selectFrom("approved")
     .innerJoin(

@@ -9,6 +9,8 @@ import {
 } from "@powerhousedao/reactor-api";
 import { keepAcceptedIn } from "./accepted.js";
 import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
+import { beforeReaders, siteEntries } from "./blog/api.js";
+import { settleSites, startBlog, stopBlog } from "./blog/runtime.js";
 import { channelEntries } from "./channels.js";
 import { doorEntries } from "./door.js";
 import { connectionEntries, prepareChannels } from "./engine/connections.js";
@@ -16,10 +18,19 @@ import { relationalSealKeys, setSealKeys } from "./engine/seal-store.js";
 import { relationalTries, setTries } from "./engine/tries.js";
 import { logFailure, withPlainErrors } from "./errors.js";
 import { memberEntries } from "./members.js";
-import { withEnforcement } from "./permissions/enforcement.js";
+import { enforcement, withEnforcement } from "./permissions/enforcement.js";
 import { introduce } from "./permissions/switchboard.js";
 import { postEntries } from "./posts.js";
 import { publicationEntries } from "./publications.js";
+import { imageEntries } from "./publishing/image-api.js";
+import { deliveryEntries } from "./publishing/people.js";
+import { connectRooms, disconnectRooms } from "./publishing/rooms.js";
+import {
+  beginPublishing,
+  startCopying,
+  stopCopying,
+  stopPublishing,
+} from "./publishing/runtime.js";
 import { replanEntries } from "./replan.js";
 import { roomEntries } from "./room/api.js";
 import { scheduleEntries } from "./schedule.js";
@@ -34,7 +45,7 @@ export class MastheadApiSubgraph extends Subgraph {
   static override getSchema(
     builder: SchemaBuilder<MastheadApiSubgraph>,
   ): readonly SubgraphSchemaEntry<MastheadApiSubgraph>[] {
-    const plain = withPlainErrors(builder);
+    const plain = beforeReaders(withPlainErrors(builder));
     const schema = withEnforcement(plain);
     return [
       ...statusEntries(plain),
@@ -49,11 +60,14 @@ export class MastheadApiSubgraph extends Subgraph {
       ...replanEntries(schema),
       ...roomEntries(schema),
       ...connectionEntries(schema),
+      ...deliveryEntries(schema),
+      ...siteEntries(schema),
+      ...imageEntries(schema),
       ...aiEntries(schema),
     ];
   }
 
-  override onSetup(): Promise<void> {
+  override async onSetup(): Promise<void> {
     introduce({
       authorization: this.authorizationService,
       permissions: this.documentPermissionService,
@@ -62,15 +76,32 @@ export class MastheadApiSubgraph extends Subgraph {
     // Each channel's seal key and what was sent, in the API's own database.
     setSealKeys(relationalSealKeys(this.relationalDb));
     setTries(relationalTries(this.relationalDb));
+    connectRooms(this);
+    // What is out stays out, also if nothing new may go.
+    await startBlog(this);
     // Not waited for: the Switchboard serves other things, too.
     start()
-      .then(() => prepareChannels(this))
+      .then(async () => {
+        // Nothing goes out where the roles aren't enforced.
+        const isReady = (await enforcement()).ok;
+        if (isReady && !this.isOver) {
+          startCopying(this);
+          await beginPublishing(this);
+          settleSites();
+        }
+        await prepareChannels(this);
+      })
       .catch((error: unknown) => logFailure("The start failed", error));
     startAiApi(this);
-    return Promise.resolve();
   }
 
-  override onDisconnect(): Promise<void> {
-    return stopAiApi();
+  private isOver = false;
+
+  override async onDisconnect(): Promise<void> {
+    this.isOver = true;
+    disconnectRooms();
+    stopCopying();
+    await Promise.all([stopPublishing(), stopAiApi()]);
+    await stopBlog();
   }
 }

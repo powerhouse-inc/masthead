@@ -8,7 +8,8 @@ import { setDriveName } from "@powerhousedao/shared/document-drive";
 import { logFailure, problem } from "../errors.js";
 import { mark } from "./create.js";
 import type { DriveId } from "./find.js";
-import { parentsOf } from "./parents.js";
+import { withOwnId } from "./own-id.js";
+import { hangsUnderOthers } from "./parents.js";
 import { switchboard } from "./switchboard.js";
 
 /**
@@ -39,7 +40,7 @@ export type DriveState = "closed" | "open" | "linked";
 
 /** Whether Masthead alone decides who gets into the drive. */
 export async function stateOf(driveId: DriveId): Promise<DriveState> {
-  if ((await parentsOf(driveId)).count > 0) return "linked";
+  if (await hangsUnderOthers(driveId)) return "linked";
   const { isProtected, isOwned } = await accessTo(driveId);
   return isProtected && isOwned ? "closed" : "open";
 }
@@ -90,9 +91,10 @@ export async function renameDrive(
   const { write } = switchboard().client;
   try {
     const action = setDriveName({ name });
-    await (
-      await write.execute(driveId, "main", [action])
-    ).readable;
+    const renamed = await withOwnId(() =>
+      write.execute(driveId, "main", [action]),
+    );
+    await renamed.readable;
   } catch (error) {
     // The publication has its new name, and that is the one that counts.
     logFailure(`Drive ${driveId} couldn't be renamed`, error);

@@ -41,6 +41,13 @@ export interface PagePost {
     state: "COPYING" | "COPIED" | "FAILED";
     why: string | null;
   }[];
+  /** Where it may be out already, whatever `state` says. */
+  mayBeOut: readonly {
+    channelId: string;
+    state: "SENT" | "SENDING" | "UNCLEAR";
+    at: string | null;
+    url: string | null;
+  }[];
 }
 
 interface PageAiUse {

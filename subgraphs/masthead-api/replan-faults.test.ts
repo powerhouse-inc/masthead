@@ -99,7 +99,9 @@ it(
 
     try {
       for (let round = 1; round <= ROUNDS; round++) {
-        const { api, driveId, slotId } = await furnished();
+        const { api, driveId, slotId } = await furnished({
+          relationalDb: testDatabase,
+        });
         const store = api.writes;
         const execute = store.execute;
         store.execute = async (...args) => {

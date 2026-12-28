@@ -3,21 +3,30 @@
  * for checks and never for showing something to a caller: see `access.ts`.
  */
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
-import type { DocumentOf, PHDocument } from "document-model";
+import {
+  groupDocumentType,
+  type DocumentOf,
+  type PHDocument,
+} from "document-model";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import {
   publicationOfDrive,
   sharedIndex,
 } from "../../../processors/post-index/queries.js";
-import { isMarked, isOurs, madeFor } from "./create.js";
-import { hangsOnlyUnder, parentsOf } from "./parents.js";
+import { byId, ifNotGone, inPages, requireCurrent } from "./by-id.js";
 import {
-  groupPolicy,
-  groupsOf,
-  publicationPolicy,
-  type Groups,
-} from "./policy.js";
+  allRemembered,
+  isMarked,
+  isOurs,
+  isRemembered,
+  madeFor,
+  remember,
+  remembered,
+  rememberedByOtherKeys,
+} from "./create.js";
+import { hangsOnlyUnder } from "./parents.js";
+import { groupsOf, policyOf, type Groups } from "./policy.js";
 import { switchboard } from "./switchboard.js";
 
 export type PublicationDocument = DocumentOf<typeof Publication>;
@@ -27,63 +36,95 @@ export type DriveId = Awaited<
   ReturnType<BaseSubgraph["resolveCanonicalDocumentId"]>
 >;
 
-/** Every document of a type on this Switchboard. */
-export async function findAll(type: string): Promise<PHDocument[]> {
-  const found: PHDocument[] = [];
-  let page = await switchboard().client.read.find({ type });
-  for (;;) {
-    found.push(...page.results);
-    if (!page.next) return found;
-    page = await page.next();
-  }
-}
-
 const TYPE = Publication.documentModel.global.id;
 
 /**
- * All publications on this Switchboard. Only those that this API has made and
- * finished: anybody can create a document that looks like one.
+ * Whether it has this type, and content that whoever reads it may see. Nothing
+ * more: until it is upgraded, a document from before a new version of its model
+ * hasn't everything that the newest one looks for.
  */
-export async function findPublications(): Promise<PublicationDocument[]> {
-  const found: PublicationDocument[] = [];
-  for (const document of await findAll(TYPE)) {
-    if (Publication.utils.isDocumentOfType(document)) {
-      if (await isInPlace(document)) found.push(document);
-    }
+const isOfType = ({ header, state }: PHDocument, type: string): boolean =>
+  header.documentType === type && "global" in state;
+
+export const isPublication = (
+  document: PHDocument,
+): document is PublicationDocument => isOfType(document, TYPE);
+
+export type PostDocument = DocumentOf<typeof Post>;
+
+export const isPost = (document: PHDocument): document is PostDocument =>
+  isOfType(document, Post.documentModel.global.id);
+
+/** What `remember` notes for every publication, once it is finished. */
+const FINISHED = "publications";
+
+/** The same, once more: to tell when somebody has taken that away. */
+const MADE = "all-publications";
+
+/** And under this, the one of each drive. */
+const ofDrive = (driveId: string) => `publication-of:${driveId}`;
+
+/**
+ * The last step of making a publication. Without it, nobody ever finds it. What
+ * lets it be thrown away, which `beforeLast` takes back, has to be gone by then.
+ */
+export async function finish(
+  publicationId: string,
+  driveId: string,
+  beforeLast: () => Promise<void>,
+): Promise<void> {
+  await remember(publicationId, ofDrive(driveId));
+  await beforeLast();
+  await remember(publicationId, MADE);
+  await remember(publicationId, FINISHED);
+}
+
+export const isFinished = (publicationId: string): Promise<boolean> =>
+  isRemembered(publicationId, FINISHED);
+
+/** The ids of all finished publications, also of those that can't be found. */
+export const finishedIds = (): Promise<string[]> => allRemembered(FINISHED);
+
+/** Whether it was finished by this Switchboard, now or with an earlier key. */
+export const isKnown = async (publicationId: string): Promise<boolean> =>
+  (await isFinished(publicationId)) ||
+  (await rememberedByOtherKeys(FINISHED)).includes(publicationId);
+
+/**
+ * All publications on this Switchboard, a few at a time. The permission tables
+ * name them, and not a search: anybody can create any number of documents that
+ * look like one, of any size, and those are never loaded.
+ */
+export async function* findPublications(): AsyncGenerator<PublicationDocument> {
+  for await (const document of inPages(await finishedIds())) {
+    if (isPublication(document) && (await isInPlace(document))) yield document;
   }
-  return found;
 }
 
 /**
- * What comes first in every drive of a publication: its three groups, and then
- * the publication. Nobody else could ever put anything in it, so there is no
- * need to look at its posts.
+ * The publication that a drive was made for, once it is finished. Not by a look
+ * at what hangs under the drive: with a new index of the links, their order is
+ * a matter of chance, and the publication may be behind any number of posts.
  */
-const FIRST = { cursor: "0", limit: 4 };
-
-/** The publication that a drive was made for, once it is finished. */
 export async function findPublication(
   driveId: DriveId,
 ): Promise<PublicationDocument | undefined> {
   const indexed = await fromIndex(driveId);
   if (indexed) return indexed;
+  const id = await remembered(ofDrive(driveId));
+  if (id === undefined) return undefined;
   const { read } = switchboard().client;
-  const search = { type: TYPE, parentId: driveId };
-  const { results } = await read.find(search, undefined, FIRST);
+  const { results } = await read.find({ ids: [id], type: TYPE });
   for (const document of results) {
-    if (
-      Publication.utils.isDocumentOfType(document) &&
-      (await isPublicationOf(document, driveId))
-    ) {
-      return document;
-    }
+    const publication = await asPublicationOf(driveId, document);
+    if (publication) return publication;
   }
   return undefined;
 }
 
 /**
- * The same without a search, if the index names it. A row is only a hint, so
- * whatever doesn't hold up, or can't be read, is left to the search.
+ * The same by the index, if that names it. A row is only a hint, so whatever
+ * doesn't hold up, or can't be read, is left to the note.
  */
 async function fromIndex(
   driveId: DriveId,
@@ -91,32 +132,80 @@ async function fromIndex(
   try {
     const index = sharedIndex();
     const id = index && (await publicationOfDrive(index, driveId));
-    if (!id) return undefined;
-    const document = await switchboard().client.read.get(id);
-    return Publication.utils.isDocumentOfType(document) &&
-      (await isPublicationOf(document, driveId))
-      ? document
-      : undefined;
+    const document = id && (await byId(id));
+    return document ? await asPublicationOf(driveId, document) : undefined;
   } catch {
     return undefined;
   }
 }
 
-/** Whether it was made for this drive, and is finished. */
-async function isPublicationOf(
-  publication: PublicationDocument,
+/** The document, if it is the publication of this drive, and finished. */
+const asPublicationOf = async (
   driveId: DriveId,
-): Promise<boolean> {
-  return madeFor(publication) === driveId && (await isInPlace(publication));
+  document: PHDocument,
+): Promise<PublicationDocument | undefined> =>
+  isPublication(document) &&
+  madeFor(document) === driveId &&
+  (await isInPlace(document))
+    ? document
+    : undefined;
+
+/**
+ * What hangs under a drive of ours and has this type, a few at a time, the first
+ * link first. That it hangs there says nothing of who has made it: `isPostOf`
+ * does, for posts. `whenAbsent` is as in `inPages`, for ids of any type.
+ */
+export async function* documentsIn(
+  driveId: DriveId,
+  type: string,
+  whenAbsent?: (id: string) => Promise<unknown>,
+): AsyncGenerator<PHDocument> {
+  const { relations } = switchboard();
+  const ids: string[] = [];
+  // `find` with a parent looks at the first hundred only, and doesn't say so.
+  let cursor: string | undefined = "0";
+  while (cursor !== undefined) {
+    const paging = { cursor, limit: 100 };
+    const page: Awaited<ReturnType<typeof relations.getOutgoing>> =
+      await relations.getOutgoing(driveId, ["child"], paging);
+    ids.push(...page.results.map(({ targetId }) => targetId));
+    cursor = page.nextCursor;
+  }
+  for await (const document of inPages(ids, undefined, whenAbsent)) {
+    if (document.header.documentType === type) yield document;
+  }
 }
 
-async function isInPlace(publication: PublicationDocument): Promise<boolean> {
+/**
+ * The publications that were made, and that `findPublications` leaves out because
+ * they lack the note that they are finished. Nobody else notices that.
+ */
+export async function* withoutNote(): AsyncGenerator<PHDocument> {
+  const finished = new Set(await allRemembered(FINISHED));
+  const made = await allRemembered(MADE);
+  yield* inPages(made.filter((id) => !finished.has(id)));
+}
+
+/** The other keys whose publications are still on this Switchboard. */
+export async function formerKeys(): Promise<string[]> {
+  const keys = new Set<string>();
+  const ids = await rememberedByOtherKeys(FINISHED);
+  for await (const { state } of inPages(ids, { scopes: ["auth"] })) {
+    if (state.auth.creator) keys.add(state.auth.creator);
+  }
+  return [...keys];
+}
+
+/** Whether it is a finished publication of ours. */
+export async function isInPlace(
+  publication: PublicationDocument,
+): Promise<boolean> {
   const groups = groupsOf(publication.state.auth.grants);
   const driveId = madeFor(publication);
   if (!groups || !driveId) return false;
-  const policy = publicationPolicy(switchboard().host.key, groups);
+  const policy = policyOf(TYPE, switchboard().host.key, groups);
   if (!(await isOurs(publication, policy, driveId))) return false;
-  return (await parentsOf(publication.header.id)).ids.includes(driveId);
+  return isFinished(publication.header.id);
 }
 
 /** The drive of a publication that `findPublication` has found. */
@@ -129,18 +218,26 @@ export function driveOf(publication: PublicationDocument): DriveId {
 /**
  * Whether the publication and its groups are still as they were made, and hang
  * under their drive only. Under another one, they would be open to its owner.
+ * Refuses if that can't be told just now.
  */
 export async function isIntact(
   publication: PublicationDocument,
 ): Promise<boolean> {
-  const { client, host } = switchboard();
+  const { host } = switchboard();
   const driveId = driveOf(publication);
-  const policy = groupPolicy(host.key);
+  const policy = policyOf(groupDocumentType, host.key);
+  const isGroup = async (id: string) => {
+    const group = await ifNotGone(id);
+    if (!group) return false;
+    if (await isOurs(group, policy, driveId)) return true;
+    await requireCurrent(group, ["auth", "global"]);
+    return false;
+  };
   const checks = await Promise.all([
     hangsOnlyUnder(publication.header.id, driveId),
     ...Object.values(groupsIn(publication)).flatMap((id) => [
       hangsOnlyUnder(id, driveId),
-      client.read.get(id).then((group) => isOurs(group, policy, driveId)),
+      isGroup(id),
     ]),
   ]);
   return checks.every(Boolean);
@@ -157,7 +254,7 @@ export async function isPostOf(
   const { id } = post.header;
   const driveId = driveOf(publication);
   return (
-    Post.utils.isDocumentOfType(post) &&
+    isPost(post) &&
     post.state.global.publicationId === publication.header.id &&
     madeFor(post) === driveId &&
     (await isMarked(id)) &&

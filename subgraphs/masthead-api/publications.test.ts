@@ -266,6 +266,31 @@ describe("the same call again", () => {
     expect(api.permissions.grant(driveId, admin)).toBeUndefined();
   });
 
+  it("lets nobody in again who has left, though it doesn't look finished", async () => {
+    const api = createTestApi();
+    const created = await api.create(admin, { origin });
+    const { driveId, publicationId } = created;
+    const eli = { driveId, id: editor, name: "Eli", role: "ADMIN" };
+    await api.run("mastheadAddMember", eli, admin);
+    await api.run("mastheadRemoveMember", { driveId, id: admin }, editor);
+    // An admin of the Switchboard has tidied up.
+    const { permissions } = api;
+    await permissions.revokePermission(publicationId, "masthead:publications");
+    await expect(api.create(admin, { origin })).resolves.toEqual(created);
+    expect(permissions.grant(driveId, admin)).toBeUndefined();
+    expect(permissions.grant(driveId, editor)).toBe("READ");
+  });
+
+  it("lets nobody in again whose right was taken away by hand", async () => {
+    const api = createTestApi();
+    const created = await api.create(admin, { origin });
+    // Nobody can open the drive now, as if it had never been finished.
+    await api.permissions.revokePermission(created.driveId, admin);
+    const check = isUntouched(api);
+    await expect(api.create(admin, { origin })).resolves.toEqual(created);
+    check();
+  });
+
   /** Runs a creation that stops at a step, before or after it takes effect. */
   async function stoppedAt(step: number, isDone: boolean) {
     const api = createTestApi();
@@ -320,6 +345,56 @@ describe("the same call again", () => {
     }
     // Five documents, each closed, made and marked, and their places.
     expect(steps).toBeGreaterThan(25);
+    error.mockRestore();
+  }, 60_000);
+
+  it("counts for everything or for nothing, wherever it broke off", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const isDone of [false, true]) {
+      for (let step = 1; ; step++) {
+        const { api, outcome } = await stoppedAt(step, isDone);
+        if (outcome === "created") break;
+        const [drive] = api.documents(DRIVE);
+        if (!drive || !api.permissions.grant(drive.header.id, admin)) continue;
+        // Its admin can open the drive already.
+        const { member } = await api.run<{ member: object | null }>(
+          "mastheadMe",
+          { driveId: drive.header.id },
+          admin,
+        );
+        const other = await api.create(stranger);
+        const { slug } = api.publication(other.driveId);
+        expect(slug).toBe(member ? "the-daily-2" : "the-daily");
+      }
+    }
+    error.mockRestore();
+  }, 60_000);
+
+  it("leaves the slug to others until it is finished, wherever it broke off", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    for (const isDone of [false, true]) {
+      for (let step = 1; ; step++) {
+        const { api, outcome } = await stoppedAt(step, isDone);
+        if (outcome === "created") break;
+        const other = await api.create(stranger);
+        const { driveId } = await api.create(admin, { origin });
+        const slugs = [other.driveId, driveId].map(
+          (id) => api.publication(id).slug,
+        );
+        // After the very last step, it is finished, though nobody heard of it.
+        expect([
+          ["the-daily", "the-daily-2"],
+          ["the-daily-2", "the-daily"],
+        ]).toContainEqual(slugs);
+        if (!isDone) expect(slugs[0]).toBe("the-daily");
+        expect(api.documents(DRIVE)).toHaveLength(2);
+        expect(api.documents(PUBLICATION)).toHaveLength(2);
+        expect(api.documents(GROUP)).toHaveLength(6);
+        await expect(
+          api.run("mastheadMe", { driveId }, admin),
+        ).resolves.toMatchObject({ member: { role: "ADMIN" } });
+      }
+    }
     error.mockRestore();
   }, 60_000);
 

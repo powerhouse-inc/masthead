@@ -44,6 +44,15 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
       .execute();
   }
 
+  // What the reactor can't find, though nothing says that it was deleted.
+  await db.schema
+    .createTable("missing")
+    .addColumn("id", "varchar(255)", (col) => col.primaryKey())
+    .addColumn("publication_id", "varchar(255)")
+    .addColumn("since", "varchar(32)", (col) => col.notNull())
+    .ifNotExists()
+    .execute();
+
   // What the index knows of itself: the API's drive, and the last sweep.
   await db.schema
     .createTable("notes")
@@ -69,7 +78,9 @@ export async function up(db: IRelationalDb<any>): Promise<void> {
 }
 
 export async function down(db: IRelationalDb<any>): Promise<void> {
-  for (const table of ["posts", "publications", "unplaced", "again", "notes"]) {
+  for (const table of [
+    ...["posts", "publications", "unplaced", "again", "missing", "notes"],
+  ]) {
     await db.schema.dropTable(table).ifExists().execute();
   }
 }

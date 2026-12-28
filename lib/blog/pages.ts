@@ -84,7 +84,7 @@ export function summaryOf(article: Article): string {
   return `${word > 80 ? start.slice(0, word) : chars.slice(0, 160).join("")}…`;
 }
 
-/** The cover, if its address is one that a page may show. */
+/** The cover, if its address is one that a page may show. It can be a video. */
 export function coverOf(article: Article) {
   const url = safeUrl(article.cover?.url);
   if (!article.cover || !url) return null;
@@ -102,14 +102,30 @@ export function coverOf(article: Article) {
 
 export type Cover = NonNullable<ReturnType<typeof coverOf>>;
 
-export const image = (cover: Cover, className?: string) =>
-  tag("img", {
-    class: className,
-    src: cover.url,
-    alt: cover.alt,
-    width: cover.width,
-    height: cover.height,
-  });
+export const isVideo = ({ mimeType }: Pick<Cover, "mimeType">) =>
+  mimeType.startsWith("video/");
+
+/** The cover where only a picture will do. */
+export function pictureOf(article: Article): Cover | null {
+  const cover = coverOf(article);
+  return cover && !isVideo(cover) ? cover : null;
+}
+
+const image = (
+  { url, alt, width, height }: Cover,
+  more: { class?: string; loading?: "lazy" } = {},
+) => tag("img", { ...more, src: url, alt, width, height });
+
+/** The cover as a page or a feed shows it. */
+export function shown(cover: Cover): string {
+  if (!isVideo(cover)) return image(cover);
+  const { url, alt, width, height } = cover;
+  // Its size and first picture only, until somebody presses play.
+  return `${tag("video", {
+    ...{ src: url, controls: "", playsinline: "", preload: "metadata" },
+    ...{ width, height, "aria-label": alt || undefined },
+  })}</video>`;
+}
 
 interface Head {
   title: string;
@@ -129,7 +145,9 @@ function head(blog: Blog | null, locale: Locale, base: string, page: Head) {
         })
       : "";
   const { article, canonical } = page;
-  const cover = article ? coverOf(article) : null;
+  const cover = article ? pictureOf(article) : null;
+  const media = article ? coverOf(article) : null;
+  const film = media && isVideo(media) ? media : null;
   const shared = article ? titleOf(article, locale) : page.title;
   const lines = [
     '<meta charset="utf-8">',
@@ -167,6 +185,10 @@ function head(blog: Blog | null, locale: Locale, base: string, page: Head) {
           meta("og:image:type", cover?.mimeType),
           meta("og:image:width", cover?.width),
           meta("og:image:height", cover?.height),
+          meta("og:video", film?.url),
+          meta("og:video:type", film?.mimeType),
+          meta("og:video:width", film?.width),
+          meta("og:video:height", film?.height),
           meta("twitter:card", cover ? "summary_large_image" : "summary"),
           meta("twitter:title", shared),
           meta("twitter:description", page.description),
@@ -279,7 +301,7 @@ ${article.excerpt.trim() ? `<p class="standfirst" dir="auto">${escape(article.ex
       ? `<span${line(locale)}>${locale.words.updated} ${time(article.updatedAt, locale)}</span>`
       : ""
   }</p>
-${cover ? `<figure class="cover">${image(cover)}</figure>` : ""}
+${cover ? `<figure class="cover">${shown(cover)}</figure>` : ""}
 <div class="prose" dir="auto">
 ${prose(cleanText(article.html), locale.words.table)}</div>
 ${chips(blog, article.tags, base, "")}
@@ -302,10 +324,10 @@ function entry(
   article: Article,
   locale: Locale,
   base: string,
-  lead: boolean,
+  { isFirst, isLead }: { isFirst: boolean; isLead: boolean },
 ) {
   const title = titleOf(article, locale);
-  const cover = coverOf(article);
+  const cover = pictureOf(article);
   const heading = `<h2${classed(size(title, ""))} dir="auto"><a href="${escape(articleUrl(blog, article.slug, base))}">${escape(title)}</a></h2>`;
   const summary = summaryOf(article);
   const text = summary
@@ -314,10 +336,15 @@ function entry(
   const author = article.author ? byline(article.author, locale) : "";
   const date = time(article.publishedAt, locale);
 
-  if (lead) {
+  if (isLead) {
     return `<article class="${cover ? "lead covered" : "lead"}">${cover ? image(cover) : ""}${heading}${text}<p class="by">${author}${date}</p></article>`;
   }
-  return `<article class="entry"><p class="when">${date}</p><div>${heading}${text}${author ? `<p class="by">${author}</p>` : ""}</div>${cover ? image(cover, "thumb") : ""}</article>`;
+  // On a phone, most of them are far below what is seen first.
+  const small = {
+    class: "thumb",
+    ...(!isFirst && { loading: "lazy" as const }),
+  };
+  return `<article class="entry"><p class="when">${date}</p><div>${heading}${text}${author ? `<p class="by">${author}</p>` : ""}</div>${cover ? image(cover, small) : ""}</article>`;
 }
 
 /**
@@ -368,13 +395,10 @@ export function indexPage(
       ? `<p class="empty"${line(locale)}>${topic === undefined ? words.nothing : words.noneTagged}</p>`
       : items
           .map((article, i) =>
-            entry(
-              blog,
-              tidyArticle(article),
-              locale,
-              base,
-              i === 0 && topic === undefined && after === undefined,
-            ),
+            entry(blog, tidyArticle(article), locale, base, {
+              isFirst: i === 0,
+              isLead: i === 0 && topic === undefined && after === undefined,
+            }),
           )
           .join("\n");
   const newest =
@@ -439,6 +463,7 @@ const PAGE_POLICY = [
   `style-src 'sha256-${hash(STYLE)}'`,
   `style-src-attr 'unsafe-hashes' ${ALIGNED}`,
   "img-src https: 'self' data:",
+  "media-src https: 'self'",
   "font-src data:",
   "base-uri 'none'",
   "form-action 'none'",

@@ -24,6 +24,20 @@ export const MastheadFeatures = ph.object("MastheadFeatures", {
     workflowsMissing: ph.String({
       description: "Why not, and what whoever runs the Switchboard can do.",
     }),
+    publishing: ph.Boolean({
+      required: true,
+      description:
+        "Whether approved posts go out by themselves at their time. After a start it takes a moment.",
+    }),
+    publishingTroubles: ph.list(ph.String({ required: true }), {
+      required: true,
+      description:
+        "What may keep posts from going out right now, such as a clock that has jumped, and what to do about it.",
+    }),
+    publicAddressMissing: ph.String({
+      description:
+        "That this Switchboard has no public https address, and what whoever runs it has to do: links to the blog lead nowhere then, its teasers don't go out, and channels get no images. Null if it has one. For admins, before they plan posts.",
+    }),
     ai: ph.Boolean({
       required: true,
       description:
@@ -257,6 +271,7 @@ export const MastheadSettingsInput = ph.input("MastheadSettingsInput", {
     language: ph.String(),
     timezone: ph.String(),
     styleGuide: ph.String(),
+    takeOver: ph.Boolean(),
   },
 });
 
@@ -482,6 +497,211 @@ export const MastheadFieldInput = ph.input("MastheadFieldInput", {
   },
 });
 
+// ── what goes out ─────────────────────────────────────────────────────────
+
+export const MastheadSiteCall = ph.object("MastheadSiteCall", {
+  description: "What became of the last call to a site of one's own.",
+  fields: {
+    event: ph.String({
+      required: true,
+      description:
+        "article.published, article.changed, article.removed or blog.changed.",
+    }),
+    at: ph.DateTime({ required: true }),
+    tries: ph.Int({ required: true }),
+    ok: ph.Boolean({
+      description:
+        "Whether the site has taken it. Null while it is tried: every hour for a day, if an article is gone.",
+    }),
+    problem: ph.String({ description: "Why the last try failed." }),
+  },
+});
+
+export const MastheadSite = ph.object("MastheadSite", {
+  description: "Where a publication's articles live.",
+  fields: {
+    blogAddress: ph.String({
+      required: true,
+      description:
+        "The built-in blog. Nobody finds anything there before the first article is out.",
+    }),
+    feedAddress: ph.String({ required: true }),
+    address: ph.String({
+      description:
+        "Where articles live on a site of one's own, with {slug}. Null for the built-in pages.",
+    }),
+    refreshUrl: ph.String({
+      description: "For admins: what Masthead calls after a change.",
+    }),
+    hasSecret: ph.Boolean({
+      description: "For admins: whether the calls are signed with a secret.",
+    }),
+    secret: ph.String({
+      description:
+        "Only in the answer that has made it. It is never shown again.",
+    }),
+    warning: ph.String({
+      description:
+        "Only in the answer that sets the address: Masthead can't open the site itself, and what that leads to.",
+    }),
+    lastCall: ph.ref(MastheadSiteCall, {
+      description: "For editors and admins.",
+    }),
+  },
+});
+
+export const MastheadHeld = ph.object("MastheadHeld", {
+  description: "A post that isn't published although it is due.",
+  fields: {
+    postId: ph.OID({ required: true }),
+    reason: ph.String({
+      required: true,
+      description: "Why, and what to do about it.",
+    }),
+    since: ph.DateTime({ required: true }),
+    passes: ph.Boolean({
+      required: true,
+      description:
+        "Whether it goes out by itself once the reason is gone. Otherwise only after somebody gives it another time.",
+    }),
+  },
+});
+
+export const MastheadDeliveryStatus = ph.enum("MastheadDeliveryStatus", {
+  values: [
+    "QUEUED",
+    "WAITING",
+    "SENDING",
+    "SENT",
+    "FAILED",
+    "UNCLEAR",
+    "NEEDS_ACTION",
+    "NEEDS_APPROVAL",
+    "SKIPPED",
+  ],
+});
+
+export const MastheadCopyMedia = ph.object("MastheadCopyMedia", {
+  fields: {
+    url: ph.String({ required: true }),
+    alt: ph.String({ required: true }),
+    kind: ph.ref(MastheadMediaKind, { required: true }),
+    mimeType: ph.String({ required: true }),
+  },
+});
+
+export const MastheadCopy = ph.object("MastheadCopy", {
+  description: "What the place gets, word by word, with its link filled in.",
+  fields: {
+    title: ph.String({ required: true }),
+    text: ph.String({ required: true }),
+    html: ph.String({ required: true }),
+    markdown: ph.String({ required: true }),
+    excerpt: ph.String({ required: true }),
+    tags: ph.list(ph.String({ required: true }), { required: true }),
+    link: ph.String({
+      description: "The main post's, where this points to it.",
+    }),
+    media: ph.list(ph.ref(MastheadCopyMedia, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const MastheadDelivery = ph.object("MastheadDelivery", {
+  fields: {
+    channelId: ph.OID({ required: true }),
+    channel: ph.String({ description: "Its name. Null if it is gone." }),
+    status: ph.ref(MastheadDeliveryStatus, { required: true }),
+    error: ph.String({ description: "What happened, and what to do." }),
+    url: ph.String(),
+    attempts: ph.Int({ required: true }),
+    at: ph.DateTime({
+      required: true,
+      description: "Goes back as `seenAt` with a decision about it.",
+    }),
+    triedAt: ph.DateTime({ description: "When it was last handed over." }),
+    account: ph.String({
+      description: "Whose account it went to, or would go to.",
+    }),
+    nextTryAt: ph.DateTime({
+      description: "When it goes out by itself, as far as that is known.",
+    }),
+    isOverdue: ph.Boolean({
+      required: true,
+      description:
+        "Whether it has waited for the main post's link for a day, or that will never come.",
+    }),
+    canRetry: ph.Boolean({ required: true }),
+    stillWaiting: ph.String({
+      description:
+        "Why it can't be sent again yet: an earlier send can still arrive. Show it, and ask again later. Null if nothing is on its way.",
+    }),
+    canConfirm: ph.Boolean({ required: true }),
+    needsLink: ph.Boolean({
+      required: true,
+      description: "Whether others wait for its link, so it has to have one.",
+    }),
+    canSkip: ph.Boolean({ required: true }),
+    where: ph.String({
+      description: "The address at which to look, or to publish by hand.",
+    }),
+    steps: ph.list(ph.String({ required: true }), {
+      required: true,
+      description: "How to publish it by hand.",
+    }),
+    copy: ph.ref(MastheadCopy, {
+      description:
+        "Its text, where a person has to publish it, or to recognise it.",
+    }),
+  },
+});
+
+export const MastheadDeliveries = ph.object("MastheadDeliveries", {
+  fields: {
+    postId: ph.OID({ required: true }),
+    held: ph.ref(MastheadHeld),
+    deliveries: ph.list(ph.ref(MastheadDelivery, { required: true }), {
+      required: true,
+    }),
+  },
+});
+
+export const MastheadImageState = ph.enum("MastheadImageState", {
+  values: ["COPYING", "COPIED", "FAILED"],
+});
+
+export const MastheadOutsideImage = ph.object("MastheadOutsideImage", {
+  description:
+    "An image from another server in a post's text. Masthead's copy of it is what goes out.",
+  fields: {
+    address: ph.String({
+      required: true,
+      description: "As the text has it. Goes back with a question about it.",
+    }),
+    state: ph.ref(MastheadImageState, { required: true }),
+    reason: ph.String({
+      description:
+        "Why there is no copy, or why it takes longer. Null if all is well.",
+    }),
+    copiedAt: ph.DateTime({
+      description: "An approval counts only if it comes after that.",
+    }),
+    mimeType: ph.String(),
+    size: ph.Int({ description: "In bytes." }),
+    width: ph.Int(),
+    height: ph.Int(),
+  },
+});
+
+export const MastheadImageFile = ph.object("MastheadImageFile", {
+  fields: {
+    mimeType: ph.String({ required: true }),
+    size: ph.Int({ required: true, description: "In bytes." }),
+    data: ph.String({ required: true, description: "In base64." }),
+  },
+});
+
 // ── what the page shows ───────────────────────────────────────────────────
 
 export const MastheadRoomAiKey = ph.enum("MastheadRoomAiKey", {
@@ -571,6 +791,26 @@ export const MastheadRoomPublication = ph.object("MastheadRoomPublication", {
   },
 });
 
+export const MastheadOutState = ph.enum("MastheadOutState", {
+  values: ["SENT", "SENDING", "UNCLEAR"],
+});
+
+export const MastheadMayBeOut = ph.object("MastheadMayBeOut", {
+  description: "A place where a post is out, or may be.",
+  fields: {
+    channelId: ph.OID({ required: true }),
+    state: ph.ref(MastheadOutState, {
+      required: true,
+      description:
+        "`SENT`: it is there, in this version or an earlier one. `SENDING`: there is no answer yet. `UNCLEAR`: nobody knows whether it arrived.",
+    }),
+    at: ph.DateTime({
+      description: "When it was sent, as far as that is known.",
+    }),
+    url: ph.String(),
+  },
+});
+
 export const MastheadRoomPost = ph.object("MastheadRoomPost", {
   description: "A post. All of it belongs to the same revision.",
   fields: {
@@ -602,6 +842,11 @@ export const MastheadRoomPost = ph.object("MastheadRoomPost", {
       required: true,
       description:
         "The images from other servers in its texts: `{ url, state, why }`. They can change without a new `revision`.",
+    }),
+    mayBeOut: ph.list(ph.ref(MastheadMayBeOut, { required: true }), {
+      required: true,
+      description:
+        "Where it may be out already, whatever its document says: also of a draft that was published before. It can change without a new `revision`. Whoever approves has to see it.",
     }),
   },
 });

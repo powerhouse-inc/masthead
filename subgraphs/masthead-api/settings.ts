@@ -6,8 +6,10 @@ import type {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
-import { problem } from "./errors.js";
-import { withLock } from "./locks.js";
+import { moveTo } from "./addresses.js";
+import { hadReaders } from "./blog/readers.js";
+import { tellSiteOfBlog } from "./blog/runtime.js";
+import { requireStorable } from "./door-checks.js";
 import { renameDrive } from "./permissions/drive.js";
 import { driveOf, type PublicationDocument } from "./permissions/find.js";
 import { requireSettled } from "./replans.js";
@@ -19,10 +21,8 @@ import {
   checkedLanguage,
   checkedTimezone,
   DONE,
-  SLUGS,
-  slugsById,
 } from "./shared.js";
-import { write } from "./writes.js";
+import { rehearse, write } from "./writes.js";
 
 export interface SettingsArgs {
   name?: string | null;
@@ -31,6 +31,8 @@ export interface SettingsArgs {
   language?: string | null;
   timezone?: string | null;
   styleGuide?: string | null;
+  /** Whether they want an address that another blog had before. */
+  takeOver?: boolean | null;
 }
 
 export const settingsStep = (args: SettingsArgs) =>
@@ -44,29 +46,31 @@ export const settingsStep = (args: SettingsArgs) =>
   });
 
 /**
- * Saves settings with `write`, while nobody else can take their address, and
- * gives the drive its new name.
+ * Saves settings with `write`. An address is entered first, so that no two
+ * publications have one (`addresses.ts`). The drive gets its new name last, as
+ * nobody else has to wait for that.
  */
 export async function savingSettings(
-  { name, slug }: SettingsArgs,
+  args: SettingsArgs,
   publication: PublicationDocument,
   write: () => Promise<void>,
 ): Promise<true> {
-  const save = async () => {
-    await write();
-    if (name != null) await renameDrive(driveOf(publication), name.trim());
-    return true as const;
-  };
-  if (slug == null) return save();
-  return withLock(SLUGS, async () => {
-    const slugs = await slugsById();
-    slugs.delete(publication.header.id);
-    if (![...slugs.values()].includes(slug)) return save();
-    throw problem(
-      "SLUG_TAKEN",
-      "This address is taken on this Switchboard. Choose another one.",
-    );
-  });
+  const { name, slug, takeOver } = args;
+  const { id } = publication.header;
+  if (slug == null) await write();
+  else {
+    // Refused input must not get as far as the table.
+    const step = settingsStep(args);
+    requireStorable([step]);
+    rehearse(Publication, publication, [step]);
+    await moveTo(publication, slug, write, {
+      takeOver: takeOver ?? false,
+      hadReaders: await hadReaders(id),
+    });
+    if (slug !== publication.state.global.slug) tellSiteOfBlog(id);
+  }
+  if (name != null) await renameDrive(driveOf(publication), name.trim());
+  return true;
 }
 
 export const settingsEntries = <TSubgraph extends BaseSubgraph>(
@@ -80,6 +84,10 @@ export const settingsEntries = <TSubgraph extends BaseSubgraph>(
       tagline: ph.String(),
       slug: ph.String({
         description: "Part of the blog's address, unique on this Switchboard.",
+      }),
+      takeOver: ph.Boolean({
+        description:
+          "Takes the address although another blog had it before. Without that, the answer is `SLUG_USED_BEFORE`.",
       }),
       language: ph.String(),
       timezone: ph.String(),

@@ -33,7 +33,9 @@ export const sleep = (ms: number) =>
  */
 const inside = (folder: string) => ({
   PH_REGISTRY_URL: "http://127.0.0.1:9",
-  NODE_OPTIONS: `--import=${new URL("no-way-out.ts", import.meta.url).href}`,
+  NODE_OPTIONS: ["no-way-out.ts", "clock.ts"]
+    .map((name) => `--import=${new URL(name, import.meta.url).href}`)
+    .join(" "),
   MASTHEAD_OUTSIDE_LOG: join(folder, "outside.log"),
 });
 
@@ -159,6 +161,45 @@ export async function startSwitchboard(options: {
     return answer;
   }
 
+  /** How many megabytes the process has, as the computer sees it. */
+  const memory = () => {
+    const status = readFileSync(`/proc/${child.pid}/status`, "utf8");
+    return Number(/VmRSS:\s+(\d+)/.exec(status)?.[1]) / 1024;
+  };
+
+  /** What a path of the Switchboard answers, with nobody signed in. */
+  const get = (path: string, options: RequestInit = {}) =>
+    fetch(`http://127.0.0.1:${port}${path}`, options);
+
+  /** Uploads a file as the app does, and gives its reference. */
+  async function upload(
+    person: Person,
+    bytes: Uint8Array<ArrayBuffer>,
+    mimeType: string,
+  ): Promise<string> {
+    const url = `http://127.0.0.1:${port}/attachments/reservations`;
+    const ask = async (
+      [method, path, type]: [string, string, string],
+      body: BodyInit,
+    ) => {
+      const authorization = `Bearer ${await person.token()}`;
+      const headers = { "content-type": type, authorization };
+      const response = await fetch(url + path, { method, headers, body });
+      const text = await response.text();
+      if (!response.ok) throw new Error(`${response.status}: ${text}`);
+      return JSON.parse(text) as { reservationId: string; ref: string };
+    };
+    const { reservationId } = await ask(
+      ["POST", "", "application/json"],
+      JSON.stringify({ mimeType, fileName: "cover", extension: null }),
+    );
+    const { ref } = await ask(
+      ["PUT", `/${reservationId}`, "application/octet-stream"],
+      bytes,
+    );
+    return ref;
+  }
+
   /** Has the trial do something, from its timer. */
   let count = 0;
   async function order<T>(what: string, order: object = {}): Promise<T> {
@@ -199,11 +240,13 @@ export async function startSwitchboard(options: {
     }
   }
 
+  const hasEngine = env.PH_WORKFLOWS_ENABLED !== "false";
   const isReady = async () => {
     const { data } = await gql<{
       mastheadFeatures: { ready: boolean; workflows: boolean };
     }>("masthead-api", "{ mastheadFeatures { ready workflows } }");
-    return data?.mastheadFeatures.ready && data.mastheadFeatures.workflows;
+    const { ready, workflows } = data?.mastheadFeatures ?? {};
+    return ready && (workflows || !hasEngine);
   };
   for (let tries = 0; !(await isReady().catch(() => false)); tries++) {
     if (child.exitCode !== null || tries > 480) {
@@ -212,5 +255,5 @@ export async function startSwitchboard(options: {
     }
     await sleep(250);
   }
-  return { gql, order, stop, clear };
+  return { gql, get, memory, upload, order, stop, clear };
 }

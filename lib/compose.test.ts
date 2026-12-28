@@ -533,6 +533,55 @@ describe("problems", () => {
     );
   });
 
+  it.each([
+    [
+      "[our blog][{link}]\n\n[https://a.example/b]: https://c.example",
+      "link-not-filled",
+      /name of a reference.*\[our blog\]\(\{link\}\)/,
+    ],
+    ["![a]({link})", "image-address", /the address of a post and not/],
+  ])(
+    "refuses a {link} that changes what a text means: %s",
+    (text, code, why) => {
+      for (const to of [
+        { channelId: "blog", text, body: "" },
+        // A short place that takes its text from the body.
+        { channelId: "slack", text: null, body: text },
+      ]) {
+        const { channelId, body } = to;
+        const own = destination(channelId, "COPY", { text: to.text });
+        const main = destination("substack", "MAIN");
+        const found = check({ destinations: [main, own], body }).filter(
+          (one) => one.channelId === channelId && one.code === code,
+        );
+        expect(found).toEqual([
+          expect.objectContaining({
+            level: "stop",
+            message: expect.stringMatching(why) as string,
+          }),
+        ]);
+      }
+    },
+  );
+
+  it("needs no {link} anywhere else, since nothing fills it there", () => {
+    const cover = image("cover", { alt: "See {link}" });
+    for (const [where, rest] of [
+      ["title", { title: "Read {link}" }],
+      ["summary", { excerpt: "At {link}" }],
+      ["tags", { tags: ["a", "{link}"] }],
+      ["description of the image", { media: [cover], coverId: "cover" }],
+    ] as const) {
+      expect(check(rest as Partial<State>)).toContainEqual(
+        expect.objectContaining({
+          level: "stop",
+          code: "link-not-filled",
+          message: expect.stringContaining(where) as string,
+        }),
+      );
+    }
+  });
+
   const toInsta = (rest: Partial<Destination> = {}) => [
     main,
     destination("insta", "TEASER", rest),

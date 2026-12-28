@@ -210,7 +210,10 @@ export const PostState = ph.object("PostState", {
      * status before publishing starts.
      */
     approvedAt: ph.DateTime(),
-    /** Why an approved post went back to review. */
+    /**
+     * Why an approved post went back to review, or what may be out of a post that
+     * is a draft again.
+     */
     returnReason: ph.String(),
     schedule: ph.ref(Schedule),
     /** The slot that passed without the post going out. */

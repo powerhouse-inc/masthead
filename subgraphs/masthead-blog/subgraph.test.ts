@@ -1,6 +1,7 @@
 import { createSchema, type SubgraphArgs } from "@powerhousedao/reactor-api";
 import type * as GraphQL from "graphql";
 import { createRequire } from "node:module";
+import { publicGate } from "../../lib/blog/gate.js";
 import { sealCursor } from "../../lib/blog/links.js";
 import { setArticlesSource } from "../../lib/blog/source.js";
 import {
@@ -371,5 +372,41 @@ describe("the blog's API", () => {
       "mastheadArticle",
       "mastheadTags",
     ]);
+  });
+});
+
+it("asks to come back when too many readers are there", async () => {
+  const { source } = memoryArticles(blog(), many);
+  setArticlesSource(source);
+  let end = () => {};
+  const over = new Promise<void>((go) => (end = go));
+  const busy = Array.from({ length: 4 }, () => publicGate().run(() => over));
+  const looked = vi.spyOn(source, "blog");
+  const fields = [
+    'mastheadBlog(slug: "the-daily") { name }',
+    'mastheadArticles(blog: "the-daily") { next }',
+    'mastheadArticle(blog: "the-daily", slug: "a1") { title }',
+    'mastheadTags(blog: "the-daily") { tag }',
+  ];
+  const answers = await Promise.allSettled(
+    fields.map((one) => ask(`{ ${one} }`)),
+  );
+  for (const answer of answers) {
+    expect(answer).toMatchObject({
+      status: "rejected",
+      reason: {
+        message: expect.stringMatching(/Try again in a few seconds/) as string,
+        extensions: {
+          code: "TOO_BUSY",
+          http: { status: 503, headers: new Map([["retry-after", "5"]]) },
+        },
+      },
+    });
+  }
+  expect(looked).not.toHaveBeenCalled();
+  end();
+  await Promise.all(busy);
+  expect(await ask(`{ mastheadBlog(slug: "the-daily") { name } }`)).toEqual({
+    mastheadBlog: { name: "The Daily" },
   });
 });

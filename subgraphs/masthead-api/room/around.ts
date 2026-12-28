@@ -4,6 +4,7 @@
  */
 import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
 import { createHash } from "node:crypto";
+import { blogUrl } from "../../../lib/blog/links.js";
 import { can } from "../../../lib/roles.js";
 import { aiStateFor, noAiYet, type AiState } from "../ai-api/state.js";
 import { available } from "../engine/runtime.js";
@@ -96,8 +97,7 @@ export async function aroundOf(
     workflowsNearby: hasWorkflowsNearby(subgraph),
     driveAddress: request.headers.host ? addressOf(driveId, request) : null,
     blogAddress:
-      site ??
-      (base && slug ? `${base}/blog/${encodeURIComponent(slug)}` : null),
+      site ?? (base && slug ? blogUrl({ slug }, `${base}/blog`) : null),
     warning: warnings.join(" ") || null,
   };
 }

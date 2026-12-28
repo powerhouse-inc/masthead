@@ -75,6 +75,12 @@ query Room($driveId: String!, $since: String, $from: DateTime) {
       authors
       changedBy
       outside
+      mayBeOut {
+        channelId
+        state
+        at
+        url
+      }
     }
     gone
     here {
@@ -92,8 +98,8 @@ query Room($driveId: String!, $since: String, $from: DateTime) {
 
 What holds for every answer:
 
-- All of it was so at one moment. `approved`, `authors`, `changedBy` and `outside` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all, but for what couldn't be put back yet: see `mastheadReplan`.
-- `revision` never goes back. `outside` can change without a new one.
+- All of it was so at one moment. `approved`, `authors`, `changedBy`, `outside` and `mayBeOut` belong to the post's `revision`, and `rules` to the members in `publication`. A trade of two times, or a slot that moves with its posts, is all in it or not at all, but for what couldn't be put back yet: see `mastheadReplan`.
+- `revision` never goes back. `outside` and `mayBeOut` can change without a new one.
 - **Whatever was answered before the question is in the answer.** So after each change the page asks once more, and ends the action when that answer is in the copy. Nothing has to be compared. A question that was on its way already doesn't count.
 - What the answer doesn't name hasn't changed: `publication` and `around` are null then, and `posts` is short. `withAnswer` leaves those the same objects.
 - `isAll: true` means that this is everything, and that nothing of the old copy counts any more. It comes for the first question, and for a `mark` that the Switchboard doesn't know, such as after a restart. The page puts it in like any other. Words that somebody is writing are the page's own, and stay.
@@ -338,6 +344,274 @@ mutation Connect(
 }
 ```
 
+**An address that another publication had before.** `mastheadUpdateSettings` with a `slug` can answer `SLUG_USED_BEFORE`: another publication on this Switchboard used to have it, and once an article is out here, old links to that one lead to this blog.
+
+1. Show the message, and ask the person whether they want the address all the same.
+2. If so, send the same call again with `takeOver: true`. Never send that without having asked.
+
+```graphql
+mutation TakeOver($driveId: String!, $slug: String!) {
+  mastheadUpdateSettings(driveId: $driveId, slug: $slug, takeOver: true)
+}
+```
+
+`mastheadReplan` takes `takeOver` in its `settings`, and gives the same two answers. `SLUG_TAKEN` is something else: another publication has the address now, and nobody can take it over. `mastheadCreatePublication` chooses an address by itself, one that nobody has or had, so the page asks nothing there. Old addresses of articles are the blog's own business: whoever opens one is led on.
+
+**A site of the publication's own.** `mastheadSite` gives every member the addresses. To editors and admins, `lastCall` says what became of the last call to that site. `ok` is null while Masthead still tries, and `problem` says why the last try failed. Show it where the site is set, and where an article is taken off the blog: until the site has heard, it may still show the article. `refreshUrl` and `hasSecret` are null for all but admins.
+
+```graphql
+query Site($driveId: String!) {
+  mastheadSite(driveId: $driveId) {
+    blogAddress
+    feedAddress
+    address
+    refreshUrl
+    hasSecret
+    lastCall {
+      event
+      at
+      tries
+      ok
+      problem
+    }
+  }
+}
+```
+
+An admin sets it with `mastheadSetSite`. Both addresses are set together, and one that is left out is taken away. `secret` comes only in the answer that has made it: show it with a button to copy it, and say that it won't be shown again. `warning` comes if Masthead can't open the site itself, for example because its name leads into the network there. The address is set all the same: show the warning below it. `SITE_ADDRESS` and `REFRESH_URL` say which field is wrong, and why.
+
+```graphql
+mutation SetSite(
+  $driveId: String!
+  $address: String
+  $refreshUrl: String
+  $newSecret: Boolean
+) {
+  mastheadSetSite(
+    driveId: $driveId
+    address: $address
+    refreshUrl: $refreshUrl
+    newSecret: $newSecret
+  ) {
+    address
+    refreshUrl
+    secret
+    warning
+  }
+}
+```
+
+**A missing public address.** `publicAddressMissing` of `mastheadFeatures` says so if the Switchboard has no public https address. Then links to the blog lead nowhere, teasers of blog posts don't go out, and channels can't load images. Show it to admins where they plan posts and set the blog's site, so that they know before anything is due.
+
+```graphql
+query PublicAddress {
+  mastheadFeatures {
+    publicAddressMissing
+  }
+}
+```
+
+## Publishing
+
+### Images from other servers
+
+`outside` of a post in the copy says what has become of them: `url`, `state` and `why`. It is empty until the post is sent for a review. While one isn't `COPIED`, an approval answers `PROBLEMS` with the code `image-not-copied`.
+
+`loadCopy` is this, for members only: `data` in base64 becomes an address with `URL.createObjectURL`. `IMAGE_NOT_FOUND` means that the post doesn't show the image any more, or that it isn't copied yet.
+
+```graphql
+query Copy($postId: OID!, $address: String!) {
+  mastheadOutsideImage(postId: $postId, address: $address) {
+    mimeType
+    size
+    data
+  }
+}
+```
+
+`copyAgain` is this, for whoever may change the post. The answer is `COPYING`, or `COPIED` if there is a copy already.
+
+```graphql
+mutation CopyAgain($postId: OID!, $address: String!) {
+  mastheadCopyImage(postId: $postId, address: $address) {
+    state
+    reason
+  }
+}
+```
+
+### Where a post may be out already
+
+`mayBeOut` of a post in the copy lists the channels on which it is out, or may be: `SENT`, `SENDING` (there is no answer yet) or `UNCLEAR` (nobody knows whether it arrived), each with the time and the link if they are known. It is empty for most posts.
+
+**It also counts for a draft, a post in review and an approved one.** Those were published before: some place was left out although nobody knew whether it had arrived, and then the post became a draft again. `returnReason` says so only until the post is sent for a review. So show `mayBeOut` to whoever reviews it, beside `outside` and before the button that approves: "This may be out on LinkedIn already, since 5 January, 10:00. Look there first." An approval works all the same. At its time Masthead asks about these places before it sends anything there.
+
+An article that was taken off the blog isn't in the list.
+
+### A place that needs a decision
+
+What the person can do is in `mastheadDeliveries`, for editors and admins. Ask when somebody opens a post that is going out, and again when its `revision` goes up. `held` says why the whole post isn't sent.
+
+```graphql
+query Deliveries($postId: OID!) {
+  mastheadDeliveries(postId: $postId) {
+    held {
+      reason
+      since
+      passes
+    }
+    deliveries {
+      channelId
+      status
+      error
+      at
+      triedAt
+      account
+      nextTryAt
+      isOverdue
+      canRetry
+      stillWaiting
+      canConfirm
+      needsLink
+      canSkip
+      where
+      steps
+      copy {
+        title
+        text
+        html
+        link
+        media {
+          url
+          alt
+        }
+      }
+    }
+  }
+}
+```
+
+`stillWaiting` says why a place can't be sent again yet: an earlier send of the post can still arrive there. Show it in place of the button, and ask again after a while. A place can be `UNCLEAR` the moment a post goes out anew, because an earlier version of it may be out there: `error` says so.
+
+**Each decision names `seenAt`,** the `at` of its delivery as the person has it before them. If something has happened since, the answer is `CONFLICT`, and nothing was changed. `seenStatus` can name its `status` as well. All of them answer like `mastheadSend`, with the post's new `revision`, and pressed twice they count once. Offer "leave it out" wherever `canSkip` is true, also for a place that is on its way: that is so while publishing is off, and always for the blog.
+
+`sendAgain`, once somebody has looked and it isn't there, or after it failed:
+
+```graphql
+mutation Retry($postId: OID!, $channelId: OID!, $seenAt: DateTime!) {
+  mastheadRetryDelivery(
+    postId: $postId
+    channelId: $channelId
+    seenAt: $seenAt
+  ) {
+    revision
+    status
+  }
+}
+```
+
+`confirmSent`, once somebody has looked and it is there. `url` can be left out, unless other places wait for it (`needsLink`). For the blog it is never needed.
+
+```graphql
+mutation Confirm(
+  $postId: OID!
+  $channelId: OID!
+  $seenAt: DateTime!
+  $url: String
+  $hasOpened: Boolean
+) {
+  mastheadConfirmDelivery(
+    postId: $postId
+    channelId: $channelId
+    seenAt: $seenAt
+    url: $url
+    hasOpened: $hasOpened
+  ) {
+    revision
+    status
+  }
+}
+```
+
+`saveLink`, for what a person has published by hand, or what gave no link back:
+
+```graphql
+mutation SaveLink(
+  $postId: OID!
+  $channelId: OID!
+  $seenAt: DateTime!
+  $url: String!
+  $hasOpened: Boolean
+) {
+  mastheadSaveLink(
+    postId: $postId
+    channelId: $channelId
+    seenAt: $seenAt
+    url: $url
+    hasOpened: $hasOpened
+  ) {
+    revision
+    status
+  }
+}
+```
+
+`skip`. `status` can be `DRAFT` afterwards, if nothing of the post has gone out:
+
+```graphql
+mutation Skip($postId: OID!, $channelId: OID!, $seenAt: DateTime!) {
+  mastheadSkipDelivery(
+    postId: $postId
+    channelId: $channelId
+    seenAt: $seenAt
+  ) {
+    revision
+    status
+  }
+}
+```
+
+| Code                  | What the page does                                                                                                                                                                                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LINK`, `LINK_NEEDED` | The refusal of the same name, at the field for the link                                                                                                                                                                                     |
+| `LINK_UNSURE`         | The same, with the message. Once the person has opened the link in a private window, the same call goes again with `hasOpened: true`. It counts only for exactly this link, and only from somebody who was asked, so never send it at first |
+| `ONLY_SKIP`           | The refusal of the same name: what it points to is gone                                                                                                                                                                                     |
+| `PUBLISHING_OFF`      | The refusal of the same name. "It is there", "leave it out" and taking an article down work all the same                                                                                                                                    |
+| `SENDING`             | `REFUSED` with the message: nobody can decide while it is on its way                                                                                                                                                                        |
+| `STILL_WAITING`       | `REFUSED` with the message, for `sendAgain` only: an earlier send can still arrive. "It is there" and "leave it out" work                                                                                                                   |
+| `OUT_ALREADY`         | `REFUSED` with the message, and asks for the copy                                                                                                                                                                                           |
+| `CONFLICT`            | Shows the place again as it is now                                                                                                                                                                                                          |
+
+### Taking an article down
+
+`takeOffBlog` works for editors from the moment at which readers can see the article, also if its own site doesn't show it yet, and while publishing is off. If the blog's place never counted as sent, it is left out, and the post can be a draft again. If other places have the post, it stays there. Then look at `lastCall` of `mastheadSite`: a site of the publication's own may not have heard yet.
+
+```graphql
+mutation TakeOffBlog($postId: OID!) {
+  mastheadTakeOffBlog(postId: $postId) {
+    revision
+    status
+  }
+}
+```
+
+An archived post stays on the blog. Say so where a post is archived, or offer to take it down.
+
+### Posts that are held back
+
+For admins, `mastheadHeld` lists the posts that don't go out although they are due, and why.
+
+```graphql
+query Held($driveId: String!) {
+  mastheadHeld(driveId: $driveId) {
+    postId
+    reason
+    since
+    passes
+  }
+}
+```
+
 ## Offline
 
 What the server has said stays on the device: `PageCopy` with its `mark`, by person, publication and Switchboard, in IndexedDB (`editors/masthead/lib/live/kept-copy.ts`). It is written a few seconds after an answer, never holds a token or a key, and has a format number: another one is thrown away.
@@ -368,8 +642,14 @@ Each error has a `code` in `extensions`, and a message for people that says what
 | `SLOT_TAKEN`                                                                                                                                                                | `SLOT_TAKEN`. The page has the title of `extensions.postId`                                                                              |
 | `REFUSED`                                                                                                                                                                   | `REFUSED`. With `extensions.postId`, the page names that post                                                                            |
 | `INVALID`, `INVALID_ADDRESS`, `INVALID_FIELD`, `ADDRESS_NOT_USED`, `BLANK_NAME`, `FIELD_MISSING`, `UNKNOWN_FIELD`, `UNKNOWN_LANGUAGE`, `UNKNOWN_MODULE`, `UNKNOWN_TIMEZONE` | `INVALID` with the message                                                                                                               |
+| `SLUG_USED_BEFORE`                                                                                                                                                          | Asks the person, and sends it again with `takeOver`: see above                                                                           |
+| `SITE_ADDRESS`, `REFRESH_URL`                                                                                                                                               | `INVALID` with the message, at the field that it names                                                                                   |
+| `LINK`, `LINK_UNSURE`, `LINK_NEEDED`, `ONLY_SKIP`, `PUBLISHING_OFF`                                                                                                         | The refusal of the same name: see "A place that needs a decision"                                                                        |
+| `OUT_ALREADY`, `IMAGE_NOT_FOUND`, `STILL_WAITING`                                                                                                                           | `REFUSED` with the message, and asks for the copy                                                                                        |
 | `SLUG_TAKEN`                                                                                                                                                                | `INVALID` with the message                                                                                                               |
 | `TOO_MUCH`                                                                                                                                                                  | `INVALID` with the message. `what` and `most` say of which limit in `lib/limits.ts`. After several texts at once, each is sent by itself |
+| `NOT_NOW`, `BLOCKED`                                                                                                                                                        | Like `BUSY`: nothing has happened, and the same call can go again in a minute                                                            |
+| `CHANGED`, `DELETED`                                                                                                                                                        | `REFUSED` with the message, and asks for the copy                                                                                        |
 | `BUSY`                                                                                                                                                                      | `FAILED` with the message. Nothing has happened, and the same call can go again                                                          |
 | `INCOMPLETE`                                                                                                                                                                | `FAILED` with the message. Something has happened: ask for the copy. The same call again finishes it                                     |
 | `SENDING`, `NOT_CONNECTED`, `WORKFLOWS_OFF`, `NO_CONNECTION_NEEDED`, `NO_SIGN_IN_PAGE`, `NO_PUBLIC_ADDRESS`                                                                 | `REFUSED` with the message                                                                                                               |
@@ -428,7 +708,7 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `warning`            | `around.warning`, for admins: who else can change the drive, and which posts a change of the slots has left behind                                                                                                                                                                                                                                                            |
 | `older`              | `from`, and the argument `from`                                                                                                                                                                                                                                                                                                                                               |
 | `loadMedia`          | See "Files"                                                                                                                                                                                                                                                                                                                                                                   |
-| `loadCopy`           | Comes with the publisher                                                                                                                                                                                                                                                                                                                                                      |
+| `loadCopy`           | `mastheadOutsideImage`: see "Images from other servers"                                                                                                                                                                                                                                                                                                                       |
 | `here`, `lookAt`     | `here`, `mastheadLookAt`                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Actions
@@ -449,8 +729,10 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `approve`, `requestChanges`                                         | send `REVIEW`. "approved" if `status` in the answer is `APPROVED`                                                 |
 | `approveDestination`, `requestDestinationChanges`                   | send `REVIEW_DESTINATION`. "approved" if the place's delivery in the copy is `approved`                           |
 | `schedule`, `unschedule`, `swapSlots`, `publishNow`                 | `mastheadSchedule`, `mastheadUnschedule`, `mastheadSwapSlots`, `mastheadPublishNow`                               |
-| `copyAgain`                                                         | `mastheadCopyImage`. Comes with the publisher                                                                     |
-| `confirmSent`, `sendAgain`, `saveLink`, `skip`, `takeOffBlog`       | Come with the publisher                                                                                           |
+| `copyAgain`                                                         | `mastheadCopyImage`: see "Images from other servers"                                                              |
+| `confirmSent`, `saveLink`                                           | `mastheadConfirmDelivery`, `mastheadSaveLink`: see "A place that needs a decision"                                |
+| `sendAgain`, `skip`                                                 | `mastheadRetryDelivery`, `mastheadSkipDelivery`: the same place                                                   |
+| `takeOffBlog`                                                       | `mastheadTakeOffBlog`: see "Taking an article down"                                                               |
 | `changeRefused`                                                     | send `REOPEN_DESTINATION`                                                                                         |
 | `replan`                                                            | `mastheadReplan`                                                                                                  |
 | `updateSettings`, `setReviewRules`, `setAiSettings`                 | `mastheadUpdateSettings`, `mastheadSetReviewRules`, `mastheadSetAiSettings`                                       |
@@ -464,82 +746,3 @@ No answer at all is `OFFLINE`, with `online` false at the same time. After a min
 | `aiModels`                                                          | `mastheadAiModels`. `usualId` is the one with `isDefault`, `mayKeep` is `providerMayKeep`                         |
 | `aiSpending`, `correctVideo`                                        | `mastheadAiBudget`; `mastheadAiCorrect` with the video's `reservationId`, and then the budget again               |
 | `saveAiKey`, `removeAiKey`                                          | `mastheadAiSetKey`, `mastheadAiRemoveKey`                                                                         |
-
-## What comes with other branches
-
-Not in the schema yet. What stands here is what those branches have by now. A test notices once a field is there: then its example moves up and becomes `graphql`.
-
-### The blog
-
-**An address that another publication had before.** `mastheadUpdateSettings` with a `slug` can answer `SLUG_USED_BEFORE`: another publication on this Switchboard used to have it, and once an article is out here, old links to that one lead to this blog.
-
-1. Show the message, and ask the person whether they want the address all the same.
-2. If so, send the same call again with `takeOver: true`. Never send that without having asked.
-
-`SLUG_TAKEN` is something else: another publication has the address now, and nobody can take it over. `mastheadCreatePublication` chooses an address by itself, one that nobody has or had, so the page asks nothing there. Should it answer `SLUG_USED_BEFORE` one day, the same two steps count.
-
-**A site of the publication's own.** `mastheadSite` gives every member the addresses. To editors and admins, `lastCall` says what became of the last call to that site: `{ event at tries ok problem }`. `ok` is null while Masthead still tries, and `problem` says why the last try failed. Show it where the site is set, and where an article is taken off the blog: until the site has heard, it may still show the article. `refreshUrl` and `hasSecret` are for admins only.
-
-**A missing public address.** `mastheadFeatures` will say so if the Switchboard has no public address, which is `PUBLIC_URL` with https. Without one, links to the blog lead nowhere, and teasers of blog posts don't go out. Show it to admins, with what whoever runs the Switchboard has to do.
-
-**Old addresses of articles** are the blog's own business: when a post or a publication gets another address, readers of old links are led on. The page does nothing for it.
-
-`mastheadReplan` takes the same `settings`. Once the blog is in, it needs `takeOver` as well, or an address can't be taken over together with another time zone.
-
-### The publisher
-
-| Action or field   | Call                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `confirmSent`     | `mastheadConfirmDelivery`, with `url` and `hasOpened` of the link                                                          |
-| `sendAgain`       | `mastheadRetryDelivery`                                                                                                    |
-| `saveLink`        | `mastheadSaveLink`                                                                                                         |
-| `skip`            | `mastheadSkipDelivery`                                                                                                     |
-| `takeOffBlog`     | `mastheadTakeOffBlog`                                                                                                      |
-| `PostDoc.outside` | `outside` in `mastheadRoom`, which is empty until then. `url`, `state` and `why` are `address`, `state` and `reason` there |
-| `loadCopy`        | `mastheadOutsideImage`: `data` in base64 becomes an address with `URL.createObjectURL`                                     |
-
-If a copy is `FAILED`, `mastheadCopyImage` has Masthead try once more, for whoever may change the post. That is `copyAgain` in the app.
-
-Each decision about a place names `seenAt`, the `at` of its delivery as the person has it before them.
-
-```graphql later
-mutation Retry($postId: OID!, $channelId: OID!, $seenAt: DateTime!) {
-  mastheadRetryDelivery(
-    postId: $postId
-    channelId: $channelId
-    seenAt: $seenAt
-  ) {
-    status
-  }
-}
-```
-
-| Code                                        | What the page does                                                                                           |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `LINK`, `LINK_NEEDED`, `ONLY_SKIP`          | The refusal of the same name                                                                                 |
-| `LINK_UNSURE`                               | The same. Once the person has opened the link in a private window, the same call goes again with `hasOpened` |
-| `PUBLISHING_OFF`                            | The refusal of the same name                                                                                 |
-| `PROBLEMS` with the code `image-not-copied` | For an approval: `REFUSED`, with the words of `whyImagesWait`                                                |
-| `OUT_ALREADY`, `IMAGE_NOT_FOUND`            | `REFUSED` with the message, and asks for the copy                                                            |
-
-```graphql later
-mutation TakeOver($driveId: String!, $slug: String!) {
-  mastheadUpdateSettings(driveId: $driveId, slug: $slug, takeOver: true)
-}
-```
-
-```graphql later
-query Site($driveId: String!) {
-  mastheadSite(driveId: $driveId) {
-    blogAddress
-    address
-    lastCall {
-      event
-      at
-      tries
-      ok
-      problem
-    }
-  }
-}
-```

@@ -23,7 +23,7 @@ import { checkHistory } from "./audit.js";
 import { createDocument } from "./create.js";
 import { findPublication } from "./find.js";
 import { peopleIn, reconcileMembers } from "./groups.js";
-import { publicKeyOf } from "./switchboard.js";
+import { publicKeyOf, switchboard } from "./switchboard.js";
 
 const { admin: ada, editor: eli, stranger: sam } = PEOPLE;
 
@@ -92,6 +92,73 @@ describe("a new drive", () => {
         initializeAuth({ version: 1, grants: [everyone] }),
       ),
     ).rejects.toThrow("FORBIDDEN");
+  });
+});
+
+describe("a drive that hung under another one, which is deleted", () => {
+  it("can be used again, and lets nobody in who could write there", async () => {
+    const own = await createTestReactor();
+    const room = await own.newsroom();
+    const { driveId, publicationId } = room;
+    const postId = await room.post(ada);
+    const above = await own.addDrive(sam);
+    await own.permissions.setDocumentProtection(above, true);
+    const { write } = own.client;
+    for (const id of [driveId, publicationId, postId]) {
+      await (
+        await write.addRelationship(above, id, "child")
+      ).readable;
+    }
+    const settings = () =>
+      room.run("mastheadUpdateSettings", { tagline: "New" });
+    await expect(settings()).rejects.toMatchObject(
+      refusal("DRIVE_LINKED", /Ask them to undo it/),
+    );
+    // Past the client, which would take the links back first.
+    const deletion = createAction(
+      "DELETE_DOCUMENT",
+      { documentId: above },
+      undefined,
+      undefined,
+      "document",
+    );
+    await (
+      await write.execute(above, "main", [deletion])
+    ).readable;
+    // The reactor still knows of the link, and nobody can take it back.
+    await expect(
+      write
+        .removeRelationship(above, driveId, "child")
+        .then(({ readable }) => readable),
+    ).rejects.toThrow();
+    await expect(settings()).resolves.toBe(true);
+    await expect(checkHistory(postId, publicationId)).resolves.toEqual({
+      ok: true,
+    });
+    for (const id of [driveId, publicationId, postId]) {
+      const name = Publication.actions.updateSettings({ name: "Sam's" });
+      await expect(own.doors.send(sam, id, name)).rejects.toThrow("FORBIDDEN");
+      await expect(own.doors.remove(sam, id)).rejects.toThrow("FORBIDDEN");
+    }
+    // One that still is there counts, wherever it is among them.
+    const another = await own.addDrive(sam);
+    await (
+      await write.addRelationship(another, postId, "child")
+    ).readable;
+    const { relations } = switchboard();
+    const getIncoming = relations.getIncoming.bind(relations);
+    const paged = vi
+      .spyOn(relations, "getIncoming")
+      .mockImplementation((id, types, paging) =>
+        getIncoming(id, types, { cursor: paging?.cursor ?? "0", limit: 1 }),
+      );
+    await expect(checkHistory(postId, publicationId)).resolves.toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/doesn't belong here alone/) as string,
+    });
+    paged.mockRestore();
+    await own.stop();
+    reactor.activate();
   });
 });
 
@@ -307,6 +374,34 @@ describe("genuine documents of another publication", () => {
       await expect(checkHistory(post, publicationId)).resolves.toMatchObject({
         ok: false,
         reason: expect.stringMatching(/Open its drive/) as string,
+      });
+    },
+  );
+
+  it.each(["has got other rules", "was given away"])(
+    "stop everything if the publication %s",
+    async (what) => {
+      const room = await reactor.newsroom();
+      const { publicationId, driveId } = room;
+      const post = await room.post(eli);
+      if (what === "was given away") {
+        await reactor.permissions.setDocumentOwner(publicationId, sam);
+      } else {
+        const { state } = await reactor.client.read.get(publicationId);
+        const [grant] = state.auth.grants;
+        const everyone = { ...grant, principal: { anyone: true } } as Grant;
+        await expect(
+          attempt(reactor.client, publicationId, [
+            setGrant({ grant: everyone }),
+          ]),
+        ).resolves.toBe("applied");
+      }
+      await expect(findPublication(driveId)).resolves.toBeUndefined();
+      await expect(
+        room.run("mastheadUpdateSettings", { name: "New" }),
+      ).rejects.toMatchObject(refusal("NOT_SET_UP", /isn't a publication/));
+      await expect(checkHistory(post, publicationId)).resolves.toMatchObject({
+        ok: false,
       });
     },
   );

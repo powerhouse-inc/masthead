@@ -15,6 +15,7 @@ import { can, type Action, type Role } from "../../lib/roles.js";
 import { walletAddress } from "../../lib/typed.js";
 import { isAnswer, problem, refusal } from "./errors.js";
 import { withLock, withShared } from "./locks.js";
+import { isMarked } from "./permissions/create.js";
 import { linkedProblem, stateOf } from "./permissions/drive.js";
 import {
   findPublication,
@@ -25,6 +26,7 @@ import {
 } from "./permissions/find.js";
 import { peopleIn } from "./permissions/groups.js";
 import { settleReplan } from "./replans.js";
+import { keepFree } from "./permissions/own-id.js";
 import { switchboard } from "./permissions/switchboard.js";
 
 /** A person at work on a publication. */
@@ -59,10 +61,15 @@ export async function readFor<TState extends PHBaseState>(
   model: MaterializedDocumentModelModule<TState>,
   documentId: string,
 ): Promise<PHDocument<TState> | undefined> {
-  const document = await clients.read.get(documentId, {
-    subject: { address: user?.address, key: user?.appKey },
-  });
-  return model.utils.isDocumentOfType(document) ? document : undefined;
+  const subject = { address: user?.address, key: user?.appKey };
+  // As in `byId`: this knows no slugs.
+  const documents = await clients.read.getMany([documentId], { subject });
+  // By the type alone, as in `isPublication`.
+  return documents.find(
+    ({ header, state }) =>
+      header.documentType === model.documentModel.global.id &&
+      "global" in state,
+  ) as PHDocument<TState> | undefined;
 }
 
 // ── the drive ─────────────────────────────────────────────────────────────
@@ -90,6 +97,11 @@ export const notAMember = (request: Context) =>
 const askToBeAdded = ({ user }: Context) =>
   `Ask an admin of the publication to add you${user ? `, and give them your address: ${user.address.toLowerCase()}` : ""}.`;
 
+/** Whether this is a drive of ours that the caller may open. */
+const isOpenTo = async (driveId: string, { user }: Context) =>
+  (await isMarked(driveId)) &&
+  switchboard().authorization.canRead(driveId as DriveId, user?.address);
+
 /**
  * The id of the drive that the caller names, if they may open it. A drive that
  * isn't there gets the same answer as one that is closed to them.
@@ -103,8 +115,14 @@ export async function requireDrive(
   const driveId = await allowed(
     subgraph.resolveCanonicalDocumentId(named, request),
     message,
-  );
-  await allowed(subgraph.assertCanRead(driveId, request), message);
+  ).catch(async (error: unknown) => {
+    // Somebody may have claimed its id. With our mark, it is an id for sure.
+    if (!(await isOpenTo(named, request))) throw error;
+    return named as DriveId;
+  });
+  if (!(await subgraph.canReadDocument(driveId, request))) {
+    throw problem("FORBIDDEN", message);
+  }
   return driveId;
 }
 
@@ -153,6 +171,9 @@ export async function requireMember(
   const id = requireCaller(request, "work on this publication");
   const drive = { id: await requireDrive(subgraph, request, driveId) };
   const found = await requirePublication(drive.id, id);
+  // For Connect, which finds them by id or slug.
+  void keepFree(drive.id);
+  void keepFree(found.header.id);
   const publication = await readFor(request, Publication, found.header.id);
   const actor = publication?.state.global.members.find((one) => one.id === id);
   if (!publication || !actor) throw notAMember(request);

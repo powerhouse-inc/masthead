@@ -11,6 +11,8 @@ interface Received {
 
 export async function startReceiver(port: number, path: string, key: string) {
   const received: Received[] = [];
+  /** The addresses of the files that came with each delivery. */
+  const files = new Map<string, string[]>();
   const held: ServerResponse[] = [];
   let status = 200;
   let isHolding = false;
@@ -27,10 +29,13 @@ export async function startReceiver(port: number, path: string, key: string) {
     request.on("data", (chunk: Buffer) => chunks.push(chunk));
     request.on("end", () => {
       const body = Buffer.concat(chunks);
-      const { event, deliveryId, text } = JSON.parse(body.toString()) as {
+      const { event, deliveryId, text, media } = JSON.parse(
+        body.toString(),
+      ) as {
         event: string;
         deliveryId: string;
         text: string;
+        media?: { url: string }[];
       };
       if (request.url !== path || event === "ping") {
         response.writeHead(request.url === path ? 200 : 404).end("{}");
@@ -40,6 +45,10 @@ export async function startReceiver(port: number, path: string, key: string) {
       const { "x-masthead-signature": signature } = request.headers;
       const isSigned = signature === `sha256=${hmac}`;
       received.push({ deliveryId, text, isSigned });
+      files.set(
+        deliveryId,
+        (media ?? []).map(({ url }) => url),
+      );
       if (isHolding) held.push(response);
       else answer(response);
     });
@@ -49,6 +58,7 @@ export async function startReceiver(port: number, path: string, key: string) {
   return {
     address: `http://127.0.0.1:${port}${path}`,
     received,
+    files,
     /** How often a delivery arrived. */
     count: (deliveryId: string) =>
       received.filter((one) => one.deliveryId === deliveryId).length,

@@ -16,8 +16,10 @@ it("starts with the subgraph, and its timer ends on disconnect", async () => {
   await test.restart();
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const base = createTestRelationalDb();
+  const route = () => ({ dispose: () => {} });
   const subgraph = new MastheadApiSubgraph({
     relationalDb: base,
+    http: { baseUrl: "https://a.example", route, nodeRoute: route },
   } as unknown as SubgraphArgs);
   await subgraph.onSetup();
   await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));

@@ -7,7 +7,12 @@ import {
 import { postIndexFactoryBuilder } from "./factory.js";
 import { Post } from "../../document-models/post/index.js";
 import type { PostIndex } from "./processor.js";
-import { lastSweep, lookAgain } from "./queries.js";
+import {
+  lastSweep,
+  lookAgain,
+  missingSince,
+  publicationOfDrive,
+} from "./queries.js";
 import { createDatabase } from "./testing-database.js";
 import {
   apply,
@@ -183,7 +188,7 @@ describe("a sweep", () => {
     await index.add(newPost("post-2"));
     await index.store.deleteFrom("posts").where("id", "=", "post-1").execute();
     await index.store.deleteFrom("publications").execute();
-    index.documents.delete("post-2");
+    index.gone.add("post-2");
 
     await sweepAfresh(index);
 
@@ -505,6 +510,74 @@ describe("a drive that is gone", () => {
   });
 });
 
+describe("what can't be found for a moment", () => {
+  const told = async (index: Made) =>
+    (await missingSince(index.store, new Date(Date.now() + 1000))).map(
+      ({ id }) => id,
+    );
+  async function planned() {
+    const index = await start({ soon: 20 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await index.add(newPublication("pub-1", "drive-1"));
+    for (const id of ["post-1", "post-2"]) {
+      await index.add(newPost(id));
+      await index.change(id, scheduled(SLOT));
+    }
+    return index;
+  }
+
+  it("keeps its row, so that a post doesn't go out late", async () => {
+    const index = await planned();
+    const rows = await index.posts();
+    index.hidden.add("post-1");
+    await sweepAfresh(index);
+    lookAgain("post-1");
+    expect(await index.posts()).toEqual(rows);
+    // Somebody hears of it if that lasts.
+    expect(await told(index)).toEqual(["post-1"]);
+    // The list of due posts was checked all the same.
+    expect((await lastSweep(index.store))!.getTime()).toBeGreaterThan(
+      Date.now() - 1000,
+    );
+    index.hidden.clear();
+    // Without a sweep, and without any operation.
+    await vi.waitFor(async () => expect(await told(index)).toEqual([]), {
+      timeout: 2000,
+    });
+    expect(await index.posts()).toEqual(rows);
+  });
+
+  it.each(["drive-1", "pub-1"])("takes no other rows along: %s", async (id) => {
+    const index = await planned();
+    const rows = await index.posts();
+    index.hidden.add(id);
+    await index.processor.onOperations([index.created(id)]);
+    await sweepAfresh(index);
+    expect(await index.posts()).toEqual(rows);
+    expect(await publicationOfDrive(index.store, "drive-1")).toBe("pub-1");
+    expect(await told(index)).toContain("pub-1");
+  });
+
+  it("counts for the link to its drive, too", async () => {
+    const index = await planned();
+    index.links.delete("drive-1>post-1");
+    await sweepAfresh(index);
+    expect(await ids(index)).toEqual(["post-1", "post-2"]);
+    expect(await told(index)).toEqual(["post-1"]);
+  });
+
+  it("is erased once it is certainly deleted", async () => {
+    const index = await planned();
+    index.hidden.add("post-1");
+    await sweepAfresh(index);
+    index.hidden.clear();
+    index.gone.add("post-1");
+    await sweepAfresh(index);
+    expect(await ids(index)).toEqual(["post-2"]);
+    expect(await told(index)).toEqual([]);
+  });
+});
+
 describe("a query that never returns", () => {
   it("is a failure like any other after a while", async () => {
     const index = await start({ limit: 50 });
@@ -581,6 +654,29 @@ describe("a look that ran out of time", () => {
     );
     await sleep(100);
     expect((await index.posts())[0].schedule_at).toBe(SLOT);
+  });
+});
+
+describe("a document that is always too slow", () => {
+  it("isn't looked at over and over while nothing changes", async () => {
+    const index = await start({ limit: 30, waits: [], soon: 60_000 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await index.add(newPost("post-1"));
+    const { hasRelationship } = index.reactor.relations;
+    const link = vi.spyOn(index.reactor.relations, "hasRelationship");
+    link.mockImplementation(async (...args) => {
+      await sleep(60);
+      return hasRelationship(...args);
+    });
+    index.documents.set(
+      "post-1",
+      apply(Post.reducer, index.documents.get("post-1")!, scheduled(SLOT)),
+    );
+    await index.processor.onOperations([index.created("post-1")]);
+    // The late one wrote the slot, so there is one more look, and it's the last.
+    await sleep(600);
+    expect((await index.posts())[0].schedule_at).toBe(SLOT);
+    expect(link.mock.calls.length).toBeLessThanOrEqual(2);
   });
 });
 

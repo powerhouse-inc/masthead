@@ -74,6 +74,7 @@ export const ROOM = `
       }
       posts {
         id revision changedAt state approved authors changedBy outside
+        mayBeOut { channelId state at url }
       }
       gone
       here { postId personId isWriting }

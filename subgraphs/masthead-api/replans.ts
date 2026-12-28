@@ -13,7 +13,7 @@ import type { GlobalStateOf } from "document-model";
 import { Post } from "../../document-models/post/index.js";
 import type { Publication } from "../../document-models/publication/index.js";
 import { clockOf } from "../../lib/planned.js";
-import { keptTables } from "./accepted.js";
+import { ownTables } from "./accepted.js";
 import { logFailure, problem } from "./errors.js";
 import { withLock } from "./locks.js";
 import {
@@ -165,6 +165,23 @@ export function requireSettled(
   );
 }
 
+/**
+ * Whether the post may have its time only until a change of the slots is taken
+ * back, so that it must not go by that. Hold the publication's lock, and call
+ * `settle` before that.
+ */
+export function mayMoveBack(
+  driveId: DriveId,
+  postId: string,
+  slotAt: string,
+): boolean {
+  if (settled.has(driveId)) return false;
+  const moves = broken.get(driveId)?.moves;
+  // Not even the note could be read.
+  if (!moves) return true;
+  return moves.some((one) => one.postId === postId && one.to.slotAt === slotAt);
+}
+
 // ── the change ────────────────────────────────────────────────────────────
 
 /**
@@ -182,7 +199,7 @@ export async function moveAll(
   if (moves.length === 0) return change();
   const end = { isPutRight: false };
   try {
-    const db = await keptTables();
+    const db = await ownTables();
     await db
       .insertInto("replans")
       .values({
@@ -221,7 +238,7 @@ async function forget(
   moves: readonly Move[],
 ): Promise<void> {
   try {
-    const db = await keptTables();
+    const db = await ownTables();
     await db
       .deleteFrom("replans")
       .where("publication_id", "=", publicationId)
@@ -244,14 +261,14 @@ async function putRight(
   isTogether: boolean,
 ): Promise<boolean> {
   const publication = await findPublication(driveId);
-  const db = await keptTables();
-  const row =
-    publication &&
-    (await db
-      .selectFrom("replans")
-      .selectAll()
-      .where("publication_id", "=", publication.header.id)
-      .executeTakeFirst());
+  // There is none, or it can't be found for a moment: that settles nothing.
+  if (!publication) return false;
+  const db = await ownTables();
+  const row = await db
+    .selectFrom("replans")
+    .selectAll()
+    .where("publication_id", "=", publication.header.id)
+    .executeTakeFirst();
   if (!row) {
     isSettled(driveId);
     return false;
@@ -329,7 +346,7 @@ async function noteLeft(
   { header, state }: PostDocument,
   { slotAt }: Schedule,
 ): Promise<void> {
-  const db = await keptTables();
+  const db = await ownTables();
   const note = {
     ...{ title: state.global.title, slot_at: slotAt },
     noted_at: new Date().toISOString(),
@@ -344,7 +361,7 @@ async function noteLeft(
 }
 
 async function readLeft(publicationId: string): Promise<Left[]> {
-  const db = await keptTables();
+  const db = await ownTables();
   return db
     .selectFrom("left_behind")
     .select(["title", "slot_at", "noted_at"])

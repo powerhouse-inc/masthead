@@ -11,6 +11,8 @@ import { isPublicAddress, safeFetch } from "./safe-fetch.js";
 
 /** What each name resolves to, instead of asking the network. */
 const names = vi.hoisted(() => new Map<string, string[][]>());
+/** Names that the name server can't look up right now. */
+const busy = vi.hoisted(() => new Set<string>());
 
 vi.mock("node:dns", async (original) => {
   const real = await original<typeof Dns>();
@@ -19,6 +21,12 @@ vi.mock("node:dns", async (original) => {
     _options: unknown,
     done: (error: Error | null, found?: unknown) => void,
   ) => {
+    if (busy.has(name)) {
+      done(
+        Object.assign(new Error(`EAI_AGAIN ${name}`), { code: "EAI_AGAIN" }),
+      );
+      return;
+    }
     const answers = names.get(name);
     // The next question gets the next answer, as with a name that changes.
     const answer =
@@ -218,6 +226,38 @@ describe("an address that somebody pasted", () => {
     expect(seen).toEqual([`HEAD example.test:${port} /`]);
   });
 
+  it("can be sent something, byte for byte", async () => {
+    const bodies: string[] = [];
+    answerWith = (request, response) => {
+      const chunks: Buffer[] = [];
+      request.on("data", (chunk: Buffer) => chunks.push(chunk));
+      request.on("end", () => {
+        const { "content-type": type, "content-length": length } =
+          request.headers;
+        bodies.push(`${type} ${length} ${Buffer.concat(chunks).toString()}`);
+        response.writeHead(202).end();
+      });
+    };
+    const answer = await safeFetch(
+      here("/refresh"),
+      {
+        method: "POST",
+        body: '{"name":"Grüße"}',
+        headers: { "content-type": "application/json" },
+      },
+      allowPrivate,
+    );
+    expect(answer.status).toBe(202);
+    expect(seen).toEqual([`POST example.test:${port} /refresh`]);
+    expect(bodies).toEqual(['application/json 18 {"name":"Grüße"}']);
+  });
+
+  it("is sent nothing if it is private", async () => {
+    const sent = safeFetch(here(), { method: "POST", body: "secret" });
+    await expect(sent).rejects.toThrow(/private address/);
+    expect(seen).toEqual([]);
+  });
+
   it("has a deadline, also while it sends its text", async () => {
     answerWith = (_request, response) => {
       response.writeHead(200);
@@ -370,6 +410,16 @@ describe("an address that somebody pasted", () => {
       name: "UnsafeAddress",
       message: "nobody.test can't be found. Check the address.",
     });
+  });
+
+  it("doesn't say so while the name server doesn't answer", async () => {
+    busy.add("later.test");
+    names.set("empty.test", [[]]);
+    for (const name of ["later.test", "empty.test"]) {
+      await expect(safeFetch(`https://${name}/`)).rejects.not.toMatchObject({
+        name: "UnsafeAddress",
+      });
+    }
   });
 });
 

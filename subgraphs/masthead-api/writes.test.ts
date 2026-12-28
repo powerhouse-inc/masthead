@@ -1,4 +1,5 @@
 import { Publication } from "../../document-models/publication/index.js";
+import { shareLookAgain } from "../../processors/post-index/queries.js";
 import {
   breakNextWrite,
   createNewsroom,
@@ -8,6 +9,31 @@ import {
 } from "./testing.js";
 
 const { admin, stranger } = PEOPLE;
+
+describe("the index", () => {
+  it("is told of each change and each new document, once it can be read", async () => {
+    const seen: string[] = [];
+    const { api, driveId } = await createNewsroom();
+    const stop = shareLookAgain((id) => {
+      const found = api
+        .documents("masthead/publication")
+        .find(({ header }) => header.id === id);
+      const state = (found?.state ?? {}) as { global?: { name: string } };
+      seen.push(state.global?.name ?? "a post");
+    });
+    try {
+      await api.run("mastheadUpdateSettings", { driveId, name: "New" }, admin);
+      expect(seen).toEqual(["New"]);
+      await api.create(admin, { name: "Another" });
+      expect(seen).toEqual(["New", "Another"]);
+      const post = { origin: crypto.randomUUID(), title: "T", status: "IDEA" };
+      await api.run("mastheadCreatePost", { driveId, ...post }, admin);
+      expect(seen).toEqual(["New", "Another", "a post"]);
+    } finally {
+      stop();
+    }
+  });
+});
 
 describe("a write that goes wrong", () => {
   it("is told in plain words, and logged", async () => {

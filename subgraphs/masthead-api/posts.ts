@@ -7,6 +7,7 @@ import type {
 import { ph, type GlobalStateOf } from "document-model";
 import { createHash } from "node:crypto";
 import { Post } from "../../document-models/post/index.js";
+import { lookAgain } from "../../processors/post-index/queries.js";
 import { requireRole, withMember, type Member } from "./access.js";
 import { lastApproved } from "./approved.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
@@ -20,7 +21,7 @@ import {
   type Origin,
 } from "./permissions/create.js";
 import { groupsIn } from "./permissions/find.js";
-import { postPolicy } from "./permissions/policy.js";
+import { policyOf } from "./permissions/policy.js";
 import { switchboard } from "./permissions/switchboard.js";
 import {
   asItIs,
@@ -150,12 +151,13 @@ async function make(
   const postId = await createDocument({
     origin,
     type: TYPE,
-    policy: postPolicy(switchboard().host.key, groupsIn(publication)),
+    policy: policyOf(TYPE, switchboard().host.key, groupsIn(publication)),
     global,
     driveId: drive.id,
     listed: true,
   });
   hasPost(drive.id, postId);
+  lookAgain(postId);
   return { postId, contentRevision };
 }
 

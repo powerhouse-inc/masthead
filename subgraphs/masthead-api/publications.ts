@@ -8,6 +8,7 @@ import type {
 import { ph } from "document-model";
 import { Publication } from "../../document-models/publication/index.js";
 import { NotSetUp } from "../../document-models/publication/v1/errors.js";
+import { lookAgain } from "../../processors/post-index/queries.js";
 import {
   mayProtect,
   publicationLock,
@@ -15,6 +16,7 @@ import {
   requireDrive,
   requirePublication,
 } from "./access.js";
+import { enterMissing } from "./addresses.js";
 import { problem, refusal } from "./errors.js";
 import { requireRoom, requireStorable } from "./door-checks.js";
 import { askToFound, mayFound } from "./founders.js";
@@ -30,11 +32,10 @@ import {
   checkedLanguage,
   checkedOrigin,
   checkedTimezone,
+  CREATIONS,
   DONE,
-  freeSlug,
   now,
-  SLUGS,
-  slugsById,
+  slugsFor,
 } from "./shared.js";
 import { rehearse } from "./writes.js";
 
@@ -86,7 +87,7 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       me: ph.ref(MastheadFounderInput, { required: true }),
     },
     type: ph.ref(MastheadNewPublication, { required: true }),
-    resolve: async ({ args, request }) => {
+    resolve: async ({ args, request, subgraph }) => {
       const founder = requireCaller(request, "create a publication");
       if (!mayFound(founder)) {
         throw problem("NOT_A_FOUNDER", askToFound(founder));
@@ -100,22 +101,22 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       const origin = checkedOrigin(args.origin);
       requireStorable(args);
       requireRoom([{ type: "SET_UP", ...args }]);
-      return withLock(SLUGS, async () => {
-        const slugs = await slugsById();
-        const slug = freeSlug(input.name, new Set(slugs.values()));
+      return withLock(CREATIONS, async () => {
         // Refused input must not leave anything behind.
-        const setUp = (driveId: string) =>
+        const setUp = (driveId: string, slug: string) =>
           rehearse(Publication, Publication.utils.createDocument(), [
             actions.setUp({ ...input, driveId, slug, at: now() }),
           ]).state.global;
-        setUp("");
+        setUp("", "publication");
+        await enterMissing();
         const { driveId, publicationId } = await makePublication({
           founder,
           origin,
+          name: input.name,
           setUp,
-          isTaken: (one, id) =>
-            [...slugs].some(([other, its]) => other !== id && its === one),
+          slugsFor,
         });
+        lookAgain(publicationId);
         const address = addressOf(driveId, request);
         return { driveId, address, publicationId };
       });

@@ -12,6 +12,7 @@ import {
 } from "@powerhousedao/reactor-api";
 import { ph } from "document-model";
 import { GraphQLError } from "graphql";
+import { publicGate, RETRY_AFTER, TooBusy } from "../../lib/blog/gate.js";
 import {
   LONGEST_CURSOR,
   articleUrl,
@@ -37,12 +38,20 @@ const TAG = 200;
 
 const slug = ph.String({ required: true });
 
-/** Passes on what is meant for the caller, and hides the rest. */
+/**
+ * Answers when it is the caller's turn among all readers. Passes on what is meant
+ * for them, and hides the rest.
+ */
 async function plainly<T>(name: string, answer: () => Promise<T>): Promise<T> {
   try {
-    return await answer();
+    return await publicGate().run(answer);
   } catch (error) {
-    const sent = isAnswer(error) ? error : hidden(name, error);
+    const sent =
+      error instanceof TooBusy
+        ? tooManyReaders()
+        : isAnswer(error)
+          ? error
+          : hidden(name, error);
     // Apollo sends the stack to the caller in development.
     sent.stack = sent.message;
     throw sent;
@@ -52,6 +61,21 @@ async function plainly<T>(name: string, answer: () => Promise<T>): Promise<T> {
 /** Meant for the caller. By name: there may be two copies of `graphql`. */
 const isAnswer = (error: unknown): error is Error =>
   error instanceof Error && error.name === "GraphQLError";
+
+/** With the status and header that a cache or a client understands. */
+const tooManyReaders = () =>
+  new GraphQLError(
+    "Too many readers are asking right now. Try again in a few seconds.",
+    {
+      extensions: {
+        code: "TOO_BUSY",
+        http: {
+          status: 503,
+          headers: new Map([["retry-after", String(RETRY_AFTER)]]),
+        },
+      },
+    },
+  );
 
 /** Logs a failure, and gives the caller what says nothing about it. */
 function hidden(name: string, error: unknown) {
