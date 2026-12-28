@@ -4,7 +4,10 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     globals: true,
-    include: ["scripts/test-engine/*.real.ts"],
+    // `page.real.ts` has a command of its own: `pnpm test:page`.
+    include: ["engine", "claims"].map(
+      (name) => `scripts/test-engine/${name}.real.ts`,
+    ),
     // Both use the same ports, and one of them measures.
     fileParallelism: false,
     // What they print is a part of the result, also for an agent.

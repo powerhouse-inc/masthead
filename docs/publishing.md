@@ -560,6 +560,8 @@ a channel stays, so its address can be kept for good.
   or another one. If it fails, it prints the seed and the whole story.
 - `release.test.ts` has a table of what may go when, and `image-review.test.ts`
   what people can approve.
+- `../blog/moving-run.test.ts` moves weekly slots with their posts, ends the process in
+  the middle of that, and lets writes fail, with the real blog.
 - `../blog/random-run.test.ts` compares everything a reader can get with what was
   sealed, and tries to get at the rest.
 - `reactor.test.ts` goes from the door to the channels on a real reactor.
