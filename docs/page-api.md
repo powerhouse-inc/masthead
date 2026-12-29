@@ -242,7 +242,7 @@ After a `CONFLICT` only step 3 is repeated. Keep the reference for each `File`.
 
 These aren't signed by the person: the Switchboard does it for them. After each, ask for the copy.
 
-**A new post.** `origin` is 16 to 200 random characters that stand for this one post, however often it is sent. Its text comes afterwards, signed.
+**A new post.** `origin` is 16 to 200 random characters that stand for this one post, however often it is sent. `body` is a text to begin with, and `aiAssisted` says that AI helped with it. Every later change of the text is signed.
 
 ```graphql
 mutation CreatePost(

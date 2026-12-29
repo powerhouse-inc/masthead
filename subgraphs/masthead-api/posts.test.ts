@@ -76,6 +76,25 @@ describe("a new post", () => {
     expect(api.listed(driveId).map(({ id }) => id)).toContain(postId);
   });
 
+  it("can begin with a text, which is a draft that nobody has approved", async () => {
+    const { api, driveId } = await furnished();
+    const { postId, ...answer } = await creator(
+      api,
+      driveId,
+    )({
+      ...{ status: "IDEA", body: "The harbour opens.", aiAssisted: true },
+      destinations: [BLOG],
+    });
+    expect(answer).toMatchObject({ madeOn: 2, contentRevision: 2 });
+    const [post] = postsIn(api, driveId);
+    expect(post.header.id).toBe(postId);
+    expect(post.state.global).toMatchObject({
+      ...{ status: "DRAFT", body: "The harbour opens.", aiAssisted: true },
+      contributors: [{ id: author, approvedBy: [] }],
+      ...{ reviews: [], approvedAt: null },
+    });
+  });
+
   it("is for members only", async () => {
     const { api, driveId } = await createNewsroom();
     const create = creator(api, driveId);
@@ -114,9 +133,11 @@ describe("a new post", () => {
     [{ slot: { slotAt, slotId: "gone" } }, "INVALID"],
     [{ title: "A".repeat(301) }, "TOO_MUCH"],
     [{ brief: "A".repeat(20_001) }, "TOO_MUCH"],
+    [{ body: "A".repeat(200_001) }, "TOO_MUCH"],
     [{ destinations: Array.from({ length: 31 }, () => BLOG) }, "TOO_MUCH"],
     [{ title: "A\0" }, "INVALID"],
     [{ brief: "\ud83d" }, "INVALID"],
+    [{ body: "A\0" }, "INVALID"],
   ])("isn't made from %o", async (args, code) => {
     const { api, driveId } = await createNewsroom();
     const before = api.snapshot();

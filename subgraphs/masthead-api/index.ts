@@ -11,6 +11,7 @@ import { keepAcceptedIn } from "./accepted.js";
 import { aiEntries, startAiApi, stopAiApi } from "./ai-api/index.js";
 import { beforeReaders, siteEntries } from "./blog/api.js";
 import { settleSites, startBlog, stopBlog } from "./blog/runtime.js";
+import { offerToBots } from "./bots/index.js";
 import { channelEntries } from "./channels.js";
 import { doorEntries } from "./door.js";
 import { connectionEntries, prepareChannels } from "./engine/connections.js";
@@ -81,6 +82,7 @@ export class MastheadApiSubgraph extends Subgraph {
     // What is out stays out, also if nothing new may go.
     await startBlog(this);
     openFiles(this);
+    offerToBots();
     // Not waited for: the Switchboard serves other things, too.
     start()
       .then(async () => {

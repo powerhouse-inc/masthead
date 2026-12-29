@@ -54,6 +54,8 @@ interface NewPost {
   origin: string;
   title: string;
   brief?: string | null;
+  body?: string | null;
+  aiAssisted?: boolean | null;
   status: "IDEA" | "DRAFT";
   destinations?:
     | readonly Pick<Place, "channelId" | "role" | "delayMinutes">[]
@@ -63,11 +65,11 @@ interface NewPost {
 
 /**
  * The post as it starts. Where it goes is a part of it, by the one who creates
- * it. Their words come afterwards, and they sign them.
+ * it, and so is a text that they bring along. Every later word they sign.
  */
 function firstState(
   { actor, drive, publication }: Member,
-  { title, brief, status, destinations }: NewPost,
+  { title, brief, body, aiAssisted, status, destinations }: NewPost,
 ) {
   const who = { by: { id: actor.id }, at: now() };
   const steps = [
@@ -76,6 +78,7 @@ function firstState(
       driveId: drive.id,
       ...{ title, brief, status, ...who },
     }),
+    ...(body ? [actions.editContent({ body, aiAssisted, ...who })] : []),
     ...(destinations?.length
       ? [actions.setDestinations({ destinations: [...destinations], ...who })]
       : []),
@@ -141,7 +144,7 @@ async function make(
   input: NewPost,
 ): Promise<Begun> {
   const { drive, publication } = member;
-  requireStorable([input.title, input.brief]);
+  requireStorable([input.title, input.brief, input.body]);
   const global = firstState(member, input);
   if (input.slot) requireTime(input.slot, publication.state.global);
   const { contentRevision } = global;
@@ -210,7 +213,7 @@ export const postEntries = <TSubgraph extends BaseSubgraph>(
 ): SubgraphSchemaEntry<TSubgraph>[] => [
   schema.mutation("mastheadCreatePost", {
     description:
-      "Creates a post by the caller. They write its text afterwards, with `mastheadSend`.",
+      "Creates a post by the caller. They change its text afterwards with `mastheadSend`, signed.",
     args: {
       ...CALL,
       origin: ph.String({
@@ -220,6 +223,14 @@ export const postEntries = <TSubgraph extends BaseSubgraph>(
       }),
       title: ph.String({ required: true }),
       brief: ph.String(),
+      body: ph.String({
+        description:
+          "The text to begin with, as Markdown. An idea that has one is a draft.",
+      }),
+      aiAssisted: ph.Boolean({
+        description:
+          "True if AI helped with this text. It can't be taken back.",
+      }),
       status: ph.ref(MastheadFirstStatus, { required: true }),
       destinations: ph.list(
         ph.ref(MastheadDestinationInput, { required: true }),

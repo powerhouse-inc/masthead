@@ -30,6 +30,8 @@ pnpm build
 
 [docs/blog-api.md](docs/blog-api.md): read a publication's blog from another site.
 
+[docs/bots.md](docs/bots.md): what the bots of Power Chat can read and change here.
+
 ## License
 
 AGPL-3.0-only.
