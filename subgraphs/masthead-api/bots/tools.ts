@@ -29,6 +29,7 @@ import {
   findPost,
   formatLocal,
   formatPlaces,
+  HOW_TO_OPEN,
   isTypeOpen,
   loadNewsroom,
   localDay,
@@ -214,7 +215,7 @@ async function runOverview(args: Values, ctx: BotContext): Promise<Answer> {
     return {
       text: JSON.stringify({
         ...header,
-        note: "Posts aren’t open to this bot, so schedules and drafts aren’t shown.",
+        note: `Posts aren’t open to this bot, so schedules and drafts aren’t shown. ${HOW_TO_OPEN}`,
       }),
       documents: [],
     };

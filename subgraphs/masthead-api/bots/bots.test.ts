@@ -27,6 +27,23 @@ const ALLOWED_TYPES = new Set([
   "object",
 ]);
 
+/** What the tools answer, as far as these tests look at it. */
+interface Answer {
+  publication?: string;
+  problem?: string;
+  note?: string;
+  matching?: number;
+  shown?: number;
+  isWhole?: boolean;
+  posts: { title: string }[];
+  status?: string;
+  body?: string;
+  brief?: string;
+  comments: { author: string }[];
+  missingBeforeGoingOut?: string[];
+}
+const read = (text: string) => JSON.parse(text) as Answer;
+
 function checkSchema(schema: unknown, depth = 0): void {
   expect(depth).toBeLessThanOrEqual(4);
   expect(schema).toBeTypeOf("object");
@@ -36,7 +53,7 @@ function checkSchema(schema: unknown, depth = 0): void {
     expect(ALLOWED_SCHEMA_KEYS.has(key)).toBe(true);
   }
   if (obj.type !== undefined) {
-    expect(ALLOWED_TYPES.has(String(obj.type))).toBe(true);
+    expect(ALLOWED_TYPES.has(obj.type as string)).toBe(true);
   }
   if (obj.type === "array") checkSchema(obj.items, depth + 1);
   if (obj.type === "object" && obj.properties) {
@@ -157,29 +174,27 @@ describe("reading tools", () => {
     const list = toolNamed("masthead_posts");
 
     // Search by query
-    const byQuery = JSON.parse((await list.run({ query: "ships" }, ctx)).text);
+    const byQuery = read((await list.run({ query: "ships" }, ctx)).text);
     expect(byQuery.matching).toBe(1);
     expect(byQuery.posts[0].title).toBe("Harbour report");
     expect(byQuery.isWhole).toBe(true);
 
     // Filter by status & person
-    const byPerson = JSON.parse(
+    const byPerson = read(
       (await list.run({ person: "Eli", status: "Draft" }, ctx)).text,
     );
     expect(byPerson.matching).toBe(1);
     expect(byPerson.posts[0].title).toBe("Market update");
 
     // Archived excluded by default, included when asked
-    const active = JSON.parse((await list.run({}, ctx)).text);
+    const active = read((await list.run({}, ctx)).text);
     expect(active.matching).toBe(2);
-    const archived = JSON.parse(
-      (await list.run({ status: "Archived" }, ctx)).text,
-    );
+    const archived = read((await list.run({ status: "Archived" }, ctx)).text);
     expect(archived.matching).toBe(1);
     expect(archived.posts[0].title).toBe("Old archive");
 
     // More than fits: limit = 1
-    const limited = JSON.parse((await list.run({ limit: 1 }, ctx)).text);
+    const limited = read((await list.run({ limit: 1 }, ctx)).text);
     expect(limited.matching).toBe(2);
     expect(limited.shown).toBe(1);
     expect(limited.isWhole).toBe(false);
@@ -220,7 +235,7 @@ describe("reading tools", () => {
       { post: "Battery guide" },
       ctx,
     );
-    const data = JSON.parse(answer.text);
+    const data = read(answer.text);
 
     expect(data.status).toBe("Draft");
     expect(data.body).toBe("Check the voltage first.");
@@ -244,7 +259,7 @@ describe("access boundaries, cross-publication isolation and clean", () => {
       owner: PEOPLE.editor,
       readers: [PEOPLE.editor, PEOPLE.reader],
     });
-    const overview = JSON.parse(
+    const overview = read(
       (await toolNamed("masthead_overview").run({}, ctx)).text,
     );
     expect(overview.problem).toMatch(
@@ -253,9 +268,7 @@ describe("access boundaries, cross-publication isolation and clean", () => {
     expect(JSON.stringify(overview)).not.toContain("Secret draft");
     expect(JSON.stringify(overview)).not.toContain("The Daily");
 
-    const posts = JSON.parse(
-      (await toolNamed("masthead_posts").run({}, ctx)).text,
-    );
+    const posts = read((await toolNamed("masthead_posts").run({}, ctx)).text);
     expect(posts.problem).toMatch(/Not everybody who reads this is a member/);
   });
 
@@ -294,13 +307,13 @@ describe("access boundaries, cross-publication isolation and clean", () => {
       owner: PEOPLE.editor,
       types: ["masthead/publication"],
     });
-    const overview = JSON.parse(
+    const overview = read(
       (await toolNamed("masthead_overview").run({}, pubOnly)).text,
     );
     expect(overview.publication).toBe("The Daily");
     expect(overview.note).toMatch(/Posts aren’t open/);
 
-    const posts = JSON.parse(
+    const posts = read(
       (await toolNamed("masthead_posts").run({}, pubOnly)).text,
     );
     expect(posts.problem).toMatch(/Posts aren’t open/);

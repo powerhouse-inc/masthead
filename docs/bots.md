@@ -25,6 +25,7 @@ Masthead works with AI bots in Power Chat when both run on the same Switchboard.
 
 ## How an admin turns it on
 
-1. Open **Power Chat** and go to the bot’s **Settings**.
-2. Open **Connected apps** and connect your Masthead publication’s drive.
-3. Choose which reading and change permissions the bot may use. Changes marked careful (setting, moving, swapping or taking away a time) always ask a member to confirm on the card.
+1. Write a first post in Masthead, an idea is enough. Power Chat lists **posts** only when there is one.
+2. Open **Power Chat** and go to the bot’s **Settings**.
+3. Open **Connected apps** and connect your Masthead publication’s drive.
+4. Choose which reading and change permissions the bot may use. Changes marked careful (setting, moving, swapping or taking away a time) always ask a member to confirm on the card.

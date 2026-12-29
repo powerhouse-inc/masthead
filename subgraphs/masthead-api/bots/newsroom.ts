@@ -78,13 +78,17 @@ const ROOM_QUERY = `query MastheadBotRoom($driveId: String!, $from: DateTime) {
 export const isTypeOpen = (ctx: BotContext, type: string): boolean =>
   ctx.types === null || ctx.types.includes(type);
 
+/** Power Chat lists posts only once there is one. */
+export const HOW_TO_OPEN =
+  "A chat admin can tick them in Power Chat, in the bot’s Connected apps. They are listed there once the first post exists.";
+
 export function requireTypeOpen(
   ctx: BotContext,
   type: string,
   what: string,
 ): void {
   if (!isTypeOpen(ctx, type)) {
-    throw new Refusal(`${what} aren’t open to this bot.`);
+    throw new Refusal(`${what} aren’t open to this bot. ${HOW_TO_OPEN}`);
   }
 }
 
