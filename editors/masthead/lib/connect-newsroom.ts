@@ -23,6 +23,7 @@ import { createKeeping } from "./live/kept-copy.js";
 import { createLiveNewsroom } from "./live/live-newsroom.js";
 import { deskAt } from "./live/renown-desk.js";
 import { findSwitchboard } from "./live/which-switchboard.js";
+import { serverWithoutCopies } from "./live/without-copies.js";
 import type { Newsroom, Snapshot } from "./newsroom.js";
 
 const NOT_HERE =
@@ -63,6 +64,12 @@ async function rememberedFor(driveId: string) {
     : undefined;
 }
 
+/** Connect's list is empty where it asks one server for everything. */
+function withoutCopies() {
+  const base = serverWithoutCopies(getPHStore());
+  return base === undefined ? undefined : { base };
+}
+
 /** Undefined as long as Connect can't tell, and null if there is none. */
 function useSwitchboardOf(driveId: string | undefined) {
   const switchboards = useSwitchboards();
@@ -71,7 +78,9 @@ function useSwitchboardOf(driveId: string | undefined) {
     if (driveId === undefined || !switchboards) return;
     return findSwitchboard(
       async () =>
-        (await switchboards.locate(driveId)) ?? (await rememberedFor(driveId)),
+        (await switchboards.locate(driveId)) ??
+        (await rememberedFor(driveId)) ??
+        withoutCopies(),
       (base) => setFound({ of: driveId, base }),
     );
   }, [driveId, switchboards]);
