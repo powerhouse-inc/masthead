@@ -192,12 +192,12 @@ describe("the hour that comes twice", () => {
   });
 
   it("goes by UTC where it has nothing to do with summer", () => {
-    // Morocco sets its clocks back for Ramadan.
+    // Morocco set its clocks back for Ramadan. A past year: its later ones changed.
     expect(
       names(
         "Africa/Casablanca",
-        "2027-02-07T01:30:00Z",
-        "2027-02-07T02:30:00Z",
+        "2025-02-23T01:30:00Z",
+        "2025-02-23T02:30:00Z",
       ),
     ).toEqual(["02:30 (UTC+1)", "02:30 (UTC)"]);
   });
