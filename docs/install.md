@@ -84,20 +84,20 @@ In a shared worker, Powerhouse 6.3.9 can't read publications, and Connect stays 
 In the Switchboard's project, and in Connect's if that is another one:
 
 ```bash
-ph install --local @froid1911/masthead@1.0.0-dev.7
+ph install --local @froid1911/masthead@1.0.0-dev.8
 ```
 
 **Not tried**, since nothing is published yet. Tried instead, with a file made by `npm pack`:
 
 ```bash
-pnpm add ./froid1911-masthead-1.0.0-dev.7.tgz
+pnpm add ./froid1911-masthead-1.0.0-dev.8.tgz
 ```
 
 and in `powerhouse.config.json`:
 
 ```json
 "packages": [
-  { "packageName": "@froid1911/masthead", "version": "1.0.0-dev.7", "provider": "local" }
+  { "packageName": "@froid1911/masthead", "version": "1.0.0-dev.8", "provider": "local" }
 ]
 ```
 
