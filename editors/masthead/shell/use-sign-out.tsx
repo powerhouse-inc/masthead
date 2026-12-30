@@ -58,10 +58,7 @@ export function useSignOut(): {
             ))}
           </ul>
           {isLost && (
-            <p
-              role="alert"
-              className="mt-3 border-l-4 border-mh-red pl-3 font-semibold"
-            >
+            <p role="alert" className="mt-3 text-mh-red font-semibold">
               {step.open.length > 1
                 ? "What can’t be kept here is lost for good if you sign out."
                 : "It is lost for good if you sign out."}

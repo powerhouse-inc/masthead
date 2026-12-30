@@ -8,9 +8,7 @@ import { grouped, spotOf, type Spot } from "./advice.js";
 import { goalAt, type Goal } from "./goal.js";
 
 const lookOf = ({ level }: Problem) =>
-  level === "stop"
-    ? "font-semibold text-mh-red"
-    : "border-l-2 border-mh-pencil-line pl-2.5 text-mh-ink-soft";
+  level === "stop" ? "font-semibold text-mh-red" : "text-mh-pencil";
 
 export function Problems({
   found,

@@ -27,7 +27,7 @@ import type { Steps } from "./use-steps.js";
 export function NotPart({ view: { saving } }: Pick<ReviewPartProps, "view">) {
   return (
     isStuck(saving) && (
-      <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
+      <p className="bg-mh-red-wash px-3 py-2 text-mh-sm">
         <b className="font-semibold">Your last change isn’t part of this.</b> It
         isn’t saved yet.
       </p>
@@ -222,12 +222,12 @@ export function Judge({
       </p>
       {/* For who approves, it stands below the button. */}
       {obstacles.length > 0 && !isMine && (
-        <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
+        <p className="bg-mh-red-wash px-3 py-2 text-mh-sm">
           It can’t go out like this. {obstacles[0].text}
         </p>
       )}
       {news.length > 0 && isMine && (
-        <p className="border-l-4 border-mh-pencil-line pl-3 text-mh-sm">
+        <p className="bg-mh-wash px-3 py-2 text-mh-sm">
           {newsSays(news, room, state)}{" "}
           <button
             type="button"

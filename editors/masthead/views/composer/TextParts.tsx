@@ -190,7 +190,7 @@ export function FromTitle({
       {text && (
         <p
           data-read="made"
-          className="max-w-[68ch] border-l-4 border-mh-pencil-line pl-4 text-mh-lg wrap-anywhere whitespace-pre-line"
+          className="max-w-[68ch] bg-mh-wash px-4 py-2 text-mh-lg wrap-anywhere whitespace-pre-line"
         >
           {text}
         </p>

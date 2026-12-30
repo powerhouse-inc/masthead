@@ -59,6 +59,7 @@ function cleanPublication(
       weeklySlots: publication.slots.map((slot) => ({
         weekday: weekdayName(slot.weekday),
         time: slot.time,
+        timezone: room.timezone,
         label: slot.label ? oneLine(slot.label) : null,
       })),
       presets: publication.presets.map((preset) => ({
@@ -93,6 +94,8 @@ function cleanPost(record: StoredRecord, room: Newsroom): Cleaned | null {
       tags: state.tags,
       brief: cleanText(state.brief),
       body: cleanText(state.body),
+      publicationTimezone: room.timezone,
+      timestamps: "UTC",
       scheduledFor: state.schedule?.slotAt ?? null,
       publishedAt: state.publishedAt,
       places: state.destinations.map((dest) => ({

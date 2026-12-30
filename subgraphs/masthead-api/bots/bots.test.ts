@@ -352,6 +352,15 @@ describe("access boundaries, cross-publication isolation and clean", () => {
     const memberCtx = botCtx(api, driveId, { owner: PEOPLE.editor });
     const cleaned = await OFFER.clean(records, memberCtx);
     expect(cleaned).toHaveLength(2);
+    expect(cleaned[0].state).toMatchObject({
+      weeklySlots: expect.arrayContaining([
+        expect.objectContaining({ timezone: "Europe/Berlin" }),
+      ]),
+    });
+    expect(cleaned[1].state).toMatchObject({
+      publicationTimezone: "Europe/Berlin",
+      timestamps: "UTC",
+    });
     const json = JSON.stringify(cleaned);
     expect(json).not.toContain(PEOPLE.admin);
     expect(json).not.toContain(PEOPLE.editor);

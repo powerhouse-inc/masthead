@@ -132,14 +132,14 @@ export function ReviewHere({
       {hasChanged && (
         <p
           role="alert"
-          className="mt-3 flex flex-wrap items-center gap-3 border-l-4 border-mh-red pl-3"
+          className="mt-3 flex flex-wrap items-center gap-3 bg-mh-red-wash px-3 py-2"
         >
           Somebody has changed this post since you opened it.
           <Button onClick={show}>Show the new text</Button>
         </p>
       )}
       {isGone && (
-        <p role="alert" className="mt-3 border-l-4 border-mh-red pl-3">
+        <p role="alert" className="mt-3 bg-mh-red-wash px-3 py-2">
           {channelId === undefined
             ? happenedTo(post.state, room)
             : "Somebody else has answered this meanwhile."}
@@ -273,10 +273,7 @@ function Approve({
   return (
     <>
       {refusal !== null && (
-        <p
-          role="alert"
-          className="w-full border-l-4 border-mh-red pl-3 font-semibold text-mh-red"
-        >
+        <p role="alert" className="w-full font-semibold text-mh-red">
           {refusal}
         </p>
       )}

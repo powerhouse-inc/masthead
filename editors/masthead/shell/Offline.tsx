@@ -72,7 +72,5 @@ export function Offline() {
 }
 
 const Note = ({ children }: { children: ReactNode }) => (
-  <p className="border-l-4 border-mh-red bg-mh-red-wash px-[calc(var(--mh-gutter)-4px)] py-2.5">
-    {children}
-  </p>
+  <p className="bg-mh-red-wash px-(--mh-gutter) py-2.5">{children}</p>
 );

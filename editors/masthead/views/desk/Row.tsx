@@ -48,7 +48,7 @@ export const Do = ({ children }: { children: ReactNode }) => (
 
 /** What a reviewer has written. */
 export const Quote = ({ children }: { children: string }) => (
-  <blockquote className="mt-2 max-w-[62ch] border-l-4 border-mh-red py-0.5 pl-3 wrap-anywhere whitespace-pre-line">
+  <blockquote className="mt-2 max-w-[62ch] bg-mh-red-wash px-3 py-2 wrap-anywhere whitespace-pre-line">
     {children}
   </blockquote>
 );

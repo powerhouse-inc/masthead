@@ -225,14 +225,9 @@
     display: grid;
     gap: 6px;
     margin-top: 10px;
-    color: var(--mh-ink-soft);
+    color: var(--mh-pencil);
     font-size: 0.84375rem;
     line-height: 1.4;
-
-    & > li {
-      padding-left: 10px;
-      border-left: 2px solid var(--mh-pencil-line);
-    }
   }
   .mh-pv-prose {
     margin-top: 20px;

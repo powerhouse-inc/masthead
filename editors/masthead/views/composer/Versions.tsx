@@ -5,7 +5,7 @@ import { fieldName } from "./naming.js";
 import type { Version } from "./open-drafts.js";
 
 const Text = ({ label, text }: { label: string; text: string }) => (
-  <div className="min-w-0 border-l-4 border-mh-pencil-line pl-3">
+  <div className="min-w-0 bg-mh-wash px-3 py-2">
     <dt className="text-mh-sm text-mh-ink-soft">{label}</dt>
     <dd className="max-h-40 max-w-[68ch] overflow-y-auto text-mh-sm whitespace-pre-line">
       {text.trim() === "" ? <i>Nothing</i> : text}

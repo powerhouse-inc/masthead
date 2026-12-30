@@ -156,7 +156,6 @@
     }
     &[aria-current="page"] {
       background: var(--mh-wash-strong);
-      box-shadow: inset 4px 0 0 var(--mh-ink);
     }
     & > b,
     & > span {

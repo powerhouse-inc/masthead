@@ -4,9 +4,11 @@
  * imports the other, so Masthead keeps its own copies of the shapes.
  */
 
+import type { Action } from "document-model";
+
 export type Values = Record<string, unknown>;
 
-/** A query or mutation in the name of the bot's owner; rejects on any error. */
+/** A query or mutation as the owner or signing member. Rejects on any error. */
 export type Call = (
   /** A subgraph by its name; null for the reactor's own. */
   subgraph: string | null,
@@ -32,8 +34,18 @@ export type BotContext = {
   memory: Map<string, unknown>;
 };
 
+/** Whole actions, without context until the member signs in their browser. */
+export type ToSign = { documentId: string; actions: Action[] };
+
 export type ChangeContext = BotContext & {
   change: Call;
+  signed?: {
+    /** The lower-case address of the member who said yes. */
+    by: string;
+    documents: ToSign[];
+    /** In that member’s name. */
+    send: Call;
+  };
   /** Names, not addresses. */
   by: { bot: string; owner: string; asker: string; decided: string };
   /** The same however often one change is carried out. */
@@ -80,6 +92,8 @@ export type BotChange = {
   /** Can't be undone, or something could go out earlier or to more places. */
   careful: boolean;
   plan(args: Values, ctx: BotContext): Promise<Plan>;
+  /** Reads only. Prepare the actions for the member who says yes. */
+  sign?(todo: unknown, by: string, ctx: BotContext): Promise<ToSign[]>;
   run(todo: unknown, ctx: ChangeContext): Promise<Done>;
   /** Whether somebody may do this, by Masthead's roles. */
   may?(who: string, todo: unknown, ctx: BotContext): Promise<boolean>;
@@ -125,4 +139,22 @@ export class Refusal extends Error {
     super(message);
     this.name = "Error";
   }
+}
+
+/** For a signed change: refused as a whole when a card can't show it all. */
+export function cardLines(lines: CardLine[]): CardLine[] {
+  const most = 20_000;
+  if (lines.length > 30) {
+    throw new Refusal("A card can show 30 changes. Split them up.");
+  }
+  if (
+    lines.some(
+      ({ before = "", after }) => before.length > most || after.length > most,
+    )
+  ) {
+    throw new Refusal(
+      `This is too long to show on a card. Shorten it to ${most.toLocaleString("en")} characters or make the change in Masthead.`,
+    );
+  }
+  return lines;
 }

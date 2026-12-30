@@ -4,7 +4,8 @@ import { Post } from "../../../document-models/post/index.js";
 import { rulesOf } from "../../../lib/publication.js";
 import { forgetRooms } from "../room/rooms.js";
 import { furnished, PEOPLE, type TestApi } from "../testing.js";
-import type { BotContext, ChangeContext, Values } from "./agreement.js";
+import { signed, type TestReactor } from "../testing-reactor.js";
+import type { BotContext, ChangeContext, ToSign, Values } from "./agreement.js";
 import { OFFER } from "./index.js";
 
 const { actions } = Post;
@@ -17,7 +18,7 @@ function rootField(document: string): string {
 }
 
 export function botCtx(
-  api: TestApi,
+  api: Pick<TestApi, "run">,
   driveId: string,
   options: {
     owner?: string;
@@ -58,7 +59,7 @@ export function botCtx(
 }
 
 export function changeCtx(
-  api: TestApi,
+  api: Pick<TestApi, "run">,
   driveId: string,
   options: Parameters<typeof botCtx>[2] & { changeId?: string } = {},
 ): ChangeContext {
@@ -76,6 +77,43 @@ export function changeCtx(
     },
     by: { bot: "NewsBot", owner: "Eli", asker: "Eli", decided: "Eli" },
     changeId: options.changeId ?? crypto.randomUUID(),
+  };
+}
+
+/** The member signs in their browser. The mutation runs as that same member. */
+export async function signedCtx(
+  reactor: TestReactor,
+  driveId: string,
+  by: string,
+  documents: ToSign[],
+  signer = by,
+) {
+  const person = await reactor.person(signer);
+  const send = vi.fn(
+    async (
+      subgraph: string | null,
+      mutation: string,
+      variables: Values = {},
+    ) => {
+      expect(subgraph).toBe("masthead-api");
+      const { data, errors } = await reactor.execute(mutation, variables, by);
+      if (errors) throw errors[0];
+      return data as Values;
+    },
+  );
+  return {
+    ...changeCtx(reactor, driveId),
+    change: vi.fn(() => Promise.reject(new Error("Sent as the owner"))),
+    signed: {
+      by,
+      send,
+      documents: await Promise.all(
+        documents.map(async ({ documentId, actions }) => ({
+          documentId,
+          actions: await signed(person.signer, documentId, actions),
+        })),
+      ),
+    },
   };
 }
 

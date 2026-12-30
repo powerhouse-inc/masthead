@@ -68,7 +68,7 @@ export function TakenOut({ of: isAbout }: { of: (part: NewPart) => boolean }) {
   return parts.map((part) => (
     <div
       key={part.key}
-      className="mt-3 border-l-4 border-mh-red pl-3 text-mh-sm wrap-anywhere"
+      className="mt-3 bg-mh-red-wash px-3 py-2 text-mh-sm wrap-anywhere"
     >
       <h3 className="font-semibold">Taken out since it was approved</h3>
       <ul className="mt-1 grid gap-1">

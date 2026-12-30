@@ -446,7 +446,6 @@
     align-items: flex-start;
     gap: 8px 14px;
     padding: 10px 14px;
-    border-left: 4px solid var(--mh-pencil-line);
     background: var(--mh-wash);
 
     & > p {
@@ -455,7 +454,6 @@
       overflow-wrap: anywhere;
     }
     &[data-red] {
-      border-color: var(--mh-red);
       background: var(--mh-red-wash);
     }
   }

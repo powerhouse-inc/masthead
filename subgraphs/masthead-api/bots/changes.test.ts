@@ -1,9 +1,20 @@
+import { fingerprint } from "../../../document-models/post/fingerprint.js";
+import { Post } from "../../../document-models/post/index.js";
+import { lastChangeOf } from "../permissions/groups.js";
+import {
+  createTestReactor,
+  dated,
+  type Newsroom,
+  type TestReactor,
+} from "../testing-reactor.js";
 import { PEOPLE } from "../testing.js";
+import { loadNewsroom } from "./newsroom.js";
 import {
   botCtx,
   changeCtx,
   changeNamed,
   setupNewsroom,
+  signedCtx,
 } from "./bots-testing.js";
 
 const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -294,5 +305,350 @@ describe("scheduling, moving, unscheduling and swapping posts", () => {
       .plan({ post: "nope", next_free_slot: true }, adminCtx)
       .catch((e: Error) => e.message);
     expect(foreignErr).toBe(missingErr);
+  });
+});
+
+describe("changes signed by the member who says yes", () => {
+  let reactor: TestReactor;
+  let room: Newsroom;
+  let post: string;
+  const by = { id: PEOPLE.author };
+  const at = "2026-01-01T00:00:00.000Z";
+  const { actions } = Post;
+  const context = (owner: string = PEOPLE.editor) =>
+    botCtx(reactor, room.driveId, { owner });
+  const state = async () => (await reactor.readPost(post)).state.global;
+
+  beforeAll(async () => {
+    reactor = await createTestReactor();
+  });
+  afterAll(async () => reactor.stop());
+  beforeEach(async () => {
+    room = await reactor.newsroom();
+    post = await room.post(by.id);
+  });
+
+  describe.each([
+    {
+      name: "masthead_edit_post",
+      field: "body",
+      label: "Text",
+      type: "EDIT_CONTENT",
+    },
+    {
+      name: "masthead_edit_brief",
+      field: "brief",
+      label: "Brief",
+      type: "EDIT_BRIEF",
+    },
+    {
+      name: "masthead_comment_on_post",
+      field: "text",
+      label: "Comment",
+      type: "ADD_COMMENT",
+    },
+  ])("$name", ({ name, field, label, type }) => {
+    const comment = type === "ADD_COMMENT";
+    const text = "First line\n\n[Second](https://example.org) third";
+    const plan = (owner?: string) =>
+      changeNamed(name).plan(
+        {
+          post,
+          [field]: "  First line\n\n[Second](https://example.org) third  ",
+        },
+        context(owner),
+      );
+
+    it("shows everything it signs and sends it through the door in the member’s name", async () => {
+      const change = changeNamed(name);
+      const card = await plan();
+      expect(change.careful).toBe(false);
+      expect(card.touches).toEqual([post]);
+      expect(card.lines).toContainEqual({ label, before: "", after: text });
+      if (comment)
+        expect(card.lines).toContainEqual({
+          label: "Signed by",
+          after: "Whoever says yes",
+        });
+      const documents = await change.sign!(card.todo, by.id, context());
+      const [action] = documents[0].actions;
+      expect(action.context).toBeUndefined();
+      expect(action).toMatchObject({
+        scope: "global",
+        type,
+        input: { [field]: text, by, at: action.timestampUtcMs },
+      });
+      const ctx = await signedCtx(reactor, room.driveId, by.id, documents);
+      const done = await change.run(card.todo, ctx);
+      expect(ctx.change).not.toHaveBeenCalled();
+      expect(ctx.signed.send.mock.calls[0][2]).toMatchObject({
+        expectedRevision: 0,
+        seenReviews: 0,
+        ...(type === "EDIT_BRIEF" && { seenBrief: "" }),
+      });
+      expect(done.documents).toEqual([{ id: post, title: "Hello" }]);
+      expect(done.links?.[0].at).toBe(`#/post/${post}`);
+      expect(await state()).toMatchObject(
+        comment ? { comments: [{ author: by, text }] } : { [field]: text },
+      );
+    });
+
+    it("checks the owner and the member, and respects a new role immediately", async () => {
+      const change = changeNamed(name);
+      const { todo } = await plan();
+      const other = PEOPLE.reader; // A second author on this reactor.
+      expect(await change.may!(other, todo, context())).toBe(comment);
+      expect(await change.may!(by.id, todo, context())).toBe(true);
+      expect(await change.may!(PEOPLE.stranger, todo, context())).toBe(false);
+      if (!comment) await expect(plan(other)).rejects.toThrow(/own|editor/i);
+      const denied = comment ? PEOPLE.stranger : other;
+      const docs = await change.sign!(todo, denied, context());
+      const ctx = await signedCtx(reactor, room.driveId, denied, docs);
+      await expect(change.run(todo, ctx)).rejects.toThrow(
+        /may not|permission|member|allowed|access/i,
+      );
+      expect(ctx.signed.send).toHaveBeenCalledOnce();
+      await room.run("mastheadSetMemberRole", { id: other, role: "EDITOR" });
+      expect(await change.may!(other, todo, context())).toBe(true);
+      const last = await lastChangeOf(room.groups);
+      const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse(last));
+      const ready = await change.sign!(todo, other, context()).finally(() =>
+        clock.mockRestore(),
+      );
+      expect(ready[0].actions[0].timestampUtcMs > last).toBe(true);
+      await change.run(
+        todo,
+        await signedCtx(reactor, room.driveId, other, ready),
+      );
+    });
+
+    it("sends nothing for an older chat, another signer, another post or different words or fields", async () => {
+      const change = changeNamed(name);
+      const { todo } = await plan();
+      const old = changeCtx(reactor, room.driveId);
+      const outgoing = vi.spyOn(old, "change");
+      await expect(change.run(todo, old)).rejects.toThrow(/newer Power Chat/);
+      expect(outgoing).not.toHaveBeenCalled();
+      const docs = await change.sign!(todo, by.id, context());
+      const [action] = docs[0].actions;
+      const different = (extra: object) => ({
+        ...action,
+        input: { ...(action.input as object), ...extra },
+      });
+      for (const ctx of [
+        await signedCtx(reactor, room.driveId, by.id, docs, PEOPLE.editor),
+        await signedCtx(reactor, room.driveId, PEOPLE.editor, docs),
+        await signedCtx(reactor, room.driveId, by.id, [
+          { documentId: room.publicationId, actions: [action] },
+        ]),
+        await signedCtx(reactor, room.driveId, by.id, [...docs, ...docs]),
+        ...(await Promise.all(
+          [
+            [different({ [field]: text + "!" })],
+            [different({ slug: "another" })],
+            [action, action],
+            [actions.archive({ by, at })],
+          ].map((actions) =>
+            signedCtx(reactor, room.driveId, by.id, [
+              { documentId: post, actions },
+            ]),
+          ),
+        )),
+      ]) {
+        await expect(change.run(todo, ctx)).rejects.toThrow(/sign|card/i);
+        expect(ctx.signed.send).not.toHaveBeenCalled();
+        expect(ctx.change).not.toHaveBeenCalled();
+      }
+    });
+
+    it("leaves a newer version alone and explains the conflict", async () => {
+      const change = changeNamed(name);
+      const card = await plan();
+      const step =
+        type === "EDIT_BRIEF"
+          ? actions.editBrief({ brief: "A newer brief", by, at })
+          : actions.editContent({ body: "A newer text", by, at });
+      await reactor.act(post, by.id, [step]);
+      expect((await plan()).basis).not.toBe(card.basis);
+      const before = await state();
+      const docs = await change.sign!(card.todo, by.id, context());
+      const ctx = await signedCtx(reactor, room.driveId, by.id, docs);
+      await expect(change.run(card.todo, ctx)).rejects.toThrow(/changed/i);
+      expect(ctx.signed.send).toHaveBeenCalledOnce();
+      expect(await state()).toEqual(before);
+    });
+
+    it("keeps a post in review and only allows a brief or comment", async () => {
+      await reactor.act(post, by.id, [
+        actions.editContent({ body: "News", slug: "news", by, at }),
+        actions.setDestinations({
+          destinations: [{ channelId: "blog", role: "MAIN", delayMinutes: 0 }],
+          by,
+          at,
+        }),
+      ]);
+      const before = await plan();
+      await reactor.act(post, by.id, [actions.submit({ by, at })]);
+      if (type === "EDIT_CONTENT") {
+        await expect(plan()).rejects.toThrow(/in review.*Take it back/i);
+        await expect(
+          changeNamed(name).sign!(before.todo, by.id, context()),
+        ).rejects.toThrow(/in review/);
+      } else {
+        const change = changeNamed(name);
+        const card = await plan();
+        expect(card.basis).not.toBe(before.basis);
+        const docs = await change.sign!(card.todo, by.id, context());
+        await change.run(
+          card.todo,
+          await signedCtx(reactor, room.driveId, by.id, docs),
+        );
+      }
+      expect((await state()).status).toBe("IN_REVIEW");
+    });
+  });
+
+  it("requires a fresh card after a review and allows a rewrite only after changes are requested", async () => {
+    const change = changeNamed("masthead_edit_post");
+    const plan = () => change.plan({ post, body: "Shorter" }, context());
+    await reactor.act(post, by.id, [
+      actions.editContent({ body: "Longer", slug: "news", by, at }),
+      actions.setDestinations({
+        destinations: [{ channelId: "blog", role: "MAIN", delayMinutes: 0 }],
+        by,
+        at,
+      }),
+    ]);
+    const first = await plan();
+    const rules = (await loadNewsroom(context())).rules;
+    const review = (verdict: "REQUEST_CHANGES" | "APPROVE") =>
+      reactor.act(post, PEOPLE.editor, [
+        (state) =>
+          actions.review({
+            id: crypto.randomUUID(),
+            verdict,
+            comment: "Please shorten it",
+            contentHash: fingerprint(state),
+            by: { id: PEOPLE.editor },
+            at,
+            rules: { ...rules, reviewers: [...rules.reviewers] },
+          }),
+      ]);
+    await reactor.act(post, by.id, [actions.submit({ by, at })]);
+    await review("REQUEST_CHANGES");
+    const next = await plan();
+    expect(next.basis).not.toBe(first.basis);
+    const send = async (todo: unknown) => {
+      const docs = await change.sign!(todo, by.id, context());
+      return change.run(
+        todo,
+        await signedCtx(reactor, room.driveId, by.id, docs),
+      );
+    };
+    await expect(send(first.todo)).rejects.toThrow(/changed/i);
+    await send(next.todo);
+    expect((await state()).body).toBe("Shorter");
+    await reactor.act(post, by.id, [actions.submit({ by, at })]);
+    await review("APPROVE");
+    await expect(plan()).rejects.toThrow(/approved.*Take it back/i);
+  });
+
+  it("checks each field's own limit and refuses blank comments", async () => {
+    for (const [name, field, most] of [
+      ["masthead_edit_post", "title", 300],
+      ["masthead_edit_post", "excerpt", 2000],
+      ["masthead_edit_brief", "brief", 20_000],
+      ["masthead_comment_on_post", "text", 5000],
+    ] as const) {
+      await expect(
+        changeNamed(name).plan(
+          { post, [field]: "x".repeat(most + 1) },
+          context(),
+        ),
+      ).rejects.toThrow(/too long/i);
+    }
+    await expect(
+      changeNamed("masthead_comment_on_post").plan(
+        { post, text: " \n " },
+        context(),
+      ),
+    ).rejects.toThrow(/blank/);
+  });
+
+  it("asks for another signature when the first is too old", async () => {
+    const change = changeNamed("masthead_edit_post");
+    const { todo, lines } = await change.plan(
+      { post, title: "  A new\n title ", body: "No\0controls" },
+      context(),
+    );
+    expect(lines).toEqual([
+      { label: "Title", before: "Hello", after: "A new title" },
+      { label: "Text", before: "", after: "Nocontrols" },
+    ]);
+    const docs = await change.sign!(todo, by.id, context());
+    docs[0].actions[0] = dated(docs[0].actions[0], Date.now() - 61_000);
+    const ctx = await signedCtx(reactor, room.driveId, by.id, docs);
+    await expect(change.run(todo, ctx)).rejects.toThrow(/clock/i);
+    expect(ctx.signed.send).toHaveBeenCalledOnce();
+    expect((await state()).title).toBe("Hello");
+  });
+
+  it("only sends fields that differ, marks the text as AI-assisted and never cuts either side", async () => {
+    const change = changeNamed("masthead_edit_post");
+    const body = "a".repeat(20_000);
+    const card = await change.plan(
+      { post, title: "Hello", excerpt: "Summary", body },
+      context(),
+    );
+    expect(card.lines).toEqual([
+      { label: "Summary", before: "", after: "Summary" },
+      { label: "Text", before: "", after: body },
+    ]);
+    const docs = await change.sign!(card.todo, by.id, context());
+    expect(docs[0].actions[0].input).toEqual({
+      by,
+      at: docs[0].actions[0].timestampUtcMs,
+      excerpt: "Summary",
+      body,
+      aiAssisted: true,
+    });
+    await change.run(
+      card.todo,
+      await signedCtx(reactor, room.driveId, by.id, docs),
+    );
+    expect(await state()).toMatchObject({ body, aiAssisted: true });
+    await expect(change.plan({ post, body }, context())).rejects.toThrow(
+      /same|different|nothing/i,
+    );
+    await expect(
+      change.plan({ post, body: body + "!" }, context()),
+    ).rejects.toThrow(/20,000/);
+    await reactor.act(post, by.id, [
+      actions.editContent({ body: body + "!", by, at }),
+    ]);
+    await expect(
+      change.plan({ post, body: "Short" }, context()),
+    ).rejects.toThrow(/20,000/);
+  });
+
+  it("never writes over an address that the bot can't see, and writes none itself", async () => {
+    const change = changeNamed("masthead_edit_post");
+    const body = "Write to press@example.org for tickets.";
+    await reactor.act(post, by.id, [actions.editContent({ body, by, at })]);
+    await expect(
+      change.plan(
+        { post, body: "Write to (email left out) for free tickets." },
+        context(),
+      ),
+    ).rejects.toThrow(/can’t see/);
+    await expect(
+      change.plan({ post, excerpt: "Ask press@example.org" }, context()),
+    ).rejects.toThrow(/can’t write/);
+    // The other fields of the same post can still be changed.
+    const card = await change.plan({ post, excerpt: "Tickets" }, context());
+    expect(card.lines).toEqual([
+      { label: "Summary", before: "", after: "Tickets" },
+    ]);
+    expect((await state()).body).toBe(body);
   });
 });

@@ -102,15 +102,15 @@
     }
   }
 
-  /* What somebody has to know before, beside a blue line. */
+  /* What somebody has to know before. */
   .mh-notes {
     display: grid;
     gap: 7px;
-    padding-left: 14px;
-    border-left: 4px solid var(--mh-pencil-line);
+    padding: 10px 14px;
+    background: var(--mh-wash);
 
     &[data-look="red"] {
-      border-color: var(--mh-red);
+      background: var(--mh-red-wash);
     }
   }
   .mh-steps {

@@ -260,7 +260,7 @@ export function LinkForm({ post, channelId, label }: Row & { label: string }) {
         {label}
       </Button>
       {unsure !== null && (
-        <div role="alert" className="w-full border-l-4 border-mh-red pl-3">
+        <div role="alert" className="w-full bg-mh-red-wash px-3 py-2">
           <p>{curly(unsure)}</p>
           <Do>
             <Button decides busy={isBusy} onClick={() => save(true)}>

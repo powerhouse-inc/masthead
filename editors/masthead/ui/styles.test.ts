@@ -30,6 +30,17 @@ describe("Tailwind classes", () => {
 });
 
 describe("the app's own rules", () => {
+  it("keep coloured bars off notes and warnings", () => {
+    const bars = files.filter(
+      (file) =>
+        /\.(tsx|css)$/.test(file) &&
+        /\bborder-l-[24]\b|border-left:\s*[24]px solid var\(--mh-(?:red|pencil)|inset 4px 0 0/.test(
+          read(file),
+        ),
+    );
+    expect(bars).toEqual([]);
+  });
+
   it("touch nothing but the app", () => {
     const foreign = styles.flatMap((file) =>
       read(file)

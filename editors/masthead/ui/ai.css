@@ -1,5 +1,4 @@
-/* The AI beside a text. What it suggests is blue, as everything that nobody has
-   approved, and has the edge of a slip that lies on the page. */
+/* The AI beside a text. Its suggestions are blue until somebody approves them. */
 @layer external-packages {
   /* It stands where the preview is, which comes back once it is closed. On a
      phone, each has a view of its own. */
@@ -75,8 +74,8 @@
     display: grid;
     gap: 9px;
     min-width: 0;
-    padding: 2px 0 2px 14px;
-    border-left: 4px solid var(--mh-pencil-line);
+    padding: 10px 14px;
+    background: var(--mh-wash);
   }
   .mh-slip-text {
     max-height: 18rem;
@@ -95,17 +94,17 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
-    border-left: 4px solid var(--mh-pencil-line);
+    background: var(--mh-wash);
 
     & > button:first-child {
       display: grid;
       gap: 3px;
-      padding: 6px 10px 7px 14px;
+      padding: 6px 10px 7px;
       text-align: left;
       overflow-wrap: anywhere;
     }
     & > button:first-child:not(:disabled):hover {
-      background: var(--mh-wash);
+      background: var(--mh-wash-strong);
     }
     & q {
       display: -webkit-box;

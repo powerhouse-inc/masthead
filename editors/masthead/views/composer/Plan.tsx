@@ -242,7 +242,7 @@ export function Plan({
               )
             )}
             {beside && (
-              <p className="border-l-4 border-mh-pencil-line pl-3">
+              <p className="bg-mh-wash px-3 py-2">
                 “{titleOf(beside)}” is planned for the same time. Both would go
                 out then.
               </p>
@@ -256,12 +256,12 @@ export function Plan({
               </p>
             )}
             {isSent && (
-              <p className="border-l-4 border-mh-red pl-3">
+              <p className="bg-mh-red-wash px-3 py-2">
                 {audienceSays(audiences)} An email can’t be taken back.
               </p>
             )}
             {swapped && otherAudiences.length > 0 && (
-              <p className="border-l-4 border-mh-red pl-3">
+              <p className="bg-mh-red-wash px-3 py-2">
                 “{titleOf(swapped.post)}” is approved, so it goes out then by
                 itself. {audienceSays(otherAudiences)} An email can’t be taken
                 back.

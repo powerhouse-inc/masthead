@@ -90,9 +90,7 @@ function Choose({
       onClose={onClose}
     >
       <div className="grid gap-4" data-start>
-        {means && (
-          <p className="border-l-4 border-mh-pencil-line pl-3">{means}</p>
-        )}
+        {means && <p className="text-mh-pencil">{means}</p>}
         {groups.length === 0 && (
           <p className="text-mh-ink-soft">
             It goes to every place that is ready.

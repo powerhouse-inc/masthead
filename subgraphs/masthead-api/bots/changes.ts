@@ -2,9 +2,8 @@
  * Scheduling changes a bot may propose in Masthead (`mastheadSchedule`,
  * `mastheadUnschedule`, `mastheadSwapSlots`), plus the full `CHANGES` list.
  *
- * Operations requiring a member's own browser signature (`mastheadSend`:
- * editing an existing post's text/brief/places, commenting, submitting or
- * withdrawing review, archiving/restoring) are intentionally not offered here.
+ * Text, briefs and comments go through mastheadSend with the signature of
+ * the member who says yes. Places, reviews and archiving stay in Masthead.
  */
 import { hrefOf } from "../../../editors/masthead/lib/place.js";
 import {
@@ -25,6 +24,7 @@ import {
   resolveSlot,
   takenSlotTimes,
 } from "./changes-add.js";
+import { editPost, editBrief, commentOnPost } from "./changes-edit.js";
 import {
   findPost,
   loadNewsroom,
@@ -435,6 +435,9 @@ const swapSlots: BotChange = {
 export const CHANGES: BotChange[] = [
   addPost,
   addPosts,
+  editPost,
+  editBrief,
+  commentOnPost,
   schedulePost,
   unschedulePost,
   swapSlots,

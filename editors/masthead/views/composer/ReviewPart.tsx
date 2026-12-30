@@ -162,7 +162,7 @@ function Next(props: ReviewPartProps) {
         return (
           <>
             {obstacles.length > 0 && (
-              <p className="border-l-4 border-mh-red pl-3 text-mh-sm">
+              <p className="text-mh-red text-mh-sm">
                 {obstacles[0].text} After it goes out, you can’t change the
                 title or descriptions.
               </p>
@@ -261,7 +261,7 @@ function Asking({
   return (
     <>
       {isGone && (
-        <p role="alert" className="border-l-4 border-mh-red pl-3 text-mh-sm">
+        <p role="alert" className="text-mh-red text-mh-sm">
           {happenedTo(post.state, room)}
         </p>
       )}

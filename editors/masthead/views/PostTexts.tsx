@@ -88,7 +88,7 @@ export function PostTexts({
       {isWhole && hasNews(coverage) && !seesNews(coverage) && (
         <p
           data-see={`space ${post.state.contentRevision}`}
-          className="col-span-full border-l-4 border-mh-red pl-3"
+          className="col-span-full text-mh-red"
         >
           Something has changed since it was approved, but only the space
           between words.
@@ -97,7 +97,7 @@ export function PostTexts({
       {isWhole && gone.length > 0 && (
         <p
           data-see={`gone ${joined(gone)}`}
-          className="col-span-full border-l-4 border-mh-red pl-3"
+          className="col-span-full text-mh-red"
         >
           Taken out since it was approved: {joined(gone)}.
         </p>
@@ -110,7 +110,7 @@ export function PostTexts({
       {one?.news && (
         <p
           data-see={`news ${one.news}`}
-          className="col-span-full border-l-4 border-mh-pencil pl-3"
+          className="col-span-full text-mh-pencil"
         >
           {one.news}.
         </p>

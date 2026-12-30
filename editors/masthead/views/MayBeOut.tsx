@@ -8,7 +8,7 @@ export function MaybeOutLine({ one, post }: { one: Maybe; post: PostDoc }) {
   const room = useRoom();
   const now = useMinute();
   return (
-    <p className="border-l-4 border-mh-red pl-3 text-mh-sm wrap-anywhere">
+    <p className="bg-mh-red-wash px-3 py-2 text-mh-sm wrap-anywhere">
       {maybeOutSays(one, post, room, now)}{" "}
       {one.url && (
         <a className="mh-link" href={one.url} target="_blank" rel="noreferrer">

@@ -27,7 +27,7 @@ export function LeftWords() {
   return (
     <div role="status">
       {others.length > 0 && (
-        <p className="border-l-4 border-mh-red bg-mh-red-wash px-[calc(var(--mh-gutter)-4px)] py-2.5 wrap-anywhere">
+        <p className="bg-mh-red-wash px-(--mh-gutter) py-2.5 wrap-anywhere">
           <b className="font-semibold">Some of your words aren’t saved:</b>{" "}
           {others.map(({ postId, title, isGone }, index) => (
             <span key={postId}>
@@ -74,7 +74,7 @@ function Gone({ title, copy }: { title: string; copy: Older }) {
   return (
     <section
       aria-label="Your words for it"
-      className="grid max-h-[50vh] gap-3 overflow-y-auto border-l-4 border-mh-red bg-mh-red-wash px-[calc(var(--mh-gutter)-4px)] py-3 wrap-anywhere"
+      className="grid max-h-[50vh] gap-3 overflow-y-auto bg-mh-red-wash px-(--mh-gutter) py-3 wrap-anywhere"
     >
       <p>
         <b className="font-semibold">“{title}” isn’t here any more,</b> but this
@@ -120,7 +120,7 @@ function GoneBeside({
   return (
     <section
       aria-label="What you wrote beside it"
-      className="grid max-h-[50vh] gap-3 overflow-y-auto border-l-4 border-mh-red bg-mh-red-wash px-[calc(var(--mh-gutter)-4px)] py-3 wrap-anywhere"
+      className="grid max-h-[50vh] gap-3 overflow-y-auto bg-mh-red-wash px-(--mh-gutter) py-3 wrap-anywhere"
     >
       <p>
         <b className="font-semibold">“{title}” isn’t here any more,</b> and this

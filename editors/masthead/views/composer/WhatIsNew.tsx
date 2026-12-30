@@ -36,7 +36,7 @@ export function WhatIsNew({
         {stops.length > 1 && <Stepper step={step} />}
       </div>
       {gone.length > 0 && (
-        <p className="mt-1 border-l-4 border-mh-red pl-3 text-mh-sm wrap-anywhere">
+        <p className="mt-1 text-mh-red text-mh-sm wrap-anywhere">
           {capital(joined(gone))} {gone.length > 1 ? "were" : "was"} taken out.
         </p>
       )}
