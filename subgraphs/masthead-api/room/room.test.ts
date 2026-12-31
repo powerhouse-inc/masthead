@@ -198,6 +198,66 @@ describe("mastheadRoom", () => {
     expect(spies.map(({ mock }) => mock.calls.length)).toEqual([0, 0, 0, 0]);
   });
 
+  it("looks the drive up once in 10 seconds, and asks each time who may open it", async () => {
+    const { client, subgraph } = reactor;
+    const spies = [
+      vi.spyOn(client.read, "resolveIdOrSlug"),
+      vi.spyOn(client.write, "describe"),
+      vi.spyOn(subgraph, "canReadDocument"),
+    ];
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    const look = () =>
+      reactor.run("mastheadLookAt", { driveId: room.driveId }, ada.id);
+    /** How often the drive was looked up, and who may open it. */
+    const counted = async (...tasks: (() => Promise<unknown>)[]) => {
+      for (const spy of spies) spy.mockClear();
+      for (const task of tasks) await task();
+      const [byQuery, byMutation, rights] = spies.map(
+        ({ mock }) =>
+          mock.calls.filter(([id]) => (id as string) === room.driveId).length,
+      );
+      return { lookups: byQuery + byMutation, rights };
+    };
+    for (const task of [ask, look]) {
+      forgetRooms();
+      expect(await counted(() => task())).toEqual({ lookups: 1, rights: 1 });
+    }
+    clock.mockReturnValue(start + 9_999);
+    const polls = Array.from({ length: 5 }, () => [() => ask(), look]).flat();
+    expect(await counted(...polls)).toEqual({ lookups: 0, rights: 10 });
+    clock.mockReturnValue(start + 10_000);
+    expect(await counted(...polls)).toEqual({ lookups: 1, rights: 10 });
+  });
+
+  it("finds the drive by a slug, too, also once it has a room", async () => {
+    await ask();
+    const lookup = vi
+      .spyOn(reactor.client.read, "resolveIdOrSlug")
+      .mockResolvedValueOnce(room.driveId);
+    const { publication } = await ask(ada, { driveId: "our-drive" });
+    expect(publication!.id).toBe(room.publicationId);
+    expect(lookup).toHaveBeenCalledWith("our-drive");
+  });
+
+  it("refuses others in the same words with a room as without one", async () => {
+    await reactor.permissions.grantPermission(
+      ...([room.driveId, PEOPLE.stranger, "READ", ada.id] as const),
+    );
+    for (const [id, code, message] of [
+      [PEOPLE.stranger, "NOT_A_MEMBER", /You aren't a member/],
+      [`0x${"77".repeat(20)}`, "FORBIDDEN", /can't open this drive/],
+    ] as const) {
+      forgetRooms();
+      const without = await ask({ id }).catch((error: unknown) => error);
+      await ask();
+      const having = await ask({ id }).catch((error: unknown) => error);
+      expect(without).toMatchObject(refusal(code, message));
+      expect(having).toMatchObject(refusal(code, message));
+      expect((having as Error).message).toBe((without as Error).message);
+    }
+  });
+
   it("tells nobody but members anything, not even that something is there", async () => {
     await post();
     await reactor.permissions.grantPermission(
