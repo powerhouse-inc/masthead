@@ -14,5 +14,9 @@ export type Form = "wide" | "rail" | "phone";
 /** From here on there is room for the sidebar and a whole screen. */
 export const WIDE = 1100;
 
-export const formAt = (width: number): Form =>
-  width <= PHONE ? "phone" : width < WIDE ? "rail" : "wide";
+/**
+ * On a phone the sidebar always comes over the page, and Connect's bar with it,
+ * so there it is never `wide`: the bar has no other way in.
+ */
+export const formAt = (width: number, isPhone = false): Form =>
+  width <= PHONE ? "phone" : width < WIDE || isPhone ? "rail" : "wide";

@@ -71,7 +71,11 @@ export function PlaceProvider({ children }: { children: ReactNode }) {
       const place = { ...placeIn(shown), from, opener };
       const isSameScreen = place.view === from;
       const next = () => setPlace(place);
-      const canGlide = "startViewTransition" in document;
+      // It would show the old screen with the sidebar on it once more, while
+      // the sidebar slides away by itself.
+      const isMenuLeaving = document.querySelector("[data-app-sidebar]");
+      const canGlide =
+        "startViewTransition" in document && isMenuLeaving === null;
       if (isSameScreen || isCalm() || document.hidden || !canGlide) {
         return next();
       }

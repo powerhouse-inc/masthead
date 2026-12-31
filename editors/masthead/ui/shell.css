@@ -100,9 +100,12 @@
     }
   }
 
-  /* Below the page there is what a phone keeps for itself. */
-  .mh[data-form="phone"] .mh-app {
-    padding-bottom: env(safe-area-inset-bottom);
+  /* On a phone the app has the whole screen. Upright, what a phone keeps for
+     itself below is in it. On its side, Connect keeps all edges free. */
+  @media (orientation: portrait) {
+    [data-app-full] .mh-app {
+      padding-bottom: env(safe-area-inset-bottom);
+    }
   }
   .mh-late {
     animation: mh-fade 200ms 400ms backwards;

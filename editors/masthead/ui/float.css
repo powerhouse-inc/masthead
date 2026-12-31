@@ -111,6 +111,12 @@
       bottom: 12px;
     }
   }
+  /* On an upright phone the app ends where the screen does. */
+  @media (orientation: portrait) {
+    [data-app-full] .mh-toasts {
+      bottom: calc(12px + env(safe-area-inset-bottom));
+    }
+  }
   .mh-toast {
     display: flex;
     align-items: center;

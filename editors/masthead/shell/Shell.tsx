@@ -7,11 +7,13 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefCallback,
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { isNowhere } from "../lib/focus.js";
 import type { Form } from "../lib/frame.js";
+import type { Stage } from "../phone/phone-sidebar.js";
 import type { Place } from "../lib/place.js";
 import { titleOf } from "../lib/standing.js";
 import { useReady } from "../lib/use-newsroom.js";
@@ -21,25 +23,35 @@ import { useShortcuts } from "../lib/use-shortcuts.js";
 import { useToaster } from "../ui/index.js";
 import { loadScreens, VIEWS } from "../views/views.js";
 import { Bar, TellNeeds } from "./Bar.js";
-import { Drawer } from "./Drawer.js";
+import { Drawer, PhoneDrawer } from "./Drawer.js";
 import { HeroShownContext } from "./hero-shown.js";
 import { Offline } from "./Offline.js";
 import { Palette } from "./Palette.js";
 import { Shortcuts } from "./Shortcuts.js";
 import { Rail, Sidebar } from "./Sidebar.js";
 import { Strip } from "./Strip.js";
-import { useDrawer } from "./use-drawer.js";
+import type { DrawerDoor } from "./use-drawer.js";
 import { usePageKeys } from "./use-page-keys.js";
 
 export function Shell({
   root,
   side,
   form,
+  door,
+  phone,
 }: {
   root: RefObject<HTMLDivElement | null>;
   /** Where the sidebar goes, beside the page. Null for a moment at first. */
   side: HTMLElement | null;
   form: Form;
+  door: DrawerDoor;
+  /** On a phone: where the sidebar goes, over everything, and how far it is. */
+  phone: {
+    over: HTMLElement | null;
+    stage: Stage;
+    /** For the finger that pushes it away. */
+    swipe: RefCallback<HTMLElement>;
+  } | null;
 }) {
   const place = usePlace();
   const { undoLast } = useToaster();
@@ -64,7 +76,6 @@ export function Shell({
   const { Component } = VIEWS[place.view];
   usePageKeys(root, scroller);
 
-  const door = useDrawer();
   const { isOpen: isDrawerOpen, close: closeDrawer } = door;
   // Beside the whole sidebar there is nothing to open.
   useEffect(() => {
@@ -126,7 +137,20 @@ export function Shell({
           </HeroShownContext>
         </main>
       </div>
-      {isDrawerOpen && form !== "wide" && <Drawer {...does} door={door} />}
+      {isDrawerOpen && !phone && form !== "wide" && (
+        <Drawer {...does} door={door} />
+      )}
+      {phone?.over &&
+        phone.stage &&
+        createPortal(
+          <PhoneDrawer
+            {...does}
+            door={door}
+            stage={phone.stage}
+            swipe={phone.swipe}
+          />,
+          phone.over,
+        )}
       {open === "palette" && <Palette onClose={close} />}
       {open === "shortcuts" && <Shortcuts onClose={close} />}
     </>

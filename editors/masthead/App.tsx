@@ -15,9 +15,11 @@ import {
   useWidth,
 } from "./lib/use-width.js";
 import { cameTo } from "./lib/whose.js";
+import { usePhone, usePhoneSidebar } from "./phone/phone-sidebar.js";
 import { Gate } from "./shell/Gate.js";
 import { HostContext, type Host } from "./shell/host.js";
 import { Shell } from "./shell/Shell.js";
+import { useDrawer } from "./shell/use-drawer.js";
 import { loadFonts } from "./ui/fonts.js";
 import { AiNews } from "./views/composer/ai/AiNews.js";
 import { DraftsProvider } from "./views/composer/drafts.js";
@@ -46,9 +48,32 @@ export function App({ newsroom, host }: AppProps) {
   const [root, whole] = useWidth<HTMLDivElement>("px");
   /** What the frame leaves the screens. They go by this, and by nothing else. */
   const [page, width] = useWidth<HTMLDivElement>("px");
-  const form = formAt(whole);
+  const isPhone = usePhone();
+  const form = formAt(whole, isPhone);
   /** Beside the page: the sidebar is drawn there, by the shell. */
   const [side, setSide] = useState<HTMLElement | null>(null);
+  /** Over all of it: there it is drawn on a phone. */
+  const [over, setOver] = useState<HTMLElement | null>(null);
+  const door = useDrawer();
+  const hasSidebar = snapshot.status === "ready";
+  const {
+    stage,
+    behind,
+    page: swipeIn,
+    drawer: swipeOut,
+  } = usePhoneSidebar({
+    // Everywhere else, Connect's bar is the only way to the other apps.
+    on: isPhone && hasSidebar,
+    open: door.isOpen,
+    onOpen: door.open,
+    onClose: door.close,
+    hasOwnBack: true,
+  });
+  const { isOpen: isDoorOpen, close: closeDoor } = door;
+  // It doesn't wait, open, for whoever signs in next.
+  useEffect(() => {
+    if (isDoorOpen && !hasSidebar) closeDoor();
+  }, [isDoorOpen, hasSidebar, closeDoor]);
   useEffect(() => void loadFonts(), []);
   // Before anything below reads the address.
   if (snapshot.status === "ready") cameTo(snapshot.me.id);
@@ -77,7 +102,14 @@ export function App({ newsroom, host }: AppProps) {
   return (
     <div ref={root} className="mh" data-form={form}>
       {/* For a click beside everything: see `lib/focus.ts`. */}
-      <div className="mh-frame" tabIndex={-1}>
+      <div
+        ref={swipeIn}
+        className="mh-frame"
+        tabIndex={-1}
+        // Free from the moment the sidebar leaves: the next screen, what is
+        // found and the menu's button take the focus then.
+        inert={behind && stage === "open"}
+      >
         <div ref={setSide} className="contents" />
         <div ref={page} className="mh-beside">
           <div className="mh-app" tabIndex={-1}>
@@ -93,7 +125,21 @@ export function App({ newsroom, host }: AppProps) {
                               <SureProvider>
                                 <LeftWords />
                                 <AiNews />
-                                <Shell root={root} side={side} form={form} />
+                                <Shell
+                                  root={root}
+                                  side={side}
+                                  form={form}
+                                  door={door}
+                                  phone={
+                                    isPhone
+                                      ? {
+                                          over,
+                                          stage,
+                                          swipe: swipeOut,
+                                        }
+                                      : null
+                                  }
+                                />
                               </SureProvider>
                             </RunProvider>
                           </ReadyProvider>
@@ -109,6 +155,7 @@ export function App({ newsroom, host }: AppProps) {
           </div>
         </div>
       </div>
+      <div ref={setOver} className="contents" />
     </div>
   );
 }

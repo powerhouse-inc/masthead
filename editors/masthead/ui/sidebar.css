@@ -396,6 +396,12 @@
         env(safe-area-inset-left);
     }
   }
+  /* On a phone, `phone-sidebar.ts` says where it lies and how it comes. */
+  aside.mh-drawer {
+    height: auto;
+    outline: none;
+  }
+  aside.mh-drawer,
   .mh[data-form="phone"] dialog.mh-drawer {
     width: min(85vw, 320px);
 

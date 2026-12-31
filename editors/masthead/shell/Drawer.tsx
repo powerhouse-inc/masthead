@@ -1,10 +1,14 @@
-/** The whole sidebar over the page, on a phone and beside the rail. */
+/** The whole sidebar over the page, beside the rail and on a phone. */
 import {
   useLayoutEffect,
   useRef,
+  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
+  type Ref,
 } from "react";
+import { isNowhere } from "../lib/focus.js";
+import type { Stage } from "../phone/phone-sidebar.js";
 import { IconButton, Modal } from "../ui/index.js";
 import { Sidebar, type SidebarProps } from "./Sidebar.js";
 import type { DrawerDoor } from "./use-drawer.js";
@@ -12,7 +16,83 @@ import type { DrawerDoor } from "./use-drawer.js";
 /** So far to the left, a finger means to push it away. */
 const AWAY = 60;
 
-export function Drawer({ door, ...does }: SidebarProps & { door: DrawerDoor }) {
+type DrawerProps = SidebarProps & { door: DrawerDoor };
+
+/** Whatever leads somewhere takes the place of the drawer in the history. */
+const leadOn = (leaveFor: DrawerDoor["leaveFor"]) => (event: MouseEvent) => {
+  const { target, button, ctrlKey, metaKey, shiftKey, altKey } = event;
+  if (button !== 0 || ctrlKey || metaKey || shiftKey || altKey) return;
+  const link = target instanceof Element ? target.closest("a") : null;
+  const href = link?.getAttribute("href");
+  if (!href?.startsWith("#/")) return;
+  event.preventDefault();
+  leaveFor(href);
+};
+
+/**
+ * On a phone. It is no `<dialog>`: that would lie over Connect's bar as well,
+ * which comes along below it, and nobody could press the other apps there. How
+ * it comes and goes is in `phone-sidebar.ts`.
+ */
+export function PhoneDrawer({
+  door: { close, leaveFor },
+  stage,
+  swipe,
+  ...does
+}: DrawerProps & { stage: Stage; swipe: Ref<HTMLElement> }) {
+  const drawer = useRef<HTMLElement>(null);
+  /** What had the focus before, and gets it back. */
+  const before = useRef<Element | null>(null);
+  const isOpen = stage === "open";
+  useLayoutEffect(() => {
+    if (isOpen) {
+      before.current = document.activeElement;
+      drawer.current?.focus({ preventScroll: true });
+      return;
+    }
+    const isHere = drawer.current?.contains(document.activeElement);
+    if (!(isHere || isNowhere())) return;
+    if (before.current instanceof HTMLElement)
+      before.current.focus({ preventScroll: true });
+  }, [isOpen]);
+
+  /** A menu or a question over it closes first, by itself. */
+  function onKeyDown({ key, target }: KeyboardEvent) {
+    const isOver =
+      target instanceof Element && target.closest("dialog, [popover]");
+    if (key === "Escape" && !isOver) close();
+  }
+
+  return (
+    <div
+      ref={swipe as Ref<HTMLDivElement>}
+      data-app-sidebar={stage}
+      inert={!isOpen}
+      onKeyDown={onKeyDown}
+    >
+      {/* The sidebar itself has the button for whoever can't see this. */}
+      <div data-app-dim aria-hidden="true" onClick={close} />
+      <aside
+        ref={drawer}
+        data-app-drawer
+        className="mh-sidebar mh-drawer"
+        aria-label="Menu"
+        tabIndex={-1}
+        onClick={leadOn(leaveFor)}
+      >
+        <Sidebar
+          {...does}
+          end={
+            <IconButton icon="close" label="Close the menu" onClick={close} />
+          }
+        />
+      </aside>
+    </div>
+  );
+}
+
+/** Beside the rail, and in a window as narrow as a phone. */
+export function Drawer({ door, ...does }: DrawerProps) {
   const inside = useRef<HTMLDivElement>(null);
   const { close, leaveFor } = door;
 
@@ -30,17 +110,6 @@ export function Drawer({ door, ...does }: SidebarProps & { door: DrawerDoor }) {
     observer.observe(app);
     return () => observer.disconnect();
   }, []);
-
-  /** Whatever leads somewhere takes the place of the drawer in the history. */
-  function onClick(event: MouseEvent) {
-    const { target, button, ctrlKey, metaKey, shiftKey, altKey } = event;
-    if (button !== 0 || ctrlKey || metaKey || shiftKey || altKey) return;
-    const link = target instanceof Element ? target.closest("a") : null;
-    const href = link?.getAttribute("href");
-    if (!href?.startsWith("#/")) return;
-    event.preventDefault();
-    leaveFor(href);
-  }
 
   const start = useRef<{ x: number; id: number } | null>(null);
   const pushed = ({ clientX }: PointerEvent) =>
@@ -78,7 +147,7 @@ export function Drawer({ door, ...does }: SidebarProps & { door: DrawerDoor }) {
       <div
         ref={inside}
         className="mh-sidebar"
-        onClick={onClick}
+        onClick={leadOn(leaveFor)}
         {...{ onPointerDown, onPointerMove, onPointerUp, onPointerCancel }}
       >
         <Sidebar

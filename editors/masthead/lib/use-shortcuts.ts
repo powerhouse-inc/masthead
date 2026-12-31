@@ -19,9 +19,11 @@ const wantsLink = (target: EventTarget | null) =>
   target.dataset.links !== undefined &&
   target.selectionStart !== target.selectionEnd;
 
-/** A dialog or a menu that is open has the keys to itself. */
+/** A dialog, a menu or a phone's sidebar that is open has the keys to itself. */
 const isCovered = (app: Element) =>
-  app.querySelector("dialog[open], [role=menu]:popover-open") !== null;
+  app.querySelector(
+    "dialog[open], [role=menu]:popover-open, [data-app-sidebar=open]",
+  ) !== null;
 
 /** The first words of a new post, whose page isn't there yet. */
 const startsText = (event: KeyboardEvent) =>
