@@ -10,12 +10,7 @@
 import { randomUUID } from "node:crypto";
 import type { GlobalStateOf } from "document-model";
 import { Post } from "../../../document-models/post/index.js";
-import {
-  fits,
-  NOBODY,
-  type Authors,
-  type Writers,
-} from "../../../lib/authors.js";
+import { fits, hasGap, NOBODY, type Authors } from "../../../lib/authors.js";
 import { wordsOf } from "../../../lib/words.js";
 import type { Role } from "../../../lib/roles.js";
 import { ownTables } from "../accepted.js";
@@ -32,7 +27,7 @@ import {
 import { peopleIn } from "../permissions/groups.js";
 import { switchboard } from "../permissions/switchboard.js";
 import type { PostDocument } from "../post-access.js";
-import { writersOf } from "./history.js";
+import { writersOf, type Found } from "./history.js";
 import { mayBeOutOf, type MayBeOut } from "./out.js";
 import { outsideImagesOf, type OutsideImage } from "./outside.js";
 import { Presence } from "./presence.js";
@@ -122,6 +117,8 @@ export class Room {
   private readonly stale = new Set<string>();
   /** Whose words these hold couldn't be read, and when that was tried. */
   private readonly unnamed = new Map<string, number>();
+  /** Whose history didn't lead to their text when they were read. */
+  private readonly unsure = new Set<string>();
   /** What changes together at this moment, and isn't read until it is over. */
   private readonly held = new Set<string>();
   /**
@@ -478,16 +475,21 @@ export class Room {
   private async writersIn(
     document: PostDocument,
     read: ReadonlyMap<string, RoomPost>,
-  ): Promise<Writers | undefined> {
+  ): Promise<Found | undefined> {
     const { id } = document.header;
     // What nobody was named for is nothing to go on from.
     const before = this.unnamed.has(id)
       ? undefined
       : (read.get(id) ?? this.entries.get(id)?.post ?? undefined);
     try {
-      const { authors, changedBy } = await writersOf(document, before);
+      const { authors, changedBy, isSure } = await writersOf(
+        document,
+        before && { ...before, isSure: !this.unsure.has(id) },
+      );
       this.unnamed.delete(id);
-      return { authors, changedBy };
+      if (isSure) this.unsure.delete(id);
+      else this.unsure.add(id);
+      return { authors, changedBy, isSure };
     } catch (error) {
       logFailure(`The history of post ${id} can't be read`, error);
       this.unnamed.set(id, Date.now());
@@ -532,9 +534,10 @@ export class Room {
         return undefined;
       }
       const { global: revision = 0 } = document.header.revision;
-      const noted: Writers | undefined =
+      const noted: Found | undefined =
         isKnown && row.revision === revision
           ? {
+              isSure: true,
               authors: JSON.parse(row.authors) as Authors,
               changedBy: row.changed_by,
             }
@@ -542,7 +545,10 @@ export class Room {
       // A post can say something else at the same revision, if what somebody did
       // doesn't count any more.
       const isUpToDate =
-        noted && fits(noted.authors, wordsOf(document.state.global));
+        noted &&
+        fits(noted.authors, wordsOf(document.state.global)) &&
+        // Until 1.0.0-dev.10 a gap was kept, also one that had closed again.
+        (this.entries.get(id)?.post || !hasGap(noted.authors));
       const writers = isUpToDate ? noted : await this.writersIn(document, read);
       if (writers) {
         await saveRow(
@@ -551,7 +557,9 @@ export class Room {
             restsSince: isResting(document.state.global)
               ? lastModifiedAtUtcIso
               : null,
-            ...writers,
+            changedBy: writers.changedBy,
+            // Without names the next reading looks at the history again.
+            authors: writers.isSure ? writers.authors : {},
           },
           seen.get(id) ?? 0,
           row,

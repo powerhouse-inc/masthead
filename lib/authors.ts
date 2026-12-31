@@ -85,6 +85,10 @@ export const fits = (authors: Authors, words: Words): boolean =>
     return length === (words[field] ?? "").length;
   });
 
+/** Whether there are words that nobody is named for. */
+export const hasGap = (authors: Authors): boolean =>
+  Object.values(authors).some((all) => all?.some(({ by }) => by === null));
+
 /** Whose words a post holds, and who made the last change that counts. */
 export interface Writers {
   authors: Authors;

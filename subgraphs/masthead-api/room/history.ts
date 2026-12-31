@@ -26,6 +26,11 @@ export interface Known extends Writers {
   state: State;
 }
 
+/** Whose words they are, and whether the history leads to this very text. */
+export interface Found extends Writers {
+  isSure: boolean;
+}
+
 /** Others get their turn after so long, also while a long history is read. */
 const TURN_MS = 10;
 
@@ -112,12 +117,14 @@ const areSame = (one: State, other: State) => {
 
 /**
  * Whose words the post holds. If the history doesn't lead to this very text,
- * nobody can tell of what is different, and it stays unnamed.
+ * nobody can tell of what is different, and it stays unnamed. That can be over
+ * at the next reading: for a moment the reactor gives the new revision with the
+ * old text. So nothing goes on from what wasn't sure.
  */
 export async function writersOf(
   { header, state: { global: now } }: PostDocument,
-  known?: Known,
-): Promise<Writers> {
+  known?: Known & { isSure: boolean },
+): Promise<Found> {
   const { id } = header;
   const { global: revision = 0 } = header.revision;
   const until = (rows: Operation[]) =>
@@ -127,7 +134,7 @@ export async function writersOf(
       ({ error, deniedReason }) => !error && !deniedReason,
     );
 
-  if (known && known.revision <= revision) {
+  if (known?.isSure && known.revision <= revision) {
     if (known.revision === revision && fits(known.authors, wordsOf(now))) {
       return known;
     }
@@ -138,15 +145,16 @@ export async function writersOf(
     );
     if (!goesBack) {
       const end = await played(known.state, known, standing(rows));
-      if (areSame(end.state, now)) return end;
+      if (areSame(end.state, now)) return { ...end, isSure: true };
     }
   }
   const first = await firstOf(id);
   if (first) {
     const rows = until(await rowsOf(id, "global", 0));
     const end = await played(first, atFirst(first), standing(rows));
-    if (areSame(end.state, now)) return end;
+    if (areSame(end.state, now)) return { ...end, isSure: true };
     return {
+      isSure: false,
       authors: authorsAfter(
         end.authors,
         wordsOf(end.state),
@@ -158,6 +166,7 @@ export async function writersOf(
   }
   return known
     ? {
+        isSure: false,
         authors: authorsAfter(
           known.authors,
           wordsOf(known.state),
@@ -166,5 +175,5 @@ export async function writersOf(
         ),
         changedBy: known.changedBy,
       }
-    : NOBODY;
+    : { ...NOBODY, isSure: false };
 }

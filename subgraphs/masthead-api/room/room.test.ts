@@ -856,16 +856,20 @@ describe("after a restart", () => {
     const postId = await post();
     await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
     const { authors } = (await first()).posts.get(postId)!;
-    // As if the text had been another one when the names were noted.
     const db = await postTables({ relationalDb: testDatabase });
-    await db
-      .updateTable("room")
-      .set({ authors: JSON.stringify({ body: [{ by: null, length: 3 }] }) })
-      .where("post_id", "=", postId)
-      .execute();
-    for (const _ of ["at once", "and from then on"]) {
-      forgetRooms();
-      expect((await first()).posts.get(postId)!.authors).toEqual(authors);
+    // As if the text had been another one when the names were noted, a shorter
+    // one and one just as long.
+    for (const length of [3, 7]) {
+      const body = [{ by: null, length }];
+      await db
+        .updateTable("room")
+        .set({ authors: JSON.stringify({ ...authors, body }) })
+        .where("post_id", "=", postId)
+        .execute();
+      for (const _ of ["at once", "and from then on"]) {
+        forgetRooms();
+        expect((await first()).posts.get(postId)!.authors).toEqual(authors);
+      }
     }
     const { authors: kept } = await db
       .selectFrom("room")
@@ -873,6 +877,40 @@ describe("after a restart", () => {
       .where("post_id", "=", postId)
       .executeTakeFirstOrThrow();
     expect(JSON.parse(kept)).toEqual(authors);
+  });
+
+  it("names whoever wrote it, also if the reactor first gave the new revision with the old text", async () => {
+    const postId = await post();
+    await reactor.send(postId, bo.id, [edit(bo, { body: "One two" })]);
+    let copy = await first();
+    const { state } = copy.posts.get(postId)!;
+    await reactor.send(postId, eli.id, [edit(eli, { body: "One ten" })]);
+    const { read } = switchboard().client;
+    const getMany = read.getMany.bind(read);
+    const late = vi
+      .spyOn(read, "getMany")
+      .mockImplementation(async (...args) =>
+        (await getMany(...args)).map((one) =>
+          one.header.id === postId
+            ? { ...one, state: { ...one.state, global: state } }
+            : one,
+        ),
+      );
+    afterChange(postId);
+    copy = await next(copy);
+    expect(copy.posts.get(postId)?.state.body).toBe("One two");
+    late.mockRestore();
+    const right = [
+      { by: bo.id, length: 4 },
+      { by: eli.id, length: 3 },
+    ];
+    afterChange(postId);
+    const { posts } = await first();
+    expect(posts.get(postId)?.state.body).toBe("One ten");
+    expect(posts.get(postId)?.authors.body).toEqual(right);
+    // Nor is the gap still there for whoever comes after a restart.
+    forgetRooms();
+    expect((await first()).posts.get(postId)?.authors.body).toEqual(right);
   });
 
   it("keeps a post that the reactor can't find for a moment", async () => {
