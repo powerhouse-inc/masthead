@@ -1,5 +1,6 @@
 /** Asks Masthead's API of one Switchboard, as one person. */
 import type { Action } from "document-model";
+import { curly } from "../time.js";
 import { Cancelled, NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
 
 /** Who works here, and with which key. In Connect, Renown has both. */
@@ -126,7 +127,8 @@ export function createApi({
       if (error) {
         const { code = "FAILED", ...more } = error.extensions ?? {};
         if (code === "UNAUTHENTICATED") throw new NotLetIn(error.message);
-        throw new Refused(error.message, String(code), more);
+        // The API writes straight apostrophes, and the app curly ones.
+        throw new Refused(curly(error.message), String(code), more);
       }
       if (response.status === 401) throw new NotLetIn("401");
       if (response.status === 413) {

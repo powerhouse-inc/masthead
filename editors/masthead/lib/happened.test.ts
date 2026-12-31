@@ -106,10 +106,10 @@ describe("why a post missed its slot", () => {
     );
   });
 
-  it("tells when it was the server", () => {
+  it("tells when it was Masthead", () => {
     const state = post(submitted, approved("10:00"), missed);
     expect(missedBecause({ ...state, missedReason: "TOO_LATE" }, room)).toBe(
-      "The server didn’t get to it within two hours of its slot, so it did not go out.",
+      "Masthead didn’t get to it within two hours of its slot, so it did not go out.",
     );
   });
 });

@@ -6,6 +6,7 @@ import type { PageCopy, PagePost } from "../../../../lib/page-copy.js";
 import { hashIn, pathOfFile } from "../../../../lib/post-files.js";
 import type { UploadOptions } from "../newsroom.js";
 import { isPlain } from "../plain-error.js";
+import { curly } from "../time.js";
 import type { Api } from "./api.js";
 import { Cancelled, NoAnswer, NotLetIn, Refused } from "./errors.js";
 import type { Watch } from "./watch.js";
@@ -203,7 +204,7 @@ export function createFiles(options: FilesOptions) {
       error?: unknown;
     } | null;
     if (typeof said?.error === "string" && isPlain(said.error)) {
-      return said.error;
+      return curly(said.error);
     }
     console.error("[masthead] A file didn't come:", response.status, said);
     return "This file can’t be opened right now. Reload the page.";

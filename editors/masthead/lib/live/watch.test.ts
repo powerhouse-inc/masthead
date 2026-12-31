@@ -369,7 +369,7 @@ describe("a trouble that lasts", () => {
     expect(recheck.mock.calls.length).toBeGreaterThan(2);
     expect(recheck.mock.calls.length).toBeLessThan(7);
     expect(watch.copy()).not.toBeNull();
-    expect(watch.trouble()).toMatch(/can’t check your sign-in/);
+    expect(watch.trouble()).toMatch(/sign-in can’t be checked/);
   });
 });
 

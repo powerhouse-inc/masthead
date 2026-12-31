@@ -18,7 +18,8 @@ const FOR_DEVELOPERS: Record<string, string> = {
 };
 /** Single texts that are right as they are, and why */
 const FINE: Record<string, string> = {
-  // "HTTP": "a column of the webhook's deliveries",
+  "Whoever builds your website asks Masthead for the articles, with their text, their images and their summaries. No sign-in is needed, and only what is out is there. The file docs/blog-api.md in Masthead’s project has all of it, with a whole website as an example.":
+    "for whoever builds the website, who needs the file's name",
 };
 
 // ---------------------------------------------------------------------------
