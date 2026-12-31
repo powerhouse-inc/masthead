@@ -4,6 +4,7 @@
  */
 import {
   Subgraph,
+  type Context,
   type SchemaBuilder,
   type SubgraphSchemaEntry,
 } from "@powerhousedao/reactor-api";
@@ -67,6 +68,26 @@ export class MastheadApiSubgraph extends Subgraph {
       ...imageEntries(schema),
       ...aiEntries(schema),
     ];
+  }
+
+  /**
+   * A grant of one's own is always enough to read. The Switchboard would look
+   * up all parents before it looks at that, and each open page asks this often.
+   */
+  override async canReadDocument(
+    documentId: Parameters<Subgraph["canReadDocument"]>[0],
+    request: Context,
+  ): Promise<boolean> {
+    const address = request.user?.address;
+    // Admins may read everything, and nothing is looked up for them.
+    if (address && !this.authorizationService.isSupremeAdmin(address)) {
+      const grant = await this.documentPermissionService?.getUserPermission(
+        documentId,
+        address,
+      );
+      if (grant) return true;
+    }
+    return super.canReadDocument(documentId, request);
   }
 
   override async onSetup(): Promise<void> {
