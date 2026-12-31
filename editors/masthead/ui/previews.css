@@ -233,9 +233,12 @@
     margin-top: 20px;
     line-height: 1.58;
 
-    & > * + *,
-    & li > * + *,
-    & blockquote > * + * {
+    /* Not `* + *`: with one such rule in any app, the browser goes over
+       everything beside an element that comes or goes, in every app that is on
+       the page. */
+    & > :where(:not(:first-child)),
+    & li > :where(:not(:first-child)),
+    & blockquote > :where(:not(:first-child)) {
       margin-top: 1em;
     }
     & :is(h1, h2, h3, h4, h5, h6) {
@@ -244,7 +247,10 @@
       font-size: 1.1875rem;
       line-height: 1.2;
     }
-    & :is(h1, h2, h3, h4, h5, h6) + * {
+    & :is(h1, h2, h3, h4, h5, h6) + :where(
+          p, ul, ol, pre, blockquote, table, figure, img, picture, video, audio,
+          iframe, details, aside, section, div, a, hr, h1, h2, h3, h4, h5, h6
+        ) {
       margin-top: 0.5em;
     }
     & > :first-child {

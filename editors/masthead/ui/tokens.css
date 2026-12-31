@@ -210,8 +210,16 @@
   .mh-scroll:focus {
     outline: none;
   }
-  .mh ::selection {
+  /* Said once, at the top: Chrome hands this colour down, and said of every
+     element it was worked out for each of them. Other browsers don't hand it
+     down yet; ::scroll-marker is what tells them apart. */
+  .mh::selection {
     background: light-dark(#8cd3f7, #2f7ba3);
+  }
+  @supports not selector(::scroll-marker) {
+    .mh *::selection {
+      background: light-dark(#8cd3f7, #2f7ba3);
+    }
   }
   .mh svg {
     display: block;
