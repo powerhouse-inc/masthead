@@ -348,7 +348,7 @@ describe("limits", () => {
   it("of having a key at all say what to do", async () => {
     delete test.env.OPENROUTER_API_KEY;
     await expect(draft()).rejects.toMatchObject(
-      refusal("AI_NO_KEY", /OPENROUTER_API_KEY/),
+      refusal("AI_NO_KEY", /needs an OpenRouter key/),
     );
   });
 });

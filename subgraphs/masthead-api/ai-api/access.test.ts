@@ -153,7 +153,7 @@ it("refuses every call where the permissions aren't enforced", async () => {
   for (const name of ALL) {
     await expect(
       api.run(name, { driveId: test.driveId, ...args[name] }, PEOPLE.admin),
-    ).rejects.toMatchObject(refusal("NOT_READY", /ph login/));
+    ).rejects.toMatchObject(refusal("NOT_READY", /isn't ready here yet/));
   }
   expect(test.service.sent).toEqual([]);
 });

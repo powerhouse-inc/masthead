@@ -112,7 +112,7 @@ describe("a task that doesn't end", () => {
       expect(answer).toMatchObject(
         refusal(
           "BUSY",
-          /still busy .*Try again in a minute\. .*start it again\./,
+          /still busy .*Try again in a minute\. .*restart Masthead\./,
         ),
       );
     }

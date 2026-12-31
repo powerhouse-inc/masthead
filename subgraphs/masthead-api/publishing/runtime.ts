@@ -148,7 +148,7 @@ export async function beginPublishing(
 ): Promise<Scheduler | undefined> {
   if (!isTurnedOff()) return startPublishing(host, parts);
   await stopPublishing();
-  logFailure("Nothing is published", TURNED_OFF);
+  logFailure(`Nothing is published, by ${SWITCH}`, TURNED_OFF);
   return undefined;
 }
 

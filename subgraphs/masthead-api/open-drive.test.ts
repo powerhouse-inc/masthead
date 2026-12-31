@@ -405,7 +405,7 @@ describe("a Switchboard whose flags were changed", () => {
       const me = () => after.run("mastheadMe", { driveId }, ada);
       await expect(me()).resolves.toMatchObject({
         member: null,
-        reason: expect.stringMatching(/other permission flags/) as string,
+        reason: expect.stringMatching(/other permission settings/) as string,
       });
       // Others go on.
       const other = await after.create(ada);

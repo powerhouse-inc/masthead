@@ -594,7 +594,9 @@ describe("what surrounds the publication", () => {
     await allFound();
     const [mine, theirs] = [await ask(ada), await ask(bo)];
     expect(mine.around).toMatchObject({
-      workflowsMissing: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
+      workflowsMissing: expect.stringMatching(
+        /Workflows aren't running/,
+      ) as string,
       workflowsNearby: false,
       driveAddress: `http://switchboard.example/d/${room.driveId}`,
       blogAddress: expect.stringMatching(

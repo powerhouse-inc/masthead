@@ -119,7 +119,7 @@ curl -s -H 'content-type: application/json' \
   https://your-switchboard/graphql
 ```
 
-You want `ready`, `workflows` and `publishing` to be `true`, and `publicAddressMissing` to be `null`. `missing`, `workflowsMissing`, `publishingTroubles` and `aiMissing` say in words what to do. `publishing` is `false` as long as `ready` is `false`. A master key that is missing or malformed shows in `workflowsMissing`.
+You want `ready`, `workflows` and `publishing` to be `true`, and `publicAddressMissing` to be `null`. `missing` and `aiMissing` say what to set. People read `workflowsMissing`, `publishingTroubles` and `publicAddressMissing` too, so these name no setting: they are about `PH_WORKFLOWS_ENABLED` and `PH_WORKFLOWS_SECRETS_MASTER_KEY`, `MASTHEAD_PUBLISHING`, and `PUBLIC_URL`. The log names all but the last. `publishing` is `false` as long as `ready` is `false`. A master key that is missing or malformed shows in `workflowsMissing`.
 
 The log at the start also shows that the 15 pieces were loaded, and `/graphql/masthead-api` and `/graphql/masthead-blog` registered.
 

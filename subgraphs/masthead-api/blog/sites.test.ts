@@ -138,7 +138,7 @@ describe("a site of one's own", () => {
 
   it("is told once, however often it is asked for, also after a restart", async () => {
     await setSite(ADDRESS, REFRESH);
-    shows = () => "It answers with status 404.";
+    shows = () => "There is nothing at this address.";
     const id = await due("hello", [["blog", "MAIN"]]);
     await world.at("09:00", id);
     world.restart();
@@ -193,7 +193,7 @@ describe("a site that doesn't answer the call", () => {
     expect(new Set(received.map(({ body }) => body)).size).toBe(1);
     expect(await lastCall(testDatabase, world.publicationId)).toMatchObject({
       ...{ event: "article.published", tries: 3, next_at: null },
-      problem: expect.stringMatching(/redirect/) as string,
+      problem: expect.stringMatching(/leads to another address/) as string,
     });
   });
 
@@ -298,7 +298,7 @@ describe("a site that doesn't show the article", () => {
 
   it("holds back the teaser, and nothing else", async () => {
     await setSite(ADDRESS, REFRESH);
-    shows = () => "It answers with status 404.";
+    shows = () => "There is nothing at this address.";
     const own = await world.channel("webhook");
     const id = await due("hello", [
       ...MAIN_AND_TEASER(),
@@ -320,7 +320,7 @@ describe("a site that doesn't show the article", () => {
 
   it("is a person's to look at after ten minutes, and readers keep the article", async () => {
     await setSite(ADDRESS, REFRESH);
-    shows = () => "It answers with status 500.";
+    shows = () => "It doesn't open for Masthead.";
     const id = await due("hello", MAIN_AND_TEASER());
     await world.at("09:00", id);
     await world.at("09:09", id);
@@ -329,7 +329,7 @@ describe("a site that doesn't show the article", () => {
     expect(world.deliveryOf(id, "blog")).toMatchObject({
       status: "UNCLEAR",
       error: expect.stringMatching(
-        /^The article is out, but your site doesn't show it at https:\/\/blog\.example\.com\/hello\. It answers with status 500\. .*say that it is there/,
+        /^The article is out, but your site doesn't show it at https:\/\/blog\.example\.com\/hello\. It doesn't open for Masthead\. .*say that it is there/,
       ) as string,
     });
     expect(status(id, x)).toBe("WAITING");

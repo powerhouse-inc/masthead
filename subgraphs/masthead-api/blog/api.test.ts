@@ -444,7 +444,9 @@ it("an article without a public address says what whoever runs it has to do", as
   ]);
   expect(world.deliveryOf(id, "blog")).toMatchObject({
     status: "NEEDS_ACTION",
-    error: expect.stringMatching(/article is out.*PUBLIC_URL/) as string,
+    error: expect.stringMatching(
+      /article is out.*no public https address/,
+    ) as string,
   });
   expect(status(id, x)).toBe("WAITING");
 });

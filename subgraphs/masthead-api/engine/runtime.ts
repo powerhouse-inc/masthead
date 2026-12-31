@@ -6,7 +6,7 @@
  */
 import type { BaseSubgraph } from "@powerhousedao/reactor-api";
 import { randomUUID } from "node:crypto";
-import { isAnswer } from "../errors.js";
+import { isAnswer, logFailure } from "../errors.js";
 
 /**
  * Whom Masthead acts as towards the engine. Nobody has a key for this address,
@@ -36,6 +36,10 @@ const NO_JOURNAL =
 
 const NO_MASTER_KEY =
   "Channels can't be connected or posted to, because their keys can't be kept safe here yet. Ask whoever looks after your workspace to set that up.";
+/** For the log: the settings behind these sentences. */
+const SET_ENABLED = "set PH_WORKFLOWS_ENABLED=true, and restart";
+const SET_MASTER_KEY =
+  "set PH_WORKFLOWS_SECRETS_MASTER_KEY to 64 hex characters, for example with `openssl rand -hex 32`, and restart";
 /** What the engine of 6.3.9 says if it has no key that it can use. */
 const BAD_MASTER_KEY =
   /MASTER_KEY must be set|Secrets master key must be 64 hex/;
@@ -69,7 +73,7 @@ export async function tell<T>(
   args: object,
 ): Promise<T> {
   const resolve = mutationsOf(host)?.[mutation];
-  if (!resolve) throw new AskLater(OFF);
+  if (!resolve) throw new AskLater(OFF, { cause: SET_ENABLED });
   try {
     return (await resolve(null, args, { headers: {}, user: CALLER })) as T;
   } catch (error) {
@@ -83,7 +87,7 @@ export async function ask<T>(
   query: string,
   variables: Record<string, unknown> = {},
 ): Promise<T> {
-  if (!mutationsOf(host)) throw new AskLater(OFF);
+  if (!mutationsOf(host)) throw new AskLater(OFF, { cause: SET_ENABLED });
   const { data, errors } = await host.graphqlManager.executeSubgraph(RUNTIME, {
     query,
     variables,
@@ -126,10 +130,13 @@ async function requireMasterKey(host: Host): Promise<void> {
   } catch (error) {
     // Any other trouble shows where the secrets are used.
     if (BAD_MASTER_KEY.test((error as Error).message)) {
-      throw new AskLater(NO_MASTER_KEY, { cause: error });
+      throw new AskLater(NO_MASTER_KEY, { cause: SET_MASTER_KEY });
     }
   }
 }
+
+/** What the log has already, as this is asked in every round. */
+let logged: string | undefined;
 
 /** Whether the engine can send, or what whoever runs the Switchboard can do. */
 export async function available(
@@ -138,8 +145,12 @@ export async function available(
   try {
     await requireJournal(host);
     await requireMasterKey(host);
+    logged = undefined;
     return { ok: true };
   } catch (error) {
-    return { ok: false, reason: (error as Error).message };
+    const { message } = error as Error;
+    if (logged !== message) logFailure("Channels can't be used", error);
+    logged = message;
+    return { ok: false, reason: message };
   }
 }

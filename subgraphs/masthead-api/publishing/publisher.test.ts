@@ -482,7 +482,9 @@ describe("what goes out", () => {
     expect(world.deliveryOf(id, "blog").status).toBe("SENT");
     expect(world.deliveryOf(id, dev)).toMatchObject({
       status: "FAILED",
-      error: expect.stringMatching(/PUBLIC_URL\. Nothing was posted/) as string,
+      error: expect.stringMatching(
+        /no public https address.*Nothing was posted/,
+      ) as string,
     });
     expect(world.engine.tries).toEqual([]);
   });

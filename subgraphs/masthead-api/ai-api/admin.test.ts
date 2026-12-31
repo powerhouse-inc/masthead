@@ -55,8 +55,8 @@ describe("whether AI is there", () => {
       key: null,
       canSaveOwnKey: false,
       missing: [
-        expect.stringMatching(/OPENROUTER_API_KEY/) as string,
-        expect.stringMatching(MASTER_KEY) as string,
+        expect.stringMatching(/needs an OpenRouter key/) as string,
+        expect.stringMatching(/keys can't be kept safe here/) as string,
       ],
     });
   });
@@ -134,7 +134,7 @@ describe("a publication's own key", () => {
   it("needs the Switchboard's master key", async () => {
     delete test.env[MASTER_KEY];
     await expect(setKey()).rejects.toMatchObject(
-      refusal("AI_NO_MASTER_KEY", new RegExp(MASTER_KEY)),
+      refusal("AI_NO_MASTER_KEY", /can't be stored or read here yet/),
     );
     expect(test.service.sent).toEqual([]);
   });

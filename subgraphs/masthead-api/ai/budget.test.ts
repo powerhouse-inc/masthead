@@ -112,7 +112,7 @@ describe("reserve", () => {
     await budget.reserve("daily", "ada", 1, true, IMAGE);
     await expect(
       budget.reserve("daily", "ada", 1, false, IMAGE),
-    ).rejects.toThrow(/MASTHEAD_AI_MONTHLY_USD/);
+    ).rejects.toThrow(/the workspace's AI budget/);
   });
 
   it("counts an own key toward the publication's month", async () => {
@@ -345,7 +345,7 @@ describe("a failed video whose cost nobody knows", () => {
     await budget.correct(await failed(0.9), 0, by);
     await expect(
       budget.reserve("weekly", "bo", 0.2, false, IMAGE),
-    ).rejects.toThrow(/MASTHEAD_AI_MONTHLY_USD/);
+    ).rejects.toThrow(/the workspace's AI budget/);
   });
 
   it("is the only thing that can be corrected", async () => {

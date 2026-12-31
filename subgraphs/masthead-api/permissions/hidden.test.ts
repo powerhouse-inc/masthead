@@ -131,7 +131,7 @@ describe("a finished publication", () => {
 });
 
 describe("a channel's connection", () => {
-  const LATER = refusal("NOT_NOW", /Try again.*its log says which/);
+  const LATER = refusal("NOT_NOW", /Try again.*Masthead's log says which/);
 
   it.each(["itself", "its drive"])(
     "is kept while %s can't be found",

@@ -184,7 +184,9 @@ describe("a round", () => {
     vi.mocked(queries.duePosts).mockRejectedValueOnce(new Error("gone"));
     due = [post("a")];
     await round();
-    expect(scheduler.troubles()).toEqual([expect.stringMatching(/database/)]);
+    expect(scheduler.troubles()).toEqual([
+      expect.stringMatching(/can't look up the posts/),
+    ]);
     await round();
     expect(scheduler.troubles()).toEqual([]);
     expect(looks).toEqual(["a"]);
@@ -221,7 +223,7 @@ describe("a round", () => {
       );
       await round();
       expect(scheduler.troubles()).toEqual([
-        expect.stringMatching(/can't ask its database/),
+        expect.stringMatching(/can't look up the posts/),
       ]);
       pass(EVERY);
       await round();

@@ -151,7 +151,7 @@ describe("images", () => {
   it("are refused before any cost without a place for files", async () => {
     test.hasFiles = false;
     await expect(makeImages()).rejects.toMatchObject(
-      refusal("AI_NOT_READY", /post-index/),
+      refusal("AI_NOT_READY", /no place for files/),
     );
     expect(await test.spends()).toEqual([]);
   });

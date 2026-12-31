@@ -2,6 +2,7 @@ import { MASTER_KEY, open, seal } from "./secrets.js";
 
 const env = { [MASTER_KEY]: "correct horse" };
 const KEY = "sk-or-v1-own-secret";
+const NO_KEY = "can't be stored or read here yet";
 
 describe("a publication's own key", () => {
   it("is stored so that only the same master key and publication open it", () => {
@@ -28,11 +29,9 @@ describe("a publication's own key", () => {
 
   it("says what is missing without a master key", () => {
     const sealed = seal(KEY, "daily", env);
-    expect(() => seal(KEY, "daily", {})).toThrow(MASTER_KEY);
-    expect(() => open(sealed, "daily", {})).toThrow(MASTER_KEY);
-    expect(() => seal(KEY, "daily", { [MASTER_KEY]: "  " })).toThrow(
-      MASTER_KEY,
-    );
+    expect(() => seal(KEY, "daily", {})).toThrow(NO_KEY);
+    expect(() => open(sealed, "daily", {})).toThrow(NO_KEY);
+    expect(() => seal(KEY, "daily", { [MASTER_KEY]: "  " })).toThrow(NO_KEY);
   });
 
   it("is refused if what is stored was touched", () => {

@@ -535,7 +535,7 @@ describe("a stranger's document whose slug is one of our ids", () => {
     );
     vi.spyOn(read, "getOperations").mockImplementation(refuse);
     const message = expect.stringMatching(
-      /Try again.*its log says which/,
+      /Try again.*Masthead's log says what/,
     ) as string;
     await expect(
       run("mastheadUpdateSettings", { tagline: "New" }),

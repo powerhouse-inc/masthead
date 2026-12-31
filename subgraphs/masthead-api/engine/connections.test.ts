@@ -210,11 +210,11 @@ describe("mastheadConnect", () => {
     double.isOn = false;
     for (const name of ["mastheadCheckChannel", "mastheadDisconnect"]) {
       await expect(run(name, { channelId })).rejects.toMatchObject(
-        refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED=true/),
+        refusal("WORKFLOWS_OFF", /Workflows aren't running here/),
       );
     }
     await expect(connect(channelId)).rejects.toMatchObject(
-      refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED=true/),
+      refusal("WORKFLOWS_OFF", /Workflows aren't running here/),
     );
   });
 
@@ -571,7 +571,7 @@ describe("removing a channel", () => {
     expect(await remove(never)).toBe(true);
     // Its secrets couldn't be deleted now, and nobody would find them again.
     await expect(remove(connected)).rejects.toMatchObject(
-      refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED=true/),
+      refusal("WORKFLOWS_OFF", /Workflows aren't running here/),
     );
     expect(channel(connected)).toBeDefined();
     expect(leftOver()).toEqual(ONE_LEFT);
@@ -803,7 +803,7 @@ describe("a connection whose channel is gone", () => {
     vi.useRealTimers();
     expect(leftOver()).toEqual(ONE_LEFT);
     expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(
-      /without a channel is still there: .*PH_WORKFLOWS_ENABLED/,
+      /set PH_WORKFLOWS_ENABLED=true.*without a channel is still there: /,
     );
   });
 
@@ -1049,7 +1049,7 @@ describe("mastheadConnectForm", () => {
     );
     double.isOn = false;
     await expect(ask("webhook", admin)).rejects.toMatchObject(
-      refusal("WORKFLOWS_OFF", /PH_WORKFLOWS_ENABLED/),
+      refusal("WORKFLOWS_OFF", /Workflows aren't running here/),
     );
   });
 });
@@ -1066,7 +1066,9 @@ describe("mastheadFeatures", () => {
       // The blog and hand-offs work without.
       ready: true,
       workflows: false,
-      workflowsMissing: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
+      workflowsMissing: expect.stringMatching(
+        /Workflows aren't running/,
+      ) as string,
     });
   });
 });
@@ -1083,7 +1085,7 @@ describe("a master key that the engine can't use", () => {
       await api.run("mastheadFeatures");
     expect(answer).toMatchObject({ ready: true, workflows: false });
     expect(answer.workflowsMissing).toMatch(
-      /PH_WORKFLOWS_SECRETS_MASTER_KEY.*64 hex/,
+      /their keys can't be kept safe here yet/,
     );
     await expect(connect(channelId)).rejects.toMatchObject({
       message: answer.workflowsMissing,

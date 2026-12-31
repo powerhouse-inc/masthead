@@ -95,7 +95,7 @@ describe("the settings", () => {
       // The swap has another one of this name, and does without.
       if (name === "mastheadReplan") args.seen = [];
       await expect(api.run(name, args, PEOPLE.admin)).rejects.toMatchObject(
-        refusal("NOT_READY", /ph login/),
+        refusal("NOT_READY", /isn't ready here yet/),
       );
     }
     expect(api.snapshot()).toEqual(before);
@@ -103,7 +103,7 @@ describe("the settings", () => {
       api.run("mastheadMe", { driveId }, PEOPLE.admin),
     ).resolves.toMatchObject({
       mayCreate: false,
-      reason: expect.stringMatching(/ph login/) as string,
+      reason: expect.stringMatching(/isn't ready here yet/) as string,
     });
   });
 });
@@ -335,7 +335,7 @@ describe("a new key of the Switchboard", () => {
     await begin();
     expect(log.mock.calls.join()).toContain(server.app.key);
     await expect(reactor.create(PEOPLE.admin)).rejects.toMatchObject(
-      refusal("NOT_READY", /another key/),
+      refusal("NOT_READY", /isn't ready here yet/),
     );
     // Nothing was made with the wrong key.
     expect(permissions.protected.size).toBe(before);

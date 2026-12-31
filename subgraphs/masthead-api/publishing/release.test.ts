@@ -176,7 +176,7 @@ it.each<[string, Place, string, (string | RegExp)?]>([
       },
     ),
     "fail",
-    /PUBLIC_URL\. Nothing was posted/,
+    /no public https address.*Nothing was posted/,
   ],
   [
     "but the blog serves them itself",

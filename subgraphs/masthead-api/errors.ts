@@ -79,10 +79,15 @@ export function refusal(
   return problem(error.errorCode, message, { errorName: error.name });
 }
 
-/** A failure for the log, without its stack. */
+/**
+ * A failure for the log, without its stack. A cause in words is what whoever
+ * reads the log has to set: people at the page don't read it.
+ */
 export function logFailure(what: string, error: unknown) {
   const reason = error instanceof Error ? error.message : String(error);
-  console.error(`[masthead] ${what}: ${reason}`);
+  const { cause } = Object(error) as { cause?: unknown };
+  const toSet = typeof cause === "string" ? ` (${cause})` : "";
+  console.error(`[masthead] ${what}: ${reason}${toSet}`);
 }
 
 type Resolve<TCall, TResult> = (call: TCall) => TResult | Promise<TResult>;

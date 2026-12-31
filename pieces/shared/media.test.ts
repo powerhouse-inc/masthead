@@ -82,12 +82,17 @@ describe("fetchMedia", () => {
       { mimeType: "video/mp4" },
       /doesn't take MP4/,
     ],
-    ["isn't there", { status: 404 }, {}, /couldn't be loaded.*404/],
+    [
+      "isn't there",
+      { status: 404 },
+      {},
+      /couldn't be loaded from Masthead\. Nothing/,
+    ],
     [
       "is somewhere else",
       { status: 302, headers: { location: "/m/2" } },
       {},
-      /couldn't be loaded.*302/,
+      /couldn't be loaded from Masthead\. Nothing/,
     ],
     ["breaks off", "cut", {}, /couldn't be loaded.*failed/],
     [

@@ -76,7 +76,9 @@ describe("mastheadMe", () => {
     });
     await expect(me(api, driveId, admin)).resolves.toMatchObject({
       ...NOTHING,
-      reason: expect.stringMatching(/Ask whoever runs this/) as string,
+      reason: expect.stringMatching(
+        /Ask whoever looks after your workspace/,
+      ) as string,
     });
   });
 

@@ -288,7 +288,7 @@ export const clockProblem = ({ now, after }: Moment, contentRevision: number) =>
   problem(
     "CLOCK",
     Date.parse(after) > now + PUT_BACK_MS
-      ? `The clock here was put back, so nothing can change here before ${after}. Try again then.`
+      ? `The clock was put back here, so nothing can change before ${after}. Try again then.`
       : "Somebody was faster, or this device's clock is off. Try again. If that doesn't help, set the clock.",
     { time: new Date(now).toISOString(), after, contentRevision },
   );

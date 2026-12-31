@@ -496,7 +496,7 @@ describe("what is only being asked about may be out", () => {
     await look(id, 2);
     expect(said(id)).toMatchObject({
       status: "UNCLEAR",
-      error: expect.stringMatching(/hasn't been able to say/) as string,
+      error: expect.stringMatching(/nobody has been able to say/) as string,
     });
   });
 

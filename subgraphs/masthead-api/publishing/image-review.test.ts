@@ -40,7 +40,8 @@ const ledger = ledgerOf(host);
 const shows = new Map<string, string | Error | Promise<never>>();
 const fetchImage = vi.fn(async (address: string): Promise<Fetched> => {
   const data = await shows.get(address);
-  if (data === undefined) throw new Unusable("Its server answers with 404.");
+  if (data === undefined)
+    throw new Unusable("Its website says that it isn't there.");
   if (data instanceof Error) throw data;
   return {
     ...{ name: `${crypto.randomUUID()}.png`, mime_type: "image/png" },
@@ -168,10 +169,16 @@ it("says which one can't be copied, and tries again if somebody wants it", async
   await copier.idle();
   expect(await listed(postId)).toMatchObject([
     { address: A, state: "COPIED" },
-    { address: B, state: "FAILED", reason: "Its server answers with 404." },
+    {
+      address: B,
+      state: "FAILED",
+      reason: "Its website says that it isn't there.",
+    },
   ]);
   await expect(approve(postId)).rejects.toMatchObject(
-    missing(/b\.example\/b\.png can't be copied\. Its server answers with 404/),
+    missing(
+      /b\.example\/b\.png can't be copied\. Its website says that it isn't there/,
+    ),
   );
   shows.set(B, "BBBB");
   const again = { postId, address: B };
@@ -262,7 +269,9 @@ it("has the images of a changed place copied, too", async () => {
     });
   await expect(
     reactor.send(postId, admin, [approvePlace]),
-  ).rejects.toMatchObject(missing(/b\.png isn't copied yet\. Its server does/));
+  ).rejects.toMatchObject(
+    missing(/b\.png isn't copied yet\. Its website does/),
+  );
   shows.set(B, "BBBB");
   await reactor.run("mastheadCopyImage", { postId, address: B }, author);
   await copier.idle();

@@ -32,7 +32,7 @@ it("says what is wrong with a setting that keeps it from starting", async () => 
   test.env.MASTHEAD_AI_MONTHLY_USD = "plenty";
   await test.restart();
   await expect(test.run("mastheadAi", {}, PEOPLE.admin)).rejects.toMatchObject(
-    refusal("AI_NOT_READY", /MASTHEAD_AI_MONTHLY_USD/),
+    refusal("AI_NOT_READY", /its budget for the month/),
   );
   delete test.env.MASTHEAD_AI_MONTHLY_USD;
   await expect(test.run("mastheadAi", {})).resolves.toMatchObject({

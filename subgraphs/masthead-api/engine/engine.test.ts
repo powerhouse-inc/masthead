@@ -296,12 +296,12 @@ describe("connecting a channel", () => {
     double.isOn = false;
     expect(await engine.available()).toEqual({
       ok: false,
-      reason: expect.stringMatching(/PH_WORKFLOWS_ENABLED=true/) as string,
+      reason: expect.stringMatching(/Workflows aren't running here/) as string,
     });
     const channel = channelOf("webhook");
     await expect(engine.connect(channel, FIELDS)).rejects.toMatchObject({
       extensions: { code: "WORKFLOWS_OFF" },
-      message: expect.stringMatching(/PH_WORKFLOWS_ENABLED/) as string,
+      message: expect.stringMatching(/Workflows aren't running here/) as string,
     });
     double.isOn = true;
     double.isJournalOpen = false;
@@ -452,7 +452,7 @@ describe("signing in on the channel's own page", () => {
     double.callback = "/packages/workflow/oauth/callback";
     await expect(engine.startSignIn(channelId)).rejects.toMatchObject({
       extensions: { code: "NO_PUBLIC_ADDRESS" },
-      message: expect.stringMatching(/PUBLIC_URL/) as string,
+      message: expect.stringMatching(/public address/) as string,
     });
   });
 });
@@ -640,7 +640,7 @@ describe("sending", () => {
     const result = await engine.send(channelId, newId("delivery"), POST);
     expect(result).toMatchObject({
       kind: "not-sent",
-      reason: expect.stringMatching(/another version/) as string,
+      reason: expect.stringMatching(/different versions/) as string,
     });
     expect(double.sent).toEqual([]);
   });
@@ -1331,7 +1331,7 @@ describe("the start", () => {
     const result = await engine.send(channelId, newId("delivery"), POST);
     expect(result).toMatchObject({
       kind: "not-sent",
-      reason: expect.stringMatching(/whoever runs/) as string,
+      reason: expect.stringMatching(/whoever looks after/) as string,
     });
     expect(double.sent).toEqual([]);
   });

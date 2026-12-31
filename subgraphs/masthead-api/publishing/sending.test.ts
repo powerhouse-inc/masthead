@@ -568,7 +568,7 @@ describe("when it can't be sent right away", () => {
       expect(world.deliveryOf(id, x)).toMatchObject({
         status: "UNCLEAR",
         error: expect.stringMatching(
-          /^For more than an hour.*until that call ends or the Switchboard is restarted.*tried on 5 January at 10:00, as @ada/,
+          /^For more than an hour.*until that call ends or Masthead is restarted.*tried on 5 January at 10:00, as @ada/,
         ) as string,
       });
       // Its line is still taken, so nothing goes before that is over.
@@ -868,7 +868,7 @@ describe("a step that keeps failing", () => {
     await minutes(id, 60);
     expect(world.deliveryOf(id, x)).toMatchObject({
       ...{ status: "FAILED", attempts: 0 },
-      error: expect.stringMatching(/finds the reason in its log/) as string,
+      error: expect.stringMatching(/look at Masthead's log/) as string,
     });
     expect(world.engine.tries).toEqual([]);
     world.parts.connectionOf = connectionOf;

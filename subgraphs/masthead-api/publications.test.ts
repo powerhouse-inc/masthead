@@ -189,7 +189,7 @@ describe("who may create one", () => {
       if (may) await api.create(person);
       else {
         await expect(api.create(person)).rejects.toMatchObject(
-          refusal("NOT_A_FOUNDER", new RegExp(`MASTHEAD_FOUNDERS: ${person}`)),
+          refusal("NOT_A_FOUNDER", new RegExp(`add your address: ${person}`)),
         );
         check();
       }

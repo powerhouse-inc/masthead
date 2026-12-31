@@ -98,9 +98,7 @@ describe("where a call goes", () => {
     "never gives OpenRouter's key to %s",
     async (address) => {
       const client = clientWith(said(""), { MASTHEAD_AI_BASE_URL: address });
-      await expect(client.access("daily")).rejects.toThrow(
-        /MASTHEAD_AI_API_KEY/,
-      );
+      await expect(client.access("daily")).rejects.toThrow(/has no key yet/);
     },
   );
 
