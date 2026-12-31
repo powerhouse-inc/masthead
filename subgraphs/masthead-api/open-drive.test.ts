@@ -265,6 +265,22 @@ describe.runIf(!ENFORCES)("a drive that somebody made", () => {
     );
   });
 
+  it("says that it can't be opened 10 seconds after it was deleted, at the latest", async () => {
+    const mine = await reactor.addDrive(ada);
+    await reactor.create(ada, { driveId: mine });
+    const ask = () => reactor.run("mastheadRoom", { driveId: mine }, ada);
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(start);
+    await ask();
+    await (
+      await reactor.client.write.deleteDocument(mine)
+    ).readable;
+    clock.mockReturnValue(start + 10_000);
+    await expect(ask()).rejects.toMatchObject(
+      refusal("FORBIDDEN", /can't open this drive/),
+    );
+  });
+
   it("can be of the kind that has no list of its files", async () => {
     const { read, write } = reactor.client;
     const drive = await read.newDocument(REACTOR_DRIVE, { name: "Mine" });

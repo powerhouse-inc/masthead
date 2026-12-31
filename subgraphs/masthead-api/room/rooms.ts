@@ -85,12 +85,18 @@ const listener: Listener = {
 // The latest code counts, also after a reload.
 listen(listener);
 
+/** Whether the last look at the drive still counts. */
+const isChecked = (kept: Kept | undefined, now: number): boolean =>
+  !!kept?.checked && now - kept.checked.at < CHECKED_MS;
+
 /** The room of a drive that the person may open, once its drive is in order. */
-async function roomOf(driveId: DriveId, person: string): Promise<Kept> {
+async function roomOf(
+  driveId: DriveId,
+  person: string,
+  at: number,
+): Promise<Kept> {
   const kept = rooms.get(driveId) ?? { room: new Room(driveId) };
-  const { checked } = kept;
-  if (!checked || Date.now() - checked.at >= CHECKED_MS) {
-    const at = Date.now();
+  if (!isChecked(kept, at)) {
     const warning = requirePublication(driveId, person).then(() =>
       writersWarning(driveId),
     );
@@ -141,8 +147,12 @@ export async function enter(
   named: string,
 ): Promise<Inside> {
   const person = requireCaller(request, "work on this publication");
-  const driveId = await requireDrive(subgraph, request, named);
-  const { room, checked } = await roomOf(driveId, person);
+  // Rooms go by the drive's id. It is still looked up before each new look at
+  // the drive, or a deleted one would be refused as one that was tampered with.
+  const now = Date.now();
+  const isId = isChecked(rooms.get(named as DriveId), now);
+  const driveId = await requireDrive(subgraph, request, named, isId);
+  const { room, checked } = await roomOf(driveId, person, now);
   await settle(driveId);
   await ready(room);
   if (!room.memberOf(person)) {

@@ -104,22 +104,26 @@ const isOpenTo = async (driveId: string, { user }: Context) =>
 
 /**
  * The id of the drive that the caller names, if they may open it. A drive that
- * isn't there gets the same answer as one that is closed to them.
+ * isn't there gets the same answer as one that is closed to them. Whoever knows
+ * that it is named by its id (`isId`) spares the lookup, but never the right.
  */
 export async function requireDrive(
   subgraph: BaseSubgraph,
   request: Context,
   named: string,
+  isId = false,
 ): Promise<DriveId> {
   const message = `You can't open this drive. ${askToBeAdded(request)}`;
-  const driveId = await allowed(
-    subgraph.resolveCanonicalDocumentId(named, request),
-    message,
-  ).catch(async (error: unknown) => {
-    // Somebody may have claimed its id. With our mark, it is an id for sure.
-    if (!(await isOpenTo(named, request))) throw error;
-    return named as DriveId;
-  });
+  const driveId = isId
+    ? (named as DriveId)
+    : await allowed(
+        subgraph.resolveCanonicalDocumentId(named, request),
+        message,
+      ).catch(async (error: unknown) => {
+        // Somebody may have claimed its id. With our mark, it is an id for sure.
+        if (!(await isOpenTo(named, request))) throw error;
+        return named as DriveId;
+      });
   if (!(await subgraph.canReadDocument(driveId, request))) {
     throw problem("FORBIDDEN", message);
   }

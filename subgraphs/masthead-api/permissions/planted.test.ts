@@ -21,6 +21,7 @@ import {
 import type { BaseSubgraph, Context } from "@powerhousedao/reactor-api";
 import { findDocument, needDocument } from "../engine/documents.js";
 import { requirePostToRead } from "../post-access.js";
+import { forgetRooms } from "../room/rooms.js";
 import { Post } from "../../../document-models/post/index.js";
 import { Publication } from "../../../document-models/publication/index.js";
 import { start } from "../start.js";
@@ -271,6 +272,20 @@ describe("a stranger's document whose slug is one of our ids", () => {
       await look();
       await vi.waitFor(async () => expect(await isClaimed(id)).toBe(false));
     }
+  });
+
+  it("is never opened instead of the drive, with a room or without", async () => {
+    const { driveId, publicationId } = await atWork();
+    await claim(driveId);
+    forgetRooms();
+    const rights = vi.spyOn(reactor.subgraph, "canReadDocument");
+    for (let count = 0; count < 2; count++) {
+      await expect(
+        reactor.run("mastheadRoom", { driveId }, ada),
+      ).resolves.toMatchObject({ publication: { id: publicationId } });
+    }
+    expect(rights.mock.calls.map(([id]) => id)).toEqual([driveId, driveId]);
+    await expect(isClaimed(driveId)).resolves.toBe(true);
   });
 
   it.each(PARTS)(
