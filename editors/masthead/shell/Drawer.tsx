@@ -1,5 +1,6 @@
 /** The whole sidebar over the page, beside the rail and on a phone. */
 import {
+  useEffect,
   useLayoutEffect,
   useRef,
   type KeyboardEvent,
@@ -44,12 +45,15 @@ export function PhoneDrawer({
   /** What had the focus before, and gets it back. */
   const before = useRef<Element | null>(null);
   const isOpen = stage === "open";
+  // Not in the same step as below: to take the focus the browser goes over all
+  // styles, and that once more when Connect's bar gets its place after it.
+  useEffect(() => {
+    if (!isOpen) return;
+    before.current = document.activeElement;
+    drawer.current?.focus({ preventScroll: true });
+  }, [isOpen]);
   useLayoutEffect(() => {
-    if (isOpen) {
-      before.current = document.activeElement;
-      drawer.current?.focus({ preventScroll: true });
-      return;
-    }
+    if (isOpen) return;
     const isHere = drawer.current?.contains(document.activeElement);
     if (!(isHere || isNowhere())) return;
     if (before.current instanceof HTMLElement)
