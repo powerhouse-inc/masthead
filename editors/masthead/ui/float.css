@@ -68,6 +68,11 @@
       text-align: left;
       text-decoration: none;
     }
+    & [role^="menuitem"] > svg {
+      flex: none;
+      width: 18px;
+      height: 18px;
+    }
     & [role^="menuitem"]:hover,
     & [role^="menuitem"]:focus-visible {
       background: var(--mh-wash-strong);
