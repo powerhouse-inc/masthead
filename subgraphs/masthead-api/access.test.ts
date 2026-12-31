@@ -412,8 +412,8 @@ describe("a publication on a drive that is open", () => {
     const before = api.snapshot();
     for (const [person, whom] of [
       [reader, /Protect it first/],
-      [admin, /Ask whoever runs this Switchboard/],
-      [stranger, /Ask whoever runs this Switchboard/],
+      [admin, /Ask whoever looks after your workspace/],
+      [stranger, /Ask whoever looks after your workspace/],
     ] as const) {
       await expect(rename(person)).rejects.toMatchObject(
         refusal("DRIVE_OPEN", whom),

@@ -63,20 +63,23 @@ export function Gate({ snapshot }: { snapshot: Closed }) {
       return (
         <GatePage title="Some settings are missing">
           <p>
-            This environment can’t keep Masthead’s promise yet, that nothing
-            goes out without an approval. Until it can, nothing works. Whoever
-            runs it has to do this:
+            Masthead can’t keep its promise here yet, that nothing goes out
+            without an approval. Until it can, nothing works. Ask whoever looks
+            after your workspace.
           </p>
-          <ul className="grid w-full">
-            {snapshot.missing.map((line) => (
-              <li
-                key={line}
-                className="border-t-[1.5px] border-mh-rule py-3 last:border-b-[1.5px]"
-              >
-                {line}
-              </li>
-            ))}
-          </ul>
+          <details className="mh-more w-full">
+            <summary>Technical details</summary>
+            <ul className="mt-2 grid w-full">
+              {snapshot.missing.map((line) => (
+                <li
+                  key={line}
+                  className="border-t-[1.5px] border-mh-rule py-3 last:border-b-[1.5px]"
+                >
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </details>
           <Button look="solid" onClick={() => snapshot.retry()}>
             Check again
           </Button>

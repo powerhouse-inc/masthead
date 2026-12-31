@@ -261,7 +261,7 @@ async function obstacle(
     await lockedDrive();
   } catch (error) {
     logFailure("The drive of the channels isn't locked", error);
-    return "Others can reach the connections of Masthead's channels, so it doesn't use them. Ask whoever runs this Switchboard to look at its log.";
+    return "Others can reach the connections of Masthead's channels, so it doesn't use them. Ask whoever looks after your workspace to look at Masthead's log.";
   }
   const reason = await bringUpToDate(workflow);
   if (reason) return reason;
@@ -273,7 +273,7 @@ async function obstacle(
   const step = blockResolutions.find(({ kind }) => kind === "action");
   if (step?.match === "exact") return undefined;
   logFailure("A channel's piece isn't there", step?.note);
-  return "The Switchboard has another version of Masthead's parts than Masthead itself. Ask whoever runs it to restart it.";
+  return "Parts of Masthead have different versions here. Ask whoever looks after your workspace to restart it.";
 }
 
 // ── sending ───────────────────────────────────────────────────────────────
@@ -436,7 +436,7 @@ async function fire(
     const begun = runs.find(({ id }) => !earlier.some((one) => one.id === id));
     result = begun
       ? explained(begun)
-      : notSent("The workflow engine didn't start. Send it again in a moment.");
+      : notSent("Workflows didn't start. Send it again in a moment.");
   }
   // This run did nothing, so nobody misses it if the journal loses it.
   if (result.kind === "not-sent") {
@@ -463,7 +463,7 @@ async function outcome(
   const isNewer = Date.parse(createdAtUtcIso) > since.getTime();
   const known = outcomeOf(resultsOf(journal, isNewer ? undefined : begun));
   if (known) return known;
-  return notSent("The Switchboard stopped before it began. Send it again.");
+  return notSent("Masthead stopped before it began. Send it again.");
 }
 
 /** Whatever goes wrong here, nobody knows yet what became of the post. */
@@ -571,7 +571,7 @@ export function createEngine(host: Host): Engine {
         if (!(await redirectUri(host))) {
           throw problem(
             "NO_PUBLIC_ADDRESS",
-            "The Switchboard doesn't know its own address, so the sign-in couldn't come back to it. Whoever runs it has to set PUBLIC_URL and restart it.",
+            "Masthead doesn't know its own public address here, so the sign-in couldn't come back to it. Ask whoever looks after your workspace to set one up.",
           );
         }
         const { authorizationUrl: url } = await tell<{

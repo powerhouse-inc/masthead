@@ -103,7 +103,7 @@ export async function ifNotGone<TDocument extends PHDocument = PHDocument>(
   );
   throw problem(
     "NOT_NOW",
-    "The Switchboard can't find a part of this at the moment, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs the Switchboard: its log says which document it is.",
+    "A part of this can't be found at the moment, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever looks after your workspace: Masthead's log says which part it is.",
   );
 }
 
@@ -151,7 +151,7 @@ export async function requireCurrent(
     );
     throw problem(
       "NOT_NOW",
-      "The Switchboard hasn't read all of this in yet, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs the Switchboard: its log says which document it is.",
+      "Masthead hasn't read all of this in yet, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever looks after your workspace: Masthead's log says which part it is.",
     );
   }
 }

@@ -50,9 +50,13 @@ describe("a look at an article's address", () => {
     expect(cancelled).toHaveBeenCalledTimes(2);
   });
 
-  it.each([404, 500, 403])("says that it answers with %i", async (status) => {
+  it.each([
+    [404, "There is nothing at this address."],
+    [500, "It doesn't open for Masthead."],
+    [403, "It doesn't open for Masthead."],
+  ])("says what is wrong at %i", async (status, why) => {
     safeFetch.mockResolvedValue(answer(status));
-    expect(await lookAtPage(ADDRESS)).toBe(`It answers with status ${status}.`);
+    expect(await lookAtPage(ADDRESS)).toBe(why);
   });
 
   it("says why it can't be opened, and nothing of what broke", async () => {

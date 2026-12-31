@@ -36,7 +36,7 @@ export const buttondown: IntegrationModule = {
     "You need an API key, which you make in Buttondown under API, Keys. You don’t have to confirm its first email there: Masthead asks before it sends.",
     "While a post is still on its way, don’t edit, rename or duplicate the email that Masthead made for it in Buttondown.",
     "While Buttondown’s test mode is on, nobody but you would get the email, so Masthead sends nothing.",
-    "Readers’ mail programs load the cover from your Switchboard, so it needs a public https address, and it must stay there. Pictures inside the text are left out; their descriptions are sent instead.",
+    "Readers’ mail programs load the cover from your workspace, so it needs a public https address, and it must stay there. Pictures inside the text are left out; their descriptions are sent instead.",
     'Buttondown writes straight quotes, "--" and "..." as typographic ones.',
     "The post’s link is its page in the newsletter’s archive. If the archive isn’t public, there is none.",
   ],

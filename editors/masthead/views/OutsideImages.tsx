@@ -20,8 +20,8 @@ export function OutsideImages({
   const alts = new Map(outsideIn(state).map(({ url, alt }) => [url, alt]));
   const hasFailed = outside.some((one) => one.state === "FAILED");
   return (
-    <section aria-label="Images from other servers" className="mt-5">
-      <h3 className="font-semibold">Images from other servers</h3>
+    <section aria-label="Images from other websites" className="mt-5">
+      <h3 className="font-semibold">Images from other websites</h3>
       <p className="mt-0.5 text-mh-sm text-mh-ink-soft">
         {hasFailed
           ? "The post can’t be approved while one is missing. Have it copied again, take it out of the text, or put in another one."

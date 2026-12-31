@@ -325,6 +325,8 @@ export function checkAnswer(answer: Answer, platform: PlatformAnswers): void {
   const { status } = answer;
   const { name } = platform;
   if (status >= 200 && status < 300) return;
+  // For the log only: people read what it means for their post.
+  console.error(`[masthead] ${name} answered with status ${status}.`);
 
   if (status >= 300 && status < 400 && status !== 304) {
     const to = URL.parse(answer.headers.location ?? "")?.origin;
@@ -334,21 +336,19 @@ export function checkAnswer(answer: Answer, platform: PlatformAnswers): void {
       throw new PostRefused(`${name} has moved ${where}. ${hint}`);
     }
     // Many servers take a POST and answer it with a 302 or 303.
-    throw new Unclear(
-      `${name} sent Masthead on ${where} (status ${status}). ${hint}`,
-    );
+    throw new Unclear(`${name} sent Masthead on ${where}. ${hint}`);
   }
 
   const reason = platform.reason(answer);
   const said = typeof reason === "string" ? reason : "";
   if (platform.mayBeOnline?.(answer)) {
     throw new Unclear(
-      `${name} refused this (status ${status}), but the post may be online.`,
+      `${name} refused this, but the post may be online.`,
       said,
     );
   }
   if (REFUSED.has(status)) {
-    throw new PostRefused(`${name} refused this (status ${status}).`, said);
+    throw new PostRefused(`${name} refused this.`, said);
   }
   if (status === 401) {
     const { signInAdvice = "Renew it and connect again." } = platform;
@@ -363,5 +363,5 @@ export function checkAnswer(answer: Answer, platform: PlatformAnswers): void {
       platform.retryAfter?.(answer) ?? retryAfterHeader(answer),
     );
   }
-  throw new Unclear(`${name} answered with status ${status}.`);
+  throw new Unclear(`Something went wrong at ${name}.`);
 }

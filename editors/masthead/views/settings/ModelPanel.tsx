@@ -91,7 +91,7 @@ export function ModelPanel({
           <Choice
             group={group}
             isOn={picked === ""}
-            title="Whatever this Switchboard uses"
+            title="Whatever your workspace uses"
             onChoose={() => setPicked("")}
           >
             {usual} at the moment.

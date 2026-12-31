@@ -45,7 +45,7 @@ export function createCopies(now: () => number) {
     }
     const isGone = MISSING.test(url) || (LATER.test(url) && !again.has(key));
     return isGone
-      ? { url, state: "FAILED", why: "The server says that it isn’t there." }
+      ? { url, state: "FAILED", why: "Its website says that it isn’t there." }
       : { url, state: "COPIED", why: null };
   }
 

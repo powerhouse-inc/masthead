@@ -5,20 +5,20 @@
 import { GraphQLError } from "graphql";
 import { problem } from "../errors.js";
 
-const OPERATOR = "whoever runs the Switchboard";
+const OPERATOR = "whoever looks after your workspace";
 
 export const MASTER_KEY = "PH_WORKFLOWS_SECRETS_MASTER_KEY";
 
 export const noMasterKey = () =>
   problem(
     "AI_NO_MASTER_KEY",
-    `A key of the publication's own can't be stored or read here. Ask ${OPERATOR} to set ${MASTER_KEY}.`,
+    `A key of the publication's own can't be stored or read here yet. Ask ${OPERATOR} to set that up.`,
   );
 
 export const keyUnreadable = () =>
   problem(
     "AI_KEY_UNREADABLE",
-    "The publication's AI key can't be read any more, because the Switchboard's master key has changed. An admin has to enter the key again in settings, or remove it.",
+    "The publication's AI key can't be read any more, because the key that protects it here has changed. An admin has to enter the key again in settings, or remove it.",
   );
 
 export const keyMalformed = () =>
@@ -30,17 +30,20 @@ export const keyMalformed = () =>
 export const ownKeyUnused = () =>
   problem(
     "AI_OWN_KEY_UNUSED",
-    `This Switchboard sends AI calls to another service than OpenRouter, so a publication's own OpenRouter key isn't used. Ask ${OPERATOR} about it.`,
+    `Your workspace uses another AI service than OpenRouter, so a publication's own OpenRouter key isn't used. Ask ${OPERATOR} about it.`,
   );
 
 export const notReady = () =>
   problem(
     "AI_NOT_READY",
-    `AI can't make images or videos yet, because Masthead has no place for files. Ask ${OPERATOR} to look for post-index in the Switchboard's log, and restart it.`,
+    `AI can't make images or videos yet, because Masthead has no place for files. Ask ${OPERATOR} to look at Masthead's log, and to restart it.`,
   );
 
-export const badSetting = (message: string) =>
-  problem("AI_NOT_READY", `AI can't start. ${message} Ask ${OPERATOR}.`);
+export const badBudget = () =>
+  problem(
+    "AI_NOT_READY",
+    `AI can't start, because its budget for the month isn't set up right here. Ask ${OPERATOR} to correct it.`,
+  );
 
 export const badRequestId = () =>
   problem(
@@ -57,7 +60,7 @@ export const requestReused = () =>
 export const requestLost = () =>
   problem(
     "AI_LOST",
-    "The Switchboard restarted while this was made, so the result is lost. It may have been charged. Look whether you need it again, and start it with a new request.",
+    "Masthead restarted while this was made, so the result is lost. It may have been charged. Look whether you need it again, and start it with a new request.",
   );
 
 export const answerGone = () =>

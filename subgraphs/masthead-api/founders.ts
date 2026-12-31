@@ -23,7 +23,7 @@ export function mayFound(person: string): boolean {
 
 /** What somebody can do who may not. */
 export const askToFound = (person: string) =>
-  `Only people chosen by whoever runs this Switchboard can create a publication. Ask them to add your address to ${FOUNDERS}: ${person}.`;
+  `Only people chosen by whoever runs your workspace can create a publication. Ask them to add your address: ${person}.`;
 
 /** How many entries are neither an address nor everyone, and do nothing. */
 export const uselessFounders = (): number =>

@@ -25,9 +25,8 @@ const refused = (status: number, error: string) =>
   Response.json({ error }, { status, headers: HEADERS });
 
 const NOT_THERE = "This file isn’t in the post any more. Reload the page.";
-const NOT_STORED =
-  "The Switchboard doesn’t have this file. Upload it once more.";
-const NOT_NOW = "The Switchboard couldn’t read this file. Try again later.";
+const NOT_STORED = "This file isn’t there. Upload it once more.";
+const NOT_NOW = "Masthead couldn’t read this file. Try again later.";
 
 /** The file as the post has it now, or as it was approved. */
 async function fileIn(

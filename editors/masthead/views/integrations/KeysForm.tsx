@@ -88,8 +88,8 @@ export function KeysForm({
         }}
       />
       <p className="text-mh-sm text-mh-ink-soft">
-        Keys go to your Switchboard only, which stores them encrypted. Nobody
-        can read them again, you included.
+        Keys go to your workspace only, which stores them encrypted. Nobody can
+        read them again, you included.
       </p>
       {channel?.connectionState === "CONNECTED" && (
         <OldKeys channel={channel} serviceName={module.name} />
@@ -103,7 +103,7 @@ export function KeysForm({
           busyLabel={`Asking ${module.name}`}
           why={
             lacksAddress
-              ? `This Switchboard doesn’t know its own public address, so ${module.name} couldn’t send you back here. Whoever runs it has to set it first.`
+              ? `Masthead doesn’t know its own public address, so ${module.name} couldn’t send you back here. Whoever looks after your workspace has to set it first.`
               : null
           }
         >

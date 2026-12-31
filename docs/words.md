@@ -4,6 +4,8 @@ Each thing has one name, one sign and one color, on every screen. New screens us
 
 Text is plain, short English in sentence case, with curly apostrophes. It says what is, and what to do next. It never promises more than the documents allow, so sentences about a post come from `editors/masthead/lib/`, not from a view.
 
+Nobody reads how the app is built: no Switchboard, server, API, database or number of a failure. A sentence says what couldn’t be done and what one can do now. What only somebody else can put right ends in “Ask whoever looks after your workspace.” The names of settings stand on the page that says what is missing, folded under “Technical details”, and in `install.md`. `editors/masthead/plain-words.test.ts` looks for such words.
+
 ## Colors
 
 | Color                          | Means          | Also                                       |
@@ -119,7 +121,7 @@ What one can do something about **needs you**. What only somebody else can do **
 
 A sentence at the bottom left names the post that it is about: “How to tell a dead battery” is approved. It goes out today at 16:00.
 
-Publishing can be **switched off** by whoever runs the Switchboard. A post is **held back** if Masthead doesn’t send it although it is due.
+Publishing can be **switched off** by whoever runs the workspace. A post is **held back** if Masthead doesn’t send it although it is due.
 
 ## The AI
 

@@ -29,7 +29,7 @@ export async function parentsOf(documentId: string): Promise<string[]> {
 const notYet = () =>
   problem(
     "NOT_NOW",
-    "The Switchboard hasn't read in yet where all parts of this publication belong, so nothing was changed. Try again in a minute.",
+    "Masthead hasn't read in yet where all parts of this publication belong, so nothing was changed. Try again in a minute.",
   );
 
 /**

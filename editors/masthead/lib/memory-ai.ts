@@ -42,7 +42,7 @@ const NO_AI: SampleAi = {
 };
 
 const NO_KEY =
-  "The AI needs a key of OpenRouter. Whoever runs this Switchboard can set OPENROUTER_API_KEY, or you save a key of your own.";
+  "The AI needs a key of OpenRouter. Whoever looks after your workspace can set one up for everybody, or you save a key of your own.";
 
 /** Typed as the key, it makes the pretended OpenRouter say no. */
 const WRONG = "wrong";

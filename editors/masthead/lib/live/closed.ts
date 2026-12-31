@@ -1,6 +1,7 @@
 /** Why somebody can't work in a publication, as the gate of the app shows it. */
 import type { Api } from "./api.js";
-import { NoAnswer, NotLetIn, Refused, SignedOut } from "./errors.js";
+import { NoAnswer, NotLetIn, Refused, saidBy, SignedOut } from "./errors.js";
+import { refusalOf } from "../refusals.js";
 import { FEATURES, TIME, WHO } from "./queries.js";
 
 export type Closed = (
@@ -29,7 +30,7 @@ export function clockTrouble(ahead: number): string | null {
   if (ahead < MOST_AHEAD && -ahead < MOST_BEHIND) return null;
   const minutes = Math.round(Math.abs(ahead) / 60_000);
   const way = ahead > 0 ? "ahead" : "behind";
-  return `The clock of this device is ${minutes} minutes ${way}, so the Switchboard can’t tell that it is you. Set the clock, and try again.`;
+  return `The clock of this device is ${minutes} minutes ${way}, so your sign-in can’t be checked. Set the clock, and try again.`;
 }
 
 /** Looks what is behind the last failure. Never throws. */
@@ -40,7 +41,7 @@ export const explainWith =
     if (error instanceof SignedOut) return { status: "signed-out" };
     if (error instanceof NoAnswer) {
       return lost(
-        "The Switchboard doesn’t answer. Check your connection. Masthead tries again by itself.",
+        "Masthead can’t reach your workspace. Check your connection. Masthead tries again by itself.",
       );
     }
     if (error instanceof NotLetIn) {
@@ -56,7 +57,13 @@ export const explainWith =
     switch (code) {
       case "FORBIDDEN":
       case "NOT_A_MEMBER":
-        return { status: "not-a-member", reason: message };
+        return {
+          status: "not-a-member",
+          reason: refusalOf({
+            code: "FORBIDDEN",
+            message: saidBy(error as Refused),
+          }).message,
+        };
       case "NOT_READY": {
         const { missing } = await api
           .call<{ missing: string[] }>(FEATURES, {}, isOpen)
@@ -75,7 +82,7 @@ export const explainWith =
       }
       case "GRAPHQL_VALIDATION_FAILED":
         return failed(
-          "This page and the Switchboard have different versions of Masthead. Reload the page. If that doesn’t help, ask whoever runs the Switchboard to update it.",
+          "This page and your workspace have different versions of Masthead. Reload the page. If that doesn’t help, ask whoever looks after your workspace to update it.",
         );
       case "DRIVE_OPEN":
       case "DRIVE_LINKED":
@@ -83,8 +90,7 @@ export const explainWith =
       case "NOT_PROTECTED":
         return failed(message);
       default:
-        return lost(
-          "Something went wrong on the Switchboard. Masthead tries again by itself.",
-        );
+        console.error("[masthead] It doesn't open:", error);
+        return lost("Something went wrong. Masthead tries again by itself.");
     }
   };

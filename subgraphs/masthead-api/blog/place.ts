@@ -104,9 +104,9 @@ function linkOfMain(
 }
 
 const SLOW =
-  "The Switchboard couldn't put the article on the blog. Ask whoever runs it to look at its log, and then send it again.";
+  "Masthead couldn't put the article on the blog. Ask whoever looks after your workspace to look at Masthead's log, and then send it again.";
 const HIDDEN =
-  "The blog doesn't show the article yet. Ask whoever runs the Switchboard to look at its log, and then send it again.";
+  "The blog doesn't show the article yet. Ask whoever looks after your workspace to look at Masthead's log, and then send it again.";
 
 type Article = Parameters<BlogPlace["publish"]>[0];
 

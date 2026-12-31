@@ -166,7 +166,7 @@ describe("the webhook piece", () => {
     await expect(
       send({ status: 404, json: { message: "The workflow is off" } }),
     ).rejects.toThrow(
-      "The receiver refused this (status 404). It said: The workflow is off.",
+      "The receiver refused this. It said: The workflow is off.",
     );
   });
 });

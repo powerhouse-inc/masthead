@@ -121,7 +121,7 @@ export function createScheduler({
       troubles.delete("clock");
       tell(
         "clock",
-        `The server's clock went ${way} by ${minutes} minutes at once, so posts may go out early, late or not at all. Whoever runs the Switchboard should check its time.`,
+        `Masthead's clock went ${way} by ${minutes} minutes at once, so posts may go out early, late or not at all. Ask whoever looks after your workspace to check the time there.`,
       );
     } else if (now.steady - jumpedAt > JUMP_IS_NEWS) tell("clock", undefined);
   }
@@ -132,7 +132,7 @@ export function createScheduler({
     tell(
       "rounds",
       gathering && minutes >= NO_ROUND / MINUTE
-        ? `Masthead hasn't got through a look for due posts for ${minutes} minutes, so nothing new goes out. Whoever runs the Switchboard should look at its log and restart it.`
+        ? `Masthead hasn't got through a look for due posts for ${minutes} minutes, so nothing new goes out. Ask whoever looks after your workspace to look at Masthead's log and restart it.`
         : undefined,
     );
   }
@@ -144,7 +144,7 @@ export function createScheduler({
     tell(
       "index",
       isOld && !isStarting
-        ? "The list of due posts hasn't been checked for half an hour, so a post could be overlooked. Whoever runs the Switchboard finds the reason in its log, and should restart it."
+        ? "The list of due posts hasn't been checked for half an hour, so a post could be overlooked. Ask whoever looks after your workspace to look at Masthead's log and restart it."
         : undefined,
     );
     const since = new Date(Date.now() - LOST);
@@ -152,7 +152,7 @@ export function createScheduler({
     tell(
       "missing",
       lost > 0
-        ? `The Switchboard hasn't been able to find ${lost === 1 ? "a post or publication" : `${lost} posts or publications`} for more than five minutes, and doesn't say that they were deleted. What is due there doesn't go out until it does. Whoever runs the Switchboard finds which ones in its log, and should restart it.`
+        ? `Masthead hasn't been able to find ${lost === 1 ? "a post or publication" : `${lost} posts or publications`} for more than five minutes, and nothing says that they were deleted. What is due there doesn't go out until they are found. Ask whoever looks after your workspace to look at Masthead's log, which says which ones, and to restart it.`
         : undefined,
     );
     const engine = await engineState(publisher.engine, limit);
@@ -194,7 +194,7 @@ export function createScheduler({
       tell(
         "posts",
         stuck.length > 0
-          ? `${stuck.length === 1 ? "One post" : `${stuck.length} posts`} can't be looked at, and may not go out. Masthead goes on trying. Whoever runs the Switchboard finds the reason in its log.`
+          ? `${stuck.length === 1 ? "One post" : `${stuck.length} posts`} can't be looked at, and may not go out. Masthead goes on trying. Ask whoever looks after your workspace to look at Masthead's log.`
           : undefined,
       );
     }
@@ -338,7 +338,7 @@ export function createScheduler({
         logFailure("A look for due posts failed", reason);
         tell(
           "round",
-          "Masthead can't ask its database for the posts that are due. Whoever runs the Switchboard finds the reason in its log.",
+          "Masthead can't look up the posts that are due. Ask whoever looks after your workspace to look at Masthead's log.",
         );
       })
       .finally(() => {

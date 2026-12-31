@@ -8,7 +8,7 @@ const WHOSE = {
   PUBLICATION:
     "The AI runs on a key of your own. Only your budget counts, and OpenRouter bills you.",
   SWITCHBOARD:
-    "The AI runs on the key of this Switchboard, whose own monthly budget counts as well.",
+    "The AI runs on the key of your workspace, whose own monthly budget counts as well.",
 } as const;
 
 export function AiKey() {
@@ -128,7 +128,7 @@ function RemoveKey({ onEnd }: { onEnd: () => void }) {
     <Dialog title="Remove your key?" onClose={onEnd}>
       <div className="grid gap-4">
         <p>
-          Masthead deletes it. The AI then runs on this Switchboard’s key, if it
+          Masthead deletes it. The AI then runs on your workspace’s key, if it
           has one. Otherwise there is no AI until somebody saves a key again.
           Texts and images that are in posts stay.
         </p>

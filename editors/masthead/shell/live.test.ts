@@ -76,15 +76,15 @@ describe("what the band says while something is due", () => {
 
   it("says until when a late post still goes out", () => {
     expect(says(planned("blog"), TEN + 3 * MINUTE)).toEqual([
-      "It was due at 10:00, but the server hasn’t sent it yet. If the server is back by 12:00, it still goes out.",
-      "Due at 10:00, and the server is late",
+      "It was due at 10:00, but Masthead hasn’t sent it yet. If Masthead is back by 12:00, it still goes out.",
+      "Due at 10:00, and it’s late",
     ]);
     expect(says(planned("blog"), TEN + 6 * HOUR)?.[0]).toBe(
-      "It was due at 10:00, but the server hasn’t sent it yet. That is more than two hours ago, so it doesn’t go out any more. Give it another slot.",
+      "It was due at 10:00, but Masthead hasn’t sent it yet. That is more than two hours ago, so it doesn’t go out any more. Give it another slot.",
     );
     const noX = withChannel(room, "x", { enabled: false });
     expect(says(planned("blog"), TEN + 3 * MINUTE, noX)?.[0]).toBe(
-      "It was due at 10:00, but the server hasn’t sent it yet. If the server is back by 12:00, it still goes out. X gets nothing until it is switched on.",
+      "It was due at 10:00, but Masthead hasn’t sent it yet. If Masthead is back by 12:00, it still goes out. X gets nothing until it is switched on.",
     );
   });
 
@@ -93,7 +93,7 @@ describe("what the band says while something is due", () => {
       "Its time has come. It goes out any moment.",
     );
     expect(says(onItsWay, TEN + 7 * HOUR)?.[0]).toBe(
-      "It was due at 10:25, but the server hasn’t sent it yet. It goes out as soon as the server is back.",
+      "It was due at 10:25, but Masthead hasn’t sent it yet. It goes out as soon as Masthead is back.",
     );
   });
 });

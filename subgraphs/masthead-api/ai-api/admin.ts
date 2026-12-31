@@ -32,7 +32,7 @@ import {
 import { hasMasterKey, open, seal } from "./secrets.js";
 
 const KEY_DEADLINE = 30_000;
-const OPERATOR = "whoever runs the Switchboard";
+const OPERATOR = "whoever looks after your workspace";
 
 const KINDS = { TEXT: "text", IMAGE: "image", VIDEO: "video" } as const;
 const NEEDS = {
@@ -151,12 +151,12 @@ export async function whatThereIs(to: Asked, isOnlyShown = false) {
   }
   if (!isOpenRouter) whyNoOwnKey = ownKeyUnused().message;
   else if (!hasMasterKey(env)) {
-    whyNoOwnKey = `An admin can't save a key of the publication's own until ${OPERATOR} sets ${MASTER_KEY}.`;
+    whyNoOwnKey = `An admin can't save a key of the publication's own yet, because keys can't be kept safe here. Ask ${OPERATOR} to set that up.`;
     if (!own) missing.push(whyNoOwnKey);
   }
   if (!to.files()) {
     missing.push(
-      `Images and videos have no place for their files. Ask ${OPERATOR} to look for post-index in the Switchboard's log.`,
+      `Images and videos have no place for their files. Ask ${OPERATOR} to look at Masthead's log.`,
     );
   }
   const isShown = key !== null || !isOnlyShown;

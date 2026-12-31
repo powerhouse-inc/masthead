@@ -5,6 +5,7 @@
 import type { PageCopy, PagePost } from "../../../../lib/page-copy.js";
 import { hashIn, pathOfFile } from "../../../../lib/post-files.js";
 import type { UploadOptions } from "../newsroom.js";
+import { isPlain } from "../plain-error.js";
 import type { Api } from "./api.js";
 import { Cancelled, NoAnswer, NotLetIn, Refused } from "./errors.js";
 import type { Watch } from "./watch.js";
@@ -61,10 +62,7 @@ const extensionOf = (name: string): string | null =>
   /\.([a-z0-9]{1,10})$/i.exec(name)?.[1] ?? null;
 
 const tooLarge = () =>
-  new Refused(
-    "This file is too large for the Switchboard. Choose a smaller one.",
-    "INVALID",
-  );
+  new Refused("This file is too large. Choose a smaller one.", "INVALID");
 
 const bytesOf = (base64: string) =>
   Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
@@ -176,7 +174,7 @@ export function createFiles(options: FilesOptions) {
     if (status === 413) throw tooLarge();
     if (status === 400 || status === 422) {
       const message =
-        "The Switchboard doesn’t take this file. Save it again, or choose another one.";
+        "This file couldn’t be used. Save it again, or choose another one.";
       throw new Refused(message, "INVALID");
     }
     throw new NoAnswer("It didn't go up");
@@ -204,9 +202,11 @@ export function createFiles(options: FilesOptions) {
     const said = (await response.json().catch(() => null)) as {
       error?: unknown;
     } | null;
-    return typeof said?.error === "string"
-      ? said.error
-      : "The Switchboard doesn’t send this file. Reload the page.";
+    if (typeof said?.error === "string" && isPlain(said.error)) {
+      return said.error;
+    }
+    console.error("[masthead] A file didn't come:", response.status, said);
+    return "This file can’t be opened right now. Reload the page.";
   }
 
   /** A post that has the file: it opens the way to it. */

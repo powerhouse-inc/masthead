@@ -69,7 +69,7 @@ export const shownOf = (read: PostDoc | null, now: PostDoc): PostDoc | null =>
     : { ...read, outside: now.outside, mayBeOut: now.mayBeOut };
 
 export const hostOf = (url: string): string =>
-  URL.parse(url)?.host ?? "another server";
+  URL.parse(url)?.host ?? "another website";
 
 /** Why a post can't be approved because of them yet, or null if it can. */
 export function whyImagesWait({

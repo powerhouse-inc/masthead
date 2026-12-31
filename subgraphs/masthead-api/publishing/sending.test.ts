@@ -537,7 +537,7 @@ describe("when it can't be sent right away", () => {
     expect(world.deliveryOf(id, x)).toMatchObject({
       ...{ status: "FAILED", attempts: 0 },
       error: expect.stringMatching(
-        /^This was due on 5 January at 10:00\. It wasn't sent, because the workflow engine was off: Workflows aren't running\. Send it now/,
+        /^This was due on 5 January at 10:00\. It wasn't sent, because workflows were off: Workflows aren't running\. Send it now/,
       ) as string,
     });
     expect(world.engine.tries).toEqual([]);

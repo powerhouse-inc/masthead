@@ -37,7 +37,7 @@ export const DONE = { ok: true, value: undefined } as const;
 const WENT_BACK: Refusal = {
   code: "FAILED",
   message:
-    "The server answers with an older version of this post than the one you see here.",
+    "Masthead answers with an older version of this post than the one you see here.",
 };
 const TOO_BUSY: Refusal = {
   code: "FAILED",

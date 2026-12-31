@@ -93,9 +93,9 @@ function Spent({
       )}
       {serverLimitReached && ai.key === "SWITCHBOARD" && (
         <p className="mh-notes" data-look="red">
-          This Switchboard’s own budget for AI is used up for this month, for
-          all its publications together. Whoever runs it can raise it, or an
-          admin saves a key of your own below.
+          Your workspace’s own budget for AI is used up for this month, for all
+          its publications together. Whoever runs your workspace can raise it,
+          or an admin saves a key of your own below.
         </p>
       )}
       {failedVideos.length > 0 && (

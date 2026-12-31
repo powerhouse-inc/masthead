@@ -7,7 +7,7 @@ import type { Publication } from "../../../document-models/publication/index.js"
 import { whereLeads } from "../../../lib/new-channel.js";
 import { postLink } from "../../../lib/post-link.js";
 import { UnsafeAddress } from "../../../lib/safe-fetch.js";
-import { problem } from "../errors.js";
+import { logFailure, problem } from "../errors.js";
 import { fetchPublic } from "./files.js";
 
 type Channel = GlobalStateOf<typeof Publication>["channels"][number];
@@ -125,13 +125,12 @@ export async function checkedLink(
   await answer.body?.cancel();
   if (!isOwn && (answer.status === 404 || answer.status === 410)) {
     throw refused(
-      `There is nothing at this link: the server answers with ${answer.status}. Publish the post there first, and check the link.`,
+      "There is nothing at this link. Publish the post there first, and check the link.",
     );
   }
   if (!answer.ok) {
-    return unsure(
-      `The server doesn't let Masthead look at this link: it answers with ${answer.status}.`,
-    );
+    logFailure("A link doesn't open", `status ${answer.status}`);
+    return unsure("The website doesn't let Masthead look at this link.");
   }
   const last = new URL(end);
   if (SIGN_IN.test(last.pathname) && !SIGN_IN.test(url.pathname)) {

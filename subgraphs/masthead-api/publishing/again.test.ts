@@ -583,7 +583,7 @@ describe("a person has seen what was on their screen", () => {
     const { id } = await hangs();
     const old = seen(id);
     expect(said(id).error).toMatch(
-      /ask whoever runs the Switchboard to restart/,
+      /ask whoever looks after your workspace to restart/,
     );
     // The engine starts a little later than Masthead.
     world.engine.isOn = false;

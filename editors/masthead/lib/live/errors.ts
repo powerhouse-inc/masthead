@@ -1,4 +1,5 @@
 /** How a call to Masthead's API can end, other than with what was asked for. */
+import { isPlain } from "../plain-error.js";
 
 /** The API's no. `code` says what to do: see "Errors" in `docs/page-api.md`. */
 export class Refused extends Error {
@@ -9,6 +10,17 @@ export class Refused extends Error {
   ) {
     super(message);
   }
+}
+
+/** Codes that don't only come from Masthead, whose words are for people. */
+const ANYBODYS = new Set(["FAILED", "FORBIDDEN", "INTERNAL_SERVER_ERROR"]);
+
+/** What the API said, if it said it to people. Otherwise the console has it. */
+export function saidBy({ code, message }: Refused): string | undefined {
+  if (!ANYBODYS.has(code) || isPlain(message)) return message;
+  console.error(`[masthead] ${code}: ${message}`);
+  if (code === "FORBIDDEN") return undefined;
+  return "Something went wrong. Try again in a moment.";
 }
 
 /** Nothing came back, so nobody knows whether it was done. */

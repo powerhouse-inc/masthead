@@ -32,7 +32,7 @@ const NONE: BlogPlace = {
   publish: () =>
     Promise.resolve({
       kind: "refused",
-      reason: "The blog isn't running on this Switchboard. Nothing was posted.",
+      reason: "The blog isn't running here. Nothing was posted.",
     }),
 };
 

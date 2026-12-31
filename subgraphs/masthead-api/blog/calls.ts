@@ -62,7 +62,11 @@ export async function lookAtPage(address: string): Promise<string | undefined> {
   try {
     const { answer } = await fetchPublic(address);
     await answer.body?.cancel();
-    return answer.ok ? undefined : `It answers with status ${answer.status}.`;
+    if (answer.ok) return undefined;
+    logFailure("A page doesn't open", `status ${answer.status}`);
+    return answer.status === 404 || answer.status === 410
+      ? "There is nothing at this address."
+      : "It doesn't open for Masthead.";
   } catch (error) {
     return error instanceof UnsafeAddress || error instanceof Unusable
       ? error.message
@@ -87,13 +91,14 @@ export async function lastCall(
 
 function troubleIn(status: number): string | null {
   if (status >= 200 && status < 300) return null;
+  logFailure("A site didn't take a call", `status ${status}`);
   if (status >= 300 && status < 400) {
-    return `It answers with a redirect (${status}), which Masthead doesn't follow here. Enter the address that it leads to.`;
+    return "It leads to another address, which Masthead doesn't follow here. Enter that one.";
   }
   if (status === 401 || status === 403) {
-    return `It refuses the call (${status}). Check that the site has the right secret.`;
+    return "It refuses the call. Check that the site has the right secret.";
   }
-  return `It answers with status ${status}.`;
+  return "Something went wrong there.";
 }
 
 const GONE = "article.removed";

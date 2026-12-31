@@ -67,7 +67,7 @@ const LOST =
 
 /** Of a history that nobody could read just now. */
 export const UNREAD =
-  "The Switchboard couldn't read all of this post and its publication just now, so it isn't published yet. If this lasts for more than a few minutes, ask whoever runs the Switchboard to look at its log.";
+  "Masthead couldn't read all of this post and its publication just now, so it isn't published yet. If this lasts for more than a few minutes, ask whoever looks after your workspace to look at Masthead's log.";
 
 /**
  * Whether the post was made for this publication, and everything in its history

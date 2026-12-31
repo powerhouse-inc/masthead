@@ -105,7 +105,7 @@ const plainly =
       throw withoutStack(
         problem(
           "INTERNAL_SERVER_ERROR",
-          "Something went wrong on the Switchboard. Try again in a moment.",
+          "Something went wrong. Try again in a moment.",
         ),
       );
     }

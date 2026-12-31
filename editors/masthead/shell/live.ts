@@ -67,7 +67,7 @@ export function liveLine(
 ): string {
   if (state === "due") return "Going out any moment";
   if (state === "late") {
-    return `Due at ${room.times.clock(at)}, and the server is late`;
+    return `Due at ${room.times.clock(at)}, and it’s late`;
   }
   const [stuck] = item?.stuck ?? [];
   if (state === "held") {
@@ -99,14 +99,14 @@ export function liveWords(live: Live, room: Room, now: number): string {
   const come = "Its time has come.";
   if (isNothing) return [come, ...why].join(" ");
   if (isLate(at, now)) {
-    const due = `It was due at ${times.clock(at)}, but the server hasn’t sent it yet.`;
+    const due = `It was due at ${times.clock(at)}, but Masthead hasn’t sent it yet.`;
     const isOver = isPost && now - at > GRACE;
     if (isOver) {
       return `${due} That is more than two hours ago, so it doesn’t go out any more. Give it another slot.`;
     }
     const then = isPost
-      ? `If the server is back by ${times.clock(at + GRACE)}, it still goes out.`
-      : "It goes out as soon as the server is back.";
+      ? `If Masthead is back by ${times.clock(at + GRACE)}, it still goes out.`
+      : "It goes out as soon as Masthead is back.";
     return [due, then, ...why].join(" ");
   }
   if (state === "held") {

@@ -78,7 +78,7 @@ export function HandOff({
         <p role="status" className="mt-2 text-mh-sm">
           {why ??
             (known
-              ? "The approved text can’t be shown here now. If it needs the main post’s link, it comes with that. Otherwise ask whoever runs the Switchboard."
+              ? "The approved text can’t be shown here now. If it needs the main post’s link, it comes with that. Otherwise ask whoever looks after your workspace."
               : "Masthead gets the approved text.")}
         </p>
       )}

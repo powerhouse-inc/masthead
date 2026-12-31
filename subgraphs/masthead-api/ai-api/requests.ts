@@ -94,7 +94,7 @@ function failureOf(error: unknown) {
   if (typeof code !== "string") {
     return {
       error_code: "INTERNAL_SERVER_ERROR",
-      error: "Something went wrong on the Switchboard. Try again in a moment.",
+      error: "Something went wrong. Try again in a moment.",
       error_more: null,
     };
   }

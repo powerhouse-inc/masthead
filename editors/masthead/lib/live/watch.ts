@@ -254,8 +254,8 @@ export function createWatch(options: WatchOptions) {
       why.status === "failed"
         ? why.message
         : why.status === "not-ready"
-          ? why.missing.join(" ")
-          : "The Switchboard can’t check your sign-in right now. Masthead tries again by itself.";
+          ? "Masthead isn’t ready here yet. It tries again by itself."
+          : "Your sign-in can’t be checked right now. Masthead tries again by itself.";
   }
 
   function refuseAll(error: unknown) {

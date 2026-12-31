@@ -14,6 +14,7 @@ import {
   NoAnswer,
   NotLetIn,
   Refused,
+  saidBy,
   SignedOut,
   Unseen,
 } from "./errors.js";
@@ -53,7 +54,7 @@ const MISTAKES = new Set([
 ]);
 
 const NOT_YET =
-  "The Masthead on this Switchboard can’t do that yet. Ask whoever runs it to update it.";
+  "Masthead can’t do that here yet. Ask whoever looks after your workspace to update it.";
 
 /** What the action was about. */
 export interface About {
@@ -108,7 +109,7 @@ export async function refusalFrom(
   if (error instanceof NeverSent) return refusalOf({ code: "OFFLINE" });
   if (error instanceof NotLetIn) {
     const message =
-      "The Switchboard can’t check your sign-in right now, so nothing was changed. Masthead tries again by itself.";
+      "Your sign-in can’t be checked right now, so nothing was changed. Masthead tries again by itself.";
     return refusalOf({ code: "OFFLINE", message });
   }
   if (error instanceof NoAnswer) {
@@ -159,5 +160,5 @@ export async function refusalFrom(
     // A rule of the document. The app has a sentence for each.
     if (code !== "FORBIDDEN") return refusalOf({ name: more.errorName });
   }
-  return refusalOf({ code: kind, message });
+  return refusalOf({ code: kind, message: saidBy(error) });
 }

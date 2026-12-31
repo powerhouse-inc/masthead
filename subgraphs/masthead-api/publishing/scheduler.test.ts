@@ -254,7 +254,7 @@ describe("a round", () => {
     await round();
     expect(looks).toEqual(["a"]);
     expect(scheduler.troubles()).toEqual([
-      expect.stringMatching(/workflow engine doesn't answer/),
+      expect.stringMatching(/Workflows don't answer/),
     ]);
   });
 

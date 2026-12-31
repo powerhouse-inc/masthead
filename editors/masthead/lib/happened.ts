@@ -27,7 +27,7 @@ export function missedBecause(state: PostState, room: Room): string {
       ...(refused === null ? [] : [refused, again]),
     ].join(" ");
   if (missedReason === "TOO_LATE") {
-    return because("The server didn’t get to it within two hours of its slot");
+    return because("Masthead didn’t get to it within two hours of its slot");
   }
   if (approvedAt && wasLater(approvedAt)) {
     return because("It was approved after its slot");

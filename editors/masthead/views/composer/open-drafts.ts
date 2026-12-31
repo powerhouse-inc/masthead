@@ -522,8 +522,8 @@ export function createDrafts({
           clash: "There are two versions of a text, and nobody has chosen yet.",
           unsaved: "why" in saving ? saving.why.message : "",
           saved: "Some of your words have no place in it any more.",
-          waiting: "The server doesn’t answer.",
-          saving: "The server doesn’t answer.",
+          waiting: "Masthead doesn’t answer.",
+          saving: "Masthead doesn’t answer.",
         }[saving.is];
         const lost = isKept
           ? ""

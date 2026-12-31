@@ -20,7 +20,7 @@ const LONGEST_MS = 150_000;
 const busy = () =>
   problem(
     "BUSY",
-    "The Switchboard is still busy with an earlier change here, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever runs it to start it again.",
+    "Masthead is still busy with an earlier change here, so nothing was changed. Try again in a minute. If that doesn't help, ask whoever looks after your workspace to restart Masthead.",
   );
 
 /** Longer than any honest post is on its way, with all that waits for it. */

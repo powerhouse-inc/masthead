@@ -122,7 +122,7 @@ export const driveIsClosed = async (driveId: DriveId): Promise<boolean> =>
 export const linkedProblem = () =>
   problem(
     "DRIVE_LINKED",
-    "Parts of this publication were changed past Masthead, or hang under another drive as well, so whoever may change that one could change them. Only whoever runs this Switchboard can have done that. Ask them to undo it.",
+    "Parts of this publication were changed past Masthead, or hang under another drive as well, so whoever may change that one could change them. Only whoever runs your workspace can have done that. Ask them to undo it.",
   );
 
 /**

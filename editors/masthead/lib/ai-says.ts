@@ -25,7 +25,7 @@ export function limitSays(price: AiPrice, room: Room): string | null {
     const own = isAdmin(room)
       ? "you save a key of the publication’s own in the settings"
       : `${adminsOf(room)} can save a key of the publication’s own`;
-    return `The Switchboard’s own budget for the AI is used up for this month. Whoever runs it can raise that, or ${own}.`;
+    return `The budget for the AI that everybody here shares is used up for this month. Whoever runs your workspace can raise it, or ${own}.`;
   }
   const who = isAdmin(room) ? "raise it" : `ask ${adminsOf(room)} to raise it`;
   return `This month’s budget for the AI is ${atMost(price.limitUsd)}, and ${left(price.leftUsd)} of it is left. Ask for less, or ${who} in the settings.`;

@@ -35,10 +35,10 @@ type Swap = PostsDB["swaps"];
 export type Settled = { isDone: true } | { isDone: false; reason: string };
 
 const HALF =
-  "The times of this post and another one were being swapped when the Switchboard stopped, and now both have the same. Neither goes out like this: give both their times again.";
+  "The times of this post and another one were being swapped when Masthead stopped, and now both have the same. Neither goes out like this: give both their times again.";
 
 const UNSURE =
-  "The times of this post and another one were being swapped when the Switchboard stopped, and it can't read both of them at the moment. So this post doesn't go out yet. Masthead tries again all the time. If you don't want to wait, give this post another time.";
+  "The times of this post and another one were being swapped when Masthead stopped, and it can't read both of them at the moment. So this post doesn't go out yet. Masthead tries again all the time. If you don't want to wait, give this post another time.";
 
 const isSame = (one: Schedule, other: Schedule) =>
   one?.slotAt === other?.slotAt && one?.slotId === other?.slotId;

@@ -26,10 +26,10 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   ],
   NOT_A_FOUNDER: [
     "FORBIDDEN",
-    "You may not create publications on this Switchboard. Ask whoever runs it.",
+    "You may not create publications here. Ask whoever looks after your workspace.",
   ],
   NOT_READY: busy(
-    "The Switchboard isn’t ready for Masthead yet. Ask whoever runs it.",
+    "Masthead isn’t ready here yet. Ask whoever looks after your workspace.",
   ),
 
   // ── a post ────────────────────────────────────────────────────────────
@@ -82,25 +82,25 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
     "This channel’s connection was changed past Masthead. Disconnect it, and connect it again.",
   ),
   BLOCKED: busy(
-    "This couldn’t be done now. If it doesn’t work soon, ask whoever runs the Switchboard.",
+    "This couldn’t be done now. If it doesn’t work soon, ask whoever looks after your workspace.",
   ),
   NOT_NOW: busy(
-    "The Switchboard can’t find a part of this now. If it doesn’t work soon, ask whoever runs it.",
+    "A part of this can’t be found now. If it doesn’t work soon, ask whoever looks after your workspace.",
   ),
   DRIVE_OPEN: refused(
-    "Others can change this publication’s drive, past its rules. Ask whoever runs the Switchboard.",
+    "Others can change this publication’s drive, past its rules. Ask whoever looks after your workspace.",
   ),
   DRIVE_LINKED: refused(
-    "This publication’s drive hangs on another one. Ask whoever runs the Switchboard.",
+    "This publication’s drive hangs on another one. Ask whoever looks after your workspace.",
   ),
   OTHER_MODE: refused(
-    "This publication was made with other permission flags on the Switchboard. Ask whoever runs it.",
+    "This publication was made with other permission settings. Ask whoever looks after your workspace.",
   ),
   DRIVE_IN_USE: refused(
     "This drive is in use already. Create the publication in an empty one.",
   ),
   NOT_PROTECTED: refused(
-    "The publication’s drive couldn’t be closed to others. Ask whoever runs the Switchboard.",
+    "The publication’s drive couldn’t be closed to others. Ask whoever looks after your workspace.",
   ),
   INCOMPLETE: failed(
     "Not everything worked. Reload the page, look what is there, and try again.",
@@ -112,22 +112,22 @@ export const API_CODES: Partial<Record<string, Meaning>> = {
   NO_CONNECTION_NEEDED: refused("This channel needs no connection."),
   NO_SIGN_IN_PAGE: refused("This service has no sign-in page. Use its keys."),
   NO_PUBLIC_ADDRESS: refused(
-    "The Switchboard doesn’t know its own address. Ask whoever runs it.",
+    "Masthead doesn’t know its own address here. Ask whoever looks after your workspace.",
   ),
   WORKFLOWS_OFF: refused(
-    "The Switchboard’s workflows are off, so nothing can be sent. Ask whoever runs it.",
+    "Workflows are off here, so nothing can be sent. Ask whoever looks after your workspace.",
   ),
 
   // ── the AI ────────────────────────────────────────────────────────────
   AI_NOT_READY: refused(
-    "The AI can’t start. Ask whoever runs the Switchboard.",
+    "The AI can’t start. Ask whoever looks after your workspace.",
   ),
   AI_NO_KEY: refused("The AI has no key. Ask an admin."),
   AI_KEY_REFUSED: refused("The AI’s key isn’t taken. Ask an admin."),
   AI_KEY_UNREADABLE: refused("The AI’s key can’t be read. Enter it again."),
-  AI_OWN_KEY_UNUSED: refused("This Switchboard doesn’t use a key of your own."),
+  AI_OWN_KEY_UNUSED: refused("A key of your own isn’t used here."),
   AI_NO_MASTER_KEY: refused(
-    "A key can’t be stored here. Ask whoever runs the Switchboard.",
+    "A key can’t be stored here. Ask whoever looks after your workspace.",
   ),
   AI_NO_CREDIT: refused("The AI’s account has no credit left. Ask an admin."),
   AI_BUDGET: refused("The budget for the AI is used up. Ask an admin."),

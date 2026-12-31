@@ -7,7 +7,7 @@ import { Part } from "./Part.js";
 import { useMayChange } from "./use-may.js";
 
 const ADD_ONE =
-  "AI needs an OpenRouter key. Add yours below, or ask whoever runs the Switchboard to set OPENROUTER_API_KEY.";
+  "AI needs an OpenRouter key. Add yours below, or ask whoever looks after your workspace to set one up for everybody.";
 
 export function AiPart() {
   const { ai } = useReady();

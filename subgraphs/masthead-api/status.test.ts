@@ -55,7 +55,7 @@ describe("mastheadMe", () => {
     await expect(ask(stranger)).resolves.toEqual({
       ...NOTHING,
       mayCreate: false,
-      reason: `Only people chosen by whoever runs this Switchboard can create a publication. Ask them to add your address to MASTHEAD_FOUNDERS: ${stranger}.`,
+      reason: `Only people chosen by whoever runs your workspace can create a publication. Ask them to add your address: ${stranger}.`,
     });
     // In a drive that isn't one, too.
     const driveId = api.addDrive({ owner: admin });

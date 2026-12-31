@@ -30,7 +30,7 @@ import { publishingState } from "./publishing/runtime.js";
 import type { Call } from "./shared.js";
 
 const NO_PUBLIC_ADDRESS =
-  "This Switchboard has no public https address. Links to the blog lead nowhere, teasers of blog posts don't go out, and channels can't load images. Whoever runs it has to set PUBLIC_URL to its public address, and restart it.";
+  "Masthead has no public https address here yet. Links to the blog lead nowhere, teasers of blog posts don't go out, and channels can't load images. Ask whoever looks after your workspace to set one up.";
 
 const NOTHING = {
   member: null,

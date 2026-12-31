@@ -161,7 +161,7 @@ async function requireClosed(driveId: DriveId, person: string): Promise<void> {
     `This drive isn't protected, so everyone can change it, and Masthead doesn't work in it. ${
       mayProtect(person)
         ? "Protect it first."
-        : "Ask whoever runs this Switchboard to protect it."
+        : "Ask whoever looks after your workspace to protect it."
     }`,
   );
 }
@@ -169,7 +169,7 @@ async function requireClosed(driveId: DriveId, person: string): Promise<void> {
 const otherModeProblem = () =>
   problem(
     "OTHER_MODE",
-    "This publication was made with other permission flags on the Switchboard's reactor, so it can't be used with today's. Ask whoever runs the Switchboard to set the four flags back as they were, or create a new publication.",
+    "This publication was made with other permission settings, so it can't be used with today's. Ask whoever looks after your workspace to set them back as they were, or create a new publication.",
   );
 
 /**

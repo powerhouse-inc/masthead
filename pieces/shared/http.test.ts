@@ -254,7 +254,7 @@ describe("checkAnswer", () => {
       const error = await check(answer(status, { error: "Too long" }));
       expect(error).toMatchObject({
         name: "PostRefused",
-        message: `Example refused this (status ${status}).`,
+        message: "Example refused this.",
         said: "Too long",
       });
     },
@@ -325,7 +325,7 @@ describe("checkAnswer", () => {
     async (status) => {
       const error = await check(answer(status, { error: "Oh no" }));
       expect(isCertain(error)).toBe(false);
-      expect(error.message).toContain(String(status));
+      expect(error.message).toBe("Something went wrong at Example.");
     },
   );
 

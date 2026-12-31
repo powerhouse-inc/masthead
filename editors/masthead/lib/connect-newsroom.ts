@@ -27,7 +27,7 @@ import { serverWithoutCopies } from "./live/without-copies.js";
 import type { Newsroom, Snapshot } from "./newsroom.js";
 
 const NOT_HERE =
-  "Masthead works on a Switchboard. Ask whoever runs yours for the address of its Masthead drive, and add it in Connect with “Create New Drive”, under “Add Drive”.";
+  "Masthead isn’t set up here yet. Ask whoever looks after your workspace for the address of its Masthead drive, and add it in Connect with “Create New Drive”, under “Add Drive”.";
 
 /** Whether this Connect can sign people in without leaving the page. */
 let hasMethods = false;

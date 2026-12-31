@@ -490,7 +490,7 @@ describe("mastheadProtectDrive", () => {
     const { api, driveId, protect } = await opened();
     for (const person of [admin, editor, reader]) {
       await expect(protect(person)).rejects.toMatchObject(
-        refusal("FORBIDDEN", /whoever runs this Switchboard/),
+        refusal("FORBIDDEN", /whoever runs your workspace/),
       );
     }
     expect(api.permissions.protected.has(driveId)).toBe(false);

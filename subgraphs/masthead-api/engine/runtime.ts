@@ -30,12 +30,12 @@ export class AskLater extends Error {
 const RUNTIME = "workflow-runtime";
 
 export const OFF =
-  "Workflows aren't running on this Switchboard, and Masthead posts to other places with them. Whoever runs it has to set PH_WORKFLOWS_ENABLED=true and restart it. After a restart they can take a minute.";
+  "Workflows aren't running here, and Masthead posts to other places with them. Ask whoever looks after your workspace to switch them on. After a restart they can take a minute.";
 const NO_JOURNAL =
-  "The workflow engine can't write down what it does right now, so Masthead sends nothing with it. Whoever runs this Switchboard finds the reason in its log.";
+  "Workflows can't write down what they do right now, so Masthead sends nothing with them. Ask whoever looks after your workspace to look at Masthead's log.";
 
 const NO_MASTER_KEY =
-  "Channels can't be connected or posted to, because PH_WORKFLOWS_SECRETS_MASTER_KEY is missing or isn't 64 hex characters. Whoever runs the Switchboard has to set it, for example with `openssl rand -hex 32`, and restart it.";
+  "Channels can't be connected or posted to, because their keys can't be kept safe here yet. Ask whoever looks after your workspace to set that up.";
 /** What the engine of 6.3.9 says if it has no key that it can use. */
 const BAD_MASTER_KEY =
   /MASTER_KEY must be set|Secrets master key must be 64 hex/;

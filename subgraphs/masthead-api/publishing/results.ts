@@ -57,7 +57,7 @@ export interface Situation {
 
 /** Then no link to an article leads anywhere for readers. */
 const NOT_PUBLIC_BLOG =
-  "The article is out, but this Switchboard has no public https address, so no link to it works. Whoever runs it has to set PUBLIC_URL and restart it. Then say here that the article is there. Or leave out the places that wait for its link.";
+  "The article is out, but Masthead has no public https address here, so no link to it works. Ask whoever looks after your workspace to set one up. Then say here that the article is there. Or leave out the places that wait for its link.";
 
 /** What isn't fit to be put into a teaser is asked for, as if there was none. */
 function linkOf(text: string | undefined): string | undefined {

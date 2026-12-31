@@ -64,15 +64,14 @@ const notSent = (why: string): SendResult => ({
 // ── what the engine says before it hands the post to a piece ──────────────
 
 const NO_PIECE =
-  "This Switchboard lacks the part that posts to this channel. Ask whoever runs it to install Masthead again.";
+  "The part that posts to this channel is missing here. Ask whoever looks after your workspace to install Masthead again.";
 const NO_SECRET =
-  "The Switchboard can't read this channel's sign-in. Connect the channel again under Integrations.";
+  "Masthead can't read this channel's sign-in. Connect the channel again under Integrations.";
 const NOT_ACCEPTED =
-  "The workflow engine didn't accept this post. Ask whoever runs this Switchboard to look at its log.";
-const STOPPING = "The Switchboard was stopping. Send it again.";
-const BUSY = "The Switchboard was too busy. Send it again.";
-const CALLED_OFF =
-  "The workflow engine called it off before it began. Send it again.";
+  "Workflows didn't accept this post. Ask whoever looks after your workspace to look at Masthead's log.";
+const STOPPING = "Masthead was stopping. Send it again.";
+const BUSY = "Masthead was too busy. Send it again.";
+const CALLED_OFF = "It was called off before it began. Send it again.";
 
 /**
  * The engine's own errors that come before the piece gets the post, by name.
@@ -259,7 +258,7 @@ function saidBy(run: Run): SendResult {
       if (before) return notSent(before);
       if (NEVER_BEGAN.test(run.error ?? "")) return notSent(STOPPING);
       if (/^Reactor stopped/.test(run.error ?? "")) {
-        return unclear("The Switchboard stopped while this was being sent.");
+        return unclear("Masthead stopped while this was being sent.");
       }
     }
   }

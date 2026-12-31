@@ -9,11 +9,11 @@ export const FOREIGN =
 export const OPEN =
   "Others than Masthead can change this publication at the moment, so nothing is published. Open its drive in Masthead: it says why, and what to do. The post then goes out by itself, up to two hours late.";
 export const LOST_FOR_NOW =
-  "The Switchboard can't find this post at the moment, and doesn't say that it was deleted, so nothing of it goes out. It goes on once the post is found, up to two hours late. If this lasts, ask whoever runs the Switchboard to look into its log.";
+  "Masthead can't find this post at the moment, and nothing says that it was deleted, so nothing of it goes out. It goes on once the post is found, up to two hours late. If this lasts, ask whoever looks after your workspace to look at Masthead's log.";
 export const NO_PUBLICATION =
-  "The Switchboard can't find this post's publication at the moment, so nothing goes out. The post goes on once it is found, up to two hours late. If this lasts, ask whoever runs the Switchboard to look into its log.";
+  "Masthead can't find this post's publication at the moment, so nothing goes out. The post goes on once it is found, up to two hours late. If this lasts, ask whoever looks after your workspace to look at Masthead's log.";
 export const MOVING_BACK =
-  "A change of the slots broke off, and Masthead hasn't given this post its old time back yet. It doesn't go out by the time that it has now. Masthead tries again all the time. If that takes long, ask whoever runs the Switchboard to look into its log.";
+  "A change of the slots broke off, and Masthead hasn't given this post its old time back yet. It doesn't go out by the time that it has now. Masthead tries again all the time. If that takes long, ask whoever looks after your workspace to look at Masthead's log.";
 export const LOST_NOTES =
   "Masthead has lost its notes about this post, for example because an old backup was restored. It may have gone out. Look there before you send it again.";
 export const LOST_COPY =
@@ -21,18 +21,18 @@ export const LOST_COPY =
 export const OTHER_COPY =
   "Masthead's sealed copy of this text isn't the one that was approved, so it sends nothing. Leave this place out, and copy the text into a new post.";
 export const NO_ANSWER_TEXT =
-  "For an hour, the workflow engine hasn't been able to say what became of this post. Look at the channel before you send it again.";
+  "For an hour, nobody has been able to say what became of this post. Look at the channel before you send it again.";
 export const ENGINE_SILENT =
-  "The workflow engine doesn't answer, so nothing goes out to channels. Whoever runs the Switchboard finds the reason in its log, and should restart it.";
+  "Workflows don't answer, so nothing goes out to channels. Ask whoever looks after your workspace to look at Masthead's log and restart it.";
 export const BLOG_LATE =
   "Masthead hasn't got this article onto the blog in time, and doesn't go on with that by itself more than two hours later. It may be there already: look at the blog. Then send it again, or leave it out.";
 export const BLOG_SILENT =
-  "For an hour, the blog hasn't been able to say whether this article is there. Whoever runs the Switchboard finds the reason in its log. Send it again, or leave it out.";
+  "For an hour, the blog hasn't been able to say whether this article is there. Send it again, or leave it out. If this happens again, ask whoever looks after your workspace to look at Masthead's log.";
 /** After "Nothing was sent." or before it. */
 export const NOT_READY =
-  "Masthead couldn't get this ready for its channel. Whoever runs the Switchboard finds the reason in its log.";
+  "Masthead couldn't get this ready for its channel. Ask whoever looks after your workspace to look at Masthead's log.";
 export const NOT_HANDED_OVER =
-  "For an hour, Masthead couldn't hand this over to its channel. Nothing was posted. Send it again, or leave it out. If it fails once more, whoever runs the Switchboard finds the reason in its log.";
+  "For an hour, Masthead couldn't hand this over to its channel. Nothing was posted. Send it again, or leave it out. If it fails once more, ask whoever looks after your workspace to look at Masthead's log.";
 export const longInLine = (isUnsure: boolean) =>
   `This has waited for more than an hour, because other posts to this channel are ahead of it. ${isUnsure ? "This try hasn't begun yet, but an earlier one may have gone out." : "Nothing was posted yet."} If it doesn't go out within two hours of its time, Masthead asks you what to do.`;
 export const LOOKED_TOO_EARLY =
@@ -41,7 +41,7 @@ export const LOOKED_TOO_EARLY =
 export const LOOK_FIRST =
   "An earlier try may have gone out, as nobody can say what became of it. Look at the channel before you send it again.";
 export const NEVER_CAME_BACK =
-  "For more than an hour, the channel hasn't said what became of this post. This channel gets no other post until that call ends or the Switchboard is restarted. So ask whoever runs the Switchboard to restart it, and look at the channel before you send the post again.";
+  "For more than an hour, the channel hasn't said what became of this post. This channel gets no other post until that call ends or Masthead is restarted. So ask whoever looks after your workspace to restart it, and look at the channel before you send the post again.";
 
 /** Of a send in an earlier round, while nobody knows what became of it. */
 export const EARLIER_UNSURE =
@@ -69,7 +69,7 @@ export const endedSince = (isBlog: boolean, answer?: string) => {
   return `The call to the ${place} has ended now, ${what} Look at the ${place} once more before you send it again.`;
 };
 export const STILL_WAITING =
-  "An earlier send of this post to this channel hasn't ended yet and can still arrive, so Masthead is still waiting for it. Nothing is sent again until it has ended, or whoever runs the Switchboard has restarted it. Then look at the channel, and decide.";
+  "An earlier send of this post to this channel hasn't ended yet and can still arrive, so Masthead is still waiting for it. Nothing is sent again until it has ended, or Masthead has been restarted. Then look at the channel, and decide.";
 
 export const ANOTHER_TEXT =
   "Change the text of this place, and have it reviewed, or leave the place out.";
@@ -82,13 +82,13 @@ export const UNREAD =
   "Masthead couldn't read the post's history in all that time.";
 export const LINK_WAS_LATE = "the main post's link came too late for it.";
 export const STOPPING =
-  "The Switchboard stopped before this was sent. It goes out after the start, if that is within two hours of its time. Otherwise Masthead asks you first.";
+  "Masthead stopped before this was sent. It goes out after the start, if that is within two hours of its time. Otherwise Masthead asks you first.";
 export const NO_LINK_COMES =
   "The main post has no link that could be put in place of {link}. Leave this place out.";
 export const FOREIGN_IMAGE =
-  "The text would show an image from another server that nobody has approved. Nothing was posted. Change the text of this place, and have it reviewed, or leave the place out.";
+  "The text would show an image from another website that nobody has approved. Nothing was posted. Change the text of this place, and have it reviewed, or leave the place out.";
 export const NOT_PUBLIC =
-  "This Switchboard has no public https address, so nobody can load the images. Whoever runs it has to set PUBLIC_URL.";
+  "Masthead has no public https address here, so nobody can load the images. Ask whoever looks after your workspace to set one up.";
 export const NOT_APPROVED_NOW =
   "The change to this place isn't approved any more by today's rules and members. Change it again, and have it reviewed.";
 

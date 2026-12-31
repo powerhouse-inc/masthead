@@ -165,7 +165,7 @@ function whyLate(
   off: string | null,
   from: number,
 ): string | undefined {
-  if (off !== null) return `the workflow engine was off: ${off}`;
+  if (off !== null) return `workflows were off: ${off}`;
   if (due !== null && from - due > GRACE) return LINK_WAS_LATE;
   return row.failures > 0 && delivery.error
     ? `${TRIED_IN_VAIN} ${delivery.error}`

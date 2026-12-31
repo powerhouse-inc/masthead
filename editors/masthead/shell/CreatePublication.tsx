@@ -26,7 +26,10 @@ export function CreatePublication({
   if (createPublication === null) {
     return (
       <GatePage title="There is no publication here">
-        <p>{reason ?? "You can’t create one. Ask whoever runs this server."}</p>
+        <p>
+          {reason ??
+            "You can’t create one. Ask whoever looks after your workspace."}
+        </p>
       </GatePage>
     );
   }

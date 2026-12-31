@@ -202,7 +202,7 @@ it.each<[string, Place, string, (string | RegExp)?]>([
     "and after two hours it fails",
     alone(121, {}, { isOn: off }),
     "fail",
-    /due on 4 January at 10:00\. It wasn't sent, because the workflow engine was off: Workflows are off\. Send/,
+    /due on 4 January at 10:00\. It wasn't sent, because workflows were off: Workflows are off\. Send/,
   ],
   // ── too late ──
   ["it goes up to two hours late", alone(120), "claim"],

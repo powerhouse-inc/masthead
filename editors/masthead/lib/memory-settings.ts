@@ -22,7 +22,7 @@ import type {
 const { actions } = Publication;
 
 const TURNED_OFF =
-  "Publishing is turned off on this Switchboard with MASTHEAD_PUBLISHING, so nothing goes out or is sent again. Whoever runs it takes the setting away, and restarts it.";
+  "Publishing is turned off here, so nothing goes out or is sent again. Ask whoever looks after your workspace to turn it on.";
 
 /** The id for something to save. It has to exist, or to be a new one. */
 function savedId(

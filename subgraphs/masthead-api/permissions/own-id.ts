@@ -99,7 +99,7 @@ export async function withOwnId<T>(
       if (Date.now() > until) {
         throw problem(
           "BLOCKED",
-          "Somebody on this Switchboard keeps taking the id of a part of this publication, so this couldn't be done. Try again in a moment. If that doesn't help, ask whoever runs this Switchboard: its log says which document does it.",
+          "Somebody else keeps taking the place of a part of this publication, so this couldn't be done. Try again in a moment. If that doesn't help, ask whoever looks after your workspace: Masthead's log says what does it.",
         );
       }
       const jobs = freeing(claim, needs, began, since);

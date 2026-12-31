@@ -45,7 +45,7 @@ import { rehearse } from "./writes.js";
 export async function writersWarning(driveId: DriveId): Promise<string | null> {
   const writers = await writersOf(driveId);
   if (writers.length === 0) return null;
-  return `Whoever runs this Switchboard has given these people the right to change the drive past Masthead: ${writers.join(", ")}. The next change of members takes it away.`;
+  return `Whoever runs your workspace has given these people the right to change the drive past Masthead: ${writers.join(", ")}. The next change of members takes it away.`;
 }
 
 /**
@@ -145,7 +145,7 @@ export const publicationEntries = <TSubgraph extends BaseSubgraph>(
       if (!mayProtect(person)) {
         throw problem(
           "FORBIDDEN",
-          "Only whoever runs this Switchboard can protect the drive again. Ask them.",
+          "Only whoever runs your workspace can protect the drive again. Ask them.",
         );
       }
       return withLock(publicationLock(driveId), async () => {

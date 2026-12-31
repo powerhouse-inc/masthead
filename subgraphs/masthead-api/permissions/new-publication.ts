@@ -174,7 +174,7 @@ async function makeOrCheck(plan: Plan, input: NewPublication): Promise<Plan> {
   if (await isDeleted(plan.publicationId)) {
     throw problem(
       "DELETED",
-      "This publication was deleted on the Switchboard. Reload the page to create a new one.",
+      "This publication was deleted. Reload the page to create a new one.",
     );
   }
   // Whoever has left it since doesn't get in again by this.

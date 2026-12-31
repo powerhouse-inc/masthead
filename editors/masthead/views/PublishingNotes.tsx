@@ -35,7 +35,7 @@ export function PublishingNotes({
       <div className={NOTES} data-look="red" role="status">
         <p>
           <b className="font-semibold">Posts may not go out right now.</b>{" "}
-          Something is wrong on the Switchboard. Ask {adminsOf(room)}.
+          Something isn’t working. Ask {adminsOf(room)}.
         </p>
       </div>
     );

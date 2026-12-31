@@ -10,21 +10,21 @@ export function WhoElse() {
       {warning !== null && <p>{curly(warning)}</p>}
       {rolesByMastheadOnly && (
         <p>
-          Roles are checked by Masthead here, and not by the Switchboard itself.
+          Roles are checked by Masthead here, and not by your workspace itself.
         </p>
       )}
       {workflowsNearby && (
         <>
           <p>
             People outside your team may be able to read your drafts: anyone who
-            can create workflows on this Switchboard.
+            can create workflows in this workspace.
           </p>
           {/* The same as docs/who-can-read-drafts.md. */}
           <details className="mh-more">
             <summary>What this means</summary>
             <div className="mt-2 grid gap-1.75 text-mh-sm">
               <p>
-                Workflows run on the same Switchboard. A workflow can be started
+                Workflows run in the same workspace. A workflow can be started
                 by every change to every document, and nothing asks whether its
                 owner may read that document.
               </p>
@@ -34,8 +34,9 @@ export function WhoElse() {
                 channels or of the AI.
               </p>
               <p>
-                If they aren’t to read them, ask whoever runs the Switchboard to
-                let fewer people sign in, or to give Masthead one of its own.
+                If they aren’t to read them, ask whoever looks after your
+                workspace to let fewer people sign in, or to give Masthead a
+                workspace of its own.
               </p>
             </div>
           </details>

@@ -93,9 +93,8 @@ export async function fetchMedia(
     );
   });
   if (status !== 200) {
-    throw refuse(
-      `The ${noun} couldn't be loaded from Masthead (status ${status}).`,
-    );
+    console.error(`[masthead] The ${noun} came with status ${status}.`);
+    throw refuse(`The ${noun} couldn't be loaded from Masthead.`);
   }
   // Not every server says when it broke off.
   if (content.size !== item.bytes) {
@@ -125,7 +124,7 @@ export async function coverForEmail(
   if (!cover) return undefined;
   if (httpsUrl(cover.url) === null) {
     throw new PostRefused(
-      "Readers couldn't load the cover: it needs a public https address. Nothing was posted. Give your Switchboard one, or remove the image.",
+      "Readers couldn't load the cover: it needs a public https address. Nothing was posted. Ask whoever looks after your workspace to set one up, or remove the image.",
     );
   }
   await fetchMedia(cover, limits);

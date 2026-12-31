@@ -171,7 +171,7 @@ export function requireSettled(
   if (isApart) return;
   throw problem(
     "BUSY",
-    "A change of the slots broke off, and Masthead hasn't put all of its posts back yet. Until then slots, the time zone and the times of these posts can't change. Nothing was changed. Try again in a moment. If that doesn't help, ask whoever runs the Switchboard to look into its log.",
+    "A change of the slots broke off, and Masthead hasn't put all of its posts back yet. Until then slots, the time zone and the times of these posts can't change. Nothing was changed. Try again in a moment. If that doesn't help, ask whoever looks after your workspace to look at Masthead's log.",
   );
 }
 
@@ -346,7 +346,7 @@ const BROKEN_IS_NEWS = 5 * 60_000;
 export function brokenWarning(publication: PublicationDocument): string | null {
   const { since = Infinity } = broken.get(driveOf(publication)) ?? {};
   if (Date.now() - since < BROKEN_IS_NEWS) return null;
-  return "A change of the slots broke off, and Masthead hasn't put all of its posts back yet. Until then slots, the time zone and the times of these posts can't change, and none of them goes out at a time that it only got by that change. Masthead tries again all the time. If this lasts, ask whoever runs the Switchboard to look into its log.";
+  return "A change of the slots broke off, and Masthead hasn't put all of its posts back yet. Until then slots, the time zone and the times of these posts can't change, and none of them goes out at a time that it only got by that change. Masthead tries again all the time. If this lasts, ask whoever looks after your workspace to look at Masthead's log.";
 }
 
 // ── what stayed where it was ──────────────────────────────────────────────

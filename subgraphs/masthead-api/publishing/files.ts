@@ -100,7 +100,7 @@ export async function lookAtFile(
     const { name } = error as Error;
     if (name === "AttachmentPending" || name === "AttachmentNotFound") {
       throw new Unusable(
-        `The ${noun} isn't on the Switchboard: its upload hasn't finished.`,
+        `The ${noun} isn't there yet: its upload hasn't finished.`,
       );
     }
     throw error;
@@ -165,7 +165,11 @@ export async function fetchImage(
   const { ok, status, body, headers } = answer;
   if (!ok) {
     await body?.cancel();
-    const text = `Its server answered with status ${status}.`;
+    logFailure("An image didn't come", `status ${status}`);
+    const text =
+      status === 404 || status === 410
+        ? "Its website says that it isn't there."
+        : "Its website doesn't send it.";
     throw status >= 500 || PASSES.has(status)
       ? new Passing(text)
       : new Unusable(text);
@@ -195,7 +199,7 @@ export const isForGood = (error: unknown): boolean =>
 export const whyNot = (error: unknown): string =>
   isForGood(error) || error instanceof Passing
     ? (error as Error).message
-    : "Its server doesn't answer.";
+    : "Its website doesn't answer.";
 
 // ── files that people have uploaded ───────────────────────────────────────
 
@@ -237,7 +241,7 @@ export async function getFile(
       if (!isOver) logFailure("A file for a post couldn't be had", error);
       const problem = isOver
         ? (error as Error).message
-        : "The Switchboard couldn't read the post's image or video.";
+        : "Masthead couldn't read the post's image or video.";
       return {
         ...{ name: newName(""), post_id: postId, source, mime_type: "" },
         ...{ bytes: 0, width: null, height: null, data: null },

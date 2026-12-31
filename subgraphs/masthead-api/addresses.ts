@@ -367,7 +367,7 @@ export async function sharedWarning(
   if (!row || row.is_former || row.publication_id === publication.header.id) {
     return null;
   }
-  return `Another publication on this Switchboard has the address "${slug}", too, and had it first. So it doesn't lead to this one. Choose another address in the settings.`;
+  return `Another publication here has the address "${slug}", too, and had it first. So it doesn't lead to this one. Choose another address in the settings.`;
 }
 
 // ── getting one ───────────────────────────────────────────────────────────
@@ -414,13 +414,10 @@ export async function moveTo(
   const taken = await take(holder, slug, { takeOver, isPending: true });
   if (taken.outcome !== "ours") {
     throw taken.outcome === "taken"
-      ? problem(
-          "SLUG_TAKEN",
-          "This address is taken on this Switchboard. Choose another one.",
-        )
+      ? problem("SLUG_TAKEN", "This address is taken here. Choose another one.")
       : problem(
           "SLUG_USED_BEFORE",
-          "Another publication on this Switchboard had this address before, and its old links still lead there. Choose another address, or say that you want this one all the same.",
+          "Another publication here had this address before, and its old links still lead there. Choose another address, or say that you want this one all the same.",
         );
   }
   try {

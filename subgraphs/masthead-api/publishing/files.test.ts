@@ -61,10 +61,10 @@ describe("an image from another server", () => {
 
   const status = (code: number) => new Response("no", { status: code });
   it.each([
-    [status(404), true, "Its server answered with status 404."],
-    [status(429), false, "Its server answered with status 429."],
-    [status(503), false, "Its server answered with status 503."],
-    [new Error("reset"), false, "Its server doesn't answer."],
+    [status(404), true, "Its website says that it isn't there."],
+    [status(429), false, "Its website doesn't send it."],
+    [status(503), false, "Its website doesn't send it."],
+    [new Error("reset"), false, "Its website doesn't answer."],
     [new Response("<svg></svg>"), true, "It isn't a JPEG"],
     [
       new Response(null, {

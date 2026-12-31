@@ -47,11 +47,11 @@ describe("a limit", () => {
     const says = limitSays({ ...PRICE, fits: false }, room);
     expect(says).toMatch(/or raise it in the settings\.$/);
   });
-  it("tells the Switchboard’s own from the publication’s", () => {
+  it("tells the shared budget from the publication’s", () => {
     const [, room] = as("noor");
     const full = { ...PRICE, fits: false, serverLimitReached: true };
     expect(limitSays(full, room)).toMatch(
-      /^The Switchboard’s own budget for the AI is used up for this month\. Whoever runs it/,
+      /^The budget for the AI that everybody here shares is used up for this month\. Whoever runs your workspace/,
     );
   });
 });

@@ -104,7 +104,7 @@ export function boardRules(
       return at > now
         ? `It goes out by itself, ${when}.`
         : isLate(at, now)
-          ? "It goes out by itself, as soon as the server gets to it."
+          ? "It goes out by itself, as soon as Masthead gets to it."
           : "It goes out by itself, any moment now.";
     }
     const refused = whyRefused(state, room);

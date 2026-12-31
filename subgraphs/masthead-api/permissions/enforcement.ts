@@ -108,7 +108,7 @@ export async function requireEnforcement(): Promise<void> {
   if (state.ok) return;
   throw problem(
     "NOT_READY",
-    `Masthead can't run on this Switchboard yet. Whoever runs it has to do this first: ${state.missing.join(" ")}`,
+    "Masthead isn't ready here yet. Ask whoever looks after your workspace.",
   );
 }
 

@@ -77,7 +77,7 @@ async function warningAbout(address: string): Promise<string | null> {
   } catch (error) {
     if (error instanceof UnsafeAddress) {
       const why = error.message.replace(" Paste the public address.", "");
-      return `Masthead can't open your site from here: ${why} Readers may reach it all the same. But Masthead can't tell whether it shows an article, so it asks a person each time, after ten minutes, and teasers wait for that. Whoever runs the Switchboard can change where the name leads.`;
+      return `Masthead can't open your site from here: ${why} Readers may reach it all the same. But Masthead can't tell whether it shows an article, so it asks a person each time, after ten minutes, and teasers wait for that. Whoever looks after your workspace can change where the name leads.`;
     }
     // It can be down for a moment, or not be there yet.
   }

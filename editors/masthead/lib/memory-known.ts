@@ -22,7 +22,7 @@ const isOut = (status: Delivery["status"]): status is MayBeOut["state"] =>
 export const EARLIER_UNSURE =
   "An earlier version of this post may be out here, as nobody can say what became of it. Look at the channel. If it is there, say so, or take it down there. If it isn’t, send this again.";
 export const STILL_WAITING =
-  "An earlier send of this post to this channel hasn’t ended yet and can still arrive, so Masthead is still waiting for it. Nothing is sent again until it has ended, or whoever runs the Switchboard has restarted it. Then look at the channel, and decide.";
+  "An earlier send of this post to this channel hasn’t ended yet and can still arrive, so Masthead is still waiting for it. Nothing is sent again until it has ended, or Masthead has been restarted. Then look at the channel, and decide.";
 
 /** What may be out of rounds that the post has forgotten. */
 export function createNotes() {

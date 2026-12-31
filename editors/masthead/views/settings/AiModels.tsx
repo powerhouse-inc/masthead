@@ -137,7 +137,7 @@ function Choosable({
 function priceIn({ models, usualId }: AiOffer, chosenId: string | null) {
   const model = models.find(({ id }) => id === (chosenId ?? usualId));
   if (!model) return ".";
-  const whose = chosenId === null ? " It is this Switchboard’s choice." : "";
+  const whose = chosenId === null ? " It is your workspace’s choice." : "";
   return `, ${priceOf(model)}.${whose}`;
 }
 

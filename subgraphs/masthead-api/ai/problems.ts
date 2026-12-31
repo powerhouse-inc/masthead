@@ -7,30 +7,30 @@ import type { GraphQLError } from "graphql";
 import { problem } from "../errors.js";
 import type { Kind } from "./tables.js";
 
-const OPERATOR = "whoever runs the Switchboard";
+const OPERATOR = "whoever looks after your workspace";
 
 export const noKey = () =>
   problem(
     "AI_NO_KEY",
-    `AI needs an OpenRouter key. An admin can add one in settings, or ${OPERATOR} can set OPENROUTER_API_KEY.`,
+    `AI needs an OpenRouter key. An admin can add one in settings, or ${OPERATOR} can set one up for everybody.`,
   );
 
 export const noServiceKey = () =>
   problem(
     "AI_NO_KEY",
-    `MASTHEAD_AI_BASE_URL is set without a key for it. Ask ${OPERATOR} to set MASTHEAD_AI_API_KEY.`,
+    `The AI service that is set up here has no key yet. Ask ${OPERATOR} to add it.`,
   );
 
 export const badAddress = () =>
   problem(
     "AI_BAD_ADDRESS",
-    `MASTHEAD_AI_BASE_URL isn't an address that can be used. Ask ${OPERATOR} to correct it.`,
+    `The address of the AI service that is set up here can't be used. Ask ${OPERATOR} to correct it.`,
   );
 
 export const keyRefused = () =>
   problem(
     "AI_KEY_REFUSED",
-    `The AI service doesn't accept the key. An admin can enter another one in settings, or ${OPERATOR} can replace the server's.`,
+    `The AI service doesn't accept the key. An admin can enter another one in settings, or ${OPERATOR} can replace the workspace's.`,
   );
 
 export const noCredit = () =>
@@ -72,7 +72,7 @@ export const tooBusy = () =>
 export const unreachable = () =>
   problem(
     "AI_UNREACHABLE",
-    "The AI service can't be reached. Try again in a few minutes, and if it stays like this, check the Switchboard's connection.",
+    `The AI service can't be reached. Try again in a few minutes. If it stays like this, ask ${OPERATOR}.`,
   );
 
 export const unclear = () =>
@@ -162,7 +162,7 @@ export const notCorrectable = () =>
 export const noServerBudget = () =>
   problem(
     "AI_BUDGET",
-    `What is left of the Switchboard's AI budget for this month doesn't cover the most that this can cost. Ask for less, or ask ${OPERATOR} to raise MASTHEAD_AI_MONTHLY_USD. A key of your own has a budget of its own.`,
+    `What is left of the workspace's AI budget for this month doesn't cover the most that this can cost. Ask for less, or ask ${OPERATOR} to raise it. A key of your own has a budget of its own.`,
   );
 
 export const tooManyCalls = (perHour: number) =>
@@ -220,10 +220,10 @@ export const VIDEO = {
     "The video was made and paid for, but its file isn't an MP4 that can be used. Choose another model in settings.",
   tooLarge:
     "The video was made and paid for, but it is larger than 100 MB, which is the limit. Make a shorter one, or one with a lower resolution.",
-  notSavedYet: `The video is made, but it couldn't be saved yet. It is tried again by itself. If this stays, ask ${OPERATOR} to check its storage.`,
-  notSaved: `The video was made and paid for, but it couldn't be saved after several tries. Ask ${OPERATOR} to check its storage, and to look for the video at openrouter.ai.`,
+  notSavedYet: `The video is made, but it couldn't be saved yet. It is tried again by itself. If this stays, ask ${OPERATOR} to check the space for files.`,
+  notSaved: `The video was made and paid for, but it couldn't be saved after several tries. Ask ${OPERATOR} to check the space for files, and to look for the video at openrouter.ai.`,
   unclear:
     "Nobody knows whether this video is being made, because the AI service gave no clear answer. Its highest price counts toward the budget. Check the account's activity at openrouter.ai before you try again.",
   keyChanged: `The publication's AI key was changed while this video was being made, so it can't be fetched any more. ${MAYBE_CHARGED} Look for it in the old key's account at openrouter.ai.`,
-  notStored: `This video was started, but the Switchboard couldn't keep track of it. Its highest price counts toward the budget. Ask ${OPERATOR} to look for it at openrouter.ai before you try again.`,
+  notStored: `This video was started, but Masthead couldn't keep track of it. Its highest price counts toward the budget. Ask ${OPERATOR} to look for it at openrouter.ai before you try again.`,
 } as const;

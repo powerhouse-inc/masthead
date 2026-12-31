@@ -62,7 +62,7 @@ export function privacyOf(
   const { address, isOpenRouter } = serviceFrom(env);
   if (!isOpenRouter) {
     return {
-      text: `This goes to ${new URL(address).host}, the AI service that this Switchboard is set up to use. What it keeps is up to that service.`,
+      text: `This goes to ${new URL(address).host}, the AI service that your workspace is set up to use. What it keeps is up to that service.`,
       source: null,
       readOn: null,
     };

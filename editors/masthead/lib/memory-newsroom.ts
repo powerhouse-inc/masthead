@@ -203,10 +203,10 @@ function neverThrowing(actions: Actions): Actions {
 }
 
 const NO_WORKFLOWS =
-  "Workflows are switched off on this Switchboard, and they are what sends posts to other services. Ask whoever runs it to switch them on.";
+  "Workflows are switched off here, and they are what sends posts to other services. Ask whoever looks after your workspace to switch them on.";
 
 const NOT_PUBLIC =
-  "This Switchboard has no public https address. Links to the blog lead nowhere, teasers of blog posts don’t go out, and channels can’t load images. Whoever runs it has to set PUBLIC_URL to its public address, and restart it.";
+  "Masthead has no public https address here yet. Links to the blog lead nowhere, teasers of blog posts don’t go out, and channels can’t load images. Ask whoever looks after your workspace to set one up.";
 
 /** So often the real server looks for what is due. */
 const LOOK = 15_000;

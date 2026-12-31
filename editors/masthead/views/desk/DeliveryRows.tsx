@@ -54,7 +54,7 @@ export function useFollowers({ post: { state }, channelId }: Row) {
 /** Nothing is sent, whoever presses. */
 const OFF = "Publishing is switched off, so nothing can be sent now.";
 const STILL_WAITING =
-  "An earlier send can still arrive, so nothing is sent again until it has ended. This page looks again by itself. If you see the post there, say so. If you don’t want to wait, leave it out. If it takes long, ask whoever runs the Switchboard to restart it.";
+  "An earlier send can still arrive, so nothing is sent again until it has ended. This page looks again by itself. If you see the post there, say so. If you don’t want to wait, leave it out. If it takes long, ask whoever looks after your workspace to restart Masthead.";
 
 /** What a person decides is about the delivery as they have it before them. */
 export const seenAtOf = ({ post: { state }, channelId }: Row): string =>

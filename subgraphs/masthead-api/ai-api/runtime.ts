@@ -13,7 +13,7 @@ import { POLL_MS, tick } from "../ai/jobs.js";
 import { startAi, type Kit } from "../ai/kit.js";
 import { AI_NAMESPACE, type AiDB } from "../ai/tables.js";
 import { createSlots } from "./limits.js";
-import { badSetting } from "./problems.js";
+import { badBudget } from "./problems.js";
 import { open } from "./secrets.js";
 import { expireAnswers } from "./requests.js";
 import { API_NAMESPACE, setUpApi, type ApiDB } from "./tables.js";
@@ -104,7 +104,8 @@ async function start(subgraph?: BaseSubgraph): Promise<Runtime> {
   try {
     serverBudgetUsd = serverBudgetFrom(env);
   } catch (error) {
-    throw badSetting((error as Error).message);
+    log((error as Error).message);
+    throw badBudget();
   }
   const aiDb = await relationalDb.createNamespace<AiDB>(AI_NAMESPACE);
   const db = await relationalDb.createNamespace<ApiDB>(API_NAMESPACE);

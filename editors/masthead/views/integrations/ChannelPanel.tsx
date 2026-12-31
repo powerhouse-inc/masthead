@@ -270,7 +270,7 @@ function Missing({ channel }: { channel: Channel | undefined }) {
       <div className="grid gap-5">
         <p>
           {channel
-            ? "Its integration isn’t part of this Masthead, so it gets nothing. You can remove it, or ask whoever runs this Switchboard."
+            ? "Its integration isn’t part of this Masthead, so it gets nothing. You can remove it, or ask whoever looks after your workspace."
             : "Somebody may have removed it, or the link is incomplete."}
         </p>
         {channel && can(room.me.role, "manageChannels", false) ? (
